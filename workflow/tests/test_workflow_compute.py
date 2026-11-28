@@ -390,3 +390,35 @@ def test_german_units_take_their_own_device_when_set(scoring):
 def test_german_units_follow_the_scoring_device_when_unset():
     fc = forecast.Forecast("cuda", 2)
     assert compute.germany_forecast(fc, None) == fc
+
+
+def test_the_options_survive_the_task_s_unquoted_substitution():
+    # The workflow Taskfile passes `$(python3 workflow/flowlib/compute.py)`
+    # unquoted, so the shell splits the line on spaces and keeps any quotes
+    # as literal text: a quoted `side_cores=min(threads,8)` reached
+    # Snakemake with its quotes and every `task workflow:<target>` failed.
+    opts = [
+        "--default-resources",
+        "mem_mb=2048",
+        "side_cores=min(threads,8)",
+        "--resources",
+        "side_cores=8",
+    ]
+    got = subprocess.run(
+        [
+            "sh",
+            "-c",
+            'set -- $1; printf %s\\\\n "$@"',
+            "sh",
+            compute.words(opts),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert got == opts
+
+
+def test_an_option_the_shell_would_split_is_refused():
+    with pytest.raises(ValueError, match="a b"):
+        compute.words(["--x", "a b"])
