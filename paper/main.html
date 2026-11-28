@@ -333,26 +333,29 @@ Each top-level bullet is one paragraph, with 2–3 supporting points.
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li>We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA recipe, using PEFT (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> A).</li>
-<li>LoRA trains a small update to about 1% of the model’s weights rather than retraining them all, so fine-tuning starts from the original model (Figure 1C; Supporting Information, <em>LoRA</em>).</li>
+<li>We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> A).</li>
+<li>Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model’s weights rather than retraining them all (Figure 1C; Supporting Information, <em>LoRA</em>).</li>
 <li>We trained on 4,800 simulations, each drawing its settings from the grid independently.</li>
-<li>The loss is Chronos-2’s quantile loss over the nowcast steps and one week ahead, so fine-tuning does not change its longer-range forecasting (Supporting Information, <em>Loss</em>).</li>
-<li>The learning rate falls linearly to zero over these simulations.</li>
-<li>We cut up to 14 training blocks from each simulation.</li>
-<li>A block is daily, 3-day or weekly.</li>
-<li>A daily block can also have one extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums.</li>
-<li>In 30% of blocks releases start late, so the first release fills in earlier reference dates, as the Ebola hub’s first release did.</li>
-<li>5% of blocks have no lag series, as when only the latest data are at hand.</li>
-<li>Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.</li>
-<li>In a third each of the blocks with places, the national count equals the sum of the places, exceeds it, or is reported later.</li>
+<li>During training the loss is Chronos-2’s quantile loss over the nowcast steps and one week ahead (Supporting Information, <em>Loss</em>). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.</li>
+<li>The learning rate falls linearly to zero over these simulations, as in Chronos-2’s own fine-tuning <span class="citation" data-cites="chronos_forecasting">(<a href="#ref-chronos_forecasting" role="doc-biblioref">Amazon Science 2025</a>)</span>. This fixes the end of training before it starts, so no validation or real data choose the checkpoint, and the weights settle as the rate reaches zero.</li>
+<li>We cut up to 32 training blocks of different sizes from each simulated outbreak.</li>
+<li>We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data. This may allow the model to learn how to handle different reporting scenarios. The variations include:
+<ul>
+<li>Blocks can be daily, 3-day or weekly, reflecting the different time steps found in real surveillance data.</li>
+<li>Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums, allowing the model to learn how to handle different methods of aggregating over time.</li>
+<li>In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub’s first release did. This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lag values for earlier dates.</li>
+<li>5% of blocks have no lag series, so the model only sees counts up to the last complete date (as when no lagged series are available).</li>
+<li>Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series, so the model sees both single and multiple places.</li>
+<li>In a third each of the blocks with places, the national count equals the sum of the places, exceeds it, or is reported later. This reflects situations where the sum of individual locations does not equal the national count or may have a different reporting delay.</li>
 <li>Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.</li>
+</ul></li>
 <li>We saved checkpoints at 100, 200, 400, 800, 1,600, 3,200 and 4,800 simulations.</li>
 <li>We scored every checkpoint of every fine-tuned model, including those with other attention bias setups and without lag series, on the validation simulations and the German development period, and show these in the Supporting Information (<em>Checkpoint curve</em>).</li>
-<li>At each checkpoint we checked that the 7-day forecasts agree with the sums of the daily forecasts and are no rougher than the truth (Supporting Information, <em>Monitoring fine-tuning</em>).</li>
-<li>We report the final checkpoint, where the learning rate reaches zero, and selected no checkpoint on real data.</li>
+<li>At each checkpoint we monitored whether the 7-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, <em>Monitoring fine-tuning</em>). If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.</li>
+<li>We report the final checkpoint, where the learning rate reaches zero, not the checkpoint with the best validation score.</li>
 <li>Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, <em>Fitting in GPU memory</em>).</li>
-<li>We cut a set of places too large for one block into views, in training and at forecast time alike.</li>
-<li>Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces (Supporting Information, <em>Fitting in GPU memory</em>).</li>
+<li>Each block can hold up to 1,000 series. If a set of places exceeds this limit then the block is split into views, in training and at forecast time alike.</li>
+<li>Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces. Places in different views cannot inform each other except through aggregated totals (Supporting Information, <em>Fitting in GPU memory</em>).</li>
 <li>Figure 1 shows the simulation, the model inputs, fine-tuning and forecasting.</li>
 <li>TODO: replace the Supporting Information’s dashboard screenshot with a static render of the finished run from the workflow.</li>
 <li>Key references: <span class="citation" data-cites="Ansari2025 Hu2021 Das2024b">(<a href="#ref-Ansari2025" role="doc-biblioref">Ansari et al. 2025</a>; <a href="#ref-Hu2021" role="doc-biblioref">Hu et al. 2021</a>; <a href="#ref-Das2024b" role="doc-biblioref">Das, Faw, et al. 2024</a>)</span>.</li>
@@ -556,6 +559,7 @@ Figure&nbsp;2: The study design. (A) What we fine-tune Chronos-2 on. Zero-shot C
 <li>Zero-shot, this is how the Ebola hub teams that use foundation models use them <span class="citation" data-cites="bdbv_ohtjhu_bm bdbv_accidda_insightcast">(<a href="#ref-bdbv_ohtjhu_bm" role="doc-biblioref">OHTJHU 2026a</a>; <a href="#ref-bdbv_accidda_insightcast" role="doc-biblioref">ACCIDDA 2026b</a>)</span>.</li>
 <li>The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.</li>
 <li>We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub’s releases, and compared it with the model fine-tuned on simulations (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> A).</li>
+<li>The real data are finite, so we trained over repeated passes through them, as many as give the simulated fine-tune’s number of training steps up to 20, with the learning rate falling linearly to zero and the final checkpoint reported as for the simulated fine-tune.</li>
 <li>Besides the main model, which has all three attention biases, we fine-tuned models with no biases, with the same-place bias only, and with the parent and child biases only.</li>
 <li>We also fine-tuned one model without lag series.</li>
 <li>For the Ebola hub only, we compared the random walk nowcast’s rolling copula with no pairing, and scored Chronos-2’s submitted trajectories with its copula, with independent places and with fully dependent places.</li>
