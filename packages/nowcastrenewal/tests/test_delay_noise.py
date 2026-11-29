@@ -74,6 +74,28 @@ def test_layers_are_centred_and_reproducible() -> None:
     assert not np.allclose(x, _layer(seed=2, **sds))
 
 
+def test_padded_frames_keep_the_triangle_s_noise() -> None:
+    # A simulation's days are padded to a bucket (`outbreak.BUCKET`): the
+    # padded run is the run without padding over the triangle's days, so
+    # every layer's draws are weeks first (#1070).
+    sds = {"time_sd": 0.2, "strata_sd": 0.3, "strata_time_sd": 0.2}
+    own = _frame()
+    padded = ReferenceFrame(
+        dates=np.datetime64(FIRST) + np.arange(N_DAYS + 30),
+        place=own.place,
+        age=own.age,
+        n_days=N_DAYS,
+    )
+
+    def noise(frame: ReferenceFrame) -> np.ndarray:
+        with handlers.seed(rng_seed=1):
+            return np.asarray(NoiseLayers("n", frame, **sds)(term="x"))
+
+    np.testing.assert_allclose(
+        noise(padded)[:, :N_DAYS], noise(own), rtol=1e-6, atol=1e-7
+    )
+
+
 def test_no_layer_is_zero_with_no_sites() -> None:
     frame = _frame()
     noise = NoiseLayers("n", frame)
