@@ -155,7 +155,7 @@ def test_fp16_steps_go_through_the_scaler():
     model, params, optimiser, batches, accepted = toy_trainer()
     scaler = SpyScaler()
     value = fs.train_step(
-        model, batches[0], accepted, "cpu", 1.0, "fp16", scaler
+        model, batches[0], accepted, "cpu", 1.0, precision="fp16", scaler=scaler
     )
     assert scaler.calls == ["scale"]
     assert fs.finite_step(params, optimiser, value, scaler)
@@ -166,7 +166,9 @@ def test_a_skipped_fp16_step_still_updates_the_scale():
     # Otherwise an overflowing scale never backs off and every step skips.
     model, params, optimiser, batches, accepted = toy_trainer()
     scaler = SpyScaler()
-    fs.train_step(model, batches[0], accepted, "cpu", 1.0, "fp16", scaler)
+    fs.train_step(
+        model, batches[0], accepted, "cpu", 1.0, precision="fp16", scaler=scaler
+    )
     params[0].grad.fill_(float("inf"))
     before = [p.detach().clone() for p in params]
     assert not fs.finite_step(params, optimiser, 1.0, scaler)
@@ -191,7 +193,13 @@ def test_mixed_precision_keeps_the_weights_and_loss_in_fp32(precision):
     fs.forward = spy
     try:
         value = fs.train_step(
-            model, batches[0], accepted, "cpu", 1.0, precision, scaler
+            model,
+            batches[0],
+            accepted,
+            "cpu",
+            1.0,
+            precision=precision,
+            scaler=scaler,
         )
     finally:
         fs.forward = real
@@ -213,7 +221,7 @@ def test_a_mixed_precision_checkpoint_loads_as_an_fp32_one(tmp_path):
     scaler = fs.chronos2.grad_scaler("cpu", "bf16")
     for batch in batches:
         value = fs.train_step(
-            model, batch, accepted, "cpu", 1.0, "bf16", scaler
+            model, batch, accepted, "cpu", 1.0, precision="bf16", scaler=scaler
         )
         fs.finite_step(params, optimiser, value, scaler)
     fs.save_snapshot(model, tmp_path / "snap", {})
@@ -240,8 +248,7 @@ def test_a_mixed_precision_checkpoint_loads_as_an_fp32_one(tmp_path):
 
 def test_the_scaler_round_trips_through_the_trainer_state(tmp_path):
     model, _, optimiser, _, _ = toy_trainer()
-    scaler = torch.amp.GradScaler("cpu", init_scale=1024.0)
-    scaler.update(256.0)
+    scaler = torch.amp.GradScaler("cpu", init_scale=256.0)
     fs.save_state(tmp_path / "state", model, optimiser, {"step": 1}, scaler)
     fresh = torch.amp.GradScaler("cpu")
     state = fs.load_state(tmp_path / "state", model, optimiser, fresh)
@@ -274,3 +281,11 @@ def test_precision_enters_the_settings_only_when_mixed():
     assert fs.precision_settings("bf16") == {
         "training_precision": "bf16 autocast, fp32 weights"
     }
+
+
+def test_a_step_with_no_gradients_leaves_a_real_scaler_ready():
+    # Nothing to unscale: the next step must still be able to.
+    _, params, optimiser, _, _ = toy_trainer()
+    scaler = torch.amp.GradScaler("cpu")
+    assert not fs.finite_step(params, optimiser, float("nan"), scaler)
+    assert not fs.finite_step(params, optimiser, float("nan"), scaler)

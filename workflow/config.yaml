@@ -81,6 +81,12 @@ finetune:
   # machine with less GPU memory sets it lower (CHECKPOINT_ABOVE in
   # config/local.env, or --config finetune.checkpoint_above=N).
   checkpoint_above: 733
+  # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
+  # weights and the loss kept fp32), or auto, the device's mixed
+  # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
+  # it) and fp32 elsewhere. Mixed precision enters the settings hash;
+  # fp32 leaves it as before. Benchmarked in #1136.
+  precision: fp32
   # Most series in a training or held-out block: the block capacity of
   # the smallest GPU that trains, measured with every block checkpointed,
   # with a margin. A whole system over it is cut into views that each fit

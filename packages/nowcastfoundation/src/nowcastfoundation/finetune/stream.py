@@ -52,6 +52,7 @@ import numpy as np
 import pandas as pd
 
 from nowcastfoundation import series_bias, sidecar
+from nowcastfoundation.backends import chronos2
 from nowcastfoundation.backends.chronos2 import torch_device
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import combinations, simulations, verify
@@ -383,6 +384,19 @@ def layout_settings(layout: str) -> dict[str, Any]:
     The ragged layout, the default, adds nothing, so its hash is as before.
     """
     return {} if layout == "ragged" else {"layout": layout}
+
+
+def precision_settings(precision: str) -> dict[str, Any]:
+    """Return the training precision's entry of a checkpoint's settings.
+
+    `precision` is the resolved one (`chronos2.training_precision`), so a
+    run resumed on another GPU cannot mix fp16 and bf16 segments. fp32,
+    as every run before the setting, adds no entry.
+    """
+    if precision == "fp32":
+        return {}
+    scaler = ", gradient scaler" if precision == "fp16" else ""
+    return {"training_precision": f"{precision} autocast{scaler}, fp32 weights"}
 
 
 def quiet_settings(min_cases: int | None) -> dict[str, Any]:
@@ -861,8 +875,15 @@ def train_step(
     share: float,
     rule: MemoryRule | None = None,
     meter: Any = None,
+    precision: str = "fp32",
+    scaler: Any = None,
 ) -> float:
     """Accumulate a batch's gradients, scaled by `share`; return its loss.
+
+    The forward pass runs at `precision` (`chronos2.training_autocast`):
+    the weights, their gradients and the loss stay fp32. With a `scaler`
+    (`chronos2.grad_scaler`), the loss is scaled before backward, and
+    `finite_step` unscales the gradients.
 
     Forward and backward both run with the rows' places assigned, so a
     block recomputed in backward (`checkpoint_large_batches`) gets the
@@ -895,8 +916,14 @@ def train_step(
                 model, batch.get("series_rows"), checkpoint=not keep
             ),
         ):
-            loss = forward(model, batch, accepted, device, not keep).loss
-            (loss * share).backward()
+            with chronos2.training_autocast(str(device), precision):
+                loss = forward(model, batch, accepted, device, not keep).loss
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
+            loss = loss.float()
+            scaled = loss * share
+            if scaler is not None:
+                scaled = scaler.scale(scaled)
+            scaled.backward()
     except RuntimeError as error:
         recomputed = large or _RECOMPUTING["all"]
         if (
@@ -1853,11 +1880,15 @@ def accumulate(
         wait(runs + 1)
 
 
-def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
+def finite_step(
+    params: list[Any], optimiser: Any, value: float, scaler: Any = None
+) -> bool:
     """Clip and apply the gradients unless any is not finite.
 
     The step is skipped if the loss or a gradient is not finite, and the
-    gradients are cleared either way.
+    gradients are cleared either way. With a `scaler`, the gradients are
+    unscaled first, and its scale updated after, skipped or not, so a
+    scale that overflows backs off.
 
     Returns
     -------
@@ -1867,6 +1898,10 @@ def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
     import torch
 
     grads = [p.grad for p in params if p.grad is not None]
+    # Unscaled in place; a step with no gradients has nothing to scale.
+    scaled = scaler is not None and bool(grads)
+    if scaled:
+        scaler.unscale_(optimiser)
     # One check on the device, read back once, not once a tensor.
     finite = (
         np.isfinite(value)
@@ -1875,7 +1910,12 @@ def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
     )
     if finite:
         torch.nn.utils.clip_grad_norm_(params, 1.0)
-        optimiser.step()
+        if scaled:
+            scaler.step(optimiser)
+        else:
+            optimiser.step()
+    if scaled:
+        scaler.update()
     optimiser.zero_grad()
     return finite
 
@@ -2133,9 +2173,17 @@ def load_rng(where: Path) -> bool:
 
 
 def save_state(
-    where: Path, model: Any, optimiser: Any, state: dict[str, Any]
+    where: Path,
+    model: Any,
+    optimiser: Any,
+    state: dict[str, Any],
+    scaler: Any = None,
 ) -> None:
-    """Save the trainer's state: adapter, optimiser and position."""
+    """Save the trainer's state: adapter, optimiser and position.
+
+    With an enabled gradient `scaler` (fp16), its scale too, so a resumed
+    segment carries on from it rather than from the start.
+    """
     import torch
     from peft import get_peft_model_state_dict
 
@@ -2143,6 +2191,8 @@ def save_state(
     tmp.mkdir(parents=True, exist_ok=True)
     torch.save(get_peft_model_state_dict(model), tmp / "adapter.pt")
     torch.save(optimiser.state_dict(), tmp / "optimiser.pt")
+    if scaler is not None and scaler.is_enabled():
+        torch.save(scaler.state_dict(), tmp / "scaler.pt")
     (tmp / "state.json").write_text(json.dumps(state))
     save_rng(tmp)
     # The last state is kept until the new one is in place.
@@ -2226,11 +2276,13 @@ def resume_progress(
 
 
 def load_state(
-    where: Path, model: Any, optimiser: Any
+    where: Path, model: Any, optimiser: Any, scaler: Any = None
 ) -> dict[str, Any] | None:
     """Load the trainer's saved state into the model and optimiser.
 
     If a save stopped between its renames, the last state is in `.old`.
+    A gradient `scaler` takes the saved scale if there is one, and
+    otherwise keeps its own.
     """
     import torch
     from peft import set_peft_model_state_dict
@@ -2245,6 +2297,10 @@ def load_state(
     optimiser.load_state_dict(
         torch.load(where / "optimiser.pt", weights_only=True)
     )
+    if scaler is not None and (where / "scaler.pt").is_file():
+        scaler.load_state_dict(
+            torch.load(where / "scaler.pt", weights_only=True)
+        )
     # A state saved without the random state resumes without it.
     load_rng(where)
     state: dict[str, Any] = json.loads((where / "state.json").read_text())
@@ -2338,6 +2394,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--block-limit", type=int, default=ft.workflow_finetune("block_limit")
     )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
+    # Training precision (`chronos2.training_precision`): fp32, fp16,
+    # bf16, or auto, the device's mixed precision on a CUDA GPU.
+    parser.add_argument(
+        "--precision",
+        choices=chronos2.PRECISIONS,
+        default=ft.workflow_finetune("precision"),
+    )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
     parser.add_argument("--grid-file", type=Path, default=ft.GRID_FILE)
@@ -2661,6 +2724,9 @@ def main(root: Path | None = None) -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
     device = torch_device(args.device)
+    precision = chronos2.training_precision(device, args.precision)
+    scaler = chronos2.grad_scaler(device, precision)
+    log(f"training precision {precision} ({args.precision})")
     # Saved held-out blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
     pipeline = Chronos2Pipeline.from_pretrained(
@@ -2725,6 +2791,7 @@ def main(root: Path | None = None) -> None:
         },
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         "learning_rate": args.learning_rate,
+        **precision_settings(precision),
         **(
             {"seed_list_sha256": ft._sha256(args.seed_list)}
             if args.seed_list
@@ -2753,7 +2820,7 @@ def main(root: Path | None = None) -> None:
     }
     consumed = out / "consumed.txt"
     state_dir = out / "state"
-    state = load_state(state_dir, model, optimiser)
+    state = load_state(state_dir, model, optimiser, scaler)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
@@ -2856,6 +2923,7 @@ def main(root: Path | None = None) -> None:
                 "timings": timings,
                 **({"memory": rule.state()} if rule is not None else {}),
             },
+            scaler,
         )
         write_timings(out, timings)
 
@@ -2869,7 +2937,16 @@ def main(root: Path | None = None) -> None:
     def backward(part: list[int], share: float) -> float:
         """Accumulate the gradients of part of a batch."""
         batch = data._build_batch(part)
-        value = train_step(model, batch, accepted, device, share, rule)
+        value = train_step(
+            model,
+            batch,
+            accepted,
+            device,
+            share,
+            rule,
+            precision=precision,
+            scaler=scaler,
+        )
         del batch
         return value
 
@@ -3004,7 +3081,7 @@ def main(root: Path | None = None) -> None:
             optimiser.zero_grad()
             cost = rule.cost if rule is not None else 0
             value = accumulate(list(indices), backward, zero)
-            if not finite_step(params, optimiser, value):
+            if not finite_step(params, optimiser, value, scaler):
                 # The step still counts, so the schedule, the evaluation
                 # steps and consumed.txt keep their step numbers.
                 log(f"step {step + 1}: no update (loss {value})")

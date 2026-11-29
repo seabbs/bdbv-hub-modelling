@@ -151,6 +151,7 @@ def test_a_segment_resumes_from_the_previous_prefix_s_state():
 
 def test_trainer_options_name_only_the_settings_given():
     assert runs.trainer_options(_run()) == ""
+    assert runs.trainer_options(_run(precision="fp16")) == "--precision fp16"
     got = runs.trainer_options(
         _run(series_bias=True, loss_horizon_days=7, quiet_min_cases=None)
     )
@@ -251,3 +252,12 @@ def test_the_real_data_run_cuts_its_german_blocks_before_training(tmp_path):
     # The window comes from the German config, as the rule reads it.
     assert "--first-date 2021-11-22 --truth-delay 40" in out.stdout
     assert "germany_triangle" in out.stdout
+
+
+def test_every_run_trains_at_the_config_s_precision():
+    cfg = runs.load_config()
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    want = cfg["finetune"]["precision"]
+    assert want in ("fp32", "fp16", "bf16", "auto")
+    for run in found.values():
+        assert f"--precision {run.ft['precision']}" in runs.trainer_options(run)

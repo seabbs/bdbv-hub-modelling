@@ -174,7 +174,8 @@ def trainer_options(run: Run) -> str:
 
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
-    layout other than ragged, the release layer and the real-data blocks.
+    layout other than ragged, the release layer, the training precision
+    and the real-data blocks.
     """
     f = run.ft
     bias = ""
@@ -196,6 +197,7 @@ def trainer_options(run: Run) -> str:
             bias,
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
             option("--release-layer", f.get("release_layer")),
+            option("--precision", f.get("precision")),
             option(
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,
