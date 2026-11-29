@@ -296,7 +296,7 @@ def test_independent_strata_record_their_own_designs():
         # The outbreak's shape stays the outer design's.
         for k in ("strata", "n_places", "n_ages", "strata_link", "weeks"):
             assert out.design.get(k, design[k]) == design[k]
-        for k in sb.STRATUM_FACTORS:
+        for k in sb.stratum_factors(design):
             own = [d[k] for d in designs]
             if len(set(own)) == 1:
                 assert out.design[k] == own[0]

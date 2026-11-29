@@ -281,6 +281,24 @@ def _sum(x: object) -> float:
     return float(x)
 
 
+def report_weekdays_n(d: pd.DataFrame) -> pd.Series:
+    """Return each outbreak's weekdays with reports.
+
+    Independent strata that report on different days are `mixed`: the
+    outbreak reports on as many weekdays as its most frequent stratum
+    (`stratum_report_weekdays`, strata `|` separated).
+    """
+    days = d.get("report_weekdays", pd.Series("all", index=d.index)).astype(str)
+    own = d.get("stratum_report_weekdays", pd.Series("", index=d.index))
+    days = days.where(days != "mixed", own.astype(str))
+    return days.map(
+        lambda x: max(
+            7 if s in ("all", "nan", "") else len(s.split(";"))
+            for s in x.split("|")
+        )
+    )
+
+
 def derived(d: pd.DataFrame) -> pd.DataFrame:
     """Add the columns the report reads that the summaries do not have."""
     d = d.copy()
@@ -290,10 +308,7 @@ def derived(d: pd.DataFrame) -> pd.DataFrame:
     d["population_total"] = d.get(
         "population", pd.Series(np.nan, index=d.index)
     ).map(_sum)
-    days = d.get("report_weekdays", pd.Series("all", index=d.index)).astype(str)
-    d["report_weekdays_n"] = days.map(
-        lambda s: 7 if s in ("all", "nan") else len(s.split(";"))
-    )
+    d["report_weekdays_n"] = report_weekdays_n(d)
     d["sparse_reporting"] = d["report_weekdays_n"] <= 2
     d["max_delay_days"] = pd.to_numeric(d.get("max_delay"), errors="coerce")
     d["leaves"] = d.get("n_places", 1) * d.get("n_ages", 1)
