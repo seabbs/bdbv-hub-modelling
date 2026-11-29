@@ -978,11 +978,13 @@ distributions:
     layer: reporting
     why: shocks away from the ends
   revise_over:
-    dist: lognormal
-    median: 0.017
-    sdlog: 1.5
+    dist: beta
+    a: 0.6
+    b: 8.0
+    lower: 0.0
+    upper: 0.5
     layer: reporting
-    why: a few percent of counts reported in error (0.1% to 20%, 5-95%), with a tail to 0.5 and beyond (1 in 80) where most of a release is in error
+    why: a few percent of counts reported in error (0.04% to 12%, 5-95%), at most half the final count, so withdrawals never exceed it; larger over-reporting is the bursts'
   burst_at:
     dist: beta
     a: 2.0
