@@ -6,7 +6,7 @@ shapes. Timings refer to the series' own length (`horizon`), the run is
 causal and its draws are days first, so cropped to the series it is the
 run without padding: each timed component bitwise, whole latent runs to
 1e-12 (XLA may round a longer array's ops differently in the last bit),
-whole simulations' expected reports to 1e-12, and their counts in
+whole simulations' expected reports to 1e-11, and their counts in
 distribution (the padded triangle moves which draw lands in which cell).
 """
 
@@ -41,6 +41,9 @@ GRID = read_grid(
 )
 PAD = 37
 RTOL = 1e-12
+EXPECTED_TOL = 1e-11
+"""Expected reports sum many centred terms (random effects, noise
+layers, the count-linked slope), each rounded in another order."""
 N = 150
 VALUES: dict[str, Any] = {
     "amplitude": 0.3,
@@ -263,8 +266,8 @@ def test_bucketed_outbreaks_expect_the_same_reports(
         np.testing.assert_allclose(
             np.asarray(a[1][site]["value"])[:, :n_days],
             expected,
-            rtol=RTOL,
-            atol=RTOL,  # centred terms near 0 are summed in another order
+            rtol=EXPECTED_TOL,
+            atol=EXPECTED_TOL,  # centred terms are summed in another order
         )
 
 
