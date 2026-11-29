@@ -260,4 +260,14 @@ def test_every_run_trains_at_the_config_s_precision():
     want = cfg["finetune"]["precision"]
     assert want in ("fp32", "fp16", "bf16", "auto")
     for run in found.values():
-        assert f"--precision {run.ft['precision']}" in runs.trainer_options(run)
+        got = runs.trainer_options(run)
+        if run.ft["precision"] == "fp32":
+            # The trainer's own default: existing runs' commands unchanged.
+            assert "--precision" not in got
+        else:
+            assert f"--precision {run.ft['precision']}" in got
+
+
+def test_only_mixed_precision_is_passed_to_the_trainer():
+    assert "--precision" not in runs.trainer_options(_run(precision="fp32"))
+    assert "--precision auto" in runs.trainer_options(_run(precision="auto"))

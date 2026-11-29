@@ -264,10 +264,12 @@ def test_a_state_saved_without_a_scaler_still_loads(tmp_path):
     assert fresh.get_scale() == 512.0
 
 
-def test_the_cli_precision_is_the_workflow_config_s():
+def test_the_cli_precision_is_fp32_unless_given():
+    # The workflow passes --precision only when it is not fp32
+    # (`flowlib.runs.trainer_options`), so the default must be fp32.
     argv = "sims out --train-seeds 1 2 --held-out-seeds 3 4"
     args = fs.build_parser().parse_args(argv.split())
-    assert args.precision == fs.ft.workflow_finetune("precision")
+    assert args.precision == "fp32"
     args = fs.build_parser().parse_args([*argv.split(), "--precision", "fp16"])
     assert args.precision == "fp16"
 
