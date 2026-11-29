@@ -150,11 +150,29 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
     assert 6 < hi < 8
 
 
-def test_over_reporting_rates_reach_bremen_like_values(grid):
+def test_over_reporting_rates_are_a_few_percent_and_bounded(grid):
+    # Errors are Poisson(rate x count), withdrawn later: a rate above 0.5
+    # would withdraw more than half the final count (#1293). Bremen-like
+    # over-reporting comes from the bursts instead.
     rate = draws.draw_setting(grid, "revise_over", draws.generator(2), 50_000)
     assert 0.005 < np.median(rate) < 0.03
-    assert 0.005 < np.mean(rate > 0.5) < 0.03
-    assert np.mean(rate > 1.5) > 0
+    assert 0.08 < np.quantile(rate, 0.95) < 0.2
+    assert rate.min() > 0
+    assert rate.max() <= 0.5
+
+
+def test_pooled_over_reporting_rates_stay_bounded(grid):
+    # Pooling multiplies the shared rate by each stratum's deviation, so
+    # it must stay within the rate's support too.
+    rng = draws.generator(3)
+    rates = np.concatenate(
+        [
+            draws.stratum_values(grid, "pooled", 8, "revise_over", rng)
+            for _ in range(5_000)
+        ]
+    )
+    assert rates.min() > 0
+    assert rates.max() <= 0.5
 
 
 def test_ascertainment_changes_are_drawn_by_stratum(grid, sims):
