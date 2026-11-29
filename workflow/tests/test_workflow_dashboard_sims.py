@@ -592,3 +592,36 @@ def test_a_reference_without_a_structure_leaves_the_page_whole(server, root):
     assert "Share reported by delay</h3>" in dom
     assert 'data-id="101-0002"' in dom
     assert "Mean delay by stratum and reference week" in dom
+
+
+def _withdrawn_rows():
+    """Each day 100 cases on the day and 10 at 3 days, 60 withdrawn at 40."""
+    import pandas as pd
+
+    rows = []
+    for i in range(14):
+        ref = pd.Timestamp("2026-01-01") + pd.Timedelta(days=i)
+        for delay, count in ((0, 100), (3, 10), (40, -60)):
+            rows.append(
+                {
+                    "location": "P01",
+                    "ref": ref,
+                    "rep": ref + pd.Timedelta(days=delay),
+                    "delay": delay,
+                    "count": count,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_withdrawals_do_not_count_as_negative_delays():
+    # Delay summaries are of the reported cases: a withdrawal is not a
+    # case reported at a negative delay (#1293).
+    rows = _withdrawn_rows()
+    stats, _, _ = sims._summary(rows)
+    assert stats["delay"] == round(30 / 110, 4)
+    assert stats["within7"] == 1.0
+    assert stats["withdrawn"] == round(60 / 50, 3)
+    more, _ = sims._derived(rows)
+    assert more["within14"] == 1.0
+    assert more["within28"] == 1.0
