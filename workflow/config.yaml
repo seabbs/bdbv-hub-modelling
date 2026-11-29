@@ -85,8 +85,11 @@ finetune:
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
   # it) and fp32 elsewhere. Mixed precision enters the settings hash;
-  # fp32 leaves it as before. Benchmarked in #1136.
-  precision: fp32
+  # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
+  # 60 steps a minute against fp32's 45, with held-out loss 0.0003 from
+  # fp32's on the same seed, against 0.0027 between two fp32 seeds
+  # (#1136), so auto is the default.
+  precision: auto
   # Most series in a training or held-out block: the block capacity of
   # the smallest GPU that trains, measured with every block checkpointed,
   # with a margin. A whole system over it is cut into views that each fit
