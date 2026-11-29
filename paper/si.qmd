@@ -208,6 +208,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 - The share reported in error is a few percent in most strata, and at most half the final count.
 - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
 - Some cases are filed under a nearby reference day and moved later.
+- Corrections come on the system's next report day and can fall after the longest delay.
 - The target is still the final count, and lag series can then fall from one lag to the next.
 - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
 - Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."

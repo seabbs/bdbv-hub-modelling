@@ -10,8 +10,12 @@ $r$ may be revised:
   $\pm(1 + \text{Poisson}(1))$ days (never after $r$, never before the
   first day), are moved back $k_g$ days later.
 
-A correction past the last report day falls on it, so the counts as of
-the last day are the unrevised ones.
+A correction is released on the first report day at least $k_g$ days
+later (`report_days`), so it keeps the system's report days. A
+correction with no report day left falls on the last day, so the counts
+as of the last day are the unrevised ones. Corrections are not bound by
+the delay window: one may land past the longest delay, $D$, and is
+mostly negative, as real corrections often are.
 
 Over-reporting bursts (`OverReportingBursts`) are short and large: for a
 few reference days in one stratum, the first report is $m$ times the
@@ -33,6 +37,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 import numpyro
@@ -52,6 +57,7 @@ def revise(
     keep: ArrayLike,
     n_days: int | None = None,
     bursts: ArrayLike | None = None,
+    reports: ArrayLike | None = None,
 ) -> Array:
     """Return the revised counts by reference and report day.
 
@@ -72,6 +78,10 @@ def revise(
     bursts : array_like, optional
         Increments added to the counts by reference day and delay,
         `(G, T, D)`, not revised (`OverReportingBursts`).
+    reports : array_like, optional
+        1 on report days, by stratum and report day from the first
+        reference day, at least `n_days` long (`effects.report_days`);
+        every day if None. A correction waits for the next report day.
 
     Returns
     -------
@@ -87,6 +97,8 @@ def revise(
     inside = r <= last
     k = jnp.maximum(1, jnp.round(jnp.asarray(keep))).astype(int)
     later = jnp.minimum(r + k[:, None, None], last)
+    if reports is not None:
+        later = _next_report_day(jnp.asarray(reports), last)[g, later]
     to = jnp.clip(t + jnp.asarray(shift).astype(int), 0, r)
     rr = jnp.minimum(r, last)
 
@@ -110,6 +122,19 @@ def revise(
     return out
 
 
+def _next_report_day(reports: Array, last: int) -> Array:
+    """Return each day's next report day by stratum, the last day if none.
+
+    `(G, last + 1)`: for day `j`, the first report day `>= j` and `<=
+    last`.
+    """
+    on = reports[:, : last + 1] > 0
+    day = jnp.arange(last + 1)
+    nxt = jnp.where(on, day, last + 1)
+    nxt = jax.lax.cummin(nxt, axis=1, reverse=True)
+    return jnp.where(nxt > last, last, nxt)
+
+
 class Revisions(RandomVariable):
     """Revisions of a triangle's counts (module docstring).
 
@@ -123,6 +148,8 @@ class Revisions(RandomVariable):
         `revise_keep`).
     n_days : int, optional
         The triangle's days (`revise`).
+    reports : array_like, optional
+        Report days by stratum and day (`revise`); every day if None.
     """
 
     def __init__(
@@ -132,9 +159,11 @@ class Revisions(RandomVariable):
         move: ArrayLike,
         keep: ArrayLike,
         n_days: int | None = None,
+        reports: ArrayLike | None = None,
     ) -> None:
         super().__init__(name=name)
         self.n_days = n_days
+        self.reports = None if reports is None else np.asarray(reports)
         self.over = np.atleast_1d(np.asarray(over, dtype=float))
         self.move = np.atleast_1d(np.asarray(move, dtype=float))
         self.keep = np.atleast_1d(np.asarray(keep, dtype=float))
@@ -179,7 +208,9 @@ class Revisions(RandomVariable):
         )
         shift = (2 * direction - 1) * (1 + extra)
         keep = jnp.broadcast_to(jnp.asarray(self.keep), (G,))
-        out = revise(y, errors, moved, shift, keep, self.n_days, bursts)
+        out = revise(
+            y, errors, moved, shift, keep, self.n_days, bursts, self.reports
+        )
         numpyro.deterministic(f"{self.name}::counts", out)
         return out
 
