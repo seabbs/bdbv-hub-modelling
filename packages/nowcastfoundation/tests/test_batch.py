@@ -250,6 +250,78 @@ def test_independent_strata_are_simulations_of_their_own():
     assert len(out.vals["stratum_trajectory"].split(";")) == len(labels)
 
 
+def _independent_design(grid, seed):
+    rng = draws.generator(seed, 1)
+    for _ in range(2000):
+        design = draws.draw_design(grid, rng, weeks=8)
+        n_s = design["n_places"] * design["n_ages"]
+        if design["strata_link"] == "independent" and n_s > 2:
+            return design
+    raise AssertionError("no independent design drawn")
+
+
+def _run_strata(b, design):
+    """Drive an independent cell; return its outcome and strata designs."""
+    co = b.cell(design, (1, 1), "9-0001")
+    job = next(co)
+    designs = []
+    while True:
+        designs.append(job.design)
+        outcome = sb._Outcome(
+            vals={**job.vals, "stratum_population": [100.0]},
+            counts=pd.DataFrame(
+                {
+                    "draw": [1],
+                    "location": ["P01"],
+                    "reference_date": ["2026-01-05"],
+                    "report_date": ["2026-01-05"],
+                    "count": [50],
+                }
+            ),
+            latent=pd.DataFrame({"day": [0], "location": ["all"]}),
+            cases=50.0,
+        )
+        try:
+            job = co.send(outcome)
+        except StopIteration as stop:
+            return stop.value[0], designs
+
+
+def test_independent_strata_record_their_own_designs():
+    grid = draws.read_grid(GRID_FILE)
+    mixed = set()
+    for seed in range(1, 40):
+        design = _independent_design(grid, seed)
+        out, designs = _run_strata(sb._Batch(grid, seed, 1, 8), design)
+        # The outbreak's shape stays the outer design's.
+        for k in ("strata", "n_places", "n_ages", "strata_link", "weeks"):
+            assert out.design.get(k, design[k]) == design[k]
+        for k in sb.STRATUM_FACTORS:
+            own = [d[k] for d in designs]
+            if len(set(own)) == 1:
+                assert out.design[k] == own[0]
+            else:
+                assert out.design[k] == "mixed"
+                mixed.add(k)
+            sep = "|" if k == "report_weekdays" else ";"
+            assert out.vals[f"stratum_{k}"] == sep.join(map(str, own))
+    assert {"revisions", "bursts", "report_days"} <= mixed
+
+
+def test_the_settings_row_records_the_strata_designs(tmp_path, stand_in):
+    stand_in()
+    files = simulate_batch(GRID_FILE, 33406, 12, tmp_path, weeks=8)
+    settings = pd.read_csv(files["settings"], keep_default_na=False)
+    many = settings["n_places"] * settings["n_ages"] > 1
+    rows = settings[(settings["strata_link"] == "independent") & many]
+    assert len(rows)
+    for _, row in rows.iterrows():
+        for k in ("revisions", "bursts", "report_days", "trajectory"):
+            own = set(str(row[f"stratum_{k}"]).split(";"))
+            want = own.pop() if len(own) == 1 else "mixed"
+            assert row[k] == want
+
+
 def test_settings_flatten_vectors_as_the_engine_does():
     row = sb.flat({"a": [1.5], "b": [1, 2], "c": [], "d": True, "e": "x"})
     assert row == {"a": 1.5, "b": "1;2", "c": "", "d": "TRUE", "e": "x"}
