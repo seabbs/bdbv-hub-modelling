@@ -2395,11 +2395,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`chronos2.training_precision`): fp32, fp16,
-    # bf16, or auto, the device's mixed precision on a CUDA GPU.
+    # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
+    # unless given: the workflow passes it only when it is not
+    # (`finetune.precision`; flowlib.runs.trainer_options).
     parser.add_argument(
-        "--precision",
-        choices=chronos2.PRECISIONS,
-        default=ft.workflow_finetune("precision"),
+        "--precision", choices=chronos2.PRECISIONS, default="fp32"
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
