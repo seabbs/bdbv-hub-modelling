@@ -108,6 +108,8 @@ def test_the_code_names_are_the_files_paths():
         *ft.SIMULATOR,
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
+        # The truth at T the targets take.
+        "packages/nowcastutils/src/nowcastutils/truth.py",
     }
     assert all(name == path for name, path in ft.CODE.items())
     root = Path(__file__).parents[3]
@@ -222,6 +224,7 @@ def test_the_simulator_hashes_its_grid_and_python():
     trainer = {
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
+        "packages/nowcastutils/src/nowcastutils/truth.py",
     }
     assert names - trainer == first
 
