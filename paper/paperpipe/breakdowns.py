@@ -131,7 +131,8 @@ def breakdown_table(
     every = pd.concat([rows.assign(level=LEVEL_ALL), rows], ignore_index=True)
     parts = [every]
     studies = set(rows["study"])
-    if studies & set(POOLED_STUDIES) and rows["target"].nunique() > 1:
+    several = (rows["target"] != rows["target"].iloc[0]).any()
+    if studies & set(POOLED_STUDIES) and several:
         parts.append(every.assign(target=TARGET_ALL))
     by = [*period, "target", "level"]
     table = pd.concat(
