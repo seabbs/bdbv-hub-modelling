@@ -3,10 +3,13 @@
 How to nowcast your own reporting triangle with the Chronos-2 checkpoints we fine-tuned on simulated outbreaks.
 { .page-subtitle }
 
-Each fine-tuned checkpoint is a GitHub release of this repository, `chronos-ft-<hash>`, where the hash is that of the fine-tuning settings.
+This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-2.
+Install the package, then call `chronos_ft.load("latest")` and `chronos_ft.forecast_triangle`.
+
+Each fine-tuning run's selected checkpoint is a GitHub release of this repository, `checkpoint-<run>`.
+Older checkpoints are releases named `chronos-ft-<hash>`, where the hash is that of the fine-tuning settings.
 A release holds a LoRA adapter for Chronos-2, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
 How the checkpoints are made is in the paper's [supporting information](../paper/si.html#fine-tuning).
-Fine-tuning runs locally, not on CI.
 
 ## Install
 
@@ -21,7 +24,12 @@ Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, a
 
 ## Load a checkpoint
 
-`chronos_ft.load` takes `"latest"`, the main fine-tuning run's newest checkpoint (the one the `chronos-main` record names, a local one first), or a settings hash, which pins that checkpoint.
+`chronos_ft.load` takes one of:
+
+- `"latest"`: the checkpoint the `chronos-main` record names, the main fine-tuning run's selected checkpoint;
+- `checkpoint-<run>`: a run's released checkpoint;
+- a settings hash, which pins that checkpoint.
+
 A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
 It downloads the adapter once to `~/.cache/bdbv-hub-modelling/chronos-ft-<hash>`.
 It checks each adapter file against the release's `sha256sums.txt`, on download and on every later use, and fails if one differs.

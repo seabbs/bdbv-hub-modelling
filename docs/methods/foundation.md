@@ -3,13 +3,24 @@
 The `foundation` model and its comparison variants give the hub target's releases to the Chronos-2 time series foundation model[^chronos2].
 { .page-subtitle }
 
+This page is for readers who want to know how the foundation models turn the hub's data into forecasts.
+`foundation` is Chronos-2 fine-tuned on simulated outbreaks ([Fine-tuning](#fine-tuning)), reading the data as a reporting triangle.
 The data and notation are on the [Data methods page](data.md#target-and-notation).
-`foundation` is Chronos-2 fine-tuned on simulated outbreaks ([Fine-tuning](#fine-tuning)) on the reporting-triangle layout.
-The variants the paper compares it with are `foundation_zeroshot` (pretrained weights), `foundation_zeroshot_complete` and `foundation_complete` (complete layout), `foundation_baselinenowcast` and `foundation_zeroshot_baselinenowcast` (baselinenowcast), and `foundation_real` (fine-tuned on real data alone).
-None is fitted to these data: Chronos-2 forecasts in context, from its pretrained weights or a fine-tuned checkpoint.
-Only `foundation` runs in the Fit store and the submission; the variants are run by the paper's workflow alone.
-Each model reads the cadence from the data: one pass on the daily releases gives the daily counts and the weekly hub target, and a task with weekly releases only gives the weekly target.
-The hub model `seabbs-foundation` is set up to submit `foundation` and is off until it is opted in ([Opting in](../submission/opting-in.md)).
+
+| Model | Weights | Layout |
+|---|---|---|
+| `foundation` | fine-tuned on simulations | reporting triangle |
+| `foundation_zeroshot` | pretrained | reporting triangle |
+| `foundation_complete` | fine-tuned on simulations | complete |
+| `foundation_zeroshot_complete` | pretrained | complete |
+| `foundation_baselinenowcast` | fine-tuned on simulations | baselinenowcast |
+| `foundation_zeroshot_baselinenowcast` | pretrained | baselinenowcast |
+| `foundation_real` | fine-tuned on real data alone | reporting triangle |
+
+- None is fitted to these data. Chronos-2 forecasts in context.
+- Only `foundation` runs in the Fit store and the submission. The paper's workflow runs the variants.
+- Each model reads the cadence from the data. Daily releases give daily counts and the weekly hub target. Weekly releases give the weekly target only.
+- The hub model `seabbs-foundation` submits `foundation` once it is opted in ([Opting in](../submission/opting-in.md)).
 
 In brief, each model:
 
@@ -60,8 +71,13 @@ Chronos-2 standardises each series and takes its arcsinh, so counts go in as the
 
 Chronos-2 gives 21 quantiles, from 1% to 99%, of each series at each step ahead.
 Each of the 100 trajectories reads each series and step's quantile function at a uniform level: linear between the quantiles and flat beyond them.
-The levels are coupled at each forecast by one step, `nowcastutils.trajectories.choose_coupling`, which chooses the coupling from the data.
-Its candidates are a Gaussian copula (`couple`), with correlation `rho` between consecutive steps of a series and `s` between series, fitted (`fit_coupling`) over the earlier releases of the latest 14, 28 or 56 days, the Schaake shuffle, each sample ordered as one past window of the series' own reported values (`history_windows`), and comonotone draws (one level per sample and series).
+The levels are coupled at each forecast by `nowcastutils.trajectories.choose_coupling`, which chooses the coupling from the data.
+Its candidates are:
+
+- a Gaussian copula (`couple`), with correlation `rho` between consecutive steps of a series and `s` between series, fitted (`fit_coupling`) over the earlier releases of the latest 14, 28 or 56 days;
+- the Schaake shuffle, each sample ordered as one past window of the series' own reported values (`history_windows`);
+- comonotone draws, one level per sample and series.
+
 The earlier releases are every release in the 70 days before the task's (`coupling_releases`), and the model forecasts the same block at each.
 Each of those forecasts is scored at the steps that are final by the task's release, as normal scores of its randomised PIT (`pit_scores`), which the Gaussian fit reads.
 Each release with at least two before it is a test: every candidate is fitted from what came before it, its draws are scored against what has been reported since (energy score), and the candidate with the lowest mean score is fitted from everything before the task and used.
@@ -69,7 +85,7 @@ A candidate that cannot be fitted at one of the tests (the Schaake shuffle with 
 With nothing to compare on, the Gaussian over the longest window is used when there are two releases to fit it from, else the Schaake shuffle, else independence.
 On the German development half the step's draws give sums over the nowcast days 9 to 15% lower CRPS than independent draws (`nowcasteval.coupling`).
 The chosen coupling, its fit and each candidate's score are written beside a submission (`copula.json`).
-The candidate windows are the only settings; which is used is chosen at each forecast.
+The candidate windows are the only settings.
 Independent and comonotone draws remain as named options (`coupling`) for the supplement.
 
 ## Counts
@@ -102,28 +118,47 @@ The renewal models fit the zones and sum them to their provinces instead ([Healt
 
 The fine-tuned models (`foundation`, `foundation_complete`, `foundation_baselinenowcast`) load one LoRA checkpoint of Chronos-2, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
 The simulations, the training and the checkpoints' scores are in the paper's [supporting information](../paper/si.html#fine-tuning), and how to load a checkpoint is on [Using the fine-tuned model](finetuned-chronos.md).
-The simulator is `nowcastfoundation.simulator` (the design and value draws, then each simulation as the joint PyRenew model in `nowcastrenewal.simulation.outbreak`), run on the grid config `packages/nowcastfoundation/config/finetune/grid.yaml` by the workflow's `simulate_batch` rule; the training blocks are cut by `nowcastfoundation.finetune.training_block`, and the block design and release cadences are `BLOCK_DESIGN` in `nowcastfoundation.finetune.chronos` and `finetune.release_days`; the [workflow README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md) says which rounds a run trains on.
+
+| Part | Where |
+|---|---|
+| Simulator | `nowcastfoundation.simulator`, each simulation the joint PyRenew model in `nowcastrenewal.simulation.outbreak` |
+| Simulation grid | `packages/nowcastfoundation/config/finetune/grid.yaml`, run by the workflow's `simulate_batch` rule |
+| Training blocks | `nowcastfoundation.finetune.training_block` |
+| Block design and release cadences | `BLOCK_DESIGN` in `nowcastfoundation.finetune.chronos`, `finetune.release_days` |
+| Rounds a run trains on | the [workflow README](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#2-fine-tune-rulesfinetunesmk) |
+
+
+### Checkpoints
 
 A checkpoint is named by its settings hash, of the blocks, the code and the training settings.
-The first release, `chronos-ft-2c2b22a03107`, was trained from earlier code, so its hash cannot be reproduced from this repository.
-Later releases are trained from the code here, so retraining from it gives the same hash.
-The workflow stages each checkpoint locally, under the local root as `chronos-slots-<hash>` (with the series bias) or `chronos-ft-<hash>`, with a `sha256sums.txt` of its files, and uploads nothing.
-A run's final checkpoint is released by hand to the run's one release, `checkpoint-<run>`, replaced only when forced (`task workflow:release-checkpoint`, [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
-Earlier checkpoints were released as `chronos-slots-<hash>` or `chronos-ft-<hash>`, which the models still read.
-The models load the main fine-tuning run's newest checkpoint (`hash = "latest"` in `packages/nowcastfoundation/config/finetune.toml`); a settings hash there pins one checkpoint instead.
-A checkpoint staged on this machine is read first, then its release (`BDBV_OUTPUT_SOURCE`: `local`, `release` or `local-then-release`, the default).
-The main run is the paper's `live_run` in `paper/workflow/config.yaml`.
-Each time it stages a checkpoint, the local `chronos-main` record names it (rule `promote_main`); `task workflow:release-chronos-main` uploads that record to the release `chronos-main`.
-Ablation runs never change `chronos-main`, so the models never take their checkpoints.
-With no `chronos-main` record, the lookup fails rather than take another run's checkpoint.
-`source` in `packages/nowcastfoundation/config/finetune.toml` says where the checkpoint is read from: `github` (the release), `huggingface` (a Hugging Face Hub repository at a pinned revision holding the same files) or `local` (a training segment folder).
-A checkpoint read from the Hub is the same checkpoint as its release, so it keys the same stored fits.
-The checkpoint's hash and adapter SHA-256 key the stored fits, so a new release refits the fine-tuned models, and each stored fit records the checkpoint it used.
-The adapter is downloaded once and checked against `sha256sums.txt` and the settings hash.
-The fit store resolves the release once per run, with the workflow's GitHub token, and passes its hash to every fit in `BDBV_CHRONOS_FT`.
-If GitHub cannot be reached, building a model fails rather than fall back to a checkpoint downloaded before.
-A fit whose adapter cannot be downloaded is stored as failed, and the fit store keeps it until its inputs change.
-Such fits are retried by running the Fit store workflow with `retry_failed` (`gh workflow run fit-store.yml -R seabbs/bdbv-hub-modelling -f retry_failed=true -f models="foundation foundation"`).
+Retraining from this repository gives the same hash.
+The first release, `chronos-ft-2c2b22a03107`, was trained from earlier code, so its hash cannot be reproduced.
+
+- The workflow stages each checkpoint locally as `chronos-slots-<hash>` (with the series bias) or `chronos-ft-<hash>`, with a `sha256sums.txt`, and uploads nothing.
+- Each run reports the checkpoint with the lowest held-out loss.
+- That checkpoint is released by hand to the run's one release, `checkpoint-<run>`, and replaced only when forced (`task workflow:release-checkpoint`, see [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
+- Older checkpoints released as `chronos-slots-<hash>` or `chronos-ft-<hash>` can still be read.
+
+### Which checkpoint the models load
+
+- By default (`hash = "latest"` in `packages/nowcastfoundation/config/finetune.toml`) the models load the checkpoint the `chronos-main` record names. A settings hash there pins one checkpoint instead.
+- `chronos-main` names the main run's reported checkpoint, or its newest staged one while it trains (rule `promote_main`). The main run is `live_run` in `paper/workflow/config.yaml`.
+- `task workflow:release-chronos-main` uploads the record. Ablation runs never change it.
+- With no `chronos-main` record, the lookup fails rather than take another run's checkpoint.
+- A checkpoint staged on this machine is read first, then its release (`BDBV_OUTPUT_SOURCE`: `local`, `release` or `local-then-release`, the default).
+- `source` in `finetune.toml` says where to read it from: `github` (the release), `huggingface` (a Hugging Face Hub repository at a pinned revision with the same files) or `local` (a training segment folder). A Hub copy keys the same stored fits as its release.
+
+### Downloads and the fit store
+
+- The adapter is downloaded once and checked against `sha256sums.txt` and the settings hash.
+- The checkpoint's hash and adapter SHA-256 key the stored fits, so a new checkpoint refits the fine-tuned models. Each stored fit records its checkpoint.
+- The fit store resolves the release once per run and passes its hash to every fit in `BDBV_CHRONOS_FT`.
+- If GitHub cannot be reached, building a model fails rather than fall back to an older download.
+- A fit whose adapter cannot be downloaded is stored as failed until its inputs change. To retry, run the Fit store workflow with `retry_failed`:
+
+  ```sh
+  gh workflow run fit-store.yml -R seabbs/bdbv-hub-modelling -f retry_failed=true -f models="foundation foundation"
+  ```
 
 ## Limitations
 

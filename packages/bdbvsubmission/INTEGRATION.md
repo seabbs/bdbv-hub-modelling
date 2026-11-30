@@ -1,26 +1,30 @@
-# Plugging the submission CI into the main repo
+# How the submission CI calls the main repository
 
-The bundle drops into `seabbs/bdbv-hub-modelling` as `packages/bdbvsubmission/` plus `.github/`.
-`packages/bdbvsubmission/` is its own small uv project with only the standard library.
-The workflows call the main repo only through the `bdbvhub` CLI, whose command is set by `FORECAST_CLI` (default `uv run bdbvhub`), and through `packages/bdbvsubmission/steps/validate_hub.R`, the hub's own checks (hubValidations), which also run as a live test.
-`packages/bdbvsubmission/fixtures/fake_bdbvhub.py` implements everything below on fixture data.
-It is the reference for the interface, and `packages/bdbvsubmission/run_dry.sh` runs the whole workflow against it.
+This page is for anyone changing the interface between the submission workflows and the `bdbvhub` command.
+The workflows call the main repository only through the `bdbvhub` command and the hub's own checks.
+To check a change end to end, run `task submission:dry`.
 
-## What exists and what is needed
+- `packages/bdbvsubmission/` is its own small uv project with only the standard library.
+- `FORECAST_CLI` sets the command (default `uv run bdbvhub`).
+- `packages/bdbvsubmission/steps/validate_hub.R` runs the hub's own checks (hubValidations), which also run as a live test.
+- `packages/bdbvsubmission/fixtures/fake_bdbvhub.py` implements every command below on fixture data. It is the reference for the interface.
+- `packages/bdbvsubmission/run_dry.sh` runs the whole workflow against it.
 
-| command | status in the main repo | used by |
+## Commands
+
+| Command | Used by | Notes |
 | --- | --- | --- |
-| `bdbvhub data --ref <hub sha>` | exists. Reads `GITHUB_TOKEN`. | `prepare` |
-| `bdbvhub fit-store unpack --model randomwalk --origin <as_of> --out <fit>`, then `bdbvhub nowcast --config randomwalk --fit <fit> --vintage <as_of> --out <dir>` | exists | `prepare` (random walk candidate and baseline), from the walk's stored forecast |
-| `bdbvhub metadata --model <model> --out <dir>` | exists | `gate` |
-| `packages/bdbvsubmission/steps/validate_hub.R <hub> <csv> <yml>`, with `CHECK_WINDOW=true` | exists | `gate`, through `packages/bdbvsubmission/steps/validate_hub.sh` |
-| `bdbvhub fit ...` | done (`bdbvhub.submission.fitting`; `main` runs the chosen renewal model and `renewalsp` the model fitted to each province on its own, `nowcastrenewal.forecaster`) | `fit` |
-| `nowcast --config <c> --fit <dir>` | done | `fit` |
-| `bdbvhub plot-submission ...` | done, `plots.plot_submission` | every candidate |
-| `bdbvhub plot-ppc --ppc <ppc.json> --out <png>` | done, a thin wrapper on `ppc.plot_ppc` | candidates whose `ppc.json` is available |
-| `bdbvhub --version` | done | `run.json`, the PR body |
-| `bdbvhub coherence --vintage <as_of> --out <json>` | done | `prepare` (data coherence check) |
-| `bdbvhub fit-store archive --store <dir> --origin <as_of> --reference-date <date> --out <csv.gz>` | done, `evaluation.store_archive` | `record`, after the ledger push and the docs (`archive_candidates.sh`): the hub file every candidate would submit, for the ledger |
+| `bdbvhub data --ref <hub sha>` | `prepare` | Reads `GITHUB_TOKEN`. |
+| `bdbvhub fit-store unpack --model randomwalk --origin <as_of> --out <fit>`, then `bdbvhub nowcast --config randomwalk --fit <fit> --vintage <as_of> --out <dir>` | `prepare` | The random walk candidate and baseline, from the walk's stored forecast. |
+| `bdbvhub metadata --model <model> --out <dir>` | `gate` | |
+| `packages/bdbvsubmission/steps/validate_hub.R <hub> <csv> <yml>`, with `CHECK_WINDOW=true` | `gate` | Through `packages/bdbvsubmission/steps/validate_hub.sh`. |
+| `bdbvhub fit ...` | `fit` | `bdbvhub.submission.fitting`. `main` runs the chosen renewal model and `renewalsp` the per-province model (`nowcastrenewal.forecaster`). |
+| `nowcast --config <c> --fit <dir>` | `fit` | |
+| `bdbvhub plot-submission ...` | every candidate | `plots.plot_submission`. |
+| `bdbvhub plot-ppc --ppc <ppc.json> --out <png>` | candidates with a `ppc.json` | A thin wrapper on `ppc.plot_ppc`. |
+| `bdbvhub --version` | `run.json`, the PR body | |
+| `bdbvhub coherence --vintage <as_of> --out <json>` | `prepare` | The data coherence check. |
+| `bdbvhub fit-store archive --store <dir> --origin <as_of> --reference-date <date> --out <csv.gz>` | `record` | `evaluation.store_archive`. Runs after the ledger push and the docs (`archive_candidates.sh`) and writes the hub file every candidate would submit. |
 
 ### `bdbvhub fit`
 
@@ -272,35 +276,22 @@ output/ci/
                      candidate), pr-body.md, pr-title.txt, pr-outcome.txt
 ```
 
-Add `output/` to `.gitignore` if it is not already there.
-
 ## Fit key
 
 A fitted candidate's key is the fit store's (`bdbvhub.store.store.fit_key`): the task at the round's origin, the model and its sampler settings, the BVDOutbreakSize release, the code the fit runs and the locked dependencies.
-It is defined in that one place, which is the lesson from BVDOutbreakSize's cache-key drift.
+It is defined in that one place only.
 The submission's task at a vintage is the store's (`backtest.vintage_task`), so the same code and data give the same key.
 
-## Taskfile
+## Tasks
 
-Suggested additions:
-
-```yaml
-  ci-test:
-    desc: Test the submission CI scripts
-    dir: ci
-    cmds:
-      - uv run ruff check src tests fixtures
-      - uv run mypy
-      - uv run pytest -q
-  ci-dry:
-    desc: Dry run of the submission workflow on fixture data
-    cmds:
-      - packages/bdbvsubmission/run_dry.sh {{.CLI_ARGS}}
-```
+| Task | What it does |
+| --- | --- |
+| `task submission:test` | Lint, type-check and test the submission CI scripts. |
+| `task submission:dry` | Dry-run the submission workflow on fixture data. |
 
 ## Checks and thresholds
 
-Thresholds are in `packages/bdbvsubmission/policy.toml`, and the policy is described on the docs' Submissions page.
+Thresholds are in `packages/bdbvsubmission/policy.toml`, and the [Submission workflow](https://samabbott.co.uk/bdbv-hub-modelling/submission/workflow/) page describes the policy.
 In short, problems are handled rather than failed on:
 
 - **fail** (rules a candidate out): a file the hub would reject (schema, values, samples, hubValidations) or a fit past BVDOutbreakSize's failure thresholds (R-hat 1.1, ESS 25, divergent draws 5%), or no diagnostics from a sampled fit;

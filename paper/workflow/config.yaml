@@ -69,17 +69,27 @@ synthetic:
   simulations_per_seed: 20
   # Draws per forecast of each model on the held-out simulations.
   samples: 1000
-  # Example simulations for the SI figure (`paperfigs.sim_examples`),
-  # from the workflow's validation round (`rounds_dir`), each `<seed>-<n>`
-  # with its label.
+  # Example simulations for the SI figure (`paperfigs.sim_examples`) and
+  # the main simulation figure (`paperfigs.sim_figures`), from one of the
+  # grid's training rounds (`round`, in `grid_rounds.rounds` under
+  # `rounds_dir`). Each is `<seed>-<n>` of that round's seeds; `main` is
+  # the main figure's example and each pick has its label.
   examples:
+    round: 34
+    main: 33439-0012
     picks:
-      - [33325-0008, Multi-wave over 53 weeks]
-      - [33300-0001, Concentrated spread]
-      - [33300-0014, Bunched reports]
-      - [33300-0010, Delay slowdown]
-      - [33300-0002, Places by age groups]
-      - [33300-0003, Poisson observations]
+      - [33402-0007, Multi-wave]
+      - [33439-0010, Large endemic outbreak]
+      - [33402-0019, Small sharp outbreak]
+      - [33439-0013, Most reported on the day]
+      - [33402-0003, Long delays]
+      - [33402-0011, Delay slowdown]
+      - [33439-0016, Walking delay with revisions]
+      - [33402-0006, Strong weekday effect]
+      - [33402-0013, Outages and withdrawals]
+      - [33402-0010, Over-reporting bursts]
+      - [33439-0015, Weekly reporting]
+      - [33402-0002, Fixed report days by place]
   # The simulations of each run's seeds, whose settings give the grid's
   # realised values.
   simulations:

@@ -208,12 +208,15 @@ def finetuned_spec(record: Path | str) -> str:
     return checkpoint_spec(json.loads(settings.read_text()))
 
 
-def training_summary(prefixes: Sequence[int]) -> dict[str, str]:
+def training_summary(
+    prefixes: Sequence[int], validation: int | None = None
+) -> dict[str, str]:
     """Return the final run's checkpoints as the paper quotes them.
 
     The learning rate falls linearly to zero over the last prefix, so a
     checkpoint at `n` of `N` simulations is taken at `1 - n / N` of the
-    starting rate.
+    starting rate. `validation` is the size of the validation set that
+    chooses the checkpoint, the first simulations of the validation round.
     """
     *earlier, last = [int(n) for n in prefixes]
 
@@ -230,6 +233,7 @@ def training_summary(prefixes: Sequence[int]) -> dict[str, str]:
         "first_rate": rate(first),
         "penultimate": f"{penultimate:,}",
         "penultimate_rate": rate(penultimate),
+        **({"validation": f"{validation:,}"} if validation else {}),
     }
 
 
@@ -262,12 +266,14 @@ def write_summary(
     realdata_after: str | None = None,
     prefixes: Sequence[int] = (),
     selections: Mapping[str, Mapping[str, Any]] | None = None,
+    validation: int | None = None,
 ) -> None:
     """Write every study's numbers as Quarto metadata under `results`.
 
     `prefixes` are the final run's checkpoints, in simulations; the paper
-    quotes them, and the learning rate at the first and last but one
-    (`training_summary`), under `training`.
+    quotes them, the learning rate at the first and last but one and the
+    validation set's size, `validation` (`training_summary`), under
+    `training`.
 
     `selections` are the final run's (`finetuned`) and the real-data
     run's (`realdata`) selection records: each reports its checkpoint
@@ -286,7 +292,7 @@ def write_summary(
     chosen = selections or {}
     training = (
         {
-            **training_summary(prefixes),
+            **training_summary(prefixes, validation),
             **reported_summary(chosen.get("finetuned")),
         }
         if prefixes

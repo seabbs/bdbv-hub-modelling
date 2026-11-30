@@ -240,13 +240,9 @@ def test_development_synthetic_set_is_the_validation_round() -> None:
     )
 
 
-def test_the_daily_reference_is_the_german_configs_daily_baseline(
-    tmp_path,
-) -> None:
-    from paperpipe.config import daily_baseline
+def test_german_daily_scores_are_relative_to_the_random_walk_nowcast() -> None:
+    # The German config's daily baseline is the checkpoint comparisons'
+    # reference only; the paper scores every target against REFERENCE.
+    import paperpipe.config as config
 
-    toml = tmp_path / "germany.toml"
-    toml.write_text('[scoring]\ndaily_baseline = "foundation_zeroshot"\n')
-    assert daily_baseline({"germany": {"config": str(toml)}}) == (
-        "foundation_zeroshot"
-    )
+    assert not hasattr(config, "daily_baseline")
