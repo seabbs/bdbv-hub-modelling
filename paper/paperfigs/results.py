@@ -1006,15 +1006,16 @@ def ours_results(
 
 
 def _hub_colours(order: Sequence[str], drawn: Sequence[str]) -> dict[str, str]:
-    """Return each row's colour: its own, or one of `_DRAWN` if drawn."""
+    """Return each row's colour: its own, or one of `_DRAWN` if drawn.
+
+    A drawn model without a colour of its own (a hub's model under its
+    hub id) takes a spare one, so its forecasts can be told apart.
+    """
     out = {m: _colour(m, order) for m in order}
-    spare = iter(_DRAWN)
-    used = set(out.values())
+    spare = (c for c in _DRAWN if c not in set(out.values()))
     for m in drawn:
-        if out.get(m, NEUTRAL) == NEUTRAL or m in ("BDBVHub-baseline",):
-            if m in ("KIT-frozen_baseline", "BDBVHub-baseline"):
-                continue
-            out[m] = next(c for c in spare if c not in used)
+        if out.get(m, NEUTRAL) == NEUTRAL:
+            out[m] = next(spare)
     return out
 
 
@@ -1317,7 +1318,7 @@ def hub_results(
                     ax,
                     rows,
                     tr,
-                    marked_in(drawn, rows),
+                    [m for m in drawn if m in set(rows["model"])],
                     colours,
                     widths,
                     step,
@@ -1519,9 +1520,3 @@ def hub_results(
             handles.insert(3, Line2D([], [], **_LATEST, label="Latest data"))
     _key(fig, handles, ncol=len(handles))
     return fig
-
-
-def marked_in(drawn: Sequence[str], rows: pd.DataFrame) -> list[str]:
-    """Return the drawn models that have rows, in their order."""
-    have = set(rows["model"])
-    return [m for m in drawn if m in have]

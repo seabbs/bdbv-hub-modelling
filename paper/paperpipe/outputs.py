@@ -380,7 +380,13 @@ def _figures(
         names=PLACE_NAMES.get(study),
     )
     results = ours_results(
-        main, shown_fc, observations, truth, series, models=shown, **parts
+        main,
+        shown_fc,
+        observations,
+        truth,
+        series,
+        models=shown or OURS,
+        **parts,
     )
     if study == "synthetic":
         # Outbreaks are many, so scores break down by scenario factor.
