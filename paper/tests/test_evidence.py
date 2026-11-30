@@ -584,7 +584,7 @@ def test_a_development_run_refuses_ebola_evidence(tmp_path) -> None:
 
     rows = tmp_path / "si-copula.csv"
     _si_copula().to_csv(rows, index=False)
-    with pytest.raises(ValueError, match="held out"):
+    with pytest.raises(ValueError, match="paper run"):
         main(
             [
                 "evidence",
@@ -830,3 +830,169 @@ def test_a_paper_evidence_run_fails_without_selections(tmp_path) -> None:
     # The live run is selected; its ablation's run is not.
     with pytest.raises(ValueError, match="but nobiases has no selection"):
         cli.main(args)
+
+
+def test_the_summaries_join_their_round_s_settings() -> None:
+    from paperpipe.evidence import SIM_SETTINGS, with_settings
+
+    summaries = pd.DataFrame(
+        {"outbreak": ["34400-0001", "34400-0002"], "strata": [1, 4]}
+    )
+    settings = pd.DataFrame(
+        {
+            "outbreak": ["34400-0001", "34400-0002"],
+            "strata": ["single", "places"],
+            "delay_family": ["gamma", "lognormal"],
+            "host": ["archie", "archie"],
+        }
+    )
+    got = with_settings(summaries, settings, 34)
+    assert list(got["outbreak"]) == ["34400-0001", "34400-0002"]
+    # The summaries' strata count stays; the settings' layout is renamed.
+    assert list(got["strata"]) == [1, 4]
+    assert list(got["layout"]) == ["single", "places"]
+    assert list(got["delay_family"]) == ["gamma", "lognormal"]
+    assert set(got["round"]) == {34}
+    # Only the settings the figures read join.
+    assert "host" not in got
+    assert "delay_family" in SIM_SETTINGS
+
+
+def test_the_realism_step_joins_the_rounds_settings(tmp_path) -> None:
+    from paperpipe.__main__ import main
+
+    germany = tmp_path / "germany.csv"
+    _germany_stats().to_csv(germany, index=False)
+    summaries, folders = [], []
+    for r in (34, 35):
+        sims = tmp_path / f"r{r}" / "sims"
+        sims.mkdir(parents=True)
+        out = tmp_path / f"r{r}" / "summaries" / "outbreaks.csv"
+        out.parent.mkdir()
+        ids = [f"{30000 + 100 * r}-0001", f"{30000 + 100 * r}-0002"]
+        pd.DataFrame({"outbreak": ids, "zero_share": [0.1, 0.3]}).to_csv(
+            out, index=False
+        )
+        pd.DataFrame({"outbreak": ids, "shocks": ["none", "backlog"]}).to_csv(
+            sims / f"settings-{30000 + 100 * r}.csv", index=False
+        )
+        summaries.append(str(out))
+        folders.append(str(sims))
+    sims_out, ref = tmp_path / "sims.csv", tmp_path / "ref.csv"
+    main(
+        [
+            "realism",
+            "--germany",
+            str(germany),
+            "--out-sims",
+            str(sims_out),
+            "--out-reference",
+            str(ref),
+            "--sims",
+            *folders,
+            "--",
+            *summaries,
+        ]
+    )
+    got = pd.read_csv(sims_out)
+    assert list(got["round"]) == [34, 34, 35, 35]
+    assert list(got["shocks"]) == ["none", "backlog"] * 2
+
+
+def test_the_simulation_numbers_are_quantiles_over_the_rounds() -> None:
+    from paperpipe.evidence import SIM_NUMBERS, sims_numbers
+
+    sims = pd.DataFrame(
+        {
+            "outbreak": [f"o{i}" for i in range(101)],
+            "round": [34, 35, 36, 37, 39, 40, 41, 42] * 12 + [34] * 5,
+            **{name: np.linspace(0, 1, 101) for name in SIM_NUMBERS},
+        }
+    )
+    got = sims_numbers(sims)
+    assert got["n"] == 101
+    assert got["rounds"] == "34 to 37 and 39 to 42"
+    assert got["label"] == ""
+    assert "101 simulations" in got["note"]
+    for name in SIM_NUMBERS:
+        assert got[name] == {"q5": 0.05, "q50": 0.5, "q95": 0.95}
+
+
+def test_the_layer_figures_and_numbers_wait_then_draw(tmp_path) -> None:
+    from paperpipe.evidence import SIM_LAYERS
+
+    out = write_evidence(
+        dict.fromkeys(EVIDENCE),
+        tmp_path / "si",
+        tmp_path / "fig",
+        tmp_path / "e.yml",
+    )
+    for layer in SIM_LAYERS:
+        assert (tmp_path / "fig" / f"sim-layer-{layer}.png").is_file()
+    sims = out["evidence"]["sims"]
+    assert sims["label"].startswith("Not yet available")
+    assert sims["n"] == "(not yet available)"
+    path = tmp_path / "sims.csv"
+    pd.DataFrame(
+        {
+            "outbreak": ["a", "b", "c"],
+            "round": [34, 35, 36],
+            "delay_q50": [1.0, 2.0, 3.0],
+            "delay_family": ["gamma", "gamma", "lognormal"],
+        }
+    ).to_csv(path, index=False)
+    out = write_evidence(
+        {**dict.fromkeys(EVIDENCE), "sim_summaries": path},
+        tmp_path / "si",
+        tmp_path / "fig",
+        tmp_path / "e.yml",
+    )
+    assert out["evidence"]["sims"]["n"] == 3
+    assert out["evidence"]["sims"]["label"] == ""
+    assert (tmp_path / "fig" / "sim-layer-delays.png").stat().st_size > 10_000
+
+
+def test_summaries_without_matching_settings_fail() -> None:
+    from paperpipe.evidence import with_settings
+
+    summaries = pd.DataFrame({"outbreak": ["34400-0001", "34400-0002"]})
+    unmatched = pd.DataFrame(
+        {"outbreak": ["34400-0001"], "delay_family": ["gamma"]}
+    )
+    with pytest.raises(ValueError, match="34400-0002"):
+        with_settings(summaries, unmatched, 34)
+    doubled = pd.DataFrame(
+        {
+            "outbreak": ["34400-0001", "34400-0001", "34400-0002"],
+            "delay_family": ["gamma", "lognormal", "gamma"],
+        }
+    )
+    with pytest.raises(ValueError, match="34400-0001"):
+        with_settings(summaries, doubled, 34)
+
+
+def test_a_round_without_settings_files_names_its_folder(tmp_path) -> None:
+    from paperpipe.__main__ import _round_summaries
+
+    sims = tmp_path / "r0" / "sims"
+    sims.mkdir(parents=True)
+    out = tmp_path / "r0" / "summaries" / "outbreaks.csv"
+    out.parent.mkdir()
+    pd.DataFrame({"outbreak": ["00000-0001"]}).to_csv(out, index=False)
+    with pytest.raises(FileNotFoundError, match=str(sims)):
+        _round_summaries(out, sims)
+    pd.DataFrame({"outbreak": ["00000-0001"], "shocks": ["none"]}).to_csv(
+        sims / "settings-00000.csv", index=False
+    )
+    # Round 0 is a round, not a missing one.
+    assert set(_round_summaries(out, sims)["round"]) == {0}
+
+
+def test_an_all_missing_summary_is_not_yet_available() -> None:
+    from paperpipe.evidence import NOT_YET, SIM_NUMBERS, sims_numbers
+
+    name = SIM_NUMBERS[0]
+    sims = pd.DataFrame({"round": [34, 34], name: [np.nan, np.nan]})
+    assert sims_numbers(sims)[name] == dict.fromkeys(
+        ("q5", "q50", "q95"), NOT_YET
+    )

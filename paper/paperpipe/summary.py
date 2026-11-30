@@ -39,7 +39,7 @@ __all__ = [
 
 SCOPES: dict[str, tuple[str, str]] = {
     "germany": ("development period", "test period"),
-    "ebola": ("release backtest before the scored rounds", "scored rounds"),
+    "ebola": ("development rounds", "test rounds"),
     "synthetic": ("development simulations", "held-out simulations"),
 }
 """Each study's development and scored parts, as the text names them."""
@@ -306,9 +306,8 @@ def write_summary(
     on, quoted by the SI.
     `finetuned` is the fine-tuned checkpoint the `_ft` models loaded, or
     `pending` while the final run has published none.
-    A study the run leaves out, as the held-out Ebola study in a
-    development run, has no entry: the text quotes its numbers only in
-    the sections it hides then.
+    A study the run leaves out has no entry: the text quotes its numbers
+    only in the sections it hides then.
     """
     pin = finetuned or PENDING
     chosen = selections or {}

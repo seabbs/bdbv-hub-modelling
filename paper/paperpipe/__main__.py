@@ -13,7 +13,8 @@ Steps, in workflow order:
 - `figures` and `score-tables`: main-text and SI outputs;
 - `evidence`: SI tables, figures and numbers from evidence branches;
 - `progress`: a fine-tuning run's progress figure, from its own tables;
-- `realism`: the grid's simulations against the German development half;
+- `realism`: the grid's simulations, with their settings, against the
+  German development half;
 - `pairing`: the walks' scores with and without pairing, summarised;
 - `coupling`: Chronos-2's Ebola trajectories under each coupling;
 - `renewal-variants`: the renewal variants compared on the Ebola rounds;
@@ -27,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -51,6 +53,7 @@ from paperpipe.evidence import (
     EVIDENCE,
     check_selected,
     realism_reference,
+    with_settings,
     write_evidence,
 )
 from paperpipe.meta import baseline_of, read_meta, write_meta
@@ -217,7 +220,7 @@ def _evidence(a: argparse.Namespace) -> None:
     ebola = [n for n in EBOLA_EVIDENCE if paths[n] is not None]
     if a.mode != "paper" and ebola:
         raise ValueError(
-            "The Ebola study is held out of development runs, so a "
+            "The Ebola analyses run only in a paper run, so a "
             f"{a.mode} run cannot read {', '.join(ebola)}."
         )
     pairs = dict(c.split("=", 1) for c in a.comparison)
@@ -281,8 +284,39 @@ def _progress(a: argparse.Namespace) -> None:
     plt.close(fig)
 
 
+def _round_of(path: Path) -> int | None:
+    """Return the round of a round's file or folder, `r<round>/...`."""
+    for part in reversed(path.parts):
+        if found := re.fullmatch(r"r(\d+)", part):
+            return int(found[1])
+    return None
+
+
+def _round_summaries(summaries: Path, sims: Path | None) -> pd.DataFrame:
+    """Return a round's summaries, joined with its settings when given."""
+    frame = pd.read_csv(summaries, low_memory=False)
+    round_ = _round_of(summaries.parent)
+    if sims is None:
+        return frame if round_ is None else frame.assign(round=round_)
+    files = sorted(sims.glob("settings-*.csv"))
+    if not files:
+        raise FileNotFoundError(f"no settings-*.csv in {sims}")
+    settings = pd.concat(
+        [pd.read_csv(f, low_memory=False) for f in files], ignore_index=True
+    )
+    found = _round_of(sims)
+    return with_settings(frame, settings, round_ if found is None else found)
+
+
 def _realism(a: argparse.Namespace) -> None:
-    sims = pd.concat([pd.read_csv(p) for p in a.summaries], ignore_index=True)
+    folders = a.sims or [None] * len(a.summaries)
+    sims = pd.concat(
+        [
+            _round_summaries(p, f)
+            for p, f in zip(a.summaries, folders, strict=True)
+        ],
+        ignore_index=True,
+    )
     sims.to_csv(a.out_sims, index=False)
     realism_reference(pd.read_csv(a.germany), sims).to_csv(a.out_reference)
 
@@ -544,6 +578,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--germany", type=Path, required=True)
     p.add_argument("--out-sims", type=Path, required=True)
     p.add_argument("--out-reference", type=Path, required=True)
+    p.add_argument(
+        "--sims",
+        type=Path,
+        nargs="+",
+        help="Each round's simulation folder, in the summaries' order.",
+    )
     p.set_defaults(run=_realism)
 
     p = sub.add_parser("pairing")
