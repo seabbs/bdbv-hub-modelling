@@ -112,9 +112,8 @@ finetune:
   sources: null
   univariate_share: 0.2
   # Days after the cut-off a training block's horizon, and so the loss,
-  # runs to (null: the whole horizon, to the end of the fourth week after
-  # the cut-off's week, which covers the 28-day German forecasts and the
-  # Ebola hub's 3-week targets). Checkpoint scoring covers every horizon.
+  # runs to (null: the whole horizon, AHEAD_WEEKS past the cut-off's
+  # week). Checkpoint scoring covers every horizon.
   loss_horizon_days: null
   # Cases a block needs reported across its places in the 28 days up to
   # its cut-off, from what is known at the cut-off, to be trained on

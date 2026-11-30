@@ -346,7 +346,8 @@ $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
 $$
 where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a target with no truth at $T$ or a lag series' known future value, so the loss is over the unmasked cells.
-- The loss covers the nowcast steps and every step to the end of the fourth week after the cut-off's week, so it covers every horizon we score.
+- The loss covers the nowcast steps and every step to the end of the fourth week after the cut-off's week.
+  This is every horizon we forecast.
 
 #### Learning rates
 

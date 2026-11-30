@@ -107,7 +107,7 @@ def test_the_card_states_the_loss_horizon() -> None:
     whole = {k: v for k, v in SETTINGS.items() if k != "loss_horizon_days"}
     card = _card(settings=whole)
     assert "None" not in card
-    assert "the loss covers the whole horizon, to four weeks ahead" in card
+    assert "the loss covers the whole horizon." in card
     assert "the loss covers 7 days after the cut-off" in _card()
 
 

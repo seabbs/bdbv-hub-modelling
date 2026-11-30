@@ -44,38 +44,57 @@ def test_training_blocks_and_their_loss_run_to_day_28(source, cut):
     assert block is not None
     step = ft.DAYS_PER_STEP[source]
     padded = ft._pad(block, ft.CONTEXT, days, step)
-    # Targets past the context are the loss's: it is taken where they are
-    # observed. The nowcast steps end at the cut-off's step; the steps of
-    # the 28 days after it follow, all but a last binned step that is not
-    # complete by the end of the fourth week after the cut-off's week.
     ahead = padded["context"][: block["n_targets"], ft.CONTEXT :]
-    last = block["nowcast"] + -(-(FORECAST_DAYS - step + 1) // step)
-    assert padded["prediction_length"] >= last
-    assert np.isfinite(ahead[:, :last]).all()
+    # Every step that ends within 28 days after the cut-off has a target.
+    within = [
+        i
+        for i in range(ahead.shape[1])
+        if (i - block["nowcast"] + 1) * step <= FORECAST_DAYS
+    ]
+    assert len(within) == block["nowcast"] + FORECAST_DAYS // step
+    assert np.isfinite(ahead[:, within]).all()
 
 
-def test_held_out_blocks_run_as_far_as_training_blocks(tmp_path, monkeypatch):
+def _steps(pairs) -> list[int]:
+    """Steps past the context with a target, per block."""
+    return [
+        int(np.isfinite(b["context"][: b["n_targets"], ft.CONTEXT :]).sum())
+        for _, b in pairs
+    ]
+
+
+@pytest.fixture
+def sims(tmp_path):
     from sim_rounds import sim_dir
 
+    return tmp_path, sim_dir(tmp_path)
+
+
+def test_held_out_blocks_match_training_blocks_on_the_whole_horizon(
+    sims, monkeypatch
+):
     from nowcastfoundation.finetune.stream import cut, cut_in_workers
 
-    def steps(pairs):
-        # Steps past the context with a target to score, per block.
-        return [
-            int(np.isfinite(b["context"][: b["n_targets"], ft.CONTEXT :]).sum())
-            for _, b in pairs
-        ]
+    path, ids = sims
+    days = CONFIG["finetune"]["loss_horizon_days"]
+    assert days is None
+    monkeypatch.setattr(ft, "LOSS_HORIZON_DAYS", days)
+    train = cut(path, ids, 1, 6)
+    # The held-out set is cut by the trainer's workers.
+    held, _ = cut_in_workers(None, path, ids, 1, 6, parts=3)
+    assert _steps(held) == _steps(train)
 
-    ids = sim_dir(tmp_path)
+
+def test_the_whole_horizon_scores_more_steps_than_a_week(sims, monkeypatch):
+    from nowcastfoundation.finetune.stream import cut
+
+    path, ids = sims
     monkeypatch.setattr(
         ft, "LOSS_HORIZON_DAYS", CONFIG["finetune"]["loss_horizon_days"]
     )
-    train = cut(tmp_path, ids, 1, 6)
-    # The held-out set is cut by the trainer's workers, as training blocks.
-    held, _ = cut_in_workers(None, tmp_path, ids, 1, 6, parts=3)
-    assert steps(held) == steps(train)
+    whole = _steps(cut(path, ids, 1, 6))
     monkeypatch.setattr(ft, "LOSS_HORIZON_DAYS", 7)
-    week = cut(tmp_path, ids, 1, 6)
-    longer = [a - b for a, b in zip(steps(train), steps(week), strict=True)]
+    week = _steps(cut(path, ids, 1, 6))
+    longer = [a - b for a, b in zip(whole, week, strict=True)]
     assert all(d >= 0 for d in longer)
     assert any(d > 0 for d in longer)
