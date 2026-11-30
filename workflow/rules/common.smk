@@ -210,6 +210,54 @@ unit_stamps = SCORING.unit_stamps
 land_tables = SCORING.land_tables
 
 
+# The validation simulations a checkpoint is scored on (evaluate.smk's
+# validation rules).
+VALIDATION = SC["validation"]
+
+
+def validation_scored_seeds(run):
+    """The validation seeds whose batches hold the scored simulations."""
+    seeds = TRAINING.validation_seeds(run)
+    return seeds[: -(-VALIDATION["outbreaks"] // SIM["batch"])]
+
+
+def validation_sims(wc):
+    """The run's batches of those seeds (rule fetch_batch)."""
+    return [
+        f"{RUNS[wc.run].dir}/sims/{kind}-{seed}.{ext}"
+        for seed in validation_scored_seeds(wc.run)
+        for kind, ext in (("counts", "csv.gz"), ("settings", "csv"))
+    ]
+
+
+def synthetic_device(device):
+    """The runner's device option: the CPU, else what torch finds."""
+    return "cpu" if device == "cpu" else "auto"
+
+
+# From realdata.smk: the runs on real data alone.
+def realdata_inputs(wc=None):
+    """What `finetune_realdata` asks of each real run: every checkpoint,
+    its German unit, the run's tables and German report, the reported
+    checkpoint's selection (its lowest held-out loss on the held-out
+    real dates) and, once chosen, that checkpoint staged locally."""
+    out = []
+    for name in TRAINING.real_runs():
+        run = RUNS[name]
+        ns = run.ft["prefixes"]
+        out += [f"{run.train}/n{n}/settings.json" for n in ns]
+        out += [f"{run.dir}/scores/{GERMANY_UNIT}/n{n}.done" for n in ns]
+        out += [
+            f"{run.dir}/reports/checkpoint-scores.csv",
+            f"{run.dir}/reports/horizon-scores.csv",
+            f"{run.dir}/reports/german/index.html",
+            TRAINING.selection(name),
+        ]
+        if (n := selected(name)) is not None:
+            out.append(f"{run.train}/n{n}/published.json")
+    return out
+
+
 # The Hugging Face Hub upload (rules/publish.smk `publish_hf`).
 def hf_repo():
     """The Hub repository `publish_hf` uploads to, from packages/nowcastfoundation/config/finetune.toml

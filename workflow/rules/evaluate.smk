@@ -265,30 +265,9 @@ rule run_progress:
 # forecasts to four weeks, by level, with coverage. For reporting and the
 # checkpoint curves only: the reported checkpoint is the lowest held-out
 # loss (rule select_checkpoint). The test round is never read.
-VALIDATION = SC["validation"]
 RUN_SYNTHETIC = (
     "PYTHONPATH=paper uv run --group chronos python paper/scripts/run_synthetic.py"
 )
-
-
-def validation_scored_seeds(run):
-    """The validation seeds whose batches hold the scored simulations."""
-    seeds = TRAINING.validation_seeds(run)
-    return seeds[: -(-VALIDATION["outbreaks"] // SIM["batch"])]
-
-
-def validation_sims(wc):
-    """The run's batches of those seeds (rule fetch_batch)."""
-    return [
-        f"{RUNS[wc.run].dir}/sims/{kind}-{seed}.{ext}"
-        for seed in validation_scored_seeds(wc.run)
-        for kind, ext in (("counts", "csv.gz"), ("settings", "csv"))
-    ]
-
-
-def synthetic_device(device):
-    """The runner's device option: the CPU, else what torch finds."""
-    return "cpu" if device == "cpu" else "auto"
 
 
 rule validation_synthetic_base:

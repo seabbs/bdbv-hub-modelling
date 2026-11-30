@@ -225,7 +225,9 @@ if FLOW.host_outputs:
             germany=GERMANY_CLI,
             germany_root_config=GERMANY["config"],
             args=f"--config {GERMANY['config']} --data {GERMANY['data']}",
-            units=" ".join(FLOW.germany_units()),
+            units=lambda w, input: " ".join(
+                u.removesuffix(".done") for u in input.units
+            ),
             record=" ".join(f"--record {r}" for r in FINETUNED),
             out=lambda w, output: Path(output[0]).parent,
         shell:
@@ -697,7 +699,7 @@ rule pairing_ebola:
         env=FORECAST.env,
         bdbv=BDBV,
         python=PYTHON,
-        data=EBOLA["data"],
+        data=lambda w, input: Path(input[0]).parent,
         config=EBOLA["config"],
         out=lambda w, output: Path(output.scores).parent,
     shell:
