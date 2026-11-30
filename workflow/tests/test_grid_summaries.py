@@ -156,7 +156,7 @@ def test_the_share_after_80_days_is_read_for_simulations_as_for_germany():
     c = _withdrawn_counts()
     late = c.iloc[:1].assign(
         report_date=c["reference_date"].iloc[0] + pd.Timedelta(days=90),
-        count=16 * 70,
+        count=20 * 70,
     )
     s = gs.series_stats(pd.concat([c, late], ignore_index=True))
     assert s["after_80_share"] == 0.5

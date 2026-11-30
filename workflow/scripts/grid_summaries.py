@@ -212,7 +212,8 @@ def series_stats(counts: pd.DataFrame) -> dict:
     `counts` has `reference_date`, `report_date` (dates) and `count`, the
     change reported on that report date. As the sim-realism audit: delays
     pooled over reference dates, of the net count at each delay with net
-    withdrawals dropped (`net_by_delay`), the withdrawals over the final
+    withdrawals dropped (`net_by_delay`), with the share after 80 days,
+    the withdrawals over the final
     count (`withdrawn`), the weekday amplitude the largest over
     the smallest weekday mean of the final count over its centred 7-day
     mean, and weekly growth over weeks with at least 10 cases.
@@ -225,6 +226,7 @@ def series_stats(counts: pd.DataFrame) -> dict:
     for q in (50, 90, 99):
         out[f"delay_q{q}"] = delay_quantile(by_delay, q / 100)
     out["day0_share"] = float(by_delay.get(0, 0) / total)
+    out["after_80_share"] = float(by_delay[by_delay.index > 80].sum() / total)
     final_count = counts["count"].sum()
     out["withdrawn"] = (
         float(-counts["count"].clip(upper=0).sum() / final_count)

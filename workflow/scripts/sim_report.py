@@ -89,7 +89,8 @@ def germany(triangle: Path, split: str) -> pd.DataFrame:
     """Return the German development half's series statistics.
 
     Reference dates from `DEV_FIRST` to the day before `split`. Delay
-    quantiles are within 80 days; `after_80_share` is the rest. One row
+    quantiles are within 80 days; `after_80_share` (`gs.series_stats`,
+    read for the simulations too) is the rest. One row
     per statistic: the national series, and the medians over states and
     over age groups.
     """
@@ -104,12 +105,6 @@ def germany(triangle: Path, split: str) -> pd.DataFrame:
             for k, v in gs.series_stats(within).items()
             if k.startswith("delay_q")
         }
-        total = c["count"].sum()
-        s["after_80_share"] = (
-            float(c.loc[c["delay"] > 80, "count"].sum() / total)
-            if total > 0
-            else np.nan
-        )
         if loc == "DE" and age == "00+":
             kind = "national"
         elif age == "00+":
