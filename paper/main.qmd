@@ -479,7 +479,7 @@ German nowcast hub, our models, one row per model ranked by score, the developme
 ::: {#fig-germany-hub}
 ![](build/figures/main/germany-hub.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, one row per model ranked by (A), the development period above the test period. (A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares; (B) mean national WIS, as stacked dispersion, overprediction and underprediction; (C) 50% and 95% coverage; (D) pairwise relative WIS by horizon; (E) by location level, at the hub's horizons. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, one row per model ranked by (A), the development period above the test period, on the forecasts every model made at the hub's horizons. (A) Mean WIS relative to the random walk nowcast; (B) mean national WIS, as stacked dispersion, overprediction and underprediction; (C) 50% and 95% coverage; (D) relative WIS by horizon; (E) by location level (national, states and age groups). @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
@@ -508,7 +508,7 @@ Ebola forecasting hub, our models: forecasts of every hub round, each from the l
 ::: {#fig-ebola-hub}
 ![](build/figures/main/ebola-hub.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model, one row per model ranked by (A). (A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares; (B) mean national WIS, as stacked dispersion, overprediction and underprediction; (C) 50% and 90% coverage; (D) pairwise relative WIS by horizon; (E) by location level, at the hub's horizons. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model, one row per model ranked by (A). (A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares; (B) forecasts each model shares with the random walk nowcast; (C) mean national WIS, as stacked dispersion, overprediction and underprediction; (D) 50% and 90% coverage; (E) pairwise relative WIS by horizon; (F) by location level (national, provinces and zones), at the hub's horizons. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.

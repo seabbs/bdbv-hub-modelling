@@ -942,6 +942,12 @@ German nowcast hub, variants of our models in the layout of the main results fig
 The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
+::: {#fig-germany-si-hub-pairwise}
+![](build/figures/si/germany-si-hub-pairwise.png)
+
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-hub but scored pairwise on the forecasts each pair shares, so each model is scored on all it made. (A) Pairwise relative WIS against the random walk nowcast; (B) forecasts each model shares with the random walk nowcast; (C) mean national WIS; (D) 50% and 95% coverage; (E) pairwise relative WIS by horizon; (F) by location level. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
 ::: {#tbl-germany-scores}
 {{< include build/tables/main/germany-scores.md >}}
 
