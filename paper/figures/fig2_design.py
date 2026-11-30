@@ -70,12 +70,6 @@ OUT = Path(__file__).resolve().parent / "fig2-design"
 ROOT = Path(__file__).resolve().parents[2]
 GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
 
-# The real-data checkpoint's German validation dates: the last nowcast
-# dates of its window, `validation_dates` of
-# packages/nowcastfoundation/config/finetune.toml `[realdata_germany]` on
-# paper-code (7), read here when the tree's settings carry it.
-VALIDATION_DATES = 7
-
 # The simulated data's sizes, as on paper-code: the fine-tune trains on
 # `finetune.outbreaks` simulations of workflow/config.yaml (6,400, eight
 # rounds of 800); the trainer monitors its loss, and chooses the reported
@@ -116,19 +110,17 @@ def realdata_train_end() -> str:
     """Return the last German nowcast date the real-data model trains on.
 
     Its window's nowcast dates run to the last whose truth is in by its
-    `as_of` (`realdata_window`, `cut_dates`); the last `VALIDATION_DATES`
-    validate. Every earlier date trains, the overlap masked, or with a
-    `purge_days` setting those at least that many days before the first
-    validation date (`realtasks.split_cuts`).
+    `as_of` (`realdata_window`, `cut_dates`); the last `validation_dates`
+    validate. Every earlier date trains, the overlap masked
+    (`realtasks.split_cuts`).
     """
     window = realdata_window()
-    n = getattr(window, "validation_dates", VALIDATION_DATES)
-    gap = getattr(window, "purge_days", 0) or 1
+    n = window.validation_dates
     last = dt.date.fromisoformat(
         cut_dates("2021-01-01", window.truth_until)[-1]
     )
     first_validation = last - dt.timedelta(days=n - 1)
-    return (first_validation - dt.timedelta(days=gap)).isoformat()
+    return (first_validation - dt.timedelta(days=1)).isoformat()
 
 
 ALL_BIASES = ("same", "parent")
