@@ -482,10 +482,13 @@ def _staged(tag: str, prefix: str) -> Checkpoint | None:
 
 
 def _main_release_of(spec: str) -> str | None:
-    """Return the run's release the main record names for `spec`, if any."""
+    """Return the run's release the main record names for `spec`, if any.
+
+    None with no record; a malformed one raises (`main_release`).
+    """
     try:
         record = main_release()
-    except (LookupError, ValueError):
+    except LookupError:
         return None
     if record.get("spec") != spec or record["tag"] == release_tag(spec):
         return None
@@ -539,7 +542,11 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         if record["tag"] != release_tag(checkpoint):
             release = str(record["tag"])
     if spec.startswith(RUN_RELEASE_PREFIX):
-        endpoints.reads_local(False, f"{spec} is a release")
+        if endpoints.source() == "local":
+            raise FileNotFoundError(
+                f"{spec} is a release, and the output source is local only "
+                f"({endpoints.SOURCE_ENV})."
+            )
         release = spec
         url = f"{FINETUNED_URL}/{spec}/settings.json"
         try:
