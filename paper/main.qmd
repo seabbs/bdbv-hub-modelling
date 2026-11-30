@@ -173,6 +173,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 ::: {.callout-note title="Plan"}
 - Group attention has no explicit mechanism to represent which lagged series belong to which place's count series, or which places are related, such as a region and the places within it, as they are all in one block (Foundation model).
+- Chronos-2 may learn some of these relations from the data, but we do not tell it them.
 - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (Figure 1C; Supporting Information, *Attention biases*).
 - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
 - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
@@ -206,7 +207,8 @@ Teams without the capacity to set up specialist models could also use them direc
 - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
 - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
 - We cut up to 32 training blocks of different sizes from each simulated outbreak.
-- We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data. The variations include:
+- We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
+  The variations include:
   - Blocks can be daily, 3-day or weekly.
   - Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums.
   - In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub's first release did. This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lag values for earlier dates.
