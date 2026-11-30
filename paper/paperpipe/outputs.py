@@ -41,7 +41,6 @@ from paperfigs.plots import (
     rows_of_target,
     si_place_dots,
     si_scores_by_factor,
-    si_scores_by_finetune_size,
     si_scores_by_location_horizon,
     si_wis_over_time,
 )
@@ -77,8 +76,6 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-factors",
             "si-factors-log",
             "si-wis-over-time",
-            # TRANSITIONAL: main's paper text still reads it.
-            "si-finetune-size",
             "si-results-crps",
         ),
     },
@@ -107,10 +104,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 }
 """Figure names of each study, for the main text and the SI."""
 
-JOINT_STUDIES: Final = ("synthetic", "ebola")
+JOINT_STUDIES: Final = ("ebola",)
 """Studies whose sample trajectories are also scored jointly: the Ebola
-hub, whose submissions are trajectories, and (TRANSITIONAL) the
-synthetic study, whose joint table main's paper text still reads."""
+hub, whose submissions are trajectories."""
 
 MAIN_TABLES: Final = ("scores",)
 """Main-text tables of every study; the synthetic study adds `grid`."""
@@ -263,7 +259,7 @@ def _figures(
 
     if study == "synthetic":
         # Outbreaks are many, so scores break down by scenario factor.
-        # The fine-tune's checkpoints appear only in their own figure.
+        # The fine-tune's checkpoints are left out.
         factors = _factors(locations)
         main = drop_checkpoints(scores)
         panels_ = pick_outbreaks(
@@ -285,7 +281,6 @@ def _figures(
                 main, factors, baseline, col="rel_log_score"
             ),
             "si-wis-over-time": si_wis_over_time(main),
-            "si-finetune-size": si_scores_by_finetune_size(scores, baseline),
         }
     national = _national(study, forecasts, nowcasts)
     daily = {}

@@ -112,8 +112,9 @@ def test_development_writes_main_and_si_outputs(development: Path) -> None:
         assert list((development / "figures" / "si").glob(f"{study}-*.png"))
         assert list((development / "tables" / "si").glob(f"{study}-*.csv"))
     assert (development / "tables" / "main" / "synthetic-grid.csv").is_file()
-    joint = development / "tables" / "main" / "synthetic-joint.md"
-    assert "rel_energy_log" in joint.read_text()
+    # The SI includes these whatever the run's studies.
+    for name in ("coupling", "renewal-variants"):
+        assert (development / "tables" / "si" / f"{name}.md").is_file()
     design = development / "tables" / "si" / "grid.md"
     assert "Infections" in design.read_text()
     assert (development / "figures" / "si" / "sim-examples.png").is_file()

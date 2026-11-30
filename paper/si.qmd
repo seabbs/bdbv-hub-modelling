@@ -1175,7 +1175,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ![Each score of `randomwalknowcast` with the rolling $\rho_p$ relative to no pairing on the Ebola hub, by level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level's places and weeks on the log scale.](build/figures/si/copula-impact.png){#fig-copula-impact}
 
 ::: {#tbl-coupling}
-*Held out until the paper run.*
+{{< include build/tables/si/coupling.md >}}
 
 Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 :::
@@ -1192,7 +1192,7 @@ Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws 
 :::
 
 ::: {#tbl-renewal-variants}
-*Held out until the paper run.*
+{{< include build/tables/si/renewal-variants.md >}}
 
 Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
 :::
