@@ -425,35 +425,47 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Sensitivity analyses
 
 ::: {.callout-note title="Plan"}
-- We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts, with the draws as the nowcast's uncertainty, both zero-shot and fine-tuned, with no further fine-tuning (@fig-design C).
-- Its 7-day sums up to the cut-off were the random walk nowcast's draws, and Chronos-2 saw their median.
-- Zero-shot, this is how the Ebola hub teams that use foundation models use them [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
-- The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.
-- We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases, and compared it with the model fine-tuned on simulations (@fig-design A).
-- The real data are finite, so we trained over repeated passes through them, as many as give the simulated fine-tune's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-- The real-data fine-tune has no validation simulations, so we held out its last 7 German nowcast dates, 27 November to 3 December 2021, as a validation set and report the checkpoint with the lowest loss on them.
-- Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases, with only the same-place attention bias, and with only the parent and child attention biases (@fig-design A).
-- We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (@fig-design A).
-- For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing, and scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling, with each cell's draws shuffled on its own and sorted into one rank per trajectory, by level.
-- We compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places, on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
-- We scored the real-data fine-tune on the German test period, and on the Ebola rounds after its last training release.
-- We compared the other three attention bias setups with the fine-tuned model by validation loss and by German development scores, and the model without delay information by German development scores only, as its validation loss is on complete counts and so not like for like.
-- We set the copula weight on the Ebola release backtest before the Ebola study was held out, and its prior after (Supporting Information, *Choices tuned on development data*).
-- We scored the other comparisons as in the case study they apply to, relative to its baseline.
+- **A nowcast as input.**
+  - We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts, with the draws as the nowcast's uncertainty, both zero-shot and fine-tuned, with no further fine-tuning (@fig-design C).
+  - Its 7-day sums up to the cut-off were the random walk nowcast's draws, and Chronos-2 saw their median.
+  - Zero-shot, this is how the Ebola hub teams that use foundation models use them [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.
+
+- **Fine-tuning on real data.**
+  - We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases, and compared it with the model fine-tuned on simulations (@fig-design A).
+  - The real data are finite, so we trained over repeated passes through them, as many as give the simulated fine-tune's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+  - The real-data fine-tune has no validation simulations, so we held out its last 7 German nowcast dates as a validation set and report the checkpoint with the lowest loss on them.
+  - We scored the real-data fine-tune on the German test period, and on the Ebola rounds after its last training release.
+
+- **Attention bias and delay ablations.**
+  - Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases, with only the same-place attention bias, and with only the parent and child attention biases (@fig-design A).
+  - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (@fig-design A).
+  - We compared the other three attention bias setups with the fine-tuned model by validation loss and by German development scores, and the model without delay information by German development scores only, as its validation loss is on complete counts and so not like for like.
+
+- **Ebola hub comparisons.**
+  - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing, and scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling, with each cell's draws shuffled on its own and sorted into one rank per trajectory, by level.
+  - We compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places, on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
+  - We set the copula weight on the Ebola release backtest before the Ebola study was held out, and its prior after (Supporting Information, *Choices tuned on development data*).
+
+- **Scoring.**
+  - We scored the other comparisons as in the case study they apply to, relative to its baseline.
 :::
 
 ### Implementation
 
 ::: {.callout-note title="Plan"}
-- We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
-- `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
-- `nowcastfoundation` holds the simulation grid, the Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@Ansari2025; @Hu2021].
-- `nowcastbaselines` holds the random walks, our JAX port of baselinenowcast and the copula that pairs places [@Johnson2025].
-- `nowcasteval` scores forecasts by level and over releases with scoringrules, checked against scoringutils, and makes the score figures [@zanetta_scoringrules_2024; @bosse2022scoringutils].
-- `nowcastgermany` and `nowcastbdbv` give each case study's data as forecast tasks.
-- `bdbvhub` and `bdbvsubmission` fit, store and check forecasts, and submit them to the Ebola hub through an automated, gated workflow.
-- A Snakemake workflow runs the evaluation from the raw data to every figure and table, and we release the simulations and fine-tuned checkpoints.
-- We built dashboards to monitor the simulations and fine-tuning as they ran, and used them throughout development (Supporting Information, *Monitoring fine-tuning*).
+- **Software packages.**
+  - We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
+  - `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
+  - `nowcastfoundation` holds the simulation grid, the Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@Ansari2025; @Hu2021].
+  - `nowcastbaselines` holds the random walks, our JAX port of baselinenowcast and the copula that pairs places [@Johnson2025].
+  - `nowcasteval` scores forecasts by level and over releases with scoringrules, checked against scoringutils, and makes the score figures [@zanetta_scoringrules_2024; @bosse2022scoringutils].
+  - `nowcastgermany` and `nowcastbdbv` give each case study's data as forecast tasks.
+  - `bdbvhub` and `bdbvsubmission` fit, store and check forecasts, and submit them to the Ebola hub through an automated, gated workflow.
+
+- **Workflow and monitoring.**
+  - A Snakemake workflow runs the evaluation from the raw data to every figure and table, and we release the simulations and fine-tuned checkpoints.
+  - We built dashboards to monitor the simulations and fine-tuning as they ran, and used them throughout development (Supporting Information, *Monitoring fine-tuning*).
 :::
 
 ## Results
