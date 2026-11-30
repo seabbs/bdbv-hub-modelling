@@ -195,3 +195,28 @@ def test_a_published_revision_never_moves(
     names = [name for name, _, _ in api.calls]
     assert "upload_folder" not in names
     assert "create_tag" not in names
+
+
+def test_the_card_reads_the_7_day_check_the_workflow_writes(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    # rules/evaluate.smk's `seven-day.json` holds the check under
+    # `seven_day`, beside the device and time it took
+    # (workflow/scripts/evaluate_offloaded.py).
+    check = {
+        "ratio": 1.0008,
+        "inside90": 0.8958,
+        "rough": 0.061,
+        "rough_truth": 0.101,
+        "rough_ratio": 0.605,
+        "n": 24575,
+    }
+    (checkpoint / hp.SEVEN_DAY_FILE).write_text(
+        json.dumps({"seven_day": check, "device": "cpu", "seconds": 519.6})
+    )
+    card = (
+        hp.build_folder(checkpoint, tmp_path / "hf") / CARD_FILE
+    ).read_text()
+    assert "90% of the daily sums" in card
+    assert "24,575 steps" in card or "24575 steps" in card
+    assert card.count(NOT_EVALUATED) == 0
