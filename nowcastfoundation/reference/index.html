@@ -46096,8 +46096,7 @@ OUT records what was done.</p>
 <span class="normal">109</span>
 <span class="normal">110</span>
 <span class="normal">111</span>
-<span class="normal">112</span>
-<span class="normal">113</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_folder</span><span class="p">(</span>
+<span class="normal">112</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_folder</span><span class="p">(</span>
     <span class="n">checkpoint</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">scores</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -46138,11 +46137,10 @@ OUT records what was done.</p>
         <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">sha</span><span class="si">}</span><span class="s2">  </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="se">\n</span><span class="s2">"</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">sha</span> <span class="ow">in</span> <span class="n">sums</span><span class="p">)</span>
     <span class="p">)</span>
     <span class="n">settings</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">out</span> <span class="o">/</span> <span class="s2">"settings.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">())</span>
-    <span class="n">evaluation</span> <span class="o">=</span> <span class="n">CardEvaluation</span><span class="p">(</span>
-        <span class="n">_json</span><span class="p">(</span><span class="n">checkpoint</span> <span class="o">/</span> <span class="n">SIDECAR</span><span class="p">),</span>
-        <span class="n">_json</span><span class="p">(</span><span class="n">checkpoint</span> <span class="o">/</span> <span class="n">SEVEN_DAY_FILE</span><span class="p">),</span>
-        <span class="n">scores</span><span class="p">,</span>
-    <span class="p">)</span>
+    <span class="c1"># The workflow writes the check under `seven_day`, beside the device</span>
+    <span class="c1"># and the time it took (workflow/scripts/evaluate_offloaded.py).</span>
+    <span class="n">seven_day</span> <span class="o">=</span> <span class="n">_json</span><span class="p">(</span><span class="n">checkpoint</span> <span class="o">/</span> <span class="n">SEVEN_DAY_FILE</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"seven_day"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="n">evaluation</span> <span class="o">=</span> <span class="n">CardEvaluation</span><span class="p">(</span><span class="n">_json</span><span class="p">(</span><span class="n">checkpoint</span> <span class="o">/</span> <span class="n">SIDECAR</span><span class="p">),</span> <span class="n">seven_day</span><span class="p">,</span> <span class="n">scores</span><span class="p">)</span>
     <span class="n">card</span> <span class="o">=</span> <span class="n">model_card</span><span class="p">(</span>
         <span class="n">settings</span><span class="p">,</span>
         <span class="nb">tuple</span><span class="p">(</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">sums</span> <span class="k">if</span> <span class="n">s</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="ow">in</span> <span class="n">ADAPTER_FILES</span><span class="p">),</span>
@@ -46172,7 +46170,8 @@ OUT records what was done.</p>
 
         <p>Upload a built folder to a Hub repository as the revision <code>tag</code>.</p>
 <p>The repository is made if it is missing. The commit is tagged <code>tag</code>;
-an existing tag is an error, so a published revision never moves.</p>
+an existing tag is an error before anything is committed, so a
+published revision, and the repository's head, never move.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -46277,9 +46276,33 @@ an existing tag is an error, so a published revision never moves.</p>
     </table>
 
 
+<p><span class="doc-section-title">Raises:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="ValueError">ValueError</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>If the repository already has the tag <code>tag</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/hubpublish.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">116</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">115</span>
+<span class="normal">116</span>
 <span class="normal">117</span>
 <span class="normal">118</span>
 <span class="normal">119</span>
@@ -46312,11 +46335,20 @@ an existing tag is an error, so a published revision never moves.</p>
 <span class="normal">146</span>
 <span class="normal">147</span>
 <span class="normal">148</span>
-<span class="normal">149</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">upload</span><span class="p">(</span><span class="n">folder</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">repo</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">149</span>
+<span class="normal">150</span>
+<span class="normal">151</span>
+<span class="normal">152</span>
+<span class="normal">153</span>
+<span class="normal">154</span>
+<span class="normal">155</span>
+<span class="normal">156</span>
+<span class="normal">157</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">upload</span><span class="p">(</span><span class="n">folder</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">repo</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">tag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">token</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Upload a built folder to a Hub repository as the revision `tag`.</span>
 
 <span class="sd">    The repository is made if it is missing. The commit is tagged `tag`;</span>
-<span class="sd">    an existing tag is an error, so a published revision never moves.</span>
+<span class="sd">    an existing tag is an error before anything is committed, so a</span>
+<span class="sd">    published revision, and the repository's head, never move.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -46333,11 +46365,19 @@ an existing tag is an error, so a published revision never moves.</p>
 <span class="sd">    -------</span>
 <span class="sd">    str</span>
 <span class="sd">        The commit's hash.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If the repository already has the tag `tag`.</span>
 <span class="sd">    """</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">huggingface_hub</span><span class="w"> </span><span class="kn">import</span> <span class="n">HfApi</span>
 
     <span class="n">api</span> <span class="o">=</span> <span class="n">HfApi</span><span class="p">(</span><span class="n">token</span><span class="o">=</span><span class="n">token</span><span class="p">)</span>
     <span class="n">api</span><span class="o">.</span><span class="n">create_repo</span><span class="p">(</span><span class="n">repo</span><span class="p">,</span> <span class="n">repo_type</span><span class="o">=</span><span class="s2">"model"</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">refs</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">list_repo_refs</span><span class="p">(</span><span class="n">repo</span><span class="p">,</span> <span class="n">repo_type</span><span class="o">=</span><span class="s2">"model"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">tag</span> <span class="ow">in</span> <span class="p">{</span><span class="n">t</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">refs</span><span class="o">.</span><span class="n">tags</span><span class="p">}:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">repo</span><span class="si">}</span><span class="s2"> already has the revision </span><span class="si">{</span><span class="n">tag</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
     <span class="n">commit</span> <span class="o">=</span> <span class="n">api</span><span class="o">.</span><span class="n">upload_folder</span><span class="p">(</span>
         <span class="n">folder_path</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">folder</span><span class="p">),</span>
         <span class="n">repo_id</span><span class="o">=</span><span class="n">repo</span><span class="p">,</span>
@@ -46370,15 +46410,7 @@ an existing tag is an error, so a published revision never moves.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/hubpublish.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">152</span>
-<span class="normal">153</span>
-<span class="normal">154</span>
-<span class="normal">155</span>
-<span class="normal">156</span>
-<span class="normal">157</span>
-<span class="normal">158</span>
-<span class="normal">159</span>
-<span class="normal">160</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">160</span>
 <span class="normal">161</span>
 <span class="normal">162</span>
 <span class="normal">163</span>
@@ -46415,7 +46447,15 @@ an existing tag is an error, so a published revision never moves.</p>
 <span class="normal">194</span>
 <span class="normal">195</span>
 <span class="normal">196</span>
-<span class="normal">197</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">197</span>
+<span class="normal">198</span>
+<span class="normal">199</span>
+<span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build a checkpoint's Hub folder and, unless a dry run, upload it."""</span>
     <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">prog</span><span class="o">=</span><span class="s2">"publish-hf"</span><span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"checkpoint"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">Path</span><span class="p">)</span>
