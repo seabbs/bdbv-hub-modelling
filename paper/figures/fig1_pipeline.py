@@ -21,7 +21,10 @@ The panels are:
   and below them the attention biases (`nowcastfoundation.series_bias`)
   on a map of the places and in the group-attention grid;
 - D, forecasting with the fine-tuned model
-  (`nowcastfoundation.forecaster.chronos_sampler`).
+  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
+  quantiles for each place and step, the coupling that joins the cells
+  (`nowcastutils.trajectories.couple`, picked by `choose_coupling`), and
+  sampled trajectories through the nowcast and forecast.
 
 Units are points at the final size, 6.5 inches wide, so font sizes are
 the printed sizes. Panels are laid out in `WIDTH`, and `Svg.render`
@@ -31,6 +34,7 @@ adds a white margin of `MARGIN` on every side.
 from __future__ import annotations
 
 import argparse
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -847,30 +851,80 @@ def panel_c(g: Svg, oy: float) -> float:
     return attention_biases(g, y + 4)
 
 
+# Panel D's sketch: three places (rows) and seven steps drawn, three
+# trajectories, and the normal scores of their levels. Each trajectory
+# has a level per place and step; the rows move together and each row
+# changes slowly across steps, as a coupling joins them.
+D_STEPS = 7
+D_ROWS = ("C", "A", "B")
+D_DRAWS = ("#13306f", ACCENT, "#7f9be3")
+D_Z = (
+    (
+        (1.1, 1.3, 1.5, 1.4, 1.6, 1.8, 1.7),
+        (0.8, 1.0, 1.3, 1.2, 1.3, 1.5, 1.6),
+        (1.2, 1.1, 1.4, 1.6, 1.5, 1.7, 1.9),
+    ),
+    (
+        (0.1, -0.1, 0.0, 0.2, 0.1, -0.1, 0.1),
+        (0.3, 0.1, 0.2, 0.0, 0.2, 0.3, 0.1),
+        (-0.1, 0.0, -0.2, 0.1, 0.0, -0.2, 0.0),
+    ),
+    (
+        (-0.9, -1.1, -1.3, -1.5, -1.4, -1.6, -1.8),
+        (-0.7, -1.0, -1.1, -1.3, -1.5, -1.4, -1.6),
+        (-1.1, -1.2, -1.0, -1.4, -1.6, -1.7, -1.5),
+    ),
+)
+
+
+def _phi(z: float) -> float:
+    """Return the standard normal distribution function at `z`."""
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def _grid(
+    g: Svg, x: float, y: float, cw: float, rh: float
+) -> list[tuple[float, float, float]]:
+    """Draw panel D's place by step cells; return each row's x, top, height.
+
+    Each row is marked in its place's colour, as in B and C.
+    """
+    rows = []
+    for r, name in enumerate(D_ROWS):
+        top = y + r * (rh + 2)
+        g.rect(x - 5, top, 2.2, rh, fill=PLACE[name], rx=0.6)
+        for c in range(D_STEPS):
+            g.rect(x + c * cw, top, cw, rh, fill=PANEL, stroke="white", sw=0.6)
+        rows.append((x, top, rh))
+    return rows
+
+
 def panel_d(g: Svg, oy: float) -> float:
-    """Draw panel D, forecasting with the fine-tuned model."""
+    """Draw panel D, forecasting with the fine-tuned model.
+
+    Chronos-2 gives each place and step its quantiles; a coupling
+    (`nowcastutils.trajectories.couple`) draws levels that join the
+    cells, the Gaussian copula, the Schaake shuffle or comonotone draws,
+    picked by the energy score (`choose_coupling`); each trajectory reads
+    every cell's quantiles at its level.
+    """
     g.label(0, oy + 9, "D", "Forecasting with the fine-tuned model")
     top = oy + 18
-    h = 58.0
-    gap = 18.0
-    widths = [86.0, 86.0, 104.0]
+    h = 84.0
+    gap = 14.0
+    widths = [78.0, 100.0, 118.0]
     widths.append(WIDTH - sum(widths) - 3 * gap)
     xs = [0.0]
     for w in widths[:-1]:
         xs.append(xs[-1] + w + gap)
-    labels = [
-        "latest data",
-        "Chronos-2",
-        "quantiles \u2192 draws",
-        "predictions",
-    ]
+    labels = ["Chronos-2", "quantiles", "copula", "trajectories"]
     for k, (x, w, lab) in enumerate(zip(xs, widths, labels, strict=True)):
         g.rect(
             x,
             top,
             w,
             h,
-            fill=PANEL if k == 1 else "white",
+            fill=PANEL if k == 0 else "white",
             stroke=LINE,
             sw=0.7,
             rx=3,
@@ -880,73 +934,96 @@ def panel_d(g: Svg, oy: float) -> float:
         )
         if k:
             g.line(x - gap + 2, top + h / 2, x - 2, top + h / 2, arrow="ah")
-    # Stage 1: the latest data, laid out as in B.
-    cw, rh = 7.0, 6.0
-    rows = lag_rows(10, 8, 5, 3)
-    _block(g, xs[0] + (widths[0] - 70) / 2, top + 20, 10, cw, rh, rows)
-    # Stage 2: the model and its adapter.
-    x2, w2 = xs[1], widths[1]
+    # Stage 1: the latest data, laid out as in B, into the fine-tuned model.
+    x1, w1 = xs[0], widths[0]
+    cw, rh = 6.0, 5.0
+    bx = x1 + (w1 - 10 * cw) / 2
+    bottom = _block(g, bx, top + 19, 10, cw, rh, lag_rows(10, 8, 5, 3))
+    g.line(x1 + w1 / 2, bottom + 3, x1 + w1 / 2, bottom + 12, arrow="ah")
     g.rect(
-        x2 + w2 / 2 - 34,
-        top + 25,
-        68,
-        15,
+        x1 + 6,
+        bottom + 14,
+        w1 - 12,
+        14,
         fill=ACCENT_SOFT,
         stroke=ACCENT,
         sw=0.9,
         rx=2,
     )
     g.text(
-        x2 + w2 / 2,
-        top + 35.5,
-        "+ adapter \u00b7 biases",
-        size=SMALL,
+        x1 + w1 / 2,
+        bottom + 23.5,
+        "+ adapter · biases",
+        size=SMALL - 0.5,
         anchor="middle",
         fill=ACCENT,
         weight="bold",
     )
-    # Stage 3: a quantile function read at a uniform level.
+    # Stage 2: each place and step's quantiles, 1% to 99% with the
+    # middle half and median marked, wider at later steps.
+    gy, grh = top + 19, 13.0
+    x2, w2 = xs[1], widths[1]
+    qcw = (w2 - 18) / D_STEPS
+    for gx, ty, hh in _grid(g, x2 + 11, gy, qcw, grh):
+        for c in range(D_STEPS):
+            cx, cy = gx + (c + 0.5) * qcw, ty + hh / 2
+            k = (0.3 + 0.65 * c / (D_STEPS - 1)) * hh / 2 / 2.33
+            g.line(cx, cy - k * 2.33, cx, cy + k * 2.33, stroke=ACCENT, sw=0.5)
+            g.rect(
+                cx - 1.6, cy - k * 0.67, 3.2, 2 * k * 0.67, fill=ACCENT, rx=0.4
+            )
+            g.line(cx - 1.6, cy, cx + 1.6, cy, stroke="white", sw=0.5)
+    # Stage 3: each trajectory's level in every cell, joined across
+    # places and steps by the coupling.
     x3, w3 = xs[2], widths[2]
-    px, py, pw, ph = x3 + 24, top + 18, w3 - 36, 30.0
-    g.line(px, py + ph, px + pw, py + ph, stroke=MUTED, sw=0.6)
-    g.line(px, py, px, py + ph, stroke=MUTED, sw=0.6)
-    g.text(px + pw + 2, py + ph + 2.5, "u", size=SMALL, fill=MUTED)
-    g.text(px - 3, py + 6, "Q(u)", size=SMALL, anchor="end", fill=MUTED)
-    levels = [
-        0.01,
-        0.05,
-        0.1,
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.7,
-        0.8,
-        0.9,
-        0.95,
-        0.99,
-    ]
-    pts = []
-    for u in levels:
-        q = 0.5 + 0.32 * ((u - 0.5) / 0.5) ** 3 + 0.16 * (u - 0.5)
-        pts.append((px + u * pw, py + ph - (0.08 + 0.84 * q) * ph))
-    g.poly(pts, stroke=ACCENT, sw=1.1)
-    for x, y in pts:
-        g.add(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="1.1" fill="{ACCENT}"/>')
-    ux, uy = pts[levels.index(0.7)]
-    g.line(ux, py + ph, ux, uy, stroke=FG, sw=0.7, dash="1.5 1.5")
-    g.line(ux, uy, px, uy, stroke=FG, sw=0.7, dash="1.5 1.5", arrow="ah")
-    # Stage 4: the nowcast up to the latest data and the forecast after.
+    ucw = (w3 - 18) / D_STEPS
+    for r, (gx, ty, hh) in enumerate(_grid(g, x3 + 11, gy, ucw, grh)):
+        for t, colour in enumerate(D_DRAWS):
+            pts = [
+                (
+                    gx + (c + 0.5) * ucw,
+                    ty + hh - (0.08 + 0.84 * _phi(D_Z[t][r][c])) * hh,
+                )
+                for c in range(D_STEPS)
+            ]
+            g.poly(pts, stroke=colour, sw=0.8)
+            for px, py in pts:
+                g.add(
+                    f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1" '
+                    f'fill="{colour}"/>'
+                )
+    ny = gy + 3 * (grh + 2) + 5
+    g.text(
+        x3 + w3 / 2,
+        ny,
+        "Gaussian · Schaake · comonotone",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
+    g.text(
+        x3 + w3 / 2,
+        ny + 7.5,
+        "picked by energy score",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
+    # Stage 4: country C's trajectories, each its quantiles read at its
+    # levels, through the nowcast up to the latest data and the forecast
+    # after.
     x4, w4 = xs[3], widths[3]
-    fx, fy, fw, fh = x4 + 10, top + 24, w4 - 20, 28.0
+    fx, fy, fw, fh = x4 + 8, top + 27, w4 - 16, 48.0
     n, last, latest = 14, 6, 9
     step = fw / (n - 1)
     base = [12, 13, 15, 18, 20, 24, 27, 30, 32, 34, 35, 35, 34, 33]
     reported = [12, 13, 15, 18, 20, 23, 24, 20, 14, 8]
 
     def yv(v: float) -> float:
-        return fy + fh - v / 42 * fh
+        return fy + fh - v / 52 * fh
+
+    def spread(k: int) -> float:
+        return 1.2 + 1.1 * (k - last)
 
     ex, lx = fx + last * step, fx + latest * step
     g.rect(ex, fy - 3, lx - ex, fh + 3, fill=PANEL, rx=0)
@@ -954,7 +1031,7 @@ def panel_d(g: Svg, oy: float) -> float:
         (ex + lx) / 2,
         fy - 5,
         "nowcast",
-        size=SMALL - 0.5,
+        size=SMALL - 1,
         fill=MUTED,
         anchor="middle",
     )
@@ -962,29 +1039,22 @@ def panel_d(g: Svg, oy: float) -> float:
         (lx + fx + fw) / 2,
         fy - 5,
         "forecast",
-        size=SMALL - 0.5,
+        size=SMALL - 1,
         fill=MUTED,
         anchor="middle",
-    )
-    for wdt, op in [(1.5, 0.18), (0.75, 0.32)]:
-        up, lo = [], []
-        for k in range(last, n):
-            s = (k - last) * wdt
-            up.append((fx + k * step, yv(base[k] + s)))
-            lo.append((fx + k * step, yv(base[k] - s * 0.8)))
-        d = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in up)
-        d += " L" + " L".join(f"{x:.2f},{y:.2f}" for x, y in lo[::-1])
-        g.path(d + " Z", stroke="none", fill=ACCENT, opacity=op)
-    g.poly(
-        [(fx + k * step, yv(base[k])) for k in range(last, n)],
-        stroke=ACCENT,
-        sw=1.0,
     )
     g.poly(
         [(fx + k * step, yv(base[k])) for k in range(last + 1)],
         stroke=FG,
         sw=0.9,
     )
+    for t, colour in enumerate(D_DRAWS):
+        pts = [(fx + last * step, yv(base[last]))]
+        for c in range(D_STEPS):
+            k = last + 1 + c
+            v = base[k] + spread(k) * max(-2.33, min(2.33, D_Z[t][0][c]))
+            pts.append((fx + k * step, yv(v)))
+        g.poly(pts, stroke=colour, sw=0.9)
     for k in range(latest + 1):
         g.add(
             f'<circle cx="{fx + k * step:.2f}" cy="{yv(reported[k]):.2f}" '
