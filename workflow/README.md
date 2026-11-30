@@ -260,9 +260,6 @@ The hub submission's round releases (`.github/workflows/submit.yml`) and the Sit
 
 ## Steps
 
-Each step has a summary and its rules.
-Open the rule list when you need one rule's detail.
-
 ### 1. Simulate (`rules/simulate.smk`)
 
 Round r is `batches` batches of `batch` outbreaks, with seeds from 30000 + 100 r.
