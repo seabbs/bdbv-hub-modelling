@@ -185,6 +185,15 @@ def test_summary_gives_the_training_checkpoints_from_the_config(
     }
 
 
+def test_summary_quotes_the_validation_set_size(tmp_path) -> None:
+    # The trainer's validation set, the first `finetune.holdout`
+    # simulations of the validation round.
+    path = tmp_path / "results.yml"
+    write_summary(path, "paper", {}, prefixes=[100, 200], validation=80)
+    training = yaml.safe_load(path.read_text())["results"]["training"]
+    assert training["validation"] == "80"
+
+
 def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:
     # The checkpoint each run reports, its lowest held-out loss
     # (nowcastfoundation.selection), and that loss, for development.

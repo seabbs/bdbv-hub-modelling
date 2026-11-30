@@ -339,10 +339,12 @@ def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
 
 # The workflow's fine-tuning checkpoints, as the summary is told them.
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
+# The trainer's validation set, as the summary is told it.
+VALIDATION = f"--validation {CONFIG['finetune']['holdout']}"
 
 
 def test_summary_args_name_the_checkpoint_when_set() -> None:
-    prefixes = PREFIXES
+    prefixes = f"{VALIDATION} {PREFIXES}"
     assert _flow().summary_args() == (
         f" --realdata-after 2026-08-01 {prefixes}"
     )
@@ -350,6 +352,11 @@ def test_summary_args_name_the_checkpoint_when_set() -> None:
         "--finetuned-record n9/published.json --realdata-after 2026-08-01 "
         f"{prefixes}"
     )
+
+
+def test_the_summary_is_told_the_validation_set_size() -> None:
+    assert VALIDATION == "--validation 80"
+    assert VALIDATION in _flow(final_run=None).summary_args()
 
 
 def test_the_summary_takes_the_final_runs_own_checkpoints() -> None:

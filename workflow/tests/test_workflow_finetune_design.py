@@ -12,7 +12,7 @@ ROOT = Path(__file__).parents[2]
 CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
 
 DESIGN = {
-    "holdout": 90,
+    "holdout": 80,
     "outbreaks": 6400,
     # The checkpoints, then the end.
     "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400],
@@ -47,6 +47,21 @@ def test_every_setting_trains_on_one_fixed_count():
 @pytest.mark.parametrize("key", sorted(DESIGN))
 def test_finetune_config_is_the_agreed_design(key):
     assert CONFIG["finetune"][key] == DESIGN[key]
+
+
+def test_the_validation_scores_use_the_validation_set():
+    # The checkpoint curves' WIS and the trainer's loss are on the same
+    # first simulations of the validation round.
+    ft = CONFIG["finetune"]
+    assert ft["validation"]["outbreaks"] == ft["holdout"]
+
+
+def test_the_trainer_s_default_validation_set_is_the_workflow_s():
+    pytest.importorskip("pandas")
+    from nowcastfoundation.finetune import stream as fs
+
+    holdout = fs.build_parser().get_default("holdout")
+    assert holdout == CONFIG["finetune"]["holdout"]
 
 
 def test_rounds_are_simulated_with_one_draw():
@@ -124,7 +139,7 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     # (grid_rounds), on the simulator's grid file.
     assert args.grid_file == Path(CONFIG["simulate"]["grid_file"])
     assert args.held_out_seeds == [33300, 33339]
-    assert args.holdout == 90
+    assert args.holdout == 80
     assert args.outbreaks == 6400
     assert args.prefixes == [100, 200, 400, 800, 1600, 3200, 4800, 6400]
     assert not hasattr(args, "stop_from")
