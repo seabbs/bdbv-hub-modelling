@@ -47,13 +47,6 @@ def trained(bias: bool = True):
     return model
 
 
-def test_offload_is_refused_while_early_stopping_can_act():
-    fs.check_offload("offload", stop_from=8401, outbreaks=8400)
-    fs.check_offload("local", stop_from=100, outbreaks=8400)
-    with pytest.raises(ValueError, match="stop"):
-        fs.check_offload("offload", stop_from=8400, outbreaks=8400)
-
-
 def test_evaluation_mode_defaults_to_local():
     args = fs.build_parser().parse_args(
         ["sims", "out", "--held-out-seeds", "1", "2"]

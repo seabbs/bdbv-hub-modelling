@@ -14,7 +14,8 @@ with `rule` = `RULE`:
 - `held_out`: the trainer's held-out loss from the release's
   settings.json (unit `release`).
 
-BDBV is held out for the paper, so no BDBV rows are scored here.
+No BDBV rows are scored here: the workflow's BDBV check (`bdbvhub.ftcheck`)
+scores each released checkpoint on the BDBV releases.
 
 A German unit splits its chunks of dates over `SCORE_WORKERS` worker
 processes (`score_workers`), its rule's threads; each chunk is forecast
@@ -58,7 +59,7 @@ import pandas as pd
 
 from nowcasteval.labels import FINETUNED, FINETUNED_OF, base_model
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
-from nowcastutils import codekey, workers
+from nowcastutils import codekey, endpoints, workers
 
 RULE: Final = "own-quantile-wis_crps-1000-common"
 """The scoring rule: WIS and CRPS on each model's own quantiles, from
@@ -77,7 +78,9 @@ GERMANY_CHUNK: Final = 5
 in the environment (local config) says otherwise. Each date has two
 tasks (states, ages): small enough for `score.mem_mb`."""
 FINAL_OUTBREAKS: Final = 8400
-"""The reported model is the live run's final checkpoint."""
+"""The old `one-model` run's reported model: its final checkpoint, at
+8,400 outbreaks of grid r5 (`chosen`). Runs since report the checkpoint
+with the lowest held-out loss (`nowcastfoundation.selection`)."""
 FINAL_GRID: Final = "r5"
 CURRENT_RUNS: Final = frozenset({"one-model"})
 """Runs whose adapters this code loads (series bias, mixed layouts)."""
@@ -216,7 +219,11 @@ def outbreaks_and_grid(settings: Mapping[str, Any]) -> tuple[int, str]:
 
 
 def chosen(rows: pd.DataFrame) -> pd.Series:
-    """Mark the reported model's rows: the live run's final checkpoint."""
+    """Mark the old `one-model` run's reported model's rows.
+
+    Its final checkpoint (`FINAL_OUTBREAKS`, `FINAL_GRID`); runs since
+    report their lowest held-out loss (`nowcastfoundation.selection`).
+    """
     return (
         rows["run"].astype(str).isin(CURRENT_RUNS)
         & (rows["grid"].astype(str) == FINAL_GRID)
@@ -744,36 +751,48 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
 
 
 def release_unit(cache: Path, label: str) -> None:
-    """Fetch a release's settings.json, with its held-out sidecar if any."""
+    """Write a checkpoint's settings.json, with its held-out sidecar if any.
+
+    From the checkpoint staged under the local root first, else its
+    release, as the output source says (`nowcastutils.endpoints`).
+    """
     from nowcastfoundation.forecaster import release_tag
 
     root = cache / "heldout"
     root.mkdir(parents=True, exist_ok=True)
     tag_ = release_tag(label)
-    out = str(root / f"{label}.json")
-    subprocess.run(
-        ["gh", "release", "download", tag_, "-R", REPO, "-p", "settings.json",
-         "-O", out, "--clobber"],
-        check=True,
-    )  # fmt: skip
-    view = subprocess.run(
-        ["gh", "release", "view", tag_, "-R", REPO, "--json", "assets"],
-        check=True,
-        capture_output=True,
-        text=True,
-    )  # fmt: skip
-    release = json.loads(view.stdout)
-    # Offloaded checkpoints keep their held-out losses in a sidecar.
-    if SIDECAR in {a["name"] for a in release.get("assets", [])}:
-        sidecar = root / f"{label}-{SIDECAR}"
+    out = root / f"{label}.json"
+
+    def download(tag: str, asset: str, dest: Path) -> Path:
+        got = dest / asset
         subprocess.run(
-            ["gh", "release", "download", tag_, "-R", REPO, "-p", SIDECAR,
-             "-O", str(sidecar), "--clobber"],
+            ["gh", "release", "download", tag, "-R", REPO, "-p", asset,
+             "-O", str(got), "--clobber"],
             check=True,
         )  # fmt: skip
-        settings = json.loads(Path(out).read_text())
-        merged = with_sidecar(settings, json.loads(sidecar.read_text()))
-        Path(out).write_text(json.dumps(merged, indent=1))
+        return got
+
+    settings = json.loads(
+        endpoints.resolve(tag_, "settings.json", download).read_text()
+    )
+    staged = endpoints.local_dir(tag_)
+    if endpoints.reads_local((staged / "settings.json").is_file()):
+        names = {p.name for p in staged.iterdir()}
+    else:
+        view = subprocess.run(
+            ["gh", "release", "view", tag_, "-R", REPO, "--json", "assets"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )  # fmt: skip
+        names = {a["name"] for a in json.loads(view.stdout).get("assets", [])}
+    # Offloaded checkpoints keep their held-out losses in a sidecar.
+    if SIDECAR in names:
+        sidecar = json.loads(
+            endpoints.resolve(tag_, SIDECAR, download).read_text()
+        )
+        settings = with_sidecar(settings, sidecar)
+    out.write_text(json.dumps(settings, indent=1))
 
 
 # Table -----------------------------------------------------------------
@@ -869,7 +888,7 @@ def table(
         settings = json.loads((cache / "heldout" / f"{h}.json").read_text())
         meta[h] = (settings, *outbreaks_and_grid(settings))
     labels = [REFERENCE, *hashes]
-    # BDBV is held out for the paper: no BDBV rows are computed, and
+    # No BDBV rows are computed (the BDBV check's, `bdbvhub.ftcheck`), and
     # those already in `evidence` are kept.
     new = pd.concat(
         [

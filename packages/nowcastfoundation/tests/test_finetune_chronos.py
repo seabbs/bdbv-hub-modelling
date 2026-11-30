@@ -188,13 +188,17 @@ def test_an_empty_batch_is_done_with_no_simulations(tmp_path):
     assert ready_outbreaks(tmp_path, range(5001, 5003)) == ["5002-0001"]
 
 
-def test_stop_rule_needs_two_checkpoints():
-    from nowcastfoundation.finetune.stream import should_stop
+def test_training_never_stops_early():
+    # Every run trains to its full budget (#1292): no stopping rule or
+    # option is left.
+    from nowcastfoundation.finetune import stream
 
-    assert not should_stop([0.2], 8000, 8000)
-    assert should_stop([0.2, 0.199], 16000, 8000)
-    assert not should_stop([0.2, 0.15], 16000, 8000)
-    assert not should_stop([0.2, 0.199], 4000, 8000)
+    assert not hasattr(stream, "should_stop")
+    assert not hasattr(stream, "check_offload")
+    with pytest.raises(SystemExit):
+        stream.build_parser().parse_args(
+            ["sims", "out", "--held-out-seeds", "1", "2", "--stop-from", "9"]
+        )
 
 
 def test_a_split_batch_starts_from_clear_gradients():
@@ -234,10 +238,10 @@ def test_a_block_too_large_for_memory_stops_the_run():
 
 
 def test_a_block_too_large_alone_is_recomputed_not_waited_for():
-    # Run runa, n100 step 98: a block of 588 series under `checkpoint_above`
-    # ran out of an 8 GB GPU alone, and the trainer waited for another
-    # process that was not there. It is run again with its activations
-    # recomputed, at once, which the same block fits in.
+    # A run's n100, step 98: a block of 588 series under
+    # `checkpoint_above` ran out of an 8 GB GPU alone, and the trainer
+    # waited for another process that was not there. It is run again with
+    # its activations recomputed, at once, which the same block fits in.
     from contextlib import contextmanager
 
     from nowcastfoundation.finetune.stream import accumulate
@@ -309,100 +313,6 @@ def test_a_block_that_runs_out_once_is_retried():
     # Memory is freed (`zero`) before the retry.
     assert calls == [[7], [7]]
     assert zeroed == [1]
-
-
-def _checkpoint(tmp_path):
-    ckpt = tmp_path / "finetuned-ckpt"
-    ckpt.mkdir()
-    (ckpt / "adapter_config.json").write_text("{}")
-    (ckpt / "adapter_model.safetensors").write_text("w")
-    (tmp_path / "settings.json").write_text('{"n_outbreaks": 1000}')
-    (tmp_path / "outbreaks.txt").write_text("1\n")
-    return tmp_path
-
-
-class _Gh:
-    """Fake gh: `assets` maps the release's asset names to their content."""
-
-    def __init__(self, assets=None):
-        self.assets = assets
-        self.calls = []
-
-    def __call__(self, command, **_):
-        import subprocess
-
-        self.calls.append(command[:3])
-        action = command[2]
-        if action == "view":
-            if self.assets is None:
-                return subprocess.CompletedProcess(command, 1, "", "not found")
-            names = [{"name": n} for n in self.assets]
-            out = __import__("json").dumps({"assets": names})
-            return subprocess.CompletedProcess(command, 0, out, "")
-        if action == "download":
-            sums = self.assets.get("sha256sums.txt", "")
-            return subprocess.CompletedProcess(command, 0, sums, "")
-        if action in ("create", "upload"):
-            self.assets = self.assets or {}
-            for f in command:
-                if Path(f).is_file():
-                    self.assets[Path(f).name] = Path(f).read_text()
-            return subprocess.CompletedProcess(command, 0, "ok", "")
-        raise AssertionError(command)
-
-
-def test_publish_is_done_when_the_release_matches(tmp_path):
-    from nowcastfoundation.finetune.stream import publish
-
-    where = _checkpoint(tmp_path)
-    gh = _Gh()
-    publish(where, "abc", run=gh)
-    assert [c[2] for c in gh.calls] == ["view", "create"]
-    gh.calls.clear()
-    publish(where, "abc", run=gh)
-    assert "create" not in [c[2] for c in gh.calls]
-    assert "upload" not in [c[2] for c in gh.calls]
-
-
-def test_publish_releases_slots_checkpoints_apart(tmp_path):
-    from nowcastfoundation.finetune.stream import publish
-
-    where = _checkpoint(tmp_path)
-    commands = []
-    gh = _Gh()
-
-    def run(command, **kwargs):
-        commands.append(command)
-        return gh(command, **kwargs)
-
-    publish(where, "slots-abc", run=run)
-    create = next(c for c in commands if c[2] == "create")
-    assert create[3] == "chronos-slots-abc"
-
-
-def test_publish_uploads_only_missing_assets(tmp_path):
-    from nowcastfoundation.finetune.stream import publish
-
-    where = _checkpoint(tmp_path)
-    gh = _Gh()
-    publish(where, "abc", run=gh)
-    del gh.assets["outbreaks.txt"]
-    gh.calls.clear()
-    publish(where, "abc", run=gh)
-    assert [c[2] for c in gh.calls if c[2] != "download"] == ["view", "upload"]
-    assert "outbreaks.txt" in gh.assets
-
-
-def test_publish_refuses_a_release_with_other_sums(tmp_path):
-    import pytest
-
-    from nowcastfoundation.finetune.stream import publish
-
-    where = _checkpoint(tmp_path)
-    gh = _Gh({"sha256sums.txt": "0  adapter_model.safetensors\n"})
-    with pytest.raises(RuntimeError, match="differ"):
-        publish(where, "abc", run=gh)
-    assert "upload" not in [c[2] for c in gh.calls]
 
 
 def test_a_finished_batch_is_read_once(tmp_path, monkeypatch):

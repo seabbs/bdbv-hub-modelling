@@ -127,7 +127,7 @@ from nowcastutils.files import write_csv
 from nowcastutils.forecast import Forecast
 from nowcastutils.hierarchy import is_zone
 
-__all__ = ["build_parser", "chunk", "host_devices", "main"]
+__all__ = ["build_parser", "chunk", "host_devices", "main", "paper_backtest"]
 
 _ABBR_HELP = (
     "Hub model abbreviation. Defaults to `randomwalk` for random walk and "
@@ -279,7 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     pst = sub.add_parser(
         "pairing-sensitivity",
-        help="Score randomwalk and randomwalknowcast with no pairing and "
+        help="Score the walk models (--models) with no pairing and "
         "with their provinces paired by the rolling rho_p, from one "
         "forecast each, on the BDBV release backtest "
         "(`bdbvhub.pairing`); the German study is `nowcastgermany "
@@ -296,6 +296,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--chunk", default=None, help=_CHUNK_HELP.format(what="origins")
     )
     pst.add_argument("--out", default="results/pairing")
+    pst.add_argument(
+        "--models",
+        nargs="+",
+        choices=["randomwalk", "randomwalknowcast"],
+        default=["randomwalk", "randomwalknowcast"],
+        help="The walk models compared (`nowcastbaselines.pairing.MODELS`).",
+    )
     pst.add_argument(
         "--candidates",
         action="store_true",
@@ -799,7 +806,31 @@ def _models(names: Sequence[str] | None) -> list[str]:
     return [s.name for s in list_models() if not s.paper_only]
 
 
-def _backtest(args: argparse.Namespace) -> int:
+def paper_backtest(argv: Sequence[str]) -> int:
+    """Run the paper's own release backtest of the models it names.
+
+    The `backtest` command's options, but every named stored model that
+    fits (not a walk, `store.SAMPLE_FREE`) is run here instead of read
+    from the fit store, as the paper runs `foundation` from its final run's
+    checkpoint in every study (`paper/scripts/ebola_backtest.py`). The
+    submission's `backtest` command still leaves them to the store.
+
+    Parameters
+    ----------
+    argv : sequence of str
+        The `backtest` command's arguments.
+
+    Returns
+    -------
+    int
+        The exit code.
+    """
+    args = build_parser().parse_args(["backtest", *argv])
+    names = _models(args.models)
+    return _backtest(args, [n for n in names if n not in store.SAMPLE_FREE])
+
+
+def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
     from nowcastrenewal.forecaster import sampler_settings
 
     config = bt.load_config(args.config)
@@ -813,8 +844,10 @@ def _backtest(args: argparse.Namespace) -> int:
     # from here. To make one locally, run `fit-store fit --model M
     # --origin D` for each origin, then `fit-store load`. The walks
     # (`store.SAMPLE_FREE`) still forecast each release's snapshots here,
-    # which the store does not hold.
+    # which the store does not hold. `run_here` (the paper's backtest,
+    # `paper_backtest`) runs stored models here all the same.
     stored = set() if args.lopo else set(store.stored_models())
+    stored -= set(run_here)
     names = [n for n in names if n not in stored or n in store.SAMPLE_FREE]
     if not names:
         print(
@@ -1888,12 +1921,18 @@ def _pairing_sensitivity(args: argparse.Namespace, data_dir: str) -> int:
 
         scores = pairing.bdbv_candidates(CANDIDATES, data, config, origins)
         print(best_candidate(scores).to_string(index=False))
+        rho = None
     else:
-        scores = pairing.bdbv_sensitivity(data, config, origins)
+        scores, rho = pairing.bdbv_sensitivity(
+            data, config, origins, args.models
+        )
     if args.chunk:
         name += "-" + args.chunk.replace("/", "of")
     path = out / f"{name}.csv.gz"
     write_csv(scores, path)
+    if rho is not None:
+        # Each origin's rolling rho_p, as the German study writes it.
+        write_csv(rho, out / f"{name}-rho.csv.gz")
     print(f"Pairing sensitivity ({args.study}): {len(scores)} rows in {path}.")
     return 0
 

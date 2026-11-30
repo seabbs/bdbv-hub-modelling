@@ -1,14 +1,9 @@
 """The real-only fine-tune: held-out dates, settings and its release."""
 
-import json
-import subprocess
-from pathlib import Path
-
 import pytest
 
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import verify
-from nowcastfoundation.forecaster import REALDATA_PREFIX
 
 
 def _block(data: str, cut: str, lag: int = 14) -> dict:
@@ -83,36 +78,3 @@ def test_until_must_be_a_checkpoint():
     fr.check_until(500, [250, 500, 1000])
     with pytest.raises(ValueError, match="not a checkpoint"):
         fr.check_until(300, [250, 500, 1000])
-
-
-class _Gh:
-    """Fake gh recording each command and the assets it would upload."""
-
-    def __init__(self):
-        self.commands = []
-
-    def __call__(self, command, **_):
-        self.commands.append(command)
-        if command[2] == "view":
-            return subprocess.CompletedProcess(command, 1, "", "not found")
-        return subprocess.CompletedProcess(command, 0, "ok", "")
-
-
-def test_the_release_is_realdata_ft_with_its_blocks(tmp_path: Path):
-    ckpt = tmp_path / "finetuned-ckpt"
-    ckpt.mkdir()
-    (ckpt / "adapter_config.json").write_text("{}")
-    (ckpt / "adapter_model.safetensors").write_text("w")
-    (tmp_path / "settings.json").write_text(
-        json.dumps({"hash": "abc", "data": "real", "steps": 1000})
-    )
-    (tmp_path / "blocks.txt").write_text("germany:2021-04-20:daily:CD:14\n")
-    gh = _Gh()
-    tag = fr.publish(tmp_path, run=gh)
-    assert tag == f"{REALDATA_PREFIX}-abc"
-    create = next(c for c in gh.commands if c[2] == "create")
-    assert create[3] == "realdata-ft-abc"
-    assets = {Path(f).name for f in create if f.startswith(str(tmp_path))}
-    assert "blocks.txt" in assets
-    assert "outbreaks.txt" not in assets
-    assert "--latest=false" in create

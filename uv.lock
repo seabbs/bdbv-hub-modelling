@@ -2543,6 +2543,7 @@ source = { editable = "packages/nowcastutils" }
 dependencies = [
     { name = "numpy" },
     { name = "pandas" },
+    { name = "pyyaml" },
     { name = "scipy" },
     { name = "tzdata" },
 ]
@@ -2551,6 +2552,7 @@ dependencies = [
 requires-dist = [
     { name = "numpy", specifier = ">=1.26,<3" },
     { name = "pandas", specifier = ">=2.1,<4" },
+    { name = "pyyaml", specifier = ">=6" },
     { name = "scipy", specifier = ">=1.11,<2" },
     { name = "tzdata", specifier = ">=2024.1" },
 ]

@@ -5,7 +5,7 @@ The workflow's German units (`score_germany`, `score_run_germany`,
 `nowcastgermany.checkpoint`) already nowcast every development date: the
 reference unit (randomwalknowcast and zero-shot Chronos-2) and each
 checkpoint's unit (the fine-tuned models). `nowcastgermany units` stacks
-the reference and the paper's final checkpoint's unit as the German
+the reference and the paper's reported checkpoint's unit as the German
 development table (`units_forecasts`), which the paper's
 `germany_development` rule scores. `release_paper_germany` publishes it
 in the `paper-germany-<hash>` release (`UNITS`, with its note `NOTE`),

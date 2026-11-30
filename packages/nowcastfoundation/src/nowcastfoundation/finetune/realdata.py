@@ -1,18 +1,18 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Fine-tune Chronos-2 on real data alone, for `foundation_real`.
 
-The workflow's `realonly` run (workflow/config.yaml `runs`, `data:
+The workflow's `realdata` run (workflow/config.yaml `runs`, `data:
 real`). It trains a LoRA adapter from base Chronos-2 on the German and
 BDBV real-data blocks (`nowcastgermany.finetune_blocks --realdata`,
-`nowcastbdbv.finetune_blocks`) with the simulation fine-tune's recipe
+`bdbvhub.finetune_blocks`) with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
-zero over the passes. The passes are as many as give the main run's
+zero over the passes. The passes are as many as give the fine-tuned run's
 steps (`--target-steps`), at most `--max-passes` (`choose_passes`). The
 blocks of the last `--held-out-dates` German nowcast dates are held out
-and their loss is logged; they are not trained on, and no checkpoint is
-chosen by it: the final one is reported.
+and their loss is logged; they are not trained on. The workflow reports
+the checkpoint with the lowest loss on them (rule `select_checkpoint`).
 
     DEVICE=cuda uv run --group chronos finetune-real OUT \
         --blocks germany.pkl bdbv.pkl --prefixes 125 250 500 1000 \
@@ -24,7 +24,7 @@ in `OUT/n<N>` as the simulation runs' are (settings with its hash,
 adapter, `consumed.txt`), with the blocks it trained on in `blocks.txt`;
 the next resumes from the state kept with it (`--prev OUT/n<N>/state`).
 The workflow verifies, scores and releases them as it does the other
-runs' (`finetune-verify`, `publish`, here as `realdata-ft-<hash>`).
+runs' (`finetune-verify`, `stage`, here as `realdata-ft-<hash>`).
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ import argparse
 import inspect
 import json
 import shutil
-import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -42,7 +41,7 @@ from typing import Any
 import numpy as np
 
 from nowcastfoundation import series_bias
-from nowcastfoundation.backends.chronos2 import torch_device
+from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
 from nowcastfoundation.finetune import verify
@@ -50,7 +49,6 @@ from nowcastfoundation.forecaster import (
     CHRONOS_MODEL,
     CHRONOS_REVISION,
     REALDATA_PREFIX,
-    SUMS_FILE,
 )
 
 TRAINER = (
@@ -65,7 +63,7 @@ CODE = (
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/realtasks.py",
     "packages/nowcastgermany/src/nowcastgermany/finetune_blocks.py",
-    "packages/nowcastbdbv/src/nowcastbdbv/finetune_blocks.py",
+    "packages/bdbvhub/src/bdbvhub/finetune_blocks.py",
     "packages/nowcastfoundation/config/finetune.toml",
 )
 """Files a checkpoint depends on, hashed into its settings by path: the
@@ -74,8 +72,10 @@ and the real-data blocks' layout, the block cutters and the real-data
 cut (`[realdata_germany]`, `[realdata_bdbv]`)."""
 
 TARGET_STEPS = 82040
-"""The main run's (Run A's) steps over its 4,800 simulations: its final
-checkpoint's settings (`chronos-slots-66a7a630d729`, n4800)."""
+"""The fallback for `--target-steps`: the steps of the earlier fine-tune's
+last checkpoint (`chronos-slots-66a7a630d729`, n4800). The workflow
+passes the `finetuned` run's own steps at its last checkpoint
+(`steps_from`) once that checkpoint exists."""
 
 MAX_PASSES = 20
 """Most passes over the real-data blocks, however few steps a pass is."""
@@ -200,73 +200,19 @@ def release_tag(key: str) -> str:
     return f"{REALDATA_PREFIX}-{key}"
 
 
-def publish(where: Path, run: Any = subprocess.run) -> str:
-    """Release checkpoint `where` as `realdata-ft-<hash>` and return the tag.
+def stage(where: Path, root: Path | str | None = None) -> str:
+    """Stage checkpoint `where` as `realdata-ft-<hash>`; return the tag.
 
-    As the simulation checkpoints are released (`finetune.stream.publish`),
-    with the blocks it trained on in place of the outbreaks: the adapter,
-    the settings, `blocks.txt` and `sha256sums.txt`. Safe to run again: a
-    release whose sums match is left as it is, one missing assets gets
-    them, and one whose sums differ is an error. The fine-tuned models'
+    As the simulation checkpoints are staged (`finetune.stream.stage`),
+    with the blocks it trained on in place of the outbreaks: its
+    `sha256sums.txt` written and its folder linked under the local root
+    (`nowcastutils.endpoints`). Nothing is uploaded; `task
+    workflow:release-checkpoint RUN=realdata` releases it as the run's
+    one release (`finetune.stream.release_run`). The fine-tuned models'
     latest lookup never takes it.
     """
     settings = json.loads((where / "settings.json").read_text())
-    key = str(settings["hash"])
-    tag = release_tag(key)
-    files = [
-        where / "finetuned-ckpt" / "adapter_config.json",
-        where / "finetuned-ckpt" / "adapter_model.safetensors",
-        where / "settings.json",
-        where / BLOCKS_FILE,
-    ]
-    sums = where / SUMS_FILE
-    sums.write_text("".join(f"{ft._sha256(f)}  {f.name}\n" for f in files))
-    files.append(sums)
-
-    def gh(*command: str) -> subprocess.CompletedProcess[str]:
-        done: subprocess.CompletedProcess[str] = run(
-            ["gh", "release", *command, "-R", fs.REPO],
-            capture_output=True,
-            text=True,
-        )
-        return done
-
-    view = gh("view", tag, "--json", "assets")
-    if view.returncode != 0:
-        result = gh(
-            "create",
-            tag,
-            "--latest=false",
-            "--title",
-            f"Chronos-2 fine-tuned on real data {key} "
-            f"({settings['steps']} steps, SI only)",
-            "--notes",
-            "LoRA adapter of Chronos-2 fine-tuned from base Chronos-2 on "
-            "real data alone, with the main run's recipe: the German "
-            "hospitalisation data as available on the last day of the "
-            "development half and the public BDBV data up to the release "
-            "in [realdata_bdbv] (packages/nowcastfoundation/config/"
-            "finetune.toml), nowcastfoundation.finetune.realdata. "
-            "`foundation_real` loads it once pinned; the _ft models never "
-            "do. Check the files with sha256sums.txt.\n\nThis was opened by "
-            "a bot. Please ping @seabbs for any questions.",
-            *map(str, files),
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"could not publish {tag}: {result.stderr}")
-        log(f"published {tag}")
-        return tag
-    present = {a["name"] for a in json.loads(view.stdout)["assets"]}
-    if sums.name in present:
-        theirs = gh("download", tag, "-p", sums.name, "-O", "-").stdout
-        if theirs != sums.read_text():
-            raise RuntimeError(f"{tag} exists and its sha256sums differ")
-    missing = [f for f in files if f.name not in present]
-    if missing:
-        result = gh("upload", tag, *map(str, missing))
-        if result.returncode != 0:
-            raise RuntimeError(f"could not upload to {tag}: {result.stderr}")
-    return tag
+    return fs.stage_as(where, release_tag(str(settings["hash"])), root)
 
 
 def code_sha256(bias: bool) -> dict[str, str]:
@@ -337,6 +283,7 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     commit = fs.code_commit()
     device = torch_device(args.device)
+    check_cuda(device, torch.cuda.is_available)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_held_out(every, {"germany": args.held_out_dates})
     ids = [block_id(b) for b in train]
