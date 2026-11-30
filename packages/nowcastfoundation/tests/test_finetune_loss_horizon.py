@@ -52,3 +52,30 @@ def test_training_blocks_and_their_loss_run_to_day_28(source, cut):
     last = block["nowcast"] + -(-(FORECAST_DAYS - step + 1) // step)
     assert padded["prediction_length"] >= last
     assert np.isfinite(ahead[:, :last]).all()
+
+
+def test_held_out_blocks_run_as_far_as_training_blocks(tmp_path, monkeypatch):
+    from sim_rounds import sim_dir
+
+    from nowcastfoundation.finetune.stream import cut, cut_in_workers
+
+    def steps(pairs):
+        # Steps past the context with a target to score, per block.
+        return [
+            int(np.isfinite(b["context"][: b["n_targets"], ft.CONTEXT :]).sum())
+            for _, b in pairs
+        ]
+
+    ids = sim_dir(tmp_path)
+    monkeypatch.setattr(
+        ft, "LOSS_HORIZON_DAYS", CONFIG["finetune"]["loss_horizon_days"]
+    )
+    train = cut(tmp_path, ids, 1, 6)
+    # The held-out set is cut by the trainer's workers, as training blocks.
+    held, _ = cut_in_workers(None, tmp_path, ids, 1, 6, parts=3)
+    assert steps(held) == steps(train)
+    monkeypatch.setattr(ft, "LOSS_HORIZON_DAYS", 7)
+    week = cut(tmp_path, ids, 1, 6)
+    longer = [a - b for a, b in zip(steps(train), steps(week), strict=True)]
+    assert all(d >= 0 for d in longer)
+    assert any(d > 0 for d in longer)
