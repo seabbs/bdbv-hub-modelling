@@ -382,9 +382,7 @@ def choose_sources(
     models = set(issued["model"])
     rounds = _rounds(backtest["origin_date"])
     drop = (rounds >= first) & backtest["model"].isin(models)
-    if FINETUNED in models:
-        # Its backtest stays before its start.
-        assert finetuned_from is not None
+    if finetuned_from is not None and FINETUNED in models:
         start = max(first, finetuned_from)
         own = backtest["model"] == FINETUNED
         drop = (drop & ~own) | (own & (rounds >= start))
