@@ -7,17 +7,44 @@ It is safe to install as is, because `DRY_RUN` is on until you turn it off.
 
 ## What it does
 
-| job | what |
+| Job | What it does |
 | --- | --- |
-| `detect` | Runs on schedule from Saturday 23:00 UTC (Sunday 00:00 Kinshasa) to Tuesday. It compares the hub's newest data commit and `as_of` with the ledger and stops unless there is new data for the open round. |
-| `prepare` | Pins the hub data at one commit and reads the random walk candidates from the fit store, which stores the walks' forecasts at each origin like a fit. Plain random walk is also the baseline for the checks. If the store lacks them it starts the Fit store workflow, which stores the walks first, and waits at most an hour. |
-| `await-fits` | Waits for the fit store (the `fit-store` Actions artifact) to hold the renewal candidates' fits at the round's origin, keyed on the code and data as Fit store keys them. If any is missing it starts the Fit store workflow and waits, at most the `[timing]` fit timeout. |
-| `fit` | A matrix over the renewal candidates (`bvd`, `renewalsp` and `main`), in parallel. Each reads its stored fit (`fit-store unpack`); one the store lacks is ruled out. A stored fit forecasts one week past its own round, so a round with no new release reads last week's fit. |
-| `gate` | Walks the chain `bvd` → `renewalsp` → `main` → `randomwalknowcast` → `randomwalk`. A candidate is ruled out if its fit is past the convergence failure thresholds, its forecast is far from the recent data, or its file is invalid (format checks or hubValidations). |
-| `submit` | Publishes the plot, builds the PR body, and opens or updates the PR. A dry run prints the body instead. |
-| `record` | Live runs only. Writes the outcome to `state.json` on the `submission-ledger` branch and archives the round's files there. It rewrites `submissions.csv` there too: each round's submitted model per hub id, the chain's start that round, whether it was substituted, what was ruled out ahead of it and why (`bdbvsubmission.submissions`). The hub comparison scores substituted weeks apart from it (`packages/bdbvhub/config/hub-comparison.toml`). After the docs rebuild, a later step adds `candidates.csv.gz`: the hub file, health zones included, that every stored model and submission candidate would submit, from the fits the store holds when the round was recorded, with each fit's key, commit and `fitted_at`. A failure in that step does not stop the round being recorded, and the outcome job reports it. |
-| `release` | Releases each round whose window has closed and whose hub PRs are done (`round-<date>`), and attaches its run's artefacts as `round-<date>-run-<id>.tar.gz`: every candidate's hub file, checks and run record, the gates' provenance with each candidate's hub validation log, and the round's inputs (`packages/bdbvsubmission/steps/round_assets.sh`), so the models a round did not submit are kept. The Round assets workflow (`round-assets.yml`, dispatched with run ids) backfills past rounds while their artefacts last. |
+| `detect` | Stops unless the open round has new hub data. |
+| `prepare` | Pins the hub data and reads the random walk candidates from the fit store. |
+| `await-fits` | Waits for the fit store to hold the renewal candidates' fits. |
+| `fit` | Forecasts from each renewal candidate's stored fit, in parallel. |
+| `gate` | Walks the chain and rules out failing candidates. |
+| `submit` | Opens or updates the PR. A dry run prints the body instead. |
+| `record` | Live runs only. Writes the outcome to the `submission-ledger` branch. |
+| `release` | Releases each finished round as `round-<date>`, with its run's artefacts. |
 | `outcome` | Fails the run if the round was skipped, a job broke or the candidates were not archived, so you are notified. |
+
+<details><summary>Each job in detail</summary>
+
+- **`detect`** runs on schedule from Saturday 23:00 UTC (Sunday 00:00 Kinshasa) to Tuesday.
+  It compares the hub's newest data commit and `as_of` with the ledger.
+- **`prepare`** reads the random walks from the fit store, which stores their forecasts at each origin like a fit.
+  Plain random walk is also the baseline for the checks.
+  If the store lacks them, it starts the Fit store workflow and waits at most an hour.
+- **`await-fits`** reads the `fit-store` Actions artifact, keyed on the code and data.
+  If a fit is missing, it starts the Fit store workflow and waits at most the `[timing]` fit timeout.
+- **`fit`** is a matrix over `bvd`, `renewalsp` and `main`.
+  Each reads its stored fit (`fit-store unpack`), and one the store lacks is ruled out.
+  A round with no new release reads last week's fit, which forecasts one week past its own round.
+- **`gate`** walks `bvd` → `renewalsp` → `main` → `randomwalknowcast` → `randomwalk`.
+  A candidate is ruled out if its fit is past the convergence failure thresholds, its forecast is far from the recent data, or its file is invalid.
+- **`submit`** publishes the plot, builds the PR body and opens or updates the PR.
+- **`record`** writes `state.json` and archives the round's files on the `submission-ledger` branch.
+  It rewrites `submissions.csv`: each round's submitted model per hub id, the chain's start, whether it was substituted and what was ruled out and why (`bdbvsubmission.submissions`).
+  The hub comparison scores substituted weeks apart (`packages/bdbvhub/config/hub-comparison.toml`).
+  After the docs rebuild, a later step adds `candidates.csv.gz`: the hub file every stored model and candidate would submit, with each fit's key, commit and `fitted_at`.
+  A failure in that step does not stop the round being recorded, and `outcome` reports it.
+- **`release`** acts once a round's window has closed and its hub PRs are done.
+  It attaches `round-<date>-run-<id>.tar.gz`: every candidate's hub file, checks and run record, the gates' provenance and validation logs, and the round's inputs (`packages/bdbvsubmission/steps/round_assets.sh`).
+  So the models a round did not submit are kept.
+  The Round assets workflow (`round-assets.yml`, dispatched with run ids) backfills past rounds while their artefacts last.
+
+</details>
 
 Each run uploads these artefacts: `inputs`, `candidate-<id>` (7 days), `fit-<id>` (3 days, as in BVDOutbreakSize), and `gate` and `pr` (90 days).
 
