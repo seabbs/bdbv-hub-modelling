@@ -305,7 +305,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ::: {.callout-note title="Plan"}
 - We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models, relative to the hub's baseline.
 - Each block holds Germany with either its states or its age groups.
-- We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022, used as the validation and test simulations are (Evaluation on held-out synthetic data).
+- We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).
 - The hub's target is the 7-day sum ending on each day from the nowcast date to 28 days before it.
 - We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
 - We also scored the daily counts of our models and the random walk nowcast, relative to zero-shot Chronos-2 on the reporting triangle, as the hub teams give no daily forecasts (Supporting Information, *Daily nowcasts*).
