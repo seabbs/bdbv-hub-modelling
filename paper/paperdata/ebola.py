@@ -70,6 +70,7 @@ __all__ = [
     "round_close",
     "round_of",
     "round_samples",
+    "rounds_of",
     "source_table",
     "submitted",
     "truth_delay",
@@ -119,7 +120,7 @@ def round_of(release: pd.Timestamp) -> pd.Timestamp:
     return day + pd.Timedelta(days=(5 - day.weekday()) % 7)
 
 
-def _rounds(dates: pd.Series) -> pd.Series:
+def rounds_of(dates: pd.Series) -> pd.Series:
     """Return the round each release date feeds (`round_of`)."""
     return dates.map({d: round_of(d) for d in dates.unique()})
 
@@ -374,7 +375,7 @@ def choose_sources(
         return backtest, issued
     first = issued["origin_date"].min()
     models = set(issued["model"])
-    rounds = _rounds(backtest["origin_date"])
+    rounds = rounds_of(backtest["origin_date"])
     drop = (rounds >= first) & backtest["model"].isin(models)
     if finetuned_from is not None and FINETUNED in models:
         start = max(first, finetuned_from)
@@ -391,7 +392,7 @@ def source_table(backtest: pd.DataFrame, issued: pd.DataFrame) -> pd.DataFrame:
     """
     old = pd.DataFrame(
         {
-            "round": _rounds(backtest["origin_date"]),
+            "round": rounds_of(backtest["origin_date"]),
             "model": backtest["model"],
             "source": "backtest",
         }

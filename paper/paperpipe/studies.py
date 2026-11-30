@@ -282,7 +282,7 @@ def _by_round(
     """
     if backtest.empty:
         return backtest
-    rounds = backtest["origin_date"].map(ebola.round_of)
+    rounds = ebola.rounds_of(backtest["origin_date"])
     if before is not None:
         backtest = backtest.loc[rounds < before].reset_index(drop=True)
         rounds = rounds.loc[rounds < before].reset_index(drop=True)
