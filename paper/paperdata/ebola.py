@@ -94,10 +94,10 @@ COLUMNS: Final = (
 """The columns of the long table every study shares."""
 
 HUB_BASELINE: Final = "BDBVHub-baseline"
+"""The hub's own baseline: an additive random walk from horizon -3."""
 
 FINETUNED: Final = "foundation"
 """The fine-tuned model, as the round releases name it."""
-"""The hub's own baseline: an additive random walk from horizon -3."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
 SAMPLE_COLUMNS: Final = [*KEYS, "sample_id", "value"]
