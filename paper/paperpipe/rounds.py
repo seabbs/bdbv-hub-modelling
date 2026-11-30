@@ -12,12 +12,15 @@ is uploaded.
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from pathlib import Path
 
 from nowcastutils import endpoints
 
 __all__ = ["PREFIX", "round_archives"]
+
+log = logging.getLogger(__name__)
 
 PREFIX = "round-"
 """Every round release's tag starts with this."""
@@ -74,5 +77,5 @@ def round_archives(
                 tag, asset, fetch, mode=mode, root=root
             )
         except FileNotFoundError as err:
-            print(f"{tag}: {err}; left out.")
+            log.warning("%s: %s; left out.", tag, err)
     return found
