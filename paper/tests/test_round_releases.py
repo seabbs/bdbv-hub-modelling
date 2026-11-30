@@ -1,6 +1,7 @@
 """Reading the round releases local first (#1295, #1305)."""
 
 import json
+import logging
 import subprocess
 import zipfile
 from pathlib import Path
@@ -63,6 +64,18 @@ def test_round_archives_read_the_local_copy_first(tmp_path, monkeypatch):
     # Only the round with no local copy is downloaded; the one without
     # the asset is left out, and nothing is uploaded.
     assert gh.downloads == ["round-2026-11-14"]
+
+
+def test_round_archives_warn_of_a_round_left_out(tmp_path, monkeypatch, caplog):
+    _root(tmp_path, monkeypatch)
+    gh = _Gh(["round-2026-11-21"], set())
+    with caplog.at_level(logging.WARNING, logger="paperpipe.rounds"):
+        got = rounds.round_archives("o/r", "hub.zip", run=gh)
+    assert got == {}
+    [record] = caplog.records
+    assert record.levelno == logging.WARNING
+    assert "round-2026-11-21" in record.getMessage()
+    assert "left out" in record.getMessage()
 
 
 def test_round_archives_in_local_mode_never_call_gh(tmp_path, monkeypatch):
