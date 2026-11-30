@@ -40,6 +40,7 @@ from paperdata.synthetic_runner import (
     evaluate,
     factor_table,
     first_draws,
+    further_outbreaks,
     hub_codes,
     models_by_name,
     observation_table,
@@ -99,10 +100,11 @@ def main() -> None:
     settings = pd.concat([pd.read_csv(p) for p in settings_files])
     tables, timings, observed, factors = [], [], [], []
     further = [a for a in args.aggregations if a != DEFAULT_AGGREGATION]
-    for k, outbreak in enumerate(ids):
+    spread = set(further_outbreaks(ids, args.aggregation_outbreaks))
+    for outbreak in ids:
         rows = counts.loc[counts["outbreak"] == outbreak]
         mine = [DEFAULT_AGGREGATION]
-        if k < args.aggregation_outbreaks:
+        if outbreak in spread:
             mine += further
         observed.append(observation_table(rows, outbreak, args.origins, mine))
         factors.append(factor_table(rows, settings))

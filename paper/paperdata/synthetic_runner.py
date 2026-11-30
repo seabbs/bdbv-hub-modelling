@@ -84,6 +84,7 @@ __all__ = [
     "evaluate",
     "factor_table",
     "first_draws",
+    "further_outbreaks",
     "hub_codes",
     "longest_delay_weeks",
     "model_task",
@@ -475,7 +476,10 @@ def _daily_values(
     pandas.DataFrame
         `vintage`, `location`, `target_end_date` and `value`.
     """
-    rows = releases(counts, "daily", list(vintages))
+    # Each place of age groups by place has its total, as the tasks do.
+    rows = _with_parents(
+        releases(counts, "daily", list(vintages)), ["observed", "imputed"]
+    )
     first = pd.Timestamp(counts["reference_date"].min())
     out = []
     for (vintage, place), one in rows.groupby(["vintage", "location"]):
@@ -701,6 +705,19 @@ def models_by_name(
         except KeyError:
             skipped.append(name)
     return models, skipped
+
+
+def further_outbreaks(ids: Sequence[str], n: int) -> list[str]:
+    """Return `n` of the outbreaks, evenly spread over them and their seeds.
+
+    The outbreaks forecast under each further aggregation; all of them
+    if there are no more than `n`.
+    """
+    ordered = sorted(ids)
+    if len(ordered) <= n:
+        return ordered
+    at = np.linspace(0, len(ordered) - 1, n)
+    return [ordered[i] for i in sorted({round(i) for i in at})]
 
 
 def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:

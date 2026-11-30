@@ -221,19 +221,22 @@ def _figures(
     breakdown = breakdown_figure(
         breakdown_table(drop_checkpoints(scores), split=split), study
     )
-    # The main text and the other SI figures score the hub's target; the
-    # synthetic study's scores pool its aggregations, and its nowcasts
-    # show its default one (`DEFAULT_TARGETS`).
+    # The main text and the other SI figures score the hub's target, and
+    # the synthetic study its default aggregation (`DEFAULT_TARGETS`).
     hub = HUB_TARGETS.get(study)
     shown_target = hub or DEFAULT_TARGETS[study]
     variants = rows_of_target(
-        scores if variant_scores is None else variant_scores, hub
+        scores if variant_scores is None else variant_scores, shown_target
     )
-    crps = None if crps_scores is None else rows_of_target(crps_scores, hub)
+    crps = (
+        None
+        if crps_scores is None
+        else rows_of_target(crps_scores, shown_target)
+    )
     daily_fc = rows_of_target(forecasts, DAILY)
     daily_sc = rows_of_target(scores, DAILY)
     forecasts = rows_of_target(forecasts, shown_target)
-    scores = rows_of_target(scores, hub)
+    scores = rows_of_target(scores, shown_target)
     observations = rows_of_target(observations, shown_target)
     truth = rows_of_target(truth, shown_target)
     seed = int(nowcasts["seed"])
@@ -694,7 +697,9 @@ def score_tables(
     )
     # The other tables score the hub's target; daily scores are in the
     # SI's daily-nowcast section and the breakdowns.
-    scores = rows_of_target(scores, HUB_TARGETS.get(study))
+    scores = rows_of_target(
+        scores, HUB_TARGETS.get(study) or DEFAULT_TARGETS[study]
+    )
     every = scores
     scores = add_period(drop_checkpoints(drop_real_data(scores)), split)
     period = ["period"] if split is not None else []

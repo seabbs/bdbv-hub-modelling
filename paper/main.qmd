@@ -301,12 +301,12 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We scored each reference date against its count as reported $T$ days later (the rolling truth), with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
   $T$ uses each simulation's full reporting history, so it can differ from the maximum delay the models were given, which sets their number of lagged series and is estimated only from the releases up to each cut-off (Methods, *Model inputs*).
 - We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
-- We also forecast the first {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks with the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model under each other data aggregation the model takes, at the same origins:
+- We also forecast {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, spread over the seeds, with the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model under each other data aggregation the model takes, at the same origins:
   - weekly totals from weekly counts released weekly;
   - weekly totals from daily counts released daily;
   - 7-day rolling sums ending each day and daily counts, from daily counts released daily, as the German hub's targets.
-- We report scores overall, pooled over these aggregations, and by aggregation.
-  The pooled score weights each aggregation by the size of its counts.
+- We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
+  The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
 - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
 - The 3-day steps, totals and rolling sums used in training have no forecast path in the model, so we did not score them.
 - Key references: [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx; @gneitingStrictlyProperScoring2007; @gneitingProbabilisticForecastsCalibration2007; @sherrattPredictivePerformanceMultimodel2023].
@@ -480,7 +480,7 @@ The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random
 ::: {#tbl-synthetic-breakdown}
 {{< include build/tables/main/synthetic-breakdown.md >}}
 
-Held-out synthetic data: WIS relative to the random walk nowcast, pooled over every data aggregation and for each aggregation, over every level (Supporting Information, *Held-out synthetic data*). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: WIS relative to the random walk nowcast for each data aggregation, and pooled over them on the outbreaks and models every aggregation has, over every level (Supporting Information, *Held-out synthetic data*). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ### German nowcast hub

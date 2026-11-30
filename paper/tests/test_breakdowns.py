@@ -97,15 +97,13 @@ def test_germany_is_broken_down_by_level_within_each_target(germany):
 def test_synthetic_scores_are_also_pooled_over_its_aggregations(synthetic):
     table = breakdown_table(synthetic)
     assert TARGET_ALL in set(table["target"])
-    pooled = table.loc[
-        (table["target"] == TARGET_ALL) & (table["level"] == LEVEL_ALL)
+    overall = table.loc[table["level"] == LEVEL_ALL]
+    pooled = overall.loc[overall["target"] == TARGET_ALL]
+    shared = overall.loc[
+        (overall["target"] != TARGET_ALL)
+        & overall["model"].isin(set(pooled["model"]))
     ]
-    assert (
-        pooled["n"].sum()
-        == table.loc[
-            (table["target"] != TARGET_ALL) & (table["level"] == LEVEL_ALL), "n"
-        ].sum()
-    )
+    assert pooled["n"].sum() == shared["n"].sum()
 
 
 def test_the_key_breakdown_is_by_level_or_by_aggregation(germany, synthetic):

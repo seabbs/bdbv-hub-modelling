@@ -944,7 +944,7 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ::: {#fig-synthetic-si-breakdown}
 ![](build/figures/si/synthetic-si-breakdown.png)
 
-Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations and over the levels as `all`. The further aggregations are of the first {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, forecast by the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-level}

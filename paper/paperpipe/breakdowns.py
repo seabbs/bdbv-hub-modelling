@@ -133,7 +133,7 @@ def breakdown_table(
     studies = set(rows["study"])
     several = (rows["target"] != rows["target"].iloc[0]).any()
     if studies & set(POOLED_STUDIES) and several:
-        parts.append(every.assign(target=TARGET_ALL))
+        parts.append(_shared(every).assign(target=TARGET_ALL))
     by = [*period, "target", "level"]
     table = pd.concat(
         [_table(p, by, baseline) for p in parts], ignore_index=True
@@ -149,6 +149,21 @@ def breakdown_table(
     return table.loc[order.sort_values(list(order.columns)).index].reset_index(
         drop=True
     )
+
+
+def _shared(rows: pd.DataFrame) -> pd.DataFrame:
+    """Keep the models and locations scored under every target.
+
+    The further aggregations are run on fewer outbreaks by fewer models,
+    so the pooled score is over what every aggregation shares.
+    """
+    n = rows["target"].nunique()
+    models = rows.groupby("model")["target"].nunique()
+    places = rows.groupby("location")["target"].nunique()
+    keep = rows["model"].isin(models.index[models == n]) & rows[
+        "location"
+    ].isin(places.index[places == n])
+    return rows.loc[keep]
 
 
 def _latest(table: pd.DataFrame) -> pd.DataFrame:
