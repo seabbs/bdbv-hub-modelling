@@ -358,8 +358,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
   - We also forecast {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, spread over the seeds, under each other data aggregation the model takes, at the same origins.
     The models forecast under them were the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model.
-  - The other aggregations are weekly totals from weekly counts released weekly, and weekly totals, 7-day rolling sums ending each day and daily counts from daily counts released daily.
-  - The 3-day steps, totals and rolling sums used in training have no forecast path in the model, so we did not score them.
+  - The other aggregations are grouped by the data the model takes.
+    - Weekly counts released weekly give weekly totals.
+    - Daily counts released daily give weekly totals, 7-day and 3-day rolling sums ending each day, 3-day totals ending on the origin and every third day either side, and daily counts.
+    - Daily releases summed into 3-day steps give the same 3-day totals.
   - We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
   - The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
   - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
