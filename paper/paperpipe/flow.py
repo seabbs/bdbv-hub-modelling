@@ -21,7 +21,7 @@ from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
-from paperpipe.config import run_settings, run_studies
+from paperpipe.config import check_ebola_start, run_settings, run_studies
 from paperpipe.outputs import (
     FAIR_STUDIES,
     JOINT_STUDIES,
@@ -327,7 +327,8 @@ class PaperFlow:
     def ebola_evidence(self, mode: str) -> dict[str, str]:
         """Return the evidence step's Ebola inputs, a paper run's only.
 
-        A development run holds the Ebola study out, so it has none.
+        The Ebola analyses run once, for the paper, so a development run
+        has none.
         """
         if mode != "paper" or "ebola" not in self.studies(mode):
             return {}
@@ -492,8 +493,8 @@ class PaperFlow:
     def progress_args(mode: str, files: Mapping[str, str]) -> str:
         """Return the progress step's table options.
 
-        The BDBV check is a paper run's only, as the Ebola study is held
-        out of development runs.
+        The BDBV check is a paper run's only, as it scores every hub
+        release, the Ebola test rounds' included.
         """
         return " ".join(
             f"--{key.replace('_', '-')} {path}"
@@ -826,6 +827,8 @@ class PaperFlow:
         s = run_settings(self.config, mode)
         if study == "germany" and s.germany_split is not None:
             return f"--split {s.germany_split:%Y-%m-%d}"
+        if study == "ebola":
+            check_ebola_start(s)
         if study == "ebola" and s.ebola_split is not None:
             return f"--split {s.ebola_split:%Y-%m-%d}"
         return ""
@@ -915,7 +918,7 @@ class PaperFlow:
         ]
 
     def ebola_real_finetune(self, w: Wildcards) -> list[str]:
-        """Return the Ebola real-data table, which development runs lack."""
+        """Return the Ebola real-data table of a run with the Ebola study."""
         return [
             f"{self.results}/{w.mode}/tables/si/ebola-real-finetune.csv"
             for s in self.studies(w.mode)
