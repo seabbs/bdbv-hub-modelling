@@ -187,8 +187,9 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Maximum delay.**
   - At forecast time we set the maximum delay, which gives the number of lagged series per place.
     This is either estimated from the data, where enough data is available, or set by the user for their setting.
-  - To estimate it, we find for each past reference date the first delay at which its reported count reaches 98% of its latest count, and take the 98th percentile of these delays over dates old enough to have settled.
-  - If not enough data is available for any of the reference dates to settle, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
+  - To estimate it, we find for each past reference date the first delay at which its reported count reaches 98% of its latest count.
+    The maximum delay is then the smallest value that is at least one more than the 98th percentile of these delays, over dates seen for at least 1.5 times that value.
+  - If no reference date has been seen for long enough, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
 :::
 
 ### Attention biases
@@ -335,7 +336,7 @@ Bars split the held-out simulations into a validation set of 90 simulations, whi
 The Ebola study has no development period, and every hub round is scored, from the hub's first round in October 2026.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
-On the held-out simulations Chronos-2 sets the maximum delay from the 98th percentile of the settling delays, or takes the whole release history if none have settled.
+On the held-out simulations Chronos-2 estimates the maximum delay from the data (Model inputs).
 Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig-design}
 
 ### Evaluation on held-out synthetic data
