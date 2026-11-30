@@ -527,7 +527,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 Simulated outbreaks against the German development period.
 (A) The reporting triangle of one example training simulation.
 (B) Its final counts against the counts reported by the nowcast date.
-(C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported by each delay and the size of revisions, with the German development period marked.
+(C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported on the reference date and after 80 days and the size of revisions, with the German development period marked.
 {{< meta evidence.sims.label >}} {{< meta evidence.sims.note >}}
 :::
 
