@@ -649,6 +649,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past Ebola rounds to decide whether to submit it.
     Those rounds informed that decision, so only rounds after its first submission are prospective for it.
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
+  - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period.
+    The German hub comparison is also retrospective, against the teams' real-time submissions.
     The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
 - **Strengths and limitations of the model and data.**
   - Fine-tuning ran on one machine, so it needs no shared compute, and the synthetic data can be tuned to a setting.
@@ -659,6 +661,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - We used one layout, daily counts and daily lag series, with an aggregate row per place in both reporting-triangle models, and could also have included weekly lag series in the block.
   - The BDBV hub imputes missing onset dates from reporting delays, which can over-smooth its data (Methods, Data) [@bdbv_modeling_hub_2026].
     Smoothed release histories mismatch the epinowcast reporting structure our simulations assume, which may disadvantage the fine-tuned Chronos-2.
+  - Few real data sets have full release histories, which limits fine-tuning on real data.
   - We simulate and fine-tune on counts only.
     Other common nowcasting targets are proportions, such as influenza-like illness as a share of visits, variant or sequence proportions, and wastewater samples [@Bracher2026; @macarthur_collaborative_2026; @johnsonBayesianGenerative2026].
   - Key references: [@Kalahasti2026; @Meyer2025].
