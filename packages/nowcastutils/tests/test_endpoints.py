@@ -333,3 +333,49 @@ def test_an_exact_release_drops_assets_not_released_again(
         endpoints.release("thing", new, repo=REPO, exact=True, run=gh)
     endpoints.release("thing", new, repo=REPO, force=True, exact=True, run=gh)
     assert gh.releases["thing"] == {"a.csv": "new"}
+
+
+def test_the_command_line_fails_cleanly_with_nothing_staged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # No files and no staged folder (or an empty one): a one-line error
+    # and exit code 2, not a traceback.
+    root = tmp_path / "local"
+    argv = ["release", "thing", "--repo", REPO, "--root", str(root)]
+    assert endpoints.main(argv) == 2
+    (root / "thing").mkdir(parents=True)
+    assert endpoints.main(argv) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 2
+    assert all("thing" in line for line in err)
+
+
+def test_notes_are_edited_only_when_given(
+    fake_releases, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    gh = fake_releases({"thing": {"a.csv": "1"}})
+    endpoints.release(
+        "thing", [_file(tmp_path, "b.csv", "2")], repo=REPO, run=gh
+    )
+    assert not [c for c in gh.calls if c[2] == "edit"]
+    endpoints.release(
+        "thing", [_file(tmp_path, "c.csv")], repo=REPO, notes="", run=gh
+    )
+    edit = next(c for c in gh.calls if c[2] == "edit")
+    assert edit[edit.index("--notes") + 1] == ""
+
+
+def test_a_failed_notes_edit_fails_the_release(
+    fake_releases, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    gh = fake_releases({"thing": {"a.csv": "1"}})
+
+    def run(command, **kw):  # type: ignore[no-untyped-def]
+        if command[2] == "edit":
+            return subprocess.CompletedProcess(command, 1, "", "HTTP 403")
+        return gh(command, **kw)
+
+    with pytest.raises(RuntimeError, match="403"):
+        endpoints.release(
+            "thing", [_file(tmp_path, "b.csv")], repo=REPO, notes="n", run=run
+        )
