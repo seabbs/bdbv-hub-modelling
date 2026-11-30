@@ -528,7 +528,8 @@ def truth_table(
         return rows.rename(columns={"value": "truth"})[
             ["location", "target_end_date", "truth"]
         ]
-    rows = releases(counts, "weekly", [last])
+    # Each place of age groups by place has its total, as the tasks do.
+    rows = _with_parents(releases(counts, "weekly", [last]), ["total"])
     return rows.rename(columns={"total": "truth"})[
         ["location", "target_end_date", "truth"]
     ]
@@ -622,7 +623,9 @@ def observation_table(
         return pd.DataFrame(columns=list(OBSERVATION_COLUMNS))
     end = str(pd.Timestamp(counts["report_date"].max()).date())
     cutoffs = release_cutoffs(counts, outbreak)
-    rows = releases(counts, "weekly", sorted({*cutoffs, end}))
+    rows = _with_parents(
+        releases(counts, "weekly", sorted({*cutoffs, end})), ["total"]
+    )
     # Weeks with no case reported yet are zeros, from the first week to
     # the week of each release's cut-off.
     first = pd.Timestamp(rows["target_end_date"].min())
