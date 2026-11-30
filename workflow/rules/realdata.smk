@@ -30,17 +30,17 @@
 
 
 rule realdata_blocks_germany:
-    # Every nowcast date with truth by the last day of the development
-    # half: its German tasks (Germany with its states, with its ages),
-    # from the triangle as available then, laid out as forecast.
-    wildcard_constraints:
-        run=REAL_RUN,
     input:
         GERMANY_TRIANGLE,
     output:
         f"{RUN}/real/germany.pkl",
     log:
         f"{RUN}/logs/real-germany.log",
+    # Every nowcast date with truth by the last day of the development
+    # half: its German tasks (Germany with its states, with its ages),
+    # from the triangle as available then, laid out as forecast.
+    wildcard_constraints:
+        run=REAL_RUN,
     conda:
         TOOLS_ENV
     params:
@@ -51,18 +51,18 @@ rule realdata_blocks_germany:
 
 
 rule realdata_blocks_bdbv:
-    # Every public BDBV release up to the one in `[realdata_bdbv]`: its
-    # Ebola task laid out as forecast (the joint block of the country,
-    # provinces and active zones, a block per province), truth masked
-    # after `truth_until`.
-    wildcard_constraints:
-        run=REAL_RUN,
     input:
         f"{HUB}/data/target.csv",
     output:
         f"{RUN}/real/bdbv.pkl",
     log:
         f"{RUN}/logs/real-bdbv.log",
+    # Every public BDBV release up to the one in `[realdata_bdbv]`: its
+    # Ebola task laid out as forecast (the joint block of the country,
+    # provinces and active zones, a block per province), truth masked
+    # after `truth_until`.
+    wildcard_constraints:
+        run=REAL_RUN,
     conda:
         TOOLS_ENV
     params:
@@ -74,10 +74,6 @@ rule realdata_blocks_bdbv:
 
 
 rule train_real:
-    # Checkpoint n<N> of a real run, N thousandths of its training, resumed from the state kept with
-    # the checkpoint before, on a GPU of its own as a segment is.
-    wildcard_constraints:
-        run=REAL_RUN,
     input:
         unpack(TRAINING.real_inputs),
     output:
@@ -85,6 +81,10 @@ rule train_real:
         adapter=protected(f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors"),
     log:
         f"{TRAIN}/logs/train-real-n{{n}}.log",
+    # Checkpoint n<N> of a real run, N thousandths of its training, resumed from the state kept with
+    # the checkpoint before, on a GPU of its own as a segment is.
+    wildcard_constraints:
+        run=REAL_RUN,
     priority: TRAINING.trainer_priority
     conda:
         TOOLS_ENV
@@ -112,12 +112,12 @@ rule train_real:
         hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
     shell:
         "{params.claim} DEVICE={params.device} HF_HOME={params.hf_home} "
-        "HF_HUB_OFFLINE=1 MPLCONFIGDIR=\"${{TMPDIR:-/tmp}}\" "
+        'HF_HUB_OFFLINE=1 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" '
         "uv run --group chronos finetune-real {params.train} "
         "--blocks {input.germany} {input.bdbv} {params.options} "
         "--until {wildcards.n} {params.prev} "
         "--checkpoint-above {params.checkpoint} "
-        "--note \"{params.note}\" > {log} 2>&1"
+        '--note "{params.note}" > {log} 2>&1'
 
 
 def realdata_inputs(wc=None):

@@ -79,10 +79,6 @@ rule seed_list:
 
 
 rule train_segment:
-    # The simulation runs; a run on real data alone trains with
-    # `train_real` (rules/realdata.smk).
-    wildcard_constraints:
-        run=SIM_RUN,
     input:
         unpack(segment_inputs),
     output:
@@ -95,6 +91,10 @@ rule train_segment:
         f"{TRAIN}/logs/train-segment-n{{n}}.log",
     benchmark:
         f"{RUN}/{memory.TRAINER_BENCHMARK}"
+    # The simulation runs; a run on real data alone trains with
+    # `train_real` (rules/realdata.smk).
+    wildcard_constraints:
+        run=SIM_RUN,
     # The trainer, the run's critical path, goes before every other job;
     # runs take the GPUs in turn (`Training.trainer_priority`).
     priority: TRAINING.trainer_priority
