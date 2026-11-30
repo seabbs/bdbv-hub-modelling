@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from nowcasteval.labels import WIS_PART_STACK, model_label
+from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
 from paperfigs.dummy import dummy_study
 from paperfigs.joint import pairwise_joint, place_energy
@@ -45,6 +45,7 @@ from paperfigs.scores import (
 from paperfigs.style import (
     DPI,
     FONTS,
+    INK,
     WIDTH_IN,
     model_style,
     save_figure,
@@ -421,6 +422,67 @@ def test_pairwise_hub_figures_show_what_each_score_rests_on(
         made = rows.loc[~gap].groupby("model")["origin_date"].nunique().sum()
         assert len(tiles) == made
         plt.close(fig)
+
+
+def test_the_hub_baseline_is_drawn_as_a_hub_model(ebola, germany) -> None:
+    # Only the random walk nowcast stands out as the reference; the hubs'
+    # baselines are drawn and named as their other models are.
+    for scores, study, base in (
+        (ebola, "ebola", "BDBVHub-baseline"),
+        (germany, "germany", "KIT-frozen_baseline"),
+    ):
+        fig = hub_figure(scores, study=study)
+        row = _names(fig).index(model_label(base))
+        tick = _axis(fig, "rows").get_yticklabels()[row]
+        assert mpl.colors.same_color(tick.get_color(), INK["ink"])
+        assert tick.get_fontweight() == "normal"
+        ref = _names(fig).index(model_label(REFERENCE))
+        assert _axis(fig, "rows").get_yticklabels()[ref].get_fontweight() == (
+            "bold"
+        )
+        dots = [
+            ln
+            for ln in _markers(_axis(fig, "rows"))
+            if ln.get_ydata()[0] == pytest.approx(row, abs=0.5)
+        ]
+        assert dots
+        assert all(
+            mpl.colors.same_color(ln.get_markeredgecolor(), NEUTRAL)
+            for ln in dots
+        )
+        plt.close(fig)
+
+
+def _key(ax) -> list[str]:
+    return [t.get_text() for t in ax.texts if t.get_gid() == "ratio-key"]
+
+
+def test_by_horizon_and_level_panels_each_have_a_ratio_axis(ebola) -> None:
+    # Each within-row panel carries its own scale: a ratio over 1, 1 and
+    # its inverse, on an axis line at the panel's right edge.
+    fig = hub_figure(ebola, study="ebola")
+    for gid in ("hz", "level"):
+        ax = _axis(fig, gid)
+        key = _key(ax)
+        assert len(key) == 3
+        assert key[1] == "1"
+        assert key[2] in ("2/3", f"1/{key[0]}")
+        assert any(ln.get_gid() == "ratio-axis" for ln in ax.lines)
+    plt.close(fig)
+
+
+def test_the_rounds_panel_labels_every_round(ebola) -> None:
+    with theme():
+        fig = hub_figure(ebola, study="ebola", chunks=CHUNKS["ebola"])
+    fig.canvas.draw()
+    rounds = sorted(hub_rows(ebola)["origin_date"].unique())
+    shown = [
+        t.get_text()
+        for t in _axis(fig, "rounds").get_xticklabels()
+        if t.get_visible() and t.get_text()
+    ]
+    assert shown == [f"{pd.Timestamp(r):%-d %b}" for r in rounds]
+    plt.close(fig)
 
 
 def test_round_cover_is_the_share_of_a_rounds_places(ebola) -> None:
