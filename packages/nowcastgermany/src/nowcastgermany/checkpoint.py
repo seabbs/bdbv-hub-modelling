@@ -764,13 +764,7 @@ def release_unit(cache: Path, label: str) -> None:
     out = root / f"{label}.json"
 
     def download(tag: str, asset: str, dest: Path) -> Path:
-        got = dest / asset
-        subprocess.run(
-            ["gh", "release", "download", tag, "-R", REPO, "-p", asset,
-             "-O", str(got), "--clobber"],
-            check=True,
-        )  # fmt: skip
-        return got
+        return endpoints.gh_download(subprocess.run, REPO, tag, asset, dest)
 
     settings = json.loads(
         endpoints.resolve(tag_, "settings.json", download).read_text()
@@ -779,13 +773,7 @@ def release_unit(cache: Path, label: str) -> None:
     if endpoints.reads_local((staged / "settings.json").is_file()):
         names = {p.name for p in staged.iterdir()}
     else:
-        view = subprocess.run(
-            ["gh", "release", "view", tag_, "-R", REPO, "--json", "assets"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )  # fmt: skip
-        names = {a["name"] for a in json.loads(view.stdout).get("assets", [])}
+        names = endpoints.gh_assets(subprocess.run, REPO, tag_)
     # Offloaded checkpoints keep their held-out losses in a sidecar.
     if SIDECAR in names:
         sidecar = json.loads(

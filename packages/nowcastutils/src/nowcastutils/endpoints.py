@@ -50,6 +50,8 @@ __all__ = [
     "SOURCES",
     "SOURCE_ENV",
     "ReleaseExistsError",
+    "gh_assets",
+    "gh_download",
     "gh_release",
     "local_dir",
     "local_root",
@@ -261,6 +263,55 @@ def gh_release(
     return done
 
 
+def _missing(done: subprocess.CompletedProcess[str]) -> bool:
+    """Return whether a failed `gh release` call found no release or asset."""
+    return "not found" in done.stderr or "no assets" in done.stderr
+
+
+def gh_assets(run: Run, repo: str, tag: str) -> set[str]:
+    """Return the names of the assets release `tag` holds.
+
+    Raises
+    ------
+    FileNotFoundError
+        If there is no release `tag`.
+    RuntimeError
+        If `gh` fails otherwise.
+    """
+    view = gh_release(run, repo, "view", tag, "--json", "assets")
+    if view.returncode != 0:
+        if _missing(view):
+            raise FileNotFoundError(f"{repo} has no release {tag}")
+        raise RuntimeError(f"could not view {tag} in {repo}: {view.stderr}")
+    return {a["name"] for a in json.loads(view.stdout).get("assets", [])}
+
+
+def gh_download(run: Run, repo: str, tag: str, asset: str, dest: Path) -> Path:
+    """Download asset `asset` of release `tag` into folder `dest`.
+
+    Returns
+    -------
+    pathlib.Path
+        The downloaded file, `dest / asset`.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the release or its asset is missing.
+    RuntimeError
+        If `gh` fails otherwise.
+    """
+    got = dest / asset
+    done = gh_release(
+        run, repo, "download", tag, "-p", asset, "-O", str(got), "--clobber"
+    )
+    if done.returncode != 0:
+        if _missing(done):
+            raise FileNotFoundError(f"{tag} of {repo} has no {asset}")
+        raise RuntimeError(f"could not download {tag}/{asset}: {done.stderr}")
+    return got
+
+
 def release(
     tag: str,
     files: Sequence[Path | str],
@@ -300,15 +351,10 @@ def release(
     paths = [Path(f) for f in files]
     if not paths:
         raise ValueError(f"nothing to release to {tag}")
-    view = gh_release(run, repo, "view", tag, "--json", "assets")
-    exists = view.returncode == 0
-    if not exists and "not found" not in view.stderr:
-        raise RuntimeError(f"could not view {tag} in {repo}: {view.stderr}")
-    have = (
-        {a["name"] for a in json.loads(view.stdout)["assets"]}
-        if exists
-        else set()
-    )
+    try:
+        have, exists = gh_assets(run, repo, tag), True
+    except FileNotFoundError:
+        have, exists = set(), False
     clash = sorted(p.name for p in paths if p.name in have)
     names = {p.name for p in paths}
     drop = sorted(have - names) if exact else []

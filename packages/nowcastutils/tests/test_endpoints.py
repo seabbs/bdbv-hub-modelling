@@ -379,3 +379,29 @@ def test_a_failed_notes_edit_fails_the_release(
         endpoints.release(
             "thing", [_file(tmp_path, "b.csv")], repo=REPO, notes="n", run=run
         )
+
+
+def test_gh_assets_and_gh_download_map_a_missing_release(
+    fake_releases, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    # "Not found" is a missing release or asset, in one place; any other
+    # failure is an error.
+    gh = fake_releases({"thing": {"a.csv": "1"}})
+    assert endpoints.gh_assets(gh, REPO, "thing") == {"a.csv"}
+    with pytest.raises(FileNotFoundError):
+        endpoints.gh_assets(gh, REPO, "other")
+    with pytest.raises(FileNotFoundError):
+        endpoints.gh_download(gh, REPO, "thing", "b.csv", tmp_path)
+    with pytest.raises(FileNotFoundError):
+        endpoints.gh_download(gh, REPO, "other", "a.csv", tmp_path)
+    got = endpoints.gh_download(gh, REPO, "thing", "a.csv", tmp_path)
+    assert got == tmp_path / "a.csv"
+    assert gh.calls[-1][-5:-2] == ["-O", str(got), "--clobber"]
+
+    def broken(command, **_kw):  # type: ignore[no-untyped-def]
+        return subprocess.CompletedProcess(command, 1, "", "HTTP 401")
+
+    with pytest.raises(RuntimeError, match="401"):
+        endpoints.gh_assets(broken, REPO, "thing")
+    with pytest.raises(RuntimeError, match="401"):
+        endpoints.gh_download(broken, REPO, "thing", "a.csv", tmp_path)

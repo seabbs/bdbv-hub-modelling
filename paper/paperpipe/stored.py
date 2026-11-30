@@ -412,16 +412,7 @@ def gh_download(release: str, dest: Path) -> Path:
     FileNotFoundError
         If the release or its bundle is missing.
     """
-    done = subprocess.run(
-        ["gh", "release", "download", release, "-R", _repo(), "-p", ASSET,
-         "-D", str(dest), "--clobber"],
-        capture_output=True, text=True, check=False,
-    )  # fmt: skip
-    if done.returncode != 0:
-        if "not found" in done.stderr or "no assets" in done.stderr:
-            raise FileNotFoundError(f"{release} has no {ASSET}")
-        raise RuntimeError(f"could not download {release}: {done.stderr}")
-    return dest / ASSET
+    return endpoints.gh_download(subprocess.run, _repo(), release, ASSET, dest)
 
 
 def parser() -> argparse.ArgumentParser:
