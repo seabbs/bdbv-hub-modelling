@@ -433,7 +433,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We scored every model on 100 samples, as the hub takes 100 trajectories, and took quantiles from the samples.
     Retrospective forecasts are 100 draws with common random numbers.
     Issued forecasts, ours and the hub teams', are their 100 trajectories.
-  - We also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
+  - To score the samples themselves rather than their quantiles, we also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
     The energy score is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::
