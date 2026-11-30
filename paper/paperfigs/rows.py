@@ -465,6 +465,7 @@ def _dodge(k: int, n: int) -> float:
 def _rule(ax: Axes, x: float) -> None:
     """Draw a dashed line at a reference value."""
     ax.axvline(x, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1)
+    ax.set_label(f"reference:{x!r}")
 
 
 def _dots(
@@ -898,33 +899,35 @@ def _grid_figure(
 def _clear_ticks(fig: Figure) -> None:
     """Hide x tick labels that would touch one already kept.
 
-    Each panel keeps its reference value's label first (1, or 0 on a
-    signed axis), then the others from the outside in.
+    Each panel keeps its reference value's label first (`_rule`), then
+    the others from the outside in.
     """
     fig.canvas.draw()
     for ax in fig.axes:
-        labels = [
-            t
-            for t in ax.get_xticklabels()
-            if t.get_text() and t.get_rotation() == 0
+        label = str(ax.get_label())
+        at = float(label.split(":", 1)[1]) if ":" in label else None
+        ticks = [
+            (t.get_loc(), t.label1)
+            for t in ax.xaxis.get_major_ticks()
+            if t.label1.get_text() and t.label1.get_rotation() == 0
         ]
-        boxes = {id(t): t.get_window_extent() for t in labels}
-        first = [t for t in labels if t.get_text() in ("1", "0")]
-        rest = [t for t in labels if t not in first]
+        boxes = {id(lb): lb.get_window_extent() for _, lb in ticks}
+        first = [lb for x, lb in ticks if at is not None and abs(x - at) < 1e-9]
+        rest = [lb for _, lb in ticks if lb not in first]
         outside_in = [
             rest[i // 2] if i % 2 == 0 else rest[-1 - i // 2]
             for i in range(len(rest))
         ]
         kept: list = []
-        for t in [*first, *outside_in]:
-            b = boxes[id(t)]
+        for lb in [*first, *outside_in]:
+            b = boxes[id(lb)]
             if any(
                 b.x0 < boxes[id(k)].x1 + 3 and boxes[id(k)].x0 < b.x1 + 3
                 for k in kept
             ):
-                t.set_visible(False)
+                lb.set_visible(False)
             else:
-                kept.append(t)
+                kept.append(lb)
 
 
 def _horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:
