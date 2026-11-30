@@ -23,7 +23,8 @@ The paper's German study runs its commands, and `bdbvhub` builds the docs site's
 - [`finetune_blocks`](src/nowcastgermany/finetune_blocks.py): German real-data training blocks, for the real-data ablation.
 - [`reporting`](src/nowcastgermany/reporting.py): the benchmark's docs page.
 
-It imports only the generic packages: the registry and download helper from `nowcastutils`, its models from `nowcastbaselines` and `nowcastfoundation`, and the explorer and scores from `nowcasteval`. The site's model list comes from its caller.
+It imports only the generic packages: the registry and download helper from `nowcastutils`, its models from `nowcastbaselines` and `nowcastfoundation`, and the explorer and scores from `nowcasteval`.
+The site's model list comes from its caller.
 
 ## Next
 

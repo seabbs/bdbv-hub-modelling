@@ -524,11 +524,6 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
 
 ## Discussion
 
-We used one foundation model, Chronos-2, because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.
-In the Supporting Information we compare fine-tuning on simulations with fine-tuning on real data, on the German test period and on the held-out Ebola rounds after the real-data model's last training release.
-Those Ebola scores are retrospective, from data released before each round closed.
-The fine-tuned model is trained on simulations only, so it never sees the BDBV truth it is scored against.
-
 ::: {.callout-note title="Plan"}
 - **Summary.**
   - We aimed to combine the forecasting of a foundation time series model with the delay handling of nowcasting methods, without specialist configuration.
@@ -546,6 +541,7 @@ The fine-tuned model is trained on simulations only, so it never sees the BDBV t
 - **Strengths and limitations of the evaluation.**
   - We used one foundation model, one source of synthetic data and two case studies.
     However, the case studies differ in pathogen, reporting system and cadence, and one was in real time.
+  - We chose Chronos-2 because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.
   - We did not compare with epinowcast directly, or, for the synthetic study, with the model that generated the data.
     However, the German case study includes the hub's epinowcast-based model [@Wolffram2023].
   - We ported the epinowcast model to PyRenew rather than using it directly.
@@ -557,6 +553,7 @@ The fine-tuned model is trained on simulations only, so it never sees the BDBV t
   - From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past Ebola rounds to decide whether to submit it.
     Those rounds informed that decision, so only rounds after its first submission are prospective for it.
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
+    The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
 - **Strengths and limitations of the model and data.**
   - Fine-tuning ran on one machine, so it needs no shared compute, and the synthetic data can be tuned to a setting.
   - We could only fine-tune and forecast with blocks that fit in the memory of our available GPUs, which forced several approximations (Methods; Supporting Information, *Fitting in GPU memory*).
@@ -616,10 +613,20 @@ The fine-tuned model is trained on simulations only, so it never sees the BDBV t
 
 ## Funding {.appendix}
 
+This study is funded by the National Institute for Health and Care Research (NIHR) Health Protection Research Unit in Health Analytics & Modelling, a partnership between the UK Health Security Agency, Imperial College London and the London School of Hygiene & Tropical Medicine (grant code NIHR207404).
+The views expressed are those of the author(s) and not necessarily those of the NIHR, UK Health Security Agency or the Department of Health and Social Care.
+
+[Funding for other authors, e.g. Charlotte Holt.]
+
 ## Acknowledgements {.appendix}
+
+[Acknowledgements.]
 
 ## Data and software availability {.appendix}
 
 ## AI disclosure {.appendix}
+
+Anthropic's Claude models (Claude Opus and Claude Sonnet, https://www.anthropic.com/claude), run through Claude Code, were used to write and review code, run analyses, and draft and edit the manuscript text.
+The authors directed this work, checked all outputs and take responsibility for the content.
 
 ## References {.unnumbered}

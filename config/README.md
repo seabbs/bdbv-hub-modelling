@@ -1,21 +1,31 @@
 # config
 
-This machine's settings: paths, hosts, cores and devices for the workflow, the paper run and the Taskfile.
+This folder holds each machine's own settings: paths, hosts, cores and devices.
+The Taskfile, the Snakemake workflow and the shell scripts all read them through `workflow/flowlib/localconfig.py`, so they see the same values.
+To set up a machine, copy [`local.env.example`](local.env.example) to `config/local.env` (not committed) and set what differs.
 
-In this project `workflow/flowlib/localconfig.py` reads `config/local.env`.
-The Taskfile, the Snakemake workflow and the shell scripts call it, so every one of them sees the same values.
+## How the settings are read
 
-## Where to look
+- `local.env.example` lists the settings and their defaults. A line left out takes its default.
+- With no `config/local.env`, everything runs on this machine with the defaults.
+- A variable set in the environment wins over the file.
+- A git worktree without its own `config/local.env` reads the main checkout's.
+- `LOCAL_CONFIG` names a file to read instead.
+- `localconfig.py` rejects a key that nothing reads.
 
+The workflow's [Machine settings](../workflow/README.md#machine-settings) section explains the main keys.
 
-- [`local.env.example`](local.env.example): every machine setting, with its default. Copy it to `config/local.env` (not committed) and set what differs on your machine; `workflow/flowlib/localconfig.py` checks every `local.env` against this list.
+## Other settings
 
-The other settings live beside the code that reads them:
+Settings that are the same on every machine live beside the code that reads them:
 
-- fine-tuning (the run's settings, the simulation grid and the release layer): [`packages/nowcastfoundation/config/`](../packages/nowcastfoundation/config);
-- the hub submission: [`packages/bdbvhub/config/`](../packages/bdbvhub/config) (`hub.toml`, `hub-comparison.toml`);
-- the BDBV backtest: [`packages/nowcastbdbv/config/backtest.toml`](../packages/nowcastbdbv/config/backtest.toml);
-- the German benchmark: [`packages/nowcastgermany/config/germany.toml`](../packages/nowcastgermany/config/germany.toml);
-- the docs site: [`docs/site.toml`](../docs/site.toml).
+| Settings | File |
+|---|---|
+| The workflow | [`workflow/config.yaml`](../workflow/config.yaml) |
+| Fine-tuning, the simulation grid and the release pins | [`packages/nowcastfoundation/config/`](../packages/nowcastfoundation/config) |
+| The hub submission | [`packages/bdbvhub/config/`](../packages/bdbvhub/config) (`hub.toml`, `hub-comparison.toml`) |
+| The BDBV backtest | [`packages/nowcastbdbv/config/backtest.toml`](../packages/nowcastbdbv/config/backtest.toml) |
+| The German benchmark | [`packages/nowcastgermany/config/germany.toml`](../packages/nowcastgermany/config/germany.toml) |
+| The docs site | [`docs/site.toml`](../docs/site.toml) |
 
 Back to the [repository README](../README.md).
