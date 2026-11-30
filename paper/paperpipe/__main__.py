@@ -370,12 +370,14 @@ def _summary(a: argparse.Namespace) -> None:
         meta = read_meta(m)
         # The SI's breakdown table, which the same step writes.
         levels = t.parent.parent / "si" / f"{meta['study']}-scores-by-level.csv"
+        scored = t.parent / f"{meta['study']}-scored.csv"
         studies[meta["study"]] = study_summary(
             meta,
             pd.read_csv(t),
             a.mode,
             breakdown=pd.read_csv(levels) if levels.exists() else None,
             aggregation_outbreaks=a.aggregation_outbreaks,
+            dates=pd.read_csv(scored) if scored.exists() else None,
         )
     write_summary(
         a.out,

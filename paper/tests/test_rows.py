@@ -679,13 +679,15 @@ def test_theme_uses_an_installed_journal_face() -> None:
         assert mpl.rcParams["font.sans-serif"] == list(FONTS)
 
 
-def test_captions_not_figures_name_the_checkpoint_and_the_part() -> None:
+def test_captions_not_figures_name_the_checkpoint_and_the_parts() -> None:
     text = (Path(__file__).parents[1] / "main.qmd").read_text()
-    for study in CHUNKS:
+    for study, chunks in CHUNKS.items():
         start = text.index(f"build/figures/main/{study}-results.png")
         caption = text[start : text.index("\n:::", start)]
         assert "{{< meta results.finetuned >}}" in caption
-        assert f"{{{{< meta results.{study}.scope >}}}}" in caption
+        # The figure shows both parts, so its caption names both.
+        for chunk in chunks:
+            assert chunk in caption
 
 
 def _texts(fig) -> list:

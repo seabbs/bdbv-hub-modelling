@@ -196,6 +196,10 @@ nowcasts:
   place_rule: [largest, median, small, rising, falling]
   factors: [trajectory, delay_form, observation, strata]
   national: {germany: DE, ebola: CD}
+  # The models whose forecasts the Ebola figure against the hub draws
+  # against the truth: the hub's ensemble and ours. Those without scores
+  # are left out. The hub has no ensemble in its model-output yet.
+  hub_drawn: {ebola: [hub_ensemble, randomwalknowcast, foundation]}
   models:
     # The main nowcast and score figures of every study show the same five
     # models: the random walk nowcast, zero-shot Chronos-2 on complete

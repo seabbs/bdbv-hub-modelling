@@ -415,5 +415,5 @@ def test_the_summary_says_how_many_dates_have_truth(tmp_path) -> None:
     assert scored["target_dates"].tolist() == [n]
     meta = {"study": "ebola", "source": "dummy"}
     table = pd.read_csv(main / "ebola-scores.csv")
-    assert study_summary(meta, table, scored=scored)["truth_dates"] == n
+    assert study_summary(meta, table, dates=scored)["truth_dates"] == n
     assert study_summary(meta, table)["truth_dates"] == "pending"

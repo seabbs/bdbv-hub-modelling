@@ -501,7 +501,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 ::: {.callout-note title="Plan"}
 - **Model names.**
-  - Every figure and table names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
+  - Every figure, and every table in the Supporting Information, names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
 :::
 
 ### Simulated outbreaks and the development process
@@ -568,19 +568,20 @@ Simulated outbreaks against the German development period.
 ::: {#fig-synthetic}
 ![](build/figures/main/synthetic-results.png)
 
-Held-out synthetic data, our models, one row per model, on the {{< meta results.synthetic.scope >}}.
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, places, age groups and places by age), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
+Held-out synthetic data, our models: forecasts against the truth and scores, for the validation simulations and the test simulations.
+(A) Forecasts of three simulations of each part, one column per model, at up to three cut-offs (dotted vertical lines) far enough apart that their forecasts do not overlap: the median (line), the 50% and 90% intervals (shaded) and, for models that give samples, eight sample trajectories, with the truth (black) and the counts reported by each cut-off (grey).
+The x axis is in days from the last cut-off shown.
+(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
+(C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
+(D) Relative WIS by horizon and (E) by location level (national, places, age groups and places by age), on one log scale.
+In (B) to (E) the models are in the order and colours of the columns of (A).
+A part the run has not scored is grey.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
-The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons].
-
-::: {#tbl-synthetic-breakdown}
-{{< include build/tables/main/synthetic-breakdown.md >}}
-
-Held-out synthetic data: WIS relative to the random walk nowcast for each data aggregation, and pooled over them on the outbreaks and models every aggregation has, over every level (Supporting Information, *Held-out synthetic data*). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
-:::
+The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons] (@fig-synthetic).
+The scores for each data aggregation and level are in the Supporting Information (*Held-out synthetic data*).
 
 ### Performance on the German COVID-19 hospitalisation nowcast hub
 
@@ -593,27 +594,30 @@ Held-out synthetic data: WIS relative to the random walk nowcast for each data a
 ::: {#fig-germany}
 ![](build/figures/main/germany-results.png)
 
-German nowcast hub, our models, one row per model, on the {{< meta results.germany.scope >}}, at the hub's targets.
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 95% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, states and age groups), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
+German nowcast hub, our models: nowcasts of the 7-day sums against the truth and scores, for the development period (nowcast dates 22 November 2021 to 9 February 2022) and the test period (10 February to 29 April 2022).
+(A) Nowcasts nationally and for the state and the age group with the most hospitalisations, one column per model, at up to three nowcast dates of each period (dotted vertical lines) far enough apart that their nowcasts do not overlap: the median (line) and the 50% and 95% intervals (shaded), with the truth (black) and the counts reported by each nowcast date (grey).
+(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
+(C) Coverage of the 50% (solid) and 95% (pale) intervals, with the nominal levels dashed.
+(D) Relative WIS by horizon and (E) by location level (national, states and age groups), on one log scale.
+In (B) to (E) the models are in the order and colours of the columns of (A).
+A period the run has not scored is grey.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-hub}
 ![](build/figures/main/germany-hub.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the forecasts every model made at the hub's horizons in the {{< meta results.germany.scope >}}.
-(A) Mean WIS relative to the random walk nowcast, on a log scale; (B) mean national WIS, as stacked underprediction, dispersion and overprediction; (C, D) 50% and 95% coverage; (E) relative WIS by horizon and (F) by location level, drawn as in @fig-germany.
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model (bold, in their colours), one row per model ranked by its overall relative WIS, scored as the hub did [@Wolffram2023].
+Filled markers are the development period and open markers the test period.
+(A) Mean WIS relative to the random walk nowcast, on log scales: overall and at each location level, on the forecasts that every model forecasting that level made at the hub's horizons.
+(B) Coverage of the 50% and 95% intervals, with the nominal levels dashed.
+(C) Relative WIS by horizon for each period, with the hub's models in grey; a period the run has not scored is grey.
 @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
 It [outperformed / performed comparably to] the hub's models, ranking [X] of [X] (@fig-germany-hub).
-
-::: {#tbl-germany-breakdown}
-{{< include build/tables/main/germany-breakdown.md >}}
-
-German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, overall, nationally, by state and by age group (Supporting Information, *German nowcast hub*, for the daily counts). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
-:::
+The scores nationally, by state and by age group, and for the daily counts, are in the Supporting Information (*German nowcast hub*).
 
 ### Performance on the Ebola forecasting hub
 
@@ -638,27 +642,34 @@ German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, o
 ::: {#fig-ebola}
 ![](build/figures/main/ebola-results.png)
 
-Ebola forecasting hub, our models, one row per model, on the {{< meta results.ebola.scope >}}: forecasts of every hub round, as issued or from the last release before the round closed (Methods, *Case study 2*).
-Filled markers and solid lines are the rounds before the fine-tuned model's first submission (development), and open markers and dashed lines the rounds from it (test).
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
+Ebola forecasting hub, our models: forecasts against the truth and scores, for the development rounds (before the fine-tuned model's first submission) and the test rounds (from it).
+Forecasts are as issued or from the last release before the round closed (Methods, *Case study 2*).
+The truth of each week is the first release at least 42 days after it ends, which leaves {{< meta results.ebola.truth_dates >}} weeks with truth.
+(A) Forecasts nationally and for the province and the health zone with the most cases, one column per model, at rounds (dotted vertical lines) far enough apart that their forecasts do not overlap: the median (line), the 50% and 90% intervals (shaded) and eight sample trajectories, with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by the round (grey).
+(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
+(C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
+(D) Relative WIS by horizon and (E) by location level (national, provinces and zones), on one log scale.
+In (B) to (E) the models are in the order and colours of the columns of (A).
+A set of rounds without scores is grey.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-hub}
 ![](build/figures/main/ebola-hub.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), marked as in @fig-ebola.
-(A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares, on a log scale; (B, C) 50% and 90% coverage; (D) pairwise relative WIS by horizon and (E) by location level (national, provinces and zones), drawn as in @fig-ebola; (F) the rounds each model forecast, shaded by the share of the round's places it forecast; (G) the forecasts it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model, scored by the fair CRPS of each model's sample trajectories, as the hub's teams submit 100 trajectories.
+(A to C) Forecasts of the hub's ensemble, where the hub has one, and our models, for the places of @fig-ebola, from the latest round of the development rounds (left) and of the test rounds (right) that they share: medians with 50% (thick) and 90% (thin) intervals, in the colours of the models' names in the rows below, with the truth (black squares) and the latest release for weeks without truth yet (dotted, open).
+Below, one row per model, ranked by its overall relative CRPS, with filled markers for the development rounds and open markers for the test rounds.
+(D) Pairwise relative skill against the random walk nowcast on the forecasts each pair of models shares, on log scales, overall and at each location level (national, provinces and zones).
+(E) Coverage of the 50% and 90% intervals, with the nominal levels dashed.
+(F) Relative CRPS by horizon for each set of rounds, with the hub's models in grey.
+A set of rounds without forecasts or scores is grey.
+Truth is as in @fig-ebola. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
 It [outperformed / performed comparably to] the other hub submissions and our renewal model, [before and after its first submission] (@fig-ebola-hub).
-
-::: {#tbl-ebola-breakdown}
-{{< include build/tables/main/ebola-breakdown.md >}}
-
-Ebola forecasting hub: WIS relative to the random walk nowcast, overall and for the country, provinces and health zones (Supporting Information, *Ebola hub submissions*). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
-:::
+The scores for the country, provinces and health zones are in the Supporting Information (*Ebola hub submissions*).
 
 :::::
 

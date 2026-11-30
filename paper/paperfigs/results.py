@@ -10,9 +10,7 @@ development build shows where the held-out part will go.
   in its colour, and one row per series (`pick_shown`): the model's
   median, central intervals and, for sample forecasts, a few
   trajectories at several forecast dates, against the truth and the
-  data as of each date. This is the small-multiple design of the
-  earlier `nowcast_panels` with the several origins on one time axis of
-  the earlier `plot_nowcasts`. Below, a row of panels per chunk: WIS
+  data as of each date. Below, a row of panels per chunk: WIS
   relative to the random walk nowcast stacked from its parts, coverage,
   and relative WIS by horizon and by location level.
 - `hub_results`: every hub model with ours, one named row per model,
