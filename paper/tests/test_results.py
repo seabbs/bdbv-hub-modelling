@@ -139,12 +139,11 @@ def test_pick_shown_gives_each_chunk_its_series(case) -> None:
 
 
 def test_ours_draws_a_forecast_panel_per_model_and_series(case) -> None:
-    study, _, shown = case
+    _, _, shown = case
     fig = _ours(case)
-    models = [m for m in OURS]
     for chunk, rows in shown.items():
         for r in range(len(rows)):
-            for model in models:
+            for model in OURS:
                 ax = _axis(fig, f"forecast:{chunk}:{r}:{model}")
                 gids = [str(c.get_gid()) for c in ax.get_children()]
                 assert gids.count("truth") == 1
@@ -274,7 +273,9 @@ def test_hub_marks_chunks_filled_and_open() -> None:
 def test_hub_scores_by_the_metric_given(ebola_crps) -> None:
     with theme():
         fig = hub_results(ebola_crps["scores"], study="ebola")
-    assert "CRPS" in _axis(fig, "rows").get_xlabel()
+    words = [t.get_text() for t in _texts(fig)]
+    assert "Relative CRPS" in words
+    assert not any("WIS" in w for w in words)
     plt.close(fig)
 
 
@@ -296,7 +297,8 @@ def test_hub_draws_the_ensemble_and_ours_against_the_truth(
             horizon=1,
         )
     panels = _gids(fig, "forecast:")
-    assert len(panels) == len(places)
+    # A panel per place and chunk.
+    assert len(panels) == len(places) * len(CHUNKS["ebola"])
     for gid in panels:
         ax = _axis(fig, gid)
         gids = [str(c.get_gid()) for c in ax.get_children()]
