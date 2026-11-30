@@ -389,20 +389,9 @@ def main() -> None:
         train, args.batch_size, DatasetMode.TRAIN, args.series_bias
     )
 
-    def backward(part: list[int], share: float) -> float:
-        batch = data._build_batch(part)
-        value = fs.train_step(
-            model,
-            batch,
-            accepted,
-            device,
-            share,
-            rule,
-            precision=precision,
-            scaler=scaler,
-        )
-        del batch
-        return value
+    backward = fs.batch_backward(
+        data, model, accepted, device, rule, precision, scaler
+    )
 
     def zero() -> None:
         optimiser.zero_grad()

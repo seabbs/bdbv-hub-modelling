@@ -932,6 +932,40 @@ def train_step(
     return float(loss.detach())
 
 
+def batch_backward(
+    data: Any,
+    model: Any,
+    accepted: Any,
+    device: Any,
+    rule: MemoryRule | None,
+    precision: str,
+    scaler: Any,
+) -> Callable[[list[int], float], float]:
+    """Return `accumulate`'s backward over `data`'s batches.
+
+    It builds the batch of the given rows, accumulates its gradients
+    scaled by the share (`train_step`) and returns its loss. Both trainers
+    use it.
+    """
+
+    def backward(part: list[int], share: float) -> float:
+        batch = data._build_batch(part)
+        value = train_step(
+            model,
+            batch,
+            accepted,
+            device,
+            share,
+            rule,
+            precision=precision,
+            scaler=scaler,
+        )
+        del batch
+        return value
+
+    return backward
+
+
 def bias_summary(model: Any) -> dict[str, Any]:
     """Return each series bias pair's values, by layer and head, and range.
 
@@ -2983,20 +3017,11 @@ def main(root: Path | None = None) -> None:
         return split | {"train_s": split["train_s"] + ran}
 
     def backward(part: list[int], share: float) -> float:
-        """Accumulate the gradients of part of a batch."""
-        batch = data._build_batch(part)
-        value = train_step(
-            model,
-            batch,
-            accepted,
-            device,
-            share,
-            rule,
-            precision=precision,
-            scaler=scaler,
+        """Accumulate the gradients of part of the open chunk's batch."""
+        step = batch_backward(
+            data, model, accepted, device, rule, precision, scaler
         )
-        del batch
-        return value
+        return step(part, share)
 
     def zero() -> None:
         optimiser.zero_grad()
