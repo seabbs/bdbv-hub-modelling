@@ -851,7 +851,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - We score the random walk nowcast's trajectories as submitted.
 - We score the national level, the provinces and the zones apart: the energy score over each level's places and all weeks, on counts and on $\log(x + 1)$ counts, and the CRPS and 90% coverage of each place's sum over its nowcast weeks ($h \le 0$), averaged within the level.
 - We score trajectories for the Ebola hub only, at the final held-out evaluation.
-- Ebola trajectory scores use the same truth as every other Ebola score, with $D$ the 98% point of the hub data's national reporting delay.
+- Ebola trajectory scores use the same truth as every other Ebola score (main text, *Case study 2: Ebola forecasting hub*).
 :::
 
 ### Choices tuned on development data
