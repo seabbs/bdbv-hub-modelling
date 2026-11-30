@@ -117,9 +117,8 @@ def test_summary_quotes_each_model_against_randomwalknowcast() -> None:
                 "randomwalknowcast",
                 "foundation_zeroshot_baselinenowcast",
             ],
-            "rel_score": [1.0, 1.2, 0.9],
-            "rel_log_score": [1.0, 1.1, 0.95],
-            "rel_score_randomwalknowcast": [0.83, 1.0, 0.754],
+            "rel_score": [0.83, 1.0, 0.754],
+            "rel_log_score": [0.9, 1.0, 0.86],
         }
     )
     out = study_summary({"study": "germany", "source": "real"}, scores)

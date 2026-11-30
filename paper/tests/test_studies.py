@@ -116,7 +116,7 @@ def test_ebola_reads_the_release_backtest_then_the_hub(
     # The hub's baseline can be scored, so the hub's forecasts join; the
     # scores stay relative to the random walk nowcast.
     assert hub_scorable("ebola", sources, delay_days=14)
-    fc = run_forecasts("ebola", sources=sources, source="real")
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
     assert {"randomwalknowcast", "team-a", HUB_BASELINE} <= set(fc["model"])
     # Samples throughout, so the study is scored by CRPS.
     assert fc["sample_id"].notna().all()

@@ -41,7 +41,6 @@ from paperpipe.config import (
     check_finetuned,
     check_no_heldout,
     check_no_heldout_releases,
-    daily_baseline,
     keep_finetuned,
     run_settings,
 )
@@ -63,10 +62,10 @@ from paperpipe.outputs import (
 from paperpipe.studies import (
     NO_SOURCES,
     Sources,
+    hub_scorable,
     load_data,
     missing,
     run_forecasts,
-    study_baseline,
 )
 from paperpipe.summary import finetuned_spec, study_summary, write_summary
 
@@ -141,8 +140,8 @@ def _data(a: argparse.Namespace) -> None:
         a.meta,
         a.study,
         "dummy" if reason else "real",
-        baseline=None if reason else study_baseline(a.study, sources, a.delay),
         note="" if reason else a.note,
+        with_hub=None if reason else hub_scorable(a.study, sources, a.delay),
     )
 
 
@@ -154,7 +153,7 @@ def _forecasts(a: argparse.Namespace) -> None:
         n_samples=a.n_samples,
         sources=_sources(a),
         source=read_meta(a.meta)["source"],
-        baseline=read_meta(a.meta).get("baseline"),
+        with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
     )
     _write(fc, a.out)
@@ -199,7 +198,6 @@ def _figures(a: argparse.Namespace) -> None:
         truth=_read(a.truth),
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
-        daily_baseline=daily_baseline(config) if a.study == "germany" else None,
     )
 
 

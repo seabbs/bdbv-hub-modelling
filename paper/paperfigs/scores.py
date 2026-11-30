@@ -86,10 +86,12 @@ __all__ = [
 
 STUDY_BASELINES: Final[dict[str, str]] = {
     "synthetic": "randomwalknowcast",
-    "germany": "KIT-frozen_baseline",
-    "ebola": "BDBVHub-baseline",
+    "germany": "randomwalknowcast",
+    "ebola": "randomwalknowcast",
 }
-"""Reference model for relative scores in each study."""
+"""Reference model for relative scores in each study: the random walk
+nowcast in every study, for every target. The hubs' own baselines are
+scored as any other model, so they appear in the pairwise tables."""
 
 STUDY_COVERAGE: Final[dict[str, tuple[float, ...]]] = {
     "synthetic": (0.5, 0.9),
