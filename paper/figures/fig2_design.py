@@ -10,14 +10,20 @@ and, with `--png`, a 200 dpi `fig2-design.png` with `rsvg-convert`
 The panels are:
 
 - A, what we fine-tune Chronos-2 on: a tree from pretrained Chronos-2
-  to zero-shot use and to LoRA fine-tunes on simulated or real data,
-  with the main fine-tuned model's ablations as its leaves. Each
-  fine-tuned model's node carries a small input block glyph;
-- B, how the models are used: a flow from each model of panel A and
-  our two baselines, through what it is given (complete counts, a
-  nowcast as complete counts or the reporting triangle), to the studies
-  it is run in (held-out simulations, the German nowcast hub and the
-  Ebola forecasting hub), starred where submitted to the Ebola hub.
+  to zero-shot use and to LoRA fine-tunes on simulated or real data.
+  The fine-tune on simulated data leads to its settings, all attention
+  biases (the fine-tuned model) and, framed as ablations, no attention
+  biases, the same-place bias only, the parent and child biases only
+  and no delay information. Each fine-tuned model carries a small input
+  block glyph;
+- B, our baselines: the random walk nowcast and the three renewal
+  models, framed together;
+- C, how the models are used: each model of panels A and B is drawn
+  once, so its links in its colour run down the gutter between them,
+  through what it is given (complete counts, a nowcast as complete
+  counts or the reporting triangle), to the studies it is run in
+  (held-out simulations, the German nowcast hub and the Ebola
+  forecasting hub). Stars mark the models submitted to the Ebola hub.
 
 It reuses the drawing helpers and palette of Figure 1
 (`fig1_pipeline.py`). Units are points at the final size, 6.5 inches
@@ -50,6 +56,7 @@ from fig1_pipeline import (
     WIDTH,
     Svg,
 )
+from nowcasteval.labels import MODEL_STYLES, RUN_SHADES
 
 OUT = Path(__file__).resolve().parent / "fig2-design"
 
@@ -185,148 +192,43 @@ def node(
         g.text(tx, ty + 8.8, sub, size=SMALL, fill=MUTED, lead=1.25)
 
 
-# Panel A: the ablations of the main fine-tuned model: name, note, glyph.
-ABLATIONS = (
-    ("No attention biases", "", (True, ())),
-    ("Same place", "attention bias only", (True, ("same",))),
-    ("Parent and child", "attention biases only", (True, ("parent",))),
-    ("No delay information", "", (False, ALL_BIASES)),
-)
-
-
-def panel_a(g: Svg, oy: float) -> float:
-    """Draw panel A, the tree of what we fine-tune Chronos-2 on."""
-    g.label(0, oy + 9, "A", "What we fine-tune Chronos-2 on")
-    top = oy + 22
-    # Column positions: root, branch split, model, ablation leaves.
-    lw, lh, lgap = 124.0, 22.0, 3.0
-    lx = WIDTH - lw
-    mw = 132.0
-    mx = lx - 30 - mw
-    # Zero-shot at the top, the simulated subtree, then real data.
-    zy, zh = top, 16.0
-    ay = zy + zh + 10
-    ab_bottom = ay + len(ABLATIONS) * lh + (len(ABLATIONS) - 1) * lgap
-    main_h = 26.0
-    main_y = (ay + ab_bottom) / 2 - main_h / 2
-    ry, rh = ab_bottom + 10, 32.0
-    bottom = ry + rh
-    # Root, centred between the simulated and real-data models.
-    cw, ch = 66.0, 34.0
-    cy = ((main_y + main_h / 2) + (ry + rh / 2)) / 2
-    g.rect(0, cy - ch / 2, cw, ch, fill=PANEL, stroke=LINE, sw=0.7, rx=3)
-    g.text(
-        cw / 2, cy - 1, "Chronos-2", size=HEAD, weight="bold", anchor="middle"
-    )
-    g.text(
-        cw / 2, cy + 9, "pretrained", size=SMALL, fill=MUTED, anchor="middle"
-    )
-    # Zero-shot, no fine-tuning: a small node.
-    zw = 52.0
-    link(g, cw, cy - 8, mx, zy + zh / 2, stroke=MUTED, sw=0.8)
-    g.rect(mx, zy, zw, zh, fill="white", stroke=LINE, sw=0.6, rx=3)
-    g.text(
-        mx + zw / 2, zy + zh / 2 + 2.6, "Zero-shot", size=BODY, anchor="middle"
-    )
-    # LoRA trunk to a split by data.
-    sx = 126.0
-    g.line(cw, cy, sx, cy, stroke=MUTED, sw=0.8)
-    g.text(
-        (cw + sx) / 2,
-        cy + 9,
-        "LoRA fine-tune",
-        size=SMALL,
-        fill=MUTED,
-        anchor="middle",
-    )
-    g.add(f'<circle cx="{sx:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
-    link(g, sx, cy, mx, main_y + main_h / 2, stroke=MUTED, sw=0.8)
-    link(g, sx, cy, mx, ry + rh / 2, stroke=MUTED, sw=0.8)
-    g.text(
-        mx - 4,
-        main_y + main_h / 2 - 3.5,
-        "simulated",
-        size=SMALL,
-        fill=MUTED,
-        italic=True,
-        anchor="end",
-    )
-    g.text(
-        mx - 4,
-        ry + rh / 2 + 9,
-        "real data",
-        size=SMALL,
-        fill=MUTED,
-        italic=True,
-        anchor="end",
-    )
-    # The main fine-tuned model and its ablations.
-    for k, (name, sub, glyph) in enumerate(ABLATIONS):
-        y = ay + k * (lh + lgap)
-        link(
-            g,
-            mx + mw,
-            main_y + main_h / 2,
-            lx,
-            y + lh / 2,
-            stroke=MUTED,
-            sw=0.8,
-        )
-        node(g, lx, y, lw, lh, name, sub=[sub] if sub else None, glyph=glyph)
-    node(
-        g,
-        mx,
-        main_y,
-        mw,
-        main_h,
-        "Fine-tuned",
-        ["all attention biases"],
-        glyph=(True, ALL_BIASES),
-        main=True,
-    )
-    node(
-        g,
-        mx,
-        ry,
-        mw,
-        rh,
-        "Real data",
-        ["Germany to 9 Feb 2022", "Ebola hub to 8 Nov 2026"],
-        glyph=(True, ALL_BIASES),
-    )
-    return bottom
-
-
-# Panel B: the models, named and glyphed as in panel A, then our two
-# baselines. Each has a name, a note, a glyph or None and a height.
-ZS, FT, AB, RD, RW, RN = range(6)
-MODELS = (
-    ("Zero-shot", [], None, 16.0),
-    ("Fine-tuned", ["all attention biases"], (True, ALL_BIASES), 26.0),
-    ("Ablations", ["of attention biases", "and delay information"], None, 26.0),
-    (
-        "Real data",
-        ["Germany to 9 Feb 2022", "Ebola hub to 8 Nov 2026"],
-        (True, ALL_BIASES),
-        32.0,
-    ),
-    ("Random walk nowcast", [], None, 16.0),
-    ("Renewal models", [], None, 16.0),
-)
+# The models, each drawn once, in panel A or B: a name, a note, a glyph
+# or None, a height, its colour and whether it was submitted to the
+# Ebola hub. Colours are the paper's (nowcasteval.labels): the
+# ablations of attention biases take the fine-tuned model's blue ramp,
+# as the SI's earlier runs do, and the renewal models epinowcast's brown,
+# as the port of its model.
+_BLUE = MODEL_STYLES["foundation"][0]
+_BROWN = MODEL_STYLES["epinowcast"][0]
+ZS, FT, NB, SP, PC, ND, RD, RW, RN = range(9)
+COLOURS = {
+    ZS: MODEL_STYLES["foundation_zeroshot"][0],
+    FT: _BLUE,
+    NB: RUN_SHADES[0],
+    SP: RUN_SHADES[3],
+    PC: RUN_SHADES[1],
+    ND: MODEL_STYLES["foundation_complete"][0],
+    RD: RUN_SHADES[2],
+    RW: MODEL_STYLES["randomwalknowcast"][0],
+    RN: _BROWN,
+}
 SUBMITTED = (FT, RW, RN)
 
-# Panel B: one colour per model, its node's stripe and its links
-# (colour-blind safe, after Okabe and Ito and Tol).
-MODEL_COLOURS = (
-    "#E69F00",
-    ACCENT,
-    "#AA3377",
-    "#332288",
-    "#D55E00",
-    "#555555",
+# Panel A: the fine-tuned model's settings, the first its main model:
+# id, name and glyph. The ablations are the rest.
+SETTINGS = (
+    (FT, "All attention biases", (True, ALL_BIASES)),
+    (NB, "No attention biases", (True, ())),
+    (SP, "Same place only", (True, ("same",))),
+    (PC, "Parent and child only", (True, ("parent",))),
+    (ND, "No delay information", (False, ALL_BIASES)),
 )
 
-# Panel B: what each model is given, a name and a note.
+# Panel B: the three renewal models (Supporting Information, Renewal
+# model): renewal, renewalbvd and renewalsp.
+RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
+
+# Panel C: what each model is given, a name and a note.
 CC, NC, RT = range(3)
 INPUTS = (
     ("Complete counts", ["latest counts only"]),
@@ -334,7 +236,7 @@ INPUTS = (
     ("Reporting triangle", ["counts and lag series"]),
 )
 
-# Panel B: the studies, a name and the maximum delay.
+# Panel C: the studies, a name and the maximum delay.
 S, G, E = range(3)
 STUDIES = (
     ("Held-out simulations", ""),
@@ -342,167 +244,341 @@ STUDIES = (
     ("Ebola forecasting hub", "max delay 42 d"),
 )
 
-# Panel B: the flows, as (model, input, studies, width). Each study is
+# Panel C: what each model is given and the studies it is run in, each
 # (study, note), the note naming the data scored where it differs.
-THIN = 0.8
-FLOWS = (
-    (ZS, CC, ((S, ""), (G, ""), (E, ""))),
-    (ZS, NC, ((S, ""), (G, ""), (E, ""))),
-    (ZS, RT, ((S, ""), (G, ""), (E, ""))),
-    (FT, NC, ((S, ""), (G, ""), (E, ""))),
-    (FT, RT, ((S, ""), (G, ""), (E, ""))),
-    (AB, CC, ((S, "validation"), (G, "development period"))),
-    (AB, RT, ((S, "validation"), (G, "development period"))),
-    (RD, RT, ((G, "test period"), (E, "after 8 Nov 2026"))),
-    (RW, RT, ((S, ""), (G, ""), (E, ""))),
-    (RN, RT, ((E, ""),)),
-)
+ALL = ((S, ""), (G, ""), (E, ""))
+ABLATED = ((S, "validation"), (G, "development period"))
+USES = {
+    ZS: ((CC, ALL), (NC, ALL), (RT, ALL)),
+    FT: ((NC, ALL), (RT, ALL)),
+    NB: ((RT, ABLATED),),
+    SP: ((RT, ABLATED),),
+    PC: ((RT, ABLATED),),
+    ND: ((CC, ((G, "development period"),)),),
+    RD: ((RT, ((G, "test period"), (E, "after 8 Nov 2026"))),),
+    RW: ((RT, ALL),),
+    RN: ((RT, ((E, ""),)),),
+}
 
 
-def flow_width(model: int, inp: int) -> float:
-    """Return a link's width: thin for the no-delays ablation."""
-    return THIN if (model, inp) == (AB, CC) else 1.5
+def width_of(model: int) -> float:
+    """Return a model's link width: thin for the ablations."""
+    return 0.9 if model in (NB, SP, PC, ND) else 1.4
+
+
+def vlink(
+    g: Svg, x1: float, y1: float, x2: float, y2: float, colour: str, w: float
+) -> None:
+    """Draw a smooth vertical S-curve from one point down to another."""
+    my = (y1 + y2) / 2
+    g.path(
+        f"M{x1:.2f},{y1:.2f} C{x1:.2f},{my:.2f} {x2:.2f},{my:.2f} "
+        f"{x2:.2f},{y2:.2f}",
+        stroke=colour,
+        sw=w,
+    )
 
 
 def stack(
-    links: list[tuple[float, float, object]], top: float, h: float
+    links: list[tuple[object, float, object]], start: float, length: float
 ) -> dict[object, float]:
     """Centre a stack of links on an edge, in order of their sort key.
 
     Each link is (sort key, width, id); returns each id's centre.
     """
-    gap = 0.4
+    gap = 0.5
     total = sum(w for _, w, _ in links) + gap * (len(links) - 1)
-    y = top + (h - total) / 2
+    pos = start + (length - total) / 2
     out = {}
     for _, w, key in sorted(links, key=lambda t: t[0]):
-        out[key] = y + w / 2
-        y += w + gap
+        out[key] = pos + w / 2
+        pos += w + gap
     return out
 
 
-def spread(heights: list[float], top: float, bottom: float) -> list[float]:
-    """Return the tops of boxes spread evenly from `top` to `bottom`."""
-    gap = (bottom - top - sum(heights)) / (len(heights) - 1)
-    ys, y = [], top
-    for h in heights:
-        ys.append(y)
-        y += h + gap
-    return ys
+# Columns of the top row: panel A's root, its fine-tuned node and its
+# models; the gutter the models' links run down; panel B.
+ROOT_W = 52.0
+SPLIT_X = 92.0
+MID_X, MID_W = 110.0, 60.0
+LEAF_X, LEAF_W = 186.0, 130.0
+FRAME_PAD = 4.0
+GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 350.0)
+B_X = 356.0
 
 
-def panel_b(g: Svg, oy: float) -> float:
-    """Draw panel B, each model's flow through its input to each study."""
-    g.label(0, oy + 9, "B", "How the models are used")
+def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
+    """Draw panel A, the tree of what we fine-tune Chronos-2 on.
+
+    Returns its bottom and each model's right edge as (top, height).
+    """
+    g.label(0, oy + 9, "A", "What we fine-tune Chronos-2 on")
     top = oy + 22
-    # Columns: models, inputs and studies.
-    mw = 132.0
-    iw, ix = 98.0, 192.0
-    sw_ = 108.0
-    sx = WIDTH - sw_
-    mgap = 6.0
-    mh = [m[3] for m in MODELS]
-    my = spread(mh, top, top + sum(mh) + mgap * (len(mh) - 1))
-    bottom = my[-1] + mh[-1]
-    ih = [10.0 + 9.0 * (1 + len(sub)) for _, sub in INPUTS]
-    iy = spread(ih, top + 4, bottom - 4)
-    # Study notes, one line per noted flow.
-    notes: dict[int, list[tuple[int, str]]] = {s: [] for s in range(3)}
-    for model, _, uses in FLOWS:
-        for s, note in uses:
-            if note and (model, note) not in notes[s]:
-                notes[s].append((model, note))
-    sh = [
-        12.0 + 9.5 * (1 + bool(tag) + len(notes[s]))
-        for s, (_, tag) in enumerate(STUDIES)
-    ]
-    sy = spread(sh, top + 8, bottom - 8)
-    mc = [y + h / 2 for y, h in zip(my, mh, strict=True)]
-    ic = [y + h / 2 for y, h in zip(iy, ih, strict=True)]
-    sc = [y + h / 2 for y, h in zip(sy, sh, strict=True)]
-    # Ports: each edge's links stacked in order of the far end's height.
-    m_out: dict[int, list] = {i: [] for i in range(len(MODELS))}
+    edges: dict[int, tuple[float, float]] = {}
+    lh, lgap = 18.0, 3.0
+    # Zero-shot, the fine-tuned model, its ablations and real data.
+    zy, zh = top, 16.0
+    fy = zy + zh + 7
+    frame_y = fy + lh + 5
+    ay = frame_y + 12
+    frame_h = 12 + 4 * lh + 3 * lgap + FRAME_PAD
+    ry, rh = frame_y + frame_h + 7, 26.0
+    bottom = ry + rh
+    ys = [fy] + [ay + k * (lh + lgap) for k in range(4)]
+    mid_h = 26.0
+    mid_y = (fy + ys[-1] + lh) / 2 - mid_h / 2
+    # Root, centred between the fine-tuned node and real data.
+    ch = 34.0
+    cy = ((mid_y + mid_h / 2) + (ry + rh / 2)) / 2
+    g.rect(0, cy - ch / 2, ROOT_W, ch, fill=PANEL, stroke=LINE, sw=0.7, rx=3)
+    g.text(
+        ROOT_W / 2,
+        cy - 1,
+        "Chronos-2",
+        size=HEAD,
+        weight="bold",
+        anchor="middle",
+    )
+    g.text(
+        ROOT_W / 2,
+        cy + 9,
+        "pretrained",
+        size=SMALL,
+        fill=MUTED,
+        anchor="middle",
+    )
+    # Zero-shot, no fine-tuning.
+    link(g, ROOT_W, cy - 8, LEAF_X, zy + zh / 2, stroke=MUTED)
+    node(g, LEAF_X, zy, LEAF_W, zh, "Zero-shot")
+    edges[ZS] = (zy, zh)
+    # LoRA trunk to a split by data.
+    g.line(ROOT_W, cy, SPLIT_X, cy, stroke=MUTED, sw=0.8)
+    g.text(
+        (ROOT_W + SPLIT_X) / 2,
+        cy + 9,
+        "LoRA",
+        size=SMALL,
+        fill=MUTED,
+        anchor="middle",
+    )
+    g.add(f'<circle cx="{SPLIT_X:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
+    link(g, SPLIT_X, cy, MID_X, mid_y + mid_h / 2, stroke=MUTED)
+    link(g, SPLIT_X, cy, LEAF_X, ry + rh / 2, stroke=MUTED)
+    # The ablations' frame.
+    g.rect(
+        LEAF_X - FRAME_PAD,
+        frame_y,
+        LEAF_W + 2 * FRAME_PAD,
+        frame_h,
+        fill=PANEL,
+        stroke=LINE,
+        sw=0.6,
+        rx=3,
+    )
+    g.text(
+        LEAF_X, frame_y + 9, "Ablations", size=SMALL, fill=MUTED, italic=True
+    )
+    # The fine-tuned model's settings.
+    for (model, name, glyph), y in zip(SETTINGS, ys, strict=True):
+        link(g, MID_X + MID_W, mid_y + mid_h / 2, LEAF_X, y + lh / 2, MUTED)
+        node(g, LEAF_X, y, LEAF_W, lh, name, glyph=glyph, main=model == FT)
+        edges[model] = (y, lh)
+        if model in SUBMITTED:
+            star(g, LEAF_X + LEAF_W - 8, y)
+    node(
+        g,
+        MID_X,
+        mid_y,
+        MID_W,
+        mid_h,
+        "Fine-tuned",
+        ["simulated data"],
+    )
+    node(
+        g,
+        LEAF_X,
+        ry,
+        LEAF_W,
+        rh,
+        "Real data",
+        ["Germany to 4 Sep 2021", "Ebola hub to 8 Nov 2026"],
+        glyph=(True, ALL_BIASES),
+    )
+    edges[RD] = (ry, rh)
+    return bottom, edges
+
+
+def panel_b(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
+    """Draw panel B, our baselines, with the renewal models' three fits.
+
+    Returns its bottom and each model's left edge as (top, height).
+    """
+    g.label(B_X, oy + 9, "B", "Our baselines")
+    top = oy + 22
+    w = WIDTH - B_X
+    rw_h = 16.0
+    node(g, B_X, top, w, rw_h, "Random walk nowcast")
+    # The renewal models: a frame of three fits, joined by a bracket.
+    fy = top + rw_h + 10
+    sh, sgap = 15.0, 3.0
+    fh = 14 + 3 * sh + 2 * sgap + 4
+    g.rect(B_X, fy, w, fh, fill=PANEL, stroke=LINE, sw=0.6, rx=3)
+    g.text(B_X + 6, fy + 10, "Renewal models", size=BODY, weight="bold")
+    sx = B_X + 9
+    bx = B_X + 4.5
+    cys = []
+    for k, name in enumerate(RENEWALS):
+        y = fy + 14 + k * (sh + sgap)
+        g.rect(sx, y, WIDTH - 4 - sx, sh, fill="white", stroke=LINE, sw=0.6)
+        g.text(sx + 5, y + sh / 2 + 2.6, name, size=SMALL)
+        cys.append(y + sh / 2)
+        g.line(bx, y + sh / 2, sx, y + sh / 2, stroke=_BROWN, sw=1.0)
+    g.line(bx, cys[0], bx, cys[-1], stroke=_BROWN, sw=1.0)
+    star(g, WIDTH - 8, top)
+    star(g, WIDTH - 8, fy)
+    edges = {RW: (top, rw_h), RN: (cys[1] - 1, 2.0)}
+    return fy + fh, edges
+
+
+def panel_c(
+    g: Svg,
+    oy: float,
+    lanes: dict[tuple[int, int], float],
+    lane_top: float,
+) -> float:
+    """Draw panel C, each model's links through its input to its studies.
+
+    The links come down the gutter between panels A and B, one lane per
+    model and input, from `lane_top`.
+    """
+    g.label(0, oy + 9, "C", "How the models are used")
+    iw, igap = 100.0, 14.0
+    ix = [WIDTH - (3 - i) * iw - (2 - i) * igap for i in range(3)]
+    iy = oy + 44
+    ih = 10.0 + 9.0 * max(1 + len(sub) for _, sub in INPUTS)
+    # Study notes, one line per note with the models it applies to.
+    notes: dict[int, dict[str, list[int]]] = {s: {} for s in range(3)}
+    for model, uses in USES.items():
+        for _, studies in uses:
+            for s, note in studies:
+                if note:
+                    models = notes[s].setdefault(note, [])
+                    if model not in models:
+                        models.append(model)
+    sw_, sgap = 142.0, (WIDTH - 3 * 142.0) / 2
+    sx = [s * (sw_ + sgap) for s in range(3)]
+    sy = iy + ih + 56
+    sh = 12.0 + 9.5 * max(
+        1 + bool(tag) + len(notes[s]) for s, (_, tag) in enumerate(STUDIES)
+    )
+    # Ports on the inputs' top and bottom edges and the studies' tops.
     i_in: dict[int, list] = {i: [] for i in range(3)}
     i_out: dict[int, list] = {i: [] for i in range(3)}
     s_in: dict[int, list] = {s: [] for s in range(3)}
-    for model, inp, uses in FLOWS:
-        w = flow_width(model, inp)
-        m_out[model].append(((ic[inp], inp), w, (model, inp)))
-        i_in[inp].append(((mc[model], model), w, (model, inp)))
-        for s, _ in uses:
-            i_out[inp].append(((sc[s], model), w, (model, inp, s)))
-            s_in[s].append(((ic[inp], model), w, (model, inp, s)))
-    pm: dict = {}
-    for i, links in m_out.items():
-        pm.update(stack(links, my[i], mh[i]))
-    pi_in: dict = {}
-    pi_out: dict = {}
+    for model, uses in USES.items():
+        w = width_of(model)
+        for inp, studies in uses:
+            i_in[inp].append((lanes[(model, inp)], w, (model, inp)))
+            for s, _ in studies:
+                i_out[inp].append(((s, model), w, (model, inp, s)))
+                s_in[s].append(((inp, model), w, (model, inp, s)))
+    pin: dict = {}
+    pout: dict = {}
     for i in range(3):
-        pi_in.update(stack(i_in[i], iy[i], ih[i]))
-        pi_out.update(stack(i_out[i], iy[i], ih[i]))
+        pin.update(stack(i_in[i], ix[i], iw))
+        pout.update(stack(i_out[i], ix[i], iw))
     ps: dict = {}
     for s in range(3):
-        ps.update(stack(s_in[s], sy[s], sh[s]))
+        ps.update(stack(s_in[s], sx[s], sw_))
     # Links in each model's colour, the fine-tuned model's on top.
-    order = sorted(FLOWS, key=lambda f: f[0] == FT)
-    for model, inp, uses in order:
-        colour = MODEL_COLOURS[model]
-        w = flow_width(model, inp)
-        link(g, mw, pm[(model, inp)], ix, pi_in[(model, inp)], colour, w)
-        for s, _ in uses:
-            link(
+    for model in sorted(USES, key=lambda m: m == FT):
+        colour, w = COLOURS[model], width_of(model)
+        for inp, studies in USES[model]:
+            vlink(
                 g,
-                ix + iw,
-                pi_out[(model, inp, s)],
-                sx,
-                ps[(model, inp, s)],
+                lanes[(model, inp)],
+                lane_top,
+                pin[(model, inp)],
+                iy,
                 colour,
                 w,
             )
-    # Model nodes, with their colour stripe and a star if submitted.
-    for i, (name, sub, glyph, h) in enumerate(MODELS):
-        node(g, 0, my[i], mw, h, name, sub=sub, glyph=glyph, main=i == FT)
-        g.rect(mw - 3, my[i] + 2, 3, h - 4, fill=MODEL_COLOURS[i], rx=1)
-        if i in SUBMITTED:
-            star(g, mw - 10, my[i])
+            for s, _ in studies:
+                vlink(
+                    g,
+                    pout[(model, inp, s)],
+                    iy + ih,
+                    ps[(model, inp, s)],
+                    sy,
+                    colour,
+                    w,
+                )
     for i, (name, sub) in enumerate(INPUTS):
-        node(g, ix, iy[i], iw, ih[i], name, sub=sub)
+        node(g, ix[i], iy, iw, ih, name, sub=sub)
     for s, (name, tag) in enumerate(STUDIES):
-        g.rect(sx, sy[s], sw_, sh[s], fill=PANEL, stroke=LINE, sw=0.6, rx=3)
-        y = sy[s] + 13
-        g.text(sx + 7, y, name, size=HEAD, weight="bold")
+        g.rect(sx[s], sy, sw_, sh, fill=PANEL, stroke=LINE, sw=0.6, rx=3)
+        y = sy + 13
+        g.text(sx[s] + 7, y, name, size=HEAD, weight="bold")
         if tag:
             y += 9.5
-            g.text(sx + 7, y, tag, size=SMALL, fill=MUTED)
-        for model, note in notes[s]:
+            g.text(sx[s] + 7, y, tag, size=SMALL, fill=MUTED)
+        for note, models in notes[s].items():
             y += 9.5
-            g.line(sx + 7, y - 2.4, sx + 15, y - 2.4, MODEL_COLOURS[model], 1.5)
-            g.text(sx + 18, y, note, size=SMALL, fill=MUTED, italic=True)
-    # One legend line.
-    y = bottom + 15
-    x = 0.0
-    items = (
-        ("star", "submitted to the Ebola hub"),
-        ("same", "same-place attention bias"),
-        ("parent", "parent and child attention biases"),
-    )
-    for kind, words in items:
-        if kind == "star":
-            star(g, x + 3, y - 2.5)
-        else:
-            colour = SLOTS[0] if kind == "same" else PARENT_SLOT
-            g.rect(x + 2, y - 7, 2.0, 9, fill=colour, rx=1.0)
-        g.text(x + 9, y, words, size=SMALL)
-        x += 9 + 3.55 * len(words) + 16
-    return y + 2
+            x = sx[s] + 7
+            for model in models:
+                g.line(x, y - 2.4, x + 5, y - 2.4, COLOURS[model], 1.5)
+                x += 6.5
+            g.text(x + 2, y, note, size=SMALL, fill=MUTED, italic=True)
+    return sy + sh
 
 
 def build() -> str:
     """Return Figure 2 as SVG."""
     g = Svg()
-    y = panel_a(g, 0.0)
-    y = panel_b(g, y + 14)
-    return g.render(round(y + 3))
+    links = Svg()
+    a_bottom, a_edges = panel_a(g, 0.0)
+    b_bottom, b_edges = panel_b(g, 0.0)
+    lane_top = max(a_bottom, b_bottom) + 4
+    # One lane in the gutter per model and input. Higher models of panel
+    # A take lanes further right and of panel B further left, so no link
+    # crosses another's lane on its way in.
+    a_order = [ZS, FT, NB, SP, PC, ND, RD]
+    keys_a = [(m, inp) for m in a_order for inp, _ in USES[m]]
+    keys_b = [(m, inp) for m in (RW, RN) for inp, _ in USES[m]]
+    n = len(keys_a) + len(keys_b)
+    x0, x1 = GUTTER
+    step = (x1 - x0) / (n + 1)
+    lanes: dict[tuple[int, int], float] = {}
+    for k, key in enumerate(reversed(keys_a)):
+        lanes[key] = x0 + (k + 1) * step
+    for k, key in enumerate(keys_b):
+        lanes[key] = x0 + (len(keys_a) + k + 1) * step
+    # Each model's links leave its box's edge and turn down their lane.
+    r = 3.0
+    sides = ((a_edges, keys_a, True), (b_edges, keys_b, False))
+    for edges, keys, right in sides:
+        for model, (y, h) in edges.items():
+            mine = [key for key in keys if key[0] == model]
+            w = width_of(model)
+            order = [(lanes[k] * (-1 if right else 1), w, k) for k in mine]
+            ports = stack(order, y, h)
+            ex = LEAF_X + LEAF_W if right else B_X
+            if model == RN:
+                ex = B_X + 4.5
+            for key in mine:
+                py, lx = ports[key], lanes[key]
+                turn = r if right else -r
+                links.path(
+                    f"M{ex:.2f},{py:.2f} H{lx - turn:.2f} "
+                    f"Q{lx:.2f},{py:.2f} {lx:.2f},{py + r:.2f} "
+                    f"V{lane_top:.2f}",
+                    stroke=COLOURS[model],
+                    sw=w,
+                )
+    y = panel_c(links, lane_top + 4, lanes, lane_top)
+    # Links under the boxes of panels A and B.
+    links.parts.extend(g.parts)
+    return links.render(round(y + 3))
 
 
 def main() -> None:
