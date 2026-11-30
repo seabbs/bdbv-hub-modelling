@@ -243,3 +243,10 @@ def test_the_pooled_aggregations_share_their_outbreaks_and_models(synthetic):
         (pooled["model"] == "foundation") & (pooled["level"] == LEVEL_ALL), "n"
     ]
     assert int(n.iloc[0]) == len(one)
+
+
+def test_a_study_without_the_baseline_is_pending(germany):
+    # Only the hub teams scored, as before our models' scores exist.
+    teams = germany.loc[germany["model"] != REFERENCE]
+    table = breakdown_table(teams)
+    assert table.empty
