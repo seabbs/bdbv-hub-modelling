@@ -503,6 +503,34 @@ def model_key(model: str) -> str:
     return codekey.digest([*files, Path(GERMANY_CONFIG).resolve()])
 
 
+MODEL_REVISIONS: Final[Mapping[str, int]] = {
+    "foundation_zeroshot_baselinenowcast": 1,
+    "foundation_baselinenowcast": 1,
+}
+"""Revisions of models whose forecasts changed with no change to their
+tasks: a checkpoint's rows are keyed on the task store alone, so a bump
+redoes that model's rows in every unit. 1: the own quantiles to the
+cut-off are the sample quantiles of all nowcast draws, not one draw per
+level."""
+
+
+def unit_keys(label: str, models: Sequence[str], tasks: str) -> dict[str, str]:
+    """Return the key each model's rows of a unit are written with.
+
+    The task store's name (`german_tasks_dir`); for the reference, whose
+    rows do not depend on a checkpoint, also the model's code key
+    (`model_key`); and the model's revision, if it has one
+    (`MODEL_REVISIONS`).
+    """
+    out = {}
+    for m in models:
+        key = f"{tasks}-{model_key(m)}" if label == REFERENCE else tasks
+        if m in MODEL_REVISIONS:
+            key = f"{key}-r{MODEL_REVISIONS[m]}"
+        out[m] = key
+    return out
+
+
 def _reaches(path: Path, last: int, targets: Sequence[str]) -> bool:
     """Whether a unit's date file holds `targets` up to `last` days.
 
@@ -692,11 +720,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     # reference's do not depend on a checkpoint, so each model's are also
     # keyed on its own code and the German config (`model_key`), and a
     # change redoes that model's rows alone.
-    tasks = tasks_dir.name
-    want = {
-        m: f"{tasks}-{model_key(m)}" if label == REFERENCE else tasks
-        for m in models
-    }
+    want = unit_keys(label, models, tasks_dir.name)
     have = written(root)
     groups: dict[tuple[str, ...], list[str]] = {}
     for d in dates:
