@@ -8,9 +8,11 @@ health zones), laid out as the fine-tuned model forecasts it
 (`finetune.realtasks`): the daily releases with each place's 7-day rows,
 the joint block of the country, its provinces and the active zones, and a
 block per province of the province and its zones, each cut into views
-over the block limit. The truth is the cut's release's counts, masked
-after `truth_until`, so every count trained on is at least the BDBV truth
-delay old and no target the SI scores the model on is trained on.
+over the block limit. The truth is each step's count in the first of
+the cut's releases at least the BDBV truth delay after it
+(`finetune.rolling_counts`), as the Ebola scores take theirs, masked
+after `truth_until`, so no target the SI scores the model on is trained
+on.
 
     python -m bdbvhub.finetune_blocks DATA OUT
 
