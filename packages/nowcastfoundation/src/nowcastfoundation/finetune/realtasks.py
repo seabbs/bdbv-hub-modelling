@@ -322,11 +322,12 @@ def mask_targets(
     before = int(np.isnan(context).sum())
     if span is not None:
         lo, hi = (dt.date.fromisoformat(d) for d in span)
+        backs = _row_backs(block)
         for j, day in enumerate(block["times"]):
             if j < ft.CONTEXT or not day:
                 continue
             d = dt.date.fromisoformat(day)
-            for row, back in enumerate(_row_backs(block)):
+            for row, back in enumerate(backs):
                 if d >= lo and d - dt.timedelta(days=back) <= hi:
                     context[row, j] = np.nan
     return block | {
