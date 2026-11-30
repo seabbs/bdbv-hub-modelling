@@ -102,14 +102,18 @@ def realdata_train_end() -> str:
 
     Its window's nowcast dates run to the last whose truth is in by its
     `as_of` (`realdata_window`, `cut_dates`); the last `VALIDATION_DATES`
-    validate and every earlier date trains, the overlap masked.
+    validate. Every earlier date trains, the overlap masked, or with a
+    `purge_days` setting those at least that many days before the first
+    validation date (`realtasks.split_cuts`).
     """
     window = realdata_window()
     n = getattr(window, "validation_dates", VALIDATION_DATES)
+    gap = getattr(window, "purge_days", 0) or 1
     last = dt.date.fromisoformat(
         cut_dates("2021-01-01", window.truth_until)[-1]
     )
-    return (last - dt.timedelta(days=n)).isoformat()
+    first_validation = last - dt.timedelta(days=n - 1)
+    return (first_validation - dt.timedelta(days=gap)).isoformat()
 
 
 ALL_BIASES = ("same", "parent")
