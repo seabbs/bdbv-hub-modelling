@@ -12,6 +12,7 @@ import pytest
 import yaml
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
+from paperpipe.config import check_finetuned
 from paperpipe.flow import PaperFlow
 
 # The config the workflow passes the paper: the project workflow's, with
@@ -714,6 +715,111 @@ def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
     )
 
 
+def test_a_development_pin_loads_a_staged_checkpoint(tmp_path: Path) -> None:
+    # `finetuned_pin` names a staged checkpoint folder (`n<N>` with its
+    # `published.json`), which the `_ft` models load in place of the
+    # run's selection, as a development render's local override.
+    germany = tmp_path / "germany.toml"
+    split = CONFIG["heldout"]["germany_from"]
+    germany.write_text(f'[nowcast]\nsplit_date = "{split}"\n')
+    (tmp_path / "packages" / "nowcastfoundation" / "config").mkdir(parents=True)
+    (
+        tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
+    ).write_text('[realdata_bdbv]\nrelease = "2026-08-01"\n')
+    pin = tmp_path / "stage" / "n4800"
+
+    def load(**changes: object) -> PaperFlow:
+        config = copy.deepcopy(CONFIG)
+        config["germany"]["config"] = str(germany)
+        config["finetuned_pin"] = "$STAGE/n4800"
+        config.update(changes)
+        return PaperFlow.load(
+            config,
+            {},
+            tmp_path,
+            lambda f: f.replace("$ROOT", str(tmp_path)).replace(
+                "$STAGE", str(tmp_path / "stage")
+            ),
+        )
+
+    # No selection: the pin, not pending.
+    flow = load()
+    assert flow.config["finetuned_selected"] == 4800
+    assert flow.finetuned_inputs() == [f"{pin}/published.json"]
+    assert flow.finetuned_env() == f"BDBV_CHRONOS_FT={pin}"
+    assert flow.germany_units()[-1] == (
+        f"{tmp_path}/runs/finetuned/scores/{GERMANY_UNIT}/n4800"
+    )
+    # Over a selection too.
+    _select(tmp_path / "runs" / "finetuned", 100)
+    assert load().config["finetuned_selected"] == 4800
+    # Never in a paper render, nor a folder not named for its prefix.
+    with pytest.raises(ValueError, match="development"):
+        load(render="paper")
+    with pytest.raises(ValueError, match="n<N>"):
+        load(finetuned_pin=str(tmp_path / "stage" / "latest"))
+
+
+def _save(run: Path, n: int, *, written: bool = True) -> None:
+    """Save checkpoint `n` of run `run`; unwritten, with no settings yet."""
+    segment = run / "train" / f"n{n}"
+    (segment / "finetuned-ckpt").mkdir(parents=True)
+    if written:
+        (segment / "settings.json").write_text('{"hash": "abc"}')
+
+
+def test_a_development_build_loads_the_newest_saved_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # Before the run's selection, a development build loads the run's
+    # newest saved checkpoint (the highest prefix with its settings), not
+    # one still being written; a paper build never does.
+    germany = tmp_path / "germany.toml"
+    split = CONFIG["heldout"]["germany_from"]
+    germany.write_text(f'[nowcast]\nsplit_date = "{split}"\n')
+    (tmp_path / "packages" / "nowcastfoundation" / "config").mkdir(parents=True)
+    (
+        tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
+    ).write_text('[realdata_bdbv]\nrelease = "2026-08-01"\n')
+    run = tmp_path / "runs" / "finetuned"
+
+    def load(**changes: object) -> PaperFlow:
+        config = copy.deepcopy(CONFIG)
+        config["germany"]["config"] = str(germany)
+        config.update(changes)
+        return PaperFlow.load(
+            config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
+        )
+
+    _save(run, 800)
+    _save(run, 4800)
+    _save(run, 6400, written=False)
+    _save(run, 1600)
+    segment = run / "train" / "n4800"
+    flow = load()
+    assert flow.config["finetuned_selected"] == 4800
+    assert flow.finetuned_inputs() == [f"{segment}/settings.json"]
+    assert flow.finetuned_env() == f"BDBV_CHRONOS_FT={segment}"
+    assert flow.germany_units()[-1] == (f"{run}/scores/{GERMANY_UNIT}/n4800")
+    check_finetuned(flow.config, "development")
+    # A paper job refuses it, even beside a development render.
+    with pytest.raises(ValueError, match="select_checkpoint"):
+        check_finetuned(flow.config, "paper")
+    # A paper build waits for the selection, and refuses to run without.
+    paper = load(render="paper")
+    assert paper.config["finetuned_record"] is None
+    assert paper.finetuned_inputs() == []
+    with pytest.raises(ValueError, match="select_checkpoint"):
+        check_finetuned(paper.config, "paper")
+    # The pin still overrides it.
+    pin = tmp_path / "stage" / "n3200"
+    assert load(finetuned_pin=str(pin)).config["finetuned_selected"] == 3200
+    # Once selected, the selection, not the newest.
+    _select(run, 1600)
+    assert load().config["finetuned_selected"] == 1600
+    assert load().finetuned_inputs() == [f"{run}/train/n1600/published.json"]
+
+
 def test_a_run_publishes_the_simulation_figures() -> None:
     from paperpipe.evidence import SIM_LAYERS
 
@@ -729,3 +835,14 @@ def test_a_run_publishes_the_simulation_figures() -> None:
         "reporting",
         "strata",
     }
+
+
+def test_ebola_reads_the_ledger_and_the_fine_tuned_start() -> None:
+    # The ledger names our hub copies; the fine-tuned model counts as
+    # issued from `heldout.ebola_from` (unset, it stays on the backtest).
+    flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": "2026-12-05"})
+    ledger = flow.submission_ledger()
+    assert ledger in flow.source_files(_w("paper", "ebola"))
+    sources = flow.sources(_w("development", "ebola"))
+    assert f"--submission-ledger {ledger}" in sources
+    assert "--finetuned-from 2026-12-05" in sources

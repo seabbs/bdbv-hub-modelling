@@ -177,16 +177,19 @@ def checkpoint_of(record: Path | str | None) -> str | None:
     Parameters
     ----------
     record : pathlib.Path or str or None
-        The checkpoint's `published.json` (rule publish_checkpoint).
+        The checkpoint's `published.json` (rule publish_checkpoint), or
+        the `settings.json` of one not released, as a development
+        build's newest saved checkpoint.
 
     Returns
     -------
     str or None
-        Its tag, or None with no record.
+        Its tag, or None with no record or no release.
     """
     if not record:
         return None
-    return str(json.loads(Path(record).read_text())["tag"])
+    tag = json.loads(Path(record).read_text()).get("tag")
+    return str(tag) if tag else None
 
 
 def load_units(

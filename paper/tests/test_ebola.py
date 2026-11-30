@@ -157,3 +157,222 @@ def test_a_release_feeds_the_first_round_still_open_on_its_day() -> None:
     assert round_of(pd.Timestamp("2026-11-11")) == pd.Timestamp("2026-11-21")
     assert round_of(pd.Timestamp("2026-11-10")) == pd.Timestamp("2026-11-14")
     assert round_of(pd.Timestamp("2026-11-18")) == pd.Timestamp("2026-11-28")
+
+
+# Our models' forecasts as issued (#1305) ---------------------------------
+
+
+def _hub_rows(model, ref, value, n=2):
+    """`hub_samples`-layout rows of one model and round, all `value`."""
+    return pd.DataFrame(
+        {
+            "model": model,
+            "location": "CD",
+            "origin_date": pd.Timestamp(ref),
+            "target_date": pd.Timestamp(ref),
+            "sample_id": range(1, n + 1),
+            "value": float(value),
+        }
+    )
+
+
+def _backtest_rows(model, vintage, value, n=2):
+    """Release-backtest rows in the paper's schema, dated by `vintage`."""
+    return pd.DataFrame(
+        {
+            "study": "ebola",
+            "model": model,
+            "location": "CD",
+            "origin_date": pd.Timestamp(vintage),
+            "target_date": pd.Timestamp("2026-10-24"),
+            "horizon": -2,
+            "quantile_level": float("nan"),
+            "sample_id": range(1, n + 1),
+            "value": float(value),
+            "truth": float("nan"),
+        }
+    )
+
+
+def _sent(path, rows):
+    """A ledger with `chain_start`: hub id, round, model, first choice."""
+    pd.DataFrame(
+        [
+            [ref, hub_id, "submitted", model, start]
+            for ref, hub_id, model, start in rows
+        ],
+        columns=["reference_date", "hub_id", "status", "model", "chain_start"],
+    ).to_csv(path, index=False)
+    return path
+
+
+def test_as_issued_names_each_hub_copy_by_the_model_the_ledger_names(
+    tmp_path,
+):
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [
+            ["2026-11-07", "seabbs-renewal", "renewalbvd", "renewalbvd"],
+            [
+                "2026-11-07",
+                "seabbs-rwnowcast",
+                "randomwalknowcast",
+                "randomwalknowcast",
+            ],
+        ],
+    )
+    hub = pd.concat(
+        [
+            _hub_rows("seabbs-renewal", "2026-11-07", 2),
+            _hub_rows("seabbs-rwnowcast", "2026-11-07", 3),
+            _hub_rows("team-a", "2026-11-07", 9),
+        ]
+    )
+    releases = _hub_rows("renewal", "2026-11-07", 5)
+    got = ebola.as_issued(hub, releases, ledger)
+    by = got.groupby("model").agg(
+        value=("value", "first"), source=("source", "first")
+    )
+    # Hub teams are not ours; our hub ids carry the model that went out.
+    assert set(by.index) == {"renewalbvd", "randomwalknowcast", "renewal"}
+    assert by.loc["renewalbvd"].tolist() == [2.0, "hub"]
+    assert by.loc["randomwalknowcast"].tolist() == [3.0, "hub"]
+    assert by.loc["renewal"].tolist() == [5.0, "release"]
+
+
+def test_as_issued_keeps_one_hub_copy_when_a_fallback_sends_a_model_twice(
+    tmp_path,
+):
+    # seabbs-renewal fell back to the walk, which seabbs-rwnowcast also
+    # sent: the walk's own hub id is its copy.
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [
+            ["2026-11-14", "seabbs-renewal", "randomwalknowcast", "renewalbvd"],
+            [
+                "2026-11-14",
+                "seabbs-rwnowcast",
+                "randomwalknowcast",
+                "randomwalknowcast",
+            ],
+        ],
+    )
+    hub = pd.concat(
+        [
+            _hub_rows("seabbs-renewal", "2026-11-14", 1),
+            _hub_rows("seabbs-rwnowcast", "2026-11-14", 3),
+        ]
+    )
+    got = ebola.as_issued(hub, _hub_rows("x", "2026-11-14", 0).iloc[:0], ledger)
+    assert len(got) == 2
+    assert set(got["value"]) == {3.0}
+
+
+def test_as_issued_takes_a_submitted_model_from_the_hub_not_the_release(
+    tmp_path,
+):
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [
+            [
+                "2026-11-07",
+                "seabbs-rwnowcast",
+                "randomwalknowcast",
+                "randomwalknowcast",
+            ]
+        ],
+    )
+    hub = _hub_rows("seabbs-rwnowcast", "2026-11-07", 3)
+    releases = _hub_rows("randomwalknowcast", "2026-11-07", 99)
+    got = ebola.as_issued(hub, releases, ledger)
+    assert got["value"].tolist() == [3.0, 3.0]
+    assert set(got["source"]) == {"hub"}
+
+
+def _issued():
+    """Issued forecasts of rounds 11-07 and 11-14 (11-14: hub only)."""
+    return pd.concat(
+        [
+            _hub_rows("randomwalknowcast", "2026-11-07", 3).assign(
+                source="hub"
+            ),
+            _hub_rows("randomwalk", "2026-11-07", 5).assign(source="release"),
+            _hub_rows("foundation", "2026-11-07", 7).assign(source="release"),
+            _hub_rows("randomwalknowcast", "2026-11-14", 4).assign(
+                source="hub"
+            ),
+        ],
+        ignore_index=True,
+    )
+
+
+def _backtest():
+    """Backtest releases feeding rounds 10-31, 11-07 and 11-14.
+
+    The vintages are release days, not the rounds' Saturdays, so a match
+    on the date alone would miss every one of them.
+    """
+    parts = [
+        _backtest_rows(m, v, 1)
+        for m in (
+            "randomwalknowcast",
+            "randomwalk",
+            "foundation",
+            "foundation_zeroshot",
+        )
+        for v in ("2026-10-27", "2026-11-03", "2026-11-10")
+    ]
+    return pd.concat(parts, ignore_index=True)
+
+
+def test_issued_rounds_replace_the_backtest_and_earlier_rounds_keep_it():
+    backtest, issued = ebola.choose_sources(_backtest(), _issued(), None)
+    table = ebola.source_table(backtest, issued).set_index(["round", "model"])
+    src = table["source"]
+    first = pd.Timestamp("2026-10-31")
+    r07, r14 = pd.Timestamp("2026-11-07"), pd.Timestamp("2026-11-14")
+    # Before the first issued round, every model is retrospective.
+    for m in ("randomwalknowcast", "randomwalk", "foundation"):
+        assert src[(first, m)] == "backtest"
+    assert src[(r07, "randomwalknowcast")] == "hub"
+    assert src[(r07, "randomwalk")] == "release"
+    # A round with no release leaves an unsubmitted model out, not to the
+    # backtest.
+    assert src[(r14, "randomwalknowcast")] == "hub"
+    assert (r14, "randomwalk") not in src.index
+    # Models no round issues stay on the backtest.
+    assert src[(r14, "foundation_zeroshot")] == "backtest"
+
+
+def test_the_fine_tuned_model_stays_retrospective_until_its_start():
+    backtest, issued = ebola.choose_sources(_backtest(), _issued(), None)
+    src = ebola.source_table(backtest, issued).set_index(["round", "model"])
+    assert src.loc[(pd.Timestamp("2026-11-07"), "foundation"), "source"] == (
+        "backtest"
+    )
+    assert "foundation" not in set(issued["model"])
+
+
+def test_the_fine_tuned_model_counts_as_issued_from_its_start():
+    start = pd.Timestamp("2026-11-07")
+    backtest, issued = ebola.choose_sources(_backtest(), _issued(), start)
+    src = ebola.source_table(backtest, issued).set_index(["round", "model"])
+    assert src.loc[(start, "foundation"), "source"] == "release"
+    # Before the start, the backtest; from it, no backtest round either.
+    assert src.loc[(pd.Timestamp("2026-10-31"), "foundation"), "source"] == (
+        "backtest"
+    )
+    assert (pd.Timestamp("2026-11-14"), "foundation") not in src.index
+
+
+def test_no_model_and_round_comes_from_both_the_backtest_and_issued():
+    for start in (None, pd.Timestamp("2026-11-07")):
+        backtest, issued = ebola.choose_sources(_backtest(), _issued(), start)
+        rounds = backtest["origin_date"].map(ebola.round_of)
+        old = set(zip(backtest["model"], rounds, strict=True))
+        new = set(zip(issued["model"], issued["origin_date"], strict=True))
+        assert not old & new
+        # Every issued row is kept once.
+        assert not issued.duplicated(
+            ["model", "location", "origin_date", "target_date", "sample_id"]
+        ).any()

@@ -1743,6 +1743,20 @@ def run_release(run_name: str) -> str:
     return f"{RUN_RELEASE_PREFIX}{run_name}"
 
 
+DEV_SUFFIX: Final = "-dev"
+"""The suffix of a run's development release (`release_run`, `dev`)."""
+
+
+def release_title(where: Path, run_name: str, *, dev: bool = False) -> str:
+    """Return the title of the release of checkpoint `where` of a run."""
+    if dev:
+        return (
+            f"Chronos-2 fine-tuned, run {run_name}: development checkpoint "
+            f"{where.name}, replaced as training continues"
+        )
+    return f"Chronos-2 fine-tuned, run {run_name}"
+
+
 def release_run(
     where: Path,
     run_name: str,
@@ -1750,6 +1764,7 @@ def release_run(
     repo: str = REPO,
     force: bool = False,
     dry_run: bool = False,
+    dev: bool = False,
     run: Any = subprocess.run,
 ) -> str:
     """Release checkpoint `where` as run `run_name`'s one release.
@@ -1761,6 +1776,9 @@ def release_run(
     only with `force`, which also deletes any asset of the checkpoint
     before that this one lacks; with `dry_run` nothing is uploaded and
     `SUMS_FILE` is not rewritten (`nowcastutils.endpoints.release`).
+    With `dev`, `where` is a named checkpoint, not the reported one, and
+    goes to its own release `checkpoint-<run>-dev` (`DEV_SUFFIX`) for
+    development builds, never the run's.
 
     Returns
     -------
@@ -1775,15 +1793,22 @@ def release_run(
         files.append(where / sidecar.SIDECAR)
     files.append(where / SUMS_FILE)
     settings = json.loads((where / "settings.json").read_text())
-    tag = run_release(run_name)
+    tag = run_release(run_name) + (DEV_SUFFIX if dev else "")
+    chosen = (
+        f"Development checkpoint {where.name} of fine-tuning run "
+        f"{run_name}, named by hand before the run's selection (not its "
+        "lowest held-out loss)"
+        if dev
+        else f"The reported checkpoint of fine-tuning run {run_name}, its "
+        "lowest held-out loss"
+    )
     endpoints.release(
         tag,
         files,
         repo=repo,
-        title=f"Chronos-2 fine-tuned, run {run_name}",
+        title=release_title(where, run_name, dev=dev),
         notes=(
-            f"The reported checkpoint of fine-tuning run {run_name}, its "
-            "lowest held-out loss: the LoRA "
+            f"{chosen}: the LoRA "
             f"adapter of Chronos-2 with settings hash {settings['hash']}. "
             "Replaced in place when the run is released again. Check the "
             f"files with {SUMS_FILE}.\n\nThis was opened by a bot. Please "

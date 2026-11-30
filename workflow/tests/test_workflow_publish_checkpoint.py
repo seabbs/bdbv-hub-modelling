@@ -240,3 +240,32 @@ def test_release_sims_never_releases_a_retired_round(
     with pytest.raises(ValueError, match="earlier grid"):
         release_endpoint.main(["sims", "20"])
     assert calls == []
+
+
+def test_a_named_checkpoint_goes_to_the_run_s_development_release(
+    release_endpoint, monkeypatch, tmp_path
+):
+    # `--checkpoint DIR` (task workflow:release-checkpoint CK=DIR): a
+    # staged copy, released to checkpoint-<run>-dev, never the run's
+    # own release, and with no selection needed.
+    seg = _segment(tmp_path / "stage" / "n4800", {})
+    calls = []
+
+    def release_run(where, run_name, **kw):
+        calls.append((where, run_name, kw))
+        return f"checkpoint-{run_name}-dev"
+
+    monkeypatch.setattr(release_endpoint.fs, "release_run", release_run)
+    monkeypatch.setattr(
+        release_endpoint,
+        "_runs",
+        lambda: {"finetuned": tmp_path / "runs" / "finetuned"},
+    )
+    args = ["checkpoint", "finetuned", "--checkpoint", str(seg)]
+    with pytest.raises(SystemExit, match="not staged"):
+        release_endpoint.main(args)
+    (seg / "published.json").write_text("{}")
+    assert release_endpoint.main([*args, "--dry-run"]) == 0
+    assert calls == [
+        (seg, "finetuned", {"force": False, "dry_run": True, "dev": True})
+    ]

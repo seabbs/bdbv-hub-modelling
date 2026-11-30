@@ -115,6 +115,7 @@ def _sources(a: argparse.Namespace) -> Sources:
         ebola_draws=a.ebola_draws,
         ebola_draws_models=tuple(a.ebola_draws_models),
         round_releases=a.round_releases,
+        submission_ledger=a.submission_ledger,
     )
 
 
@@ -160,6 +161,7 @@ def _forecasts(a: argparse.Namespace) -> None:
         source=read_meta(a.meta)["source"],
         with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
+        finetuned_from=_date(a.finetuned_from),
     )
     _write(fc, a.out)
 
@@ -350,8 +352,10 @@ def _ebola_extra(a: argparse.Namespace) -> None:
 
 def _round_releases(a: argparse.Namespace) -> None:
     from paperdata import ebola
+    from paperpipe import rounds
 
-    ebola.write_release_samples(a.releases, a.ledger, a.out)
+    releases = a.releases or rounds.round_archives(a.repo, a.asset)
+    ebola.write_release_samples(releases, a.ledger, a.out)
 
 
 def _germany_extra(a: argparse.Namespace) -> None:
@@ -435,6 +439,8 @@ def _limits(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ebola-draws", type=Path, default=None)
     p.add_argument("--ebola-draws-models", nargs="*", default=[])
     p.add_argument("--round-releases", type=Path, default=None)
+    p.add_argument("--submission-ledger", type=Path, default=None)
+    p.add_argument("--finetuned-from", default=None)
 
 
 def _outputs(p: argparse.ArgumentParser) -> None:
@@ -611,7 +617,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=_ebola_extra)
 
     p = sub.add_parser("round-releases")
-    p.add_argument("--releases", type=Path, required=True)
+    # The rounds' folders, or else the releases of `--repo`, local first.
+    p.add_argument("--releases", type=Path, default=None)
+    p.add_argument("--repo", default="seabbs/bdbv-hub-modelling")
+    p.add_argument("--asset", default="hub.zip")
     p.add_argument("--ledger", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=_round_releases)

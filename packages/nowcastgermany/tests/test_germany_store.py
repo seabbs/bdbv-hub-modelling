@@ -20,6 +20,7 @@ from nowcastgermany.evaluation import load_germany_config
 from nowcastgermany.store import (
     NOTE,
     UNITS,
+    checkpoint_of,
     development_rows,
     load_units,
     read_unit,
@@ -207,3 +208,15 @@ def test_a_published_table_with_a_held_out_date_is_refused(
     rows.drop(columns="target").to_csv(folder / UNITS, index=False)
     with pytest.raises(ValueError, match="held-out"):
         load_units(folder, SPLIT, CONFIG.models)
+
+
+def test_a_checkpoint_not_released_names_no_release(tmp_path: Path) -> None:
+    # A development build's newest saved checkpoint has its settings as
+    # its record, with no release tag to link.
+    staged = tmp_path / "published.json"
+    staged.write_text('{"tag": "checkpoint-finetuned"}')
+    assert checkpoint_of(staged) == "checkpoint-finetuned"
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"hash": "abc"}')
+    assert checkpoint_of(settings) is None
+    assert checkpoint_of(None) is None

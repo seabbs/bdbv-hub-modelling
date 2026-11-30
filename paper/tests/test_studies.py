@@ -376,30 +376,56 @@ def test_ebola_scores_prospective_rounds_from_the_split(hub, tmp_path) -> None:
     assert set(team["origin_date"]) == {pd.Timestamp("2026-10-31")}
 
 
-def test_ebola_takes_each_model_and_round_from_one_source(
-    hub, tmp_path
-) -> None:
-    # From the split, a model the release backtest forecasts for a round
-    # is also in that round's release when it was not submitted (as
-    # `foundation`, `submit = false`). The backtest's forecast is kept, so
-    # no round's samples are pooled twice; the release fills the models
-    # the backtest has not.
-    releases = tmp_path / "round-releases.csv.gz"
+def _round_releases(path: Path, rows: dict[str, float]) -> Path:
+    """Our unsubmitted models' samples of round 2026-11-07, as released."""
     pd.DataFrame(
         {
-            "model": ["randomwalknowcast", "renewal"],
+            "model": list(rows),
             "location": "CD",
             "origin_date": "2026-11-07",
             "target_date": "2026-10-24",
             "sample_id": 1,
-            "value": [9.0, 5.0],
+            "value": list(rows.values()),
         }
-    ).to_csv(releases, index=False)
+    ).to_csv(path, index=False)
+    return path
+
+
+def _sent_walk(hub: Path, path: Path) -> Path:
+    """The walk as submitted to round 2026-11-07, and its ledger."""
+    out = hub / "model-output" / "seabbs-rwnowcast"
+    out.mkdir(parents=True)
+    pd.DataFrame(
+        {
+            "reference_date": "2026-11-07",
+            "forecast_date": "2026-11-03",
+            "target": "wk inc confirmed cases",
+            "target_end_date": "2026-10-24",
+            "location": "CD",
+            "output_type": "sample",
+            "output_type_id": [1],
+            "value": [3.0],
+        }
+    ).to_csv(out / "2026-11-07-seabbs-rwnowcast.csv", index=False)
+    pd.DataFrame(
+        [["2026-11-07", "seabbs-rwnowcast", "submitted", "randomwalknowcast"]],
+        columns=["reference_date", "hub_id", "status", "model"],
+    ).to_csv(path, index=False)
+    return path
+
+
+def test_ebola_takes_each_model_and_round_from_one_source(
+    hub, tmp_path
+) -> None:
+    # A model a round's release issued is scored on that forecast, not
+    # the backtest's, so no round's samples are pooled twice.
     sources = Sources(
         hub=hub,
         ebola_data=_data(tmp_path / "data"),
         ebola_backtest=_backtest_at(tmp_path / "q.csv", ["2026-11-03"]),
-        round_releases=releases,
+        round_releases=_round_releases(
+            tmp_path / "r.csv.gz", {"randomwalknowcast": 9.0, "renewal": 5.0}
+        ),
     )
     fc = run_forecasts(
         "ebola",
@@ -409,13 +435,66 @@ def test_ebola_takes_each_model_and_round_from_one_source(
         with_hub=False,
     )
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
-    assert len(rw) == 1
-    assert rw["value"].tolist() == [4.0]
+    assert rw["value"].tolist() == [9.0]
     renewal = fc.loc[fc["model"] == "renewal"]
     assert renewal["value"].tolist() == [5.0]
     assert set(fc.loc[fc["model"] == "team-a", "origin_date"]) == {
         pd.Timestamp("2026-10-31")
     }
+
+
+def test_ebola_scores_submitted_rounds_on_the_hub_copy(hub, tmp_path) -> None:
+    # A development run (no split): the 11-03 release feeds round 11-07,
+    # which the walk submitted, so the hub's copy replaces it under the
+    # model's name; the 10-20 release is before any issued round.
+    ledger = _sent_walk(hub, tmp_path / "submissions.csv")
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=_backtest_at(
+            tmp_path / "q.csv", ["2026-10-20", "2026-11-03"]
+        ),
+        round_releases=_round_releases(
+            tmp_path / "r.csv.gz", {"randomwalk": 5.0}
+        ),
+        submission_ledger=ledger,
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
+    rw = fc.loc[fc["model"] == "randomwalknowcast"].set_index("origin_date")
+    assert rw["value"].to_dict() == {
+        pd.Timestamp("2026-10-20"): 4.0,
+        pd.Timestamp("2026-11-07"): 3.0,
+    }
+    # The hub submission stays a hub model as well.
+    assert "seabbs-rwnowcast" in set(fc["model"])
+    assert fc.loc[fc["model"] == "randomwalk", "value"].tolist() == [5.0]
+
+
+def test_ebola_fine_tuned_model_is_issued_only_from_its_start(
+    hub, tmp_path
+) -> None:
+    backtest = tmp_path / "q.csv"
+    frame = pd.read_csv(_backtest_at(backtest, ["2026-11-03"]))
+    frame.assign(model="foundation").to_csv(backtest, index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=backtest,
+        round_releases=_round_releases(
+            tmp_path / "r.csv.gz", {"foundation": 9.0}
+        ),
+    )
+    before = run_forecasts("ebola", sources=sources, source="real")
+    assert before.loc[before["model"] == "foundation", "value"].tolist() == [
+        4.0
+    ]
+    after = run_forecasts(
+        "ebola",
+        sources=sources,
+        source="real",
+        finetuned_from=pd.Timestamp("2026-11-07"),
+    )
+    assert after.loc[after["model"] == "foundation", "value"].tolist() == [9.0]
 
 
 def test_ebola_takes_its_own_models_from_the_draws_backtest(
@@ -439,3 +518,51 @@ def test_ebola_takes_its_own_models_from_the_draws_backtest(
     fc = run_forecasts("ebola", sources=sources, source="real", with_hub=False)
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
     assert sorted(rw["sample_id"]) == [1, 2, 3, 4]
+
+
+def test_the_forecasts_step_passes_the_ledger_and_the_start() -> None:
+    from paperpipe.__main__ import _sources, build_parser
+
+    a = build_parser().parse_args(
+        [
+            "forecasts",
+            "ebola",
+            "--meta",
+            "m.json",
+            "--out",
+            "f.csv",
+            "--submission-ledger",
+            "s.csv",
+            "--finetuned-from",
+            "2026-12-05",
+        ]
+    )
+    assert _sources(a).submission_ledger == Path("s.csv")
+    assert a.finetuned_from == "2026-12-05"
+
+
+def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
+    hub, tmp_path
+) -> None:
+    # No split (a development run): the fine-tuned model's backtest of
+    # round 11-07 (release 11-03) must share the round's date with the
+    # walk's issued forecast, or the two are never compared.
+    backtest = tmp_path / "q.csv"
+    frame = pd.read_csv(_backtest_at(backtest, ["2026-10-20", "2026-11-03"]))
+    frame.assign(model="foundation").to_csv(backtest, index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=backtest,
+        round_releases=_round_releases(
+            tmp_path / "r.csv.gz", {"randomwalknowcast": 9.0}
+        ),
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real")
+    got = fc.groupby("model")["origin_date"].apply(set).to_dict()
+    # Rounds before the first issued round keep each release's date.
+    assert got["foundation"] == {
+        pd.Timestamp("2026-10-20"),
+        pd.Timestamp("2026-11-07"),
+    }
+    assert got["randomwalknowcast"] == {pd.Timestamp("2026-11-07")}

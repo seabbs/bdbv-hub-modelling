@@ -119,6 +119,22 @@ def test_a_released_run_is_replaced_only_when_forced(
     assert stored["hash"] == "main4800"
 
 
+def test_a_development_checkpoint_has_its_own_release(
+    tmp_path: Path, fake_releases
+) -> None:
+    # A named checkpoint, not the run's reported one: its own release,
+    # titled as a development checkpoint, so the run's is never touched.
+    gh = fake_releases({"checkpoint-finetuned": {"settings.json": "old"}})
+    where = _segment(tmp_path, SETTINGS)
+    tag = fs.release_run(where, "finetuned", dev=True, run=gh)
+    assert tag == "checkpoint-finetuned-dev"
+    assert gh.releases["checkpoint-finetuned"] == {"settings.json": "old"}
+    assert "adapter_model.safetensors" in gh.releases[tag]
+    assert "development checkpoint n4800" in fs.release_title(
+        where, "finetuned", dev=True
+    )
+
+
 def test_a_dry_run_release_writes_nothing(
     tmp_path: Path, fake_releases
 ) -> None:
