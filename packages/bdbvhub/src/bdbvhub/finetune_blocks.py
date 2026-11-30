@@ -61,11 +61,15 @@ class RealdataCut:
         Its cut-off.
     truth_until : str
         The last onset day a truth count may hold.
+    truth_delay : int
+        $T$, the days after a step its truth is read: the release
+        backtest's BDBV truth delay.
     """
 
     release: str
     cutoff: str
     truth_until: str
+    truth_delay: int
 
 
 def realdata_cut(path: Path | str = FINETUNE_CONFIG) -> RealdataCut:
@@ -84,7 +88,9 @@ def realdata_cut(path: Path | str = FINETUNE_CONFIG) -> RealdataCut:
             f"truth_until {raw['truth_until']} is not the cut-off less "
             f"{raw['truth_delay']} days, {truth}"
         )
-    return RealdataCut(str(raw["release"]), str(raw["cutoff"]), truth)
+    return RealdataCut(
+        str(raw["release"]), str(raw["cutoff"]), truth, int(raw["truth_delay"])
+    )
 
 
 @dataclass(frozen=True)
@@ -147,14 +153,22 @@ def realdata_blocks(
     """Return the blocks of every release up to the cut, oldest first.
 
     Each release's task is laid out once as the fine-tuned model forecasts
-    it, at the study's maximum delay's lags (`max_delay`), with the cut's
-    release's counts to `cut.truth_until` as the truth.
+    it, at the study's maximum delay's lags (`max_delay`), with the truth
+    each step's count in the first of the cut's releases on or after
+    `cut.truth_delay` days after it, as the Ebola scores take theirs, to
+    `cut.truth_until`.
     """
     max_delay = inputs.config.max_delay
     if max_delay is None:
         raise ValueError("the Ebola forecasts' config sets no max_delay")
     model = rt.real_model(block_limit)
-    truth = rt.truth_of(model, _task(inputs, cut.release), cut.truth_until)
+    truth = rt.truth_of(
+        model,
+        _task(inputs, cut.release),
+        cut.truth_until,
+        cut.truth_delay,
+        first_after=True,
+    )
     rng = np.random.default_rng(seed)
     out = []
     for vintage in releases(inputs, cut):

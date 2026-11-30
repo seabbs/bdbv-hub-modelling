@@ -33,12 +33,21 @@ from nowcastfoundation.finetune import (
     release_days,
     release_weekday,
     training_block,
+    truth_delay_days,
     weekly_cutoffs,
 )
 from nowcastutils.base import NATIONAL
 
 CONTEXT = 364
 """Steps of context in a block, left-padded with missing values."""
+
+
+TRUTH_RULE: Final = (
+    "each step's count as reported T days after it ends, T the "
+    "simulation's 98% reporting delay, as the held-out scoring takes it "
+    "(nowcastfoundation.finetune.rolling_counts, truth_delay_days)"
+)
+"""How a block's targets past its context are set (`training_block`)."""
 
 
 LAG_RULE: Final = (
@@ -819,7 +828,10 @@ def outbreak_blocks(
     rows by its cut (strata with no cases) is skipped and, with `empty`,
     described there. Each block's releases run up to its cut at a cadence
     drawn for its source (`draw_cadence`), recorded as its `cadence`.
+    Every block's targets past its context follow `TRUTH_RULE`, with the
+    outbreak's one truth delay $T$, recorded as its `truth_delay`.
     """
+    truth_delay = truth_delay_days(counts)
     weekday = release_weekday(rng)
     first = str(counts["report_date"].min())
     end = pd.Timestamp(counts["report_date"].max()).date()
@@ -916,6 +928,7 @@ def outbreak_blocks(
                 rng=parent_rng,
                 parent_draws=parents,
                 lag_scale=lag_scale,
+                truth_delay=truth_delay,
                 **options,
             )
             if block is None:
@@ -951,6 +964,7 @@ def outbreak_blocks(
                             rng=copy.deepcopy(country_rng),
                             parent_draws=parents,
                             lag_scale=lag_scale,
+                            truth_delay=truth_delay,
                             **options,
                         )
                         if part is None or part["start"] < 2:
@@ -1005,6 +1019,7 @@ def outbreak_blocks(
                 padded["release_start_days"] = start_days
                 padded["no_lags"] = no_lags
                 padded["lag_scale"] = lag_scale
+                padded["truth_delay"] = truth_delay
                 padded["first_release"] = days[0]
                 padded["releases"] = len(days)
                 padded["cut_date"] = days[-1]

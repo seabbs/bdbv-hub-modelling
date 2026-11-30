@@ -80,7 +80,11 @@ from nowcastutils.base import (
 from nowcastutils.dates import as_date, epiweek_end
 from nowcastutils.files import write_csv
 from nowcastutils.hierarchy import province_of
-from nowcastutils.releases import cumulative_first_release, release_cutoff
+from nowcastutils.releases import (
+    TRUTH_LEVEL,
+    cumulative_first_release,
+    release_cutoff,
+)
 
 __all__ = [
     "COMPLETE_GROWTH",
@@ -137,15 +141,6 @@ COMPLETE_GROWTH = 0.02
 The size of revision taken as final: a week still growing by more is not
 yet reported in full. See `COMPLETE_WEEKS` for how little the choice
 moves the result."""
-
-TRUTH_LEVEL = 0.98
-"""Share of the national count reported by the estimated truth delay.
-
-The truth should be close to final while leaving weeks to score. On the
-hub's releases to 2026-11-22 (`truth_sensitivity`) the delay is 35 days
-at 0.98 and at 0.99, 28 at 0.95 and 21 at 0.9: 0.98 is the lowest level
-that reaches the age where reporting levels off, so a stricter level
-would give the same truth."""
 
 SUMMARY_LEVELS: Final = (0.05, 0.25, 0.5, 0.75, 0.95)
 """Quantile levels of the nowcast summaries, as columns `q5` to `q95`."""

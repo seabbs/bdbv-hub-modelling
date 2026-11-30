@@ -24,6 +24,7 @@ from nowcastfoundation.forecaster import (
 )
 from nowcastutils.base import NATIONAL
 from nowcastutils.dates import as_date, epiweek_end
+from nowcastutils.releases import TRUTH_LEVEL
 
 __all__ = [
     "AHEAD_WEEKS",
@@ -31,9 +32,12 @@ __all__ = [
     "GAP_SHARE",
     "ROLLING",
     "final_counts",
+    "longest_delay_weeks",
     "release_days",
     "releases",
+    "rolling_counts",
     "training_block",
+    "truth_delay_days",
     "weekly_cutoffs",
 ]
 
@@ -209,6 +213,148 @@ def final_counts(
         if t in at:
             out[:, j] = tri.final[:, at[t]]
     return out
+
+
+def rolling_counts(
+    rows: pd.DataFrame,
+    source: str,
+    places: Sequence[str],
+    times: Sequence[str],
+    delay_days: int,
+    window: int = 1,
+    first_after: bool = False,
+) -> np.ndarray:
+    """Return each step's count as reported `delay_days` after it ends.
+
+    The rolling truth every evaluation scores against, and the target
+    every training block, simulated or real, trains on. A step's count
+    is read from the latest release whose cut-off is on or before the
+    step's end plus $T$ (`delay_days`), or with `first_after` the first
+    release on or after it. A step is missing when no release is that
+    late. With `window`, a step is the sum of the `window` steps ending
+    on it, each as that one release reports it, as a 7-day sum's truth
+    is.
+
+    Parameters
+    ----------
+    rows : pandas.DataFrame
+        Releases as `hub_triangle` reads them: `vintage`, `cutoff`,
+        `location`, and `target_end_date` and `total` (weekly) or
+        `onset_date`, `observed` and `imputed` (daily).
+    source : str
+        `"weekly"` (steps are weeks, named by their last day) or
+        `"daily"`.
+    places : sequence of str
+        Places, the rows of the result.
+    times : sequence of str
+        The steps, ISO format, each named by its last day.
+    delay_days : int
+        $T$, the days after a step ends that its count is read.
+    window : int
+        Steps summed into each step's count.
+    first_after : bool
+        Read the first release on or after the step's end plus $T$.
+
+    Returns
+    -------
+    numpy.ndarray
+        `[L, T]`, zero where a release has no row of a place and step.
+    """
+    width = 7 if source == "weekly" else 1
+    time_col = "target_end_date" if source == "weekly" else "onset_date"
+    out = np.full((len(places), len(times)), np.nan)
+    if not len(times) or rows.empty:
+        return out
+    # Every release, in order of cut-off and then vintage, as the release
+    # backtest's rolling truth orders them.
+    ordered = (
+        rows[["cutoff", "vintage"]]
+        .astype(str)
+        .drop_duplicates()
+        .sort_values(["cutoff", "vintage"])
+    )
+    cut = ordered["cutoff"].to_numpy().astype("datetime64[D]").astype(int)
+    index_of = {v: i for i, v in enumerate(ordered["vintage"])}
+    ends = np.array(times, dtype="datetime64[D]").astype(int)
+    due = ends + int(delay_days)
+    if first_after:
+        pick = np.searchsorted(cut, due, side="left")
+        known = pick < len(cut)
+    else:
+        pick = np.searchsorted(cut, due, side="right") - 1
+        known = (pick >= 0) & (cut[-1] >= due)
+    out[:, known] = 0.0
+    mine = rows.loc[rows["location"].isin(places)]
+    if mine.empty:
+        return out
+    release = mine["vintage"].astype(str).map(index_of).to_numpy(dtype=int)
+    order = np.argsort(release, kind="stable")
+    bounds = np.searchsorted(release[order], np.arange(len(cut) + 1))
+    value = (
+        mine["total"]
+        if source == "weekly"
+        else mine["observed"] + mine["imputed"]
+    ).to_numpy(dtype=float)[order]
+    day = (
+        pd.to_datetime(mine[time_col]).to_numpy().astype("datetime64[D]")
+    ).astype(int)[order]
+    place_of = {p: i for i, p in enumerate(places)}
+    place = mine["location"].map(place_of).to_numpy(dtype=int)[order]
+    first = ends - width * window + 1
+    for r in np.unique(pick[known]):
+        lo, hi = bounds[r], bounds[r + 1]
+        for j in np.flatnonzero(known & (pick == r)):
+            inside = (day[lo:hi] >= first[j]) & (day[lo:hi] <= ends[j])
+            out[:, j] = np.bincount(
+                place[lo:hi][inside],
+                value[lo:hi][inside],
+                minlength=len(places),
+            )
+    return out
+
+
+def truth_delay_days(counts: pd.DataFrame, level: float = TRUTH_LEVEL) -> int:
+    """Return a simulation's truth delay $T$, its `level` reporting delay.
+
+    The fewest days from onset to report by which `level` (98%,
+    `nowcastutils.releases.TRUTH_LEVEL`) of its cases are reported, over
+    every case with an onset at least its longest delay
+    (`longest_delay_weeks`) before the last report, so every delay of
+    theirs is seen. The held-out scoring takes each simulation's truth
+    this many days after each target, and training blocks take their
+    targets the same way (`training_block`).
+
+    Parameters
+    ----------
+    counts : pandas.DataFrame
+        One simulation's triangle, as `releases`.
+    level : float
+        The share of cases, in (0, 1].
+
+    Returns
+    -------
+    int
+        $T$, in days.
+    """
+    ref = pd.to_datetime(counts["reference_date"])
+    rep = pd.to_datetime(counts["report_date"])
+    longest = pd.Timedelta(weeks=longest_delay_weeks(counts))
+    seen = ref <= rep.max() - longest
+    delay = (rep - ref).dt.days[seen]
+    by_delay = counts.loc[seen, "count"].groupby(delay).sum()
+    return int(delay_quantile(by_delay, level))
+
+
+def longest_delay_weeks(counts: pd.DataFrame) -> int:
+    """Return a simulation's longest reporting delay in whole weeks.
+
+    The longest delay seen, rounded up to weeks.
+    """
+    delay = (
+        pd.to_datetime(counts["report_date"])
+        - pd.to_datetime(counts["reference_date"])
+    ).dt.days.max()
+    return -(-int(delay) // 7)
 
 
 BINNED: Final = {"3day": 3}
@@ -518,12 +664,16 @@ def training_block(
     period_end: int | None = None,
     parent_draws: dict[str, dict[str, Any]] | None = None,
     lag_scale: float = 1.0,
+    truth_delay: int | None = None,
 ) -> dict[str, Any] | None:
     """Return one training block, cut at the last of `cutoffs`.
 
     The block is the ragged layout's group of series at the cut-off, from
     `hub_triangle` and the layout's block, with the target extended over
-    the horizon by the outbreak's final counts.
+    the horizon by the rolling truth (`rolling_counts`): each step's
+    count as reported $T$ days after it ends, as the evaluations score
+    it. A step summing several days (a 3-day bin, a period total or a
+    rolling sum) is its days as reported $T$ days after its last.
 
     Parameters
     ----------
@@ -561,6 +711,9 @@ def training_block(
         For a source with period totals (`MIXED`), the day its periods
         end on (`period_totals`). Sources with rolling sums (`ROLLING`)
         have a sum on every day instead.
+    truth_delay : int, optional
+        $T$ in days. By default the held-out scoring's rule on `counts`
+        (`truth_delay_days`); a real-data block takes its study's.
 
     Returns
     -------
@@ -568,14 +721,30 @@ def training_block(
         Chronos-2's prepared input: `context` `[V, S + H]`, the targets
         first and then the lag series, `future_covariates` `[V, H]`,
         `n_targets`, `n_covariates` and `n_future_covariates`, the
-        `start` $S$ and `horizon` $H$, and `nowcast`, the steps of the
-        horizon up to and including the cut-off's. None if no release up
+        `start` $S$ and `horizon` $H$, `nowcast`, the steps of the
+        horizon up to and including the cut-off's, and `truth_delay`
+        $T$. None if no release up
         to the cut has a row for any of `places`, as for strata with no
         cases, or, for a binned source, if no whole bin ends at the
         cut-off.
     """
     cut = cutoffs[-1]
     end = epiweek_end(cut) + dt.timedelta(weeks=ahead_weeks)
+    if truth_delay is None:
+        truth_delay = truth_delay_days(counts)
+
+    def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
+        """Return `times`, `k` steps each, as reported $T$ days after."""
+        assert truth_delay is not None
+        due = sorted(
+            {
+                (as_date(t) + dt.timedelta(days=truth_delay)).isoformat()
+                for t in times
+            }
+        )
+        rows = releases(counts, on, due, totals, country)
+        return rolling_counts(rows, on, places, times, truth_delay, k)
+
     counts, country = country_counts(
         counts, parent, rng or np.random.default_rng(0), parent_draws
     )
@@ -612,9 +781,7 @@ def training_block(
         tri = hub_triangle(
             rows, "daily", places, end.isoformat(), max_lag=max_lag
         )
-        truth = final_counts(
-            counts, "daily", places, tri.times, totals, country
-        )
+        ahead = truth("daily", tri.times[tri.n_context :])
     elif source in BINNED:
         k = BINNED[source]
         daily = hub_triangle(
@@ -623,15 +790,12 @@ def training_block(
         if daily.last < k - 1:
             return None
         tri = aggregate_triangle(daily, k, max_lag)
-        days = final_counts(
-            counts, "daily", places, daily.times, totals, country
-        )
-        truth = _sum_bins(days, bin_ends(daily, k), k)
+        ahead = truth("daily", tri.times[tri.n_context :], k)
     else:
         tri = hub_triangle(
             rows, source, places, end.isoformat(), max_lag=max_lag
         )
-        truth = final_counts(counts, source, places, tri.times, totals, country)
+        ahead = truth(source, tri.times[tri.n_context :])
     start = tri.n_context
     horizon = len(tri.times) - start
     group = layout_block(tri, "ragged", places, start)
@@ -644,21 +808,23 @@ def training_block(
             for n in names
         ]
     )
-    target = np.concatenate([group["target"], truth[:, start:]], axis=1)
+    target = np.concatenate([group["target"], ahead], axis=1)
     target_places = list(range(len(places)))
-    if window is not None:
-        # One row a place of its rolling sums, after the daily counts,
-        # summed as the period totals are.
-        target = np.concatenate([target, rolling_totals(target, window)])
-        target_places += target_places
-    elif period is not None:
-        # One row a place of its period totals, after the daily counts;
-        # Chronos-2 scores it only where it has a value. They sum the daily
-        # rows as assembled, the release's counts in the context and the
-        # truth after it, as inference sums the release's counts.
-        target = np.concatenate(
-            [target, period_totals(target, tri.times, period, period_end)]
-        )
+    if window is not None or period is not None:
+        # One row a place of its rolling sums (`ROLLING`) or its period
+        # totals (`MIXED`), after the daily counts; Chronos-2 scores a
+        # period row only where it has a value. In the context they sum
+        # the release's counts, as inference does. Ahead, each is its days
+        # as reported $T$ days after its last, as a 7-day sum's truth is.
+        if window is not None:
+            sums, k = rolling_totals(target, window), window
+        else:
+            assert period is not None
+            sums = period_totals(target, tri.times, period, period_end)
+            k = 7 if period == "weekly" else BINNED[period]
+        late = truth("daily", tri.times[start:], k)
+        sums[:, start:] = np.where(np.isfinite(sums[:, start:]), late, np.nan)
+        target = np.concatenate([target, sums])
         target_places += target_places
     context = np.concatenate([target, lagged]).astype(np.float32)
     return {
@@ -672,6 +838,7 @@ def training_block(
         "nowcast": tri.last - start + 1,
         "places": tuple(places),
         "target_places": target_places,
+        "truth_delay": truth_delay,
     }
 
 

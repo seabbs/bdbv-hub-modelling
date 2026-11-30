@@ -79,7 +79,7 @@ def test_cutoffs_fall_on_the_weekday() -> None:
     ]
 
 
-def test_block_is_the_ragged_layout_with_final_counts_ahead() -> None:
+def test_block_is_the_ragged_layout_with_rolling_truth_ahead() -> None:
     places = (NATIONAL, "A", "B")
     cutoffs = ["2026-10-07", "2026-10-09"]
     block = training_block(_counts(), "daily", places, cutoffs, max_lag=3)
@@ -95,7 +95,9 @@ def test_block_is_the_ragged_layout_with_final_counts_ahead() -> None:
         horizon
         == (pd.Timestamp("2026-11-07") - pd.Timestamp("2026-10-07")).days + 1
     )
-    # Targets past the context are the final counts.
+    # Targets past the context are the counts as reported T days on: T is
+    # 9 days here, the longest delay, so every report is in.
+    assert block["truth_delay"] == 9
     assert context[0, start : start + 8].tolist() == [9.0] * 8
     assert np.all(context[0, start + 8 :] == 0.0)
     # Lag 0 of the country at 10-09 is the cut-off's same-day report.

@@ -298,6 +298,17 @@ def test_delay_q98_is_the_outbreaks_98th_delay_percentile_in_days() -> None:
     assert (out["delay_q98"] == 20).all()
 
 
+def test_the_scored_truth_delay_is_the_training_targets() -> None:
+    from nowcastfoundation.finetune import chronos, truth_delay_days
+
+    # One rule gives the held-out truth's T and the training targets'.
+    counts = _counts(("P01", "P02"))
+    settings = pd.DataFrame({"outbreak": ["9-0001"], "gt_mean": [10.0]})
+    out = synthetic.factor_table(counts, settings)
+    assert (out["delay_q98"] == truth_delay_days(counts)).all()
+    assert chronos.truth_delay_days is truth_delay_days
+
+
 def test_observations_have_zero_weeks_so_every_target_has_truth() -> None:
     # P02 has no cases in its first ten weeks.
     counts = _counts(("P01", "P02"))
