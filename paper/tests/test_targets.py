@@ -91,3 +91,39 @@ def test_relative_scores_pair_forecasts_within_a_target():
         week["a"] / week["base"]
     )
     assert pooled.loc["a", "n"] == 1
+
+
+def test_german_data_give_the_daily_counts_beside_the_7_day_sums():
+    from pathlib import Path
+
+    from paperdata import germany
+
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "tests"
+        / "fixtures"
+        / "germany"
+        / "germany_covid19_hosp.csv.gz"
+    )
+    obs = germany.observations(
+        fixture, pd.Timestamp("2021-10-04"), pd.Timestamp("2021-10-05")
+    )
+    assert sorted(obs["target"].unique()) == ["7day", "daily"]
+    one = obs.loc[
+        (obs["location"] == "DE")
+        & (obs["stratum"] == "all")
+        & (obs["as_of_date"] == pd.Timestamp("2021-10-05"))
+    ].pivot_table(index="target_date", columns="target", values="value")
+    # A 7-day sum is the sum of its days as the same release gave them.
+    week = one["daily"].rolling(7).sum().dropna()
+    assert (week == one.loc[week.index, "7day"]).all()
+    validate_observations(obs)
+
+
+def test_the_german_rules_ask_for_both_targets():
+    from pathlib import Path
+
+    snakefile = (
+        Path(__file__).resolve().parents[1] / "workflow" / "Snakefile"
+    ).read_text()
+    assert snakefile.count("--targets 7day daily") == 2
