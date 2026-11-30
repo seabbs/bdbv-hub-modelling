@@ -213,3 +213,31 @@ def test_synthetic_figure_breaks_down_by_scenario_factor() -> None:
     cells = [t.get_text() for t in grid.texts]
     assert sum(c.replace(".", "").isdigit() for c in cells) >= len(OURS)
     plt.close(fig)
+
+
+def test_case_studies_have_our_and_the_hub_figures() -> None:
+    from paperpipe.outputs import figure_names
+
+    for study in ("germany", "ebola"):
+        assert figure_names(study, "main") == ("nowcasts", "results", "hub")
+        assert "si-variants" in figure_names(study, "si")
+    assert figure_names("synthetic", "main") == ("nowcasts", "results")
+    assert "si-variants" in figure_names("synthetic", "si")
+
+
+def test_figures_step_knows_the_run() -> None:
+    # A paper run's rows without a split are the held-out part.
+    from pathlib import Path
+
+    from paperpipe.__main__ import build_parser
+
+    args = ["figures", "ebola", "--scores", "s", "--locations", "l"]
+    args += ["--main-dir", "m", "--si-dir", "s", "--meta", "x"]
+    args += ["--truth", "t", "--config", "{}", "--forecasts", "f"]
+    args += ["--observations", "o", "--mode", "paper"]
+    assert build_parser().parse_args(args).mode == "paper"
+    snakefile = Path(__file__).parents[1] / "workflow" / "Snakefile"
+    text = snakefile.read_text()
+    rule = text[text.index('f"figures_{study}"') :]
+    rule = rule[: rule.index("\n# ")]
+    assert "--mode {wildcards.mode}" in rule
