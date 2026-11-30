@@ -2456,7 +2456,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--real-training", type=Path)
     parser.add_argument("--held-out-seeds", type=int, nargs=2, required=True)
     parser.add_argument("--outbreaks", type=int, default=ft.PREFIXES[-1])
-    parser.add_argument("--holdout", type=int, default=150)
+    parser.add_argument("--holdout", type=int, default=80)
     parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
     # Sources to train on: weekly, daily, and 3-day blocks summed from the
     # daily triangle; one of them trains an adapter for it alone.
@@ -2640,7 +2640,7 @@ def held_out_blocks(
     `key` holds everything the cut depends on: the outbreaks, seeds,
     settings and code. Blocks saved under the same key are loaded, so a
     restart or the next segment skips the cut (about 20 minutes on the
-    CPU for 90 outbreaks); otherwise `cut()`'s are saved with the key.
+    CPU for the held-out set); otherwise `cut()`'s are saved with the key.
     """
     key = json.loads(json.dumps(key))
     path, saved = out / HELD_OUT_BLOCKS, out / HELD_OUT_KEY

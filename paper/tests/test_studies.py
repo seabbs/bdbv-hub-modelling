@@ -9,11 +9,11 @@ from paperdata.ebola import HUB_BASELINE
 from paperpipe.config import seed_of
 from paperpipe.studies import (
     Sources,
+    hub_scorable,
     load_data,
     missing,
     run_forecasts,
     source_of,
-    study_baseline,
 )
 
 SPLIT = pd.Timestamp("2022-02-10")
@@ -113,17 +113,17 @@ def test_ebola_reads_the_release_backtest_then_the_hub(
     obs, locations = load_data("ebola", delay_days=14, sources=sources)
     assert len(obs) == 3
     assert locations["delay_days"].iloc[0] == 14
-    # The hub's baseline can be scored, so it is the baseline and the
-    # hub's forecasts join.
-    assert study_baseline("ebola", sources, delay_days=14) is None
-    fc = run_forecasts("ebola", sources=sources, source="real")
+    # The hub's baseline can be scored, so the hub's forecasts join; the
+    # scores stay relative to the random walk nowcast.
+    assert hub_scorable("ebola", sources, delay_days=14)
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
     assert {"randomwalknowcast", "team-a", HUB_BASELINE} <= set(fc["model"])
     # Samples throughout, so the study is scored by CRPS.
     assert fc["sample_id"].notna().all()
     assert fc["quantile_level"].isna().all()
 
 
-def test_ebola_is_relative_to_randomwalknowcast_until_the_hub_can_be(
+def test_ebola_leaves_the_hub_out_until_its_baseline_can_be_scored(
     hub, tmp_path
 ) -> None:
     sources = Sources(
@@ -131,12 +131,8 @@ def test_ebola_is_relative_to_randomwalknowcast_until_the_hub_can_be(
         ebola_data=_data(tmp_path / "data"),
         ebola_backtest=_backtest(tmp_path / "q.csv"),
     )
-    assert (
-        study_baseline("ebola", sources, delay_days=14) == "randomwalknowcast"
-    )
-    fc = run_forecasts(
-        "ebola", sources=sources, source="real", baseline="randomwalknowcast"
-    )
+    assert not hub_scorable("ebola", sources, delay_days=14)
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=False)
     assert set(fc["model"]) == {"randomwalknowcast"}
     # Only real releases' samples.
     assert len(fc) == 3
@@ -299,7 +295,7 @@ def test_ebola_development_keeps_releases_of_earlier_rounds(
         before=pd.Timestamp("2026-10-31"),
         sources=sources,
         source="real",
-        baseline="randomwalknowcast",
+        with_hub=False,
     )
     assert set(fc["origin_date"]) == {pd.Timestamp("2026-10-20")}
 
@@ -322,7 +318,7 @@ def test_ebola_scores_each_round_from_the_last_release_before_it_closed(
         split=pd.Timestamp("2026-10-31"),
         sources=sources,
         source="real",
-        baseline="randomwalknowcast",
+        with_hub=False,
     )
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
     assert sorted(rw["origin_date"]) == [
@@ -346,7 +342,7 @@ def test_ebola_development_keeps_rounds_and_releases_before_the_split(
         before=pd.Timestamp("2026-10-31"),
         sources=sources,
         source="real",
-        baseline="randomwalknowcast",
+        with_hub=False,
     )
     assert set(fc["origin_date"]) == {pd.Timestamp("2026-10-20")}
 
@@ -366,7 +362,7 @@ def test_ebola_scores_prospective_rounds_from_the_split(hub, tmp_path) -> None:
         split=pd.Timestamp("2026-10-31"),
         sources=sources,
         source="real",
-        baseline="randomwalknowcast",
+        with_hub=False,
     )
     backtest = fc.loc[fc["model"] == "randomwalknowcast"]
     # 2026-11-03 feeds round 2026-11-07, so it is that round's forecast.
@@ -410,7 +406,7 @@ def test_ebola_takes_each_model_and_round_from_one_source(
         split=pd.Timestamp("2026-10-31"),
         sources=sources,
         source="real",
-        baseline="randomwalknowcast",
+        with_hub=False,
     )
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
     assert len(rw) == 1
@@ -440,8 +436,6 @@ def test_ebola_takes_its_own_models_from_the_draws_backtest(
         ebola_draws=draws,
         ebola_draws_models=("randomwalknowcast",),
     )
-    fc = run_forecasts(
-        "ebola", sources=sources, source="real", baseline="randomwalknowcast"
-    )
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=False)
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
     assert sorted(rw["sample_id"]) == [1, 2, 3, 4]

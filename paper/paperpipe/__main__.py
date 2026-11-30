@@ -7,7 +7,8 @@ Steps, in workflow order:
 - `table`: the forecasts checked against the schema and the held-out
   guard;
 - `truth`: the rolling truth, D days after each target date;
-- `scores`: the forecasts scored against the truth;
+- `scores`: the forecasts scored against the truth (with `--samples
+  crps`, the Ebola draws by the fair CRPS);
 - `joint-scores`: sample trajectories scored jointly (energy score);
 - `figures` and `score-tables`: main-text and SI outputs;
 - `evidence`: SI tables, figures and numbers from evidence branches;
@@ -41,7 +42,7 @@ from paperpipe.config import (
     check_finetuned,
     check_no_heldout,
     check_no_heldout_releases,
-    daily_baseline,
+    checkpoint_note,
     keep_finetuned,
     run_settings,
 )
@@ -63,10 +64,10 @@ from paperpipe.outputs import (
 from paperpipe.studies import (
     NO_SOURCES,
     Sources,
+    hub_scorable,
     load_data,
     missing,
     run_forecasts,
-    study_baseline,
 )
 from paperpipe.summary import finetuned_spec, study_summary, write_summary
 
@@ -141,8 +142,8 @@ def _data(a: argparse.Namespace) -> None:
         a.meta,
         a.study,
         "dummy" if reason else "real",
-        baseline=None if reason else study_baseline(a.study, sources, a.delay),
         note="" if reason else a.note,
+        with_hub=None if reason else hub_scorable(a.study, sources, a.delay),
     )
 
 
@@ -154,7 +155,7 @@ def _forecasts(a: argparse.Namespace) -> None:
         n_samples=a.n_samples,
         sources=_sources(a),
         source=read_meta(a.meta)["source"],
-        baseline=read_meta(a.meta).get("baseline"),
+        with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
     )
     _write(fc, a.out)
@@ -178,9 +179,9 @@ def _truth(a: argparse.Namespace) -> None:
 
 def _scores(a: argparse.Namespace) -> None:
     fc = attach_truth(validate_forecasts(_read(a.forecasts)), _read(a.truth))
-    _write(score_forecasts(fc), a.out)
-    # Sample forecasts by the fair CRPS too, for the SI.
-    _write(score_forecasts(fc, samples="crps"), a.crps_out)
+    # `--samples crps` scores sample forecasts by the fair CRPS, for the
+    # Ebola SI (`paperpipe.outputs.FAIR_STUDIES`).
+    _write(score_forecasts(fc, samples=a.samples), a.out)
 
 
 def _figures(a: argparse.Namespace) -> None:
@@ -199,7 +200,8 @@ def _figures(a: argparse.Namespace) -> None:
         truth=_read(a.truth),
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
-        daily_baseline=daily_baseline(config) if a.study == "germany" else None,
+        held_out_run=a.mode == "paper",
+        note=checkpoint_note(config),
     )
 
 
@@ -339,6 +341,7 @@ def _summary(a: argparse.Namespace) -> None:
         else None,
         realdata_after=a.realdata_after,
         prefixes=a.prefixes,
+        validation=a.validation,
         selections={
             run: json.loads(path.read_text())
             for run, path in (
@@ -444,11 +447,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--forecasts", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--crps-out", type=Path, required=True)
+    p.add_argument("--samples", choices=("wis", "crps"), default="wis")
     p.set_defaults(run=_scores)
 
     p = sub.add_parser("figures")
     _outputs(p)
+    p.add_argument("--mode", default="development")
     p.add_argument("--crps-scores", type=Path, default=None)
     p.add_argument("--meta", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)
@@ -579,6 +583,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--finetuned-record", type=Path, default=None)
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
+    # The validation set's size, the first simulations of its round.
+    p.add_argument("--validation", type=int, default=None)
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)

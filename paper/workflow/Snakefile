@@ -505,8 +505,7 @@ rule scores:
         forecasts=rules.table.output,
         truth=rules.truth.output,
     output:
-        wis=f"{R}/{{mode}}/scores/{{study}}.csv.gz",
-        crps=f"{R}/{{mode}}/scores-crps/{{study}}.csv.gz",
+        f"{R}/{{mode}}/scores/{{study}}.csv.gz",
     log:
         f"{R}/{{mode}}/logs/scores-{{study}}.log",
     conda:
@@ -519,7 +518,32 @@ rule scores:
     shell:
         "exec >{log} 2>&1; "
         "{params.python} -m paperpipe scores --forecasts {input.forecasts} "
-        "--truth {input.truth} --out {output.wis} --crps-out {output.crps}"
+        "--truth {input.truth} --out {output}"
+
+
+rule crps_scores:
+    # Sample forecasts by the fair CRPS, for the Ebola SI only, to compare
+    # our models with the hub's submitted trajectories (FAIR_STUDIES).
+    input:
+        forecasts=rules.table.output,
+        truth=rules.truth.output,
+    output:
+        f"{R}/{{mode}}/scores-crps/{{study}}.csv.gz",
+    log:
+        f"{R}/{{mode}}/logs/crps_scores-{{study}}.log",
+    wildcard_constraints:
+        study="|".join(FAIR_STUDIES),
+    conda:
+        TOOLS_ENV
+    # One memory-heavy step at a time with `--resources heavy=1`.
+    resources:
+        heavy=1,
+    params:
+        python=PYTHON,
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} -m paperpipe scores --forecasts {input.forecasts} "
+        "--truth {input.truth} --out {output} --samples crps"
 
 
 rule joint_scores:
@@ -588,16 +612,23 @@ for study in STUDIES:
             config=shlex.quote(json.dumps(config)),
             main=f"{R}/{{mode}}/figures/main",
             si=f"{R}/{{mode}}/figures/si",
+            # The fair CRPS of the draws, for a study in FAIR_STUDIES.
+            crps=lambda w, input: (
+                f"--crps-scores {input.crps_scores}"
+                if "crps_scores" in input.keys()
+                else ""
+            ),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe figures {params.study} "
             "--forecasts {input.forecasts} "
             "--observations {input.observations} "
             "--scores {input.scores} --locations {input.locations} "
-            "--crps-scores {input.crps_scores} "
+            "{params.crps} "
             "--meta {input.meta} --truth {input.truth} "
             "--config {params.config} "
-            "--main-dir {params.main} --si-dir {params.si} {params.split}"
+            "--main-dir {params.main} --si-dir {params.si} {params.split} "
+            "--mode {wildcards.mode}"
 
     rule:
         name:

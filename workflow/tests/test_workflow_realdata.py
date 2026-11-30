@@ -90,16 +90,15 @@ def test_the_real_and_simulated_runs_train_at_one_precision():
 def test_the_real_trainer_takes_the_configured_validation_split(
     tmp_path, monkeypatch
 ):
-    # The validation dates and the purge gap come from finetune.toml
-    # `[realdata_germany]`, not the trainer's defaults.
+    # The validation dates come from finetune.toml `[realdata_germany]`,
+    # not the trainer's defaults.
     toml = tmp_path / "finetune.toml"
-    toml.write_text(
-        "[realdata_germany]\nvalidation_dates = 9\npurge_days = 90\n"
-    )
+    toml.write_text("[realdata_germany]\nvalidation_dates = 9\n")
     monkeypatch.setattr(runs, "FINETUNE_CONFIG", toml)
     _, found = _found()
     opts = runs.real_trainer_options(found["realdata"])
-    assert "--validation-dates 9 --purge-days 90" in opts
+    assert "--validation-dates 9" in opts
+    assert "--purge-days" not in opts
     assert "--held-out-dates" not in opts
 
 

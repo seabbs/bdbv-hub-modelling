@@ -137,14 +137,14 @@ def test_code_digest_keeps_its_key_when_a_function_moves(
         src / "walk.py",
         "from jax import Array\n",
         "from jax import Array\n\nfrom nowcastbaselines.noise import "
-        "walk_variance\n",
+        "walk_noise, walk_variance\n",
     )
     _replace(
         src / "baselinenowcast" / "nowcast.py",
-        "from nowcastbaselines.walk import DailySteps, walk_noise, "
+        "from nowcastbaselines.walk import log_changes, walk_noise, "
         "walk_variance\n",
         "from nowcastbaselines.noise import walk_noise, walk_variance\n"
-        "from nowcastbaselines.walk import DailySteps\n",
+        "from nowcastbaselines.walk import log_changes\n",
     )
     assert store.code_digest("randomwalknowcast", root) == before
 
