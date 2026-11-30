@@ -130,8 +130,12 @@ def test_development_writes_main_and_si_outputs(development: Path) -> None:
         assert (development / "tables" / "si" / f"{name}.md").is_file()
     # Fair scores are the Ebola study's only.
     assert not (development / "tables" / "main" / "synthetic-joint.md").exists()
-    assert not list(development.glob("scores-crps/*"))
-    assert not list(development.glob("figures/si/*-results-crps.png"))
+    assert [p.name for p in development.glob("scores-crps/*")] == [
+        "ebola.csv.gz"
+    ]
+    assert [
+        p.name for p in development.glob("figures/si/*-results-crps.png")
+    ] == ["ebola-si-results-crps.png"]
     design = development / "tables" / "si" / "grid.md"
     assert "Infections" in design.read_text()
     assert (development / "figures" / "si" / "sim-examples.png").is_file()
