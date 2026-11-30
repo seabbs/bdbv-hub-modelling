@@ -174,7 +174,7 @@ def test_places_of_age_groups_by_place_have_their_totals_everywhere():
     assert "CD-01" in set(truth["location"])
 
 
-THREE_DAY = ("3day_steps", "3day_totals", "3day_rolling")
+THREE_DAY = tuple(k for k, a in synthetic.AGGREGATIONS.items() if a.days == 3)
 
 
 @pytest.mark.parametrize("aggregation", THREE_DAY)

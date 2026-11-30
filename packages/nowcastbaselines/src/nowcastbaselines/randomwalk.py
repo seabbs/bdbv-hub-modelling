@@ -960,8 +960,8 @@ class RandomWalkNowcast(RandomWalk):
         if not task.locations:
             return frame(task, [], np.zeros((task.n_samples, 0, 0)), [])
         ends = pd.to_datetime(list(task.target_end_dates))
-        daily = self.error_days != 7 or self.sum_days != 7
-        if daily or (ends.weekday != HUB_WEEKDAY).any():
+        rolling = self.error_days != 7 or self._daily_draws
+        if rolling or (ends.weekday != HUB_WEEKDAY).any():
             return self._rolling(task)
         origin = self.origin_at(task, errors=True)
         values, weeks = self.trajectories(origin, task, origin.point)
@@ -974,6 +974,14 @@ class RandomWalkNowcast(RandomWalk):
         )
         self._kept_frame = (weeks, self.rows(origin, task), task)
         return frame(task, weeks, values, self.rows(origin, task))
+
+    @property
+    def _daily_draws(self) -> bool:
+        """Whether the sums are of daily draws, fitted on days.
+
+        With `error_days` 1, or sums other than 7 days.
+        """
+        return self.error_days == 1 or self.sum_days != 7
 
     def _block_draws(
         self,
@@ -1066,7 +1074,7 @@ class RandomWalkNowcast(RandomWalk):
         self._start(task)
         targets = list(task.target_end_dates)
         draws: dict[str, np.ndarray] = {}
-        if self.error_days == 1 or self.sum_days != 7:
+        if self._daily_draws:
             k = self.sum_days
             origin, days = self._block_draws(task, 1)
             labels = list(days)

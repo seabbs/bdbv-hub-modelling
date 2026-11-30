@@ -70,6 +70,20 @@ def test_the_forecaster_takes_three_day_steps_and_rows():
 def test_an_aggregate_row_the_source_has_not_is_refused():
     with pytest.raises(ValueError, match="aggregate"):
         FoundationModel("x", "weekly", "ragged", aggregate="rolling3")
+    # A source read from each task takes any row, for its daily blocks.
+    model = FoundationModel(
+        "x", forecaster.FROM_DATA, "ragged", aggregate="rolling3"
+    )
+    assert model.aggregate == "rolling3"
+    with pytest.raises(ValueError, match="aggregate"):
+        FoundationModel("x", forecaster.FROM_DATA, "ragged", aggregate="bogus")
+
+
+def test_baselinenowcast_keeps_the_7_day_rows():
+    with pytest.raises(ValueError, match="7-day"):
+        FoundationModel(
+            "x", "daily", "complete", baselinenowcast=True, aggregate="rolling3"
+        )
 
 
 def test_three_day_steps_are_the_training_blocks_bins():

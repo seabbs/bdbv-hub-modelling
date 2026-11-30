@@ -345,10 +345,18 @@ def test_complete_starts_from_the_random_walk_week(
     week = pd.Timestamp(origin.snap.week_ends[start])
     groups, _ = store[0]
     n_context = groups[0]["target"].shape[1]
-    # The context is the steps that end by that week.
-    rows, places, weeks = model._rows(task)
-    times = pd.to_datetime(model._triangle(rows, places, weeks[-1]).times)
-    assert times[n_context - 1] <= week < times[n_context]
+    if source == "3day":
+        # The context is the 3-day steps that end by that week.
+        rows, places, weeks = model._rows(task)
+        times = pd.to_datetime(model._triangle(rows, places, weeks[-1]).times)
+        assert times[n_context - 1] <= week < times[n_context]
+        return
+    rows = task.target_history if source == "weekly" else task.daily_history
+    assert rows is not None
+    column = "target_end_date" if source == "weekly" else "onset_date"
+    first = pd.Timestamp(rows[column].min())
+    step = 7 if source == "weekly" else 1
+    assert n_context == (week - first).days // step + 1
 
 
 def test_weekly_ragged_needs_no_daily_releases(task: ForecastTask) -> None:

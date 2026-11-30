@@ -104,6 +104,7 @@ __all__ = [
     "HubTriangle",
     "Known",
     "Sampler",
+    "aggregates",
     "checkpoint_spec",
     "chronos_sampler",
     "finetuned_adapter",
@@ -939,10 +940,21 @@ def _step(source: str, day: str) -> dt.date:
 
 
 def step_days(source: str) -> int:
-    """Return the days in one step of a source: 7, 3 or 1."""
+    """Return the days in one step of a source."""
     from nowcastfoundation.finetune import BINNED
 
     return 7 if source == "weekly" else BINNED.get(source, 1)
+
+
+def aggregates(source: str) -> tuple[str, ...]:
+    """Return the aggregate rows a source can have (`PERIODS`).
+
+    The first is its default. A source read from each task (`FROM_DATA`)
+    can have any.
+    """
+    if source == FROM_DATA:
+        return tuple(dict.fromkeys(p for ps in PERIODS.values() for p in ps))
+    return PERIODS.get(source, ())
 
 
 @dataclass(frozen=True)
@@ -1978,17 +1990,15 @@ class FoundationModel:
         ):
             raise ValueError("baselinenowcast needs the complete layout, daily")
         if self.aggregate is not None:
-            known = PERIODS.get(self.source) or (
-                {p for ps in PERIODS.values() for p in ps}
-                if self.source == FROM_DATA
-                else ()
-            )
-            if self.aggregate not in known:
+            if self.aggregate not in aggregates(self.source):
                 raise ValueError(
                     f"the {self.source} source has no aggregate row "
                     f"{self.aggregate!r}"
                 )
-            if self.baselinenowcast and self.aggregate != PERIODS["daily"][0]:
+            if (
+                self.baselinenowcast
+                and self.aggregate != aggregates("daily")[0]
+            ):
                 raise ValueError("baselinenowcast needs the 7-day rows")
         if self.block_limit is None and os.environ.get(BLOCK_LIMIT_ENV):
             self.block_limit = int(os.environ[BLOCK_LIMIT_ENV])
@@ -2002,10 +2012,9 @@ class FoundationModel:
         sums are read, else `aggregate`; None for the weekly and 3-day
         sources.
         """
-        periods = PERIODS.get(self.source)
-        if not periods:
+        if self.source not in PERIODS:
             return None
-        return self.aggregate or periods[0]
+        return self.aggregate or aggregates(self.source)[0]
 
     def for_task(self, task: ForecastTask) -> FoundationModel:
         """Return the model with its source and lags for `task`.
@@ -2128,8 +2137,7 @@ class FoundationModel:
                     f"which the task for {task.vintage} has no "
                     f"{self.source} release of."
                 )
-            # The steps that end by the walk's week: that week's own for
-            # weekly and daily steps.
+            # The count of steps ending on or before the walk's week.
             start = int(np.searchsorted(tri.times, walk, side="right"))
         if start < 2:
             raise ModelUnavailableError(
@@ -2228,7 +2236,6 @@ class FoundationModel:
                 else nowcast.copy()
             )
             steps[:, :, start:] = drawn[:, : len(places)]
-            # Each target is a week of steps, or a 3-day step itself.
             week_of = np.array(
                 tri.times
                 if step_days(self.source) == 3
@@ -2462,10 +2469,12 @@ class FoundationModel:
             # A release before any of the places reported has no block.
             if not sub["location"].isin(places).any():
                 continue
-            try:
-                earlier = self._grid(sub, places, end.isoformat(), lags)
-            except ModelUnavailableError:
-                continue
+            if width == 3:
+                # A release before a whole 3-day step has no block.
+                mine = sub.loc[sub["location"].isin(places), "onset_date"]
+                if (cut - as_date(str(mine.min()))).days < width - 1:
+                    continue
+            earlier = self._grid(sub, places, end.isoformat(), lags)
             first = earlier.last - offset
             if first < 2 or first + horizon != len(earlier.times):
                 continue

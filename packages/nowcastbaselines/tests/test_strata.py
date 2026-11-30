@@ -7,6 +7,7 @@ deeper, with or without rows for the aggregates.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 
 import numpy as np
@@ -146,3 +147,22 @@ def test_a_task_with_no_places_gives_no_samples(
     out = model().forecast(task)
     assert out.empty
     assert list(out.columns) == list(SAMPLE_COLUMNS)
+
+
+def test_other_sums_are_sums_of_the_daily_draws() -> None:
+    leaves, locations = SHAPES["places"]
+    task = _task(leaves, locations, True)
+    first = dt.date.fromisoformat(task.target_end_dates[0])
+    days = pd.date_range(first, task.target_end_dates[-1]).date
+    task = dataclasses.replace(
+        task, target_end_dates=tuple(d.isoformat() for d in days)
+    )
+    keys = ["location", "sample", "target_end_date"]
+    three = RandomWalkNowcast(sum_days=3).forecast(task)
+    one = RandomWalkNowcast(sum_days=1).forecast(task).sort_values(keys)
+    one["sum3"] = one.groupby(["location", "sample"])["value"].transform(
+        lambda v: v.rolling(3).sum()
+    )
+    got = one.merge(three, on=keys, suffixes=("", "_3")).dropna()
+    assert len(got) > 0
+    np.testing.assert_allclose(got["sum3"], got["value_3"])

@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from paperdata.synthetic_runner import AGGREGATIONS
 from paperfigs.dummy import dummy_study
 from paperfigs.scores import score_forecasts
 from paperpipe.breakdowns import (
@@ -14,6 +15,8 @@ from paperpipe.breakdowns import (
     score_levels,
 )
 from paperpipe.outputs import REFERENCE
+
+THREE_DAY = {k for k, a in AGGREGATIONS.items() if a.days == 3}
 
 
 @pytest.fixture(scope="module")
@@ -43,9 +46,7 @@ def test_dummy_synthetic_targets_are_the_aggregations_scored():
         "weekly_daily_releases",
         "7day",
         "daily",
-        "3day_steps",
-        "3day_totals",
-        "3day_rolling",
+        *THREE_DAY,
     }
 
 
@@ -114,18 +115,17 @@ def test_the_key_breakdown_is_by_level_or_by_aggregation(germany, synthetic):
     assert list(de.columns[:2]) == ["model", LEVEL_ALL]
     assert {"national", "states", "age groups"} <= set(de.columns)
     sy = key_breakdown(breakdown_table(synthetic), "synthetic")
-    assert {TARGET_ALL, "weekly", "daily", "7day"} <= set(sy.columns)
-    three = {"3day_steps", "3day_totals", "3day_rolling"}
-    assert three <= set(sy.columns)
+    assert {TARGET_ALL, "weekly", "daily", "7day", *THREE_DAY} <= set(
+        sy.columns
+    )
 
 
 def test_the_synthetic_breakdown_table_has_the_three_day_aggregations(
     synthetic,
 ):
     table = breakdown_table(synthetic)
-    three = {"3day_steps", "3day_totals", "3day_rolling"}
-    assert three <= set(table["target"])
-    for target in three:
+    assert set(table["target"]) >= THREE_DAY
+    for target in THREE_DAY:
         rows = table.loc[table["target"] == target]
         assert set(rows["level"]) >= {LEVEL_ALL, "national"}
         ref = rows.loc[rows["model"] == REFERENCE, "rel_score"]

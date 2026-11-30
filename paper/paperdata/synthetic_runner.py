@@ -48,7 +48,7 @@ from typing import Final
 
 import numpy as np
 import pandas as pd
-from nowcastbaselines.randomwalk import RandomWalk
+from nowcastbaselines.randomwalk import RandomWalk, RandomWalkNowcast
 from nowcasteval.backtest import run_forecasts
 from nowcasteval.scoring import QUANTILE_LEVELS
 from nowcastfoundation.finetune import (
@@ -59,6 +59,7 @@ from nowcastfoundation.finetune import (
     truth_delay_days,
     weekly_cutoffs,
 )
+from nowcastfoundation.forecaster import FoundationModel
 from nowcastutils.base import (
     NATIONAL,
     ForecastModel,
@@ -761,13 +762,13 @@ def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
     nowcast sums the aggregation's days (`sum_days`).
     """
     agg = AGGREGATIONS[aggregation]
-    if hasattr(model, "source"):
-        if agg.data != "daily":
-            model = dataclasses.replace(model, source=agg.data)  # type: ignore[type-var]
-        if agg.row is not None:
-            model = dataclasses.replace(model, aggregate=agg.row)  # type: ignore[type-var]
-    if hasattr(model, "sum_days") and agg.days > 1:
-        model = dataclasses.replace(model, sum_days=agg.days)  # type: ignore[type-var]
+    if isinstance(model, FoundationModel):
+        source = model.source if agg.data == "daily" else agg.data
+        return dataclasses.replace(
+            model, source=source, aggregate=agg.row or model.aggregate
+        )
+    if isinstance(model, RandomWalkNowcast) and agg.days > 1:
+        return dataclasses.replace(model, sum_days=agg.days)
     return model
 
 
