@@ -3,10 +3,14 @@
 Our side of the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub), built on the `nowcast*` packages.
 It fits our models to the hub's data, keeps the fits in a store, writes and checks the weekly hub file, and builds the hub pages of the docs site.
 
-In this project it is the `bdbvhub` command the CI workflows call.
-Fit store fits and stores every fitted model (`bdbvhub fit-store`).
-Site runs the backtests and builds the docs pages (`bdbvhub backtest`, `bdbvhub report`).
-Fit candidates writes the week's hub file (`bdbvhub nowcast`) for Submit to the BDBV hub.
+In this project the CI workflows call its `bdbvhub` command:
+
+| CI workflow | Command | Does |
+|---|---|---|
+| Fit store | `bdbvhub fit-store` | fits and stores every fitted model |
+| Site | `bdbvhub backtest`, `bdbvhub report` | runs the backtests and builds the docs pages |
+| Fit candidates | `bdbvhub nowcast` | writes the week's hub file for Submit to the BDBV hub |
+
 It sits at the top of the package stack and imports every other `nowcast*` package.
 
 ## Start here

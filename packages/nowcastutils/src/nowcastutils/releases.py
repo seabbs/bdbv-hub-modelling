@@ -14,6 +14,8 @@ rather than part of the reporting, and `without_cumulative_first_release`
 leaves it out of a task's releases.
 `origin_releases` gives the releases forecasting starts from: those with
 at least `MIN_ORIGIN_RELEASES` usable releases up to them.
+`TRUTH_LEVEL` is the share of a count reported by the truth delay, which
+both the scores' truth and the fine-tune's training targets take.
 """
 
 from __future__ import annotations
@@ -31,10 +33,22 @@ import pandas as pd
 from nowcastutils.base import ForecastTask
 from nowcastutils.dates import as_date
 
+TRUTH_LEVEL = 0.98
+"""Share of the national count reported by the estimated truth delay.
+
+The truth should be close to final while leaving weeks to score. On the
+hub's releases to 2026-11-22 (`nowcasteval.nowcast.truth_sensitivity`)
+the delay is 35 days at 0.98 and at 0.99, 28 at 0.95 and 21 at 0.9: 0.98
+is the lowest level that reaches the age where reporting levels off, so
+a stricter level would give the same truth. The held-out simulations'
+truth delay and the fine-tune's training targets take the same level
+(`nowcastfoundation.finetune.truth_delay_days`)."""
+
 __all__ = [
     "HISTORY_FIELDS",
     "MAX_PAIR_AGE",
     "MIN_ORIGIN_RELEASES",
+    "TRUTH_LEVEL",
     "cumulative_first_release",
     "latest_onset_days",
     "origin_releases",
