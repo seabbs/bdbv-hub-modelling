@@ -131,6 +131,19 @@ def test_revisions_leave_the_final_counts() -> None:
     assert np.all(np.cumsum(out, axis=2) >= -1e-9)
 
 
+def test_error_rates_above_one_withdraw_only_what_was_added() -> None:
+    # The error rate has no upper bound: in the rare tail it exceeds 1,
+    # so more cases are reported in error than in fact. Each withdrawal
+    # removes only errors added earlier, so cumulative counts never go
+    # below zero and end at the unrevised totals.
+    rev = Revisions("revisions", [1.5, 3.0, 8.0], 0.3, [2.0, 5.0, 14.0])
+    with handlers.seed(rng_seed=2):
+        out = np.asarray(rev(counts=COUNTS))
+    np.testing.assert_allclose(out.sum(axis=2), COUNTS.sum(axis=2))
+    assert np.all(np.cumsum(out, axis=2) >= -1e-9)
+    assert (out < 0).any()
+
+
 def test_no_revisions_is_the_triangle_by_report_day() -> None:
     zero = jnp.zeros_like(COUNTS)
     out = np.asarray(
