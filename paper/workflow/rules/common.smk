@@ -26,6 +26,7 @@ from paperpipe import stored  # noqa: E402
 
 
 from paperpipe.flow import BDBV, GERMANY_CLI, PYTHON, PaperFlow  # noqa: E402
+from paperpipe.outputs import FAIR_STUDIES  # noqa: E402
 
 # Evidence rows (`evidence` in the config): a file the workflow writes,
 # or rows pinned by commit.

@@ -332,7 +332,9 @@ _USE: Final = (
     "Nowcasts and short forecasts of infectious disease counts from data "
     "still being reported: a reporting triangle of counts by reference "
     "and report date, in one or more places, with daily or weekly "
-    "releases. It gives quantiles of the final counts.",
+    "releases. It gives quantiles of each count as reported once its "
+    "reporting has settled, the count it was trained on: as reported by "
+    "the outbreak's 98% reporting delay after its reference date.",
     "",
     "## Limitations",
     "",

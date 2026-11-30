@@ -11,9 +11,10 @@ shuffled with its own seed, with the learning rate falling linearly to
 zero over the passes. The passes are as many as give the fine-tuned run's
 steps (`--target-steps`), at most `--max-passes` (`choose_passes`). The
 blocks of the last `--validation-dates` German nowcast dates validate:
-their loss is logged and they are not trained on. The German dates in
-the `--purge-days` before them neither train nor validate, so no
-validation target is a training target (`realtasks.check_purged`). The
+their loss is logged and they are not trained on. Every earlier German
+date trains, its blocks' targets on the days the validation targets
+depend on masked out of the loss (`realtasks.mask_targets`), so no
+validation target is a training target (`realtasks.check_masked`). The
 workflow reports the checkpoint with the lowest loss on them (rule
 `select_checkpoint`).
 
@@ -114,25 +115,30 @@ def block_id(block: Mapping[str, Any]) -> str:
 def split_blocks(
     blocks: Sequence[dict[str, Any]],
     validation_dates: int,
-    purge_days: int,
     data: str = "germany",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return the training blocks and the validation blocks.
 
-    The blocks of `data`'s last `validation_dates` cut dates validate,
-    those of its dates up to `purge_days` before them train, and those
-    between are dropped (`realtasks.split_cuts`). The other datasets'
-    blocks all train.
+    The blocks of `data`'s last `validation_dates` cut dates validate and
+    those of its earlier dates train (`realtasks.split_cuts`), their
+    targets on the days the validation targets depend on masked
+    (`realtasks.mask_targets`). The other datasets' blocks all train as
+    they are.
     """
     cuts = {b["cut"] for b in blocks if b.get("data", "germany") == data}
-    train_cuts, val_cuts = rt.split_cuts(cuts, validation_dates, purge_days)
-    keep, check = set(train_cuts), set(val_cuts)
-    train, validation = [], []
-    for b in blocks:
-        if b.get("data", "germany") != data or b["cut"] in keep:
-            train.append(b)
-        elif b["cut"] in check:
-            validation.append(b)
+    _, val_cuts = rt.split_cuts(cuts, validation_dates)
+    check = set(val_cuts)
+    validation = [
+        b
+        for b in blocks
+        if b.get("data", "germany") == data and b["cut"] in check
+    ]
+    span = rt.validation_span(validation)
+    train = [
+        rt.mask_targets(b, span) if b.get("data", "germany") == data else b
+        for b in blocks
+        if not (b.get("data", "germany") == data and b["cut"] in check)
+    ]
     return train, validation
 
 
@@ -261,7 +267,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--until", type=int, required=True)
     parser.add_argument("--prev", type=Path)
     parser.add_argument("--validation-dates", type=int, default=7)
-    parser.add_argument("--purge-days", type=int, default=84)
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
@@ -301,9 +306,15 @@ def main() -> None:
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
-    train, held = split_blocks(every, args.validation_dates, args.purge_days)
+    train, held = split_blocks(every, args.validation_dates)
     german = [b for b in train if b.get("data", "germany") == "germany"]
-    rt.check_purged(german, held)
+    rt.check_masked(german, held)
+    span = rt.validation_span(held)
+    masked = sum(b.get("masked_targets", 0) for b in train)
+    emptied = sum(
+        bool(np.isnan(b["context"][: b["n_targets"], ft.CONTEXT :]).all())
+        for b in german
+    )
     ids = [block_id(b) for b in train]
     (out / BLOCKS_FILE).write_text("\n".join(ids) + "\n")
     sizes = np.array([int(b["context"].shape[0]) for b in train])
@@ -314,7 +325,9 @@ def main() -> None:
     total = sum(len(plan) for plan in plans)
     until = checkpoint_steps(total, prefixes)[args.until]
     log(
-        f"{len(train)} training blocks, {len(held)} validation, on {device} "
+        f"{len(train)} training blocks, {len(held)} validation, "
+        f"{masked} training target cells masked on {span} "
+        f"({emptied} blocks wholly), on {device} "
         f"at {precision} ({args.precision}); "
         f"{passes} passes of about {len(one)} steps, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
@@ -344,7 +357,8 @@ def main() -> None:
         },
         "n_validation": len(held),
         "validation_dates": {"germany": args.validation_dates},
-        "purge_days": {"germany": args.purge_days},
+        "validation_span": {"germany": list(span) if span else None},
+        "masked_targets": {"germany": masked},
         "lora": {
             "r": 8,
             "alpha": 16,

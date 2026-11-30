@@ -810,19 +810,10 @@ COPULA_MODELS: Final = ("randomwalknowcast",)
 """The models whose pairing of province draws by rho_p is compared: the
 walk submitted to the Ebola hub (`randomwalk` is not submitted)."""
 
-TRANSITIONAL_RHO: Final = {
-    "randomwalk": {"rho_p": NOT_YET, "fallback": NOT_YET}
-}
-"""TRANSITIONAL: rho keys main's paper text still reads; no study
-makes them, so they read as not yet available."""
-
 QUOTED: Final = {
     "rho": {
-        **{
-            m: {"rho_p": NOT_YET, "origins": NOT_YET, "fallback": NOT_YET}
-            for m in COPULA_MODELS
-        },
-        **TRANSITIONAL_RHO,
+        m: {"rho_p": NOT_YET, "origins": NOT_YET, "fallback": NOT_YET}
+        for m in COPULA_MODELS
     },
     "pairing": {
         m: {"national_crps": NOT_YET, "provinces_energy": NOT_YET}
@@ -1427,11 +1418,7 @@ def write_evidence(
     rho = data["copula_rho"]
     numbers = {
         "evidence": {
-            "rho": (
-                QUOTED["rho"]
-                if rho is None
-                else {**rho_medians(rho), **TRANSITIONAL_RHO}
-            ),
+            "rho": (QUOTED["rho"] if rho is None else rho_medians(rho)),
             "pairing": (
                 QUOTED["pairing"] if cop is None else pairing_numbers(cop)
             ),

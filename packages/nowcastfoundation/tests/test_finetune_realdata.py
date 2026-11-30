@@ -1,36 +1,81 @@
 """The real-only fine-tune: validation dates, settings and its release."""
 
+import datetime as dt
+
+import numpy as np
 import pytest
 
 from nowcastfoundation.backends.chronos2 import PRECISIONS
+from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realdata as fr
+from nowcastfoundation.finetune import realtasks as rt
 from nowcastfoundation.finetune import verify
 
 
 def _block(data: str, cut: str, lag: int = 14) -> dict:
+    # A padded block of one daily target row and one covariate row, its
+    # targets the `lag` days to its cut and 28 after.
+    day = dt.date.fromisoformat(cut)
+    days = [
+        (day + dt.timedelta(days=i)).isoformat() for i in range(1 - lag, 29)
+    ]
+    times = [""] * ft.CONTEXT + days
+    context = np.ones((2, len(times)), dtype=np.float32)
+    context[:, : ft.CONTEXT] = np.nan
     return {
         "data": data,
         "cut": cut,
         "source": "daily",
         "places": ("CD",),
         "lag": lag,
+        "times": times,
+        "context": context,
+        "future_covariates": context[:, ft.CONTEXT :],
+        "n_targets": 1,
     }
 
 
-def test_the_last_german_dates_validate_after_a_purge_gap():
+def test_the_last_german_dates_validate_and_every_other_date_trains():
     days = [f"2021-{m:02d}-{d:02d}" for m in (9, 10, 11) for d in (1, 15)]
     blocks = [_block("germany", d) for d in days]
     blocks += [_block("bdbv", "2026-10-07")]
-    train, val = fr.split_blocks(blocks, validation_dates=2, purge_days=40)
-    # The last two dates validate; the dates within 40 days before the
-    # first of them neither train nor validate. BDBV blocks all train.
+    train, val = fr.split_blocks(blocks, validation_dates=2)
+    # The last two dates validate; no date is dropped. BDBV blocks all
+    # train.
     assert {b["cut"] for b in val} == {"2021-11-01", "2021-11-15"}
     assert {b["data"] for b in val} == {"germany"}
-    assert {b["cut"] for b in train if b["data"] == "germany"} == {
-        "2021-09-01",
-        "2021-09-15",
-    }
+    assert {b["cut"] for b in train if b["data"] == "germany"} == set(days[:-2])
+    assert len(train) + len(val) == len(blocks)
     assert {b["data"] for b in train} == {"germany", "bdbv"}
+
+
+def test_training_targets_on_the_validation_targets_days_are_masked():
+    days = [f"2021-{m:02d}-{d:02d}" for m in (9, 10, 11) for d in (1, 15)]
+    blocks = [_block("germany", d) for d in days]
+    blocks += [_block("bdbv", "2021-11-01")]
+    train, val = fr.split_blocks(blocks, validation_dates=2)
+    span = rt.validation_span(val)
+    assert span == ("2021-10-19", "2021-12-13")
+    lo, hi = span
+    # Validation blocks, and every block of other data, are as given.
+    for b in val + [t for t in train if t["data"] == "bdbv"]:
+        given = next(
+            x for x in blocks if x["cut"] == b["cut"] and x["data"] == b["data"]
+        )
+        np.testing.assert_array_equal(b["context"], given["context"])
+    # German training targets on the span's days are masked, the rest
+    # and the inputs kept.
+    for b in train:
+        if b["data"] != "germany":
+            continue
+        for j, d in enumerate(b["times"]):
+            if not d:
+                continue
+            assert np.isnan(b["context"][0, j]) == (lo <= d <= hi)
+            assert b["context"][1, j] == 1.0
+    german = [b for b in train if b["data"] == "germany"]
+    rt.check_masked(german, val)
+    assert sum(b["masked_targets"] for b in german) == 11 + 25
 
 
 def test_a_block_id_names_its_data_cut_source_places_and_lag():
