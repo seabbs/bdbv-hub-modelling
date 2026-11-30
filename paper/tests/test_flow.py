@@ -717,6 +717,9 @@ def test_a_development_build_loads_the_newest_saved_checkpoint(
     assert flow.finetuned_env() == f"BDBV_CHRONOS_FT={segment}"
     assert flow.germany_units()[-1] == (f"{run}/scores/{GERMANY_UNIT}/n4800")
     check_finetuned(flow.config, "development")
+    # A paper job refuses it, even beside a development render.
+    with pytest.raises(ValueError, match="select_checkpoint"):
+        check_finetuned(flow.config, "paper")
     # A paper build waits for the selection, and refuses to run without.
     paper = load(render="paper")
     assert paper.config["finetuned_record"] is None
