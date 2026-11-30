@@ -406,7 +406,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Simulated outbreaks.**
   - @fig-sims shows one training simulation and the distributions of key summaries across the training simulations, against the German development period.
   - The simulations are drawn in the five layers of Figure 1A.
-  - The Supporting Information shows the summaries of each layer, more example simulations and the realism checks (Supporting Information, *Simulated outbreaks*).
+  - The Supporting Information shows the summaries of each layer and more example simulations (Supporting Information, *Simulated outbreaks*).
   - We take the published ranges for other diseases from their sources (Supporting Information, *Synthetic data generation*), and compare them with the simulations in the Supporting Information (*Realism checks against the German development period*).
 
 - **Development over versions.**

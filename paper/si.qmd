@@ -944,12 +944,13 @@ Layer 5, strata and aggregation: summary statistics across the training simulati
 
 ::: {.callout-note title="Plan"}
 - **Reporting delays.**
-  - Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
-  - We recheck this delay comparison with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
+  - We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
 
 - **Other diseases.**
   - @tbl-sim-diseases gives the published ranges for other diseases against the simulations, which the main text figure does not show.
 :::
+
+Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
 
 ![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
 
