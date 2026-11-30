@@ -48,4 +48,4 @@ def baseline_of(meta: dict[str, Any]) -> str:
     """Return the model a study's scores are relative to."""
     from paperfigs.scores import STUDY_BASELINES
 
-    return meta.get("baseline") or STUDY_BASELINES[meta["study"]]
+    return STUDY_BASELINES[meta["study"]]
