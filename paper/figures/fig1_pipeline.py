@@ -12,14 +12,22 @@ The panels are:
 - A, the five layers of the simulations (`nowcastfoundation.simulator`),
   one icon each;
 - B, the model inputs (`nowcastfoundation.forecaster.layout_block`):
-  each place's target, lag series and weekly row in one block, the lag
-  series reported so far entering as known-future inputs;
-- C, a training block cut from a simulated release history
-  (`nowcastfoundation.finetune.training_block`) and the LoRA adapters,
-  and below them the attention biases (`nowcastfoundation.series_bias`)
-  on a map of the places and in the group-attention grid;
-- D, forecasting with the fine-tuned model
-  (`nowcastfoundation.forecaster.chronos_sampler`).
+  each place's target, lag series and 7-day rolling-sum row in one
+  block, the lag series reported so far entering as known-future inputs,
+  a key to the aggregate row's two kinds, and a map of the places, each
+  in its own colour as in C;
+- C, the attention biases (`nowcastfoundation.series_bias`) on a map of
+  the places and in the group-attention grid, and each relation's bias
+  added to the query by key scores before the softmax;
+- D, a training block cut from a simulated release history
+  (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
+  with the LoRA adapters (`finetune.stream.lora_config`), and one
+  adapted weight, h = W x + (alpha / r) B A x;
+- E, forecasting with the fine-tuned model
+  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
+  quantiles for each place and step, the coupling that joins the cells
+  (`nowcastutils.trajectories.couple`, picked by `choose_coupling`), and
+  sampled trajectories through the nowcast and forecast.
 
 Units are points at the final size, 6.5 inches wide, so font sizes are
 the printed sizes. Panels are laid out in `WIDTH`, and `Svg.render`
@@ -29,6 +37,7 @@ adds a white margin of `MARGIN` on every side.
 from __future__ import annotations
 
 import argparse
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -56,6 +65,9 @@ TRUTH_SOFT = "#d4eee3"
 SLOTS = ("#6f42c1", "#c0397a")
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
+# One colour per place, the same in panels B, C and E, apart from the
+# relation colours.
+PLACE = {"C": "#d1495b", "A": "#1596a8", "B": "#e3a21a"}
 
 # Body text, small notes and headings, in points.
 BODY = 7.5
@@ -119,6 +131,39 @@ class Svg:
             f'fill="{fill}" text-anchor="{anchor}" '
             f'font-weight="{weight}" xml:space="preserve"{style}>'
             f"{spans}</text>"
+        )
+
+    def math(
+        self,
+        x: float,
+        y: float,
+        parts: list[tuple[str, str]],
+        size: float = BODY,
+        fill: str = FG,
+        anchor: str = "start",
+    ) -> None:
+        """Write a formula from parts, each text and its kind.
+
+        The kind is `i` (italic), `r` (upright), `sub` or `sup`; only the
+        first part is placed, and each later one shifts the baseline from
+        the last.
+        """
+        spans, shift = [], 0.0
+        for s, kind in parts:
+            small = kind in ("sub", "sup")
+            to = {"sub": 0.3, "sup": -0.4}.get(kind, 0.0) * size
+            style = ' font-style="italic"' if kind == "i" else ""
+            spans.append(
+                f'<tspan dy="{to - shift:.2f}" '
+                f'font-size="{size * 0.7 if small else size}"{style}>'
+                f"{_escape(s)}</tspan>"
+            )
+            shift = to
+        self.add(
+            f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" '
+            f'fill="{fill}" text-anchor="{anchor}" xml:space="preserve">'
+            + "".join(spans)
+            + "</text>"
         )
 
     def line(
@@ -315,15 +360,44 @@ def _area(
 
 
 def _node(
-    g: Svg, x: float, y: float, r: float, text: str = "", fill: str = "white"
+    g: Svg,
+    x: float,
+    y: float,
+    r: float,
+    text: str = "",
+    fill: str = "white",
+    ink: str = FG,
+    stroke: str = FG,
 ) -> None:
     """Draw a place as a circle, with its letter."""
     g.add(
         f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{r}" fill="{fill}" '
-        f'stroke="{FG}" stroke-width="0.8"/>'
+        f'stroke="{stroke}" stroke-width="0.8"/>'
     )
     if text:
-        g.text(x, y + 2.8, text, size=HEAD, anchor="middle", weight="bold")
+        g.text(
+            x,
+            y + 2.8,
+            text,
+            size=HEAD,
+            anchor="middle",
+            weight="bold",
+            fill=ink,
+        )
+
+
+def _places(
+    g: Svg, cx: float, top: float, dx: float, dy: float, r: float
+) -> dict[str, tuple[float, float]]:
+    """Draw country C over places A and B in their colours; return them."""
+    at = {"C": (cx, top + r), "A": (cx - dx, top + r + dy)}
+    at["B"] = (cx + dx, top + r + dy)
+    for k in ("A", "B"):
+        a, b = _toward(at[k], at["C"], r), _toward(at["C"], at[k], r)
+        g.line(*a, *b, stroke=LINE, sw=0.8)
+    for name, (x, y) in at.items():
+        _node(g, x, y, r, name, fill=PLACE[name], ink="white", stroke="white")
+    return at
 
 
 def _glyph(g: Svg, i: int, cx: float, cy: float) -> None:
@@ -394,13 +468,13 @@ def _block(
 def panel_b(g: Svg, oy: float) -> float:
     """Draw panel B, every place's series in one block."""
     g.label(0, oy + 9, "B", "Model inputs")
-    # Days 1 to 14, the latest release on day 11 and a maximum delay of
-    # three days, so the last complete day is day 8.
-    cols, latest, lags = 14, 11, 3
+    # Days 1 to 10, the latest release on day 8 and a maximum delay of
+    # three days, so the last complete day is day 5.
+    cols, latest, lags = 10, 8, 3
     last = latest - lags
     bw, rh = 21.0, 7.0
     bx, by = 66.0, oy + 30
-    names = ["target", *(f"lag {d}" for d in range(lags)), "weekly"]
+    names = ["target", *(f"lag {d}" for d in range(lags)), "7-day sum"]
     colours = [ACCENT, *([COV] * lags), MUTED]
     tops: list[float] = []
     y = by
@@ -409,12 +483,14 @@ def panel_b(g: Svg, oy: float) -> float:
         bottom = _block(
             g, bx, y, cols, bw, rh, lag_rows(cols, latest, last, lags)
         )
-        # The weekly row: each week's total, complete or to forecast.
+        # The aggregate row, 7-day rolling sums with a value every day
+        # (`forecaster.PERIODS`): complete to the last complete day and
+        # to forecast after it, as the target.
         wy = bottom + 3
-        for k in range(cols // 7):
-            kind = "final" if 7 * (k + 1) <= last else "future"
-            cell(g, bx + 7 * k * bw, wy, 7 * bw, rh, kind)
+        for c in range(cols):
+            cell(g, bx + c * bw, wy, bw, rh, "final" if c < last else "future")
         place_bottom = wy + rh
+        g.rect(16, y, 2.5, place_bottom - y, fill=PLACE[place], rx=1)
         g.text(
             6,
             (y + place_bottom) / 2 + 3,
@@ -422,6 +498,7 @@ def panel_b(g: Svg, oy: float) -> float:
             size=11,
             weight="bold",
             anchor="middle",
+            fill=PLACE[place],
         )
         if p == 0:
             ys = [y + k * (rh + 1) + (2 if k else 0) for k in range(lags + 1)]
@@ -494,28 +571,44 @@ def panel_b(g: Svg, oy: float) -> float:
         ly_ = tops[2] + 10 + 13 * k
         cell(g, lx, ly_ - 6.5, 9, 7.5, kind)
         g.text(lx + 13, ly_, name, size=SMALL)
+    # The aggregate row's two kinds, one for every place of a block:
+    # rolling sums with a value every day (`finetune.ROLLING`), or period
+    # totals on each period's last day only, with gaps between
+    # (`finetune.MIXED`).
+    ax = lx + 92
+    g.text(ax, tops[2] + 10, "aggregate row", size=SMALL, fill=MUTED)
+    aw = 4.5
+    for k, (name, days) in enumerate(
+        [("7-day sum", range(7)), ("weekly total", (6,))]
+    ):
+        ay = tops[2] + 23 + 13 * k
+        for d in days:
+            cell(g, ax + d * aw, ay - 6.5, aw, 7.5, "final")
+        g.line(ax, ay + 1.5, ax + 7 * aw, ay + 1.5, stroke=LINE, sw=0.5)
+        g.text(ax + 7 * aw + 4, ay, name, size=SMALL)
+    # The places, on the right.
+    _places(g, WIDTH - 76, tops[1] - 4, 22.0, 30.0, 8.0)
     return bottom + 14
 
 
-# The attention-bias relations (panel C, lower part), each with its colour.
+# The attention-bias relations (panel C), each with its colour.
 RELATIONS = (
     ("same", "same place", SLOTS[0]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
-    ("itself", "itself (no bias)", "white"),
-    ("none", "unrelated (no bias)", CELL),
+    ("none", "no bias", CELL),
 )
 
 
 def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
     """Return the relation of a query row to a key column of the toy block.
 
-    Places A and B are children of the country C. A row and itself have
-    no bias, drawn apart from the same-place pairs around them.
+    Places A and B are children of the country C. A series has no bias
+    to itself, as `series_bias.pair_masks` has it.
     """
     (p, i), (q, j) = row, col
     if p == q:
-        return "same" if i != j else "itself"
+        return "same" if i != j else "none"
     if q == "C":
         return "up"
     if p == "C":
@@ -538,7 +631,7 @@ def _arc(
     qx, qy = mx + bend * dy / n, my - bend * dx / n
     g.add(
         f'<path d="M{a[0]:.2f},{a[1]:.2f} Q{qx:.2f},{qy:.2f} '
-        f'{b[0]:.2f},{b[1]:.2f}" stroke="{colour}" stroke-width="1.0" '
+        f'{b[0]:.2f},{b[1]:.2f}" stroke="{colour}" stroke-width="1.2" '
         f'fill="none" marker-end="url(#{arrow})"/>'
     )
 
@@ -552,93 +645,312 @@ def _toward(
     return (a[0] + r * dx / n, a[1] + r * dy / n)
 
 
-def attention_biases(g: Svg, oy: float) -> float:
-    """Draw the attention biases: a map of the places and the grid."""
-    g.text(
-        0,
-        oy + 8,
-        "Attention biases in group attention",
-        size=HEAD,
-        weight="bold",
-    )
-    top = oy + 16
+def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
+    """Draw a small query by key score matrix, grey cells of mixed shade."""
+    shades = (CELL, "#c3cad8", PANEL, "#ccd2de", "#e3e7ee")
+    for a in range(len(rows)):
+        for b in range(len(rows)):
+            g.rect(
+                x + b * cs,
+                y + a * cs,
+                cs,
+                cs,
+                fill=shades[(a * 7 + b * 3 + a * b) % len(shades)],
+                stroke="white",
+                sw=0.3,
+                rx=0,
+            )
+
+
+def _biases(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
+    """Draw a small bias matrix coloured by relation, as the grid."""
+    colour = {key: c_ for key, _, c_ in RELATIONS}
+    for a, row in enumerate(rows):
+        for b, col in enumerate(rows):
+            g.rect(
+                x + b * cs,
+                y + a * cs,
+                cs,
+                cs,
+                fill=colour[_relation(row, col)],
+                stroke="white",
+                sw=0.3,
+                rx=0,
+            )
+
+
+def panel_c(g: Svg, oy: float) -> float:
+    """Draw panel C, the attention biases in group attention.
+
+    A map of the places, the grid of relations between series at one
+    step, and what the biases change: each relation's learned bias is
+    added to the query by key scores before the softmax
+    (`nowcastfoundation.series_bias`). Chronos-2's attention scores are
+    not scaled by the head size, so there is no square root in the
+    formula.
+    """
+    g.label(0, oy + 9, "C", "Attention biases in group attention")
+    top = oy + 20
     # The map: country C over places A and B, with the up and down
-    # relations between them as arrows.
-    r = 8.0
-    c = (44.0, top + 14)
-    kids = {"A": (18.0, top + 58), "B": (70.0, top + 58)}
+    # relations between them as arrows in the grid's colours.
+    r = 9.0
+    c = (48.0, top + 22)
+    kids = {"A": (20.0, top + 72), "B": (76.0, top + 72)}
     for k in kids.values():
         lo = _toward(k, c, r + 1.5)
         hi = _toward(c, k, r + 1.5)
-        _arc(g, lo, hi, 4.5, PARENT_SLOT, "ahup")
-        _arc(g, hi, lo, 4.5, CHILD_SLOT, "ahdown")
+        _arc(g, lo, hi, 5.0, PARENT_SLOT, "ahup")
+        _arc(g, hi, lo, 5.0, CHILD_SLOT, "ahdown")
+    g.text(17, top + 42, "up", size=SMALL, fill=PARENT_SLOT, anchor="end")
+    g.text(79, top + 42, "down", size=SMALL, fill=CHILD_SLOT)
     for name, (x, y) in [("C", c), *kids.items()]:
-        _node(g, x, y, r, name)
-    # The grid: group attention at one step, rows attending to columns.
+        _node(g, x, y, r, name, fill=PLACE[name], ink="white", stroke="white")
+    # The grid: group attention at one step, rows attending to columns,
+    # with each place's target and two lag series.
     places = ("C", "A", "B")
-    n_series = 3
-    rows = [(p, k) for p in places for k in range(n_series)]
-    cs = 8.0
-    gx, gy = 132.0, top + 9
-    g.text(
-        gx + cs * len(rows) / 2,
-        top + 1,
-        "at one step, rows attend to columns",
-        size=SMALL,
-        anchor="middle",
-        fill=MUTED,
-    )
-    colour = {key: c for key, _, c in RELATIONS}
+    series = ("target", "lag 0", "lag 1")
+    n = len(series)
+    rows = [(p, k) for p in places for k in range(n)]
+    cs = 9.0
+    gx, gy = 150.0, top + 30
+    span = len(rows) * cs
+    colour = {key: c_ for key, _, c_ in RELATIONS}
     for a, row in enumerate(rows):
         for b, col in enumerate(rows):
-            rel = _relation(row, col)
             g.rect(
                 gx + b * cs + 0.4,
-                gy + 9 + a * cs + 0.4,
+                gy + a * cs + 0.4,
                 cs - 0.8,
                 cs - 0.8,
-                fill=colour[rel],
+                fill=colour[_relation(row, col)],
                 rx=1,
-                stroke=LINE if rel == "itself" else "none",
-                sw=0.6,
             )
+    lab = SMALL - 1
     for k, p in enumerate(places):
-        mid = n_series * cs * (k + 0.5)
-        g.text(gx + mid, gy + 6, p, size=SMALL, anchor="middle", weight="bold")
+        lo = k * n * cs
+        # Each place's columns and rows, under its colour.
+        g.rect(gx + lo + 0.4, gy - 28, n * cs - 0.8, 2.5, fill=PLACE[p], rx=1)
         g.text(
-            gx - 4,
-            gy + 9 + mid + 2.5,
+            gx + lo + n * cs / 2,
+            gy - 31,
+            p,
+            size=SMALL,
+            anchor="middle",
+            weight="bold",
+            fill=PLACE[p],
+        )
+        g.rect(gx - 34, gy + lo + 0.4, 2.5, n * cs - 0.8, fill=PLACE[p], rx=1)
+        g.text(
+            gx - 37,
+            gy + lo + n * cs / 2 + 2.5,
             p,
             size=SMALL,
             anchor="end",
             weight="bold",
+            fill=PLACE[p],
         )
-    grid_bottom = gy + 9 + len(rows) * cs
+        for i, name in enumerate(series):
+            mid = lo + (i + 0.5) * cs
+            g.text(
+                gx - 3, gy + mid + 2, name, size=lab, anchor="end", fill=MUTED
+            )
+            x, y = gx + mid + 2, gy - 3
+            g.add(
+                f'<text x="{x:.2f}" y="{y:.2f}" font-size="{lab}" '
+                f'fill="{MUTED}" transform="rotate(-90 {x:.2f} {y:.2f})">'
+                f"{name}</text>"
+            )
     # The relations, one a line, beside the grid.
-    lx = gx + len(rows) * cs + 22
-    for k, (key, name, c_) in enumerate(RELATIONS):
-        y = gy + 11 + k * 12
-        edge = LINE if key == "itself" else "none"
-        g.rect(lx, y - 7, 9, 7.5, fill=c_, rx=1, stroke=edge, sw=0.6)
+    lx = gx + span + 14
+    for k, (_, name, c_) in enumerate(RELATIONS):
+        y = gy + 8 + k * 13
+        g.rect(lx, y - 7, 9, 7.5, fill=c_, rx=1)
         g.text(lx + 13, y, name, size=SMALL)
-    g.text(
-        lx + 128,
-        gy + 11,
+    # What the biases change: the query by key scores plus the bias of
+    # each pair's relation, then the softmax over the keys.
+    ms = 3.2
+    mw = len(rows) * ms
+    xc = WIDTH - 52
+    sx, bx_ = xc - mw - 7, xc + 7
+    my = gy - 12
+    _scores(g, sx, my, rows, ms)
+    _biases(g, bx_, my, rows, ms)
+    g.text(xc, my + mw / 2 + 3, "+", size=HEAD, anchor="middle")
+    g.math(
+        sx + mw / 2,
+        my - 4,
+        [("Q", "i"), ("K", "i"), ("T", "sup")],
+        size=SMALL,
+        anchor="middle",
+    )
+    g.math(
+        bx_ + mw / 2,
+        my - 4,
+        [("b", "i"), ("rel", "sub")],
+        size=SMALL,
+        anchor="middle",
+    )
+    ay = my + mw + 3
+    g.line(xc, ay, xc, ay + 10, arrow="ah")
+    fy = ay + 13
+    g.rect(xc - 46, fy, 92, 14, fill=PANEL, stroke=LINE, sw=0.6, rx=2)
+    g.math(
+        xc,
+        fy + 9.6,
         [
-            "one learned bias per",
-            "relation, layer and head,",
-            "added to the attention",
-            "scores",
+            ("softmax(", "r"),
+            ("Q", "i"),
+            ("K", "i"),
+            ("T", "sup"),
+            (" + ", "r"),
+            ("b", "i"),
+            ("rel", "sub"),
+            (") ", "r"),
+            ("V", "i"),
         ],
         size=SMALL,
+        anchor="middle",
+    )
+    g.text(
+        xc,
+        fy + 24,
+        ["one bias per relation,", "layer and head"],
+        size=SMALL - 1,
+        anchor="middle",
         fill=MUTED,
     )
-    return max(grid_bottom, top + 58 + r)
+    return max(gy + span, top + 72 + r)
 
 
-def panel_c(g: Svg, oy: float) -> float:
-    """Draw panel C, training blocks, the LoRA adapters and the biases."""
-    g.label(0, oy + 9, "C", "Training blocks and LoRA fine-tuning")
+def _stack(g: Svg, x: float, y: float, w: float) -> float:
+    """Draw Chronos-2's layers, marking those with adapters; return bottom.
+
+    Each of the 12 encoder layers has time attention, group attention
+    and a feed-forward block (`Chronos2EncoderBlock`). LoRA adapts the
+    query, key, value and output weights of both attentions and the
+    output layer (`finetune.stream.LORA_TARGETS`); the attention biases
+    (C) sit in group attention and train beside the adapters.
+    """
+    h, gap, tab = 10.5, 2.5, 7.0
+    names = (
+        ("time attention", True, False),
+        ("group attention", True, True),
+        ("feed-forward", False, False),
+    )
+    g.rect(
+        x - 3,
+        y - 3,
+        w + 6,
+        3 * h + 2 * gap + 6,
+        fill="none",
+        stroke=LINE,
+        sw=0.7,
+        dash="3 2",
+        rx=3,
+    )
+    yy = y
+    rows = [*names, None, ("output layer", True, False)]
+    for item in rows:
+        if item is None:
+            g.text(
+                x + w + 6,
+                y + 1.5 * h + gap + 2.5,
+                "\u00d7 12",
+                size=SMALL,
+                fill=MUTED,
+            )
+            yy += 6
+            continue
+        name, adapted, biased = item
+        body = w - tab - (5.0 if biased else 0.0) if adapted else w
+        g.rect(x, yy, w, h, fill=CELL, rx=1.5)
+        if adapted:
+            g.rect(
+                x + body,
+                yy,
+                tab,
+                h,
+                fill=ACCENT_SOFT,
+                stroke=ACCENT,
+                sw=0.8,
+                rx=1.5,
+            )
+        if biased:
+            for k, key in enumerate(("same", "up", "down")):
+                c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
+                g.rect(
+                    x + body + tab + 0.6,
+                    yy + 0.4 + k * h / 3,
+                    4.2,
+                    h / 3 - 0.8,
+                    fill=c_,
+                    rx=0.5,
+                )
+        g.text(x + body / 2, yy + h - 3, name, size=SMALL - 1, anchor="middle")
+        yy += h + gap
+    return yy - gap
+
+
+def _lora(g: Svg, x: float, y: float, d: float) -> float:
+    """Draw h = W x + (alpha / r) B A x with matrices of their shapes.
+
+    W, `d` by `k` (square here, as the attention weights), is frozen; B,
+    `d` by `r`, and A, `r` by `k`, are trained, with rank `r` drawn far
+    thinner than `d`. Returns the right edge.
+    """
+    vw, rw = 4.5, 6.0
+    mid = y + d / 2
+    sym = y + d + 9
+
+    def vec(x0: float, name: str) -> float:
+        g.rect(x0, y, vw, d, fill="white", stroke=MUTED, sw=0.6, rx=1)
+        g.math(x0 + vw / 2, sym, [(name, "i")], size=BODY, anchor="middle")
+        return x0 + vw
+
+    def op(x0: float, s: str) -> float:
+        g.text(x0 + 4, mid + 2.5, s, size=BODY, anchor="middle")
+        return x0 + 8
+
+    def dims(cx: float, a: str, b: str) -> None:
+        g.math(
+            cx,
+            sym + 8,
+            [(a, "i"), (" \u00d7 ", "r"), (b, "i")],
+            size=SMALL - 1,
+            anchor="middle",
+            fill=MUTED,
+        )
+
+    xx = vec(x, "h") + 2
+    xx = op(xx, "=") + 2
+    g.rect(xx, y, d, d, fill=CELL, rx=1.5)
+    g.math(xx + d / 2, sym, [("W", "i")], size=BODY, anchor="middle")
+    dims(xx + d / 2, "d", "k")
+    xx = vec(xx + d + 1.5, "x") + 2
+    xx = op(xx, "+") + 1
+    g.math(
+        xx + 9,
+        mid + 2.5,
+        [("(", "r"), ("\u03b1", "i"), ("/", "r"), ("r", "i"), (")", "r")],
+        size=BODY,
+        anchor="middle",
+    )
+    xx += 20
+    g.rect(xx, y, rw, d, fill=ACCENT_SOFT, stroke=ACCENT, sw=0.8, rx=1)
+    g.math(xx + rw / 2, sym, [("B", "i")], size=BODY, anchor="middle")
+    dims(xx + rw / 2 - 2, "d", "r")
+    xx += rw + 1.5
+    g.rect(
+        xx, mid - rw / 2, d, rw, fill=ACCENT_SOFT, stroke=ACCENT, sw=0.8, rx=1
+    )
+    g.math(xx + d / 2, sym, [("A", "i")], size=BODY, anchor="middle")
+    dims(xx + d / 2, "r", "k")
+    return vec(xx + d + 1.5, "x")
+
+
+def panel_d(g: Svg, oy: float) -> float:
+    """Draw panel D, training blocks and the LoRA adapters."""
+    g.label(0, oy + 9, "D", "Training blocks and LoRA fine-tuning")
     top = oy + 22
     # The training block, cut at a random cut-off, laid out as in B.
     cw, rh = 12.0, 8.0
@@ -707,113 +1019,100 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(cutx + 2, bottom + 12, "cut-off", size=SMALL, anchor="start")
     left_bottom = bottom + 14
 
-    # LoRA: the frozen model with small trained adapters.
-    mw, aw = 104.0, 24.0
-    mx = WIDTH - mw - aw - 30
-    y0 = top
-    g.rect(mx, y0, mw, 13, fill=CELL, rx=2)
-    g.text(
-        mx + mw / 2, y0 + 9.3, "input embedding", size=SMALL, anchor="middle"
-    )
-    g.rect(
-        mx - 4,
-        y0 + 17,
-        mw + aw + 12,
-        41,
-        fill="none",
-        stroke=LINE,
-        sw=0.7,
-        dash="3 2",
-        rx=3,
-    )
-    g.rect(mx, y0 + 21, mw, 17, fill=CELL, rx=2)
-    g.text(
-        mx + mw / 2,
-        y0 + 28.6,
-        "time and group attention",
+    # LoRA: Chronos-2's layers, frozen in grey with the trained adapters
+    # in blue, and one adapted weight as matrices.
+    sx, sw_ = 226.0, 68.0
+    sy = top + 2
+    stack_bottom = _stack(g, sx, sy, sw_)
+    g.line(bx + cols * cw + 10, by + 18, sx - 7, by + 18, arrow="ah")
+    d = 28.0
+    lx = WIDTH - 70 - 2 * d
+    right = _lora(g, lx, sy, d)
+    g.math(
+        (lx + right) / 2,
+        sy + d + 30,
+        [("r", "i"), (" = 8,  ", "r"), ("\u03b1", "i"), (" = 16", "r")],
         size=SMALL,
         anchor="middle",
+        fill=MUTED,
     )
-    g.text(
-        mx + mw / 2,
-        y0 + 35.6,
-        "+ attention biases",
-        size=SMALL,
-        anchor="middle",
-        fill=ACCENT,
-        weight="bold",
-    )
-    g.rect(mx, y0 + 41, mw, 13, fill=CELL, rx=2)
-    g.text(mx + mw / 2, y0 + 50.3, "feed-forward", size=SMALL, anchor="middle")
-    g.text(mx + mw + aw + 11, y0 + 40, "\u00d7 12", size=SMALL, fill=MUTED)
-    g.rect(mx, y0 + 62, mw, 13, fill=CELL, rx=2)
-    g.text(mx + mw / 2, y0 + 71.3, "output layer", size=SMALL, anchor="middle")
-    for yy, hh in ((y0 + 21, 17), (y0 + 62, 13)):
-        g.rect(
-            mx + mw + 4,
-            yy,
-            aw,
-            hh,
-            fill=ACCENT_SOFT,
-            stroke=ACCENT,
-            sw=0.9,
-            rx=2,
-        )
-        g.text(
-            mx + mw + 4 + aw / 2,
-            yy + hh / 2 + 2.5,
-            "B\u00b7A",
-            size=SMALL,
-            anchor="middle",
-            fill=ACCENT,
-            weight="bold",
-        )
-    lgy = y0 + 88
-    g.rect(mx, lgy - 6.5, 9, 7.5, fill=CELL, rx=1)
-    g.text(mx + 12, lgy, "frozen", size=SMALL)
-    g.rect(
-        mx + 50,
-        lgy - 6.5,
-        9,
-        7.5,
-        fill=ACCENT_SOFT,
-        stroke=ACCENT,
-        sw=0.8,
-        rx=1,
-    )
-    g.text(mx + 62, lgy, "trained", size=SMALL)
-    # The arrow from the blocks to the model.
-    g.line(bx + cols * cw + 14, y0 + 38, mx - 10, y0 + 38, arrow="ah")
-    y = max(left_bottom, lgy + 2) + 8
-    # The attention biases, set apart below a rule.
-    g.line(0, y, WIDTH, y, stroke=LINE, sw=0.5)
-    return attention_biases(g, y + 4)
+    return max(left_bottom, stack_bottom, sy + d + 32) + 2
 
 
-def panel_d(g: Svg, oy: float) -> float:
-    """Draw panel D, forecasting with the fine-tuned model."""
-    g.label(0, oy + 9, "D", "Forecasting with the fine-tuned model")
+# Panel E's sketch: three places (rows) and seven steps drawn, three
+# trajectories, and the normal scores of their levels. Each trajectory
+# has a level per place and step; the rows move together and each row
+# changes slowly across steps, as a coupling joins them.
+D_STEPS = 7
+D_ROWS = ("C", "A", "B")
+D_DRAWS = ("#13306f", ACCENT, "#7f9be3")
+D_Z = (
+    (
+        (1.1, 1.3, 1.5, 1.4, 1.6, 1.8, 1.7),
+        (0.8, 1.0, 1.3, 1.2, 1.3, 1.5, 1.6),
+        (1.2, 1.1, 1.4, 1.6, 1.5, 1.7, 1.9),
+    ),
+    (
+        (0.1, -0.1, 0.0, 0.2, 0.1, -0.1, 0.1),
+        (0.3, 0.1, 0.2, 0.0, 0.2, 0.3, 0.1),
+        (-0.1, 0.0, -0.2, 0.1, 0.0, -0.2, 0.0),
+    ),
+    (
+        (-0.9, -1.1, -1.3, -1.5, -1.4, -1.6, -1.8),
+        (-0.7, -1.0, -1.1, -1.3, -1.5, -1.4, -1.6),
+        (-1.1, -1.2, -1.0, -1.4, -1.6, -1.7, -1.5),
+    ),
+)
+
+
+def _phi(z: float) -> float:
+    """Return the standard normal distribution function at `z`."""
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def _grid(
+    g: Svg, x: float, y: float, cw: float, rh: float
+) -> list[tuple[float, float, float]]:
+    """Draw panel E's place by step cells; return each row's x, top, height.
+
+    Each row is marked in its place's colour, as in B and C.
+    """
+    rows = []
+    for r, name in enumerate(D_ROWS):
+        top = y + r * (rh + 2)
+        g.rect(x - 5, top, 2.2, rh, fill=PLACE[name], rx=0.6)
+        for c in range(D_STEPS):
+            g.rect(x + c * cw, top, cw, rh, fill=PANEL, stroke="white", sw=0.6)
+        rows.append((x, top, rh))
+    return rows
+
+
+def panel_e(g: Svg, oy: float) -> float:
+    """Draw panel E, forecasting with the fine-tuned model.
+
+    Chronos-2 gives each place and step its quantiles; a coupling
+    (`nowcastutils.trajectories.couple`) draws levels that join the
+    cells, the Gaussian copula, the Schaake shuffle or comonotone draws,
+    picked by the energy score (`choose_coupling`); each trajectory reads
+    every cell's quantiles at its level.
+    """
+    g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
     top = oy + 18
-    h = 58.0
-    gap = 18.0
-    widths = [86.0, 86.0, 104.0]
+    h = 84.0
+    gap = 14.0
+    widths = [78.0, 100.0, 118.0]
     widths.append(WIDTH - sum(widths) - 3 * gap)
     xs = [0.0]
     for w in widths[:-1]:
         xs.append(xs[-1] + w + gap)
-    labels = [
-        "latest data",
-        "Chronos-2",
-        "quantiles \u2192 draws",
-        "predictions",
-    ]
+    labels = ["Chronos-2", "quantiles", "copula", "trajectories"]
     for k, (x, w, lab) in enumerate(zip(xs, widths, labels, strict=True)):
         g.rect(
             x,
             top,
             w,
             h,
-            fill=PANEL if k == 1 else "white",
+            fill=PANEL if k == 0 else "white",
             stroke=LINE,
             sw=0.7,
             rx=3,
@@ -823,73 +1122,96 @@ def panel_d(g: Svg, oy: float) -> float:
         )
         if k:
             g.line(x - gap + 2, top + h / 2, x - 2, top + h / 2, arrow="ah")
-    # Stage 1: the latest data, laid out as in B.
-    cw, rh = 7.0, 6.0
-    rows = lag_rows(10, 8, 5, 3)
-    _block(g, xs[0] + (widths[0] - 70) / 2, top + 20, 10, cw, rh, rows)
-    # Stage 2: the model and its adapter.
-    x2, w2 = xs[1], widths[1]
+    # Stage 1: the latest data, laid out as in B, into the fine-tuned model.
+    x1, w1 = xs[0], widths[0]
+    cw, rh = 6.0, 5.0
+    bx = x1 + (w1 - 10 * cw) / 2
+    bottom = _block(g, bx, top + 19, 10, cw, rh, lag_rows(10, 8, 5, 3))
+    g.line(x1 + w1 / 2, bottom + 3, x1 + w1 / 2, bottom + 12, arrow="ah")
     g.rect(
-        x2 + w2 / 2 - 34,
-        top + 25,
-        68,
-        15,
+        x1 + 6,
+        bottom + 14,
+        w1 - 12,
+        14,
         fill=ACCENT_SOFT,
         stroke=ACCENT,
         sw=0.9,
         rx=2,
     )
     g.text(
-        x2 + w2 / 2,
-        top + 35.5,
-        "+ adapter \u00b7 biases",
-        size=SMALL,
+        x1 + w1 / 2,
+        bottom + 23.5,
+        "+ adapter · biases",
+        size=SMALL - 0.5,
         anchor="middle",
         fill=ACCENT,
         weight="bold",
     )
-    # Stage 3: a quantile function read at a uniform level.
+    # Stage 2: each place and step's quantiles, 1% to 99% with the
+    # middle half and median marked, wider at later steps.
+    gy, grh = top + 19, 13.0
+    x2, w2 = xs[1], widths[1]
+    qcw = (w2 - 18) / D_STEPS
+    for gx, ty, hh in _grid(g, x2 + 11, gy, qcw, grh):
+        for c in range(D_STEPS):
+            cx, cy = gx + (c + 0.5) * qcw, ty + hh / 2
+            k = (0.3 + 0.65 * c / (D_STEPS - 1)) * hh / 2 / 2.33
+            g.line(cx, cy - k * 2.33, cx, cy + k * 2.33, stroke=ACCENT, sw=0.5)
+            g.rect(
+                cx - 1.6, cy - k * 0.67, 3.2, 2 * k * 0.67, fill=ACCENT, rx=0.4
+            )
+            g.line(cx - 1.6, cy, cx + 1.6, cy, stroke="white", sw=0.5)
+    # Stage 3: each trajectory's level in every cell, joined across
+    # places and steps by the coupling.
     x3, w3 = xs[2], widths[2]
-    px, py, pw, ph = x3 + 24, top + 18, w3 - 36, 30.0
-    g.line(px, py + ph, px + pw, py + ph, stroke=MUTED, sw=0.6)
-    g.line(px, py, px, py + ph, stroke=MUTED, sw=0.6)
-    g.text(px + pw + 2, py + ph + 2.5, "u", size=SMALL, fill=MUTED)
-    g.text(px - 3, py + 6, "Q(u)", size=SMALL, anchor="end", fill=MUTED)
-    levels = [
-        0.01,
-        0.05,
-        0.1,
-        0.2,
-        0.3,
-        0.4,
-        0.5,
-        0.6,
-        0.7,
-        0.8,
-        0.9,
-        0.95,
-        0.99,
-    ]
-    pts = []
-    for u in levels:
-        q = 0.5 + 0.32 * ((u - 0.5) / 0.5) ** 3 + 0.16 * (u - 0.5)
-        pts.append((px + u * pw, py + ph - (0.08 + 0.84 * q) * ph))
-    g.poly(pts, stroke=ACCENT, sw=1.1)
-    for x, y in pts:
-        g.add(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="1.1" fill="{ACCENT}"/>')
-    ux, uy = pts[levels.index(0.7)]
-    g.line(ux, py + ph, ux, uy, stroke=FG, sw=0.7, dash="1.5 1.5")
-    g.line(ux, uy, px, uy, stroke=FG, sw=0.7, dash="1.5 1.5", arrow="ah")
-    # Stage 4: the nowcast up to the latest data and the forecast after.
+    ucw = (w3 - 18) / D_STEPS
+    for r, (gx, ty, hh) in enumerate(_grid(g, x3 + 11, gy, ucw, grh)):
+        for t, colour in enumerate(D_DRAWS):
+            pts = [
+                (
+                    gx + (c + 0.5) * ucw,
+                    ty + hh - (0.08 + 0.84 * _phi(D_Z[t][r][c])) * hh,
+                )
+                for c in range(D_STEPS)
+            ]
+            g.poly(pts, stroke=colour, sw=0.8)
+            for px, py in pts:
+                g.add(
+                    f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1" '
+                    f'fill="{colour}"/>'
+                )
+    ny = gy + 3 * (grh + 2) + 5
+    g.text(
+        x3 + w3 / 2,
+        ny,
+        "Gaussian · Schaake · comonotone",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
+    g.text(
+        x3 + w3 / 2,
+        ny + 7.5,
+        "picked by energy score",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
+    # Stage 4: country C's trajectories, each its quantiles read at its
+    # levels, through the nowcast up to the latest data and the forecast
+    # after.
     x4, w4 = xs[3], widths[3]
-    fx, fy, fw, fh = x4 + 10, top + 24, w4 - 20, 28.0
+    fx, fy, fw, fh = x4 + 8, top + 27, w4 - 16, 48.0
     n, last, latest = 14, 6, 9
     step = fw / (n - 1)
     base = [12, 13, 15, 18, 20, 24, 27, 30, 32, 34, 35, 35, 34, 33]
     reported = [12, 13, 15, 18, 20, 23, 24, 20, 14, 8]
 
     def yv(v: float) -> float:
-        return fy + fh - v / 42 * fh
+        return fy + fh - v / 52 * fh
+
+    def spread(k: int) -> float:
+        return 1.2 + 1.1 * (k - last)
 
     ex, lx = fx + last * step, fx + latest * step
     g.rect(ex, fy - 3, lx - ex, fh + 3, fill=PANEL, rx=0)
@@ -897,7 +1219,7 @@ def panel_d(g: Svg, oy: float) -> float:
         (ex + lx) / 2,
         fy - 5,
         "nowcast",
-        size=SMALL - 0.5,
+        size=SMALL - 1,
         fill=MUTED,
         anchor="middle",
     )
@@ -905,29 +1227,22 @@ def panel_d(g: Svg, oy: float) -> float:
         (lx + fx + fw) / 2,
         fy - 5,
         "forecast",
-        size=SMALL - 0.5,
+        size=SMALL - 1,
         fill=MUTED,
         anchor="middle",
-    )
-    for wdt, op in [(1.5, 0.18), (0.75, 0.32)]:
-        up, lo = [], []
-        for k in range(last, n):
-            s = (k - last) * wdt
-            up.append((fx + k * step, yv(base[k] + s)))
-            lo.append((fx + k * step, yv(base[k] - s * 0.8)))
-        d = "M" + " L".join(f"{x:.2f},{y:.2f}" for x, y in up)
-        d += " L" + " L".join(f"{x:.2f},{y:.2f}" for x, y in lo[::-1])
-        g.path(d + " Z", stroke="none", fill=ACCENT, opacity=op)
-    g.poly(
-        [(fx + k * step, yv(base[k])) for k in range(last, n)],
-        stroke=ACCENT,
-        sw=1.0,
     )
     g.poly(
         [(fx + k * step, yv(base[k])) for k in range(last + 1)],
         stroke=FG,
         sw=0.9,
     )
+    for t, colour in enumerate(D_DRAWS):
+        pts = [(fx + last * step, yv(base[last]))]
+        for c in range(D_STEPS):
+            k = last + 1 + c
+            v = base[k] + spread(k) * max(-2.33, min(2.33, D_Z[t][0][c]))
+            pts.append((fx + k * step, yv(v)))
+        g.poly(pts, stroke=colour, sw=0.9)
     for k in range(latest + 1):
         g.add(
             f'<circle cx="{fx + k * step:.2f}" cy="{yv(reported[k]):.2f}" '
@@ -944,7 +1259,8 @@ def build() -> str:
     y = panel_a(g, 0.0)
     y = panel_b(g, y + 12)
     y = panel_c(g, y + 8)
-    y = panel_d(g, y + 10)
+    y = panel_d(g, y + 8)
+    y = panel_e(g, y + 10)
     return g.render(round(y))
 
 
