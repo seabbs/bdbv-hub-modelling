@@ -1,86 +1,159 @@
+"""Results figures: one grid, one row per model, named once at the left."""
+
+from itertools import pairwise
+from pathlib import Path
+
 import matplotlib as mpl
 
 mpl.use("Agg")
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
-from nowcasteval.labels import model_label
+import yaml
+from nowcasteval.labels import WIS_PART_STACK, model_label
 
-from paperfigs.dummy import dummy_factors, dummy_study
-from paperfigs.periods import PERIODS
+from paperfigs.dummy import dummy_study
+from paperfigs.joint import pairwise_joint, place_energy
 from paperfigs.rows import (
+    CHUNKS,
+    DEVELOPMENT,
+    HELD_OUT,
+    HUB_METHODS,
     HUB_OURS,
     OURS,
+    VARIANTS,
     hub_figure,
     hub_models,
     hub_rows,
-    label_parts,
+    joint_figure,
+    label_chunks,
     location_level,
     ours_figure,
+    round_cover,
     row_order,
+    shown_chunks,
 )
-from paperfigs.scores import pairwise_scores, score_forecasts
-from paperfigs.style import model_style
+from paperfigs.scores import (
+    common_rows,
+    pairwise_scores,
+    relative_scores,
+    score_forecasts,
+    shared_forecasts,
+)
+from paperfigs.style import (
+    DPI,
+    FONTS,
+    WIDTH_IN,
+    model_style,
+    save_figure,
+    theme,
+)
+from paperfigs.truth import attach_truth, rolling_truth
 
 SPLIT = pd.Timestamp("2022-02-10")
+FIRST_SUBMITTED = pd.Timestamp("2025-12-06")
 REFERENCE = "randomwalknowcast"
 
 
 @pytest.fixture(scope="module")
 def germany():
-    fc, obs = dummy_study("germany", seed=2, n_samples=20)
-    return fc, obs, score_forecasts(fc)
+    fc, _ = dummy_study("germany", seed=2, n_samples=20)
+    return score_forecasts(fc)
 
 
 @pytest.fixture(scope="module")
 def ebola():
-    fc, obs = dummy_study("ebola", seed=3, n_samples=20)
-    return fc, obs, score_forecasts(fc)
+    fc, _ = dummy_study("ebola", seed=3, n_samples=20)
+    return score_forecasts(fc)
 
 
-def _row_axes(fig):
-    """Axes that name models on their y axis: score panels' left facets."""
-    return [ax for ax in fig.axes if ax.get_gid() == "rows"]
+def _axis(fig, gid: str):
+    return next(ax for ax in fig.axes if ax.get_gid() == gid)
 
 
-def _ticks(ax) -> list[str]:
-    return [t.get_text() for t in ax.get_yticklabels()]
+def _names(fig) -> list[str]:
+    return [t.get_text() for t in _axis(fig, "rows").get_yticklabels()]
 
 
-def _legend_texts(fig) -> set[str]:
-    return {t.get_text() for leg in fig.legends for t in leg.get_texts()}
+def _markers(ax) -> list:
+    return [ln for ln in ax.lines if ln.get_marker() == "o"]
 
 
-def test_parts_split_at_the_date_or_follow_the_run() -> None:
+def _filled(line) -> bool:
+    return mpl.colors.same_color(
+        line.get_markerfacecolor(), line.get_markeredgecolor()
+    )
+
+
+def test_each_study_has_two_time_chunks() -> None:
+    assert CHUNKS == {
+        "synthetic": ("validation", "test"),
+        "germany": ("development", "test"),
+        "ebola": ("development", "test"),
+    }
+    # The first chunk is each study's development part and the second
+    # its held-out part: the Ebola rounds so far are development.
+    for study, (first, second) in CHUNKS.items():
+        assert DEVELOPMENT[study] == (first,)
+        assert HELD_OUT[study] == (second,)
+
+
+def test_chunks_split_at_the_date_or_follow_the_run() -> None:
     df = pd.DataFrame(
         {"origin_date": pd.to_datetime(["2022-02-09", "2022-02-10"])}
     )
-    assert list(label_parts(df, SPLIT, False)["period"]) == list(PERIODS)
-    assert set(label_parts(df, None, False)["period"]) == {PERIODS[0]}
-    assert set(label_parts(df, None, True)["period"]) == {PERIODS[1]}
-
-
-def test_rows_are_ranked_by_the_latest_part_present() -> None:
-    scores = {
-        PERIODS[0]: pd.Series({"a": 0.5, "b": 2.0, "c": 1.0}),
-        PERIODS[1]: pd.Series({"a": 1.5, "b": 0.8, "c": 1.0}),
+    assert list(label_chunks(df, "germany", SPLIT)["chunk"]) == [
+        "development",
+        "test",
+    ]
+    assert set(label_chunks(df, "germany")["chunk"]) == {"development"}
+    assert set(label_chunks(df, "synthetic")["chunk"]) == {"validation"}
+    assert set(label_chunks(df, "synthetic", held_out_run=True)["chunk"]) == {
+        "test"
     }
-    assert row_order(scores, ["a", "b", "c"]) == ["b", "c", "a"]
-    only_dev = {PERIODS[0]: scores[PERIODS[0]]}
-    assert row_order(only_dev, ["a", "b", "c"]) == ["a", "c", "b"]
+    # Every Ebola round is development until the fine-tuned model is
+    # submitted.
+    assert set(label_chunks(df, "ebola")["chunk"]) == {"development"}
+    assert list(label_chunks(df, "ebola", SPLIT)["chunk"]) == [
+        "development",
+        "test",
+    ]
 
 
-def test_models_without_a_score_go_last() -> None:
-    scores = {PERIODS[0]: pd.Series({"a": 2.0, "b": 0.5})}
-    assert row_order(scores, ["a", "b", "z"]) == ["b", "a", "z"]
+def test_main_figures_show_held_out_chunks_only_in_a_paper_run() -> None:
+    for study in CHUNKS:
+        assert shown_chunks(study, held_out_run=False) == DEVELOPMENT[study]
+    for study in ("synthetic", "germany"):
+        assert shown_chunks(study, held_out_run=True) == HELD_OUT[study]
+    # The Ebola rounds before and from the first submission are two
+    # markers a row in the paper run.
+    assert shown_chunks("ebola", held_out_run=True) == CHUNKS["ebola"]
 
 
-def test_levels_of_german_and_ebola_rows() -> None:
+def test_rows_are_ranked_by_score_with_the_unscored_last() -> None:
+    score = pd.Series({"a": 1.2, "b": 0.8, "c": np.nan})
+    assert row_order(score, ["a", "b", "c", "d"]) == ["b", "a", "c", "d"]
+
+
+def test_levels_follow_each_studys_hierarchy() -> None:
     rows = pd.DataFrame(
         {
-            "location": ["DE", "DE-BY", "DE", "CD", "CD-HU", "CD-HU-BU"],
-            "stratum": ["all", "all", "00-04", "all", "all", "all"],
+            "study": ["germany"] * 3 + ["ebola"] * 3 + ["synthetic"] * 4,
+            "location": [
+                "DE",
+                "DE-BY",
+                "DE",
+                "CD",
+                "CD-KS",
+                "CD-KS-01",
+                "1-0001_CD",
+                "1-0001_CD-01",
+                "1-0001_CD-A1",
+                "1-0001_CD-01-A1",
+            ],
+            "stratum": ["all", "all", "80+", *["all"] * 7],
         }
     )
     assert list(location_level(rows)) == [
@@ -90,77 +163,173 @@ def test_levels_of_german_and_ebola_rows() -> None:
         "national",
         "provinces",
         "zones",
+        "national",
+        "places",
+        "age groups",
+        "places by age",
     ]
 
 
-def test_our_figure_names_every_model_on_its_axis(germany) -> None:
-    fc, obs, scores = germany
-    fig = ours_figure(fc, obs, scores, study="germany", models=OURS)
-    axes = _row_axes(fig)
-    assert axes
-    names = {model_label(m) for m in OURS}
-    for ax in axes:
-        assert set(_ticks(ax)) == names
-    # One order across every panel.
-    assert len({tuple(_ticks(ax)) for ax in axes}) == 1
+def test_our_models_are_five_rows_in_a_fixed_order() -> None:
+    assert OURS == (
+        "foundation",
+        "randomwalknowcast",
+        "foundation_zeroshot",
+        "foundation_zeroshot_complete",
+        "foundation_zeroshot_baselinenowcast",
+    )
+    # The fine-tuned model given the nowcast stays with the variants.
+    assert "foundation_baselinenowcast" in VARIANTS
+    assert "foundation_baselinenowcast" not in OURS
+
+
+@pytest.mark.parametrize("study", ["synthetic", "germany", "ebola"])
+def test_our_figure_names_each_model_once_in_the_fixed_order(study) -> None:
+    fc, _ = dummy_study(study, seed=1, n_samples=20)
+    fig = ours_figure(score_forecasts(fc), study=study, held_out_run=True)
+    assert _names(fig) == [model_label(m) for m in OURS]
+    named = [ax for ax in fig.axes if any(_ticks(ax))]
+    assert [ax.get_gid() for ax in named] == ["rows"]
     plt.close(fig)
 
 
-def test_no_legend_names_a_model(germany) -> None:
-    fc, obs, scores = germany
-    for fig in (
-        ours_figure(fc, obs, scores, study="germany", models=OURS),
-        hub_figure(scores, study="germany"),
-    ):
-        every = {model_label(m) for m in fc["model"].unique()}
-        assert not _legend_texts(fig) & every
+def _ticks(ax) -> list[str]:
+    return [t.get_text() for t in ax.get_yticklabels() if t.get_text()]
+
+
+def test_figures_have_no_titles_notes_or_model_legends(germany, ebola) -> None:
+    figs = [
+        ours_figure(germany, study="germany", split=SPLIT, held_out_run=True),
+        ours_figure(germany, study="germany", chunks=["test"], style="bars"),
+        hub_figure(germany, study="germany", split=SPLIT, held_out_run=True),
+        hub_figure(ebola, study="ebola", held_out_run=True),
+    ]
+    names = {
+        model_label(m) for m in set(germany["model"]) | set(ebola["model"])
+    }
+    for fig in figs:
+        assert fig._suptitle is None
+        assert not fig.texts
+        for ax in fig.axes:
+            assert not any(
+                ax.get_title(loc=x) for x in ("left", "center", "right")
+            )
+        legend = {t.get_text() for lg in fig.legends for t in lg.get_texts()}
+        assert not legend & names
+        assert legend <= {p.capitalize() for p in WIS_PART_STACK}
         plt.close(fig)
 
 
-def test_tick_labels_take_the_model_colour(germany) -> None:
-    fc, obs, scores = germany
-    fig = ours_figure(fc, obs, scores, study="germany", models=OURS)
-    ax = _row_axes(fig)[0]
-    by_label = {model_label(m): m for m in OURS}
-    for t in ax.get_yticklabels():
-        want = mpl.colors.to_hex(model_style(by_label[t.get_text()], OURS)[0])
-        assert mpl.colors.to_hex(t.get_color()) == want
+def test_panels_are_lettered_and_labelled_by_what_they_show(germany) -> None:
+    fig = ours_figure(germany, study="germany")
+    labels = [
+        t.get_text().replace("\n", " ")
+        for t in fig.findobj(mpl.text.Annotation)
+        if t.get_gid() == "panel-label"
+    ]
+    assert labels == [
+        "Relative WIS",
+        "Relative WIS (log scale)",
+        "50% coverage",
+        "95% coverage",
+        "Bias",
+        "Relative WIS by horizon",
+        "Relative WIS by level",
+    ]
+    letters = [
+        t.get_text()
+        for t in fig.findobj(mpl.text.Annotation)
+        if t.get_text() in set("ABCDEFGHIJ")
+    ]
+    assert letters == list("ABCDEFG")
     plt.close(fig)
 
 
-def test_held_out_part_is_a_placeholder_until_it_has_rows(germany) -> None:
-    fc, obs, scores = germany
-    dev = scores.loc[scores["origin_date"] < SPLIT]
-    fig = ours_figure(fc, obs, dev, study="germany", models=OURS)
-    held = [ax for ax in fig.axes if ax.get_gid() == "placeholder"]
-    assert held
-    text = " ".join(t.get_text() for ax in held for t in ax.texts)
-    assert "paper run" in text
+def test_row_names_take_the_model_colour(germany) -> None:
+    fig = ours_figure(germany, study="germany")
+    for tick, model in zip(
+        _axis(fig, "rows").get_yticklabels(), OURS, strict=True
+    ):
+        assert mpl.colors.same_color(
+            tick.get_color(), model_style(model, OURS)[0]
+        )
     plt.close(fig)
+
+
+def test_a_development_build_scores_the_development_chunk_only(germany) -> None:
+    fig = ours_figure(germany, study="germany", split=SPLIT)
+    dev = germany.loc[germany["origin_date"] < SPLIT]
+    rel = relative_scores(
+        dev.loc[dev["model"].isin(OURS)], baseline=REFERENCE
+    ).set_index("model")["rel_score"]
+    drawn = [float(ln.get_xdata()[0]) for ln in _markers(_axis(fig, "rows"))]
+    assert drawn == pytest.approx([rel[m] for m in OURS])
+    plt.close(fig)
+
+
+def test_each_chunk_is_a_marker_the_first_filled_the_second_open(ebola) -> None:
     fig = ours_figure(
-        fc, obs, scores, study="germany", models=OURS, split=SPLIT
+        ebola, study="ebola", split=FIRST_SUBMITTED, held_out_run=True
     )
-    assert not [ax for ax in fig.axes if ax.get_gid() == "placeholder"]
+    marks = _markers(_axis(fig, "rows"))
+    assert len(marks) == 2 * len(OURS)
+    by_row: dict[float, list[bool]] = {}
+    for ln in marks:
+        y = float(ln.get_ydata()[0])
+        by_row.setdefault(round(y), []).append((y, _filled(ln)))
+    # The first chunk sits just above its row's line and the second just
+    # below, so close values do not hide each other.
+    assert all(
+        [f for _, f in sorted(v)] == [True, False] for v in by_row.values()
+    )
+    assert all(abs(y - row) < 0.5 for row, v in by_row.items() for y, _ in v)
     plt.close(fig)
 
 
-def test_our_figure_ranks_by_relative_score(germany) -> None:
-    fc, obs, scores = germany
-    dev = scores.loc[scores["origin_date"] < SPLIT]
-    fig = ours_figure(fc, obs, dev, study="germany", models=OURS)
-    ticks = _ticks(_row_axes(fig)[0])
-    sub = dev.loc[dev["model"].isin(OURS)]
-    totals = sub.groupby("model")["score"].mean()
-    want = [model_label(m) for m in totals.sort_values().index]
-    # Every model scores every forecast here, so the relative WIS ranks
-    # as the mean WIS does.
-    assert ticks == want
+def test_a_figure_without_scores_keeps_its_rows_and_panels_empty(ebola) -> None:
+    # The Ebola study has no test rounds until the fine-tuned model is
+    # submitted, so its test figure is an empty grid, never a made-up one.
+    fig = ours_figure(ebola, study="ebola", chunks=["test"])
+    assert _names(fig) == [model_label(m) for m in OURS]
+    assert len(fig.axes) >= 6
+    assert not any(_markers(ax) or ax.patches for ax in fig.axes)
     plt.close(fig)
+    fig = hub_figure(ebola, study="ebola", chunks=["test"])
+    assert set(_names(fig)) == {model_label(m) for m in HUB_OURS}
+    assert not any(_markers(ax) or ax.patches for ax in fig.axes)
+    plt.close(fig)
+
+
+def test_bars_stack_one_chunks_relative_wis_from_its_parts(germany) -> None:
+    fig = ours_figure(germany, study="germany", split=SPLIT, style="bars")
+    dev = germany.loc[
+        (germany["origin_date"] < SPLIT) & germany["model"].isin(OURS)
+    ]
+    rel = relative_scores(dev, baseline=REFERENCE).set_index("model")
+    ax = _axis(fig, "rows")
+    assert len(ax.patches) == 3 * len(OURS)
+    ends = {}
+    for bar in ax.patches:
+        y = round(bar.get_y() + bar.get_height() / 2)
+        ends[y] = max(ends.get(y, 0.0), bar.get_x() + bar.get_width())
+    assert [ends[i] for i in range(len(OURS))] == pytest.approx(
+        [rel.loc[m, "rel_score"] for m in OURS]
+    )
+    legend = [t.get_text() for lg in fig.legends for t in lg.get_texts()]
+    assert legend == [p.capitalize() for p in WIS_PART_STACK]
+    plt.close(fig)
+    with pytest.raises(ValueError, match="one chunk"):
+        ours_figure(
+            germany,
+            study="germany",
+            split=SPLIT,
+            chunks=CHUNKS["germany"],
+            style="bars",
+        )
 
 
 def test_hub_models_are_every_hub_team_with_two_of_ours(germany) -> None:
-    _, _, scores = germany
-    models = hub_models(scores["model"].unique())
+    models = hub_models(germany["model"].unique())
     teams = {"hub_team_a", "hub_team_b", "hub_team_c"}
     assert teams | {"KIT-frozen_baseline", "hub_ensemble"} <= set(models)
     assert set(HUB_OURS) <= set(models)
@@ -170,84 +339,12 @@ def test_hub_models_are_every_hub_team_with_two_of_ours(germany) -> None:
     )
 
 
-def test_hub_figure_ranks_by_pairwise_skill(ebola) -> None:
-    _, _, scores = ebola
-    fig = hub_figure(scores, study="ebola", held_out_run=True)
-    ticks = _ticks(_row_axes(fig)[0])
-    pair = pairwise_scores(hub_rows(scores), baseline=REFERENCE).set_index(
-        "model"
-    )["pair_score"]
-    assert pair[REFERENCE] == pytest.approx(1.0)
-    assert ticks == [model_label(m) for m in pair.sort_values().index]
-    plt.close(fig)
-
-
-def test_figures_have_lettered_panels(germany) -> None:
-    fc, obs, scores = germany
-    fig = ours_figure(fc, obs, scores, study="germany", models=OURS)
-    letters = {ax.get_title(loc="left") for ax in fig.axes} - {""}
-    assert letters == set("ABCDEFG")
-    plt.close(fig)
-    fig = hub_figure(scores, study="germany")
-    letters = {ax.get_title(loc="left") for ax in fig.axes} - {""}
-    assert letters == set("ABCDE")
-    plt.close(fig)
-
-
-def test_synthetic_figure_breaks_down_by_scenario_factor() -> None:
-    fc, obs = dummy_study("synthetic", seed=1, n_samples=20)
-    scores = score_forecasts(fc)
-    fig = ours_figure(
-        fc,
-        obs,
-        scores,
-        study="synthetic",
-        models=OURS,
-        factors=dummy_factors(fc),
-    )
-    titles = " ".join(ax.get_title() for ax in fig.axes)
-    assert "scenario factor" in titles
-    texts = " ".join(t.get_text() for t in fig.findobj(mpl.text.Text))
-    assert "Validation simulations" in texts
-    grid = next(ax for ax in fig.axes if ax.get_title() == "By scenario factor")
-    cells = [t.get_text() for t in grid.texts]
-    assert sum(c.replace(".", "").isdigit() for c in cells) >= len(OURS)
-    plt.close(fig)
-
-
-def test_case_studies_have_our_and_the_hub_figures() -> None:
-    from paperpipe.outputs import figure_names
-
-    for study in ("germany", "ebola"):
-        assert figure_names(study, "main") == ("nowcasts", "results", "hub")
-        assert "si-variants" in figure_names(study, "si")
-    assert figure_names("synthetic", "main") == ("nowcasts", "results")
-    assert "si-variants" in figure_names("synthetic", "si")
-
-
-def test_figures_step_knows_the_run() -> None:
-    # A paper run's rows without a split are the held-out part.
-    from pathlib import Path
-
-    from paperpipe.__main__ import build_parser
-
-    args = ["figures", "ebola", "--scores", "s", "--locations", "l"]
-    args += ["--main-dir", "m", "--si-dir", "s", "--meta", "x"]
-    args += ["--truth", "t", "--config", "{}", "--forecasts", "f"]
-    args += ["--observations", "o", "--mode", "paper"]
-    assert build_parser().parse_args(args).mode == "paper"
-    snakefile = Path(__file__).parents[1] / "workflow" / "Snakefile"
-    text = snakefile.read_text()
-    rule = text[text.index('f"figures_{study}"') :]
-    rule = rule[: rule.index("\n# ")]
-    assert "--mode {wildcards.mode}" in rule
+def test_hub_methods_follow_each_hub() -> None:
+    assert HUB_METHODS == {"germany": "common", "ebola": "pairwise"}
 
 
 def test_common_rows_keep_forecasts_every_model_made(germany) -> None:
-    from paperfigs.scores import common_rows
-
-    _, _, scores = germany
-    rows = hub_rows(scores)
+    rows = hub_rows(germany)
     first = rows["origin_date"].min()
     gap = (rows["model"] == "hub_team_a") & (rows["origin_date"] == first)
     common, missing = common_rows(rows.loc[~gap])
@@ -260,10 +357,7 @@ def test_common_rows_keep_forecasts_every_model_made(germany) -> None:
 
 
 def test_shared_forecasts_count_those_the_reference_also_made(ebola) -> None:
-    from paperfigs.scores import shared_forecasts
-
-    _, _, scores = ebola
-    rows = hub_rows(scores)
+    rows = hub_rows(ebola)
     first = rows["origin_date"].min()
     gap = (rows["model"] == REFERENCE) & (rows["origin_date"] == first)
     shared = shared_forecasts(rows.loc[~gap], REFERENCE)
@@ -272,62 +366,320 @@ def test_shared_forecasts_count_those_the_reference_also_made(ebola) -> None:
     assert shared[REFERENCE] == (rows.loc[~gap, "model"] == REFERENCE).sum()
 
 
-def test_hub_methods_follow_each_hub() -> None:
-    from paperfigs.rows import HUB_METHODS
-
-    assert HUB_METHODS == {"germany": "common", "ebola": "pairwise"}
-
-
 def test_german_hub_figure_ranks_by_relative_wis_on_common_forecasts(
     germany,
 ) -> None:
-    from paperfigs.scores import common_rows, relative_scores
-
-    _, _, scores = germany
-    rows = hub_rows(scores)
+    rows = hub_rows(germany)
     first = rows["origin_date"].min()
     gap = (rows["model"] == "hub_team_b") & (rows["origin_date"] == first)
     fig = hub_figure(rows.loc[~gap], study="germany")
     common, _ = common_rows(rows.loc[~gap])
     rel = relative_scores(common, baseline=REFERENCE).set_index("model")
-    ticks = _ticks(_row_axes(fig)[0])
-    assert ticks == [
+    assert rel.loc[REFERENCE, "rel_score"] == pytest.approx(1.0)
+    assert _names(fig) == [
         model_label(m) for m in rel["rel_score"].sort_values().index
     ]
-    titles = {ax.get_title() for ax in fig.axes}
-    assert "Shared" not in titles
+    gids = [ax.get_gid() for ax in fig.axes]
+    # Mean national WIS, stacked from its parts, as the German hub's.
+    assert "wis" in gids
+    assert "rounds" not in gids
+    assert len(_axis(fig, "wis").patches) == 3 * len(rel)
     plt.close(fig)
 
 
-def test_pairwise_hub_figure_shows_shared_forecasts(ebola, germany) -> None:
+def test_ebola_hub_figure_ranks_by_pairwise_skill(ebola) -> None:
+    fig = hub_figure(
+        ebola, study="ebola", split=FIRST_SUBMITTED, held_out_run=True
+    )
+    pair = pairwise_scores(hub_rows(ebola), baseline=REFERENCE).set_index(
+        "model"
+    )["pair_score"]
+    assert pair[REFERENCE] == pytest.approx(1.0)
+    assert _names(fig) == [model_label(m) for m in pair.sort_values().index]
+    # Two markers a row: the rounds before and from the first submission.
+    assert len(_markers(_axis(fig, "rows"))) == 2 * len(pair)
+    plt.close(fig)
+
+
+def test_pairwise_hub_figures_show_what_each_score_rests_on(
+    ebola, germany
+) -> None:
     for scores, study, method in (
-        (ebola[2], "ebola", None),
-        (germany[2], "germany", "pairwise"),
+        (ebola, "ebola", None),
+        (germany, "germany", "pairwise"),
     ):
-        fig = hub_figure(scores, study=study, method=method)
-        titles = {ax.get_title() for ax in fig.axes}
-        assert "Shared" in titles
+        rows = hub_rows(scores)
+        first = rows["origin_date"].min()
+        gap = (rows["model"] == "hub_team_a") & (rows["origin_date"] == first)
+        fig = hub_figure(
+            rows.loc[~gap], study=study, method=method, chunks=CHUNKS[study]
+        )
+        shared = shared_forecasts(rows.loc[~gap], REFERENCE)
+        counts = {t.get_text() for t in _axis(fig, "n").texts}
+        assert {f"{n:,}" for n in shared} <= counts
+        tiles = _axis(fig, "rounds").patches
+        made = rows.loc[~gap].groupby("model")["origin_date"].nunique().sum()
+        assert len(tiles) == made
         plt.close(fig)
 
 
-def test_germany_si_has_the_pairwise_hub_check() -> None:
+def test_round_cover_is_the_share_of_a_rounds_places(ebola) -> None:
+    rows = hub_rows(ebola)
+    place = rows["location"].unique()[0]
+    first = rows["origin_date"].min()
+    gap = (
+        (rows["model"] == "hub_team_a")
+        & (rows["origin_date"] == first)
+        & (rows["location"] == place)
+    )
+    cover = round_cover(rows.loc[~gap])
+    n = rows["location"].nunique()
+    assert cover.loc["hub_team_a", first] == pytest.approx((n - 1) / n)
+    assert (cover.drop(index="hub_team_a") == 1).all().all()
+    assert list(cover.columns) == sorted(cover.columns)
+
+
+@pytest.fixture(scope="module")
+def trajectories():
+    fc, obs = dummy_study("ebola", seed=3, n_samples=20)
+    delays = pd.Series(21, index=sorted(fc["location"].unique()))
+    fc = attach_truth(fc, rolling_truth(obs, delays))
+    keep = [*HUB_OURS, "hub_team_a", "hub_team_b"]
+    fc = fc.loc[fc["model"].isin(keep)]
+    # One team forecasts fewer places.
+    few = sorted(fc["location"].unique())[:3]
+    return fc.loc[(fc["model"] != "hub_team_b") | fc["location"].isin(few)]
+
+
+def test_trajectories_are_scored_jointly_over_the_places_a_pair_shares(
+    trajectories,
+) -> None:
+    pairs = place_energy(trajectories)
+    n = trajectories["location"].nunique()
+    with_few = pairs.loc[
+        (pairs["model"] == "hub_team_b") | (pairs["other"] == "hub_team_b")
+    ]
+    assert set(with_few["n_places"]) == {3}
+    assert set(pairs.drop(index=with_few.index)["n_places"]) == {n}
+    assert (pairs["energy_log"] > 0).all()
+    # Each pair is scored both ways on the same cells.
+    ab = pairs.loc[
+        (pairs["model"] == "foundation") & (pairs["other"] == REFERENCE)
+    ]
+    ba = pairs.loc[
+        (pairs["model"] == REFERENCE) & (pairs["other"] == "foundation")
+    ]
+    assert len(ab) == len(ba) > 0
+
+
+def test_pairwise_joint_skill_is_relative_to_the_reference(
+    trajectories,
+) -> None:
+    pairs = place_energy(trajectories)
+    skill = pairwise_joint(pairs, REFERENCE)
+    overall = skill.loc[skill["horizon"].isna()].set_index("model")
+    assert overall.loc[REFERENCE, "value"] == pytest.approx(1.0)
+    assert set(overall.index) == set(trajectories["model"])
+    assert (overall["value"] > 0).all()
+    by_horizon = skill.loc[skill["horizon"].notna()]
+    assert set(by_horizon["horizon"]) == set(trajectories["horizon"])
+    ref = by_horizon.loc[by_horizon["model"] == REFERENCE, "value"]
+    assert ref.to_numpy() == pytest.approx(1.0)
+    assert pairwise_joint(pairs.iloc[:0], REFERENCE).empty
+
+
+def test_joint_figure_ranks_the_trajectory_models(trajectories) -> None:
+    pairs = place_energy(trajectories)
+    skill = {
+        "development": pairwise_joint(pairs, REFERENCE),
+        "all": pairwise_joint(pairs, REFERENCE, by_horizon=False),
+    }
+    fig = joint_figure(skill, round_cover(trajectories), chunks=["development"])
+    order = skill["all"].set_index("model")["value"].sort_values().index
+    assert _names(fig) == [model_label(m) for m in order]
+    assert [ax.get_gid() for ax in fig.axes] == ["rows", "hz", "rounds", "n"]
+    plt.close(fig)
+    empty = joint_figure({})
+    assert set(_names(empty)) == {model_label(m) for m in HUB_OURS}
+    plt.close(empty)
+
+
+def test_studies_have_the_main_and_si_row_figures() -> None:
     from paperpipe.outputs import figure_names
 
-    assert "si-hub-pairwise" in figure_names("germany", "si")
-    assert "si-hub-pairwise" not in figure_names("ebola", "si")
+    for study in ("germany", "ebola"):
+        assert figure_names(study, "main") == ("nowcasts", "results", "hub")
+    assert figure_names("synthetic", "main") == ("nowcasts", "results")
+    for study, chunks in CHUNKS.items():
+        si = figure_names(study, "si")
+        assert "si-variants" in si
+        # One full figure per chunk, with the WIS decomposition.
+        assert {f"si-decomposition-{c}" for c in chunks} <= set(si)
+        assert "si-results-development" in si
+    germany = figure_names("germany", "si")
+    assert {"si-hub-development", "si-hub-pairwise"} <= set(germany)
+    ebola = figure_names("ebola", "si")
+    assert "si-hub-development" in ebola
+    assert "si-hub-pairwise" not in ebola
+    # The fair scores of trajectories are the Ebola study's only.
+    assert {"si-hub-crps", "si-hub-energy"} <= set(ebola)
+    for other in ("synthetic", "germany"):
+        assert not {"si-hub-crps", "si-hub-energy"} & set(
+            figure_names(other, "si")
+        )
 
 
-def test_figure_note_names_the_fine_tuned_checkpoint(tmp_path) -> None:
+def test_figures_step_knows_the_run_and_the_first_submission() -> None:
+    from paperpipe.__main__ import build_parser
+
+    args = ["figures", "ebola", "--scores", "s", "--locations", "l"]
+    args += ["--main-dir", "m", "--si-dir", "s", "--meta", "x"]
+    args += ["--truth", "t", "--config", "{}", "--forecasts", "f"]
+    args += ["--observations", "o", "--mode", "paper"]
+    assert build_parser().parse_args(args).mode == "paper"
+    workflow = Path(__file__).parents[1] / "workflow"
+    text = (workflow / "Snakefile").read_text()
+    rule = text[text.index('f"figures_{study}"') :]
+    rule = rule[: rule.index("\n# ")]
+    assert "--mode {wildcards.mode}" in rule
+    config = yaml.safe_load((workflow / "config.yaml").read_text())
+    # One key for the Ebola split, null until the fine-tuned model is
+    # submitted to the hub.
+    assert "ebola_from" in config["heldout"]
+    assert "ebola_prospective_from" not in config["heldout"]
+
+
+@pytest.mark.parametrize(
+    ("start", "prospective"),
+    [(None, None), ("2026-12-07", pd.Timestamp("2026-12-07"))],
+)
+def test_figures_step_splits_ebola_at_heldout_ebola_from(
+    monkeypatch, start, prospective
+) -> None:
+    # The Ebola figures mark rounds from `heldout.ebola_from` as the test
+    # part; while it is null there is no test part.
     import json
+    from types import SimpleNamespace
 
-    from paperpipe.config import checkpoint_note
+    import paperpipe.__main__ as cli
 
-    ck = tmp_path / "finetuned" / "train" / "n3200"
-    ck.mkdir(parents=True)
-    (ck / "held-out.json").write_text(json.dumps({"held_out_loss": 0.2573}))
-    note = checkpoint_note({"finetuned_record": f"{ck}/published.json"})
-    assert note == (
-        "Fine-tuned model: checkpoint n3200 of run finetuned "
-        "(held-out loss 0.257)."
+    seen = {}
+    monkeypatch.setattr(cli, "_read", lambda path: path)
+    monkeypatch.setattr(cli, "validate_forecasts", lambda x: x)
+    monkeypatch.setattr(cli, "validate_observations", lambda x: x)
+    monkeypatch.setattr(cli, "read_meta", lambda _: {"source": "hub"})
+    monkeypatch.setattr(cli, "baseline_of", lambda _: "baseline")
+    monkeypatch.setattr(cli, "write_figures", lambda *_, **k: seen.update(k))
+    config = {"nowcasts": [], "heldout": {"ebola_from": start}}
+    args = SimpleNamespace(
+        config=json.dumps(config),
+        study="ebola",
+        forecasts="f",
+        observations="o",
+        scores="s",
+        locations="l",
+        main_dir="m",
+        si_dir="si",
+        split=None,
+        crps_scores=None,
+        meta="x",
+        truth="t",
+        mode="paper",
     )
-    assert checkpoint_note({"finetuned_record": None}) == ""
+    cli._figures(args)
+    assert seen["prospective"] == prospective
+
+
+def test_theme_uses_an_installed_journal_face() -> None:
+    from matplotlib import font_manager
+
+    assert FONTS
+    assert set(FONTS) <= set(font_manager.get_font_names())
+    with theme():
+        assert mpl.rcParams["font.sans-serif"] == list(FONTS)
+
+
+def test_captions_not_figures_name_the_checkpoint_and_the_part() -> None:
+    text = (Path(__file__).parents[1] / "main.qmd").read_text()
+    for study in CHUNKS:
+        start = text.index(f"build/figures/main/{study}-results.png")
+        caption = text[start : text.index("\n:::", start)]
+        assert "{{< meta results.finetuned >}}" in caption
+        assert f"{{{{< meta results.{study}.scope >}}}}" in caption
+
+
+def _texts(fig) -> list:
+    return [
+        t
+        for t in fig.findobj(mpl.text.Text)
+        if t.get_text().strip() and t.get_visible()
+    ]
+
+
+@pytest.mark.parametrize("kind", ["ours", "bars", "hub", "pairwise"])
+def test_figures_fit_the_journals_page_and_type(germany, kind) -> None:
+    # PLOS: at most 7.5 by 8.75 inches, text of 8 to 12 points.
+    with theme():
+        fig = {
+            "ours": lambda: ours_figure(germany, study="germany"),
+            "bars": lambda: ours_figure(germany, study="germany", style="bars"),
+            "hub": lambda: hub_figure(germany, study="germany"),
+            "pairwise": lambda: hub_figure(
+                germany, study="germany", method="pairwise"
+            ),
+        }[kind]()
+    assert fig.get_figwidth() == WIDTH_IN == 7.5
+    assert fig.get_figheight() <= 8.75
+    sizes = {t.get_fontsize() for t in _texts(fig)}
+    assert min(sizes) >= 8
+    assert max(sizes) <= 12
+    plt.close(fig)
+
+
+def test_reference_values_are_labelled_ticks(germany) -> None:
+    with theme():
+        fig = ours_figure(germany, study="germany")
+    fig.canvas.draw()
+    for gid, at in (("rows", "1"), ("log", "1"), ("bias", "0")):
+        shown = [
+            t.get_text()
+            for t in _axis(fig, gid).get_xticklabels()
+            if t.get_visible()
+        ]
+        assert at in shown
+    for col in ("coverage_50", "coverage_95"):
+        shown = [
+            t.get_text()
+            for t in _axis(fig, col).get_xticklabels()
+            if t.get_visible()
+        ]
+        assert f"0.{col.split('_')[1]}".rstrip("0") in shown
+    plt.close(fig)
+
+
+def test_tick_labels_do_not_touch(germany) -> None:
+    with theme():
+        fig = ours_figure(germany, study="germany")
+    fig.canvas.draw()
+    for ax in fig.axes:
+        boxes = sorted(
+            (t.get_window_extent().x0, t.get_window_extent().x1)
+            for t in ax.get_xticklabels()
+            if t.get_visible() and t.get_text() and t.get_rotation() == 0
+        )
+        assert all(a[1] < b[0] for a, b in pairwise(boxes))
+    plt.close(fig)
+
+
+def test_a_tiff_is_saved_as_the_journal_takes_it(germany, tmp_path) -> None:
+    from PIL import Image
+
+    with theme():
+        fig = ours_figure(germany, study="germany")
+        path = save_figure(fig, tmp_path / "Fig1.tif")
+    plt.close(fig)
+    with Image.open(path) as image:
+        assert image.mode == "RGB"
+        assert image.info["compression"] == "tiff_lzw"
+        assert round(float(image.info["dpi"][0])) == DPI == 300
+        assert image.size[0] == round(WIDTH_IN * DPI)
