@@ -38,7 +38,7 @@ __all__ = [
 
 SCOPES: dict[str, tuple[str, str]] = {
     "germany": ("development period", "test period"),
-    "ebola": ("release backtest before the scored rounds", "scored rounds"),
+    "ebola": ("development rounds", "test rounds"),
     "synthetic": ("development simulations", "held-out simulations"),
 }
 """Each study's development and scored parts, as the text names them."""
