@@ -18,9 +18,11 @@ from contextlib import contextmanager
 from typing import Any, Final
 
 import matplotlib as mpl
+from matplotlib import font_manager
 from nowcasteval.labels import MODEL_STYLES
 
 __all__ = [
+    "FONTS",
     "INK",
     "MODEL_ORDER",
     "bar_style",
@@ -52,6 +54,20 @@ _PALETTE: Final = (
     "#6250d6",
     "#e34948",
 )
+
+_FACES: Final = (
+    "Helvetica",
+    "Arial",
+    "Nimbus Sans",
+    "Liberation Sans",
+    "DejaVu Sans",
+)
+
+FONTS: Final = tuple(
+    f for f in _FACES if f in set(font_manager.get_font_names())
+) or ("DejaVu Sans",)
+"""Installed sans-serif faces in order of preference: journals ask for
+Helvetica or Arial in figures, and the others stand in for them."""
 
 _GREYS: Final = ("#3d3c39", "#a3a198", "#c3c2b7")
 
@@ -174,6 +190,8 @@ def theme() -> Iterator[dict[str, str]]:
         "legend.fontsize": 8,
         "legend.labelcolor": INK["text"],
         "text.color": INK["text"],
+        "font.family": "sans-serif",
+        "font.sans-serif": list(FONTS),
         "font.size": 9,
         "lines.linewidth": 1.6,
         "hatch.linewidth": 0.8,

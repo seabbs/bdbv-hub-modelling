@@ -16,11 +16,9 @@ rows.
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Final
 
 import pandas as pd
@@ -31,7 +29,6 @@ __all__ = [
     "RunSettings",
     "check_no_heldout",
     "check_no_heldout_releases",
-    "checkpoint_note",
     "keep_finetuned",
     "last_release",
     "run_settings",
@@ -281,29 +278,6 @@ _FINETUNED = re.compile(
 )
 """The models fine-tuned on simulations (`nowcasteval.labels.FINETUNED`),
 also at a checkpoint size (`_n<outbreaks>`)."""
-
-
-def checkpoint_note(config: Mapping[str, Any]) -> str:
-    """Return a figure note naming the fine-tuned model's checkpoint.
-
-    From `finetuned_record`, a checkpoint's release record
-    (`<run>/train/n<outbreaks>/published.json`) or its folder, with its
-    held-out loss where the folder has a `held-out.json`. Empty while the
-    fine-tuned models are pending.
-    """
-    record = config.get("finetuned_record")
-    if not record:
-        return ""
-    folder = Path(record)
-    if folder.suffix == ".json":
-        folder = folder.parent
-    run = folder.parent.parent.name
-    note = f"Fine-tuned model: checkpoint {folder.name} of run {run}"
-    held = folder / "held-out.json"
-    if held.exists():
-        loss = json.loads(held.read_text())["held_out_loss"]
-        note += f" (held-out loss {loss:.3f})"
-    return note + "."
 
 
 def check_finetuned(config: Mapping[str, Any], mode: str) -> None:
