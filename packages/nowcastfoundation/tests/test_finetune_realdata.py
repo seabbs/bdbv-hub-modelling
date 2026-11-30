@@ -2,6 +2,7 @@
 
 import pytest
 
+from nowcastfoundation.backends.chronos2 import PRECISIONS
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import verify
 
@@ -78,3 +79,15 @@ def test_until_must_be_a_checkpoint():
     fr.check_until(500, [250, 500, 1000])
     with pytest.raises(ValueError, match="not a checkpoint"):
         fr.check_until(300, [250, 500, 1000])
+
+
+def test_the_real_trainer_takes_a_training_precision():
+    # As the simulation trainer: fp32 unless given, the workflow passing
+    # `finetune.precision` (auto by default) when it is not fp32.
+    base = ["out", "--blocks", "b.npz", "--until", "1000"]
+    assert fr.build_parser().parse_args(base).precision == "fp32"
+    for precision in PRECISIONS:
+        args = fr.build_parser().parse_args([*base, "--precision", precision])
+        assert args.precision == precision
+    with pytest.raises(SystemExit):
+        fr.build_parser().parse_args([*base, "--precision", "fp8"])

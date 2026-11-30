@@ -47,6 +47,19 @@ def test_the_real_trainer_takes_the_run_s_recipe():
     assert "--max-passes 20" in opts
 
 
+def test_the_real_trainer_trains_at_the_config_s_precision():
+    # As every simulation run (`trainer_options`): mixed precision only
+    # is passed, fp32 being the trainer's default.
+    cfg, found = _found()
+    real = found["realdata"]
+    assert real.ft["precision"] == cfg["finetune"]["precision"]
+    opts = runs.real_trainer_options(real)
+    if real.ft["precision"] == "fp32":
+        assert "--precision" not in opts
+    else:
+        assert f"--precision {real.ft['precision']}" in opts
+
+
 def test_the_real_trainer_holds_out_the_configured_german_dates(
     tmp_path, monkeypatch
 ):
