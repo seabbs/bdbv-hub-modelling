@@ -333,8 +333,8 @@ def release(
     only `gh release view` runs, and a replacement without `force` is
     previewed with the warning rather than refused. With `exact` the
     release is to hold `files` only: an asset not among them is deleted,
-    which also needs `force`. The notes of an existing release are
-    replaced only when `notes` is given.
+    which also needs `force`. The title and notes of an existing release
+    are replaced only when given.
 
     Returns
     -------
@@ -394,8 +394,12 @@ def release(
         gone = gh_release(run, repo, "delete-asset", tag, name, "-y")
         if gone.returncode != 0:
             raise RuntimeError(f"could not delete {tag}/{name}: {gone.stderr}")
-    if exists and notes is not None:
-        edit = gh_release(run, repo, "edit", tag, "--notes", notes)
+    if exists and (notes is not None or title is not None):
+        fields = [
+            *(["--title", title] if title is not None else []),
+            *(["--notes", notes] if notes is not None else []),
+        ]
+        edit = gh_release(run, repo, "edit", tag, *fields)
         if edit.returncode != 0:
             raise RuntimeError(f"could not edit {tag}: {edit.stderr}")
     return plan

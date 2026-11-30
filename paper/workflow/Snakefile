@@ -946,18 +946,13 @@ rule summary:
 # its inputs. Nothing is uploaded: `task workflow:release-paper-inputs`
 # releases a staged set to its release paper-<set> on purpose. The target
 # is `paper_inputs`.
-STORED_SETS = {
-    name: files
-    for name, files in stored.sets(
-        {**FLOW.config, "evidence": FLOW.evidence}, R
-    ).items()
-    if {
-        "synthetic": SYNTHETIC["simulations"]["development"],
-        "finetune": config.get("final_run"),
-        "simulations": FLOW.rounds_dir,
-        "germany": GERMANY["real"] and FLOW.host_outputs,
-    }[name]
-}
+STORED_SETS = stored.staged_sets(
+    {**FLOW.config, "evidence": FLOW.evidence},
+    R,
+    synthetic=SYNTHETIC["simulations"]["development"],
+    simulations=FLOW.rounds_dir,
+    germany=GERMANY["real"] and FLOW.host_outputs,
+)
 
 
 for _set, _files in STORED_SETS.items():
