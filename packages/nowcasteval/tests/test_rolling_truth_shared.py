@@ -54,13 +54,11 @@ def _target(seed: int) -> pd.DataFrame:
 def test_the_backtest_truth_is_unchanged_by_the_shared_rule(delay) -> None:
     for seed in range(3):
         target = _target(seed)
+        # Row for row, in the old order, so a truth file written from it
+        # is unchanged.
         got = rolling_truth(target, delay)
         want = _old_rolling_truth(target, delay)
-        key = ["location", "target_end_date"]
-        pd.testing.assert_frame_equal(
-            got.sort_values(key, ignore_index=True),
-            want.sort_values(key, ignore_index=True),
-        )
+        pd.testing.assert_frame_equal(got, want)
 
 
 def test_the_backtest_truth_takes_the_shared_rule(monkeypatch) -> None:
