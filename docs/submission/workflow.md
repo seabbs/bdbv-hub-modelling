@@ -3,8 +3,10 @@
 How a round goes from new hub data to a pull request.
 { .page-subtitle }
 
+This page is for anyone checking or changing the weekly submission.
 `.github/workflows/submit.yml` runs while the hub's window is open (Sunday to Tuesday, Kinshasa time) and on demand.
 It submits only the hub models opted in ([Opting in](opting-in.md)), and pushes nothing while `DRY_RUN` is on.
+To try it locally, run `task submission:dry`.
 
 ## Jobs
 
@@ -34,14 +36,17 @@ The chain runs from the most to the least complex renewal model, then the random
 5. `randomwalk`.
 
 `[submission] model` in `packages/bdbvhub/config/hub.toml` says where the chain starts.
+
+### Stored fits
+
 The submission never fits.
 Each fitted candidate reads the stored fit of the same code and data (`fit-store unpack`), so the submitted forecast is the one the docs and the backtest show.
-The Fit store workflow fits a new release's origin first, and runs one at a time, so a release is fitted once.
-A candidate the store lacks when the wait ends, or whose stored fit failed, is ruled out.
-A stored fit forecasts one week past its own round, so a round with no new release is forecast from last week's stored fit.
-Every stored fit is 2 chains of 500 warm-up, run in parallel, with no refit.
-Each takes 750 draws, `renewalbvd` at target acceptance 0.95 and the others at 0.9.
-The wait for the store stops against the window's close (`[timing]` in `packages/bdbvsubmission/policy.toml`).
+
+- The Fit store workflow fits a new release's origin first and runs one at a time, so each release is fitted once.
+- A candidate the store lacks when the wait ends, or whose stored fit failed, is ruled out.
+- The wait stops before the window closes (`[timing]` in `packages/bdbvsubmission/policy.toml`).
+- A stored fit forecasts one week past its own round, so a round with no new release uses last week's fit.
+- Every stored fit is 2 chains of 500 warm-up and 750 kept draws, run in parallel, with no refit. Target acceptance is 0.95 for `renewalbvd` and 0.9 for the others.
 
 `randomwalk` and `randomwalknowcast` pair their draws inside their forecast ([Correlated trajectories](../methods/evaluation.md#correlated-trajectories)), so a submission uses the same paired draws as the backtest.
 Each round's $\rho_p$, the pairs behind it and any fall-back to the prior are recorded in the round's `copula.json`.

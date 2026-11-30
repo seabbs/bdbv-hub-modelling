@@ -3,35 +3,9 @@
 Nowcasts and forecasts of confirmed Bundibugyo virus disease cases for the BDBV Modeling Hub.
 { .page-subtitle }
 
-We build models to nowcast and forecast cases for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
-The hub collects weekly forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo.
-Teams forecast confirmed cases by week of symptom onset for the country, its provinces and its health zones.
-Recent weeks are always incomplete because cases take time to be reported, so a nowcast estimates how many cases those weeks will finally hold.
-
-We fine-tune a general-purpose forecasting model on simulated outbreaks so that it can nowcast and forecast cases from data that are still being reported.
-To judge whether fine-tuning helps, we compare it with simpler baselines: a standard nowcasting method with a random walk for forecasts, and the random walk on its own.
-We evaluate all of them on held-out simulations, on a German COVID-19 hospitalisation benchmark, and on the Ebola outbreak data.
-We describe this work in a [paper](paper/main.html).
-
-We submit two of these models to the hub each week.
-One is the standard nowcasting method with its random walk.
-The other is the fine-tuned model, once it is switched on for submission.
-
-We also fit renewal models, which describe how new infections arise from earlier ones.
-Our main renewal model takes its estimates of how fast the outbreak spreads from a larger model of the whole outbreak, [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize).
-Two simpler versions, one without those estimates and one that fits each province on its own, show what each part adds.
-Each week we submit the first of the three that passes our checks, trying the main model first.
-
-We also submit weekly estimates of the reproduction number, Rt, from the renewal model we submit that week, by week of infection.
-We do not recommend using them.
-They are estimated from cases by date of symptom onset, including the onsets the hub imputes, so they are likely to react late and be out of step with transmission.
-For Rt, we recommend our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakSize/stable/) instead.
-
-We check every model by backtesting.
-We rerun each model on the data as they stood at past dates and score its forecasts against what was reported later.
-Every model is scored the same way, against the two random walk baselines, and compared with the other teams' forecasts.
-The baselines and the fine-tuned model are also scored on the German benchmark.
-The [backtest](backtest.md), [comparison with hub forecasts](comparison.md) and [German benchmark](germany.md) pages show the results.
+We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
+This site documents the models, their evaluation and the [paper](paper/main.html), for anyone who wants to use, check or reproduce them.
+To try the models, start with [Getting started](getting-started.ipynb).
 
 ## Getting started
 
@@ -42,8 +16,9 @@ cp config/local.env.example config/local.env   # this machine's settings
 task --list-all                                # every task
 ```
 
-Then [Getting started](getting-started.ipynb) makes and scores forecasts in Python, and [Setup](setup.md) covers the extras (PyRenew, torch, R) and a machine's settings.
-Each package below has a page or its own site, and a README on GitHub with how to install it, an example and its tasks.
+Then [Getting started](getting-started.ipynb) makes and scores forecasts in Python.
+[Setup](setup.md) covers working in a REPL or notebook and running a forecast from a script.
+The renewal model needs PyRenew (`uv sync --extra model`) and Chronos-2 needs torch (`uv sync --group chronos`).
 
 ## Quick links
 
@@ -77,6 +52,36 @@ The packages they are built from:
 | Studies | [![](assets/logos/bdbvhub/logo-mark.svg#only-light){ width="24" height="24" }![](assets/logos/bdbvhub/logo-mark-dark.svg#only-dark){ width="24" height="24" } **bdbvhub**](bdbvhub/) | The BDBV hub's data, the fit store, the hub file and the submission. |
 |  | [![](assets/logos/nowcastbdbv/logo-mark.svg#only-light){ width="24" height="24" }![](assets/logos/nowcastbdbv/logo-mark-dark.svg#only-dark){ width="24" height="24" } **nowcastbdbv**](nowcastbdbv/) | The BDBV outbreak as a case study: the hub's data streams, health zones and delays. |
 |  | [![](assets/logos/nowcastgermany/logo-mark.svg#only-light){ width="24" height="24" }![](assets/logos/nowcastgermany/logo-mark-dark.svg#only-dark){ width="24" height="24" } **nowcastgermany**](nowcastgermany/) | The German COVID-19 hospitalisation nowcasting hub as a case study. |
+
+## What we do
+
+The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
+Recent weeks are incomplete because cases take time to be reported.
+A nowcast estimates how many cases those weeks will finally hold.
+
+### Models
+
+- **Fine-tuned foundation model.** We fine-tune Chronos-2, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+- **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
+- **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
+
+### Weekly submissions
+
+- The baseline nowcast with its random walk.
+- The first renewal model that passes our checks, trying the main model first.
+- The fine-tuned model, once it is switched on for submission.
+
+We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
+We do not recommend using them.
+They come from cases by date of symptom onset, including onsets the hub imputes, so they are likely to lag transmission.
+For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakSize/stable/) instead.
+
+### Evaluation
+
+We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
+Every model is scored against the two random walk baselines and compared with the other hub teams.
+The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+See the [backtest](backtest.md), [comparison with hub forecasts](comparison.md) and [German benchmark](germany.md) pages.
 
 ## Data credit
 

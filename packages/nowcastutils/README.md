@@ -9,7 +9,7 @@ The BDBV backtest, the German benchmark, the hub submission and the paper all fi
 
 ## Start here
 
-- Read [`base`](src/nowcastutils/base.py) first. Every model takes its `ForecastTask`, returns a sample table, and is found by name in its registry.
+- Read [`base`](src/nowcastutils/base.py) first.
 - The [docs site](https://samabbott.co.uk/bdbv-hub-modelling/nowcastutils/) has a worked example, how-to recipes and the API reference.
 
 ## Modules
