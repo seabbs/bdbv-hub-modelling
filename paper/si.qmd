@@ -1138,10 +1138,6 @@ Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundat
 - @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of each run by checkpoint and level.
 - @fig-progress-nobiases, @fig-progress-sameplace and @fig-progress-parentchild give each other run's own progress, as @fig-progress-finetuned does for the fine-tuned model.
 - @tbl-slots-summary gives each run's scores at the most simulations every run has reached, which can differ from each run's reported checkpoint that the main text quotes.
-- The lag-swap test moves whole lag series to another place.
-- A ratio above 1 means the model's forecast depends on which place's lags sit with a target.
-- Zero-shot Chronos-2 can also match lags to targets by value, so the comparison with the run without biases, not the ratio alone, tests the biases.
-- The lag-swap test is not yet scored for this run.
 
 ![Progress of the run without attention biases (`nobiases`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nobiases.png){#fig-progress-nobiases}
 
