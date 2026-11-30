@@ -84,7 +84,7 @@ def test_config_gives_the_paper_s_dates_and_an_explicit_model_set() -> None:
     assert config.truth_delay == 40
     assert config.submissions
     assert config.baseline == "randomwalknowcast"
-    assert config.paper_baseline == "KIT-frozen_baseline"
+    assert config.paper_baseline == "randomwalknowcast"
 
 
 def test_german_trained_models_run_on_the_held_out_half_only() -> None:

@@ -9,7 +9,7 @@ from paperpipe.summary import finetuned_spec, study_summary, write_summary
 def _scores(**extra) -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "model": ["KIT-frozen_baseline", "a", "b"],
+            "model": ["randomwalknowcast", "a", "b"],
             "rel_score": [1.0, 0.8, 0.6],
             "rel_log_score": [1.0, 0.9, 0.7],
             **extra,
@@ -21,7 +21,7 @@ def test_summary_names_the_best_model_against_the_baseline() -> None:
     out = study_summary({"study": "germany", "source": "real"}, _scores())
     assert out["best_model"] == "b"
     assert out["best_rel_score"] == 0.6
-    assert out["baseline"] == "KIT-frozen_baseline"
+    assert out["baseline"] == "randomwalknowcast"
     assert out["label"] == ""
 
 
@@ -41,6 +41,10 @@ def test_summary_uses_the_heldout_half_and_labels_dummy_data() -> None:
 def test_meta_and_summary_round_trip(tmp_path) -> None:
     write_meta(tmp_path / "m.json", "ebola", "dummy")
     assert read_meta(tmp_path / "m.json")["source"] == "dummy"
+    # Whether the hub's forecasts join is its own field, not a baseline.
+    write_meta(tmp_path / "h.json", "ebola", "real", with_hub=True)
+    assert read_meta(tmp_path / "h.json")["with_hub"] is True
+    assert "baseline" not in read_meta(tmp_path / "h.json")
     write_summary(tmp_path / "r.yml", "development", {"ebola": {"n": 1}})
     doc = yaml.safe_load((tmp_path / "r.yml").read_text())
     assert doc["results"]["mode"] == "development"
@@ -113,9 +117,8 @@ def test_summary_quotes_each_model_against_randomwalknowcast() -> None:
                 "randomwalknowcast",
                 "foundation_zeroshot_baselinenowcast",
             ],
-            "rel_score": [1.0, 1.2, 0.9],
-            "rel_log_score": [1.0, 1.1, 0.95],
-            "rel_score_randomwalknowcast": [0.83, 1.0, 0.754],
+            "rel_score": [0.83, 1.0, 0.754],
+            "rel_log_score": [0.9, 1.0, 0.86],
         }
     )
     out = study_summary({"study": "germany", "source": "real"}, scores)

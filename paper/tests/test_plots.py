@@ -352,8 +352,9 @@ def test_results_panel_shows_only_the_given_models(germany) -> None:
     keep = ["randomwalknowcast", "foundation"]
     fig = results_panel(fc, obs, scores, split=None, models=keep)
     rel_ax = next(ax for ax in fig.axes if ax.get_title() == "Relative WIS")
-    # The two models and the study's baseline, three parts each.
-    assert len(rel_ax.patches) == 3 * 3
+    # The two models, the random walk nowcast being the study's baseline,
+    # three parts each.
+    assert len(rel_ax.patches) == 2 * 3
     plt.close(fig)
 
 

@@ -1,10 +1,11 @@
 """Each study's run notes: where its data came from.
 
 The `data` step writes `<study>-meta.json` beside the study's data, with
-`source` either `real` or `dummy` (`paperpipe.studies.missing`), the
-baseline its scores are relative to where that is not the usual one,
-and a note on what is provisional. Later steps read it, so figures and
-the paper mark dummy and provisional results as such.
+`source` either `real` or `dummy` (`paperpipe.studies.missing`),
+whether the Ebola hub's forecasts join (`with_hub`,
+`paperpipe.studies.hub_scorable`), and a note on what is provisional.
+Later steps read it, so figures and the paper mark dummy and provisional
+results as such.
 """
 
 from __future__ import annotations
@@ -23,18 +24,18 @@ def write_meta(
     path: Path,
     study: str,
     source: str,
-    baseline: str | None = None,
     note: str = "",
+    with_hub: bool | None = None,
 ) -> None:
     """Write a study's run notes.
 
-    `baseline` is the model its scores are relative to, where it is not
-    the study's usual one, and `note` says what is provisional.
+    `note` says what is provisional, and `with_hub`, where given, whether
+    the hub's forecasts join the study's.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    meta = {"study": study, "source": source, "note": note}
-    if baseline:
-        meta["baseline"] = baseline
+    meta: dict[str, Any] = {"study": study, "source": source, "note": note}
+    if with_hub is not None:
+        meta["with_hub"] = with_hub
     path.write_text(json.dumps(meta, indent=2) + "\n")
 
 

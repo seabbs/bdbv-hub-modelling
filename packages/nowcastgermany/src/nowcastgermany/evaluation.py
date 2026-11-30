@@ -25,7 +25,7 @@ horizons.
 it ends, the paper's 40-day truth (`rolling_truth`).
 `score_germany` scores both by `score_quantiles`, and `relative_scores`
 gives each model's pairwise relative skill, scaled to a reference:
-`randomwalknowcast` on the page, the hub's own baseline in the paper.
+`randomwalknowcast` on the page and in the paper.
 `paper_forecasts` writes the forecasts as the paper's long table.
 """
 
@@ -203,10 +203,11 @@ class GermanyConfig:
     baseline : str
         The model the page's relative scores divide by.
     paper_baseline : str
-        The model the paper's relative scores divide by, the hub's own.
+        The model the paper's relative scores divide by.
     daily_baseline : str
-        The model relative scores on daily counts divide by (`baseline`
-        gives no daily rows).
+        The model the checkpoint comparisons' relative scores on daily
+        counts divide by (`nowcastgermany.checkpoint`); the paper's daily
+        scores divide by `paper_baseline`.
     hidden : tuple of str
         Models switched off on the page until the reader switches them on.
     plot_every : int
