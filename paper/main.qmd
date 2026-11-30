@@ -83,8 +83,8 @@ Teams without the capacity to set up specialist models could also use them direc
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
   - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial].
-    Models that do well on simulations like those they were trained on can fail to generalise to unseen simulators or real data [@Palmer2026].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
+  - Models that do well on simulations like those they were trained on can fail to generalise to unseen simulators or real data [@Palmer2026].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned biases to the attention scores, so the model knows which series are related, such as a count and its reporting delays, or a place and the region that contains it [@Woo2024; @Yang2022].
   - Key references: [@mcgough2020nowcasting; @gunther2021nowcasting; @Wolffram2023; @Ansari2024; @Das2024a; @Woo2024; @Rasul2023; @Garza2023; @Aksu2024; @Shchur2025; @Kalahasti2026; @Dudley2025].
@@ -684,7 +684,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
 - **Limitations of the evaluation.**
   - We used one foundation model, one source of synthetic data and two case studies.
     However, the case studies differ in pathogen, reporting system and cadence.
-    Scores on held-out simulations may overstate performance on real data, as models that do well in distribution can fail on unseen simulators or real data [@Palmer2026].
+  - Scores on simulations from the same grid as the training data may overstate performance on real data [@Palmer2026].
+    The two case studies test this.
   - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period, so it does not test a new reporting system or wave.
     We also reviewed the development period when setting the simulation grid (Methods, *Synthetic data generation*).
   - The German hub comparison is retrospective, against the teams' real-time submissions [@Wolffram2023].
