@@ -13,18 +13,16 @@ Two sources give samples of the rounds.
   kept.
 - `release_samples`: our models a round did not submit, from that
   round's release (`round-<reference date>` on our repository), whose
-  `hub.zip` holds every model's forecast in the hub's format. The
-  submission ledger's table says which model went out under each hub id,
-  and those models are left to the hub's copy.
+  `hub.zip` holds every model's forecast in the hub's format.
   `write_release_samples` writes them for the workflow, and
-  `round_samples` reads them back. `submitted` gives the ledger's
-  table: which model went out under each hub id each round.
+  `round_samples` reads them back. `submitted` gives the submission
+  ledger: which model went out under each hub id each round.
 
-Our models' forecasts are scored as issued where a round issued them,
-by one rule (`as_issued`, `choose_sources`):
+Our models' forecasts are scored as each round issued them
+(`as_issued`, `choose_sources`):
 
 - A round's submitted models are the hub's copy, named by the model the
-  ledger says went out under each hub id; its unsubmitted models are
+  ledger says went out under each hub id. Its unsubmitted models are
   that round's release.
 - Rounds before the first issued round, and models no round issues, are
   the release backtest's.
@@ -292,25 +290,10 @@ def as_issued(
 ) -> pd.DataFrame:
     """Return our models' forecasts as each round issued them.
 
-    Parameters
-    ----------
-    hub : pandas.DataFrame
-        Every team's samples from the hub (`hub_samples`).
-    releases : pandas.DataFrame
-        Our models' samples from the round releases (`release_samples`).
-    ledger : str or pathlib.Path, optional
-        The submission ledger's table (`submitted`); with none, no hub
-        copy is ours.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The sample columns and `source`. A hub id's rows of a round the
-        ledger says it submitted take the name of the model that went
-        out, `source` `hub`; where two hub ids sent one model in a round
-        (a fallback), the one whose first choice it was is kept. The
-        releases' rows are `release`, less any model and round the hub
-        gives. Hub teams' rows are left out.
+    The rule is in the module docstring. `source` is `hub` or `release`.
+    Where two hub ids sent one model in a round (a fallback), the hub id
+    whose first choice it was is kept. With no `ledger`, no hub copy is
+    ours.
     """
     if ledger is None:
         sent = pd.DataFrame(columns=["origin_date", "hub_id", "model", "own"])
@@ -343,26 +326,9 @@ def choose_sources(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Keep each model and round from one source: issued or the backtest.
 
-    Parameters
-    ----------
-    backtest : pandas.DataFrame
-        Release-backtest forecasts, each dated by its release, which
-        feeds a round (`round_of`).
-    issued : pandas.DataFrame
-        Our models' forecasts as issued (`as_issued`), dated by round.
-    finetuned_from : pandas.Timestamp, optional
-        The first round whose issued forecast of the fine-tuned model
-        (`FINETUNED`) counts. None keeps it on the backtest throughout.
-
-    Returns
-    -------
-    tuple of pandas.DataFrame
-        The backtest and issued rows kept. From the first issued round
-        on, a model some round issues is taken from the issued forecasts
-        only, so a round with no release leaves its unsubmitted models
-        out; earlier rounds, and models no round issues, keep the
-        backtest. The fine-tuned model's issued rows before
-        `finetuned_from` are dropped, and its backtest is kept there.
+    The rule is in the module docstring. A model some round issues is
+    issued only from the first issued round, so a round with no release
+    leaves its unsubmitted models out.
     """
     late = (
         issued["origin_date"] >= finetuned_from
