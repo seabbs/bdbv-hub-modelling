@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 import yaml
 
+from paperdata import ebola
 from paperdata.ebola import HUB_BASELINE
 from paperpipe.config import seed_of
 from paperpipe.studies import (
@@ -469,6 +470,38 @@ def test_ebola_scores_submitted_rounds_on_the_hub_copy(hub, tmp_path) -> None:
     assert "seabbs-rwnowcast" not in set(fc["model"])
     assert "team-a" in set(fc["model"])
     assert fc.loc[fc["model"] == "randomwalk", "value"].tolist() == [5.0]
+
+
+def test_ebola_leaves_out_our_hub_ids_in_rounds_the_ledger_omits(
+    hub, tmp_path
+) -> None:
+    # seabbs-rwnowcast also sent round 2026-10-31, which the ledger does
+    # not list: the walk stays on the backtest there, not a hub model.
+    ledger = _sent_walk(hub, tmp_path / "submissions.csv")
+    out = hub / "model-output" / "seabbs-rwnowcast"
+    sent = pd.read_csv(out / "2026-11-07-seabbs-rwnowcast.csv")
+    sent.assign(reference_date="2026-10-31", forecast_date="2026-10-27").to_csv(
+        out / "2026-10-31-seabbs-rwnowcast.csv", index=False
+    )
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=_backtest_at(tmp_path / "q.csv", ["2026-10-20"]),
+        submission_ledger=ledger,
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
+    assert "seabbs-rwnowcast" not in set(fc["model"])
+    rw = fc.loc[fc["model"] == "randomwalknowcast"].set_index("origin_date")
+    assert rw["value"].to_dict() == {
+        pd.Timestamp("2026-10-20"): 4.0,
+        pd.Timestamp("2026-11-07"): 3.0,
+    }
+
+
+def test_hub_ids_are_the_ledgers_or_none(hub, tmp_path) -> None:
+    ledger = _sent_walk(hub, tmp_path / "submissions.csv")
+    assert ebola.hub_ids(ledger) == {"seabbs-rwnowcast"}
+    assert ebola.hub_ids(None) == set()
 
 
 def test_ebola_fine_tuned_model_is_issued_only_from_its_start(
