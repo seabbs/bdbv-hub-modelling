@@ -94,6 +94,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run the held-out half of the dates, for the paper, into "
         "OUT/held-out.",
     )
+    gbt.add_argument(
+        "--targets",
+        nargs="+",
+        choices=de.TARGETS,
+        default=["7day"],
+        help="The views to forecast: the hub's 7-day sums, and for the "
+        "paper the daily counts too.",
+    )
 
     pst = sub.add_parser(
         "pairing-sensitivity",
@@ -165,6 +173,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="The checkpoint's release record (published.json), which the "
         "note names.",
     )
+    gun.add_argument(
+        "--targets",
+        nargs="+",
+        choices=de.TARGETS,
+        default=["7day"],
+        help="The views kept: the hub's 7-day sums, and for the paper the "
+        "daily counts too.",
+    )
 
     gsl = sub.add_parser(
         "stored-load",
@@ -214,6 +230,7 @@ def _backtest(args: argparse.Namespace) -> int:
             config.seed,
             max_delay=config.truth_delay,
             timings=timings,
+            targets=args.targets,
         ),
         triangle,
         config.truth_delay,
@@ -344,7 +361,9 @@ def _write_ours(
 
 def _units(args: argparse.Namespace) -> int:
     config = de.load_germany_config(args.config)
-    forecasts = gs.units_forecasts(args.units, config.split_date, config.models)
+    forecasts = gs.units_forecasts(
+        args.units, config.split_date, config.models, args.targets
+    )
     out = Path(args.out)
     _write_ours(forecasts, config, out)
     note = {

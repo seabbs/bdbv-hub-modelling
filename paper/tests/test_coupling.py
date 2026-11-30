@@ -112,9 +112,11 @@ def test_each_coupling_is_scored_against_the_trajectories_as_drawn(
     assert set(scores["coupling"]) == {"online", "independent", "comonotone"}
     assert "level" in summary
     assert "cover90" in summary
-    energy = summary.loc[summary["score"] == "log_energy"].set_index(
-        "coupling"
-    )["ratio"]
+    # The dummy Ebola study has a country, provinces and zones.
+    assert set(summary["level"]) == {"national", "provinces", "zones"}
+    energy = summary.loc[
+        (summary["score"] == "log_energy") & (summary["level"] == "provinces")
+    ].set_index("coupling")["ratio"]
     assert energy["online"] == pytest.approx(1.0)
     assert energy[["independent", "comonotone"]].notna().all()
 
@@ -143,4 +145,4 @@ def test_the_coupling_step_writes_its_scores_and_summary(
     )
     got = pd.read_csv(tmp_path / "coupling.csv")
     assert set(got["coupling"]) == {"online", "independent", "comonotone"}
-    assert set(got["level"]) == {"provinces"}
+    assert set(got["level"]) == {"national", "provinces", "zones"}

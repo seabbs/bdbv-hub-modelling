@@ -1029,6 +1029,18 @@ Held-out synthetic data scores by horizon. {{< meta results.synthetic.label >}} 
 Held-out synthetic data scores by location and stratum. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
+::: {#fig-synthetic-si-breakdown}
+![](build/figures/si/synthetic-si-breakdown.png)
+
+Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
+::: {#tbl-synthetic-level}
+{{< include build/tables/si/synthetic-scores-by-level.md >}}
+
+Held-out synthetic data scores by target and level, with WIS, coverage and the number of forecasts, relative to the random walk nowcast. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
 ### German nowcast hub
 
 ::: {#fig-germany-nowcasts}
@@ -1097,6 +1109,18 @@ German nowcast hub scores by horizon, on the hub's targets only. {{< meta result
 {{< include build/tables/si/germany-scores-by-location.md >}}
 
 German nowcast hub scores by location and stratum. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-breakdown}
+![](build/figures/si/germany-si-breakdown.png)
+
+German nowcast hub: relative WIS against the random walk nowcast for the 7-day sums and the daily counts (panels), overall and nationally, by state and by age group (columns); the hub teams give no daily counts. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#tbl-germany-level}
+{{< include build/tables/si/germany-scores-by-level.md >}}
+
+German nowcast hub scores by target and level, with WIS, coverage and the number of forecasts, relative to the random walk nowcast. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ### Ebola hub submissions
@@ -1182,6 +1206,18 @@ Ebola hub submissions scores by horizon. {{< meta results.ebola.label >}} {{< me
 {{< include build/tables/si/ebola-scores-by-location.md >}}
 
 Ebola hub submissions scores by location and stratum. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
+::: {#fig-ebola-si-breakdown}
+![](build/figures/si/ebola-si-breakdown.png)
+
+Ebola forecasting hub: relative WIS against the random walk nowcast, overall and for the country, provinces and health zones. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
+::: {#tbl-ebola-level}
+{{< include build/tables/si/ebola-scores-by-level.md >}}
+
+Ebola forecasting hub scores by target and level, with WIS, coverage and the number of forecasts, relative to the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 :::::

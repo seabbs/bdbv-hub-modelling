@@ -9,7 +9,12 @@ SIM_DIR holds the simulator's `counts-<seed>.csv.gz` and
 `settings-<seed>.csv`; only `--seeds` are read. OUT is the long sample
 table (`schema.md`); beside it go the observations as of each release,
 each series' grid cell and 98% delay, and each model's seconds per
-outbreak, named as `paperdata.synthetic.outputs` reads them. A model that
+outbreak, named as `paperdata.synthetic.outputs` reads them. Every
+outbreak is forecast under the default aggregation by every model, and
+the first `--aggregation-outbreaks` under each further one of
+`--aggregations` by the main text's models (`FURTHER_MODELS`), at the
+same origins, so the scores break down by aggregation at a fraction of
+the cost. A model that
 is not registered stops the run, and so does a fine-tuned checkpoint that
 cannot be fetched, so give the run a token, `GH_TOKEN=$(gh auth token)`.
 """
@@ -25,13 +30,17 @@ import pandas as pd
 
 from paperdata.synthetic import outputs
 from paperdata.synthetic_runner import (
+    AGGREGATIONS,
     COLUMNS,
+    DEFAULT_AGGREGATION,
     DRAW,
+    FURTHER_MODELS,
     MODELS,
     ORIGINS,
     evaluate,
     factor_table,
     first_draws,
+    further_outbreaks,
     hub_codes,
     models_by_name,
     observation_table,
@@ -66,6 +75,13 @@ def main() -> None:
     parser.add_argument("--draw", type=int, default=DRAW)
     parser.add_argument("--device", choices=("auto", "cpu"), default="auto")
     parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument(
+        "--aggregations",
+        nargs="*",
+        choices=list(AGGREGATIONS),
+        default=list(AGGREGATIONS),
+    )
+    parser.add_argument("--aggregation-outbreaks", type=int, default=8)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.device == "cpu":
@@ -83,30 +99,52 @@ def main() -> None:
 
     settings = pd.concat([pd.read_csv(p) for p in settings_files])
     tables, timings, observed, factors = [], [], [], []
+    further = [a for a in args.aggregations if a != DEFAULT_AGGREGATION]
+    spread = set(further_outbreaks(ids, args.aggregation_outbreaks))
     for outbreak in ids:
         rows = counts.loc[counts["outbreak"] == outbreak]
-        observed.append(observation_table(rows, outbreak, args.origins))
+        mine = [DEFAULT_AGGREGATION]
+        if outbreak in spread:
+            mine += further
+        observed.append(observation_table(rows, outbreak, args.origins, mine))
         factors.append(factor_table(rows, settings))
-        for model in models:
-            t0 = time.perf_counter()
-            table = evaluate(
-                rows, [model], args.origins, args.samples, args.seed
-            )
-            seconds = time.perf_counter() - t0
-            n = table["origin_date"].nunique()
-            logging.info(
-                "%s %s: %d origins in %.1f s", outbreak, model.name, n, seconds
-            )
-            tables.append(table)
-            timings.append(
-                {
-                    "outbreak": outbreak,
-                    "model": model.name,
-                    "n_places": rows["location"].nunique(),
-                    "origins": n,
-                    "seconds": seconds,
-                }
-            )
+        for aggregation in mine:
+            for model in models:
+                if (
+                    aggregation != DEFAULT_AGGREGATION
+                    and model.name not in FURTHER_MODELS
+                ):
+                    continue
+                t0 = time.perf_counter()
+                table = evaluate(
+                    rows,
+                    [model],
+                    args.origins,
+                    args.samples,
+                    args.seed,
+                    aggregation,
+                )
+                seconds = time.perf_counter() - t0
+                n = table["origin_date"].nunique()
+                logging.info(
+                    "%s %s %s: %d origins in %.1f s",
+                    outbreak,
+                    model.name,
+                    aggregation,
+                    n,
+                    seconds,
+                )
+                tables.append(table)
+                timings.append(
+                    {
+                        "outbreak": outbreak,
+                        "model": model.name,
+                        "aggregation": aggregation,
+                        "n_places": rows["location"].nunique(),
+                        "origins": n,
+                        "seconds": seconds,
+                    }
+                )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     out = pd.concat(tables, ignore_index=True) if tables else None
     if out is None or out.empty:

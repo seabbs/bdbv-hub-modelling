@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import scoringrules as sr
 
+from paperfigs.schema import with_keys
 from paperfigs.scores import STUDY_BASELINES
 
 __all__ = ["JOINT", "joint_scores", "relative_joint_scores"]
@@ -26,7 +27,14 @@ __all__ = ["JOINT", "joint_scores", "relative_joint_scores"]
 JOINT: Final = ("energy_log",)
 """The joint score, the energy score on log(x + 1) counts."""
 
-_KEYS: Final = ["study", "model", "location", "stratum", "origin_date"]
+_KEYS: Final = [
+    "study",
+    "model",
+    "location",
+    "stratum",
+    "target",
+    "origin_date",
+]
 
 
 def joint_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
@@ -46,8 +54,7 @@ def joint_scores(forecasts: pd.DataFrame) -> pd.DataFrame:
     fc = forecasts.loc[
         forecasts["sample_id"].notna() & forecasts["truth"].notna()
     ]
-    if "stratum" not in fc.columns:
-        fc = fc.assign(stratum="all")
+    fc = with_keys(fc)
     rows = []
     for key, one in fc.groupby(_KEYS, sort=True):
         if one["target_date"].nunique() < 2:

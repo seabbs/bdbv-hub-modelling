@@ -369,7 +369,15 @@ def _summary(a: argparse.Namespace) -> None:
     studies = {}
     for m, t in zip(a.meta, a.scores, strict=True):
         meta = read_meta(m)
-        studies[meta["study"]] = study_summary(meta, pd.read_csv(t), a.mode)
+        # The SI's breakdown table, which the same step writes.
+        levels = t.parent.parent / "si" / f"{meta['study']}-scores-by-level.csv"
+        studies[meta["study"]] = study_summary(
+            meta,
+            pd.read_csv(t),
+            a.mode,
+            breakdown=pd.read_csv(levels) if levels.exists() else None,
+            aggregation_outbreaks=a.aggregation_outbreaks,
+        )
     write_summary(
         a.out,
         a.mode,
@@ -634,6 +642,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
     # The validation set's size, the first simulations of its round.
     p.add_argument("--validation", type=int, default=None)
+    # Held-out outbreaks also forecast under each further aggregation.
+    p.add_argument("--aggregation-outbreaks", type=int, default=None)
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)

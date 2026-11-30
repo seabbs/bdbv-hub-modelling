@@ -12,12 +12,14 @@ import pandas as pd
 
 __all__ = [
     "DEFAULT_STRATUM",
+    "DEFAULT_TARGETS",
     "FORECAST_COLUMNS",
     "FORECAST_KEYS",
     "OBSERVATION_COLUMNS",
     "STUDIES",
     "validate_forecasts",
     "validate_observations",
+    "with_keys",
 ]
 
 STUDIES: Final = ("synthetic", "germany", "ebola")
@@ -26,11 +28,21 @@ STUDIES: Final = ("synthetic", "germany", "ebola")
 DEFAULT_STRATUM: Final = "all"
 """Stratum of a table without a `stratum` column."""
 
+DEFAULT_TARGETS: Final[dict[str, str]] = {
+    "synthetic": "weekly",
+    "germany": "7day",
+    "ebola": "weekly",
+}
+"""Target of each study's rows without a `target` column: the weekly
+totals of the synthetic study and the Ebola hub, and the German hub's
+7-day rolling sums."""
+
 FORECAST_KEYS: Final = (
     "study",
     "model",
     "location",
     "stratum",
+    "target",
     "origin_date",
     "target_date",
     "horizon",
@@ -50,6 +62,7 @@ OBSERVATION_COLUMNS: Final = (
     "study",
     "location",
     "stratum",
+    "target",
     "target_date",
     "as_of_date",
     "value",
@@ -57,11 +70,17 @@ OBSERVATION_COLUMNS: Final = (
 """Columns of the observation table, in order."""
 
 
-def _with_stratum(df: pd.DataFrame) -> pd.DataFrame:
-    """Add `stratum` as `DEFAULT_STRATUM` if the table has none."""
-    if "stratum" in df.columns:
-        return df
-    return df.assign(stratum=DEFAULT_STRATUM)
+def with_keys(df: pd.DataFrame) -> pd.DataFrame:
+    """Add the optional key columns a table lacks.
+
+    `stratum` is `DEFAULT_STRATUM` and `target` each study's entry in
+    `DEFAULT_TARGETS`.
+    """
+    if "stratum" not in df.columns:
+        df = df.assign(stratum=DEFAULT_STRATUM)
+    if "target" not in df.columns:
+        df = df.assign(target=df["study"].map(DEFAULT_TARGETS))
+    return df
 
 
 def _check_columns(df: pd.DataFrame, columns: tuple[str, ...]) -> None:
@@ -99,10 +118,11 @@ def validate_forecasts(df: pd.DataFrame) -> pd.DataFrame:
     ValueError
         If a rule in `paper/schema.md` is broken.
     """
-    df = _with_stratum(df)
+    df = with_keys(df)
     _check_columns(df, FORECAST_COLUMNS)
     out = df.loc[:, list(FORECAST_COLUMNS)].copy()
     out["stratum"] = out["stratum"].astype(str)
+    out["target"] = out["target"].astype(str)
     _check_studies(out)
     for col in ("origin_date", "target_date"):
         out[col] = pd.to_datetime(out[col])
@@ -174,16 +194,24 @@ def validate_observations(df: pd.DataFrame) -> pd.DataFrame:
         If a column is missing or extra, a study is unknown, a value is
         negative or a count appears twice for one as-of date.
     """
-    df = _with_stratum(df)
+    df = with_keys(df)
     _check_columns(df, OBSERVATION_COLUMNS)
     out = df.loc[:, list(OBSERVATION_COLUMNS)].copy()
     out["stratum"] = out["stratum"].astype(str)
+    out["target"] = out["target"].astype(str)
     _check_studies(out)
     for col in ("target_date", "as_of_date"):
         out[col] = pd.to_datetime(out[col])
     if (out["value"].to_numpy(dtype=float) < 0).any():
         raise ValueError("Every value must be at least zero.")
-    keys = ["study", "location", "stratum", "target_date", "as_of_date"]
+    keys = [
+        "study",
+        "location",
+        "stratum",
+        "target",
+        "target_date",
+        "as_of_date",
+    ]
     if out.duplicated(keys).any():
         raise ValueError("An observation appears twice for one as_of_date.")
     return out

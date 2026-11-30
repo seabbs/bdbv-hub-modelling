@@ -49,6 +49,7 @@ from paperfigs.rows import (
     location_level,
     ours_figure,
 )
+from paperfigs.schema import DEFAULT_TARGETS
 from paperfigs.scores import (
     STUDY_BASELINES,
     pairwise_scores,
@@ -83,6 +84,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-factors",
             "si-factors-log",
             "si-wis-over-time",
+            "si-breakdown",
         ),
     },
     "germany": {
@@ -94,6 +96,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
+            "si-breakdown",
             "si-results-daily",
             "si-hub-pairwise",
         ),
@@ -107,6 +110,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
+            "si-breakdown",
             "si-results-crps",
         ),
     },
@@ -128,10 +132,16 @@ JOINT_STUDIES: Final = ("ebola",)
 """Studies whose sample trajectories are also scored jointly, by the fair
 energy score: the Ebola hub, whose submissions are trajectories."""
 
-MAIN_TABLES: Final = ("scores",)
-"""Main-text tables of every study; the synthetic study adds `grid`."""
+MAIN_TABLES: Final = ("scores", "breakdown")
+"""Main-text tables of every study: the overall scores and the key
+breakdown (`paperpipe.breakdowns.key_breakdown`); the synthetic study
+adds `grid`."""
 
-SI_TABLES: Final = ("scores-by-horizon", "scores-by-location")
+SI_TABLES: Final = (
+    "scores-by-horizon",
+    "scores-by-location",
+    "scores-by-level",
+)
 
 STUDY_SI_TABLES: Final[dict[str, tuple[str, ...]]] = {
     "germany": ("real-finetune",),
@@ -204,18 +214,31 @@ def _figures(
     variant_scores: pd.DataFrame | None = None,
     note: str = "",
 ) -> dict[str, Figure]:
-    # The main text and the other SI figures score the hub's target.
-    hub = HUB_TARGETS.get(study)
-    variants = rows_of_target(
-        scores if variant_scores is None else variant_scores, hub
+    from paperfigs.breakdowns import breakdown_figure
+    from paperpipe.breakdowns import breakdown_table
+
+    # Every target and level, against the random walk nowcast.
+    breakdown = breakdown_figure(
+        breakdown_table(drop_checkpoints(scores), split=split), study
     )
-    crps = None if crps_scores is None else rows_of_target(crps_scores, hub)
+    # The main text and the other SI figures score the hub's target, and
+    # the synthetic study its default aggregation (`DEFAULT_TARGETS`).
+    hub = HUB_TARGETS.get(study)
+    shown_target = hub or DEFAULT_TARGETS[study]
+    variants = rows_of_target(
+        scores if variant_scores is None else variant_scores, shown_target
+    )
+    crps = (
+        None
+        if crps_scores is None
+        else rows_of_target(crps_scores, shown_target)
+    )
     daily_fc = rows_of_target(forecasts, DAILY)
     daily_sc = rows_of_target(scores, DAILY)
-    forecasts = rows_of_target(forecasts, hub)
-    scores = rows_of_target(scores, hub)
-    observations = rows_of_target(observations, hub)
-    truth = rows_of_target(truth, hub)
+    forecasts = rows_of_target(forecasts, shown_target)
+    scores = rows_of_target(scores, shown_target)
+    observations = rows_of_target(observations, shown_target)
+    truth = rows_of_target(truth, shown_target)
     seed = int(nowcasts["seed"])
     models = place_models(
         forecasts["model"].unique(), nowcasts["models"][study]
@@ -240,7 +263,7 @@ def _figures(
     }
     factors = _factors(locations) if study == "synthetic" else None
     # The SI's fair-CRPS view of the draws, with every model.
-    extra = {}
+    extra = {"si-breakdown": breakdown}
     if "si-results-crps" in figure_names(study, "si"):
         every = model_order(drop_checkpoints(scores)["model"].unique())
         extra["si-results-crps"] = (
@@ -636,7 +659,10 @@ def score_tables(
     study's baseline, and to `REFERENCE` as well when the baseline is
     another model, and `pair_score` and `pair_log_score`, the pairwise
     relative skill on the natural and log scales (`pairwise_scores`).
-    With a `split`, every table is split by `period`.
+    With a `split`, every table is split by `period`. The breakdowns by
+    target and level (`paperpipe.breakdowns`) are against `REFERENCE`:
+    the main text's key breakdown (`<study>-breakdown`) and the SI's full
+    one (`<study>-scores-by-level`).
 
     Parameters
     ----------
@@ -662,10 +688,18 @@ def score_tables(
     list of pathlib.Path
         The tables written.
     """
+    from paperpipe.breakdowns import breakdown_table, key_breakdown
+
     baseline = baseline or STUDY_BASELINES[study]
-    # The tables score the hub's target; daily scores are in the SI's
-    # daily-nowcast section.
-    scores = rows_of_target(scores, HUB_TARGETS.get(study))
+    # The breakdowns hold every target, against the random walk nowcast.
+    levels = breakdown_table(
+        drop_checkpoints(drop_real_data(scores)), split=split
+    )
+    # The other tables score the hub's target; daily scores are in the
+    # SI's daily-nowcast section and the breakdowns.
+    scores = rows_of_target(
+        scores, HUB_TARGETS.get(study) or DEFAULT_TARGETS[study]
+    )
     every = scores
     scores = add_period(drop_checkpoints(drop_real_data(scores)), split)
     period = ["period"] if split is not None else []
@@ -677,6 +711,8 @@ def score_tables(
         si_dir / f"{study}-scores-by-location.csv": _table(
             scores, [*period, "location", "stratum"], baseline
         ),
+        main_dir / f"{study}-breakdown.csv": key_breakdown(levels, study),
+        si_dir / f"{study}-scores-by-level.csv": levels,
     }
     if study == "synthetic":
         tables[main_dir / f"{study}-grid.csv"] = panel_grid(locations)
@@ -687,11 +723,27 @@ def score_tables(
     for path, table in tables.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(path, index=False)
-        text = to_markdown(table)
+        shown = table
+        if path.name == f"{study}-breakdown.csv":
+            shown = table.rename(columns=lambda c: _breakdown_column(study, c))
+        text = to_markdown(shown)
         if table.empty:
             text = PENDING.get(study, PENDING["germany"])
         path.with_suffix(".md").write_text(text)
     return list(tables)
+
+
+def _breakdown_column(study: str, column: str) -> str:
+    """Return a key breakdown column's name as the main text shows it."""
+    from paperfigs.breakdowns import target_label
+
+    if column == "model":
+        return "Model"
+    if column == "all":
+        return "All aggregations" if study == "synthetic" else "Overall"
+    if study == "synthetic":
+        return target_label(study, column).replace("\n", " ")
+    return column[:1].upper() + column[1:]
 
 
 def to_markdown(table: pd.DataFrame, digits: int = 3) -> str:

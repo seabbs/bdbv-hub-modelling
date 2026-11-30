@@ -309,6 +309,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 
 - **Random walk nowcast.**
   - The random walk nowcast nowcasts recent weeks with our port of baselinenowcast, which we extended to releases more than a day apart, and forecasts each nowcast draw with a random walk on the log scale [@Johnson2025] (@fig-design B; Supporting Information, *Baselines*).
+  - Within each week it pairs the draws of the places one level below the country, such as provinces or states, with a rolling Gaussian copula, so that sums over those places are not too narrow (Supporting Information, *Correlated trajectories*).
   - Key references: [@Johnson2025].
 
 - **Renewal models.**
@@ -350,9 +351,18 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Key references: [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx; @gneitingStrictlyProperScoring2007; @gneitingProbabilisticForecastsCalibration2007; @sherrattPredictivePerformanceMultimodel2023].
 
 - **Forecast origins and truth.**
-  - We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.
   - We scored each reference date against its count as reported $T$ days later (the rolling truth), with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
     $T$ uses each simulation's full reporting history, so it can differ from the maximum delay the models were given, which is estimated only from the releases up to each cut-off (Model inputs).
+
+- **Data aggregations and levels.**
+  - We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
+  - We also forecast {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, spread over the seeds, under each other data aggregation the model takes, at the same origins.
+    The models forecast under them were the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model.
+  - The other aggregations are weekly totals from weekly counts released weekly, and weekly totals, 7-day rolling sums ending each day and daily counts from daily counts released daily.
+  - The 3-day steps, totals and rolling sums used in training have no forecast path in the model, so we did not score them.
+  - We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
+  - The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
+  - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
 :::
 
 ### Case study 1: German nowcast hub
@@ -368,6 +378,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Targets.**
   - The hub's target is the 7-day sum ending on each day from the nowcast date to 28 days before it.
   - We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
+  - As the hub's evaluation did, we report scores overall and nationally, by state and by age group, for each target [@Wolffram2023].
   - We also scored the daily counts of our models and the random walk nowcast, which the hub teams do not forecast (Supporting Information, *Daily nowcasts*).
 
 - **Scoring.**
@@ -386,46 +397,43 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 ::: {.callout-note title="Plan"}
 - **Data and submissions.**
-  - We used the Ebola forecasting hub's weekly confirmed cases by symptom onset, with every release, by country, province and health zone.
-  - We excluded the hub's first release, of 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
+  - We used the Ebola forecasting hub's confirmed cases by symptom onset, by country, province and health zone, with every weekly release.
+    Each release gives daily counts by onset date, observed and imputed, as well as the hub's weekly targets.
+  - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
-  - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only.
-  - The hub's rounds before the fine-tuned model's first submission are the development rounds, scored retrospectively (@fig-design C).
+  - The fine-tuned model is the reported checkpoint (Fine-tuning), at {{< meta results.training.reported >}} simulations, trained on simulations only.
+  - The hub's rounds before the fine-tuned model's first submission, on 1 December 2026, are the development rounds, scored retrospectively (@fig-design C).
     The rounds from its first submission are the test rounds, scored prospectively.
-  - The development rounds set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
+  - The development rounds set the settings of the random walk nowcast's copula (Baselines; Supporting Information, *Choices tuned on development data*).
   - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on the development rounds, to decide whether it could be submitted.
 
 - **Forecasting.**
-  - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay.
-  - We therefore set the maximum delay to 42 days for every model, as in our submissions, so all are compared as the hub scores them (Supporting Information, *Lag count*).
-  - Each block holds the country, its provinces and their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums.
-  - The fine-tuned model makes two forecasts at each nowcast date, as all zones together exceed the block size that fits in GPU memory (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
+  - When we began submitting to the hub, too few onset dates had settled to estimate the maximum delay.
+    We therefore set it to 42 days for every model, from our experience modelling the outbreak [@BVDOutbreakSize] and inspection of the hub's data, as in our submissions, so all are compared as the hub scores them (Supporting Information, *Lag count*).
+  - Each block holds the country, its provinces and their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums, as in the other studies (Model inputs).
+  - Unlike in the other studies, the fine-tuned model makes two forecasts at each nowcast date, as all zones together exceed the block size that fits in GPU memory (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
   - One is a single block of the country, all provinces and the active health zones.
     A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
   - The other is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
   - The country, provinces and active zones take their forecast from the single block, and every other zone from its province's block.
   - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
-  - The hub does not require forecasts to add up across levels.
-    We paired the province draws of the random walk nowcast within each week with a rolling Gaussian copula, so their national forecast, the sum of the provinces for each sample, is not too narrow.
-    Chronos-2 submitted its own national forecast.
+  - The hub does not require forecasts to add up across levels, so Chronos-2 submitted its own national forecast, while the random walk nowcast's is the sum of its paired province draws (Baselines).
 
 - **Scoring.**
   - We scored as for held-out synthetic data, relative to the random walk nowcast, and compared with the other submissions, except as below.
   - The hub's targets are weekly onset counts up to 3 weeks after the reference date.
     We scored every hub round, on the hub's own targets only, from 4 weeks before to 3 weeks after the reference date.
-  - Every model, ours and the hub teams', forecasts some targets and places only.
-    We therefore compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does, and report the country, provinces and zones apart [@bosse2022scoringutils].
+  - Every model forecasts only some targets and places, so we compared models by pairwise relative skill on the forecasts each pair shares, and report scores overall and for the country, provinces and zones separately [@bosse2022scoringutils].
   - From 7 November 2026, the first round whose forecasts we saved as a release, we scored our models on their forecasts as issued.
     A submitted model's forecast is its hub submission, and an unsubmitted model's is its forecast in that round's release.
   - We scored our other forecasts retrospectively, each forecasting a round from the last release before the round closed.
     These are every model's forecasts of earlier rounds, the Chronos-2 models we did not run in the rounds, and the fine-tuned model before its first submission.
-  - We started forecasting at the first release with at least two usable releases up to it, so the random walk nowcast can estimate its delay.
-  - We scored each week against its count in the first release at least $T$ days after the week ends, with $T$ the 98% point of the hub data's national reporting delay, which here differs from the maximum delay.
-    By then nearly all of a week's cases are reported, so the truth changes little afterwards while every round can still be scored.
+  - $T$ is the 98% point of the hub data's national reporting delay, which here differs from the maximum delay, and each week is scored against the first release at least $T$ days after the week ends.
     $T$ is part of the scoring rule, not a choice tuned on the data.
   - We scored retrospective forecasts on 1,000 draws with common random numbers, and issued forecasts, ours and the hub teams', on their 100 trajectories, taking the hub teams' quantiles from their samples.
-  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against forecasts scored on 100 draws, the hub teams' and our issued ones, which the fair CRPS checks [@Ferro2014; @Zamo2018] (Supporting Information, *Ebola hub submissions*).
-  - We scored the national sum and the provinces by the CRPS and 90% coverage, and the joint forecast by the energy score [@Gneiting2008], which is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
+  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against forecasts scored on 100 draws, the hub teams' and our issued ones.
+    In the Supporting Information we therefore also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (*Scoring*; *Ebola hub submissions*).
+    The energy score is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::
 
@@ -563,6 +571,12 @@ Held-out synthetic data, one row per model ranked by score, the validation simul
 On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
 The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons].
 
+::: {#tbl-synthetic-breakdown}
+{{< include build/tables/main/synthetic-breakdown.md >}}
+
+Held-out synthetic data: WIS relative to the random walk nowcast for each data aggregation, and pooled over them on the outbreaks and models every aggregation has, over every level (Supporting Information, *Held-out synthetic data*). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
 ### Performance on the German COVID-19 hospitalisation nowcast hub
 
 ::: {.callout-note title="Plan"}
@@ -586,12 +600,19 @@ German nowcast hub, every hub model with the random walk nowcast and the fine-tu
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
 It [outperformed / performed comparably to] the hub's models, ranking [X] of [X] (@fig-germany-hub).
 
+::: {#tbl-germany-breakdown}
+{{< include build/tables/main/germany-breakdown.md >}}
+
+German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, overall, nationally, by state and by age group (Supporting Information, *German nowcast hub*, for the daily counts). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
 ### Performance on the Ebola forecasting hub
 
 ::: {.callout-note title="Plan"}
 - **Rounds shown.**
   - We show every hub round, with the fine-tuned model's first submission marked, and give scores before and after it apart, as for the German periods.
   - Rounds before the first submission are retrospective for the fine-tuned model, and rounds after it are prospective.
+  - Scoring starts at the round of [date], the first release with at least two usable releases up to it, so the random walk nowcast can estimate its delay.
 
 - **Hub submissions shown.**
   - Our submitted renewal model is scored as one of the hub submissions.
@@ -619,6 +640,12 @@ Ebola forecasting hub, every hub submission with the random walk nowcast and the
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
 It [outperformed / performed comparably to] the other hub submissions and our renewal model, [before and after its first submission] (@fig-ebola-hub).
+
+::: {#tbl-ebola-breakdown}
+{{< include build/tables/main/ebola-breakdown.md >}}
+
+Ebola forecasting hub: WIS relative to the random walk nowcast, overall and for the country, provinces and health zones (Supporting Information, *Ebola hub submissions*). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
 
 :::::
 

@@ -23,6 +23,14 @@ models take theirs from each block's data
 The truth is the final simulated count of each place and week, with the
 country the sum of the places. `evaluate` runs the models and returns
 one long table of their samples, `quantile_level` empty.
+
+Each outbreak is forecast under the default aggregation and, for the
+further ones, as the runner is asked (`AGGREGATIONS`): the release
+cadence, the data the models take and the target scored, each as the
+deployed forecaster takes them. Every aggregation has the same origins.
+Its rows carry the aggregation as `target`; daily counts are each
+model's own daily quantiles (`daily_quantiles`), as the German study
+scores them, so a model without them has none.
 """
 
 from __future__ import annotations
@@ -32,6 +40,7 @@ import datetime as dt
 import logging
 import zlib
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -39,6 +48,7 @@ import numpy as np
 import pandas as pd
 from nowcastbaselines.randomwalk import RandomWalk
 from nowcasteval.backtest import run_forecasts
+from nowcasteval.scoring import QUANTILE_LEVELS
 from nowcastfoundation.finetune import (
     longest_delay_weeks,
     release_weekday,
@@ -47,22 +57,34 @@ from nowcastfoundation.finetune import (
     truth_delay_days,
     weekly_cutoffs,
 )
-from nowcastutils.base import NATIONAL, ForecastModel, ForecastTask, get_model
+from nowcastutils.base import (
+    NATIONAL,
+    ForecastModel,
+    ForecastTask,
+    ModelUnavailableError,
+    get_model,
+)
 from nowcastutils.dates import epiweek_end
 from nowcastutils.hierarchy import parent as parent_of
 
 __all__ = [
+    "AGGREGATIONS",
     "COLUMNS",
+    "DEFAULT_AGGREGATION",
     "FACTORS",
+    "FURTHER_MODELS",
     "HORIZONS",
     "HORIZON_WEEKS",
     "MIN_RELEASES",
     "MODELS",
     "OBSERVATION_COLUMNS",
+    "Aggregation",
+    "aggregation_model",
     "delay_quantile",
     "evaluate",
     "factor_table",
     "first_draws",
+    "further_outbreaks",
     "hub_codes",
     "longest_delay_weeks",
     "model_task",
@@ -111,10 +133,62 @@ ORIGINS: Final = 4
 DRAW: Final = 1
 """The observation draw of each simulation scored."""
 
+
+@dataclass(frozen=True)
+class Aggregation:
+    """One way the held-out outbreaks are given to the models and scored.
+
+    Attributes
+    ----------
+    releases : str
+        `weekly` (on the outbreak's weekday) or `daily` releases.
+    data : str
+        `daily` or `weekly` counts, the data the models take.
+    ends : str
+        `weekly`, targets ending on Saturdays, or `daily`, ending every
+        day (7-day rolling sums, or daily counts with `quantiles`).
+    quantiles : bool
+        Whether the targets are daily counts, each model's own daily
+        quantiles at `QUANTILE_LEVELS`.
+    """
+
+    releases: str
+    data: str
+    ends: str
+    quantiles: bool = False
+
+
+AGGREGATIONS: Final[dict[str, Aggregation]] = {
+    "weekly": Aggregation("weekly", "daily", "weekly"),
+    "weekly_counts": Aggregation("weekly", "weekly", "weekly"),
+    "weekly_daily_releases": Aggregation("daily", "daily", "weekly"),
+    "7day": Aggregation("daily", "daily", "daily"),
+    "daily": Aggregation("daily", "daily", "daily", quantiles=True),
+}
+"""The aggregations the deployed forecaster takes, by the `target` their
+rows carry: weekly totals from daily counts released weekly (the Ebola
+hub's data, the default), from weekly counts released weekly and from
+daily counts released daily; and from daily releases, 7-day rolling sums
+ending each day and daily counts (the German hub's targets). The
+training's 3-day steps, totals and rolling sums have no forecast path in
+the deployed forecaster, so they are not scored."""
+
+DEFAULT_AGGREGATION: Final = "weekly"
+"""The aggregation every outbreak is scored on."""
+
+FURTHER_MODELS: Final = (
+    "randomwalknowcast",
+    "foundation_zeroshot_complete",
+    "foundation_zeroshot",
+    "foundation",
+)
+"""The models the further aggregations run by default: the main text's."""
+
 COLUMNS: Final = (
     "study",
     "model",
     "location",
+    "target",
     "origin_date",
     "target_date",
     "horizon",
@@ -183,6 +257,7 @@ them."""
 OBSERVATION_COLUMNS: Final = (
     "study",
     "location",
+    "target",
     "target_date",
     "as_of_date",
     "value",
@@ -251,12 +326,28 @@ def origin_cutoffs(
     return cutoffs, [cutoffs[i] for i in picks]
 
 
+def _daily_cutoffs(counts: pd.DataFrame, last: str) -> list[str]:
+    """Return a release every day from the first report to `last`."""
+    first = pd.Timestamp(counts["report_date"].min())
+    return list(pd.date_range(first, last, freq="D").strftime("%Y-%m-%d"))
+
+
+def _target_ends(ref: dt.date, ends: str) -> tuple[str, ...]:
+    """Return the target end dates: Saturdays, or every day they span."""
+    weeks = [ref + dt.timedelta(weeks=h) for h in HORIZONS]
+    if ends == "weekly":
+        return tuple(w.isoformat() for w in weeks)
+    days = pd.date_range(weeks[0] - dt.timedelta(days=6), weeks[-1])
+    return tuple(days.strftime("%Y-%m-%d"))
+
+
 def outbreak_tasks(
     counts: pd.DataFrame,
     outbreak: str,
     n_origins: int,
     n_samples: int = 200,
     seed: int = 1,
+    aggregation: str = DEFAULT_AGGREGATION,
 ) -> list[ForecastTask]:
     """Return a task at each origin of one outbreak.
 
@@ -272,15 +363,22 @@ def outbreak_tasks(
         Sample trajectories per forecast.
     seed : int
         Seed of the tasks.
+    aggregation : str
+        A key of `AGGREGATIONS`: daily releases give a release every day
+        to the last origin, at the same origins, and daily ends a target
+        every day the weekly targets span.
 
     Returns
     -------
     list of ForecastTask
         One per origin. A single place is the country, with no provinces.
     """
+    agg = AGGREGATIONS[aggregation]
     cutoffs, origins = origin_cutoffs(counts, outbreak, n_origins)
     if not origins:
         return []
+    if agg.releases == "daily":
+        cutoffs = _daily_cutoffs(counts, origins[-1])
     weekly = _with_parents(releases(counts, "weekly", cutoffs), ["total"])
     daily = _with_parents(
         releases(counts, "daily", cutoffs), ["observed", "imputed"]
@@ -302,9 +400,7 @@ def outbreak_tasks(
                 target=target.reset_index(drop=True),
                 delays=None,
                 locations=provinces,
-                target_end_dates=tuple(
-                    (ref + dt.timedelta(weeks=h)).isoformat() for h in HORIZONS
-                ),
+                target_end_dates=_target_ends(ref, agg.ends),
                 n_samples=n_samples,
                 seed=seed,
                 target_history=weekly.loc[
@@ -367,13 +463,59 @@ def _with_parents(rows: pd.DataFrame, values: list[str]) -> pd.DataFrame:
     return pd.concat([rows, sums[list(rows.columns)]], ignore_index=True)
 
 
-def truth_table(counts: pd.DataFrame) -> pd.DataFrame:
-    """Return the final count of each place and week of an outbreak.
+def _daily_values(
+    counts: pd.DataFrame, vintages: Sequence[str], target: str
+) -> pd.DataFrame:
+    """Return each day's count, or 7-day sum, as each release reported it.
+
+    Days with no case reported yet are zeros, from the first onset to the
+    release's cut-off.
+
+    Returns
+    -------
+    pandas.DataFrame
+        `vintage`, `location`, `target_end_date` and `value`.
+    """
+    # Each place of age groups by place has its total, as the tasks do.
+    rows = _with_parents(
+        releases(counts, "daily", list(vintages)), ["observed", "imputed"]
+    )
+    first = pd.Timestamp(counts["reference_date"].min())
+    out = []
+    for (vintage, place), one in rows.groupby(["vintage", "location"]):
+        days = pd.date_range(first, str(vintage), freq="D")
+        series = (
+            one.set_index(pd.to_datetime(one["onset_date"]))["observed"]
+            .reindex(days, fill_value=0)
+            .astype(float)
+        )
+        if target == "7day":
+            series = series.rolling(7, min_periods=1).sum()
+        out.append(
+            pd.DataFrame(
+                {
+                    "vintage": vintage,
+                    "location": place,
+                    "target_end_date": days.strftime("%Y-%m-%d"),
+                    "value": series.to_numpy(),
+                }
+            )
+        )
+    return pd.concat(out, ignore_index=True)
+
+
+def truth_table(
+    counts: pd.DataFrame, target: str = DEFAULT_AGGREGATION
+) -> pd.DataFrame:
+    """Return the final count of each place and target of an outbreak.
 
     Parameters
     ----------
     counts : pandas.DataFrame
         The outbreak's triangle.
+    target : str
+        A key of `AGGREGATIONS`: weekly totals, or with daily ends each
+        day's count (`daily`) or 7-day sum (`7day`).
 
     Returns
     -------
@@ -381,14 +523,23 @@ def truth_table(counts: pd.DataFrame) -> pd.DataFrame:
         `location`, `target_end_date` and `truth`, the country included.
     """
     last = str(pd.Timestamp(counts["report_date"].max()).date())
-    rows = releases(counts, "weekly", [last])
+    if AGGREGATIONS[target].ends == "daily":
+        rows = _daily_values(counts, [last], target)
+        return rows.rename(columns={"value": "truth"})[
+            ["location", "target_end_date", "truth"]
+        ]
+    # Each place of age groups by place has its total, as the tasks do.
+    rows = _with_parents(releases(counts, "weekly", [last]), ["total"])
     return rows.rename(columns={"total": "truth"})[
         ["location", "target_end_date", "truth"]
     ]
 
 
 def sample_table(
-    forecasts: pd.DataFrame, truth: pd.DataFrame, outbreak: str
+    forecasts: pd.DataFrame,
+    truth: pd.DataFrame,
+    outbreak: str,
+    target: str = DEFAULT_AGGREGATION,
 ) -> pd.DataFrame:
     """Return the long sample table of one outbreak's forecasts.
 
@@ -400,16 +551,27 @@ def sample_table(
         Output of `truth_table`. Weeks it lacks have no cases.
     outbreak : str
         The outbreak's id, which labels its places.
+    target : str
+        The aggregation, its `target`.
 
     Returns
     -------
     pandas.DataFrame
-        Columns `COLUMNS`.
+        Columns `COLUMNS`. Rows with a `quantile` column in place of
+        `sample` are quantile forecasts.
     """
-    keep = ["model", "vintage", "location", "target_end_date", "sample"]
-    out = forecasts.loc[forecasts["as_of"].isna(), [*keep, "value"]]
-    out = out.rename(columns={"sample": "sample_id"})
-    out["quantile_level"] = np.nan
+    form = "quantile" if "quantile" in forecasts else "sample"
+    keep = ["model", "vintage", "location", "target_end_date", form]
+    if "as_of" in forecasts:
+        forecasts = forecasts.loc[forecasts["as_of"].isna()]
+    out = forecasts.loc[:, [*keep, "value"]]
+    if form == "sample":
+        out = out.rename(columns={"sample": "sample_id"})
+        out["quantile_level"] = np.nan
+    else:
+        out = out.rename(columns={"quantile": "quantile_level"})
+        out["sample_id"] = pd.array([pd.NA] * len(out), dtype="Int64")
+    out["target"] = target
     out = out.merge(truth, on=["location", "target_end_date"], how="left")
     out["truth"] = out["truth"].fillna(0.0)
     out["location"] = [series_label(outbreak, p) for p in out["location"]]
@@ -424,7 +586,10 @@ def sample_table(
 
 
 def observation_table(
-    counts: pd.DataFrame, outbreak: str, n_origins: int
+    counts: pd.DataFrame,
+    outbreak: str,
+    n_origins: int,
+    aggregations: Sequence[str] = (DEFAULT_AGGREGATION,),
 ) -> pd.DataFrame:
     """Return the weekly counts as of each release, and the final counts.
 
@@ -439,6 +604,12 @@ def observation_table(
         Its id.
     n_origins : int
         As `origin_cutoffs`. An outbreak with no origin has no rows.
+    aggregations : sequence of str
+        Keys of `AGGREGATIONS`, each the `target` of its rows. Every
+        aggregation's truth is read from the same weekly releases: the
+        weekly totals for weekly ends, and each day's count or 7-day sum
+        for daily ends, over the weeks a release's truth can need
+        (`longest_delay_weeks` and `HORIZON_WEEKS` before it).
 
     Returns
     -------
@@ -452,7 +623,9 @@ def observation_table(
         return pd.DataFrame(columns=list(OBSERVATION_COLUMNS))
     end = str(pd.Timestamp(counts["report_date"].max()).date())
     cutoffs = release_cutoffs(counts, outbreak)
-    rows = releases(counts, "weekly", sorted({*cutoffs, end}))
+    rows = _with_parents(
+        releases(counts, "weekly", sorted({*cutoffs, end})), ["total"]
+    )
     # Weeks with no case reported yet are zeros, from the first week to
     # the week of each release's cut-off.
     first = pd.Timestamp(rows["target_end_date"].min())
@@ -469,7 +642,7 @@ def observation_table(
         .reindex(pd.MultiIndex.from_tuples(full, names=keys), fill_value=0)
         .reset_index()
     )
-    out = pd.DataFrame(
+    weekly = pd.DataFrame(
         {
             "study": "synthetic",
             "location": [series_label(outbreak, p) for p in rows["location"]],
@@ -478,7 +651,33 @@ def observation_table(
             "value": rows["total"].astype(float),
         }
     )
-    return out[list(OBSERVATION_COLUMNS)]
+    vintages = sorted({*cutoffs, end})
+    span = dt.timedelta(weeks=longest_delay_weeks(counts) + HORIZON_WEEKS + 1)
+    parts = []
+    for name in aggregations:
+        if AGGREGATIONS[name].ends == "weekly":
+            parts.append(weekly.assign(target=name))
+            continue
+        days = _daily_values(counts, vintages, name)
+        recent = pd.to_datetime(days["target_end_date"]) >= (
+            pd.to_datetime(days["vintage"]) - span
+        )
+        days = days.loc[recent]
+        parts.append(
+            pd.DataFrame(
+                {
+                    "study": "synthetic",
+                    "location": [
+                        series_label(outbreak, p) for p in days["location"]
+                    ],
+                    "target": name,
+                    "target_date": days["target_end_date"],
+                    "as_of_date": days["vintage"],
+                    "value": days["value"],
+                }
+            )
+        )
+    return pd.concat(parts, ignore_index=True)[list(OBSERVATION_COLUMNS)]
 
 
 def model_task(model: ForecastModel, task: ForecastTask) -> ForecastTask:
@@ -511,12 +710,62 @@ def models_by_name(
     return models, skipped
 
 
+def further_outbreaks(ids: Sequence[str], n: int) -> list[str]:
+    """Return `n` of the outbreaks, evenly spread over them and their seeds.
+
+    The outbreaks forecast under each further aggregation; all of them
+    if there are no more than `n`.
+    """
+    ordered = sorted(ids)
+    if len(ordered) <= n:
+        return ordered
+    at = np.linspace(0, len(ordered) - 1, n)
+    return [ordered[i] for i in sorted({round(i) for i in at})]
+
+
+def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
+    """Return the model as it takes an aggregation's data.
+
+    With weekly counts, a foundation model takes the weekly releases
+    (source `weekly`); the walks keep the daily releases as their
+    snapshots, which they need.
+    """
+    if AGGREGATIONS[aggregation].data == "weekly" and hasattr(model, "source"):
+        return dataclasses.replace(model, source="weekly")  # type: ignore[type-var]
+    return model
+
+
+def _daily_quantiles(
+    model: ForecastModel, tasks: Sequence[ForecastTask]
+) -> pd.DataFrame:
+    """Return a model's own daily count quantiles of each task, if any."""
+    own = getattr(model, "daily_quantiles", None)
+    if own is None:
+        return pd.DataFrame()
+    frames = []
+    for task in tasks:
+        try:
+            got = own(task, tuple(QUANTILE_LEVELS))
+        except ModelUnavailableError as err:
+            log.warning("%s skipped %s: %s", model.name, task.vintage, err)
+            continue
+        if got is None or got.empty:
+            continue
+        frames.append(
+            got.rename(columns={"date": "target_end_date"}).assign(
+                model=model.name, vintage=task.vintage
+            )
+        )
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
 def evaluate(
     counts: pd.DataFrame,
     models: Sequence[ForecastModel],
     n_origins: int,
     n_samples: int = 200,
     seed: int = 1,
+    aggregation: str = DEFAULT_AGGREGATION,
 ) -> pd.DataFrame:
     """Forecast one outbreak at each origin and return the long table.
 
@@ -530,25 +779,34 @@ def evaluate(
         One outbreak's triangle, with its `outbreak` column.
     models : sequence of ForecastModel
         The models.
-    n_origins, n_samples, seed
+    n_origins, n_samples, seed, aggregation
         As `outbreak_tasks`.
 
     Returns
     -------
     pandas.DataFrame
-        Columns `COLUMNS`.
+        Columns `COLUMNS`, `target` the aggregation.
     """
     outbreak = str(counts["outbreak"].iloc[0])
-    tasks = outbreak_tasks(counts, outbreak, n_origins, n_samples, seed)
+    agg = AGGREGATIONS[aggregation]
+    tasks = outbreak_tasks(
+        counts, outbreak, n_origins, n_samples, seed, aggregation
+    )
     frames = []
     for model in models:
-        mine = [model_task(model, t) for t in tasks]
-        frames.append(run_forecasts([model], mine))
+        mine = aggregation_model(model, aggregation)
+        own = [model_task(mine, t) for t in tasks]
+        if agg.quantiles:
+            frames.append(_daily_quantiles(mine, own))
+        else:
+            frames.append(run_forecasts([mine], own))
     frames = [f for f in frames if not f.empty]
     if not frames:
         return pd.DataFrame(columns=list(COLUMNS))
     forecasts = pd.concat(frames, ignore_index=True)
-    return sample_table(forecasts, truth_table(counts), outbreak)
+    return sample_table(
+        forecasts, truth_table(counts, aggregation), outbreak, aggregation
+    )
 
 
 def factor_table(counts: pd.DataFrame, settings: pd.DataFrame) -> pd.DataFrame:

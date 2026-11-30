@@ -1044,9 +1044,11 @@ class PaperFlow:
             f" --{name}-selection {path}"
             for name, path in self._summary_selections().items()
         )
+        outbreaks = self.config["synthetic"]["aggregation_outbreaks"]
         return (
             f"{ft} --realdata-after {self.realdata_after} "
-            f"--validation {validation} --prefixes {prefixes}{chosen}"
+            f"--aggregation-outbreaks {outbreaks} --validation {validation} "
+            f"--prefixes {prefixes}{chosen}"
         )
 
     def held_out_placeholders(self, w: Wildcards) -> str:

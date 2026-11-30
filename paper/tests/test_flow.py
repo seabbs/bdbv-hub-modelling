@@ -353,16 +353,20 @@ def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
 # The trainer's validation set, as the summary is told it.
 VALIDATION = f"--validation {CONFIG['finetune']['holdout']}"
+# The outbreaks also forecast under each further data aggregation.
+OUTBREAKS = (
+    f"--aggregation-outbreaks {CONFIG['synthetic']['aggregation_outbreaks']}"
+)
 
 
 def test_summary_args_name_the_checkpoint_when_set() -> None:
     prefixes = f"{VALIDATION} {PREFIXES}"
     assert _flow().summary_args() == (
-        f" --realdata-after 2026-08-01 {prefixes}"
+        f" --realdata-after 2026-08-01 {OUTBREAKS} {prefixes}"
     )
     assert _flow(finetuned_record="n9/published.json").summary_args() == (
         "--finetuned-record n9/published.json --realdata-after 2026-08-01 "
-        f"{prefixes}"
+        f"{OUTBREAKS} {prefixes}"
     )
 
 
