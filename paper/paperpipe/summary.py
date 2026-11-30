@@ -56,9 +56,10 @@ QUOTED_MODELS: tuple[str, ...] = (
 BASELINE_MODELS: tuple[str, ...] = (*QUOTED_MODELS, REFERENCE)
 """Models whose scores against the study's baseline the text quotes."""
 
-RANKED_MODELS: tuple[str, ...] = ("foundation", REFERENCE, "seabbs-renewal")
+RANKED_MODELS: tuple[str, ...] = ("foundation", REFERENCE, "renewalbvd")
 """Models whose rank by pairwise skill the text quotes: the fine-tuned
-model, the random walk nowcast and our renewal hub model."""
+model, the random walk nowcast and the renewal model our renewal hub id
+tries first."""
 
 PENDING = "pending"
 """What a quoted number of a study the run has reads until it has scores,
