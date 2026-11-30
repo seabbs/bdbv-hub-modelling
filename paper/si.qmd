@@ -1290,7 +1290,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.
-- The comparison uses the Ebola development rounds, on which the copula's weight and prior were tuned (@tbl-tuned-choices).
+- The comparison uses every round of the Ebola release backtest, though the copula's weight and prior were tuned on the development rounds only (@tbl-tuned-choices).
 - The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.
 - The median rolling $\rho_p$ between provinces is [X] for `randomwalknowcast`, with [X] of [X] nowcasts falling back to the prior.
 - @tbl-coupling scores the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.
