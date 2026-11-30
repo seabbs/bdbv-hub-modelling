@@ -115,3 +115,22 @@ def test_a_unit_keeps_the_targets_asked_for(tmp_path: Path):
         [unit], "2022-02-10", ["randomwalknowcast"], ("7day", "daily")
     )
     assert sorted(stacked["target"].unique()) == ["7day", "daily"]
+
+
+def test_units_and_paper_write_the_targets_asked_for(tmp_path: Path):
+    from nowcastgermany import cli
+
+    config = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
+    unit = _unit(tmp_path / "reference", ("2021-11-22",))
+    out = tmp_path / "results"
+    args = ["units", str(unit), "--out", str(out), "--config", str(config)]
+    assert cli.main([*args, "--targets", "7day", "daily"]) == 0
+    forecasts = pd.read_csv(out / "forecasts.csv.gz")
+    assert sorted(forecasts["target"].unique()) == ["7day", "daily"]
+    scores = pd.read_csv(out / "scores.csv.gz")
+    assert len(scores) == len(score_germany(_rows("2021-11-22"), 40))
+    assert (
+        cli.main(["paper", "--config", str(config), "--results", str(out)]) == 0
+    )
+    paper = pd.read_csv(out / "paper-forecasts.csv.gz")
+    assert sorted(paper["target"].unique()) == ["7day", "daily"]

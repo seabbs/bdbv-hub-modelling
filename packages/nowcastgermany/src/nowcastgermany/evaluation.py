@@ -119,6 +119,7 @@ PAPER_COLUMNS: Final = (
     "model",
     "location",
     "stratum",
+    "target",
     "origin_date",
     "target_date",
     "horizon",
@@ -385,9 +386,14 @@ def fetch_germany(  # pragma: no cover - network
 
 
 def asof_sums(
-    triangle: pd.DataFrame, dates: Sequence[str], weeks: int = 8
+    triangle: pd.DataFrame,
+    dates: Sequence[str],
+    weeks: int = 8,
+    days: int = 7,
 ) -> pd.DataFrame:
     """Return the 7-day sums as each nowcast date's data gave them.
+
+    With `days=1`, each day's count instead (`hub_target`).
 
     Parameters
     ----------
@@ -397,6 +403,8 @@ def asof_sums(
         Nowcast dates.
     weeks : int
         How far back the sums go, from each nowcast date.
+    days : int
+        Days each sum spans: 7 for the hub's target, 1 for daily counts.
 
     Returns
     -------
@@ -411,7 +419,7 @@ def asof_sums(
         return pd.DataFrame(columns=cols)
     first = dt.date.fromisoformat(min(dates)) - dt.timedelta(weeks=weeks)
     ends = pd.date_range(first, max(dates), freq="D").date.astype(str)
-    sums = hub_target(triangle, list(ends))
+    sums = hub_target(triangle, list(ends), days=days)
     sums = sums.loc[sums["vintage"].isin(set(dates))].rename(
         columns={"vintage": "origin"}
     )
@@ -806,6 +814,9 @@ def score_germany(forecasts: pd.DataFrame, truth_delay: int) -> pd.DataFrame:
         `pool` (the paper's level, `national`, `states` or `age`).
     """
     cols = [*_KEYS, "target_end_date", "horizon", "truth", *SCORE_COLUMNS]
+    # The page scores the hub's 7-day sums; daily counts are the paper's.
+    if "target" in forecasts:
+        forecasts = forecasts.loc[forecasts["target"].fillna("7day") == "7day"]
     rows = forecasts.dropna(subset=["truth"]).assign(
         target=f"{truth_delay}-day"
     )
@@ -1037,8 +1048,9 @@ def paper_forecasts(forecasts: pd.DataFrame) -> pd.DataFrame:
     -------
     pandas.DataFrame
         `PAPER_COLUMNS`: `study` (`germany`), `model`, `location` (`DE` or
-        a state), `stratum` (an age group of Germany, or `all`),
-        `origin_date`, `target_date` (the last day of the 7-day sum),
+        a state), `stratum` (an age group of Germany, or `all`), `target`
+        (`7day`, the default, or `daily`, `TARGETS`), `origin_date`,
+        `target_date` (the last day of the 7-day sum, or the day),
         `horizon` (days), `quantile_level`, `sample_id` (empty), `value`
         and `truth`, at the hub's `QUANTILE_LEVELS` only, which the paper
         scores.
@@ -1047,12 +1059,18 @@ def paper_forecasts(forecasts: pd.DataFrame) -> pd.DataFrame:
         forecasts["quantile"].round(6).isin(QUANTILE_LEVELS)
     ]
     ages = ~forecasts["location"].isin({GERMANY, *STATES})
+    target = (
+        forecasts["target"].fillna("7day")
+        if "target" in forecasts
+        else pd.Series("7day", index=forecasts.index)
+    )
     return pd.DataFrame(
         {
             "study": "germany",
             "model": forecasts["model"],
             "location": forecasts["location"].where(~ages, GERMANY),
             "stratum": forecasts["location"].where(ages, "all"),
+            "target": target,
             "origin_date": forecasts["origin"],
             "target_date": forecasts["target_end_date"],
             "horizon": forecasts["horizon"],
