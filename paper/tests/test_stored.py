@@ -518,3 +518,20 @@ def test_the_finetune_set_carries_an_unstaged_checkpoint_s_settings(
     folder = stored.unpack(bundle, tmp_path / "stored" / "finetune")
     overlay = stored.overlay({"finetune": folder})
     assert overlay["finetuned_pin"] == str(folder / "checkpoint" / "n4800")
+
+
+def test_a_pinned_checkpoint_stages_the_finetune_set(tmp_path: Path) -> None:
+    # With no final run but a checkpoint the `_ft` models load (a pin),
+    # the finetune set is staged, so Pages keeps their rows.
+    seg = tmp_path / "stage" / "n4800"
+    seg.mkdir(parents=True)
+    (seg / "settings.json").write_text('{"hash": "abc"}')
+    config = copy.deepcopy(CONFIG)
+    config["final_run"] = None
+    config["finetuned_record"] = str(seg / "settings.json")
+    gates = {"synthetic": None, "simulations": None, "germany": False}
+    found = stored.staged_sets(config, "paper/results", **gates)
+    assert list(found) == ["finetune"]
+    assert "checkpoint/n4800/settings.json" in found["finetune"]
+    config["finetuned_record"] = None
+    assert stored.staged_sets(config, "paper/results", **gates) == {}
