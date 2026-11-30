@@ -28,8 +28,6 @@ import argparse
 import sys
 from pathlib import Path
 
-import yaml
-
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
 
@@ -39,14 +37,10 @@ from nowcastfoundation import selection  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
 
-PAPER_CONFIG = ROOT / "paper" / "workflow" / "config.yaml"
-
 
 def _config() -> dict:
     """Return the workflow's config with the paper's, as Snakemake reads it."""
-    config = runs.load_config()
-    config.update(yaml.safe_load(PAPER_CONFIG.read_text()))
-    return config
+    return runs.with_paper_config(runs.load_config())
 
 
 def _runs() -> dict[str, Path]:

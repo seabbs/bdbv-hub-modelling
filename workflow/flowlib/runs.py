@@ -22,6 +22,7 @@ import yaml
 from flowlib import grids, segments
 
 CONFIG = Path(__file__).parents[1] / "config.yaml"
+PAPER_CONFIG = Path(__file__).parents[2] / "paper" / "workflow" / "config.yaml"
 
 FINETUNE_CONFIG = (
     Path(__file__).parents[2]
@@ -132,6 +133,33 @@ def trained(config: Mapping[str, Any], found: Mapping[str, Run]) -> list[str]:
     if unknown:
         raise ValueError(f"train_runs names runs not in `runs`: {unknown}")
     return list(names)
+
+
+def merge_config(base: Mapping[str, Any], extra: Mapping[str, Any]) -> dict:
+    """Return `base` updated by `extra`, nested sections merged.
+
+    As Snakemake merges two `configfile:` loads; `base` is not changed.
+    """
+    out = copy.deepcopy(dict(base))
+    for key, value in extra.items():
+        if isinstance(value, Mapping) and isinstance(out.get(key), Mapping):
+            out[key] = merge_config(out[key], value)
+        else:
+            out[key] = copy.deepcopy(value)
+    return out
+
+
+def with_paper_config(
+    config: Mapping[str, Any], paper: Path = PAPER_CONFIG
+) -> dict:
+    """Return the workflow config with the paper's merged in.
+
+    As the workflow loads them (workflow/Snakefile), for scripts run
+    outside Snakemake.
+    """
+    if not paper.exists():
+        return dict(config)
+    return merge_config(config, yaml.safe_load(paper.read_text()) or {})
 
 
 def option(flag: str, value: object) -> str:
