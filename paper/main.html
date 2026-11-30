@@ -55,7 +55,7 @@ div.csl-indent {
 <link href="main_files/libs/quarto-html/quarto-syntax-highlighting-587c61ba64f3a5504c4d52d930310e48.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="main_files/libs/bootstrap/bootstrap.min.js"></script>
 <link href="main_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="main_files/libs/bootstrap/bootstrap-80cfaaadbd636737add31b9eb4ebb66e.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="main_files/libs/bootstrap/bootstrap-d387409dd495f78ddfe62d5279bc0297.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -434,12 +434,12 @@ Figure&nbsp;2: The study design. (A) What we fine-tune Chronos-2 on. Zero-shot C
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li>We held out a test set of simulations from development, and monitored training and chose the reported checkpoint on a separate validation set (Supporting Information, <em>Grid settings and checks</em>).</li>
-<li>We set each tuned choice on development data, apart from every scored set (Supporting Information, <em>Choices tuned on development data</em>).</li>
+<li>Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the 90 validation simulations chose the reported checkpoint and compared models.</li>
+<li>The 800 test simulations scored the final model (Supporting Information, <em>Grid settings and checks</em>).</li>
 <li>We report scores relative to the random walk nowcast.</li>
 <li>We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage <span class="citation" data-cites="bracherEvaluatingEpidemicForecasts2021 Bosse2023-sx">(<a href="#ref-bracherEvaluatingEpidemicForecasts2021" role="doc-biblioref">Bracher et al. 2021</a>; <a href="#ref-Bosse2023-sx" role="doc-biblioref">Bosse et al. 2023</a>)</span>.</li>
 <li>We scored with scoringrules, checked against scoringutils <span class="citation" data-cites="zanetta_scoringrules_2024 bosse2022scoringutils">(<a href="#ref-zanetta_scoringrules_2024" role="doc-biblioref">Zanetta and Allen 2024</a>; <a href="#ref-bosse2022scoringutils" role="doc-biblioref">Bosse et al. 2022</a>)</span>.</li>
-<li>We scored against the data as reported <span class="math inline">\(T\)</span> days later, with <span class="math inline">\(T\)</span> each simulation’s 98% reporting delay.</li>
+<li>We scored each reference date against its count as reported <span class="math inline">\(T\)</span> days later, with <span class="math inline">\(T\)</span> the simulation’s retrospective 98% reporting delay, so every date has the same time to be revised <span class="citation" data-cites="Wolffram2023">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>)</span>. <span class="math inline">\(T\)</span> uses each simulation’s full reporting history, so it can differ from the maximum delay the models were given, which sets their number of lagged series and is estimated only from the releases up to each cut-off (Methods, <em>Model inputs</em>).</li>
 <li>We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.</li>
 <li>Key references: <span class="citation" data-cites="bracherEvaluatingEpidemicForecasts2021 Bosse2023-sx gneitingStrictlyProperScoring2007 gneitingProbabilisticForecastsCalibration2007 sherrattPredictivePerformanceMultimodel2023">(<a href="#ref-bracherEvaluatingEpidemicForecasts2021" role="doc-biblioref">Bracher et al. 2021</a>; <a href="#ref-Bosse2023-sx" role="doc-biblioref">Bosse et al. 2023</a>; <a href="#ref-gneitingStrictlyProperScoring2007" role="doc-biblioref">Gneiting and Raftery 2007</a>; <a href="#ref-gneitingProbabilisticForecastsCalibration2007" role="doc-biblioref">Gneiting, Balabdaoui, and Raftery 2007</a>; <a href="#ref-sherrattPredictivePerformanceMultimodel2023" role="doc-biblioref">Sherratt et al. 2023</a>)</span>.</li>
 </ul>
@@ -459,23 +459,18 @@ Figure&nbsp;2: The study design. (A) What we fine-tune Chronos-2 on. Zero-shot C
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li>We used the German COVID-19 hospitalisation nowcast hub’s reporting triangle, nationally, by state and by age group (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> C).</li>
-<li>We compared with the hub’s models, relative to the hub’s baseline, and evaluated as the hub did.</li>
-<li>We scored as for held-out simulations, against the data as reported 40 days later, with 95% rather than 90% coverage as the hub’s quantiles have no 5% or 95% level <span class="citation" data-cites="Wolffram2023">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>)</span>.</li>
-<li>Our models saw only reports made within 40 days of each reference date, so they forecast the count the truth holds.</li>
-<li>We therefore set the maximum delay to 40 days for the zero-shot and fine-tuned models alike, rather than estimating it.</li>
-<li>Each block holds Germany with either its 16 states or its age groups, each with daily counts, daily lagged series and a series of 7-day rolling sums.</li>
-<li>The hub’s target is 7-day sums ending on each day from the nowcast date to 28 days before it.</li>
-<li>We scored the hub’s targets, and also our models’ forecasts up to 4 weeks after the nowcast date (Supporting Information, <em>German nowcast hub</em>).</li>
-<li>Each nowcast date is forecast once, so every 7-day sum comes from one forecast.</li>
-<li>Chronos-2 forecasts the 7-day rolling sums directly, so we read each 7-day sum from them rather than summing daily draws.</li>
-<li>We scored each model on its own quantiles at the hub’s seven levels.</li>
+<li>We used the German COVID-19 hospitalisation nowcast hub’s reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> C), and compared with the hub’s models.</li>
+<li>Each block holds Germany with either its states or its age groups.</li>
+<li>We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).</li>
+<li>The hub’s target is the 7-day sum ending on each day from the nowcast date to 28 days before it.</li>
+<li>We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, <em>German nowcast hub</em>).</li>
+<li>We also scored the daily counts of our models and the random walk nowcast, which the hub teams do not forecast (Supporting Information, <em>Daily nowcasts</em>).</li>
+<li>We scored as for held-out simulations, with <span class="math inline">\(T\)</span> set to 40 days as the hub did, and 95% rather than 90% coverage as the hub’s quantiles have no 5% or 95% level <span class="citation" data-cites="Wolffram2023">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>)</span>.</li>
+<li>Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub’s truth, rather than estimating it (Supporting Information, <em>Lag count</em>).</li>
+<li>We scored each model at the hub’s quantile levels of 2.5%, 10%, 25%, 50%, 75%, 90% and 97.5%.</li>
+<li>Chronos-2’s 21 quantiles do not include 2.5% or 97.5% (Foundation model), so we interpolated them linearly to the hub’s levels, with no sampling.</li>
+<li>The random walk nowcast gives samples, so we scored it on the quantiles of 1,000 draws with common random numbers.</li>
 <li>As <span class="citation" data-cites="Wolffram2023">Wolffram et al. (<a href="#ref-Wolffram2023" role="doc-biblioref">2023</a>)</span> did, we replaced one team’s erroneous values by its nowcast of the day before, and filled another’s missing 10% quantiles from a normal through its 2.5% and 25% quantiles.</li>
-<li>Chronos-2 gives quantiles directly, which we interpolated linearly to the hub’s levels, with no sampling.</li>
-<li>We scored the random walk nowcast, which gives samples, on the quantiles of 1,000 draws with common random numbers.</li>
-<li>One fine-tuned Chronos-2 model forecasts daily, 3-day and weekly data.</li>
-<li>We also scored our models’ daily counts directly from the daily series, relative to zero-shot Chronos-2 on the reporting triangle, as the hub teams give no daily forecasts (Supporting Information, <em>Daily nowcasts</em>).</li>
-<li>We developed the setup on nowcast dates before 10 February 2022, the development period, and scored those from then on, the test period.</li>
 <li>Key references: <span class="citation" data-cites="Wolffram2023 hospitalization_nowcast_hub_2025 Johnson2025 amaralPostprocessingWeightedCombination2025">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>; <a href="#ref-hospitalization_nowcast_hub_2025" role="doc-biblioref">KIT Metrics Lab et al. 2025</a>; <a href="#ref-Johnson2025" role="doc-biblioref">Kaitlyn E. Johnson et al. 2025</a>; <a href="#ref-amaralPostprocessingWeightedCombination2025" role="doc-biblioref">Amaral et al. 2025</a>)</span>.</li>
 </ul>
 </div>
