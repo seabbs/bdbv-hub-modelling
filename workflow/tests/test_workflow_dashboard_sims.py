@@ -510,6 +510,18 @@ def _page_dom(server, root, reference):
     return dom, got.stderr
 
 
+def test_a_browser_that_prints_no_page_fails_with_its_log(
+    root, tmp_path, monkeypatch
+):
+    # A browser that exits without the DOM, as a sandboxed Chromium does.
+    fake = tmp_path / "chromium"
+    fake.write_text("#!/bin/sh\necho 'No usable sandbox!' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("CHROMIUM", str(fake))
+    with pytest.raises(AssertionError, match="No usable sandbox!"):
+        _page_dom("http://127.0.0.1:9", root, {})
+
+
 def _german_entry():
     """A delay reference entry: two strata over 12 weeks."""
     import pandas as pd
