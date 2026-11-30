@@ -3,8 +3,8 @@
 `examples_figure` draws a few contrasting simulations of the grid, one
 panel each: the final daily counts by onset date, and the counts known at
 three release dates, so the reporting delay is visible. The workflow's
-`sim_examples` rule runs it on the development round's simulations
-(`synthetic.examples` in the workflow config); with no simulations it
+`sim_examples` rule runs it on one of the grid's training rounds
+(`synthetic.examples` in the paper config); with no simulations it
 draws a note of what it waits on.
 
 Usage: python -m paperfigs.sim_examples [--counts CSV...] [--settings CSV...]
@@ -117,7 +117,7 @@ def waiting_figure() -> Figure:
     ax.text(
         0.5,
         0.5,
-        "Not yet available: waits on the workflow's validation round.",
+        "Not yet available: waits on the grid's training round.",
         ha="center",
         va="center",
     )

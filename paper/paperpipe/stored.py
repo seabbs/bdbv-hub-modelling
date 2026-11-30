@@ -95,24 +95,28 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
     """Return each set's files: its name in the bundle and where it is made.
 
     Paths are as the config gives them (`$ROOT` unexpanded in the raw
-    config). The examples are the SI's picked seeds of the development
-    round.
+    config). The examples are the picked simulations' seeds of their
+    training round (`synthetic.examples.round` under `rounds_dir`).
     """
     synthetic = config["synthetic"]
     evidence = config.get("evidence") or {}
-    dev_sims = synthetic["simulations"]["development"]
+    picked = synthetic["examples"]
     seeds = sorted(
-        {str(sim).split("-")[0] for sim, _ in synthetic["examples"]["picks"]}
+        {
+            str(sim).split("-")[0]
+            for sim in [picked["main"], *(s for s, _ in picked["picks"])]
+        }
     )
+    rounds = config.get("rounds_dir")
+    folder = f"{rounds}/r{picked['round']}/sims" if rounds else None
     examples = {}
-    for seed in seeds if dev_sims else []:
+    for seed in seeds if folder else []:
         examples[f"examples/counts-{seed}.csv.gz"] = (
-            f"{dev_sims}/counts-{seed}.csv.gz"
+            f"{folder}/counts-{seed}.csv.gz"
         )
         examples[f"examples/settings-{seed}.csv"] = (
-            f"{dev_sims}/settings-{seed}.csv"
+            f"{folder}/settings-{seed}.csv"
         )
-    rounds = config.get("rounds_dir")
     runs_dir = config.get("runs_dir")
     runs = [
         config.get("live_run"),
@@ -136,7 +140,9 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
     found = {
         "synthetic": {
             "synthetic-dev.csv.gz": (
-                synthetic["forecasts"]["development"] if dev_sims else None
+                synthetic["forecasts"]["development"]
+                if synthetic["simulations"]["development"]
+                else None
             ),
         },
         "finetune": {

@@ -366,3 +366,22 @@ def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
             np.atleast_2d(got["target"]), np.atleast_2d(want["target"])
         )
         assert group_key(got, 7) == group_key(want, 7)
+
+
+def test_a_triangle_of_zeros_leaves_baselinenowcast_unavailable():
+    # With only zeros reported recently, baselinenowcast cannot fill the
+    # chain ladder: the model is unavailable for that task, so a backtest
+    # skips it, rather than failing the run (a sparse simulation).
+    from bdbvhub.models import get_model
+    from nowcastgermany.data import nowcast_tasks
+    from nowcastutils.base import ModelUnavailableError
+
+    tri = _triangle()
+    recent = tri["reference_date"] >= "2021-08-01"
+    zeros = tri.assign(confirm=tri["confirm"].where(~recent, 0))
+    task = nowcast_tasks(zeros, NOWCAST, 4, 7, horizons=HORIZONS)[0]
+    model = dataclasses.replace(
+        get_model("foundation_zeroshot_baselinenowcast"), sample=_capture([])
+    )
+    with pytest.raises(ModelUnavailableError, match="0s"):
+        model.forecast_both(task)
