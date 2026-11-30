@@ -314,7 +314,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `train_segment`: one segment on the GPU.
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
   A finished checkpoint is never retrained.
-- `evaluate_base`, `evaluate_checkpoint`: held-out losses, with `finetune.eval: offload`.
+- `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): held-out losses, with `finetune.eval: offload`.
   - The trainer only trains and saves an adapter snapshot at step 0.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
