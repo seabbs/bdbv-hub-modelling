@@ -305,7 +305,7 @@ The validation set is the round on which the trainer monitors its loss and choos
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-The Ebola case study is held out from model development but not blind (main text, Discussion).
+Every Ebola round before the fine-tuned model's first submission is development data (main text, Discussion).
 A few Ebola checkpoint scores were produced in error during development and were not used to choose models or settings.
 
 ### Fine-tuning
