@@ -501,8 +501,7 @@ def test_ebola_fine_tuned_model_is_issued_only_from_its_start(
 def test_ebola_takes_its_own_models_from_the_draws_backtest(
     hub, tmp_path
 ) -> None:
-    # The site's backtest has 100 draws; the paper's own run of its
-    # models has more, and replaces their rows.
+    # The paper's own run of its models replaces their site backtest rows.
     main = _backtest_at(tmp_path / "q.csv", ["2026-10-20"])
     draws = tmp_path / "draws.csv"
     frame = pd.read_csv(main)
