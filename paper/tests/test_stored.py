@@ -497,3 +497,24 @@ def test_the_finetune_set_carries_the_checkpoint_the_ft_models_loaded(
     config["finetuned_record"] = None
     found = stored.sets(config, "paper/results")["finetune"]
     assert not any(name.startswith("checkpoint/") for name in found)
+
+
+def test_the_finetune_set_carries_an_unstaged_checkpoint_s_settings(
+    tmp_path: Path,
+) -> None:
+    # A development build's newest saved checkpoint has no release
+    # record: the set carries its settings, which Pages pins.
+    seg = tmp_path / "train" / "n4800"
+    seg.mkdir(parents=True)
+    (seg / "settings.json").write_text('{"hash": "abc"}')
+    config = copy.deepcopy(CONFIG)
+    config["finetuned_record"] = str(seg / "settings.json")
+    found = stored.sets(config, "paper/results")["finetune"]
+    files = {k: v for k, v in found.items() if k.startswith("checkpoint/")}
+    assert files == {
+        "checkpoint/n4800/settings.json": str(seg / "settings.json")
+    }
+    bundle = stored.bundle("finetune", files, tmp_path / "out")
+    folder = stored.unpack(bundle, tmp_path / "stored" / "finetune")
+    overlay = stored.overlay({"finetune": folder})
+    assert overlay["finetuned_pin"] == str(folder / "checkpoint" / "n4800")
