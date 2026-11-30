@@ -276,8 +276,11 @@ The ablations are fine-tuned in the same way as the fine-tuned model but with no
 (B) Our two baselines, the random walk nowcast and the renewal models.
 The three renewal models pool the health zones, add the reproduction number estimates of BVDOutbreakSize, or fit each zone alone.
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
+The schematics in the inputs show complete counts, the nowcast's drawn days from the random walk nowcast, and the target with its lags reported so far.
 The nowcast is the random walk nowcast's median given to Chronos-2 as complete counts.
-Bars split the held-out simulations into validation and test rounds and the German data into development and test periods.
+The fine-tuned model trains on 6,400 simulations.
+Bars split the held-out simulations into a validation set of 90 simulations, which chooses the checkpoint, and a test set of 800, and the German data into development and test periods.
+The Ebola study has no development period and is held out from its first scored round on 27 June 2026.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
 On the held-out simulations Chronos-2 sets the maximum delay from the 98th percentile of the settling delays, or takes the whole release history if none have settled.
@@ -556,7 +559,7 @@ The fine-tuned model is trained on simulations only, so it never sees the BDBV t
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
   - From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past Ebola rounds to decide whether to submit it.
     Those rounds informed that decision, so only rounds after its first submission are prospective for it.
-    The German test period and the simulated test round were fixed in advance, so they are held out for every decision.
+    The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
 - **Strengths and limitations of the model and data.**
   - Fine-tuning ran on one machine, so it needs no shared compute, and the synthetic data can be tuned to a setting.
   - We could only fine-tune and forecast with blocks that fit in the memory of our available GPUs, which forced several approximations (Methods; Supporting Information, *Fitting in GPU memory*).
@@ -581,7 +584,7 @@ The fine-tuned model is trained on simulations only, so it never sees the BDBV t
   - Hub models fine-tuned on real surveillance data state no delay handling [@dhauser_fluchronos; @fluxengine_atlas].
   - Mantis and the UMass axial model use simulations to teach transmission dynamics to custom neural network architectures, while we use them to teach reporting delays to a general foundation model and keep its own forecasting [@Dudley2026; @umass_axial].
   - Mantis simulates single populations, with one final series per outbreak, no releases or revisions and delays as a weighted kernel over days rather than double interval censored distributions, while our grid simulates linked places and age groups, their releases and revisions, and the model nowcasts them jointly [@Dudley2026].
-  - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period, the BDBV data and a fresh simulated test round, and submitted to the Ebola hub in real time [@Dudley2026].
+  - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period, the BDBV data and a fresh simulated test set, and submitted to the Ebola hub in real time [@Dudley2026].
   - Domain knowledge enters our model in two ways, through the simulations and through the attention biases, which tell the model which series belong to which place and how places nest, rather than leaving it to learn these from the values [@Woo2024; @Yang2022].
     Whether each route improves the nowcasts and forecasts is to be filled in from the results and the sensitivity analyses.
   - This gives a case study for adding domain knowledge to foundation models in other fields where a well-tested generative model of the data exists.
