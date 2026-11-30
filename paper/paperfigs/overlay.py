@@ -28,16 +28,20 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nowcasteval.labels import model_label
 
-from paperfigs.style import _DASHES, INK, model_style
+from paperfigs.style import _DASHES, INK, TYPE, WIDTH_IN, model_style
 
 __all__ = ["INTERVAL", "nowcast_overlay", "overlay_quantiles"]
 
 INTERVAL: Final = (0.05, 0.95)
 """The central interval drawn around each median: 90%."""
 
-_WIDTH_IN: Final = 7.2
+_WIDTH_IN: Final = WIDTH_IN
 _PANEL_IN: Final = 1.75
-_SIZE: Final = {"tick": 7.0, "head": 7.5, "letter": 9.0}
+_SIZE: Final = {
+    "tick": TYPE["text"],
+    "head": TYPE["text"],
+    "letter": TYPE["letter"],
+}
 _TRUTH: Final = "#111111"
 _DATA: Final = "#8a8984"
 

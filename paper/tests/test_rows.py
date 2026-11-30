@@ -1,5 +1,6 @@
 """Results figures: one grid, one row per model, named once at the left."""
 
+from itertools import pairwise
 from pathlib import Path
 
 import matplotlib as mpl
@@ -41,7 +42,14 @@ from paperfigs.scores import (
     score_forecasts,
     shared_forecasts,
 )
-from paperfigs.style import FONTS, model_style, theme
+from paperfigs.style import (
+    DPI,
+    FONTS,
+    WIDTH_IN,
+    model_style,
+    save_figure,
+    theme,
+)
 from paperfigs.truth import attach_truth, rolling_truth
 
 SPLIT = pd.Timestamp("2022-02-10")
@@ -549,3 +557,59 @@ def test_captions_not_figures_name_the_checkpoint_and_the_part() -> None:
         caption = text[start : text.index("\n:::", start)]
         assert "{{< meta results.finetuned >}}" in caption
         assert f"{{{{< meta results.{study}.scope >}}}}" in caption
+
+
+def _texts(fig) -> list:
+    return [
+        t
+        for t in fig.findobj(mpl.text.Text)
+        if t.get_text().strip() and t.get_visible()
+    ]
+
+
+@pytest.mark.parametrize("kind", ["ours", "bars", "hub", "pairwise"])
+def test_figures_fit_the_journals_page_and_type(germany, kind) -> None:
+    # PLOS: at most 7.5 by 8.75 inches, text of 8 to 12 points.
+    with theme():
+        fig = {
+            "ours": lambda: ours_figure(germany, study="germany"),
+            "bars": lambda: ours_figure(germany, study="germany", style="bars"),
+            "hub": lambda: hub_figure(germany, study="germany"),
+            "pairwise": lambda: hub_figure(
+                germany, study="germany", method="pairwise"
+            ),
+        }[kind]()
+    assert fig.get_figwidth() == WIDTH_IN == 7.5
+    assert fig.get_figheight() <= 8.75
+    sizes = {t.get_fontsize() for t in _texts(fig)}
+    assert min(sizes) >= 8
+    assert max(sizes) <= 12
+    plt.close(fig)
+
+
+def test_tick_labels_do_not_touch(germany) -> None:
+    with theme():
+        fig = ours_figure(germany, study="germany")
+    fig.canvas.draw()
+    for ax in fig.axes:
+        boxes = sorted(
+            (t.get_window_extent().x0, t.get_window_extent().x1)
+            for t in ax.get_xticklabels()
+            if t.get_visible() and t.get_text() and t.get_rotation() == 0
+        )
+        assert all(a[1] < b[0] for a, b in pairwise(boxes))
+    plt.close(fig)
+
+
+def test_a_tiff_is_saved_as_the_journal_takes_it(germany, tmp_path) -> None:
+    from PIL import Image
+
+    with theme():
+        fig = ours_figure(germany, study="germany")
+        path = save_figure(fig, tmp_path / "Fig1.tif")
+    plt.close(fig)
+    with Image.open(path) as image:
+        assert image.mode == "RGB"
+        assert image.info["compression"] == "tiff_lzw"
+        assert round(float(image.info["dpi"][0])) == DPI == 300
+        assert image.size[0] == round(WIDTH_IN * DPI)

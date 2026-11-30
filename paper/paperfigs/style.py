@@ -15,21 +15,28 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from io import BytesIO
+from pathlib import Path
 from typing import Any, Final
 
 import matplotlib as mpl
 from matplotlib import font_manager
+from matplotlib.figure import Figure
 from nowcasteval.labels import MODEL_STYLES
 
 __all__ = [
+    "DPI",
     "FONTS",
     "INK",
     "MODEL_ORDER",
+    "TYPE",
+    "WIDTH_IN",
     "bar_style",
     "line_style",
     "model_order",
     "model_style",
     "point_style",
+    "save_figure",
     "theme",
 ]
 
@@ -56,18 +63,28 @@ _PALETTE: Final = (
 )
 
 _FACES: Final = (
-    "Helvetica",
     "Arial",
-    "Nimbus Sans",
+    "Helvetica",
     "Liberation Sans",
+    "Nimbus Sans",
     "DejaVu Sans",
 )
 
 FONTS: Final = tuple(
     f for f in _FACES if f in set(font_manager.get_font_names())
 ) or ("DejaVu Sans",)
-"""Installed sans-serif faces in order of preference: journals ask for
-Helvetica or Arial in figures, and the others stand in for them."""
+"""Installed sans-serif faces in order of preference: PLOS asks for Arial
+in figures, and Liberation Sans has Arial's metrics where it is missing."""
+
+WIDTH_IN: Final = 7.5
+"""Width of a full-width figure in inches, the widest PLOS takes."""
+
+TYPE: Final = {"text": 8.0, "letter": 10.0}
+"""Type sizes in points at final size: all text, and the bold panel
+letters. PLOS asks for 8 to 12 point."""
+
+DPI: Final = 300
+"""Resolution figures are saved at; PLOS asks for 300 to 600 dpi."""
 
 _GREYS: Final = ("#3d3c39", "#a3a198", "#c3c2b7")
 
@@ -198,3 +215,40 @@ def theme() -> Iterator[dict[str, str]]:
     }
     with mpl.rc_context(params):
         yield INK
+
+
+def save_figure(fig: Figure, path: Path | str, dpi: int = DPI) -> Path:
+    """Save a figure at its final size, by the format of `path`.
+
+    A `.tif` or `.tiff` is written as PLOS takes it: RGB without an alpha
+    channel, flattened, with LZW compression. Any other format is saved
+    as matplotlib does.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        The figure.
+    path : pathlib.Path or str
+        Where to write it.
+    dpi : int
+        Resolution of a raster format.
+
+    Returns
+    -------
+    pathlib.Path
+        The path written.
+    """
+    path = Path(path)
+    if path.suffix.lower() not in (".tif", ".tiff"):
+        fig.savefig(path, dpi=dpi)
+        return path
+    from PIL import Image
+
+    buffer = BytesIO()
+    fig.savefig(buffer, format="png", dpi=dpi)
+    buffer.seek(0)
+    with Image.open(buffer) as image:
+        flat = Image.new("RGB", image.size, "white")
+        flat.paste(image.convert("RGBA"), mask=image.convert("RGBA"))
+        flat.save(path, compression="tiff_lzw", dpi=(dpi, dpi))
+    return path

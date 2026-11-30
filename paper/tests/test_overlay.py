@@ -97,3 +97,18 @@ def test_quantiles_are_the_median_and_the_90_percent_interval(germany) -> None:
     assert (q["lower"] <= q["median"]).all()
     assert (q["median"] <= q["upper"]).all()
     assert overlay_quantiles(one.iloc[:0]).empty
+
+
+def test_overlay_fits_the_journals_page_and_type(germany) -> None:
+    fc, obs, truth = germany
+    fig = nowcast_overlay(fc, obs, truth, OURS, _rows(fc, 3), sharey=True)
+    assert fig.get_figwidth() == 7.5
+    assert fig.get_figheight() <= 8.75
+    sizes = {
+        t.get_fontsize()
+        for t in fig.findobj(plt.Text)
+        if t.get_text().strip() and t.get_visible()
+    }
+    assert min(sizes) >= 8
+    assert max(sizes) <= 12
+    plt.close(fig)
