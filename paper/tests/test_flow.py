@@ -12,7 +12,7 @@ import pytest
 import yaml
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
-from paperpipe.flow import HELD_OUT_INCLUDES, PaperFlow
+from paperpipe.flow import PaperFlow
 
 # The config the workflow passes the paper: the project workflow's, with
 # the paper's settings on top (workflow/Snakefile).
@@ -302,22 +302,34 @@ def test_truth_arguments_follow_the_config() -> None:
     assert flow.truth_rule_arg(_w("paper", "germany")) == ""
 
 
-def test_development_publishes_placeholders_for_the_held_out_study() -> None:
+def test_development_publishes_no_placeholders() -> None:
     flow = _flow()
-    held = flow.held_out_placeholders(_w("development", "germany")).split()
-    assert len(held) == len(HELD_OUT_INCLUDES)
-    assert all("/ebola-" in path for path in held)
+    assert flow.held_out_placeholders(_w("development", "germany")) == ""
     assert flow.held_out_placeholders(_w("paper", "germany")) == ""
 
 
-def test_outputs_have_the_ebola_tables_only_in_a_paper_run() -> None:
+def test_outputs_have_the_ebola_tables_in_both_runs() -> None:
     flow = _flow()
-    dev = flow.outputs(_w("development", "germany"))
-    paper = flow.outputs(_w("paper", "germany"))
-    assert not any("/ebola-" in path for path in dev)
-    assert any("/ebola-" in path for path in paper)
-    assert dev[0].endswith("development/evidence.yml")
-    assert flow.ebola_real_finetune(_w("development", "germany")) == []
+    for mode in ("development", "paper"):
+        out = flow.outputs(_w(mode, "germany"))
+        assert any("/ebola-" in path for path in out)
+    assert flow.ebola_real_finetune(_w("development", "germany"))
+
+
+def test_development_scores_every_ebola_round_so_far() -> None:
+    flow = _flow()
+    assert flow.limits(_w("development", "ebola")) == ""
+    assert flow.study_split("development", "ebola") == ""
+
+
+def test_a_paper_run_refuses_ebola_until_its_start_is_set() -> None:
+    with pytest.raises(ValueError, match="ebola_from"):
+        _flow().study_split("paper", "ebola")
+    config = copy.deepcopy(CONFIG)
+    config["heldout"]["ebola_from"] = "2026-12-07"
+    flow = PaperFlow(config, {}, "2026-08-01")
+    assert flow.study_split("paper", "ebola") == "--split 2026-12-07"
+    assert flow.limits(_w("development", "ebola")) == "--before 2026-12-07"
 
 
 def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
