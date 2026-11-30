@@ -4,7 +4,10 @@
 # Override any of these with `--config key=value`.
 
 # Simulation rounds to make or read, as round numbers.
-rounds: []
+# archie v2 run (local train-v2 only, not for a PR): the grid's
+# validation, training and test rounds, so a tick simulates and QCs them
+# all with the updated simulator.
+rounds: [33, 34, 35, 36, 37, 38, 39, 40, 41, 42]
 
 # Endpoint outputs (nowcastutils.endpoints): checkpoints, the
 # `chronos-main` record, the paper's stored input sets and a locally made
