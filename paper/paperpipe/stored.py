@@ -189,6 +189,34 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
     }
 
 
+def staged_sets(
+    config: Mapping[str, Any],
+    results: Path | str,
+    *,
+    synthetic: Any,
+    simulations: Any,
+    germany: Any,
+) -> dict[str, dict[str, str]]:
+    """Return the sets a run stages (`sets`), each where it has inputs.
+
+    `synthetic`, `simulations` and `germany` gate their sets, as the
+    workflow's development simulations, rounds folder and German results.
+    The finetune set is staged with a final run, or with a checkpoint the
+    `_ft` models load without one (a pin), so Pages keeps their rows.
+    """
+    gates = {
+        "synthetic": synthetic,
+        "finetune": config.get("final_run") or config.get("finetuned_record"),
+        "simulations": simulations,
+        "germany": germany,
+    }
+    return {
+        name: files
+        for name, files in sets(config, results).items()
+        if gates[name]
+    }
+
+
 def content_hash(files: Mapping[str, Path | str]) -> str:
     """Return the hash of the files' names and contents."""
     digest = hashlib.sha256()
