@@ -673,3 +673,20 @@ def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
     assert flow.progress_files("finetuned")["selection"] == (
         f"{tmp_path}/finetuned/train/selected.json"
     )
+
+
+def test_a_run_publishes_the_simulation_figures() -> None:
+    from paperpipe.evidence import SIM_LAYERS
+
+    flow = _flow()
+    outputs = flow.outputs(SimpleNamespace(mode="development"))
+    run = f"{CONFIG['results']}/development/figures"
+    assert f"{run}/main/sim-summary.png" in outputs
+    assert f"{run}/si/sim-examples.png" in outputs
+    assert set(SIM_LAYERS) == {
+        "infections",
+        "observation",
+        "delays",
+        "reporting",
+        "strata",
+    }
