@@ -19,9 +19,9 @@ Simulation and fine-tuning run on our own CPU and GPU machines, never on CI.
    ```
 
 2. **Run the development paper.**
-   `task workflow:paper` runs the development target and renders the paper into `paper/results/development/`.
-   `task paper` does the same and also copies the result into `docs/paper/`, as the Site workflow does.
-   Add `-- -n` to any task for a dry run that lists the jobs without running them.
+   `task workflow:paper` runs the development target, renders the paper and copies it into `docs/paper/`.
+   `task paper` is the same command.
+   It needs Quarto and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN` or a `gh` login).
 
 3. **View the dashboards.**
    `task workflow:monitor` serves the job monitor on `MONITOR_HOST:MONITOR_PORT` (default `127.0.0.1:8795`).
@@ -29,12 +29,13 @@ Simulation and fine-tuning run on our own CPU and GPU machines, never on CI.
    `task workflow:dashboard` serves the fine-tuning dashboard on its own, on `127.0.0.1:8765` by default.
 
 4. **Release by hand.**
-   Preview with `DRY_RUN=1`, then run the task.
-   For example, `DRY_RUN=1 task workflow:release-checkpoint RUN=finetuned`.
+   Preview with `DRY_RUN=1`, then run the task without it.
+   For example, `task workflow:release-checkpoint RUN=finetuned DRY_RUN=1`.
 
-5. **Render the paper.**
-   `task workflow:render MODE=development` renders from results you already have and runs only what is missing.
-   `task paper:preview` renders from a local build, else downloads the Site workflow's build, with no workflow run.
+5. **Render the paper again.**
+   `task workflow:render MODE=development` renders `paper/main.qmd` and `paper/si.qmd` from that mode's results, running only what is missing.
+   It does not copy into `docs/`.
+   `task paper:preview` renders from a local build, else from the Site workflow's build, with no workflow run.
 
 ## Tasks
 
