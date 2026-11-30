@@ -277,7 +277,9 @@ The ablations are fine-tuned in the same way as the fine-tuned model but with no
 The three renewal models pool the health zones, add the reproduction number estimates of BVDOutbreakSize, or fit each zone alone.
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
 The nowcast is the random walk nowcast's median given to Chronos-2 as complete counts.
-Notes give the data a model is scored on where it differs.
+Bars split the held-out simulations into validation and test rounds and the German data into development and test periods, the dashed parts held out until the final model.
+Marks over a part, or notes, give the data a model is scored on where it differs.
+On the held-out simulations the maximum delay is the 98th percentile of the settling delays, or the whole release history if none have settled.
 Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig-design}
 
 ### Evaluation on held-out synthetic data
