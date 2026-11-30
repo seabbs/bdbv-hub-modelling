@@ -242,7 +242,11 @@ The attention biases are learned for a series and the other series of its place,
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lag series.
 A series has no bias to itself.
 Each relation has one learned bias per layer and head, added to the attention scores.
-(D) Forecasting with the fine-tuned model: one forward pass gives quantiles for each step, and each draw reads them at a uniform level u, giving a nowcast up to the latest data and a forecast after it.](figures/fig1-pipeline.svg){#fig-pipeline}
+(D) Forecasting with the fine-tuned model.
+One forward pass gives quantiles for each place and step.
+Each sample trajectory reads every cell's quantiles at a level, and a copula joins these levels across cells.
+At each forecast the copula is a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, picked by the energy score of each on forecasts at earlier releases.
+The trajectories give a nowcast up to the latest data and a forecast after it.](figures/fig1-pipeline.svg){#fig-pipeline}
 
 ### Baselines
 
