@@ -85,9 +85,9 @@ def rolling_truth(
         release_group=group,
         target_group=targets["group"].to_numpy(),
     )
-    value = obs["value"].to_numpy(dtype=float)
     out = targets.loc[:, _KEYS].copy()
-    out["truth"] = np.where(pick >= 0, value[np.maximum(pick, 0)], np.nan)
+    value = obs["value"].to_numpy()[np.maximum(pick, 0)]
+    out["truth"] = pd.Series(value, index=out.index).where(pick >= 0)
     return out.sort_values(_KEYS, ignore_index=True)
 
 
