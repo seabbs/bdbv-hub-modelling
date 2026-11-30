@@ -86,7 +86,7 @@ uv run --group paper snakemake <SCORE_CACHE>/germany-days/slots-<hash>.done    #
 | `Snakefile` | The entry point. |
 | `config.yaml` | Settings that are the same on every machine. |
 | `schemas/config.schema.yaml` | The settings' schema. An unknown or misspelt setting fails before any job runs. |
-| `rules/` | The rules: simulate, finetune, realdata, publish, score, report, monitor. |
+| `rules/` | The rules: simulate, finetune, evaluate, realdata, publish, score, report, monitor and paper. |
 | `flowlib/` | Their Python: settings, scheduling, scoring and the dashboard. |
 | `scripts/` | Scripts the rules and tasks run. |
 | `profiles/` | Snakemake profiles: `default`, `ssh`, `slurm` and `ci`. |
