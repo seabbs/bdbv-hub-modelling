@@ -919,6 +919,7 @@ LAYERS = [
                 None,
                 False,
             ),
+            ("withdrawn", "Share of the final count withdrawn", None, False),
         ],
         [
             "report_days",
