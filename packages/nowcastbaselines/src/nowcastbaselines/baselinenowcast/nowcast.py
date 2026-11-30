@@ -71,7 +71,7 @@ from jax import Array
 
 from nowcastbaselines.introductions import introduction_rates, silent_places
 from nowcastbaselines.pooling import pool_matrix, source_index
-from nowcastbaselines.walk import DailySteps, walk_noise, walk_variance
+from nowcastbaselines.walk import log_changes, walk_noise, walk_variance
 from nowcastutils.base import ModelUnavailableError
 from nowcastutils.snapshots import SnapshotArrays, week_sum, weekly_sums
 
@@ -491,7 +491,8 @@ class Origin:
     start : numpy.ndarray
         Week index where `randomwalk` starts, `[L]`.
     sigma : numpy.ndarray
-        Spread of the walk, `[L]`.
+        Spread of the walk's step of a week, `[L]`. With blocks of one
+        day it is that of each weekday's weekly changes.
     sigma_source : numpy.ndarray
         Index of the estimate behind each spread, `[L]`, as for
         `source_index`.
@@ -499,7 +500,7 @@ class Origin:
         Places with no case reported in the latest `walk_weeks` weeks,
         `[L]`.
     intro : numpy.ndarray
-        Weekly probability of an introduction, a first case or a
+        Probability of an introduction in a block, a first case or a
         re-introduction, pooled over the place's siblings
         (`introduction_rates`), `[L]`.
     errors : Errors or None
@@ -511,10 +512,6 @@ class Origin:
         Errors behind each fit, `[L, K]`.
     obs_source : numpy.ndarray or None
         Index of the estimate behind each fit, `[L, K]`.
-    steps : DailySteps or None
-        For blocks of one day, the walk's step mean and spread by the
-        weekday of the day stepped into; None where every step has mean
-        0 and spread `sigma`.
     """
 
     snap: SnapshotArrays
@@ -534,7 +531,6 @@ class Origin:
     size: np.ndarray | None = None
     obs_n: np.ndarray | None = None
     obs_source: np.ndarray | None = None
-    steps: DailySteps | None = None
 
     @property
     def start_nowcast(self) -> int:
@@ -662,7 +658,12 @@ def build_origin(
     reported = weekly_sums(snap, o)
     age = snap.cut[o] - np.arange(snap.week.size)
     point = week_nowcast(snap, o, fit.g, age, settings.max_delay)
-    own, pooled = _walk_spreads(reported, start, snap, fit.level, settings)
+    # The walk steps a week, `phases` blocks, whatever the block length,
+    # and its windows are `walk_weeks` weeks.
+    phases = 7 // snap.period
+    own, pooled = _walk_spreads(
+        reported, start, snap, fit.level, settings, phases
+    )
     # A variance of 0 or below is no estimate, so the place takes its
     # nearest parent's, as one without the level does.
     sigma_source = source_index(
@@ -691,7 +692,7 @@ def build_origin(
             f"{settings.min_level:g} or more cases a week."
         )
     sigma = np.sqrt(var)
-    k = settings.walk_weeks
+    k = settings.walk_weeks * phases
     silent = silent_places(reported, snap.cut_week(o), k)
     intro = introduction_rates(reported, start, snap.parent, k)
     origin = Origin(
@@ -704,30 +705,44 @@ def build_origin(
 
 
 def walk_changes(
-    reported: np.ndarray, start: np.ndarray, settings: Settings
+    reported: np.ndarray,
+    start: np.ndarray,
+    settings: Settings,
+    phases: int = 1,
 ) -> list[np.ndarray]:
-    """Return each place's weekly changes of log(1 + y) up to its start week.
+    """Return each place's weekly changes of log(1 + y) up to its start block.
 
     Parameters
     ----------
     reported : numpy.ndarray
-        Weekly reported counts, `[L, W]`.
+        Reported counts by block, `[L, W]`.
     start : numpy.ndarray
-        Start week of each place, `[L]`.
+        Start block of each place, `[L]`.
     settings : Settings
         Settings, for `walk_weeks`.
+    phases : int, default 1
+        Blocks in a week: 1 for blocks of 7 days, 7 for days, whose
+        weekly changes are those of each weekday.
 
     Returns
     -------
     list of numpy.ndarray
-        The changes of each place over the `walk_weeks` weeks ending at
-        its start week.
+        The changes of each place over a week, within the `walk_weeks`
+        weeks ending at its start block.
     """
-    diffs = []
+    window = _walk_window(reported, start, settings, phases)
+    return [log_changes(y, phases) for y in window]
+
+
+def _walk_window(
+    reported: np.ndarray, start: np.ndarray, settings: Settings, phases: int
+) -> list[np.ndarray]:
+    """Return each place's counts over the `walk_weeks` weeks to its start."""
+    out = []
     for n in range(reported.shape[0]):
-        lo = max(int(start[n]) - settings.walk_weeks + 1, 0)
-        diffs.append(np.diff(np.log1p(reported[n, lo : int(start[n]) + 1])))
-    return diffs
+        lo = max(int(start[n]) - settings.walk_weeks * phases + 1, 0)
+        out.append(reported[n, lo : int(start[n]) + 1])
+    return out
 
 
 def _walk_spreads(
@@ -736,17 +751,20 @@ def _walk_spreads(
     snap: SnapshotArrays,
     level: np.ndarray,
     settings: Settings,
+    phases: int = 1,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return each place's own and pooled walk variance, net of Poisson noise.
 
-    A variance of 0 or below, or NaN, is no estimate (`walk.walk_variance`).
+    The variance is that of a week's step, from the changes over a week
+    of the counts in blocks of `7 / phases` days (`walk_changes`). A
+    variance of 0 or below, or NaN, is no estimate (`walk.walk_variance`).
     """
     n_loc = reported.shape[0]
-    diffs = walk_changes(reported, start, settings)
-    noise = []
-    for n in range(n_loc):
-        lo = max(int(start[n]) - settings.walk_weeks + 1, 0)
-        noise.append(walk_noise(reported[n, lo : int(start[n]) + 1]))
+    diffs = walk_changes(reported, start, settings, phases)
+    noise = [
+        walk_noise(y, phases)
+        for y in _walk_window(reported, start, settings, phases)
+    ]
 
     def variance(members: np.ndarray) -> float:
         return walk_variance(

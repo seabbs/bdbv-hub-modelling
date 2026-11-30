@@ -502,6 +502,7 @@ so each sample is one trajectory.
 - The random walk starts every sample from the reported count of the latest week whose estimated share reported, the mean of $1 / \Gamma_p(c_o - t)$ over its days, is at least 0.95.
 - The random walk nowcast takes the nowcast draws for the weeks up to the cut-off.
   A partial cut-off week adds Poisson counts for its missing days, at the rate walked from the sample's nowcast of the latest full week in the 9 weeks to the cut-off that is at least 5% reported and has at least 5 reported cases itself.
+  A later week less than 5% reported keeps its reported count and adds Poisson counts for its unreported share at the walked rate, as its nowcast rests on almost nothing.
   Each sample then walks on from its own completed cut-off week.
 - A place with recent cases but no such week starts from its mean reported count over the 9 weeks to its latest complete week.
 - The random walk needs a week at least 95% reported in every place, and makes no forecast for the task otherwise.

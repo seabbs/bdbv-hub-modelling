@@ -18,11 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nowcastbaselines.randomwalk import (
-    RandomWalk,
-    RandomWalkNowcast,
-    _nowcast_steps,
-)
+from nowcastbaselines.randomwalk import RandomWalk, RandomWalkNowcast
 from nowcastgermany.data import nowcast_tasks, read_triangle
 from nowcastutils.base import NATIONAL, ForecastTask
 
@@ -177,7 +173,6 @@ def test_an_unstable_cut_off_anchor_moves_only_its_weekday(
     model = RandomWalkNowcast()
     model._start(task)
     origin = model._block_origin(task, 1, 5, True)
-    origin = dataclasses.replace(origin, steps=_nowcast_steps(origin))
     cw = origin.snap.cut_week(origin.o)
     point = np.asarray(origin.point, float).copy()
     a, labels = model.trajectories(origin, task, point)
