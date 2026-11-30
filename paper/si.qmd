@@ -205,7 +205,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 - Reporting shocks add backlogs or outages.
 - Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.
 - Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.
-- The share reported in error is a few percent in most strata, and at most half the final count.
+- The share reported in error is log-normal by stratum, with median 1.7% and 0.3% to 9% (5% to 95%), so a steady high error rate is rare and large over-reporting comes from short bursts instead.
 - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
 - Some cases are filed under a nearby reference day and moved later.
 - Corrections come on the system's next report day and can fall after the maximum reporting delay.
