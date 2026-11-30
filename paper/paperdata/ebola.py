@@ -259,23 +259,16 @@ def round_samples(path: str | Path) -> pd.DataFrame:
 def load(
     hub: str | Path,
     releases: str | Path | None = None,
-    taken: set[tuple[str, pd.Timestamp]] | None = None,
 ) -> pd.DataFrame:
     """Return every forecast's samples, with `truth` left empty.
 
     `hub` is a clone of the hub and `releases` our unsubmitted models'
     forecasts from the round releases (`round_samples`). A model and
-    round in both is taken from the hub. A model and round in `taken`
-    (already read from elsewhere, the release backtest) is left out of
-    the releases, so no round's samples are read twice.
+    round in both is taken from the hub.
     """
     parts = [hub_samples(hub)]
     if releases is not None:
-        rel = round_samples(releases)
-        if taken:
-            pairs = zip(rel["model"], rel["origin_date"], strict=True)
-            rel = rel.loc[[p not in taken for p in pairs]]
-        parts.append(rel)
+        parts.append(round_samples(releases))
     seen: set[tuple[str, pd.Timestamp]] = set()
     kept = []
     for part in parts:
