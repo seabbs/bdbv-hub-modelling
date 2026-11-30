@@ -137,10 +137,8 @@ def test_relative_scores_need_the_baseline() -> None:
         relative_scores(s)
 
 
-def test_baselines_differ_by_study() -> None:
-    assert STUDY_BASELINES["synthetic"] == "randomwalknowcast"
-    assert STUDY_BASELINES["germany"] == "KIT-frozen_baseline"
-    assert STUDY_BASELINES["ebola"] == "BDBVHub-baseline"
+def test_every_study_is_relative_to_the_random_walk_nowcast() -> None:
+    assert set(STUDY_BASELINES.values()) == {"randomwalknowcast"}
 
 
 def test_quantile_forecasts_are_scored_by_wis() -> None:
