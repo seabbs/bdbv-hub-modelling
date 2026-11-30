@@ -43,6 +43,9 @@ def test_dummy_synthetic_targets_are_the_aggregations_scored():
         "weekly_daily_releases",
         "7day",
         "daily",
+        "3day_steps",
+        "3day_totals",
+        "3day_rolling",
     }
 
 
@@ -112,6 +115,21 @@ def test_the_key_breakdown_is_by_level_or_by_aggregation(germany, synthetic):
     assert {"national", "states", "age groups"} <= set(de.columns)
     sy = key_breakdown(breakdown_table(synthetic), "synthetic")
     assert {TARGET_ALL, "weekly", "daily", "7day"} <= set(sy.columns)
+    three = {"3day_steps", "3day_totals", "3day_rolling"}
+    assert three <= set(sy.columns)
+
+
+def test_the_synthetic_breakdown_table_has_the_three_day_aggregations(
+    synthetic,
+):
+    table = breakdown_table(synthetic)
+    three = {"3day_steps", "3day_totals", "3day_rolling"}
+    assert three <= set(table["target"])
+    for target in three:
+        rows = table.loc[table["target"] == target]
+        assert set(rows["level"]) >= {LEVEL_ALL, "national"}
+        ref = rows.loc[rows["model"] == REFERENCE, "rel_score"]
+        assert ref.eq(1.0).all()
 
 
 def test_the_summary_quotes_each_breakdown_against_the_random_walk(germany):

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+import pytest
 from nowcastutils.base import NATIONAL
 from test_synthetic_runner import _Constant, _counts
 
@@ -41,6 +42,9 @@ def test_the_aggregations_are_those_the_forecaster_takes():
         "weekly_daily_releases",
         "7day",
         "daily",
+        "3day_steps",
+        "3day_totals",
+        "3day_rolling",
     }
     assert synthetic.DEFAULT_AGGREGATION == "weekly"
 
@@ -168,3 +172,161 @@ def test_places_of_age_groups_by_place_have_their_totals_everywhere():
         assert place in set(obs.loc[obs["target"] == target, "location"])
     truth = synthetic.truth_table(counts)
     assert "CD-01" in set(truth["location"])
+
+
+THREE_DAY = ("3day_steps", "3day_totals", "3day_rolling")
+
+
+@pytest.mark.parametrize("aggregation", THREE_DAY)
+def test_three_day_aggregations_have_daily_releases(aggregation):
+    counts = _counts(("P01", "P02"))
+    weekly = synthetic.outbreak_tasks(counts, "9-0001", 2, 10)
+    tasks = synthetic.outbreak_tasks(
+        counts, "9-0001", 2, 10, aggregation=aggregation
+    )
+    assert [t.vintage for t in tasks] == [t.vintage for t in weekly]
+    vintages = sorted(set(tasks[0].daily_history["vintage"]))
+    steps = np.diff(pd.to_datetime(vintages)).astype("timedelta64[D]")
+    assert (steps == np.timedelta64(1, "D")).all()
+
+
+@pytest.mark.parametrize("aggregation", ["3day_steps", "3day_totals"])
+def test_three_day_totals_end_on_the_origin_and_every_third_day(aggregation):
+    counts = _counts(("P01", "P02"))
+    weekly = synthetic.outbreak_tasks(counts, "9-0001", 1, 10)[0]
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 10, aggregation=aggregation
+    )[0]
+    ends = pd.to_datetime(list(task.target_end_dates))
+    assert pd.Timestamp(task.vintage) in ends
+    assert (np.diff(ends) == np.timedelta64(3, "D")).all()
+    # They span the weekly targets' days.
+    first = pd.Timestamp(weekly.target_end_dates[0]) - pd.Timedelta(days=6)
+    last = pd.Timestamp(weekly.target_end_dates[-1])
+    assert first <= ends.min() < first + pd.Timedelta(days=3)
+    assert last - pd.Timedelta(days=3) < ends.max() <= last
+
+
+def test_three_day_rolling_sums_end_on_every_day():
+    counts = _counts(("P01", "P02"))
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 10, aggregation="3day_rolling"
+    )[0]
+    seven = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 10, aggregation="7day"
+    )[0]
+    assert task.target_end_dates == seven.target_end_dates
+
+
+@pytest.mark.parametrize("aggregation", THREE_DAY)
+def test_three_day_targets_are_scored_on_three_day_sums(aggregation):
+    counts = _counts(("P01", "P02"), weeks=20)
+    truth = synthetic.truth_table(counts, aggregation).set_index(
+        ["location", "target_end_date"]
+    )["truth"]
+    # A full day has 6 onsets a place, a full 3 days 18.
+    assert truth[("P01", "2026-03-04")] == 18
+    assert truth[(NATIONAL, "2026-03-04")] == 36
+
+
+def test_observations_give_three_day_sums_as_reported():
+    counts = _counts(("P01", "P02"))
+    obs = synthetic.observation_table(
+        counts, "9-0001", 2, aggregations=THREE_DAY
+    )
+    assert set(obs["target"]) == set(THREE_DAY)
+    end = str(counts["report_date"].max())
+    truth = synthetic.truth_table(counts, "3day_rolling")
+    label = synthetic.series_label("9-0001", "P01")
+    want = truth.loc[truth["location"] == "P01"].set_index("target_end_date")
+    for target in THREE_DAY:
+        final = obs.loc[
+            (obs["as_of_date"] == end)
+            & (obs["target"] == target)
+            & (obs["location"] == label)
+        ].set_index("target_date")
+        shared = final.index.intersection(want.index)
+        assert len(shared) > 0
+        np.testing.assert_array_equal(
+            final.loc[shared, "value"], want.loc[shared, "truth"]
+        )
+
+
+def test_each_three_day_aggregation_gives_the_forecaster_its_layout():
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
+    steps = synthetic.aggregation_model(chronos, "3day_steps")
+    assert (steps.source, steps.period) == ("3day", None)
+    totals = synthetic.aggregation_model(chronos, "3day_totals")
+    assert totals.source == FROM_DATA
+    assert totals.aggregate == "3day"
+    rolling = synthetic.aggregation_model(chronos, "3day_rolling")
+    assert rolling.aggregate == "rolling3"
+    # The other aggregations keep the 7-day rows.
+    assert synthetic.aggregation_model(chronos, "7day").aggregate is None
+
+
+def test_each_three_day_aggregation_gives_the_walk_three_day_sums():
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+
+    walk = RandomWalkNowcast()
+    assert walk.sum_days == 7
+    for aggregation in THREE_DAY:
+        assert synthetic.aggregation_model(walk, aggregation).sum_days == 3
+    assert synthetic.aggregation_model(walk, "7day").sum_days == 7
+
+
+@dataclass
+class _Steps:
+    """A sampler of each block's last context step, held flat ahead."""
+
+    def __call__(self, groups, horizon, n, seed):
+        del seed
+        out = []
+        for g in groups:
+            last = np.nan_to_num(g["target"][:, -1])
+            out.append(
+                np.broadcast_to(last[None, :, None], (n, len(last), horizon))
+            )
+        return out
+
+
+@pytest.mark.parametrize("aggregation", THREE_DAY)
+def test_the_forecaster_forecasts_every_three_day_target(aggregation):
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    counts = _counts(("P01", "P02"))
+    chronos = FoundationModel(
+        "foundation_zeroshot", FROM_DATA, "ragged", sample=_Steps()
+    )
+    model = synthetic.aggregation_model(chronos, aggregation)
+    out = synthetic.evaluate(counts, [model], 1, 5, aggregation=aggregation)
+    assert set(out["target"]) == {aggregation}
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 5, aggregation=aggregation
+    )[0]
+    assert set(out["target_date"]) == set(task.target_end_dates)
+    assert np.isfinite(out["value"]).all()
+    # A 3-day count of 6 onsets a day is near 18, well short of a week's.
+    place = out.loc[out["location"] == synthetic.series_label("9-0001", "P01")]
+    assert place["value"].median() == pytest.approx(18, rel=0.5)
+
+
+def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+
+    counts = synthetic.hub_codes(_counts(("P01", "P02")))
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 20, aggregation="3day_rolling"
+    )[0]
+    three = RandomWalkNowcast(sum_days=3).forecast(task)
+    one = RandomWalkNowcast(sum_days=1).forecast(task)
+    keys = ["location", "sample", "target_end_date"]
+    one = one.sort_values(keys)
+    one["sum3"] = one.groupby(["location", "sample"])["value"].transform(
+        lambda v: v.rolling(3).sum()
+    )
+    got = one.merge(three, on=keys, suffixes=("", "_3")).dropna()
+    assert len(got) > 0
+    np.testing.assert_allclose(got["sum3"], got["value_3"])
