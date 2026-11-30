@@ -518,3 +518,24 @@ def test_ebola_takes_its_own_models_from_the_draws_backtest(
     fc = run_forecasts("ebola", sources=sources, source="real", with_hub=False)
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
     assert sorted(rw["sample_id"]) == [1, 2, 3, 4]
+
+
+def test_the_forecasts_step_passes_the_ledger_and_the_start() -> None:
+    from paperpipe.__main__ import _sources, build_parser
+
+    a = build_parser().parse_args(
+        [
+            "forecasts",
+            "ebola",
+            "--meta",
+            "m.json",
+            "--out",
+            "f.csv",
+            "--submission-ledger",
+            "s.csv",
+            "--finetuned-from",
+            "2026-12-05",
+        ]
+    )
+    assert _sources(a).submission_ledger == Path("s.csv")
+    assert a.finetuned_from == "2026-12-05"
