@@ -25,9 +25,10 @@ The panels are:
   (held-out simulations, the German nowcast hub and the Ebola
   forecasting hub). Bars split the held-out simulations into
   validation and test sets, with their sizes, the German data into
-  development and test periods, and mark the Ebola study as held out
-  from its first scored round. Stars mark the models submitted to the
-  Ebola hub.
+  development and test periods, and the Ebola rounds into the
+  retrospective development rounds and the prospective test rounds from
+  the fine-tuned model's first submission. Stars mark the models
+  submitted to the Ebola hub.
 
 It reuses the drawing helpers and palette of Figure 1
 (`fig1_pipeline.py`). Units are points at the final size, 6.5 inches
@@ -87,11 +88,12 @@ VALIDATION_SIMS = int(
 )
 TEST_SIMS = 800
 
-# The Ebola study's first scored round, `heldout.ebola_from` of
-# paper/workflow/config.yaml on paper-code: development runs leave the
-# study out, and a paper run scores every round from it, so it has no
-# development period.
-EBOLA_FROM = "2026-06-27"
+# The Ebola study's split: the hub's rounds from its first, in October
+# 2026, are development data until the fine-tuned model's first
+# submission, `heldout.ebola_from` of paper/workflow/config.yaml, from
+# which they are the prospective test rounds. That date is not set yet.
+EBOLA_FIRST = "Oct 2026"
+EBOLA_FROM = "first submission"
 
 
 def day(iso: str) -> str:
@@ -375,8 +377,8 @@ STUDIES = (
 # Panel C: how the studies are split, each part a name and a label under
 # it, the first used in development and the last held out: the simulated
 # validation and test sets with their sizes, the German development and
-# test periods, and the Ebola study, held out whole from its first
-# scored round.
+# test periods, and the Ebola rounds before and from the fine-tuned
+# model's first submission.
 _FIRST, _SPLIT, _LAST = german_periods()
 SPLITS = {
     S: (
@@ -384,7 +386,7 @@ SPLITS = {
         ("test", f"{TEST_SIMS} simulations"),
     ),
     G: (("development", day(_FIRST)), ("test", day(_SPLIT))),
-    E: (("test", day(EBOLA_FROM)),),
+    E: (("development", EBOLA_FIRST), ("test", EBOLA_FROM)),
 }
 SPLIT_END = {G: day(_LAST), E: "ongoing"}
 

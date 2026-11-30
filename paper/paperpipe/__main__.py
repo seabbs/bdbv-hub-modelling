@@ -220,7 +220,7 @@ def _evidence(a: argparse.Namespace) -> None:
     ebola = [n for n in EBOLA_EVIDENCE if paths[n] is not None]
     if a.mode != "paper" and ebola:
         raise ValueError(
-            "The Ebola study is held out of development runs, so a "
+            "The Ebola analyses run only in a paper run, so a "
             f"{a.mode} run cannot read {', '.join(ebola)}."
         )
     pairs = dict(c.split("=", 1) for c in a.comparison)

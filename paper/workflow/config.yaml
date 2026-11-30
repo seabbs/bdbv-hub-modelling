@@ -243,13 +243,13 @@ heldout:
   # The benchmark's dates run from 2021-11-22 to 2022-04-29.
   # The first 80 are the development half.
   germany_from: "2022-02-10"
-  # The Ebola study is held out entirely: development runs leave it out,
-  # and a paper run scores every round from this date, the release
-  # backtest's first origin (the first real release with two usable
-  # releases up to it, `nowcasteval.backtest.backtest_origins`), so no
-  # round is a development part. Each round keeps the last release
-  # before it closed.
-  ebola_from: "2026-06-27"
+  # First Ebola test round: the fine-tuned model's first hub submission,
+  # from which its rounds are prospective. Unset until then, when every
+  # round so far is development data and a paper run refuses the study.
+  # Development runs score the rounds before it, and a paper run splits
+  # its scores at it. Each round keeps the last release before it
+  # closed.
+  ebola_from: null
 
 # Studies whose truth is the first release on or after D days, as the
 # release backtest takes it, rather than the last release before.
