@@ -463,7 +463,7 @@ Key references: the Methods references, with [@bracherEvaluatingEpidemicForecast
 ![](build/figures/main/synthetic-results.png)
 
 Held-out synthetic data, our models, one row per model, on the {{< meta results.synthetic.scope >}}.
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, places, age groups and places by age), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, places, age groups and places by age), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
@@ -482,7 +482,7 @@ The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random
 ![](build/figures/main/germany-results.png)
 
 German nowcast hub, our models, one row per model, on the {{< meta results.germany.scope >}}, at the hub's targets.
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 95% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, states and age groups), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 95% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, states and age groups), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
@@ -516,7 +516,7 @@ It [outperformed / performed comparably to] the hub's models, ranking [X] of [X]
 
 Ebola forecasting hub, our models, one row per model, on the {{< meta results.ebola.scope >}}: forecasts of every hub round, each from the last release before the round closed.
 Filled markers and solid lines are the rounds before the fine-tuned model's first submission (development), and open markers and dashed lines the rounds from it (test).
-(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
