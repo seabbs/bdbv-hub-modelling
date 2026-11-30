@@ -478,7 +478,7 @@ def _daily_values(
     first = pd.Timestamp(counts["reference_date"].min())
     out = []
     for (vintage, place), one in rows.groupby(["vintage", "location"]):
-        days = pd.date_range(first, vintage, freq="D")
+        days = pd.date_range(first, str(vintage), freq="D")
         series = (
             one.set_index(pd.to_datetime(one["onset_date"]))["observed"]
             .reindex(days, fill_value=0)

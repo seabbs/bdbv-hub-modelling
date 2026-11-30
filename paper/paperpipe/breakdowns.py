@@ -168,6 +168,7 @@ def key_breakdown(table: pd.DataFrame, study: str) -> pd.DataFrame:
     `TARGET_ORDER`; the latest period only.
     """
     rows = _latest(table)
+    order: tuple[str, ...]
     if study in POOLED_STUDIES:
         rows = rows.loc[rows["level"] == LEVEL_ALL]
         by, order = "target", TARGET_ORDER
@@ -214,7 +215,7 @@ def breakdown_summary(
     out: dict[str, dict[str, dict[str, float | str]]] = {}
     for (target, level), one in rows.groupby(["target", "level"], sort=False):
         rel = one.set_index("model")["rel_score"].dropna()
-        out.setdefault(_key(target), {})[_key(level)] = {
+        out.setdefault(_key(str(target)), {})[_key(str(level))] = {
             _key(m): round(float(rel[m]), 2) if m in rel.index else PENDING
             for m in quoted
         }

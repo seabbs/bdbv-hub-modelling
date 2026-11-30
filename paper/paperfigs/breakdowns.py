@@ -21,6 +21,7 @@ mpl.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.figure import Figure
 from nowcasteval.labels import model_label
@@ -85,7 +86,7 @@ def _model_order(table: pd.DataFrame, reference: str) -> list[str]:
 
 
 def _grid(
-    ax: plt.Axes, wide: pd.DataFrame, models: Sequence[str], labels: list[str]
+    ax: Axes, wide: pd.DataFrame, models: Sequence[str], labels: list[str]
 ) -> None:
     v = wide.reindex(index=list(models)).to_numpy(dtype=float)
     shade = np.clip(np.log(np.where(v > 0, v, np.nan)), -_LIMIT, _LIMIT)
