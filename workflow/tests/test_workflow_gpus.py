@@ -75,9 +75,12 @@ def _run(tmp_path, local, command, **extra):
     env.pop("SLURM_JOB_ID", None)
     env["GPU_CLAIMS_DIR"] = str(tmp_path / "claims")
     env.update(extra)
+    # An nvidia-smi listing no GPU, ahead of the host's, so a GPU host
+    # runs these as a machine without CUDA unless `GPUS` names some.
+    no_gpus = _nvidia_smi(tmp_path, 0)
     return subprocess.run(
         ["python3", str(SCRIPT), "SEEN=yes", "sh", "-c", command],
-        env={**env, "PATH": f"{tmp_path / 'none'}:{env['PATH']}"},
+        env={**env, "PATH": f"{no_gpus}:{env['PATH']}"},
         capture_output=True,
         text=True,
         check=True,

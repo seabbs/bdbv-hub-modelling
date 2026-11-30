@@ -69,7 +69,7 @@ def _batch(folder: Path, seed: int, latent: bool = False) -> None:
 def root(tmp_path):
     _batch(tmp_path / "rounds" / "r1" / "sims", 101, latent=True)
     _batch(tmp_path / "rounds" / "r1" / "sims", 102)
-    _batch(tmp_path / "runs" / "runa" / "sims", 101)
+    _batch(tmp_path / "runs" / "finetuned" / "sims", 101)
     (tmp_path / "rounds" / "r2" / "sims").mkdir(parents=True)
     return tmp_path
 
@@ -83,7 +83,7 @@ def test_each_grid_setting_has_its_layer():
 
 def test_the_sources_are_the_rounds_and_runs_with_simulations(root):
     got = sims.sources(root)
-    assert list(got) == ["r1", "runa"]
+    assert list(got) == ["r1", "finetuned"]
     assert got["r1"] == root / "rounds" / "r1" / "sims"
 
 
@@ -157,7 +157,9 @@ def test_one_simulation_s_detail(root):
 
 
 def test_a_simulation_without_latent_values_has_none(root):
-    got = sims.simulation(root / "runs" / "runa" / "sims", "101-0002", LAYERS)
+    got = sims.simulation(
+        root / "runs" / "finetuned" / "sims", "101-0002", LAYERS
+    )
     assert got["latent"] is None
     assert got["strata"] == {"P01": [3] * 7}
 
@@ -206,7 +208,7 @@ def test_the_server_answers_the_page_index_and_one_simulation(server):
     assert "<title>Simulations</title>" in body
     status, body = _get(server + "/sims/sources.json")
     assert status == 200
-    assert [s["key"] for s in json.loads(body)] == ["r1", "runa"]
+    assert [s["key"] for s in json.loads(body)] == ["r1", "finetuned"]
     status, body = _get(server + "/sims/index/r1.json")
     assert status == 200
     assert len(json.loads(body)["ids"]) == 4
@@ -279,12 +281,12 @@ def test_the_index_keeps_the_grid_s_order_and_notes(root, tmp_path):
 def test_the_newest_run_is_the_default_source(root, tmp_path):
     import os
 
-    _batch(root / "runs" / "runb" / "sims", 101)
-    for name, when in (("runa", 1000), ("runb", 2000)):
+    _batch(root / "runs" / "nobiases" / "sims", 101)
+    for name, when in (("finetuned", 1000), ("nobiases", 2000)):
         for f in (root / "runs" / name / "sims").iterdir():
             os.utime(f, (when, when))
     listing = sims.Index(root, tmp_path / "cache", LAYERS).listing()
-    assert [s["key"] for s in listing if s["default"]] == ["runb"]
+    assert [s["key"] for s in listing if s["default"]] == ["nobiases"]
     assert {s["key"]: s["kind"] for s in listing}["r1"] == "round"
 
 
@@ -493,6 +495,9 @@ def _page_dom(server, root, reference):
         [
             chrome,
             "--headless",
+            # Ubuntu 23.10 on (the CI runners) bars the user namespaces
+            # Chromium's sandbox needs, so a sandboxed one prints nothing.
+            "--no-sandbox",
             "--disable-gpu",
             "--enable-logging=stderr",
             "--v=0",
@@ -504,8 +509,23 @@ def _page_dom(server, root, reference):
         text=True,
         timeout=120,
     )
+    assert got.stdout.strip(), (
+        f"{chrome} exited {got.returncode} with no page:\n{got.stderr}"
+    )
     dom = re.sub(r"<script>.*?</script>", "", got.stdout, flags=re.S)
     return dom, got.stderr
+
+
+def test_a_browser_that_prints_no_page_fails_with_its_log(
+    root, tmp_path, monkeypatch
+):
+    # A browser that exits without the DOM, as a sandboxed Chromium does.
+    fake = tmp_path / "chromium"
+    fake.write_text("#!/bin/sh\necho 'No usable sandbox!' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("CHROMIUM", str(fake))
+    with pytest.raises(AssertionError, match="No usable sandbox!"):
+        _page_dom("http://127.0.0.1:9", root, {})
 
 
 def _german_entry():
@@ -592,3 +612,36 @@ def test_a_reference_without_a_structure_leaves_the_page_whole(server, root):
     assert "Share reported by delay</h3>" in dom
     assert 'data-id="101-0002"' in dom
     assert "Mean delay by stratum and reference week" in dom
+
+
+def _withdrawn_rows():
+    """Each day 100 cases on the day and 10 at 3 days, 60 withdrawn at 40."""
+    import pandas as pd
+
+    rows = []
+    for i in range(14):
+        ref = pd.Timestamp("2026-01-01") + pd.Timedelta(days=i)
+        for delay, count in ((0, 100), (3, 10), (40, -60)):
+            rows.append(
+                {
+                    "location": "P01",
+                    "ref": ref,
+                    "rep": ref + pd.Timedelta(days=delay),
+                    "delay": delay,
+                    "count": count,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_withdrawals_do_not_count_as_negative_delays():
+    # Delay summaries are of the reported cases: a withdrawal is not a
+    # case reported at a negative delay.
+    rows = _withdrawn_rows()
+    stats, _, _ = sims._summary(rows)
+    assert stats["delay"] == round(30 / 110, 4)
+    assert stats["within7"] == 1.0
+    assert stats["withdrawn"] == round(60 / 50, 3)
+    more, _ = sims._derived(rows)
+    assert more["within14"] == 1.0
+    assert more["within28"] == 1.0

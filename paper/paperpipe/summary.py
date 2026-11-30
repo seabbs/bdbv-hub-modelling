@@ -2,11 +2,12 @@
 
 `study_summary` reads each study's run notes and main-text score table and
 returns one entry per study: where its data came from, its baseline, the
-best model with its relative scores, and each of `QUOTED_MODELS` against
-`randomwalknowcast`. `write_summary` writes them as
-YAML under `results`, so `main.qmd` and `si.qmd` quote them with
-`{{< meta results.<study>.<field> >}}`. Where a study has a split, the
-numbers are from its held-out half.
+best model with its relative scores, each of `QUOTED_MODELS` against
+`randomwalknowcast`, each of `BASELINE_MODELS` against the study's
+baseline and each of `RANKED_MODELS`' rank by pairwise skill.
+`write_summary` writes them as YAML under `results`, so `main.qmd` and
+`si.qmd` quote them with `{{< meta results.<study>.<field> >}}`. Where a
+study has a split, the numbers are from its scored part (`SCOPES`).
 """
 
 from __future__ import annotations
@@ -25,7 +26,9 @@ from paperpipe.meta import DUMMY_LABEL, baseline_of
 from paperpipe.outputs import REFERENCE
 
 __all__ = [
+    "BASELINE_MODELS",
     "QUOTED_MODELS",
+    "RANKED_MODELS",
     "finetuned_spec",
     "study_summary",
     "training_summary",
@@ -34,7 +37,7 @@ __all__ = [
 
 
 SCOPES: dict[str, tuple[str, str]] = {
-    "germany": ("development half", "held-out half"),
+    "germany": ("development period", "test period"),
     "ebola": ("release backtest before the scored rounds", "scored rounds"),
     "synthetic": ("development simulations", "held-out simulations"),
 }
@@ -48,6 +51,17 @@ QUOTED_MODELS: tuple[str, ...] = (
     "foundation_baselinenowcast",
 )
 """Models whose scores against `randomwalknowcast` the text quotes."""
+
+BASELINE_MODELS: tuple[str, ...] = (*QUOTED_MODELS, REFERENCE)
+"""Models whose scores against the study's baseline the text quotes."""
+
+RANKED_MODELS: tuple[str, ...] = ("foundation", REFERENCE, "seabbs-renewal")
+"""Models whose rank by pairwise skill the text quotes: the fine-tuned
+model, the random walk nowcast and our renewal hub model."""
+
+PENDING = "pending"
+"""What a quoted number of a study the run has reads until it has scores,
+or a checkpoint until it is published."""
 
 
 def study_summary(
@@ -74,7 +88,10 @@ def study_summary(
         which says when the scored part has no scores yet and is empty
         otherwise, and `scope`, the part the numbers come from (`SCOPES`),
         and `models`, each of `QUOTED_MODELS` relative to
-        `randomwalknowcast`, or `pending` while it has no scores.
+        `randomwalknowcast`, or `pending` while it has no scores;
+        `vs_baseline`, each of `BASELINE_MODELS` relative to the study's
+        baseline; and `rank`, each of `RANKED_MODELS` by pairwise skill
+        (`_ranks`).
     """
     baseline = baseline_of(meta)
     dev, scored = SCOPES.get(meta["study"], ("", ""))
@@ -111,6 +128,8 @@ def study_summary(
         ),
         "scope": scope,
         "models": _against_reference(scores, baseline),
+        "vs_baseline": _quoted(scores, "rel_score", BASELINE_MODELS),
+        "rank": _ranks(scores),
         "status": (
             ""
             if len(scores)
@@ -131,8 +150,50 @@ def _against_reference(
         else pd.Series(dtype=float)
     )
     return {
-        m: round(float(rel[m]), 2) if m in rel.index else "pending"
+        m: round(float(rel[m]), 2) if m in rel.index else PENDING
         for m in QUOTED_MODELS
+    }
+
+
+def _key(model: str) -> str:
+    """Return a model's metadata key: its name with `_` for `-`."""
+    return model.replace("-", "_")
+
+
+def _quoted(
+    scores: pd.DataFrame, col: str, models: Sequence[str]
+) -> dict[str, float | str]:
+    """Return each model's `col` to two decimals, `PENDING` without one."""
+    rel = (
+        scores.set_index("model")[col].dropna()
+        if col in scores.columns
+        else pd.Series(dtype=float)
+    )
+    return {
+        _key(m): round(float(rel[m]), 2) if m in rel.index else PENDING
+        for m in models
+    }
+
+
+def _ranks(scores: pd.DataFrame) -> dict[str, int | str]:
+    """Return each of `RANKED_MODELS`' rank by pairwise skill, and `n`.
+
+    Models are ranked by `pair_score`, the pairwise relative skill on the
+    natural scale, lowest first, among every model of the table that has
+    one; `n` is how many have one.
+    """
+    skill = (
+        scores.set_index("model")["pair_score"].dropna()
+        if "pair_score" in scores.columns
+        else pd.Series(dtype=float)
+    )
+    rank = skill.rank(method="min").astype(int)
+    return {
+        "n": len(skill),
+        **{
+            _key(m): int(rank[m]) if m in rank.index else PENDING
+            for m in RANKED_MODELS
+        },
     }
 
 
@@ -172,6 +233,27 @@ def training_summary(prefixes: Sequence[int]) -> dict[str, str]:
     }
 
 
+def _loss(record: Mapping[str, Any] | None) -> str:
+    """Return a selection's held-out loss to four decimals, or pending."""
+    if not record or record.get("held_out_loss") is None:
+        return PENDING
+    return f"{float(record['held_out_loss']):.4f}"
+
+
+def reported_summary(
+    record: Mapping[str, Any] | None, size: str = "n"
+) -> dict[str, str]:
+    """Return a run's reported checkpoint as the paper quotes it.
+
+    `record` is the run's selection (`nowcastfoundation.selection`); the
+    checkpoint is given by its `size`, `n` (simulations) or `steps`,
+    with its held-out loss; both pending before it is selected.
+    """
+    key = "reported" if size == "n" else f"reported_{size}"
+    value = f"{int(record[size]):,}" if record and record.get(size) else PENDING
+    return {key: value, "reported_loss": _loss(record)}
+
+
 def write_summary(
     path: Path,
     mode: str,
@@ -179,6 +261,7 @@ def write_summary(
     finetuned: str | None = None,
     realdata_after: str | None = None,
     prefixes: Sequence[int] = (),
+    selections: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> None:
     """Write every study's numbers as Quarto metadata under `results`.
 
@@ -186,18 +269,36 @@ def write_summary(
     quotes them, and the learning rate at the first and last but one
     (`training_summary`), under `training`.
 
+    `selections` are the final run's (`finetuned`) and the real-data
+    run's (`realdata`) selection records: each reports its checkpoint
+    with the lowest held-out loss (`reported_summary`), under `training`
+    by simulations and under `realdata` by steps.
+
     `realdata_after` is the last BDBV release the real-data model trained
     on, quoted by the SI.
     `finetuned` is the fine-tuned checkpoint the `_ft` models loaded, or
     `pending` while the final run has published none.
+    A study the run leaves out, as the held-out Ebola study in a
+    development run, has no entry: the text quotes its numbers only in
+    the sections it hides then.
     """
-    pin = finetuned or "pending"
+    pin = finetuned or PENDING
+    chosen = selections or {}
+    training = (
+        {
+            **training_summary(prefixes),
+            **reported_summary(chosen.get("finetuned")),
+        }
+        if prefixes
+        else {}
+    )
     doc = {
         "results": {
             "mode": mode,
             "finetuned": pin,
-            "realdata_after": realdata_after or "pending",
-            **({"training": training_summary(prefixes)} if prefixes else {}),
+            "realdata_after": realdata_after or PENDING,
+            "realdata": reported_summary(chosen.get("realdata"), "steps"),
+            **({"training": training} if training else {}),
             **studies,
         }
     }

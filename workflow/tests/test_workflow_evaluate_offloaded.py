@@ -154,11 +154,12 @@ def test_base_chronos_2_s_step_0_is_cached_by_model_and_held_out_set(
 
 def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
     # End to end on a tiny Chronos-2: step 0 and a checkpoint scored in
-    # one process and over three workers write the same results. The
-    # workers, fresh interpreters, load the tiny model by name.
+    # one process and over three workers write the same results, up to
+    # float rounding from the workers' torch threads. The workers, fresh
+    # interpreters, load the tiny model by name.
     monkeypatch.syspath_prepend(str(ROOT / "packages/nowcastfoundation/tests"))
     from chronos_toy import toy_base
-    from test_finetune_offload import blocks, trained
+    from test_finetune_offload import _approx, blocks, trained
 
     mod = runner()
     fs = mod.fs
@@ -195,4 +196,4 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
                 where / "held-out.json",
             )
         ]
-    assert out[1] == out[3]
+    assert out[3] == [_approx(r) for r in out[1]]

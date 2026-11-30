@@ -106,6 +106,25 @@ def test_revisions_keep_each_reference_days_total() -> None:
     assert len(revised) > len(plain)
 
 
+def test_revisions_keep_the_report_days() -> None:
+    # Reports on Mondays and Thursdays only: the corrections are released
+    # on them too, or on the triangle's last day.
+    design = {
+        **DESIGN,
+        **_report(report_days="fixed_days"),
+        "revisions": "yes",
+    }
+    vals = {**VALS, "revise_over": [0.4, 0.4], "revise_move": [0.3, 0.3]}
+    revised, _ = report_simulation(
+        design, vals, ONSETS, PLACES, AGES, seed=5, draws=1
+    )
+    rep = pd.to_datetime(revised["report_date"])
+    last = pd.Timestamp("2026-01-03") + pd.Timedelta(days=3 + T - 1)
+    days = set(rep[rep != last].dt.day_name())
+    assert days == {"Monday", "Thursday"}
+    assert (revised["count"] < 0).any()
+
+
 def test_multi_place_and_age_locations() -> None:
     design = {**DESIGN, "n_ages": 2}
     places, ages = ["P01", "P01"], ["A1", "A2"]

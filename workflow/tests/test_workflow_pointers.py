@@ -1,8 +1,9 @@
-"""Each key endpoint's pointer release is promoted by its own target.
+"""Each key endpoint is staged locally by its own target, never uploaded.
 
-The main run's checkpoint (`chronos-main`, target `publish`) and each
-stored paper set (`paper-<set>-main`, target `paper_inputs`) are named
-by a promote rule that waits for the version's own release.
+The main run's checkpoint is named in the local `chronos-main` record
+(target `publish`), after its checkpoint is staged; each stored paper set
+is staged under the local root (target `paper_inputs`). Releasing them
+is a `task workflow:release-*` command, outside the workflow.
 """
 
 import re
@@ -24,9 +25,9 @@ def _edges(tmp_path, target, config=None):
 
 def test_publish_promotes_the_main_run_s_checkpoint(tmp_path):
     _checkpoint(tmp_path, 250)
-    jobs = dry(tmp_path, "publish", config={**FT, "live_run": "runa"})
+    jobs = dry(tmp_path, "publish", config={**FT, "live_run": "finetuned"})
     assert jobs["promote_main"] == 1
-    _, edges = _edges(tmp_path, "publish", {**FT, "live_run": "runa"})
+    _, edges = _edges(tmp_path, "publish", {**FT, "live_run": "finetuned"})
     assert ("publish_checkpoint", "promote_main") in edges
 
 
@@ -36,11 +37,11 @@ def test_an_ablation_run_never_promotes(tmp_path):
     assert "promote_main" not in jobs
 
 
-def test_paper_inputs_promotes_each_set_it_releases(tmp_path):
+def test_paper_inputs_stages_each_set_and_uploads_none(tmp_path):
     names, edges = _edges(tmp_path, "paper_inputs")
-    released = {n.removeprefix("release_paper_") for n in names.values()
-                if n.startswith("release_paper_")}  # fmt: skip
-    assert released
-    for name in released:
-        assert (f"release_paper_{name}", f"promote_paper_{name}") in edges
-        assert (f"promote_paper_{name}", "paper_inputs") in edges
+    staged = {n.removeprefix("stage_paper_") for n in names.values()
+              if n.startswith("stage_paper_")}  # fmt: skip
+    assert staged
+    for name in staged:
+        assert (f"stage_paper_{name}", "paper_inputs") in edges
+    assert not any("release" in n or "promote" in n for n in names.values())

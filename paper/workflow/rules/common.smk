@@ -43,11 +43,15 @@ FORECAST = forecast.settings(config, localconfig.read())
 R = FLOW.results
 
 
-# The final run's final checkpoint, which every rule running an `_ft`
+# The final run's reported checkpoint, which every rule running an `_ft`
 # model takes as an input and loads (`PaperFlow.finetuned_env`); empty
 # while the fine-tuned models are pending.
 FINETUNED = FLOW.finetuned_inputs()
 FT_EXPORT = f"export {FLOW.finetuned_env()};" if FINETUNED else ""
+# The real-data run's reported checkpoint, which `foundation_real` loads
+# (`PaperFlow.realdata_env`) in the German held-out and Ebola rules.
+REALDATA = FLOW.realdata_inputs()
+REAL_EXPORT = f"export {FLOW.realdata_env()};" if REALDATA else ""
 
 
 BUILD = FLOW.build
@@ -73,10 +77,6 @@ EBOLA_DRAWS = FLOW.ebola_draws
 
 # The tools the shell rules call, as the project workflow's.
 TOOLS_ENV = "../../workflow/envs/tools.yaml"
-
-
-# The branches a promote rule runs from (`promote_branches`).
-PROMOTE_BRANCHES = " ".join(config["promote_branches"])
 
 
 wildcard_constraints:

@@ -94,9 +94,6 @@ TARGETS = LOCAL["TARGETS"].split()
 TOOLS_ENV = "../envs/tools.yaml"
 
 
-# The branches a promote rule runs from (`promote_branches`, the
-# paper's config).
-PROMOTE_BRANCHES = " ".join(config["promote_branches"])
 # A mailbox line, when NOTIFY is set.
 say = functools.partial(notify.post, cfg=LOCAL)
 
@@ -115,8 +112,6 @@ here = ROUNDS.here
 batch_files = ROUNDS.batch_files
 round_records = ROUNDS.round_records
 round_sims = ROUNDS.round_sims
-release_owner = ROUNDS.release_owner
-release_check = ROUNDS.release_check
 round_sources = ROUNDS.round_sources
 summary_sources = ROUNDS.summary_sources
 write_record = ROUNDS.write_record
@@ -151,6 +146,8 @@ first_prefix = TRAINING.first_prefix
 earlier_settings = TRAINING.earlier_settings
 evaluate_inputs_from = TRAINING.evaluate_inputs_from
 offloaded = TRAINING.offloaded
+selection_inputs = TRAINING.selection_inputs
+selected = TRAINING.selected
 held_out_key = TRAINING.held_out_key
 check_report = TRAINING.check_report
 training_seeds = TRAINING.training_seeds
@@ -211,6 +208,54 @@ finetune_scores = SCORING.finetune_scores
 table_inputs = SCORING.table_inputs
 unit_stamps = SCORING.unit_stamps
 land_tables = SCORING.land_tables
+
+
+# The validation simulations a checkpoint is scored on (evaluate.smk's
+# validation rules).
+VALIDATION = SC["validation"]
+
+
+def validation_scored_seeds(run):
+    """The validation seeds whose batches hold the scored simulations."""
+    seeds = TRAINING.validation_seeds(run)
+    return seeds[: -(-VALIDATION["outbreaks"] // SIM["batch"])]
+
+
+def validation_sims(wc):
+    """The run's batches of those seeds (rule fetch_batch)."""
+    return [
+        f"{RUNS[wc.run].dir}/sims/{kind}-{seed}.{ext}"
+        for seed in validation_scored_seeds(wc.run)
+        for kind, ext in (("counts", "csv.gz"), ("settings", "csv"))
+    ]
+
+
+def synthetic_device(device):
+    """The runner's device option: the CPU, else what torch finds."""
+    return "cpu" if device == "cpu" else "auto"
+
+
+# From realdata.smk: the runs on real data alone.
+def realdata_inputs(wc=None):
+    """What `finetune_realdata` asks of each real run: every checkpoint,
+    its German unit, the run's tables and German report, the reported
+    checkpoint's selection (its lowest held-out loss on the held-out
+    real dates) and, once chosen, that checkpoint staged locally."""
+    out = []
+    for name in TRAINING.real_runs():
+        run = RUNS[name]
+        ns = run.ft["prefixes"]
+        out += [f"{run.train}/n{n}/settings.json" for n in ns]
+        out += [f"{run.dir}/scores/{GERMANY_UNIT}/n{n}.done" for n in ns]
+        out += [
+            f"{run.dir}/reports/checkpoint-scores.csv",
+            f"{run.dir}/reports/horizon-scores.csv",
+            f"{run.dir}/reports/german/index.html",
+            TRAINING.selection(name),
+        ]
+        if (n := selected(name)) is not None:
+            out.append(f"{run.train}/n{n}/published.json")
+    return out
 
 
 # The Hugging Face Hub upload (rules/publish.smk `publish_hf`).

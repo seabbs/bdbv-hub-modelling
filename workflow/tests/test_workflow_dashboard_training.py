@@ -277,6 +277,22 @@ def test_an_offloaded_run_s_steps_are_read_without_a_held_out_loss(tmp_path):
     assert row["loss"] == 0.0792
 
 
+def test_an_offloaded_run_s_steps_give_the_rate_and_etas(tmp_path):
+    # The offloaded trainer logs a step's loss and time alone
+    # (finetune.stream), with no held-out part; its steps are the
+    # points the rate, the segments' ETAs and the final ETA come from.
+    path = tmp_path / "n4800.log"
+    path.write_text(
+        "2026-11-30 11:28:30 [train] step 62800: loss 0.1497, 7601 s\n"
+        "2026-11-30 11:30:34 [train] step 63000: loss 0.0297, 7724 s\n"
+    )
+    rows = logs.Log(path).rows()
+    assert [r["step"] for r in rows] == [62800, 63000]
+    assert rows[0]["loss"] == 0.1497
+    rate, _ = training.recent_rate([(r["t"], r["step"]) for r in rows])
+    assert rate == pytest.approx(200 / 124)
+
+
 def test_the_mean_rate_leaves_out_the_gaps_of_restarts():
     t0 = 1_000_000.0
     # 100 steps in 100 s, a stop of two hours, then 100 steps in 50 s.

@@ -1,14 +1,10 @@
-"""The real-only fine-tune: held-out dates, settings and its release."""
-
-import json
-import subprocess
-from pathlib import Path
+"""The real-only fine-tune: validation dates, settings and its release."""
 
 import pytest
 
+from nowcastfoundation.backends.chronos2 import PRECISIONS
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import verify
-from nowcastfoundation.forecaster import REALDATA_PREFIX
 
 
 def _block(data: str, cut: str, lag: int = 14) -> dict:
@@ -21,17 +17,20 @@ def _block(data: str, cut: str, lag: int = 14) -> dict:
     }
 
 
-def test_the_last_german_dates_are_held_out():
-    days = [f"2021-12-{d:02d}" for d in range(1, 21)]
+def test_the_last_german_dates_validate_after_a_purge_gap():
+    days = [f"2021-{m:02d}-{d:02d}" for m in (9, 10, 11) for d in (1, 15)]
     blocks = [_block("germany", d) for d in days]
     blocks += [_block("bdbv", "2026-10-07")]
-    train, held = fr.split_held_out(blocks, {"germany": 14, "bdbv": 0})
-    assert {b["cut"] for b in held} == set(days[-14:])
-    assert {b["data"] for b in held} == {"germany"}
-    assert len(train) + len(held) == len(blocks)
-    assert {b["cut"] for b in train if b["data"] == "germany"} == set(
-        days[:-14]
-    )
+    train, val = fr.split_blocks(blocks, validation_dates=2, purge_days=40)
+    # The last two dates validate; the dates within 40 days before the
+    # first of them neither train nor validate. BDBV blocks all train.
+    assert {b["cut"] for b in val} == {"2021-11-01", "2021-11-15"}
+    assert {b["data"] for b in val} == {"germany"}
+    assert {b["cut"] for b in train if b["data"] == "germany"} == {
+        "2021-09-01",
+        "2021-09-15",
+    }
+    assert {b["data"] for b in train} == {"germany", "bdbv"}
 
 
 def test_a_block_id_names_its_data_cut_source_places_and_lag():
@@ -85,34 +84,13 @@ def test_until_must_be_a_checkpoint():
         fr.check_until(300, [250, 500, 1000])
 
 
-class _Gh:
-    """Fake gh recording each command and the assets it would upload."""
-
-    def __init__(self):
-        self.commands = []
-
-    def __call__(self, command, **_):
-        self.commands.append(command)
-        if command[2] == "view":
-            return subprocess.CompletedProcess(command, 1, "", "not found")
-        return subprocess.CompletedProcess(command, 0, "ok", "")
-
-
-def test_the_release_is_realdata_ft_with_its_blocks(tmp_path: Path):
-    ckpt = tmp_path / "finetuned-ckpt"
-    ckpt.mkdir()
-    (ckpt / "adapter_config.json").write_text("{}")
-    (ckpt / "adapter_model.safetensors").write_text("w")
-    (tmp_path / "settings.json").write_text(
-        json.dumps({"hash": "abc", "data": "real", "steps": 1000})
-    )
-    (tmp_path / "blocks.txt").write_text("germany:2021-04-20:daily:CD:14\n")
-    gh = _Gh()
-    tag = fr.publish(tmp_path, run=gh)
-    assert tag == f"{REALDATA_PREFIX}-abc"
-    create = next(c for c in gh.commands if c[2] == "create")
-    assert create[3] == "realdata-ft-abc"
-    assets = {Path(f).name for f in create if f.startswith(str(tmp_path))}
-    assert "blocks.txt" in assets
-    assert "outbreaks.txt" not in assets
-    assert "--latest=false" in create
+def test_the_real_trainer_takes_a_training_precision():
+    # As the simulation trainer: fp32 unless given, the workflow passing
+    # `finetune.precision` (auto by default) when it is not fp32.
+    base = ["out", "--blocks", "b.npz", "--until", "1000"]
+    assert fr.build_parser().parse_args(base).precision == "fp32"
+    for precision in PRECISIONS:
+        args = fr.build_parser().parse_args([*base, "--precision", precision])
+        assert args.precision == precision
+    with pytest.raises(SystemExit):
+        fr.build_parser().parse_args([*base, "--precision", "fp8"])

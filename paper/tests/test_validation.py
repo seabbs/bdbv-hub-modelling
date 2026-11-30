@@ -1,0 +1,164 @@
+"""Each checkpoint's WIS on the validation simulations."""
+
+from __future__ import annotations
+
+import pandas as pd
+import pytest
+
+from paperpipe.validation import (
+    HORIZON_PARTS,
+    check_seeds,
+    synthetic_level,
+    validation_rows,
+)
+
+
+def test_each_synthetic_location_has_its_level() -> None:
+    assert synthetic_level("33300-0001_CD") == "national"
+    assert synthetic_level("33300-0001_CD-01") == "places"
+    assert synthetic_level("33300-0001_CD-A2") == "age groups"
+    assert synthetic_level("33300-0001_CD-01-A2") == "places by age"
+
+
+def test_the_held_out_test_seeds_are_never_scored() -> None:
+    check_seeds([33300, 33301], held_out=[33800, 33801])
+    with pytest.raises(ValueError, match="33800"):
+        check_seeds([33300, 33800], held_out=[33800, 33801])
+
+
+def _scores(model: str, wis: float) -> pd.DataFrame:
+    rows = []
+    for location in ("1_CD", "1_CD-01"):
+        for horizon in (-7, 0, 7, 21, 35):
+            rows.append(
+                {
+                    "study": "synthetic",
+                    "model": model,
+                    "metric": "wis",
+                    "location": location,
+                    "stratum": "all",
+                    "origin_date": "2026-01-03",
+                    "target_date": "2026-01-03",
+                    "horizon": horizon,
+                    "score": wis * (2 if horizon > 0 else 1),
+                    "log_score": 0.1,
+                    "bias": 0.0,
+                    "coverage_50": 1.0,
+                    "coverage_90": 1.0,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_a_checkpoint_is_scored_as_the_paper_scores_real_data() -> None:
+    base = _scores("foundation_zeroshot", 2.0)
+    tuned = _scores("foundation", 1.0)
+    out = validation_rows(tuned, base, "finetuned", "n1600", 1600)
+    assert set(out["horizons"]) == set(HORIZON_PARTS)
+    assert set(out["level"]) == {"all", "national", "places"}
+    assert {"wis", "rel_wis", "coverage_50", "coverage_90", "n"} <= set(
+        out.columns
+    )
+    one = out.loc[(out["horizons"] == "all") & (out["level"] == "all")]
+    tuned_row = one.loc[one["checkpoint"] == "n1600"].iloc[0]
+    assert tuned_row["rel_wis"] == pytest.approx(0.5)
+    assert tuned_row["outbreaks"] == 1600
+    assert tuned_row["run"] == "finetuned"
+    # Zero-shot is the reference, at 0 simulations.
+    zero = one.loc[one["checkpoint"] == "zero-shot"].iloc[0]
+    assert zero["rel_wis"] == pytest.approx(1.0)
+    assert zero["outbreaks"] == 0
+    # Forecasts reach four weeks: the 35-day rows are left out.
+    fc = out.loc[
+        (out["horizons"] == "forecast")
+        & (out["level"] == "all")
+        & (out["checkpoint"] == "n1600")
+    ].iloc[0]
+    assert fc["n"] == 4
+    now = out.loc[
+        (out["horizons"] == "nowcast")
+        & (out["level"] == "national")
+        & (out["checkpoint"] == "n1600")
+    ].iloc[0]
+    assert now["n"] == 2
+    assert now["wis"] == pytest.approx(1.0)
+
+
+def test_the_step_refuses_the_held_out_test_seeds(tmp_path) -> None:
+    from paperpipe.__main__ import main
+
+    with pytest.raises(ValueError, match="33800"):
+        main(
+            [
+                "validation-scores",
+                "--run-name",
+                "finetuned",
+                "--base",
+                str(tmp_path / "base.csv.gz"),
+                "--checkpoint",
+                f"n100=100={tmp_path / 'n100.csv.gz'}",
+                "--seeds",
+                "33300",
+                "33800",
+                "--held-out-seeds",
+                "33800",
+                "--out",
+                str(tmp_path / "out.csv"),
+            ]
+        )
+
+
+def _runner_file(tmp_path, name: str, model: str, value: float):
+    """A synthetic runner output of one outbreak, as run_synthetic writes."""
+    from test_synthetic_runner import _Constant, _counts
+
+    from paperdata import synthetic_runner as runner
+    from paperdata.synthetic import outputs
+
+    counts = runner.hub_codes(_counts(("P01", "P02")))
+    settings = pd.DataFrame({"outbreak": ["9-0001"], "n_places": [2]})
+    path = tmp_path / f"{name}.csv.gz"
+    runner.evaluate(counts, [_Constant(model, value)], 2, 20).to_csv(
+        path, index=False
+    )
+    _, obs, factors = outputs(path)
+    runner.observation_table(counts, "9-0001", 2).to_csv(obs, index=False)
+    runner.factor_table(counts, settings).to_csv(factors, index=False)
+    return path
+
+
+def test_a_checkpoint_s_runner_forecasts_are_scored_end_to_end(
+    tmp_path,
+) -> None:
+    from paperpipe.__main__ import main
+
+    base = _runner_file(tmp_path, "base", "foundation_zeroshot", 3.0)
+    tuned = _runner_file(tmp_path, "n100", "foundation", 10.0)
+    out = tmp_path / "validation-scores.csv"
+    main(
+        [
+            "validation-scores",
+            "--run-name",
+            "finetuned",
+            "--base",
+            str(base),
+            "--checkpoint",
+            f"n100=100={tuned}",
+            "--seeds",
+            "9",
+            "--out",
+            str(out),
+        ]
+    )
+    rows = pd.read_csv(out)
+    assert set(rows["checkpoint"]) == {"zero-shot", "n100"}
+    assert set(rows["horizons"]) == set(HORIZON_PARTS)
+    assert {"all", "national", "places"} <= set(rows["level"])
+    one = rows.loc[
+        (rows["checkpoint"] == "n100")
+        & (rows["horizons"] == "all")
+        & (rows["level"] == "all")
+    ].iloc[0]
+    assert one["wis"] > 0
+    assert one["rel_wis"] > 0
+    assert 0 <= one["coverage_90"] <= 1

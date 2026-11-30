@@ -142,7 +142,8 @@ def check_report(
 ) -> tuple[str, str]:
     """Return whether checkpoint n<n> beats zero-shot, as a report and a line.
 
-    On the held-out simulations only: BDBV is held out for the paper.
+    On the held-out simulations only: BDBV is the BDBV check's
+    (`ft_check_page`).
     The line is an ALERT when it does not, naming the next checkpoint.
     """
     s = checkpoint_settings(where)

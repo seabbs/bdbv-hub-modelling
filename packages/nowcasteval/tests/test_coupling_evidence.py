@@ -238,3 +238,21 @@ def test_the_online_step_reads_only_truth_reported_by_the_origin():
     assert (got["rho"].fillna(0.0) == 0.0).all()
     assert (got["s"].fillna(0.0) == 0.0).all()
     assert got["n_windows"].isna().all()
+
+
+def test_joint_scores_read_only_the_cells_with_a_truth() -> None:
+    # Two places and two days; the second place's second day has no
+    # truth, so its draws do not enter any score.
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    draws = rng.poisson(5.0, (40, 2, 2)).astype(float)
+    truth = np.array([[4.0, 6.0], [5.0, np.nan]])
+    horizon = np.array([[-1, 0], [-1, 0]])
+    got = coupling.joint_scores(draws, truth, horizon)
+    other = draws.copy()
+    other[:, 1, 1] = 1e6
+    assert coupling.joint_scores(other, truth, horizon) == got
+    assert got["n_cells"] == 3
+    # Each place's nowcast sum is over its cells with a truth.
+    assert 0.0 <= got["sum_cover90"] <= 1.0

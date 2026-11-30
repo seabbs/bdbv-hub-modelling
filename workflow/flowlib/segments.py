@@ -164,11 +164,24 @@ def training_seeds(
     seed_file: Path | str | None,
     rounds: Iterable[int],
     seeds_of: Callable[[int], list[int]],
+    held: Iterable[int] = (),
 ) -> list[int]:
-    """Return a run's training seeds: `seed_file`'s, else its rounds'."""
+    """Return a run's training seeds: `seed_file`'s, else its rounds'.
+
+    Raise if any is one of `held`, the validation and test seeds, so no
+    run trains on what scores it, whatever its seed file lists.
+    """
     if seed_file:
-        return [int(s) for s in Path(seed_file).read_text().split()]
-    return [s for r in rounds for s in seeds_of(r)]
+        seeds = [int(s) for s in Path(seed_file).read_text().split()]
+    else:
+        seeds = [s for r in rounds for s in seeds_of(r)]
+    clash = sorted(set(seeds) & {int(s) for s in held})
+    if clash:
+        raise ValueError(
+            "training seeds include validation or test seeds: "
+            + ", ".join(str(s) for s in clash)
+        )
+    return seeds
 
 
 def available_seeds(

@@ -21,6 +21,7 @@ from nowcastrenewal.simulation.outbreak import outbreak_model, simulate_outbreak
 
 STRUCTURE = {
     "delay_strata_noise": "both",
+    "delay_form": "both",
     "delay_change": "walk",
     "delay_change_strata": "independent",
     "delay_change_switch": "diverge",
@@ -44,9 +45,14 @@ def sim() -> tuple[pd.DataFrame, dict, dict, int]:
         n_s = int(design["n_places"]) * int(design["n_ages"])
         if not 2 <= n_s <= 6 or design["strata_link"] == "independent":
             continue
+        # Daily reports, so every reference day has a report on the day.
+        if design["report_days"] != "daily":
+            continue
         design.update(STRUCTURE)
         values = draw_values(GRID, design, generator(919, k, 2))
-        if not values["burst_strata"]:
+        # Bursts, and a stratum whose own delay change walks.
+        walks = any("walk" in c for c in values["own_change"])
+        if not values["burst_strata"] or not walks:
             continue
         return (
             pd.DataFrame(sb._strata(design)),
