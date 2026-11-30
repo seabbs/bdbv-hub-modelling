@@ -174,3 +174,39 @@ def test_the_summary_step_writes_each_studys_breakdown(germany, tmp_path):
     got = yaml.safe_load(out.read_text())["results"]["germany"]["breakdown"]
     assert got["7day"]["states"]["randomwalknowcast"] == 1.0
     assert "foundation" in got["daily"]["age_groups"]
+
+
+def test_the_summary_quotes_the_outbreaks_of_the_further_aggregations(
+    synthetic, tmp_path
+):
+    import yaml
+
+    from paperpipe.__main__ import main
+    from paperpipe.outputs import score_tables
+
+    main_dir, si_dir = tmp_path / "main", tmp_path / "si"
+    locations = pd.DataFrame(
+        {"location": ["x"], "delay_days": [7], "trajectory": ["growth"]}
+    )
+    score_tables("synthetic", synthetic, locations, main_dir, si_dir)
+    meta = tmp_path / "synthetic-meta.json"
+    meta.write_text('{"study": "synthetic", "source": "dummy", "note": ""}')
+    out = tmp_path / "results.yml"
+    main(
+        [
+            "summary",
+            "--mode",
+            "development",
+            "--meta",
+            str(meta),
+            "--scores",
+            str(main_dir / "synthetic-scores.csv"),
+            "--out",
+            str(out),
+            "--aggregation-outbreaks",
+            "20",
+        ]
+    )
+    got = yaml.safe_load(out.read_text())["results"]["synthetic"]
+    assert got["aggregation_outbreaks"] == 20
+    assert "7day" in got["breakdown"]

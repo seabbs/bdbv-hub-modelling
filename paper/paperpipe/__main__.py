@@ -337,6 +337,8 @@ def _summary(a: argparse.Namespace) -> None:
             a.mode,
             breakdown=pd.read_csv(levels) if levels.exists() else None,
         )
+    if "synthetic" in studies and a.aggregation_outbreaks is not None:
+        studies["synthetic"]["aggregation_outbreaks"] = a.aggregation_outbreaks
     write_summary(
         a.out,
         a.mode,
@@ -586,6 +588,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--finetuned-record", type=Path, default=None)
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
+    # Held-out outbreaks also forecast under each further aggregation.
+    p.add_argument("--aggregation-outbreaks", type=int, default=None)
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)

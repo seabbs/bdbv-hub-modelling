@@ -296,7 +296,15 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We scored with scoringrules, checked against scoringutils [@zanetta_scoringrules_2024; @bosse2022scoringutils].
 - We scored each reference date against its count as reported $T$ days later, with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
   $T$ uses each simulation's full reporting history, so it can differ from the maximum delay the models were given, which sets their number of lagged series and is estimated only from the releases up to each cut-off (Methods, *Model inputs*).
-- We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.
+- We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
+- We also forecast the first {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks with the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model under each other data aggregation the model takes, at the same origins:
+  - weekly totals from weekly counts released weekly;
+  - weekly totals from daily counts released daily;
+  - 7-day rolling sums ending each day and daily counts, from daily counts released daily, as the German hub's targets.
+- We report scores overall, pooled over these aggregations, and by aggregation.
+  The pooled score weights each aggregation by the size of its counts.
+- We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
+- The 3-day steps, totals and rolling sums used in training have no forecast path in the model, so we did not score them.
 - Key references: [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx; @gneitingStrictlyProperScoring2007; @gneitingProbabilisticForecastsCalibration2007; @sherrattPredictivePerformanceMultimodel2023].
 :::
 
@@ -308,6 +316,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).
 - The hub's target is the 7-day sum ending on each day from the nowcast date to 28 days before it.
 - We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
+- As the hub's evaluation did, we report scores overall and nationally, by state and by age group, for each target [@Wolffram2023].
 - We also scored the daily counts of our models and the random walk nowcast, which the hub teams do not forecast (Supporting Information, *Daily nowcasts*).
 - We scored as for held-out simulations, with $T$ set to 40 days as the hub did, and 95% rather than 90% coverage as the hub's quantiles have no 5% or 95% level [@Wolffram2023].
 - Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
@@ -343,7 +352,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Scoring.**
   - We scored as for held-out simulations, and compared with the other submissions, relative to the hub's baseline.
   - We scored every hub round.
-  - Every model, ours and the hub teams', forecasts some targets and places only, so we compared models on the forecasts they share and report the country, provinces and zones apart.
+  - Every model, ours and the hub teams', forecasts some targets and places only, so we compared models on the forecasts they share and report scores overall and for the country, provinces and zones apart.
   - We compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does [@bosse2022scoringutils].
   - We scored only the hub's own targets and horizons.
   - Scores of our submitted models are prospective, on the forecasts they submitted before each round closed.

@@ -884,8 +884,10 @@ class PaperFlow:
             f" --{name}-selection {path}"
             for name, path in self._summary_selections().items()
         )
+        outbreaks = self.config["synthetic"]["aggregation_outbreaks"]
         return (
-            f"{ft} --realdata-after {self.realdata_after} --prefixes {prefixes}"
+            f"{ft} --realdata-after {self.realdata_after} "
+            f"--aggregation-outbreaks {outbreaks} --prefixes {prefixes}"
             f"{chosen}"
         )
 

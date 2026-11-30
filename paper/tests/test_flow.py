@@ -322,16 +322,20 @@ def test_outputs_have_the_ebola_tables_only_in_a_paper_run() -> None:
 
 # The workflow's fine-tuning checkpoints, as the summary is told them.
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
+# The outbreaks also forecast under each further data aggregation.
+OUTBREAKS = (
+    f"--aggregation-outbreaks {CONFIG['synthetic']['aggregation_outbreaks']}"
+)
 
 
 def test_summary_args_name_the_checkpoint_when_set() -> None:
     prefixes = PREFIXES
     assert _flow().summary_args() == (
-        f" --realdata-after 2026-08-01 {prefixes}"
+        f" --realdata-after 2026-08-01 {OUTBREAKS} {prefixes}"
     )
     assert _flow(finetuned_record="n9/published.json").summary_args() == (
         "--finetuned-record n9/published.json --realdata-after 2026-08-01 "
-        f"{prefixes}"
+        f"{OUTBREAKS} {prefixes}"
     )
 
 
