@@ -60,6 +60,33 @@ def test_the_real_trainer_trains_at_the_config_s_precision():
         assert f"--precision {real.ft['precision']}" in opts
 
 
+def _precision(opts: str) -> str:
+    """Return a trainer command's `--precision`, fp32 when absent."""
+    words = opts.split()
+    if "--precision" not in words:
+        return "fp32"
+    return words[words.index("--precision") + 1]
+
+
+def test_the_real_and_simulated_runs_train_at_one_precision():
+    # The real-data run takes the simulated runs' precision default
+    # (config `finetune.precision`, auto), and both trainers default to
+    # fp32 when it is not passed.
+    cfg, found = _found()
+    assert cfg["finetune"]["precision"] == "auto"
+    real = _precision(runs.real_trainer_options(found["realdata"]))
+    for name, run in found.items():
+        if not run.real:
+            assert _precision(runs.trainer_options(run)) == real, name
+    assert real == "auto"
+    from nowcastfoundation.finetune import realdata, stream
+
+    defaults = {
+        p.build_parser().get_default("precision") for p in (realdata, stream)
+    }
+    assert defaults == {"fp32"}
+
+
 def test_the_real_trainer_holds_out_the_configured_german_dates(
     tmp_path, monkeypatch
 ):
