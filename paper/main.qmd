@@ -145,7 +145,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - The model infers the forecasting setup, and how the series in a group relate, from these inputs and their context. The loss counts only the targets [@Ansari2025].
 - Chronos-2 improves its forecasts when given related series, though the authors note that the gains from modelling series jointly can be limited [@Ansari2025].
 - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
-- In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (Figure 1D).
+- In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (Figure 1E).
 - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
 - We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
 - We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
@@ -202,7 +202,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 ::: {.callout-note title="Plan"}
 - We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (@fig-design A).
-- Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1C; Supporting Information, *LoRA*).
+- Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
 - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
 - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
 - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
@@ -225,7 +225,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
 - Each block can hold up to 1,000 series. If a set of places exceeds this limit then the block is split into views, in training and at forecast time alike.
 - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces. Places in different views cannot inform each other except through aggregated totals (Supporting Information, *Fitting in GPU memory*).
-- Figure 1 shows the simulation, the model inputs, fine-tuning and forecasting.
+- Figure 1 shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
 - TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
 - Key references: [@Ansari2025; @Hu2021; @Das2024b].
 :::
@@ -237,12 +237,13 @@ Each place has a target, complete up to the last complete date, one series per r
 Some training blocks have 3-day rolling sums, weekly or 3-day totals with a value only on each period's last day, or no aggregate row instead.
 Every place in a block has the same kind of aggregate row.
 Lag d is reported up to d days before the latest data, and the lags reported after the last complete date enter as known-future inputs.
-(C) Training blocks cut from simulated release histories at random cut-offs are scored against the final simulated counts, and only the LoRA adapters and the attention biases are trained.
-The attention biases are learned for a series and the other series of its place, of its parent (up) and of its children (down), as in Moirai's any-variate attention [@Woo2024].
+(C) The attention biases are learned for a series and the other series of its place, of its parent (up) and of its children (down), as in Moirai's any-variate attention [@Woo2024].
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lag series.
 A series has no bias to itself.
-Each relation has one learned bias per layer and head, added to the attention scores.
-(D) Forecasting with the fine-tuned model.
+Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
+(D) Training blocks cut from simulated release histories at random cut-offs are scored against the final simulated counts, and only the LoRA adapters and the attention biases (C) are trained.
+LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.
+(E) Forecasting with the fine-tuned model.
 One forward pass gives quantiles for each place and step.
 Each sample trajectory reads every cell's quantiles at a level, and a copula joins these levels across cells.
 At each forecast the copula is a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, picked by the energy score of each on forecasts at earlier releases.
