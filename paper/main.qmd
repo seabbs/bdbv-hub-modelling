@@ -161,7 +161,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Outputs.**
   - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
-  - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (Figure 1E).
+  - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (@fig-pipeline E).
 :::
 
 ### Model inputs
@@ -176,7 +176,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Series in a block.**
   - For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast.
     This count series has values up to the last complete date and is the target.
-  - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (Figure 1B).
+  - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
     The lagged series can have values up to the latest data release.
   - The lagged series are covariates (Foundation model).
     Their values up to the last complete date are past inputs, and their values after it are known future inputs, which the model can use to forecast the count series.
@@ -199,7 +199,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Chronos-2 may learn some of these relations from the data, but we do not tell it them.
 
 - **Learned attention biases.**
-  - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (Figure 1C; Supporting Information, *Attention biases*).
+  - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (@fig-pipeline C; Supporting Information, *Attention biases*).
   - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
   - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
@@ -217,7 +217,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Key references: [@abbottepinowcast; @lison2024; @Park2024].
 
 - **Five layers.**
-  - We simulated the data in five layers (Figure 1A; Supporting Information, *Synthetic data generation*).
+  - We simulated the data in five layers (@fig-pipeline A; Supporting Information, *Synthetic data generation*).
   - In layer 1 we simulated infections by a renewal process with susceptible depletion in each place and age group, with R(t) following one of several transmission paths, shifts in R(t), immune escape, imports and mixing between strata.
   - In layer 2 infections became reference events, such as symptom onsets, after a delay such as incubation, and we kept a share of them with negative binomial or Poisson noise.
     This share, the ascertainment, can change over time, differ between strata and change with the number of cases.
@@ -233,11 +233,11 @@ Teams without the capacity to set up specialist models could also use them direc
 
 ::: {.callout-note title="Plan"}
 - **LoRA fine-tuning.**
-  - Figure 1 shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
+  - @fig-pipeline shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
   - We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (@fig-design A).
   - Chronos-2 has many weights that are learned from a large pretraining dataset.
     Updating all of these weights would be very computationally expensive.
-    In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
+    In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (@fig-pipeline D; Supporting Information, *LoRA*).
   - Key references: [@Ansari2025; @Hu2021; @Das2024b].
 
 - **Training simulations and loss.**
@@ -448,7 +448,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We set the copula weight on the Ebola release backtest before the Ebola study was held out, and its prior after (Supporting Information, *Choices tuned on development data*).
 
 - **Scoring.**
-  - We scored the other comparisons as in the case study they apply to, relative to its baseline.
+  - We scored the other comparisons as in the case study they apply to, relative to the random walk nowcast.
 :::
 
 ### Implementation
@@ -480,7 +480,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ::: {.callout-note title="Plan"}
 - **Simulated outbreaks.**
   - @fig-sims shows one training simulation and the distributions of key summaries across the training simulations, against the German development period.
-  - The simulations are drawn in the five layers of Figure 1A.
+  - The simulations are drawn in the five layers of @fig-pipeline A.
   - The Supporting Information shows the summaries of each layer and more example simulations (Supporting Information, *Simulated outbreaks*).
   - We take the published ranges for other diseases from their sources (Supporting Information, *Synthetic data generation*), and compare them with the simulations in the Supporting Information (*Realism checks against the German development period*).
 
@@ -490,7 +490,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Each version was simulated afresh, so no simulation was reused between versions.
 
 - **Development checks.**
-  - For each version we fine-tuned on its training simulations, and checked the nowcasts and scores on its validation simulations and on the German development period, up to 10 February 2022, using our simulation and fine-tuning dashboards (Methods, Implementation; Supporting Information, *Checkpoint curve*).
+  - For each version we fine-tuned on its training simulations, and checked the nowcasts and scores on its validation simulations and on the German development period, to 9 February 2022, using our simulation and fine-tuning dashboards (Methods, Implementation; Supporting Information, *Checkpoint curve*).
   - We compared the summary statistics of each version's simulations with the German development period and with published ranges for other diseases.
   - The checks on the simulations themselves are in the Supporting Information (*Grid settings and checks*).
 
@@ -523,7 +523,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ::: {#fig-sims}
 ![](build/figures/main/sim-summary.png)
 
-Simulated outbreaks against the German development period. (A) The reporting triangle of one example training simulation. (B) Its final counts against the counts reported by the nowcast date. (C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported by each delay and the size of revisions, with the German development period marked. Figure 1A shows the layers the simulations are drawn in, and the Supporting Information compares them with published ranges for other diseases.
+Simulated outbreaks against the German development period. (A) The reporting triangle of one example training simulation. (B) Its final counts against the counts reported by the nowcast date. (C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported by each delay and the size of revisions, with the German development period marked. @fig-pipeline A shows the layers the simulations are drawn in, and the Supporting Information compares them with published ranges for other diseases.
 :::
 
 ### Performance on held-out simulated outbreaks
