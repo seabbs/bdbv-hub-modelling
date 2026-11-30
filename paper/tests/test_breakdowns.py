@@ -121,3 +121,25 @@ def test_the_summary_quotes_each_breakdown_against_the_random_walk(germany):
     assert out["7day"]["national"]["randomwalknowcast"] == 1.0
     assert isinstance(out["daily"]["age_groups"]["foundation"], float)
     assert out["7day"]["all"]["foundation"] > 0
+
+
+def test_the_si_figure_has_a_grid_per_target_or_level(germany, synthetic):
+    from nowcasteval.labels import model_label
+
+    from paperfigs.breakdowns import breakdown_figure
+
+    fig = breakdown_figure(breakdown_table(germany), "germany")
+    titles = [ax.get_title() for ax in fig.axes]
+    assert titles == ["7-day rolling sums", "Daily counts"]
+    # Models are rows named on the axis, the reference first.
+    names = [t.get_text() for t in fig.axes[0].get_yticklabels()]
+    assert names[0] == model_label(REFERENCE)
+    fig = breakdown_figure(breakdown_table(synthetic), "synthetic")
+    assert [ax.get_title() for ax in fig.axes] == ["all", "national"]
+
+
+def test_every_study_has_the_si_breakdown_figure():
+    from paperpipe.outputs import figure_names
+
+    for study in ("synthetic", "germany", "ebola"):
+        assert "si-breakdown" in figure_names(study, "si")
