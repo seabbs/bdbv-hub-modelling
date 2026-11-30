@@ -312,7 +312,7 @@ function draw(){
  $("gstep").value=S.step;$("gsrc").value=S.src;$("gyfit").value=S.yfit;$("gylog").checked=S.ylog;$("gbands").value=S.bands;
  $("gtgtl").hidden=(C.targets||[]).length<2;
  $("ghzl").hidden=!(C.ranges||[]).length;var hr=HZR();
- $("ghz").innerHTML=(C.ranges||[]).map(function(r){return '<option value="'+r[0]+'"'+(hr&&r[0]==hr[0]?' selected':'')+'>'+r[0]+' ('+(r[1]===null?'':r[1])+' to '+(r[2]===null?'':r[2])+' days)</option>'}).join("");
+ $("ghz").innerHTML=(C.ranges||[]).map(function(r){return '<option value="'+r[0]+'"'+(hr&&r[0]==hr[0]?' selected':'')+'>'+(r[3]||r[0])+' ('+(r[1]===null?'':r[1])+' to '+(r[2]===null?'':r[2])+' days)</option>'}).join("");
  $("gtgt").innerHTML=(C.targets||[]).map(function(v){return '<option value="'+v+'"'+(v==TGT()?' selected':'')+'>'+tlab(v)+'</option>'}).join("");
  chips();locBtns();plots();save()}
 function build(){

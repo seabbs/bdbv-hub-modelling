@@ -9,7 +9,10 @@ again, up to `tries` times, then from a new design, up to `designs`, so the
 batch always holds `n` simulations.
 Independent strata are single-stratum simulations of their own, with their
 own designs, sharing the outbreak's series length, calendar offset and
-observation family.
+observation family. Their settings row records each stratum's design
+(`stratum_factors`): a factor is the strata's level where they all share
+it, else `mixed`, and `stratum_<factor>` lists each stratum's, `;`
+separated (`report_weekdays` by `|`, as each is itself `;` separated).
 
 The simulations advance together in passes: each pass runs one draw of
 every simulation still without one. Every draw's generator is keyed by
@@ -39,6 +42,7 @@ __all__ = [
     "COUNTS",
     "LATENT",
     "simulate_batch",
+    "stratum_factors",
 ]
 
 COUNTS = (
@@ -68,6 +72,22 @@ LATENT = (
 START = dt.date(2026, 1, 3)
 """A series' first day with offset 0."""
 
+SHARED_FACTORS = (
+    "strata",
+    "spread",
+    "seeding",
+    "mixing",
+    "strata_link",
+    "observation",
+)
+"""The design factors an independent outbreak's strata share: its own."""
+
+SHAPE = ("weeks", "n_places", "n_ages")
+"""The outbreak's shape, which its independent strata share too."""
+
+MIXED = "mixed"
+"""An independent outbreak's factor where its strata's levels differ."""
+
 # Generator tags, so no two kinds of draw share a key.
 DESIGN, VALUES, SHARED, STRATUM, LATENT_KEY = range(1, 6)
 
@@ -87,6 +107,7 @@ class _Outcome:
     counts: pd.DataFrame | None = None
     latent: pd.DataFrame | None = None
     cases: float = 0.0
+    design: dict[str, Any] = field(default_factory=dict)
 
 
 Draw = Generator[_Job, _Outcome, Any]
@@ -156,7 +177,7 @@ class _Batch:
         active = [s for s, p in enumerate(place_of) if p not in quiet]
         failures: list[dict[str, Any]] = []
         record = []
-        parts, latents, values_of = [], [], []
+        parts, latents, values_of, designs = [], [], [], []
         values: dict[str, Any] = {}
         for s in active:
             run = None
@@ -198,9 +219,10 @@ class _Batch:
                 }
             )
             values_of.append(run.vals)
+            designs.append(one)
             if s == active[0]:
                 values = dict(run.vals)
-        for k in ("trajectory", "delay_family", "observation", "size"):
+        for k in ("observation", "size"):
             values[f"stratum_{k}"] = ";".join(_text(r[k]) for r in record)
         values["max_delay"] = max(int(r["max_delay"]) for r in record)
         values["stratum_population"] = [
@@ -208,8 +230,15 @@ class _Batch:
         ]
         values["stratum_location"] = [labels[s] for s in active]
         values["quiet_places"] = sorted(quiet)
+        own: dict[str, Any] = {}
+        for k in stratum_factors(design):
+            levels = [d[k] for d in designs]
+            own[k] = levels[0] if len(set(levels)) == 1 else MIXED
+            sep = "|" if k == "report_weekdays" else ";"
+            values[f"stratum_{k}"] = sep.join(_text(x) for x in levels)
         counts = pd.concat(parts, ignore_index=True)
         out = _Outcome(
+            design=own,
             vals=values,
             counts=counts,
             latent=pd.concat(latents, ignore_index=True),
@@ -235,6 +264,15 @@ class _Batch:
         raise RuntimeError(
             f"simulation {sim_id}: no design in {self.grid['designs']} gave one"
         )
+
+
+def stratum_factors(design: Mapping[str, Any]) -> list[str]:
+    """Return the design factors each independent stratum draws its own of.
+
+    Every factor of the design but its shape and `SHARED_FACTORS`, with
+    `report_weekdays`.
+    """
+    return [k for k in design if k not in (*SHARED_FACTORS, *SHAPE)]
 
 
 def _first(x: Any) -> Any:
@@ -436,6 +474,7 @@ def simulate_batch(
                 {
                     "outbreak": sim_id,
                     **design,
+                    **out.design,
                     **out.vals,
                     "draws": draws,
                     "tries": tries,

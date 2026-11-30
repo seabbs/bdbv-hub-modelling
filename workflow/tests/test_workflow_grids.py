@@ -14,8 +14,8 @@ TABLE = CONFIG["grid_rounds"]
 RETIRED = CONFIG["retired_rounds"]
 
 
-def test_the_grid_has_rounds_33_to_40():
-    assert TABLE["rounds"] == [34, 35, 36, 37, 39, 40]
+def test_the_grid_has_rounds_33_to_42():
+    assert TABLE["rounds"] == [34, 35, 36, 37, 39, 40, 41, 42]
     assert TABLE["validation_round"] == 33
     # Never trained on or monitored, and scored only for the final model.
     assert TABLE["test_round"] == 38

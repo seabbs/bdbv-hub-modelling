@@ -23,6 +23,7 @@ It is not in the root workspace, so `uv sync` at the root does not install it; i
 task submission:test        # its lint, types and tests
 task submission:dry         # the whole run on fixture data, every scenario
 task submission:preflight   # what a live submission still lacks (needs gh as a repo admin)
+task submission:foundation-dry  # the fine-tuned Chronos-2 track on the open round, never pushed (HASH= pins the checkpoint)
 ```
 
 Back to the [repository README](../../README.md).

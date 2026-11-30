@@ -3,7 +3,10 @@
 Summarises each simulation of `ROUND_DIR/sims` (`summaries`): cases,
 strata with cases, the largest week-on-week rise in weekly cases by
 reference date, the reporting delay and the share of reported cases
-later withdrawn (revisions and over-reporting bursts). The grid sets no
+later withdrawn (revisions and over-reporting bursts). The delay
+summaries are of the net count at each delay, net withdrawals dropped
+(as `flowlib.delay_structure`), so a withdrawal is not a case reported
+at a long delay; the withdrawals are `withdrawn_share`. The grid sets no
 thresholds, so no simulation is excluded.
 
 Records the table and a one-line summary in `ROUND_DIR/qc/`.
@@ -70,6 +73,10 @@ def summaries(sim_dir: Path) -> pd.DataFrame:
             ref = pd.to_datetime(c["reference_date"])
             delay = (pd.to_datetime(c["report_date"]) - ref).dt.days
             w = c["count"].to_numpy(float)
+            # Net count by delay, net withdrawals dropped.
+            by_delay = c["count"].groupby(delay).sum().clip(lower=0)
+            reported = float(by_delay.sum())
+            at = by_delay.index.to_numpy()
             per_draw = c.groupby("outbreak")["count"].sum()
             week = ref.dt.to_period("W")
             weekly = (
@@ -96,13 +103,15 @@ def summaries(sim_dir: Path) -> pd.DataFrame:
                     "max_weekly_log_growth": float(growth.max())
                     if growth.size
                     else np.nan,
-                    "delay_mean_days": float((delay * w).sum() / w.sum()),
-                    "delay_q99_days": delay_quantile(
-                        c["count"].groupby(delay).sum(), 0.99
-                    ),
+                    "delay_mean_days": float((at * by_delay).sum() / reported)
+                    if reported > 0
+                    else np.nan,
+                    "delay_q99_days": delay_quantile(by_delay, 0.99),
                     "reported_within_7d": float(
-                        w[delay.to_numpy() <= 7].sum() / w.sum()
-                    ),
+                        by_delay[at <= 7].sum() / reported
+                    )
+                    if reported > 0
+                    else np.nan,
                     "withdrawn_share": float(-w[w < 0].sum() / w.sum()),
                 }
             )

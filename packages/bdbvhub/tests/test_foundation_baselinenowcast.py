@@ -239,3 +239,130 @@ def test_hub_week_targets_take_the_walk_weekly_nowcast():
     )
     weeks, draws = RandomWalkNowcast().weekly_nowcast(task)
     _sums_to_cut_off(model, task, weeks, draws)
+
+
+LEVELS = (0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975)
+
+
+SEEN: list = []
+
+
+def _fake_native(levels, *_args, **_kwargs):
+    # Chronos-2's native quantiles without Chronos-2: path k is level k
+    # everywhere, so they are monotone in the level.
+    def sample(groups, horizon, _n, _seed):
+        SEEN.extend(groups)
+        return [
+            np.broadcast_to(
+                np.asarray(levels, float)[:, None, None],
+                (len(levels), np.atleast_2d(g["target"]).shape[0], horizon),
+            ).copy()
+            for g in groups
+        ]
+
+    return sample
+
+
+def _monotone(table, key):
+    ordered = table.sort_values([*key, "quantile"])
+    steps = ordered.groupby(key)["value"].diff().dropna()
+    return bool((steps >= -1e-9).all())
+
+
+@pytest.fixture(scope="module")
+def own_quantiles(many):
+    # The model's own quantiles, 7-day and daily, with a fake Chronos-2.
+    from bdbvhub.models import get_model
+    from nowcastfoundation import forecaster
+
+    mp = pytest.MonkeyPatch()
+    mp.setattr(forecaster, "native_sampler", _fake_native)
+    try:
+        model = get_model("foundation_zeroshot_baselinenowcast")
+        weekly = model.quantiles(many, LEVELS)
+        daily = model.daily_quantiles(many, LEVELS)
+    finally:
+        mp.undo()
+    return model, weekly, daily
+
+
+def test_own_quantiles_are_monotone_in_the_level(own_quantiles):
+    # Every row, nowcast and forecast, is a quantile forecast: its values
+    # do not fall as the level rises.
+    _, weekly, daily = own_quantiles
+    assert _monotone(weekly, ["location", "target_end_date"])
+    assert _monotone(daily, ["location", "date"])
+
+
+def test_own_7_day_nowcast_quantiles_are_the_walk_quantiles(
+    many, own_quantiles
+):
+    # The 7-day sums to the cut-off are the sample quantiles of all the
+    # walk's draws for the task (randomwalknowcast's nowcast), rounded as
+    # its draws are, the country the sum of its provinces by sample.
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+    from nowcastutils.base import NATIONAL
+
+    _, weekly, _ = own_quantiles
+    days, draws = RandomWalkNowcast().rolling_nowcast(many)
+    assert draws.shape[0] == many.n_samples
+    want = np.maximum(np.round(draws), 0.0)
+    cutoff = str(many.cutoff)[:10]
+    past = [w for w in many.target_end_dates if w <= cutoff]
+    assert past
+    for w in past:
+        k = days.index(w)
+        for j, loc in enumerate([*many.locations, NATIONAL]):
+            got = (
+                weekly.loc[
+                    (weekly["location"] == loc)
+                    & (weekly["target_end_date"] == w)
+                ]
+                .sort_values("quantile")["value"]
+                .to_numpy()
+            )
+            cell = (
+                want[:, :, k].sum(axis=1) if loc == NATIONAL else want[:, j, k]
+            )
+            np.testing.assert_allclose(got, np.quantile(cell, LEVELS))
+
+
+def test_own_daily_nowcast_quantiles_are_baselinenowcast_quantiles(
+    many, own_quantiles
+):
+    # Each day to the cut-off is the sample quantile of all
+    # baselinenowcast's draws for the task.
+    from nowcastfoundation.forecaster import baselinenowcast_draws
+
+    model, _, daily = own_quantiles
+    run = model.for_task(many)
+    rows, places, weeks = run._rows(many)
+    tri = run._triangle(rows, places, weeks[-1])
+    _, draws = baselinenowcast_draws(tri, places, many, run.stream or run.name)
+    assert draws.shape[0] == many.n_samples
+    cutoff = str(many.cutoff)[:10]
+    past = daily.loc[daily["date"] <= cutoff]
+    assert not past.empty
+    for (place, day), cell in past.groupby(["location", "date"]):
+        i, t = list(places).index(place), tri.times.index(day)
+        want = np.quantile(draws[:, i, t], LEVELS)
+        got = cell.sort_values("quantile")["value"].to_numpy()
+        np.testing.assert_allclose(got, np.maximum(want, 0.0), rtol=1e-9)
+
+
+def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
+    # Chronos-2's context in the quantile pass is the one the draws see,
+    # the median of all the task's nowcast draws, not of one per level, so
+    # prefetched quantiles (`prefetch`, keyed by the context) are reused.
+    from nowcastfoundation.forecaster import group_key
+
+    model, _, _ = own_quantiles
+    store: list = []
+    dataclasses.replace(model, sample=_capture(store)).forecast_both(many)
+    assert SEEN
+    assert len(SEEN) % len(store) == 0
+    for got, want in zip(SEEN[-len(store) :], store, strict=True):
+        np.testing.assert_allclose(
+            np.atleast_2d(got["target"]), np.atleast_2d(want["target"])
+        )
+        assert group_key(got, 7) == group_key(want, 7)

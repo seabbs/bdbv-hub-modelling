@@ -79,7 +79,7 @@ def test_shared_slopes_are_the_same_and_strata_slopes_differ() -> None:
     assert tr["ref::counts::strata_slope"]["value"].shape == (G,)
     assert "ref::counts::strata_jitter_slope" not in tr
     _, _, tr = _mu([1] * G, level="strata_time")
-    assert tr["ref::counts::strata_jitter_slope"]["value"].shape[0] == G
+    assert tr["ref::counts::strata_jitter_slope"]["value"].shape[1] == G
 
 
 def test_a_non_parametric_delay_takes_the_opposite_hazard() -> None:

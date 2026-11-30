@@ -92,10 +92,12 @@ def test_missing_evidence_leaves_a_note_and_no_numbers(tmp_path) -> None:
         "sim_q95": "(not yet available)",
         "Germany_states": "(not yet available)",
     }
-    from paperpipe.evidence import COMPARISONS
+    from paperpipe.evidence import COMPARISONS, EBOLA_EVIDENCE
 
     waiting = out["evidence"]["waiting"]
-    assert len(waiting) == len(EVIDENCE) + len(COMPARISONS)
+    assert len(waiting) == (
+        len(EVIDENCE) + len(EBOLA_EVIDENCE) + len(COMPARISONS)
+    )
 
 
 def test_a_paper_run_fails_while_evidence_is_missing(tmp_path) -> None:
@@ -113,6 +115,10 @@ def test_a_paper_run_fails_while_evidence_is_missing(tmp_path) -> None:
                 str(tmp_path),
                 "--out",
                 str(tmp_path / "e.yml"),
+                "--live-run",
+                "finetuned",
+                "--selected",
+                "finetuned=1000",
             ]
         )
 
@@ -419,16 +425,13 @@ def test_the_daily_nowcasts_have_a_figure(tmp_path) -> None:
 
 
 def _si_copula() -> pd.DataFrame:
-    """Rows of `evaluation.pairing.summarise_pairing`: off and rolling.
+    """Ebola rows of `nowcasteval.pairing.summarise_pairing`.
 
     Zones, sums over weeks and per-cell rows of the zones are in the
     rows, as the sensitivity gives them, but not in the figure.
     """
     rows = []
-    for study, levels in [
-        ("germany", ["national", "states", "ages"]),
-        ("synthetic", ["national", "provinces", "zones"]),
-    ]:
+    for study, levels in [("bdbv", ["national", "provinces", "zones"])]:
         for level in levels:
             for variant, value in (("off", 2.0), ("rolling", 1.0)):
                 for target, metric in (
@@ -452,18 +455,13 @@ def _si_copula() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_the_copula_figure_has_national_and_provinces_per_study() -> None:
+def test_the_copula_figure_has_the_ebola_national_and_provinces() -> None:
     from paperpipe.evidence import copula_figure
 
     fig = copula_figure(_si_copula())
     drawn = [ax for ax in fig.axes if ax.get_visible() and ax.has_data()]
     titles = {ax.get_title().split(" (")[0] for ax in drawn}
-    assert titles == {
-        "Germany, national",
-        "Germany, states",
-        "Synthetic, national",
-        "Synthetic, provinces",
-    }
+    assert titles == {"Ebola, national", "Ebola, provinces"}
     labels = {t.get_text() for t in drawn[0].get_xticklabels()}
     assert labels == {"CRPS", "90% coverage", "ES (log)"}
 
@@ -478,18 +476,37 @@ def test_the_copula_figure_waits_then_draws(tmp_path) -> None:
     assert (tmp_path / "fig" / "copula-impact.png").is_file()
     rows = tmp_path / "si-copula.csv"
     _si_copula().to_csv(rows, index=False)
-    paths = dict.fromkeys(EVIDENCE) | {"si_copula": rows}
-    write_evidence(paths, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml")
+    paths = {"si_copula": rows}
+    out = write_evidence(
+        paths, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml"
+    )
     assert (tmp_path / "fig" / "copula-impact.png").stat().st_size > 20000
+    # Pairing halved every score, so the national CRPS changed by -50%.
+    pairing = out["evidence"]["pairing"]["randomwalknowcast"]
+    assert pairing["national_crps"] == "-50.0%"
+
+
+def test_the_pairing_change_waits_on_its_rows(tmp_path) -> None:
+    out = write_evidence(
+        {}, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml"
+    )
+    pairing = out["evidence"]["pairing"]["randomwalknowcast"]
+    assert pairing["national_crps"] == "(not yet available)"
+    assert set(out["evidence"]["pairing"]) == {"randomwalknowcast"}
+    # `randomwalk` only as a transitional not-yet key.
+    assert set(out["evidence"]["rho"]) == {"randomwalknowcast", "randomwalk"}
+    assert (
+        out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
+    )
 
 
 def _copula_rho() -> pd.DataFrame:
-    """The walk models' German rho_p rows, one per model and task."""
+    """The walk models' Ebola rho_p rows, one per model and origin."""
     return pd.DataFrame(
         {
             "model": ["randomwalknowcast"] * 4 + ["randomwalk"] * 2,
             "origin": ["2026-10-04", "2026-10-11", "2026-10-18"] * 2,
-            "level": ["states"] * 3 + ["ages"] + ["states"] * 2,
+            "level": ["provinces"] * 3 + ["zones"] + ["provinces"] * 2,
             "n_scores": [40, 44, 0, 40, 40, 44],
             "rho_provinces": [0.5, 0.7, 0.7, 0.1, 0.3, 0.4],
             "n_pairs": [120, 130, 0, 120, 120, 130],
@@ -498,13 +515,13 @@ def _copula_rho() -> pd.DataFrame:
     )
 
 
-def test_rho_medians_give_states_rho_p_only_without_fallbacks() -> None:
+def test_rho_medians_give_provinces_rho_p_only_without_fallbacks() -> None:
     from paperpipe.evidence import rho_medians
 
     out = rho_medians(_copula_rho())
+    # Only randomwalknowcast is submitted, so only its rho_p is quoted.
     assert out == {
         "randomwalknowcast": {"rho_p": 0.6, "origins": 3, "fallback": 1},
-        "randomwalk": {"rho_p": 0.35, "origins": 2, "fallback": 0},
     }
 
 
@@ -519,11 +536,15 @@ def test_rho_p_is_quoted_once_its_rows_exist(tmp_path) -> None:
     assert rho["rho_p"] == "(not yet available)"
     rows = tmp_path / "copula-rho.csv"
     _copula_rho().to_csv(rows, index=False)
-    paths = dict.fromkeys(EVIDENCE) | {"copula_rho": rows}
+    paths = {"copula_rho": rows}
     out = write_evidence(
         paths, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml"
     )
-    assert out["evidence"]["rho"]["randomwalk"]["rho_p"] == 0.35
+    assert out["evidence"]["rho"]["randomwalknowcast"]["rho_p"] == 0.6
+    # `randomwalk` is never computed, only a transitional key.
+    assert (
+        out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
+    )
 
 
 def test_drop_bdbv_keeps_no_bdbv_score_rows() -> None:
@@ -557,6 +578,49 @@ def test_no_evidence_input_is_bdbv_scores() -> None:
     assert not [n for n in config["evidence"] if "bdbv" in n]
 
 
+def test_the_ebola_evidence_is_kept_apart_from_the_development_inputs() -> None:
+    from paperpipe.evidence import EBOLA_EVIDENCE
+
+    assert not set(EBOLA_EVIDENCE) & set(EVIDENCE)
+    assert {"si_copula", "copula_rho"} <= set(EBOLA_EVIDENCE)
+
+
+def test_a_development_run_refuses_ebola_evidence(tmp_path) -> None:
+    from paperpipe.__main__ import main
+
+    rows = tmp_path / "si-copula.csv"
+    _si_copula().to_csv(rows, index=False)
+    with pytest.raises(ValueError, match="held out"):
+        main(
+            [
+                "evidence",
+                "--mode",
+                "development",
+                "--si-copula",
+                str(rows),
+                "--si-dir",
+                str(tmp_path),
+                "--fig-dir",
+                str(tmp_path),
+                "--out",
+                str(tmp_path / "e.yml"),
+            ]
+        )
+
+
+def test_the_ebola_evidence_keeps_its_bdbv_rows(tmp_path) -> None:
+    # The development inputs drop BDBV rows; the Ebola ones are BDBV rows.
+    rows = tmp_path / "copula-rho.csv"
+    _copula_rho().to_csv(rows, index=False)
+    out = write_evidence(
+        {"copula_rho": rows},
+        tmp_path / "si",
+        tmp_path / "f",
+        tmp_path / "e.yml",
+    )
+    assert out["evidence"]["rho"]["randomwalknowcast"]["rho_p"] == 0.6
+
+
 def test_no_aggregation_evidence_is_read_or_written(tmp_path) -> None:
     assert "aggregation_scores" not in EVIDENCE
     write_evidence(
@@ -582,7 +646,7 @@ def test_no_lag_horizon_evidence_is_read_or_written(tmp_path) -> None:
     assert "lag" not in numbers
 
 
-def test_the_pairing_step_summarises_both_studies(tmp_path) -> None:
+def test_the_pairing_step_summarises_the_scores(tmp_path) -> None:
     from paperpipe.__main__ import main
 
     base = {
@@ -610,3 +674,165 @@ def test_the_pairing_step_summarises_both_studies(tmp_path) -> None:
     assert sorted(got["study"].unique()) == ["germany", "synthetic"]
     rolling = got.loc[got["variant"] == "rolling", "relative"]
     assert (rolling == 0.5).all()
+
+
+def _coupling() -> pd.DataFrame:
+    """`paperpipe.coupling` summary rows against the drawn trajectories."""
+    return pd.DataFrame(
+        [
+            {
+                "model": "foundation",
+                "level": level,
+                "coupling": c,
+                "score": s,
+                "ratio": r * scale,
+                "lower": r * scale,
+                "upper": r * scale,
+                "cover90": cover,
+                "n_origins": 8,
+            }
+            for level, scale in (("national", 1.0), ("provinces", 2.0))
+            for c, r, cover in (
+                ("online", 1.0, 0.9),
+                ("independent", 1.05, 0.7),
+                ("comonotone", 0.98, 0.95),
+            )
+            for s in ("energy", "log_energy", "sum_crps")
+        ]
+    )
+
+
+def test_the_coupling_change_is_quoted_and_tabled(tmp_path) -> None:
+    out = write_evidence(
+        {}, tmp_path / "si", tmp_path / "f", tmp_path / "e.yml"
+    )
+    coupling = out["evidence"]["coupling"]
+    assert coupling["zones"]["independent"] == "(not yet available)"
+    assert "waits on" in (tmp_path / "si" / "coupling.md").read_text()
+    rows = tmp_path / "coupling.csv"
+    _coupling().to_csv(rows, index=False)
+    out = write_evidence(
+        {"coupling": rows}, tmp_path / "si", tmp_path / "f", tmp_path / "e.yml"
+    )
+    # By level, never pooled across them.
+    coupling = out["evidence"]["coupling"]
+    assert coupling["national"] == {
+        "independent": "+5.0%",
+        "comonotone": "-2.0%",
+    }
+    assert coupling["provinces"]["independent"] == "+110.0%"
+    assert coupling["zones"]["comonotone"] == "(not yet available)"
+    table = (tmp_path / "si" / "coupling.md").read_text()
+    assert "Independent" in table
+    assert "Comonotone" in table
+    assert "As drawn" in table
+    # Each level's rows, with the 90% coverage of the nowcast sums.
+    assert "Provinces" in table
+    assert "0.70" in table
+
+
+def _ablations() -> pd.DataFrame:
+    """German national checkpoint rows of the live run and its variants."""
+    from paperpipe.evidence import CHECKPOINT_RULE
+
+    rows = []
+    for run, rel in (
+        ("finetuned", {1000: 0.9, 2000: 0.8}),
+        ("nobiases", {1000: 1.0, 2000: 0.88}),
+        ("nodelays", {1000: 1.08}),
+    ):
+        for n, value in rel.items():
+            rows.append(
+                {
+                    "study": "germany",
+                    "level": "national",
+                    "model": "foundation_zeroshot",
+                    "run": run,
+                    "checkpoint": f"n{n}",
+                    "outbreaks": n,
+                    "rule": CHECKPOINT_RULE,
+                    "rel_wis": value,
+                    "n": 9,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_each_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
+    from paperpipe.evidence import ablation_numbers
+
+    pairs = {"nobiases": "nobiases", "nodelays": "nodelays"}
+    out = ablation_numbers(_ablations(), "finetuned", pairs)
+    assert out["nobiases"] == "+10.0%"
+    assert out["nobiases_simulations"] == "2,000"
+    # The no-delay run has only its first checkpoint scored yet.
+    assert out["nodelays"] == "+20.0%"
+    assert out["nodelays_simulations"] == "1,000"
+    assert out["sameplace"] == "(not yet available)"
+    # Labelled, so the text cannot call it the reported checkpoint.
+    assert out["nobiases_checkpoint"] == "last shared, not selected"
+    assert out["sameplace_checkpoint"] == "(not yet available)"
+
+
+def test_each_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:
+    # Once selected, each run is compared at its own reported
+    # checkpoint, its lowest held-out loss, not the last shared one.
+    from paperpipe.evidence import ablation_numbers
+
+    pairs = {"nobiases": "nobiases", "nodelays": "nodelays"}
+    selected = {"finetuned": 1000, "nobiases": 2000, "nodelays": 1000}
+    out = ablation_numbers(_ablations(), "finetuned", pairs, selected)
+    # 0.88 at n2000 against the fine-tuned run's 0.9 at n1000.
+    assert out["nobiases"] == "-2.2%"
+    assert out["nobiases_simulations"] == "2,000"
+    assert out["nodelays"] == "+20.0%"
+    assert out["nobiases_checkpoint"] == "reported"
+    # A run not yet selected waits rather than read another checkpoint.
+    out = ablation_numbers(
+        _ablations(), "finetuned", pairs, {"finetuned": 1000}
+    )
+    assert out["nobiases"] == "(not yet available)"
+
+
+def test_a_paper_run_needs_every_ablation_run_s_selection() -> None:
+    # A paper run quotes each ablation at each run's reported checkpoint,
+    # never the development fallback.
+    from paperpipe.evidence import check_selected
+
+    pairs = {"nobiases": "nobiases", "nodelays": "nodelays", "daily": "d"}
+    check_selected(
+        {"finetuned": 1000, "nobiases": 2000, "nodelays": 1000},
+        "finetuned",
+        pairs,
+    )
+    with pytest.raises(ValueError, match="nodelays"):
+        check_selected(
+            {"finetuned": 1000, "nobiases": 2000}, "finetuned", pairs
+        )
+    with pytest.raises(ValueError, match="finetuned"):
+        check_selected({"nobiases": 2000, "nodelays": 1}, "finetuned", pairs)
+
+
+def test_a_paper_evidence_run_fails_without_selections(tmp_path) -> None:
+    from paperpipe import __main__ as cli
+
+    args = [
+        "evidence",
+        "--mode",
+        "paper",
+        "--si-dir",
+        str(tmp_path),
+        "--fig-dir",
+        str(tmp_path),
+        "--out",
+        str(tmp_path / "e.yml"),
+        "--live-run",
+        "finetuned",
+        "--comparison",
+        "nobiases=nobiases",
+        "--selected",
+        "finetuned=1000",
+    ]
+    # The live run is selected; its ablation's run is not.
+    with pytest.raises(ValueError, match="but nobiases has no selection"):
+        cli.main(args)

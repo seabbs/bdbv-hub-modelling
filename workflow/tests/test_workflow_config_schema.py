@@ -44,9 +44,9 @@ def test_a_wrong_or_unknown_setting_is_an_error(where, key, value):
 
 def test_a_run_takes_finetune_s_settings_and_no_others():
     config = copy.deepcopy(CONFIG)
-    config["runs"] = {"runb": {"cuts": 32, "prefixes": [100, 200]}}
+    config["runs"] = {"nobiases": {"cuts": 32, "prefixes": [100, 200]}}
     check(config)
-    config["runs"]["runb"]["cutz"] = 32
+    config["runs"]["nobiases"]["cutz"] = 32
     with pytest.raises(Exception, match=r"(?i)validat"):
         check(config)
 
@@ -68,3 +68,12 @@ def test_a_missing_section_is_an_error():
 def test_the_workflow_validates_its_config_at_load():
     text = (ROOT / "workflow" / "Snakefile").read_text()
     assert 'validate(config, "schemas/config.schema.yaml")' in text
+
+
+def test_the_endpoint_source_is_one_of_three_modes():
+    # Where readers take endpoint outputs from (nowcastutils.endpoints).
+    assert CONFIG["endpoints"]["source"] == "local-then-release"
+    for mode in ("local", "release", "local-then-release"):
+        check({**CONFIG, "endpoints": {**CONFIG["endpoints"], "source": mode}})
+    with pytest.raises(Exception, match=r"(?i)validat"):
+        check({**CONFIG, "endpoints": {**CONFIG["endpoints"], "source": "x"}})

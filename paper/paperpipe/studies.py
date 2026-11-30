@@ -308,6 +308,11 @@ def _ebola_forecasts(
     hub's baseline can be scored, and from `split` on in any case, as
     they are the scored part. Release-backtest forecasts are kept by the
     round their release feeds (`_by_round`), and rounds before `before`.
+    A model and round the backtest gives is not read again from the
+    round releases (an unsubmitted model, as `foundation`, is in both),
+    so the backtest's forecast is the one kept: every round's forecast of
+    a model is then made as the backtest makes it, not by whichever
+    checkpoint or fit the round's release used.
     """
     assert sources.ebola_backtest is not None
     main = ebola.backtest_samples(sources.ebola_backtest)
@@ -322,9 +327,13 @@ def _ebola_forecasts(
     parts += [ebola.backtest_samples(p) for p in sources.ebola_extra]
     parts = [_by_round(p, before, split) for p in parts]
     if (with_hub or split is not None) and sources.hub is not None:
+        backtest = pd.concat(parts, ignore_index=True)
         rounds = ebola.load(
             sources.hub,
             releases=sources.round_releases,
+            taken=set(
+                zip(backtest["model"], backtest["origin_date"], strict=True)
+            ),
         )
         rounds = _before(rounds, "origin_date", before)
         if not with_hub:

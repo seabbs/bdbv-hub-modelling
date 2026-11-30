@@ -1,18 +1,21 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Fine-tune Chronos-2 on real data alone, for `foundation_real`.
 
-The workflow's `realonly` run (workflow/config.yaml `runs`, `data:
+The workflow's `realdata` run (workflow/config.yaml `runs`, `data:
 real`). It trains a LoRA adapter from base Chronos-2 on the German and
 BDBV real-data blocks (`nowcastgermany.finetune_blocks --realdata`,
-`nowcastbdbv.finetune_blocks`) with the simulation fine-tune's recipe
+`bdbvhub.finetune_blocks`) with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
-zero over the passes. The passes are as many as give the main run's
+zero over the passes. The passes are as many as give the fine-tuned run's
 steps (`--target-steps`), at most `--max-passes` (`choose_passes`). The
-blocks of the last `--held-out-dates` German nowcast dates are held out
-and their loss is logged; they are not trained on, and no checkpoint is
-chosen by it: the final one is reported.
+blocks of the last `--validation-dates` German nowcast dates validate:
+their loss is logged and they are not trained on. The German dates in
+the `--purge-days` before them neither train nor validate, so no
+validation target is a training target (`realtasks.check_purged`). The
+workflow reports the checkpoint with the lowest loss on them (rule
+`select_checkpoint`).
 
     DEVICE=cuda uv run --group chronos finetune-real OUT \
         --blocks germany.pkl bdbv.pkl --prefixes 125 250 500 1000 \
@@ -24,7 +27,7 @@ in `OUT/n<N>` as the simulation runs' are (settings with its hash,
 adapter, `consumed.txt`), with the blocks it trained on in `blocks.txt`;
 the next resumes from the state kept with it (`--prev OUT/n<N>/state`).
 The workflow verifies, scores and releases them as it does the other
-runs' (`finetune-verify`, `publish`, here as `realdata-ft-<hash>`).
+runs' (`finetune-verify`, `stage`, here as `realdata-ft-<hash>`).
 """
 
 from __future__ import annotations
@@ -33,7 +36,6 @@ import argparse
 import inspect
 import json
 import shutil
-import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -42,15 +44,16 @@ from typing import Any
 import numpy as np
 
 from nowcastfoundation import series_bias
-from nowcastfoundation.backends.chronos2 import torch_device
+from nowcastfoundation.backends import chronos2
+from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import chronos as ft
+from nowcastfoundation.finetune import realtasks as rt
 from nowcastfoundation.finetune import stream as fs
 from nowcastfoundation.finetune import verify
 from nowcastfoundation.forecaster import (
     CHRONOS_MODEL,
     CHRONOS_REVISION,
     REALDATA_PREFIX,
-    SUMS_FILE,
 )
 
 TRAINER = (
@@ -65,7 +68,7 @@ CODE = (
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/realtasks.py",
     "packages/nowcastgermany/src/nowcastgermany/finetune_blocks.py",
-    "packages/nowcastbdbv/src/nowcastbdbv/finetune_blocks.py",
+    "packages/bdbvhub/src/bdbvhub/finetune_blocks.py",
     "packages/nowcastfoundation/config/finetune.toml",
 )
 """Files a checkpoint depends on, hashed into its settings by path: the
@@ -74,8 +77,10 @@ and the real-data blocks' layout, the block cutters and the real-data
 cut (`[realdata_germany]`, `[realdata_bdbv]`)."""
 
 TARGET_STEPS = 82040
-"""The main run's (Run A's) steps over its 4,800 simulations: its final
-checkpoint's settings (`chronos-slots-66a7a630d729`, n4800)."""
+"""The fallback for `--target-steps`: the steps of the earlier fine-tune's
+last checkpoint (`chronos-slots-66a7a630d729`, n4800). The workflow
+passes the `finetuned` run's own steps at its last checkpoint
+(`steps_from`) once that checkpoint exists."""
 
 MAX_PASSES = 20
 """Most passes over the real-data blocks, however few steps a pass is."""
@@ -106,26 +111,29 @@ def block_id(block: Mapping[str, Any]) -> str:
     )
 
 
-def split_held_out(
-    blocks: Sequence[dict[str, Any]], held_out_dates: Mapping[str, int]
+def split_blocks(
+    blocks: Sequence[dict[str, Any]],
+    validation_dates: int,
+    purge_days: int,
+    data: str = "germany",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Return the training blocks and the held-out blocks.
+    """Return the training blocks and the validation blocks.
 
-    Each dataset holds out the blocks of its last `held_out_dates[data]`
-    cut dates (none where unset or 0).
+    The blocks of `data`'s last `validation_dates` cut dates validate,
+    those of its dates up to `purge_days` before them train, and those
+    between are dropped (`realtasks.split_cuts`). The other datasets'
+    blocks all train.
     """
-    held_cuts: dict[str, set[str]] = {}
-    for data in {b.get("data", "germany") for b in blocks}:
-        n = held_out_dates.get(data, 0)
-        cuts = sorted({b["cut"] for b in blocks if b.get("data") == data})
-        held_cuts[data] = set(cuts[len(cuts) - n :]) if n else set()
-    train, held = [], []
+    cuts = {b["cut"] for b in blocks if b.get("data", "germany") == data}
+    train_cuts, val_cuts = rt.split_cuts(cuts, validation_dates, purge_days)
+    keep, check = set(train_cuts), set(val_cuts)
+    train, validation = [], []
     for b in blocks:
-        if b["cut"] in held_cuts[b.get("data", "germany")]:
-            held.append(b)
-        else:
+        if b.get("data", "germany") != data or b["cut"] in keep:
             train.append(b)
-    return train, held
+        elif b["cut"] in check:
+            validation.append(b)
+    return train, validation
 
 
 def choose_passes(steps_per_pass: int, target: int, most: int) -> int:
@@ -200,73 +208,19 @@ def release_tag(key: str) -> str:
     return f"{REALDATA_PREFIX}-{key}"
 
 
-def publish(where: Path, run: Any = subprocess.run) -> str:
-    """Release checkpoint `where` as `realdata-ft-<hash>` and return the tag.
+def stage(where: Path, root: Path | str | None = None) -> str:
+    """Stage checkpoint `where` as `realdata-ft-<hash>`; return the tag.
 
-    As the simulation checkpoints are released (`finetune.stream.publish`),
-    with the blocks it trained on in place of the outbreaks: the adapter,
-    the settings, `blocks.txt` and `sha256sums.txt`. Safe to run again: a
-    release whose sums match is left as it is, one missing assets gets
-    them, and one whose sums differ is an error. The fine-tuned models'
+    As the simulation checkpoints are staged (`finetune.stream.stage`),
+    with the blocks it trained on in place of the outbreaks: its
+    `sha256sums.txt` written and its folder linked under the local root
+    (`nowcastutils.endpoints`). Nothing is uploaded; `task
+    workflow:release-checkpoint RUN=realdata` releases it as the run's
+    one release (`finetune.stream.release_run`). The fine-tuned models'
     latest lookup never takes it.
     """
     settings = json.loads((where / "settings.json").read_text())
-    key = str(settings["hash"])
-    tag = release_tag(key)
-    files = [
-        where / "finetuned-ckpt" / "adapter_config.json",
-        where / "finetuned-ckpt" / "adapter_model.safetensors",
-        where / "settings.json",
-        where / BLOCKS_FILE,
-    ]
-    sums = where / SUMS_FILE
-    sums.write_text("".join(f"{ft._sha256(f)}  {f.name}\n" for f in files))
-    files.append(sums)
-
-    def gh(*command: str) -> subprocess.CompletedProcess[str]:
-        done: subprocess.CompletedProcess[str] = run(
-            ["gh", "release", *command, "-R", fs.REPO],
-            capture_output=True,
-            text=True,
-        )
-        return done
-
-    view = gh("view", tag, "--json", "assets")
-    if view.returncode != 0:
-        result = gh(
-            "create",
-            tag,
-            "--latest=false",
-            "--title",
-            f"Chronos-2 fine-tuned on real data {key} "
-            f"({settings['steps']} steps, SI only)",
-            "--notes",
-            "LoRA adapter of Chronos-2 fine-tuned from base Chronos-2 on "
-            "real data alone, with the main run's recipe: the German "
-            "hospitalisation data as available on the last day of the "
-            "development half and the public BDBV data up to the release "
-            "in [realdata_bdbv] (packages/nowcastfoundation/config/"
-            "finetune.toml), nowcastfoundation.finetune.realdata. "
-            "`foundation_real` loads it once pinned; the _ft models never "
-            "do. Check the files with sha256sums.txt.\n\nThis was opened by "
-            "a bot. Please ping @seabbs for any questions.",
-            *map(str, files),
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"could not publish {tag}: {result.stderr}")
-        log(f"published {tag}")
-        return tag
-    present = {a["name"] for a in json.loads(view.stdout)["assets"]}
-    if sums.name in present:
-        theirs = gh("download", tag, "-p", sums.name, "-O", "-").stdout
-        if theirs != sums.read_text():
-            raise RuntimeError(f"{tag} exists and its sha256sums differ")
-    missing = [f for f in files if f.name not in present]
-    if missing:
-        result = gh("upload", tag, *map(str, missing))
-        if result.returncode != 0:
-            raise RuntimeError(f"could not upload to {tag}: {result.stderr}")
-    return tag
+    return fs.stage_as(where, release_tag(str(settings["hash"])), root)
 
 
 def code_sha256(bias: bool) -> dict[str, str]:
@@ -306,7 +260,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-passes", type=int, default=MAX_PASSES)
     parser.add_argument("--until", type=int, required=True)
     parser.add_argument("--prev", type=Path)
-    parser.add_argument("--held-out-dates", type=int, default=14)
+    parser.add_argument("--validation-dates", type=int, default=7)
+    parser.add_argument("--purge-days", type=int, default=84)
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
@@ -315,6 +270,11 @@ def build_parser() -> argparse.ArgumentParser:
     # CUDA (memory only: not in the hash).
     parser.add_argument("--checkpoint-above", type=int, default=733)
     parser.add_argument("--device", default=None)
+    # Training precision, as the simulation trainer's (`fs.build_parser`):
+    # fp32 unless given, the workflow passing `finetune.precision`.
+    parser.add_argument(
+        "--precision", choices=chronos2.PRECISIONS, default="fp32"
+    )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
     return parser
@@ -337,8 +297,13 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     commit = fs.code_commit()
     device = torch_device(args.device)
+    check_cuda(device, torch.cuda.is_available)
+    precision = chronos2.training_precision(device, args.precision)
+    scaler = chronos2.grad_scaler(device, precision)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
-    train, held = split_held_out(every, {"germany": args.held_out_dates})
+    train, held = split_blocks(every, args.validation_dates, args.purge_days)
+    german = [b for b in train if b.get("data", "germany") == "germany"]
+    rt.check_purged(german, held)
     ids = [block_id(b) for b in train]
     (out / BLOCKS_FILE).write_text("\n".join(ids) + "\n")
     sizes = np.array([int(b["context"].shape[0]) for b in train])
@@ -349,7 +314,8 @@ def main() -> None:
     total = sum(len(plan) for plan in plans)
     until = checkpoint_steps(total, prefixes)[args.until]
     log(
-        f"{len(train)} training blocks, {len(held)} held out, on {device}; "
+        f"{len(train)} training blocks, {len(held)} validation, on {device} "
+        f"at {precision} ({args.precision}); "
         f"{passes} passes of about {len(one)} steps, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
@@ -377,7 +343,8 @@ def main() -> None:
             for d in ("germany", "bdbv")
         },
         "n_validation": len(held),
-        "held_out_dates": {"germany": args.held_out_dates},
+        "validation_dates": {"germany": args.validation_dates},
+        "purge_days": {"germany": args.purge_days},
         "lora": {
             "r": 8,
             "alpha": 16,
@@ -388,6 +355,7 @@ def main() -> None:
             ),
         },
         **fs.bias_settings(args.series_bias, args.bias_lr),
+        **fs.precision_settings(precision),
         "learning_rate": args.learning_rate,
         "lr_decay": "linear to zero over the passes",
         "passes": passes,
@@ -402,7 +370,7 @@ def main() -> None:
     }
     live = out / "state"
     resume_from(live, args.prev, until)
-    state = fs.load_state(live, model, optimiser)
+    state = fs.load_state(live, model, optimiser, scaler)
     for group, base_lr in zip(
         optimiser.param_groups,
         (args.learning_rate, args.bias_lr),
@@ -432,11 +400,9 @@ def main() -> None:
         train, args.batch_size, DatasetMode.TRAIN, args.series_bias
     )
 
-    def backward(part: list[int], share: float) -> float:
-        batch = data._build_batch(part)
-        value = fs.train_step(model, batch, accepted, device, share, rule)
-        del batch
-        return value
+    backward = fs.batch_backward(
+        data, model, accepted, device, rule, precision, scaler
+    )
 
     def zero() -> None:
         optimiser.zero_grad()
@@ -444,7 +410,7 @@ def main() -> None:
 
     def snapshot() -> None:
         memory = {"memory": rule.state()} if rule is not None else {}
-        fs.save_state(live, model, optimiser, state | memory)
+        fs.save_state(live, model, optimiser, state | memory, scaler)
 
     t0 = time.perf_counter()
     plan: list[tuple[int, list[int]]] = []
@@ -455,7 +421,7 @@ def main() -> None:
             fs.set_learning_rates(optimiser, state["step"], total)
             optimiser.zero_grad()
             value = fs.accumulate(list(indices), backward, zero)
-            if not fs.finite_step(params, optimiser, value):
+            if not fs.finite_step(params, optimiser, value, scaler):
                 log(f"step {state['step'] + 1}: no update (loss {value})")
             fs.free_memory()
             state["step"] += 1

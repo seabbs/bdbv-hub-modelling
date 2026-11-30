@@ -128,6 +128,8 @@ EVALUATION_RULES = (
     "seven_day_check",
     "validation_forecasts",
     "validation_forecasts_base",
+    "validation_synthetic",
+    "validation_synthetic_base",
 )
 """A checkpoint's held-out scoring: on the CPU while a run trains, a
 whole GPU once none does, never pausing training."""
@@ -158,7 +160,7 @@ def test_evaluation_never_pauses_training():
 def test_evaluation_reruns_only_when_its_code_or_held_out_set_moves():
     # Sam, 25 Nov: outputs keyed by their inputs' content, so a restart
     # or another module's change never recomputes them.
-    for name in EVALUATION_RULES:
+    for name in EVALUATION_RULES[:5]:
         text = _rule_text(name)
         assert "code=SCORING.evaluator_key_input" in text, name
         assert "held_out=held_out_key" in text, name

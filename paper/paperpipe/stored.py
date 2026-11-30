@@ -1,26 +1,27 @@
-"""The paper's host-made outputs, published as releases and read back.
+"""The paper's host-made outputs, staged locally, released on purpose.
 
 The workflow's hosts make what the Site build cannot: the synthetic
 study's forecasts, the fine-tuning runs' progress tables and checkpoint
-scores, and the simulation summaries. Each set of them is published as a
-release, `paper-<set>-<hash>`, whose hash is of the files' contents, so a
-set is published once per version (rules `release_paper_<set>`). Only
-development outputs are published: `publish` refuses a held-out synthetic
-seed, a held-out German date or an Ebola row. Each published version then
-becomes the set's current one: the release `paper-<set>-main` names it in
-`main.json` (`promote`, rules `promote_paper_<set>`, target
-`paper_inputs`; `nowcastutils.pointers`).
+scores, and the simulation summaries. Each set of them is staged under
+the local root (`nowcastutils.endpoints`) as
+`<root>/paper-<set>/paper-inputs.tar.gz` (`stage`, rules
+`stage_paper_<set>`, target `paper_inputs`); nothing is uploaded. Only
+development outputs are staged: `stage` refuses a held-out synthetic
+seed, a held-out German date or an Ebola row. `release` uploads a staged
+set to its one release, `paper-<set>`, and replaces it only when forced
+(`task workflow:release-paper-inputs`).
 
-The Site build reads each set's `paper-<set>-main`, fetches the release it
-names and writes a config overlay that points the paper workflow at its
-files (`fetch`), so they are inputs there, never jobs. A set never promoted
-is left out with a warning, and what reads it stays pending; a pointer that
-names no release fails.
+The paper reads each set with `fetch`, as the output source says: the
+staged set first, then the release `paper-<set>`, then the release the
+set's old pointer `paper-<set>-main` names (`nowcastutils.pointers`).
+It writes a config overlay that points the paper workflow at their files,
+so they are inputs there, never jobs. A set found nowhere is left out
+with a warning, and what reads it stays pending; a pointer that names no
+release fails.
 
-    python -m paperpipe.stored publish SET --heldout JSON --file NAME=PATH...
+    python -m paperpipe.stored stage SET --heldout JSON --file NAME=PATH...
         --record OUT
-    python -m paperpipe.stored promote --released RECORD --record OUT
-        --branches BRANCH...
+    python -m paperpipe.stored release SET... [--force] [--dry-run]
     python -m paperpipe.stored fetch OUT_DIR --overlay OVERLAY [--set SET...]
 
 Site results fetches the `germany` set alone (`--set germany`): our
@@ -46,12 +47,12 @@ from typing import Any
 
 import pandas as pd
 import yaml
-from nowcastutils import pointers
+from nowcastutils import endpoints, pointers
 
 from paperpipe.config import seed_of
 
 PREFIX = "paper-"
-"""Every set's release tags start `paper-<set>-`."""
+"""Every set's release is `paper-<set>`; older ones `paper-<set>-<hash>`."""
 
 SETS = ("synthetic", "finetune", "simulations", "germany")
 """Every set, in the order `fetch` reads them."""
@@ -64,12 +65,9 @@ REPO = "seabbs/bdbv-hub-modelling"
 
 # Each stored file and the config entry it stands in for.
 STORED = {
-    "pairing-synthetic.csv.gz": ("stored", "pairing_synthetic"),
     "sim-diseases.csv": ("stored", "sim_diseases"),
     "sim-summaries.csv": ("stored", "sim_summaries"),
     "sim-realism.csv": ("stored", "sim_realism"),
-    "pairing-germany.csv.gz": ("stored", "pairing_germany"),
-    "pairing-germany-rho.csv.gz": ("stored", "copula_rho"),
     "germany-forecasts.csv.gz": ("stored", "germany_forecasts"),
     "comparison.csv": ("evidence", "checkpoint_scores"),
     "compare-daily.csv": ("evidence", "compare_daily"),
@@ -140,9 +138,6 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
             "synthetic-dev.csv.gz": (
                 synthetic["forecasts"]["development"] if dev_sims else None
             ),
-            "pairing-synthetic.csv.gz": (
-                f"{results}/evidence/pairing/pairing-synthetic.csv.gz"
-            ),
         },
         "finetune": {
             **progress,
@@ -151,12 +146,6 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
             "block-combinations.csv": file_of("block_combinations"),
         },
         "germany": {
-            "pairing-germany.csv.gz": (
-                f"{results}/evidence/pairing/pairing-germany.csv.gz"
-            ),
-            "pairing-germany-rho.csv.gz": (
-                f"{results}/evidence/pairing/pairing-germany-rho.csv.gz"
-            ),
             # The German benchmark's development table, every model.
             "germany-forecasts.csv.gz": (
                 f"{config['germany']['results']}/paper-forecasts.csv.gz"
@@ -210,7 +199,7 @@ def check_development(
 
     A held-out synthetic seed (in `seed` or a synthetic `location`), a
     German row on or after the held-out date, or an Ebola row. With
-    `german` every row is German, as in the German pairing tables.
+    `german` every row is German, as in the German set's tables.
     """
     heldout = config["heldout"]
     seeds = {int(s) for s in heldout["synthetic_seeds"]}
@@ -296,30 +285,115 @@ def overlay(folders: Mapping[str, Path]) -> dict[str, Any]:
     return {k: v for k, v in config.items() if v}
 
 
+def stage(
+    set_name: str,
+    files: Mapping[str, Path | str],
+    root: Path | str | None = None,
+) -> dict[str, Any]:
+    """Bundle a set under the local root; return its record.
+
+    The bundle is `<root>/paper-<set>/paper-inputs.tar.gz`, replaced in
+    place. Nothing is uploaded.
+    """
+    endpoint = f"{PREFIX}{set_name}"
+    where = endpoints.local_dir(endpoint, root)
+    with tempfile.TemporaryDirectory() as tmp:
+        endpoints.stage(endpoint, [bundle(set_name, files, Path(tmp))], root)
+    return {
+        "set": set_name,
+        "tag": endpoint,
+        "hash": content_hash(files),
+        "version": tag(set_name, files),
+        "local": str(where / ASSET),
+    }
+
+
+def release(
+    set_name: str,
+    *,
+    force: bool = False,
+    dry_run: bool = False,
+    root: Path | str | None = None,
+    run: Any = subprocess.run,
+) -> str:
+    """Upload a staged set to its one release, `paper-<set>`; return it.
+
+    An existing bundle is replaced only with `force`; with `dry_run`
+    nothing is uploaded (`nowcastutils.endpoints.release`).
+
+    Raises
+    ------
+    FileNotFoundError
+        If the set was never staged.
+    """
+    endpoint = f"{PREFIX}{set_name}"
+    path = endpoints.local_dir(endpoint, root) / ASSET
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} is missing: stage the {set_name} set first "
+            "(`task workflow:paper-inputs`)."
+        )
+    endpoints.release(
+        endpoint,
+        [path],
+        repo=_repo(),
+        title=f"Paper {set_name} outputs",
+        notes=(
+            f"The paper's host-made {set_name} outputs (development only), "
+            f"as {ASSET}. The paper reads it when no local copy is staged "
+            "(`paperpipe.stored fetch`). Replaced in place when released "
+            "again.\n\nThis was opened by a bot. Please ping @seabbs for "
+            "any questions."
+        ),
+        prerelease=True,
+        force=force,
+        dry_run=dry_run,
+        run=run,
+    )
+    return endpoint
+
+
 def fetch(
     out: Path,
     pointer: Callable[[str], Mapping[str, Any]],
     download: Callable[[str, Path], Path],
     names: Sequence[str] = SETS,
 ) -> dict[str, Any]:
-    """Unpack each set's current release under `out`; return the overlay.
+    """Unpack each set's current bundle under `out`; return the overlay.
 
-    `pointer` returns the record of an endpoint's current version
-    (`nowcastutils.pointers.read`), and raises `LookupError` for a set
-    never promoted, which is left out with a warning.
+    As the output source says (`nowcastutils.endpoints.resolve`): the
+    staged bundle first, then the set's release `paper-<set>`, then the
+    release its old pointer names. `download` raises `FileNotFoundError`
+    for a release without the bundle; `pointer` returns the record of an
+    endpoint's current version (`nowcastutils.pointers.read`), and raises
+    `LookupError` for a set never promoted. A set found nowhere is left
+    out with a warning.
     """
     folders = {}
     for name in names:
         endpoint = f"{PREFIX}{name}"
-        try:
-            release = str(pointer(endpoint)["tag"])
-        except LookupError as err:
-            print(f"::warning::{name}: {err} Its results stay pending.")
-            continue
+        found = [endpoint]
+
+        def from_release(
+            tag_: str, _asset: str, dest: Path, found: list[str] = found
+        ) -> Path:
+            try:
+                return download(tag_, dest)
+            except FileNotFoundError:
+                found[0] = str(pointer(tag_)["tag"])
+                return download(found[0], dest)
+
         with tempfile.TemporaryDirectory() as tmp:
-            path = download(release, Path(tmp))
+            try:
+                path = endpoints.resolve(
+                    endpoint, ASSET, from_release, dest=Path(tmp)
+                )
+            except (LookupError, FileNotFoundError) as err:
+                print(f"::warning::{name}: {err} Its results stay pending.")
+                continue
             folders[name] = unpack(path, out / name)
-        print(f"{name}: {release}")
+        where = "local" if path.parent == endpoints.local_dir(endpoint) else ""
+        print(f"{name}: {where or found[0]}")
     return overlay(folders)
 
 
@@ -331,77 +405,34 @@ def _repo() -> str:
 
 
 def gh_download(release: str, dest: Path) -> Path:
-    """Download a release's bundle into `dest`."""
-    subprocess.run(
-        ["gh", "release", "download", release, "-R", _repo(), "-p", ASSET,
-         "-D", str(dest), "--clobber"],
-        check=True,
-    )  # fmt: skip
-    return dest / ASSET
+    """Download a release's bundle into `dest`.
 
-
-def gh_publish(set_name: str, files: Mapping[str, Path], git_sha: str) -> str:
-    """Release a set once per contents; return its tag."""
-    release = tag(set_name, files)
-    seen = subprocess.run(
-        ["gh", "release", "view", release, "-R", _repo()],
-        capture_output=True, text=True, check=False,
-    )  # fmt: skip
-    if seen.returncode == 0:
-        print(f"{release} is already published")
-        return release
-    with tempfile.TemporaryDirectory() as tmp:
-        path = bundle(set_name, files, Path(tmp))
-        notes = (
-            f"The paper's host-made {set_name} outputs (development only), "
-            f"from {git_sha}: {', '.join(sorted(files))}. The Site build "
-            f"reads the release `{pointers.tag(PREFIX + set_name)}` names."
-        )
-        subprocess.run(
-            ["gh", "release", "create", release, str(path), "-R", _repo(),
-             "--prerelease", "--latest=false", "--title",
-             f"Paper {set_name} outputs {release.rsplit('-', 1)[-1]}",
-             "--notes", notes],
-            check=True,
-        )  # fmt: skip
-    return release
-
-
-def promote(
-    released: Path, branches: Sequence[str], run: Any = subprocess.run
-) -> dict[str, Any]:
-    """Name a published set's release its current one; return the record.
-
-    `released` is the record `publish` wrote (`set`, `tag`, `hash`).
+    Raises
+    ------
+    FileNotFoundError
+        If the release or its bundle is missing.
     """
-    record = json.loads(Path(released).read_text())
-    name = record["set"]
-    return pointers.promote(
-        f"{PREFIX}{name}",
-        record["tag"],
-        hash=record["hash"],
-        produced_by=f"the paper workflow (rule release_paper_{name})",
-        branches=branches,
-        repo=_repo(),
-        title=f"Paper {name} outputs, current",
-        needs=ASSET,
-        run=run,
-    )
+    return endpoints.gh_download(subprocess.run, _repo(), release, ASSET, dest)
 
 
 def parser() -> argparse.ArgumentParser:
     """Return the command line's parser."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    pub = sub.add_parser("publish")
-    pub.add_argument("set")
-    pub.add_argument("--heldout", required=True)
-    pub.add_argument("--file", action="append", default=[], required=True)
-    pub.add_argument("--record", type=Path, required=True)
-    up = sub.add_parser("promote")
-    up.add_argument("--released", type=Path, required=True)
-    up.add_argument("--record", type=Path, required=True)
-    up.add_argument("--branches", nargs="+", default=[])
+    put = sub.add_parser("stage")
+    put.add_argument("set")
+    put.add_argument("--heldout", required=True)
+    put.add_argument("--file", action="append", default=[], required=True)
+    put.add_argument("--record", type=Path, required=True)
+    up = sub.add_parser("release")
+    up.add_argument(
+        "sets",
+        nargs="*",
+        choices=SETS,
+        help="Release these sets; every staged set by default.",
+    )
+    up.add_argument("--force", action="store_true")
+    up.add_argument("--dry-run", action="store_true")
     get = sub.add_parser("fetch")
     get.add_argument("out", type=Path)
     get.add_argument("--overlay", type=Path, required=True)
@@ -416,31 +447,31 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str]) -> int:
-    """Publish or promote one set, or fetch sets; return the exit code."""
+    """Stage or release sets, or fetch them; return the exit code."""
     args = parser().parse_args(argv)
-    if args.command == "publish":
+    if args.command == "stage":
         config = {"heldout": json.loads(args.heldout)}
         files = dict(entry.split("=", 1) for entry in args.file)
         files = {name: Path(path) for name, path in files.items()}
         check_development(files, config, german=args.set == "germany")
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True,
-            check=False,
-        ).stdout.strip()  # fmt: skip
-        release = gh_publish(args.set, files, sha)
-        args.record.parent.mkdir(parents=True, exist_ok=True)
-        args.record.write_text(
-            json.dumps(
-                {"set": args.set, "tag": release, "hash": content_hash(files)}
-            )
-            + "\n"
-        )
-        return 0
-    if args.command == "promote":
-        record = promote(args.released, args.branches)
+        record = stage(args.set, files)
         args.record.parent.mkdir(parents=True, exist_ok=True)
         args.record.write_text(json.dumps(record) + "\n")
         return 0
+    if args.command == "release":
+        # A set asked for by name must be staged; with none named, each
+        # staged set is released and at least one must be.
+        code, done = 0, 0
+        for name in args.sets or SETS:
+            try:
+                release(name, force=args.force, dry_run=args.dry_run)
+                done += 1
+            except FileNotFoundError as err:
+                print(f"{name}: {err} Not released.", file=sys.stderr)
+                code = 1 if args.sets else code
+            except endpoints.ReleaseExistsError:
+                code = 1
+        return code if done or args.sets else 1
     pointer = functools.partial(pointers.read, repo=_repo())
     config = fetch(args.out, pointer, gh_download, args.set or SETS)
     args.overlay.parent.mkdir(parents=True, exist_ok=True)

@@ -14,6 +14,8 @@ Steps, in workflow order:
 - `progress`: a fine-tuning run's progress figure, from its own tables;
 - `realism`: the grid's simulations against the German development half;
 - `pairing`: the walks' scores with and without pairing, summarised;
+- `coupling`: Chronos-2's Ebola trajectories under each coupling;
+- `renewal-variants`: the renewal variants compared on the Ebola rounds;
 - `ebola-extra`: further Ebola samples, kept to some models;
 - `germany-extra`: further German forecasts as a paper table;
 - `summary`: the numbers the paper quotes, as Quarto metadata.
@@ -36,13 +38,20 @@ from paperfigs.schema import validate_forecasts, validate_observations
 from paperfigs.scores import score_forecasts
 from paperfigs.truth import attach_truth, rolling_truth
 from paperpipe.config import (
+    check_finetuned,
     check_no_heldout,
     check_no_heldout_releases,
     daily_baseline,
     keep_finetuned,
     run_settings,
 )
-from paperpipe.evidence import EVIDENCE, realism_reference, write_evidence
+from paperpipe.evidence import (
+    EBOLA_EVIDENCE,
+    EVIDENCE,
+    check_selected,
+    realism_reference,
+    write_evidence,
+)
 from paperpipe.meta import baseline_of, read_meta, write_meta
 from paperpipe.outputs import (
     joint_table,
@@ -153,6 +162,7 @@ def _forecasts(a: argparse.Namespace) -> None:
 
 def _table(a: argparse.Namespace) -> None:
     config = json.loads(a.config)
+    check_finetuned(config, a.mode)
     fc = keep_finetuned(validate_forecasts(_read(a.raw)), config)
     check_no_heldout(fc, run_settings(config, a.mode))
     _write(fc, a.out)
@@ -201,10 +211,25 @@ def _joint(a: argparse.Namespace) -> None:
 
 
 def _evidence(a: argparse.Namespace) -> None:
-    paths = {name: getattr(a, name) for name in EVIDENCE}
+    paths = {name: getattr(a, name) for name in EVIDENCE | EBOLA_EVIDENCE}
+    ebola = [n for n in EBOLA_EVIDENCE if paths[n] is not None]
+    if a.mode != "paper" and ebola:
+        raise ValueError(
+            "The Ebola study is held out of development runs, so a "
+            f"{a.mode} run cannot read {', '.join(ebola)}."
+        )
     pairs = dict(c.split("=", 1) for c in a.comparison)
+    selected = {r: int(n) for r, n in (c.split("=", 1) for c in a.selected)}
+    if a.mode == "paper":
+        check_selected(selected, a.live_run, pairs)
     numbers = write_evidence(
-        paths, a.si_dir, a.fig_dir, a.out, run=a.live_run, comparisons=pairs
+        paths,
+        a.si_dir,
+        a.fig_dir,
+        a.out,
+        run=a.live_run,
+        comparisons=pairs,
+        selected=selected,
     )
     if a.mode == "paper" and numbers["evidence"]["waiting"]:
         raise ValueError(
@@ -212,6 +237,22 @@ def _evidence(a: argparse.Namespace) -> None:
             + "; ".join(numbers["evidence"]["waiting"])
             + "."
         )
+
+
+def _validation_scores(a: argparse.Namespace) -> None:
+    from paperpipe.validation import check_seeds, score_file, validation_rows
+
+    check_seeds(a.seeds, a.held_out_seeds)
+    base = score_file(a.base, a.seeds)
+    parts = []
+    for entry in a.checkpoint:
+        label, outbreaks, path = entry.split("=", 2)
+        tuned = score_file(Path(path), a.seeds)
+        rows = validation_rows(tuned, base, a.run_name, label, int(outbreaks))
+        # Zero-shot's rows once, with the first checkpoint's.
+        parts.append(rows if not parts else rows[rows["outbreaks"] > 0])
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(parts, ignore_index=True).to_csv(a.out, index=False)
 
 
 def _progress(a: argparse.Namespace) -> None:
@@ -228,6 +269,10 @@ def _progress(a: argparse.Namespace) -> None:
         table(a.seven_day),
         None if a.bdbv is None else pd.read_csv(a.bdbv),
         run=a.title,
+        reported=None
+        if a.selection is None
+        else int(json.loads(a.selection.read_text())["n"]),
+        validation=None if a.validation is None else table(a.validation),
     )
     a.out.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=200)
@@ -245,6 +290,21 @@ def _pairing(a: argparse.Namespace) -> None:
 
     rows = pd.concat([pd.read_csv(p) for p in a.scores], ignore_index=True)
     summarise_pairing(rows).to_csv(a.out, index=False)
+
+
+def _coupling(a: argparse.Namespace) -> None:
+    from paperpipe.coupling import coupling_rows, ebola_coupling
+
+    rows = coupling_rows(_read(a.forecasts), _read(a.truth))
+    scores, summary = ebola_coupling(rows)
+    _write(scores, a.out_scores)
+    _write(summary, a.out)
+
+
+def _renewal_variants(a: argparse.Namespace) -> None:
+    from paperpipe.renewal import renewal_variants
+
+    _write(renewal_variants(_read(a.scores), a.ledger), a.out)
 
 
 def _ebola_extra(a: argparse.Namespace) -> None:
@@ -279,6 +339,14 @@ def _summary(a: argparse.Namespace) -> None:
         else None,
         realdata_after=a.realdata_after,
         prefixes=a.prefixes,
+        selections={
+            run: json.loads(path.read_text())
+            for run, path in (
+                ("finetuned", a.finetuned_selection),
+                ("realdata", a.realdata_selection),
+            )
+            if path is not None
+        },
     )
 
 
@@ -405,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=_joint)
 
     p = sub.add_parser("evidence")
-    for name in EVIDENCE:
+    for name in EVIDENCE | EBOLA_EVIDENCE:
         p.add_argument(f"--{name.replace('_', '-')}", type=Path, default=None)
     p.add_argument("--mode", required=True)
     p.add_argument("--si-dir", type=Path, required=True)
@@ -422,7 +490,28 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="NAME=RUN: a COMPARISONS name and the variant run it compares.",
     )
+    p.add_argument(
+        "--selected",
+        action="append",
+        default=[],
+        help="RUN=N: a run's reported checkpoint, by its simulations.",
+    )
     p.set_defaults(run=_evidence)
+
+    p = sub.add_parser("validation-scores")
+    p.add_argument("--run-name", required=True)
+    # Zero-shot's and each checkpoint's synthetic runner forecasts.
+    p.add_argument("--base", type=Path, required=True)
+    p.add_argument(
+        "--checkpoint",
+        action="append",
+        default=[],
+        help="LABEL=OUTBREAKS=FILE: a checkpoint and its forecasts.",
+    )
+    p.add_argument("--seeds", type=int, nargs="+", required=True)
+    p.add_argument("--held-out-seeds", type=int, nargs="*", default=[])
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(run=_validation_scores)
 
     p = sub.add_parser("progress")
     # A table not given (not made yet) leaves its panels empty.
@@ -430,6 +519,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--horizons", type=Path, default=None)
     p.add_argument("--seven-day", type=Path, default=None)
     p.add_argument("--bdbv", type=Path, default=None)
+    # The run's selection record: its reported checkpoint, marked.
+    p.add_argument("--selection", type=Path, default=None)
+    # Its checkpoints' WIS on its validation simulations.
+    p.add_argument("--validation", type=Path, default=None)
     p.add_argument("--title", default="")
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=_progress)
@@ -445,6 +538,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("scores", type=Path, nargs="+")
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(run=_pairing)
+
+    p = sub.add_parser("coupling")
+    p.add_argument("--forecasts", type=Path, required=True)
+    p.add_argument("--truth", type=Path, required=True)
+    p.add_argument("--out-scores", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(run=_coupling)
+
+    p = sub.add_parser("renewal-variants")
+    p.add_argument("--scores", type=Path, required=True)
+    p.add_argument("--ledger", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(run=_renewal_variants)
 
     p = sub.add_parser("ebola-extra")
     p.add_argument("--input", type=Path, required=True)
@@ -473,6 +579,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--finetuned-record", type=Path, default=None)
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
+    # Each run's selection record (nowcastfoundation.selection).
+    p.add_argument("--finetuned-selection", type=Path, default=None)
+    p.add_argument("--realdata-selection", type=Path, default=None)
     p.add_argument(
         "--realdata-after",
         default=None,

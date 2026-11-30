@@ -119,34 +119,49 @@ tasks:
           WF_TARGET: 'push --config "rounds=[{{.ROUNDS | default "" | splitList " " | join ","}}]"'
 
 
-  release:
-    dir: ..
-    desc: Upload each simulated batch of ROUNDS to its sims-r<N> release (writes GitHub releases)
-    cmds:
-      - task: wf
-        vars:
-          WF_TARGET: 'release --config "rounds=[{{.ROUNDS | default "" | splitList " " | join ","}}]"'
-
-
   finetune:
     dir: ..
-    desc: Train every checkpoint prefix of the fine-tuning run, one segment at a time on the GPU
+    desc: Train every checkpoint prefix of each run in train_runs (every run when unset), one segment at a time on the GPU
     cmds:
       - task: wf
         vars: {WF_TARGET: finetune}
 
 
-  finetune-realonly:
+  finetune-realdata:
     dir: ..
-    desc: Fine-tune Chronos-2 on real data alone (the realonly run, foundation_real) on the GPU, score its checkpoints and release the final one as realdata-ft-<hash> (writes a GitHub release)
+    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as realdata-ft-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
     cmds:
       - task: wf
-        vars: {WF_TARGET: finetune_realonly}
+        vars: {WF_TARGET: finetune_realdata}
+
+
+  # The paper's steps, run by hand (never a tick target): its stored
+  # inputs, then the paper in a mode. Each runs as `task paper` does
+  # (workflow/scripts/paper_run.py: niced, logged to PAPER_LOGS).
+  paper-inputs:
+    dir: ..
+    desc: Make the paper's stored inputs (target paper_inputs), each set staged locally as <local root>/paper-<set>/paper-inputs.tar.gz (uploads nothing; `task workflow:release-paper-inputs` releases them)
+    cmds:
+      - uv run --group paper python workflow/scripts/paper_run.py --targets paper_inputs {{.CLI_ARGS}}
+
+
+  paper:
+    dir: ..
+    desc: Run the paper workflow in MODE (development by default, or paper, which reads the held-out data) and render the paper from it
+    cmds:
+      - uv run --group paper python workflow/scripts/paper_run.py {{.MODE | default "development"}}
+
+
+  render:
+    dir: ..
+    desc: Render the paper (HTML and PDF) from MODE's results (development by default, or paper), running what is missing first; it is not copied into docs/
+    cmds:
+      - uv run --group paper python workflow/scripts/paper_run.py --targets render --config render={{.MODE | default "development"}} {{.CLI_ARGS}}
 
 
   publish:
     dir: ..
-    desc: Verify and release every finished checkpoint (writes GitHub releases)
+    desc: Verify every finished checkpoint and stage it under the local root, and name the live run's newest in the local chronos-main record (uploads nothing; see the release-* tasks)
     cmds:
       - task: wf
         vars: {WF_TARGET: publish}
@@ -154,7 +169,7 @@ tasks:
 
   score:
     dir: ..
-    desc: Score every released checkpoint (German, BDBV, held-out), then the slots check and aggregation rows; the releases are listed afresh in a run of their own first
+    desc: Score every released checkpoint (German and held-out), then the slots check and aggregation rows; the releases are listed afresh in a run of their own first
     cmds:
       - task: wf
         vars: {WF_TARGET: "release_list --forcerun release_list"}
@@ -168,6 +183,76 @@ tasks:
     cmds:
       - task: wf
         vars: {WF_TARGET: land}
+
+
+  publish-hf:
+    dir: ..
+    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN and [huggingface] repo); a checkpoint not saved yet is never trained"
+    requires:
+      vars: [CK]
+    vars:
+      ROOT:
+        sh: python3 workflow/flowlib/localconfig.py ROOT
+      CKDIR: '{{.ROOT}}/runs/{{.RUN | default "finetuned"}}/train/{{.CK}}'
+    cmds:
+      # Only a saved checkpoint: never simulate or train to reach it.
+      - >-
+        test -f "{{.CKDIR}}/settings.json" ||
+        { echo "{{.CKDIR}} is not saved" >&2; exit 1; }
+      - task: wf
+        vars:
+          WF_TARGET: >-
+            {{.CKDIR}}/huggingface.json
+            --forcerun publish_hf
+            {{if eq (.UPLOAD | default "false") "true"}}--configfile workflow/huggingface-upload.yaml{{end}}
+
+
+  # Endpoint releases (workflow/README.md, "Endpoint releases"): the only
+  # tasks that upload. Each refuses to replace an asset a release already
+  # holds unless FORCE=1, prints what it would add or replace, and with
+  # DRY_RUN=1 uploads nothing. Only the value 1 counts: FORCE=0 or
+  # DRY_RUN=false is the same as leaving it unset.
+  release-sims:
+    dir: ..
+    desc: "Upload every batch of each complete round of ROUNDS (e.g. ROUNDS=\"34 35\") to its sims-r<N> release, refusing a round with a batch not recorded, never a retired grid's round (writes GitHub releases; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    cmds:
+      - >-
+        uv run python workflow/scripts/release_endpoint.py sims {{.ROUNDS}}
+        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
+  release-checkpoint:
+    dir: ..
+    desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned; writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    requires:
+      vars: [RUN]
+    cmds:
+      - >-
+        uv run python workflow/scripts/release_endpoint.py checkpoint {{.RUN}}
+        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
+  release-chronos-main:
+    dir: ..
+    desc: "Upload the local chronos-main record (the live run's checkpoint the fine-tuned models load), from a commit on promote_branches, once its run's release holds the checkpoint (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    cmds:
+      - >-
+        uv run python workflow/scripts/release_endpoint.py chronos-main
+        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
+  release-paper-inputs:
+    dir: ..
+    desc: "Upload the staged paper input sets (SETS, default every staged set of synthetic finetune simulations germany) to their releases paper-<set>; a set named in SETS but not staged, or no set staged, fails the task after releasing the rest (writes GitHub releases; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    cmds:
+      - >-
+        PYTHONPATH=paper uv run --group paper python -m paperpipe.stored
+        release {{.SETS}}
+        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 
   dashboard:

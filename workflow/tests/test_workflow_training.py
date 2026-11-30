@@ -103,7 +103,7 @@ def test_a_saved_checkpoint_is_final(tmp_path: Path) -> None:
     assert t.segment_inputs(_wc(n="100")) == {}
     assert t.published_checkpoints(None) == [
         f"{t.train_dir('x')}/n100/{name}"
-        for name in ("published.json", "held-out-released.txt")
+        for name in ("published.json", "held-out.json")
     ]
 
 
@@ -177,3 +177,97 @@ def test_the_main_run_promotes_only_its_newest_saved_checkpoint(
     t.config = {**t.config, "live_run": "other"}
     assert t.main_checkpoint() == []
     assert t.main_record not in t.published_checkpoints(None)
+
+
+def test_the_main_run_promotes_its_reported_checkpoint_once_chosen(
+    tmp_path: Path,
+) -> None:
+    # Newest while it trains; its lowest held-out loss once selected
+    # (nowcastfoundation.selection).
+    import json
+
+    from nowcastfoundation import selection
+
+    t = _training(tmp_path)
+    t.config = {**t.config, "live_run": "x"}
+    train = Path(t.train_dir("x"))
+    for n, loss in ((100, 0.3), (200, 0.4)):
+        (train / f"n{n}").mkdir(parents=True)
+        (train / f"n{n}" / "settings.json").write_text(
+            json.dumps({"held_out_loss": loss})
+        )
+    assert t.main_checkpoint() == [f"{train}/n200/published.json"]
+    selection.write_selection(train, [100, 200])
+    assert t.selected("x") == 100
+    assert t.main_checkpoint() == [f"{train}/n100/published.json"]
+
+
+def test_a_run_selects_once_its_last_checkpoint_is_in_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = _training(tmp_path)
+    record = f"{t.train_dir('x')}/{training.SELECTION_FILE}"
+    monkeypatch.setattr(t, "trainable", lambda _run: [100])
+    assert record not in t.finetune_inputs(None)
+    monkeypatch.setattr(t, "trainable", lambda _run: [100, 200])
+    assert record in t.finetune_inputs(None)
+    # Its inputs: every checkpoint's settings and, offloaded, sidecar.
+    assert t.selection_inputs(_wc()) == [
+        f
+        for n in (100, 200)
+        for f in [
+            f"{t.train_dir('x')}/n{n}/settings.json",
+            *t.offloaded("x", n),
+        ]
+    ]
+    assert t.offloaded("x", 100)
+
+
+def test_validation_scores_read_the_validation_round_never_the_test_seeds(
+    tmp_path: Path,
+) -> None:
+    # Each checkpoint's WIS is on the run's validation simulations; the
+    # test round and the paper's held-out seeds are never scored.
+    import yaml
+
+    t = _training(tmp_path)
+    cfg = runs.load_config()
+    seeds = t.validation_seeds("x")
+    assert seeds == t.held_seeds("x")
+    test = t.rounds.seeds_of(cfg["grid_rounds"]["test_round"])
+    paper = yaml.safe_load(
+        (
+            Path(__file__).parents[2] / "paper" / "workflow" / "config.yaml"
+        ).read_text()
+    )["heldout"]["synthetic_seeds"]
+    assert not set(seeds) & set(test)
+    assert not set(seeds) & set(paper)
+    assert set(paper) <= set(t.test_seeds())
+    assert set(test) <= set(t.test_seeds())
+
+
+def test_a_real_run_selects_on_its_own_held_out_dates_alone(
+    tmp_path: Path,
+) -> None:
+    # Its held-out loss is the trainer's, on its held-out real dates:
+    # never a simulated sidecar, whatever its evaluation setting.
+    t = _training(tmp_path, data="real", eval="offload")
+    assert t.runs["x"].real
+    assert t.selection_inputs(_wc()) == [
+        f"{t.train_dir('x')}/n{n}/settings.json" for n in (100, 200)
+    ]
+
+
+def test_a_seed_file_with_validation_or_test_seeds_fails(
+    tmp_path: Path,
+) -> None:
+    # Training seeds are disjoint from the run's validation seeds and the
+    # grid's test seeds, a `seed_file` override included.
+    t = _training(tmp_path)
+    assert not set(t.training_seeds("x")) & set(t.held_seeds("x"))
+    for clash in (t.held_seeds("x")[0], t.test_seeds()[0]):
+        seeds = tmp_path / f"seeds-{clash}.txt"
+        seeds.write_text(f"{t.training_seeds('x')[0]}\n{clash}\n")
+        bad = _training(tmp_path, seed_file=str(seeds))
+        with pytest.raises(ValueError, match=str(clash)):
+            bad.training_seeds("x")
