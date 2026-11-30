@@ -330,7 +330,7 @@ The ablations differ from the fine-tuned model only in their attention biases or
 The schematics in the inputs show complete counts, the nowcast's drawn days from the random walk nowcast, and the target with its lagged series reported so far.
 The nowcast input is described in Sensitivity analyses.
 Bars split the held-out simulations into validation and test sets, and the German data into development and test periods (Evaluation on held-out synthetic data; Case study 1).
-The Ebola study has no development period, and every hub round is scored, from the hub's first round in October 2026.
+The Ebola hub's rounds from its first, in October 2026, are retrospective development data, and its test rounds are prospective, from the fine-tuned model's first submission.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
 On the held-out simulations Chronos-2 estimates the maximum delay from the data (Model inputs).
@@ -390,9 +390,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, of 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only.
-  - The hub's releases before the fine-tuned model's first submission set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
-  - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on past hub rounds, to decide whether it could be submitted.
-    These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it.
+  - The hub's rounds before the fine-tuned model's first submission are the development rounds, scored retrospectively (@fig-design C).
+    The rounds from its first submission are the test rounds, scored prospectively.
+  - The development rounds set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
+  - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on the development rounds, to decide whether it could be submitted.
 
 - **Forecasting.**
   - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay.
@@ -658,9 +659,9 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
     However, we validated the port through the renewal models' real-time Ebola hub submissions (Summary; Supporting Information, *Renewal model*).
   - We did not compare directly with Mantis or other custom neural networks trained for this task [@Dudley2026].
     The ACCIDDA-Chromantis hub submission is one such model, a negative binomial nowcast followed by neural networks trained on past Ebola outbreaks, and we compare with it only through its Ebola hub forecasts [@bdbv_accidda_chromantis; @bdbv_modeling_hub_2026].
-  - The Ebola case study is held out from model development but not blind.
+  - The Ebola test rounds are held out from model development but not blind.
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
-  - Past Ebola rounds informed the decision to submit the fine-tuned model, so only rounds after its first submission are prospective for it (Methods, *Case study 2*).
+  - The Ebola development rounds informed the decision to submit the fine-tuned model, so only the test rounds are prospective for it (Methods, *Case study 2*).
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
     The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
   - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period.
@@ -690,7 +691,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Hub models fine-tuned on real surveillance data state no delay handling [@dhauser_fluchronos; @fluxengine_atlas].
   - Mantis and the UMass axial model use simulations to teach transmission dynamics to custom neural network architectures, while we use them to teach reporting delays to a general foundation model and keep its own forecasting [@Dudley2026; @umass_axial].
   - Mantis simulates single populations, with one final series per outbreak, no releases or revisions and delays as a weighted kernel over days rather than double interval censored distributions, while our grid simulates linked places and age groups, their releases and revisions, and the model nowcasts them jointly [@Dudley2026].
-  - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period, the BDBV data and a fresh simulated test set, and submitted to the Ebola hub in real time [@Dudley2026].
+  - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period, the Ebola rounds from the fine-tuned model's first submission and a fresh simulated test set, and submitted to the Ebola hub in real time [@Dudley2026].
   - Domain knowledge enters our model in two ways, through the simulations and through the attention biases, which tell the model which series belong to which place and how places nest, rather than leaving it to learn these from the values [@Woo2024; @Yang2022].
     Whether each route improves the nowcasts and forecasts is to be filled in from the results and the sensitivity analyses.
   - This gives a case study for adding domain knowledge to foundation models in other fields where a well-tested generative model of the data exists.

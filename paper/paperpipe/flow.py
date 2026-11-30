@@ -493,8 +493,8 @@ class PaperFlow:
     def progress_args(mode: str, files: Mapping[str, str]) -> str:
         """Return the progress step's table options.
 
-        The BDBV check is a paper run's only, as the Ebola study is held
-        out of development runs.
+        The BDBV check is a paper run's only, as it scores every hub
+        release, the Ebola test rounds' included.
         """
         return " ".join(
             f"--{key.replace('_', '-')} {path}"
