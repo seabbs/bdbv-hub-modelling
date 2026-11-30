@@ -745,3 +745,18 @@ def test_a_tiff_is_saved_as_the_journal_takes_it(germany, tmp_path) -> None:
         assert image.info["compression"] == "tiff_lzw"
         assert round(float(image.info["dpi"][0])) == DPI == 300
         assert image.size[0] == round(WIDTH_IN * DPI)
+
+
+def test_a_narrow_panel_keeps_its_reference_tick() -> None:
+    # Where tick labels crowd, the nominal level stays and its
+    # neighbours go, whatever the reference value is.
+    from paperfigs.rows import _clear_ticks, _dots
+
+    with theme():
+        fig = plt.figure(figsize=(2.0, 1.0))
+        ax = fig.add_axes((0.1, 0.3, 0.25, 0.6))
+        _dots(ax, [pd.Series({"a": 0.2, "b": 0.8})], ["a", "b"], at=0.5)
+        _clear_ticks(fig)
+    shown = [t.get_text() for t in ax.get_xticklabels() if t.get_visible()]
+    assert "0.5" in shown
+    plt.close(fig)
