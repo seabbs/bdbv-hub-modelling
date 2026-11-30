@@ -73,7 +73,7 @@ def check_cuda(device: str, available: Callable[[], bool]) -> None:
 
     `available` is the probe (`torch.cuda.is_available`). A trainer calls
     this before it loads anything, so a missing driver library is named
-    at the start rather than failing the first step (#1084).
+    at the start rather than failing the first step.
 
     Raises
     ------

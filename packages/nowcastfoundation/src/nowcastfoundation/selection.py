@@ -4,7 +4,7 @@ Every run, on simulations or on real data, trains to its full budget
 with the learning rate falling linearly to zero, saving a checkpoint at
 each prefix. Afterwards the run reports the saved checkpoint with the
 lowest held-out loss, as Chronos-2's own fine-tuning does when given
-validation data (#1292). A simulated run's held-out loss is on its
+validation data. A simulated run's held-out loss is on its
 held-out (validation) simulations, never the test round; the real-data
 run's is on its held-out real dates (`finetune.realdata`). Nothing else,
 such as a German or BDBV score, enters the choice.
@@ -89,15 +89,17 @@ def held_out_losses(
 def choose(losses: Mapping[int, float | None]) -> int | None:
     """Return the prefix with the lowest loss; None if any is missing.
 
-    A loss that is not finite counts as missing. A tie keeps the earlier
-    prefix.
+    A loss that is not finite counts as missing: `held_out_losses`
+    already maps those to None, but `choose` is public and may be given
+    raw losses, so it checks again. A tie keeps the earlier prefix.
     """
-    if not losses or any(
-        v is None or not math.isfinite(v) for v in losses.values()
-    ):
+    finite = {
+        n: v for n, v in losses.items() if v is not None and math.isfinite(v)
+    }
+    if not losses or len(finite) < len(losses):
         return None
     # `min` keeps the first of equal values, so the earlier prefix.
-    return min(sorted(losses), key=lambda n: float(losses[n] or 0.0))
+    return min(sorted(finite), key=finite.__getitem__)
 
 
 def select(train: Path | str, prefixes: Iterable[int]) -> dict[str, Any] | None:
