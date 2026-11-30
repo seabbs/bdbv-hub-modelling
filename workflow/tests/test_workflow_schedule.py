@@ -67,8 +67,14 @@ def test_the_pool_targets_are_one_snakemake_run():
 
 
 def test_the_outward_targets_keep_their_order_after_the_pool():
-    got = schedule.plan({"SCHEDULE_TARGETS": "publish simulate release"})
-    assert [t for t, _, _ in got] == ["simulate", "publish", "release"]
+    got = schedule.plan({"SCHEDULE_TARGETS": "land simulate publish"})
+    assert [t for t, _, _ in got] == ["simulate", "land", "publish"]
+
+
+def test_a_tick_never_releases_the_simulations():
+    # Uploading is `task workflow:release-sims`, by hand.
+    got = schedule.plan({"SCHEDULE_TARGETS": "simulate release"})
+    assert [t for t, _, _ in got] == ["simulate"]
 
 
 def test_a_pool_without_score_lists_no_releases():
@@ -76,10 +82,10 @@ def test_a_pool_without_score_lists_no_releases():
     assert "release_list" not in got[0][1]
 
 
-def test_land_and_release_need_the_pool_publish_does_not():
+def test_land_needs_the_pool_publish_does_not():
     # publish reads only saved checkpoints, so it never retries a failed
-    # job; land and release would rerun failed scoring or simulation.
-    assert {"land", "release"} == schedule.NEEDS_POOL
+    # job; land would rerun failed scoring.
+    assert {"land"} == schedule.NEEDS_POOL
 
 
 def test_no_targets_means_nothing_runs():

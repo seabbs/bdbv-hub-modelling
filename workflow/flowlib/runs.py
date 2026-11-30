@@ -10,6 +10,8 @@ shared by every run (`<ROOT>/rounds/r<N>/`).
 from __future__ import annotations
 
 import copy
+import json
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +22,13 @@ import yaml
 from flowlib import grids, segments
 
 CONFIG = Path(__file__).parents[1] / "config.yaml"
+
+FINETUNE_CONFIG = (
+    Path(__file__).parents[2]
+    / "packages/nowcastfoundation/config/finetune.toml"
+)
+"""The fine-tuning settings: `[realdata_germany]` names the German
+nowcast dates the real-data run holds out."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +114,12 @@ def resolve(
             segments.check_chunks(ft["prefixes"], ft["chunk"], ft["outbreaks"])
         segments.check_eval(ft["eval"])
         out[name] = run
+    for name, run in out.items():
+        source = run.ft.get("steps_from")
+        if source and source not in out:
+            raise ValueError(
+                f"run {name} takes its steps from {source}, not in `runs`"
+            )
     return out
 
 
@@ -138,19 +153,55 @@ def real_training_blocks(run: Run) -> str:
 
 
 def real_blocks(run: Run) -> dict[str, str]:
-    """Return a real run's block files (rules realonly_blocks_*)."""
+    """Return a real run's block files (rules realdata_blocks_*)."""
     return {
         "germany": f"{run.dir}/real/germany.pkl",
         "bdbv": f"{run.dir}/real/bdbv.pkl",
     }
 
 
-def real_trainer_options(run: Run) -> str:
+def steps_source(run: Run, found: Mapping[str, Run]) -> str | None:
+    """Return the settings of the checkpoint a real run's steps come from.
+
+    The final checkpoint of the run `steps_from` names, so the real run
+    trains as many steps as it; None without `steps_from`.
+    """
+    name = run.ft.get("steps_from")
+    if not name:
+        return None
+    there = found[name]
+    return f"{there.train}/n{max(there.ft['prefixes'])}/settings.json"
+
+
+def target_steps(run: Run, settings: str | None = None) -> int | None:
+    """Return the steps a real run's passes aim at.
+
+    The `steps` of `settings` (`steps_source`) once that checkpoint is
+    trained, else the run's `target_steps`.
+    """
+    if settings and Path(settings).exists():
+        return int(json.loads(Path(settings).read_text())["steps"])
+    value = run.ft.get("target_steps")
+    return None if value is None else int(value)
+
+
+def held_out_dates() -> int:
+    """Return the German nowcast dates the real-data run holds out.
+
+    `[realdata_germany] held_out_dates` of `FINETUNE_CONFIG`, as the
+    blocks are cut (`nowcastgermany.finetune_blocks.realdata_window`).
+    """
+    raw = tomllib.loads(FINETUNE_CONFIG.read_text())
+    return int(raw["realdata_germany"]["held_out_dates"])
+
+
+def real_trainer_options(run: Run, settings: str | None = None) -> str:
     """Return a real run's `finetune-real` options from its recipe.
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
-    series bias and its rate, the learning rate, batch size, and the steps
-    its passes aim at and their cap.
+    series bias and its rate, the learning rate, batch size, the steps
+    its passes aim at (`target_steps`, from `settings` when trained) and
+    their cap, and the German nowcast dates held out (`held_out_dates`).
     """
     f = run.ft
     bias = f"--series-bias --bias-lr {f['bias_lr']}" if f["series_bias"] else ""
@@ -162,8 +213,9 @@ def real_trainer_options(run: Run) -> str:
             bias,
             f"--learning-rate {f['learning_rate']}",
             f"--batch-size {f['batch_size']}",
-            option("--target-steps", f.get("target_steps")),
+            option("--target-steps", target_steps(run, settings)),
             option("--max-passes", f.get("max_passes")),
+            f"--held-out-dates {held_out_dates()}",
         )
         if a
     )
@@ -174,7 +226,8 @@ def trainer_options(run: Run) -> str:
 
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
-    layout other than ragged, the release layer and the real-data blocks.
+    layout other than ragged, the release layer, a training precision
+    other than fp32 and the real-data blocks.
     """
     f = run.ft
     bias = ""
@@ -196,6 +249,12 @@ def trainer_options(run: Run) -> str:
             bias,
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
             option("--release-layer", f.get("release_layer")),
+            option(
+                "--precision",
+                None
+                if f.get("precision", "fp32") == "fp32"
+                else f["precision"],
+            ),
             option(
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,

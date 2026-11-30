@@ -8,8 +8,9 @@ default profile and the machine's cores, memory and GPU less its
 headroom (flowlib.machine), so whichever queued job fits starts as
 another ends, by the rules' priorities (the trainer, then simulation,
 then scoring). The outward targets, which write outside this machine,
-follow in their configured order; `land` and `release` only after a
-pool run that succeeded (`NEEDS_POOL`). Work that appears while a run is
+follow in their configured order; `land` only after a pool run that
+succeeded (`NEEDS_POOL`). `publish` stages checkpoints locally and
+uploads nothing. Work that appears while a run is
 going (a new checkpoint, a landed round) waits for the next tick's run,
 so its delay is at most the longest running job. Snakemake locks the
 worktree it runs in, so a machine has one driver worktree.
@@ -35,7 +36,6 @@ from flowlib import compute
 TARGETS = (
     "simulate",
     "push",
-    "release",
     "score",
     "land",
     "finetune",
@@ -46,11 +46,13 @@ TARGETS = (
 POOL = ("simulate", "push", "finetune", "score")
 """Targets that share one Snakemake run and the machine's budget."""
 
-RETIRED = {"dashboard"}
+RETIRED = {"dashboard", "release"}
 """Former tick targets, left out with a warning: the dashboard is served
-with a run (`dashboard.serve`) or written by its task."""
+with a run (`dashboard.serve`) or written by its task, and the
+simulations are released on purpose (`task workflow:release-sims`), never
+on a schedule."""
 
-NEEDS_POOL = {"land", "release"}
+NEEDS_POOL = {"land"}
 """Outward targets that run only after a pool run that succeeded: each
 would otherwise rerun the failed scoring or simulation it depends on.
 `publish` reads only saved checkpoints, so it always runs."""

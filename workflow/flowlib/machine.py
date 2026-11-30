@@ -227,6 +227,21 @@ def side_cores(
     return cores - kept
 
 
+def worker_budget(
+    cfg: Mapping[str, str], path: str | None = None
+) -> dict[str, int]:
+    """Return this machine's budget as a COMPUTE=ssh worker reports it.
+
+    Its cores, memory (MB) and `gpu` slots, and `trainer_cores`, the
+    cores `side_cores` keeps for its trainers, where it keeps any.
+    """
+    got = {**budget(cfg), "gpu": gpu_slots(cfg, path)}
+    side = side_cores(cfg, got["cores"], path)
+    if side is not None:
+        got["trainer_cores"] = got["cores"] - side
+    return got
+
+
 def trainer_cores(cfg: Mapping[str, str]) -> int:
     """Return the cores kept for a trainer (`TRAINER_CORES`; 0: none)."""
     return int(cfg.get("TRAINER_CORES") or _DEFAULTS["TRAINER_CORES"])
@@ -330,6 +345,6 @@ if __name__ == "__main__":
     elif what == "budget":
         import json
 
-        print(json.dumps({**budget(cfg), "gpu": gpu_slots(cfg)}))
+        print(json.dumps(worker_budget(cfg)))
     else:
         print(" ".join(args(cfg)))

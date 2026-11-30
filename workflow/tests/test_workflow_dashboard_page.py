@@ -685,3 +685,38 @@ def test_each_location_level_can_be_picked_or_cleared_at_once(tmp_path):
     ]
     for act in ("all", "none", "clear"):
         assert f"data-act={act}" in sel
+
+
+def test_the_horizon_control_names_its_parts_as_the_paper():
+    # The nowcast and forecast choices carry labels.HORIZON_PARTS (#1292).
+    from nowcasteval import labels
+
+    got = page.range_choices({"all": (None, None), "nowcast": (None, 0)})
+    assert got == [
+        ["all", None, None, "all"],
+        ["nowcast", None, 0, labels.HORIZON_PARTS["nowcast"]],
+    ]
+
+
+def test_the_tables_give_the_validation_wis_with_a_horizon_switch(tmp_path):
+    # Each checkpoint's WIS on the validation simulations
+    # (reports/validation-scores.csv), by part of the horizons (#1292).
+    from nowcasteval import labels
+
+    machine = _machine(tmp_path)
+    reports = tmp_path / "run" / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    with (reports / "validation-scores.csv").open("w", newline="") as f:
+        w = csv.writer(f)
+        head = "run checkpoint outbreaks model horizons level n wis rel_wis"
+        w.writerow([*head.split(), "coverage_50", "coverage_90"])
+        for part, rel in (("all", 0.81), ("nowcast", 0.72), ("forecast", 0.93)):
+            row = ["finetuned", "n250", 250, "foundation", part, "all"]
+            w.writerow([*row, 10, 2.0, rel, 0.5, 0.9])
+    out = page.sections(machine)["tables"]
+    assert "Validation WIS" in out
+    for part, label in labels.HORIZON_PARTS.items():
+        assert f'value="{part}"' in out
+        assert label in out
+    for rel in ("0.81", "0.72", "0.93"):
+        assert rel in out

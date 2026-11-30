@@ -115,6 +115,91 @@ def test_placement_takes_the_group_worker_or_the_first_that_fits():
     assert compute.place("any", need, budgets, idle) == "server"
 
 
+def test_the_train_worker_keeps_the_trainer_s_cores():
+    # #1129: as `side_cores` under COMPUTE=single, the jobs beside the
+    # trainer share the train worker's cores less the trainer's, and the
+    # trainer's own threads are not kept twice.
+    budget = {"cores": 16, "mem_mb": 64000, "gpu": 1, "trainer_cores": 4}
+    side = compute.need({"rule": "score_germany", "threads": 12})
+    trainer = compute.need(
+        {"rule": "train_segment", "threads": 4, "resources": {"gpu": 1}}
+    )
+    assert side["side_cores"] == 12
+    assert trainer["side_cores"] == 0
+    assert compute.need({"rule": "train_real", "threads": 4})["side_cores"] == 0
+    # Before the trainer starts: the side jobs leave its cores free.
+    assert compute.fits(side, budget, [])
+    assert not compute.fits(
+        compute.need({"rule": "score_germany", "threads": 4}), budget, [side]
+    )
+    assert compute.fits(trainer, budget, [side])
+    # With the trainer running: the side jobs still have their 12.
+    assert compute.fits(side, budget, [trainer])
+    # A record placed before #1129 has no `side_cores` and claims none.
+    assert compute.fits(side, budget, [{"cores": 2, "mem_mb": 0, "gpu": 0}])
+    # A worker with nothing kept is as before.
+    plain = {k: v for k, v in budget.items() if k != "trainer_cores"}
+    assert compute.fits({**side, "cores": 16, "side_cores": 16}, plain, [])
+
+
+def test_a_job_wider_than_the_side_cores_still_runs_on_the_train_worker():
+    # As `side_cores=min(threads, side)` under single: a side job claims
+    # at most the side cores, so it never waits for ever on an idle worker.
+    budget = {"cores": 16, "mem_mb": 64000, "gpu": 1, "trainer_cores": 4}
+    wide = compute.need({"rule": "evaluate_checkpoint", "threads": 13})
+    trainer = compute.need({"rule": "train_segment", "threads": 4})
+    assert compute.fits(wide, budget, [])
+    assert not compute.fits(wide, budget, [trainer])
+    assert not compute.fits(trainer, budget, [wide])
+    side = compute.need({"rule": "score_germany", "threads": 2})
+    assert not compute.fits(wide, budget, [side])
+
+
+def test_trainer_cores_leaving_no_core_keep_nothing():
+    # As `machine.side_cores` under single (and `worker_budget`, which
+    # then reports no `trainer_cores`): with no side core left nothing is
+    # kept, so the jobs share the cores as on a worker with no trainer.
+    for kept in (8, 10):
+        budget = {"cores": 8, "mem_mb": 64000, "gpu": 1, "trainer_cores": kept}
+        side = compute.need({"rule": "score_germany", "threads": 4})
+        assert compute.fits(side, budget, [side])
+        assert not compute.fits(side, budget, [side, side])
+
+
+def test_a_worker_s_budget_names_the_cores_its_trainers_keep():
+    cfg = {"CORES": "16", "MEM_MB": "32768", "GPUS": "0", "TRAINER_CORES": "4"}
+    assert machine.worker_budget(cfg) == {
+        "cores": 16,
+        "mem_mb": 32768,
+        "gpu": 1,
+        "trainer_cores": 4,
+    }
+    # Nothing kept where nothing trains, or no core would be left.
+    assert "trainer_cores" not in machine.worker_budget(
+        {**cfg, "TRAINER_CORES": "0"}
+    )
+    assert "trainer_cores" not in machine.worker_budget({**cfg, "CORES": "4"})
+
+
+def test_only_the_train_group_s_worker_keeps_trainer_cores(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("REMOTE_STATE", str(tmp_path))
+
+    def budget_of(worker, _checkout, _cfg):
+        return {**BUDGETS[worker.name], "trainer_cores": 4}
+
+    monkeypatch.setattr(compute, "budget_of", budget_of)
+    compute.args(CFG)
+    saved = json.loads((tmp_path / "budgets.json").read_text())
+    assert saved["workstation"]["trainer_cores"] == 4
+    assert "trainer_cores" not in saved["server"]
+    # With `train` on any worker, no worker keeps cores for it.
+    compute.args({**CFG, "WORKER_GROUPS": "score=server"})
+    saved = json.loads((tmp_path / "budgets.json").read_text())
+    assert not any("trainer_cores" in b for b in saved.values())
+
+
 def test_single_keeps_this_machine_and_the_default_profile():
     cfg = {"CORES": "8", "MEM_MB": "32768"}
     got = compute.args(cfg, path="")

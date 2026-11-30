@@ -94,9 +94,6 @@ TARGETS = LOCAL["TARGETS"].split()
 TOOLS_ENV = "../envs/tools.yaml"
 
 
-# The branches a promote rule runs from (`promote_branches`, the
-# paper's config).
-PROMOTE_BRANCHES = " ".join(config["promote_branches"])
 # A mailbox line, when NOTIFY is set.
 say = functools.partial(notify.post, cfg=LOCAL)
 
@@ -115,8 +112,6 @@ here = ROUNDS.here
 batch_files = ROUNDS.batch_files
 round_records = ROUNDS.round_records
 round_sims = ROUNDS.round_sims
-release_owner = ROUNDS.release_owner
-release_check = ROUNDS.release_check
 round_sources = ROUNDS.round_sources
 summary_sources = ROUNDS.summary_sources
 write_record = ROUNDS.write_record
@@ -151,6 +146,8 @@ first_prefix = TRAINING.first_prefix
 earlier_settings = TRAINING.earlier_settings
 evaluate_inputs_from = TRAINING.evaluate_inputs_from
 offloaded = TRAINING.offloaded
+selection_inputs = TRAINING.selection_inputs
+selected = TRAINING.selected
 held_out_key = TRAINING.held_out_key
 check_report = TRAINING.check_report
 training_seeds = TRAINING.training_seeds

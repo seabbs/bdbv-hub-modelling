@@ -254,3 +254,136 @@ rule run_progress:
             output.seven_day,
             output.bdbv,
         )
+
+
+# Each checkpoint's WIS on its run's validation simulations, as the paper
+# scores its studies (paperpipe.validation): the synthetic runner's
+# forecasts (paper/scripts/run_synthetic.py) of the first
+# `score.validation.outbreaks` simulations of the validation round, by the
+# checkpoint (`foundation`, loaded from its folder) and once a run by
+# zero-shot Chronos-2, scored on every horizon, the nowcasts and the
+# forecasts to four weeks, by level, with coverage. For reporting and the
+# checkpoint curves only: the reported checkpoint is the lowest held-out
+# loss (rule select_checkpoint). The test round is never read.
+VALIDATION = SC["validation"]
+RUN_SYNTHETIC = (
+    "PYTHONPATH=paper uv run --group chronos python paper/scripts/run_synthetic.py"
+)
+
+
+def validation_scored_seeds(run):
+    """The validation seeds whose batches hold the scored simulations."""
+    seeds = TRAINING.validation_seeds(run)
+    return seeds[: -(-VALIDATION["outbreaks"] // SIM["batch"])]
+
+
+def validation_sims(wc):
+    """The run's batches of those seeds (rule fetch_batch)."""
+    return [
+        f"{RUNS[wc.run].dir}/sims/{kind}-{seed}.{ext}"
+        for seed in validation_scored_seeds(wc.run)
+        for kind, ext in (("counts", "csv.gz"), ("settings", "csv"))
+    ]
+
+
+def synthetic_device(device):
+    """The runner's device option: the CPU, else what torch finds."""
+    return "cpu" if device == "cpu" else "auto"
+
+
+rule validation_synthetic_base:
+    # Zero-shot Chronos-2 on the run's scored validation simulations, once.
+    input:
+        settings=lambda wc: (
+            f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
+        ),
+        sims=validation_sims,
+    output:
+        f"{TRAIN}/validation-synthetic/zero-shot.csv.gz",
+    log:
+        f"{TRAIN}/logs/validation-synthetic-base.log",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: EVALUATE_THREADS
+    resources:
+        gpu=CHECKPOINT_FORECAST.gpu,
+    params:
+        env=checkpoint_env,
+        device=synthetic_device(CHECKPOINT_FORECAST.device),
+        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        sims=lambda wc: f"{RUNS[wc.run].dir}/sims",
+        seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+    shell:
+        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output}} "
+        "--seeds {params.seeds} --models foundation_zeroshot "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--device {params.device} --threads {threads} > {log} 2>&1"
+
+
+rule validation_synthetic:
+    # Checkpoint n<N> (`foundation`, loaded from its folder) on the same
+    # simulations.
+    input:
+        settings=f"{TRAIN}/n{{n}}/settings.json",
+        adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
+        sims=validation_sims,
+    output:
+        f"{TRAIN}/n{{n}}/validation-synthetic.csv.gz",
+    log:
+        f"{TRAIN}/logs/validation-synthetic-n{{n}}.log",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: EVALUATE_THREADS
+    resources:
+        gpu=CHECKPOINT_FORECAST.gpu,
+    params:
+        env=checkpoint_env,
+        device=synthetic_device(CHECKPOINT_FORECAST.device),
+        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        where=lambda wc, input: Path(input.settings).parent,
+        sims=lambda wc: f"{RUNS[wc.run].dir}/sims",
+        seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+    shell:
+        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+        "BDBV_CHRONOS_FT={params.where} "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output}} "
+        "--seeds {params.seeds} --models foundation "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--device {params.device} --threads {threads} > {log} 2>&1"
+
+
+rule validation_scores:
+    # The run's checkpoints and zero-shot scored on the validation
+    # simulations, in one table (paperpipe validation-scores).
+    input:
+        base=f"{TRAIN}/validation-synthetic/zero-shot.csv.gz",
+        checkpoints=lambda wc: [
+            f"{train_dir(wc.run)}/n{n}/validation-synthetic.csv.gz"
+            for n in run_prefixes(wc.run)
+        ],
+    output:
+        f"{RUN}/reports/validation-scores.csv",
+    log:
+        f"{RUN}/logs/validation-scores.log",
+    conda:
+        TOOLS_ENV
+    params:
+        checkpoints=lambda wc, input: " ".join(
+            f"--checkpoint {Path(f).parent.name}="
+            f"{Path(f).parent.name.removeprefix('n')}={f}"
+            for f in input.checkpoints
+        ),
+        seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
+        test=" ".join(map(str, TRAINING.test_seeds())),
+    shell:
+        "PYTHONPATH=paper uv run python -m paperpipe validation-scores "
+        "--run-name {wildcards.run} --base {input.base} {params.checkpoints} "
+        "--seeds {params.seeds} --held-out-seeds {params.test} "
+        "--out {output} > {log} 2>&1"

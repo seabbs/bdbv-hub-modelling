@@ -3,8 +3,8 @@
 # Each checkpoint label gets the units of nowcastgermany.checkpoint:
 # `germany` (WIS on the German development half) and `release` (the
 # release's settings, with the trainer's held-out loss).
-# BDBV is held out for the paper, so no BDBV unit runs
-# here; BDBV rows already in the tables stay.
+# No BDBV unit runs here: each released checkpoint's BDBV check is
+# `finetune`'s (`ft_check_page`); BDBV rows already in the tables stay.
 # A unit caches one file per date or origin in <SCORE_CACHE>/<study>/
 # <label>/ and resumes from it; its done stamp is written when it exits
 # cleanly. `score_table` merges every label's rows into the evidence

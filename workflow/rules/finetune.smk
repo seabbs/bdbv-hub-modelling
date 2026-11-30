@@ -117,7 +117,6 @@ rule train_segment:
         prev_args=lambda wc: runs.resume_options(run_of(wc), int(wc.n)),
         held=lambda wc: held_range(wc.run),
         prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
-        stop_from=lambda wc: run_of(wc).ft["outbreaks"] + 1,
         blocks=lambda wc: run_of(wc).ft["cuts"] * run_of(wc).ft["draws"],
         sources=lambda wc: " ".join(run_of(wc).ft["sources"]),
         options=lambda wc: runs.trainer_options(run_of(wc)),
@@ -169,7 +168,6 @@ rule train_segment:
             --seed-list {input.seeds} --held-out-seeds {params.held} \
             --holdout {params.holdout} --outbreaks {params.outbreaks} \
             --prefixes {params.prefixes} \
-            --stop-from {params.stop_from} \
             --blocks-per-simulation {params.blocks} \
             --draws-per-simulation {params.draws} \
             --subset-seed {params.subset_seed} \
@@ -206,6 +204,30 @@ rule checkpoint_check:
     localrule: True
     run:
         check_report(input, output, params, wildcards)
+
+
+rule select_checkpoint:
+    # The checkpoint a run reports: the saved one with the lowest
+    # held-out loss, once every checkpoint has one, as Chronos-2 picks
+    # its best checkpoint given validation data
+    # (nowcastfoundation.selection). A simulated run's loss is on its
+    # held-out simulations, the real-data run's on its held-out real
+    # dates; no other score chooses.
+    input:
+        selection_inputs,
+    output:
+        f"{TRAIN}/selected.json",
+    log:
+        f"{TRAIN}/logs/select-checkpoint.log",
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        train=lambda wc: train_dir(wc.run),
+        prefixes=lambda wc: " ".join(str(n) for n in run_of(wc).ft["prefixes"]),
+    shell:
+        "uv run python -m nowcastfoundation.selection {params.train} "
+        "{params.prefixes} --out {output} > {log} 2>&1"
 
 
 rule block_combinations:

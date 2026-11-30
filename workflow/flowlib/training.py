@@ -25,6 +25,7 @@ from flowlib import (
     segments,
 )
 from flowlib.rounds import Rounds
+from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, HELD_OUT_KEY, SIDECAR
 
 SEGMENT_COPY_BACK: tuple[str, ...] = (
@@ -161,6 +162,38 @@ class Training:
             return []
         return [f"{self.train_dir(run)}/n{n}/{SIDECAR}"]
 
+    # The reported checkpoint (nowcastfoundation.selection).
+
+    def selection(self, run: str) -> str:
+        """Return the run's selection record (rule select_checkpoint)."""
+        return f"{self.train_dir(run)}/{SELECTION_FILE}"
+
+    def selection_inputs(self, wc: Any) -> list[str]:
+        """Return what a run's selection reads: each checkpoint's losses.
+
+        Every prefix's settings, with its sidecar if offloaded; a real
+        run's alone, its loss on its held-out real dates being the
+        trainer's, never a simulated sidecar's.
+        """
+        real = self.runs[wc.run].real
+        return [
+            f
+            for n in self.runs[wc.run].ft["prefixes"]
+            for f in [
+                f"{self.train_dir(wc.run)}/n{n}/settings.json",
+                *([] if real else self.offloaded(wc.run, n)),
+            ]
+        ]
+
+    def selected(self, run: str) -> int | None:
+        """Return the run's reported checkpoint, None before it is chosen.
+
+        Its lowest held-out loss once every checkpoint is scored, as
+        rule select_checkpoint recorded it.
+        """
+        record = read_selection(self.train_dir(run))
+        return int(record["n"]) if record else None
+
     def check_report(
         self,
         input: Any,
@@ -181,15 +214,35 @@ class Training:
     # Seeds and segments.
 
     def training_seeds(self, run: str) -> list[int]:
-        """Return the run's training seeds, in the order it trains on them."""
+        """Return the run's training seeds, in the order it trains on them.
+
+        Never its validation seeds (`held_seeds`) or the test round's
+        (`test_seeds`): `segments.training_seeds` raises if they meet.
+        """
         f = self.runs[run].ft
         return segments.training_seeds(
-            f["seed_file"], f["rounds"], self.rounds.seeds_of
+            f["seed_file"],
+            f["rounds"],
+            self.rounds.seeds_of,
+            held=[*self.held_seeds(run), *self.test_seeds()],
         )
 
     def held_seeds(self, run: str) -> list[int]:
         """Return the run's held-out seeds, its validation round's."""
         return self.rounds.seeds_of(self.runs[run].ft["validation_round"])
+
+    def validation_seeds(self, run: str) -> list[int]:
+        """Return the seeds the run's checkpoints are scored on by WIS.
+
+        Its validation round's (`held_seeds`), the simulations its
+        held-out loss is on; never the test round (`test_seeds`).
+        """
+        return self.held_seeds(run)
+
+    def test_seeds(self) -> list[int]:
+        """Return the grid's test round's seeds, which only the paper scores."""
+        test = self.config["grid_rounds"].get("test_round")
+        return self.rounds.seeds_of(test) if test is not None else []
 
     def held_range(self, run: str) -> str:
         """Return the run's held-out seeds as the trainer takes them."""
@@ -323,11 +376,15 @@ class Training:
     def real_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a real run's checkpoint's blocks and the one before.
 
-        Its own run's block files (`runs.real_blocks`) and, after the
-        first, the previous checkpoint, whose state it resumes from.
+        Its own run's block files (`runs.real_blocks`), the final
+        checkpoint whose steps it aims at (`runs.steps_source`), so it
+        trains after that run, and, after the first, the previous
+        checkpoint, whose state it resumes from.
         """
         run, n = self.runs[wc.run], int(wc.n)
         out: dict[str, Any] = dict(runs.real_blocks(run))
+        if steps := runs.steps_source(run, self.runs):
+            out["steps"] = steps
         if run.prev[n] is not None:
             out["prev"] = f"{run.train}/n{run.prev[n]}/settings.json"
         return out
@@ -371,6 +428,9 @@ class Training:
                 self.trainable(run),
             )
             out += [f"{train}/n{n}/settings.json" for n in ns]
+            # The reported checkpoint, once the last one is in reach.
+            if there.ft["prefixes"][-1] in ns:
+                out.append(self.selection(run))
             if there.real:
                 # Its held-out loss is the trainer's, on real data: no
                 # simulated held-out checks, and no BDBV check (BDBV is
@@ -386,9 +446,12 @@ class Training:
             # dashboard (rules validation_forecasts, _base).
             out += [f"{train}/n{n}/{evaluations.VALIDATION_FILE}" for n in ns]
             out += [f"{train}/{evaluations.VALIDATION_BASE}"] if ns else []
+            # Each checkpoint's WIS on the validation simulations, for
+            # reporting (rules validation_synthetic, validation_scores).
+            out += [f"{there.dir}/reports/validation-scores.csv"] if ns else []
             # A machine that publishes as it trains (PUBLISH in local.env):
-            # each release, a saved checkpoint's BDBV check, and its
-            # held-out losses once scored.
+            # each checkpoint staged locally (no upload), a saved
+            # checkpoint's BDBV check, and its held-out losses once scored.
             if self.local["PUBLISH"]:
                 out += [f"{train}/n{n}/published.json" for n in ns]
                 out += [
@@ -411,11 +474,13 @@ class Training:
         return f"{self.dir}/{MAIN_RECORD}"
 
     def main_checkpoint(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return the main run's newest saved checkpoint's release record.
+        """Return the main run's checkpoint's release record.
 
-        The main run is the paper's `live_run`, when this machine trains
-        it; none before its first saved checkpoint. Rule `promote_main`
-        names that checkpoint in the release `chronos-main`.
+        Its reported checkpoint once chosen (`selected`), else its newest
+        saved one while it trains. The main run is the paper's
+        `live_run`, when this machine trains it; none before its first
+        saved checkpoint. Rule `promote_main` names that checkpoint in
+        the release `chronos-main`.
         """
         run = self.config.get("live_run")
         if run not in self.trained_runs():
@@ -423,20 +488,23 @@ class Training:
         saved = [n for n in self.runs[run].ft["prefixes"] if self.saved(run, n)]
         if not saved:
             return []
-        return [f"{self.train_dir(run)}/n{max(saved)}/published.json"]
+        n = self.selected(run) or max(saved)
+        return [f"{self.train_dir(run)}/n{n}/published.json"]
 
     def promoted(self) -> list[str]:
         """Return `main_record` once the main run has a saved checkpoint."""
         return [self.main_record] if self.main_checkpoint() else []
 
     def released_held_out(self, run: str, n: int) -> list[str]:
-        """Return checkpoint n's held-out losses' upload, if offloaded."""
-        if self.runs[run].ft["eval"] != "offload":
-            return []
-        return [f"{self.train_dir(run)}/n{n}/held-out-released.txt"]
+        """Return checkpoint n's held-out losses, if offloaded.
+
+        They join its staged folder once scored, so a release made after
+        holds them (`finetune.stream.release_run`).
+        """
+        return self.offloaded(run, n)
 
     def published_checkpoints(self, wc: Any) -> list[str]:  # noqa: ARG002
-        """Return the saved checkpoints' releases and held-out uploads.
+        """Return the saved checkpoints' staged records and held-out losses.
 
         With them, the main run's newest checkpoint promoted (`promoted`).
         """
