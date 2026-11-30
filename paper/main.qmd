@@ -445,7 +445,7 @@ Key references: the Methods references, with [@bracherEvaluatingEpidemicForecast
 - From the week of 23 November 2026 we scored each released checkpoint on past Ebola rounds to decide when to submit the fine-tuned model, and first submitted it on [date].
 :::
 
-### Held-out simulations
+### Performance on held-out simulated outbreaks
 
 ::: {.callout-note title="Plan"}
 - The first paragraph describes the nowcasts: whether the fine-tuned model's intervals [cover / miss] the final counts as recent counts fill in, and whether zero-shot Chronos-2 [follows the incomplete recent counts down].
@@ -461,7 +461,7 @@ Held-out synthetic data. (A) Nowcasts over time at one place, several origins ov
 On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
 The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons].
 
-### German nowcast hub
+### Performance on the German COVID-19 hospitalisation nowcast hub
 
 ::: {.callout-note title="Plan"}
 - The first paragraph describes the national nowcasts against the truth, on the development and test periods.
@@ -478,7 +478,7 @@ German nowcast hub. (A) National nowcasts over time, several origins overlaid, a
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the hub's baseline, against [X] for zero-shot Chronos-2 on the reporting triangle, [X] on complete data and [X] for the random walk nowcast.
 It [outperformed / performed comparably to] the hub's models, ranking [X] of [X].
 
-### Ebola forecasting hub
+### Performance on the Ebola forecasting hub
 
 ::: {.callout-note title="Plan"}
 - We show every hub round, with the fine-tuned model's first submission marked, and give scores before and after it apart, as for the German periods.
