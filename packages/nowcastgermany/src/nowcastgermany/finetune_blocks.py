@@ -126,6 +126,7 @@ def german_blocks(
     cuts: list[str],
     truth_until: str,
     first: int = 0,
+    truth_delay: int = 40,
 ) -> list[dict[str, Any]]:
     """Return the training blocks of the German data at nowcast dates.
 
@@ -134,6 +135,8 @@ def german_blocks(
     country (`parent` exact). Each of `PLACES` gives a
     block by `finetune.training_block`, at a lag taken in turn from
     `LAGS` (from cut `first` on), padded as the simulated blocks are.
+    Each step's target is its count as reported `truth_delay` days after
+    it, the German truth.
 
     Raises
     ------
@@ -164,6 +167,7 @@ def german_blocks(
                 view,
                 cutoffs,
                 max_lag=LAGS[(i + j) % len(LAGS)],
+                truth_delay=truth_delay,
             )
             if block is None or block["start"] < 2:
                 continue
@@ -185,9 +189,11 @@ def german_blocks(
     return out
 
 
-def _cut(args: tuple[pd.DataFrame, str, int, str]) -> list[dict[str, Any]]:
-    counts, cut, i, truth_until = args
-    return german_blocks(counts, [cut], truth_until, first=i)
+def _cut(
+    args: tuple[pd.DataFrame, str, int, str, int],
+) -> list[dict[str, Any]]:
+    counts, cut, i, truth_until, truth_delay = args
+    return german_blocks(counts, [cut], truth_until, i, truth_delay)
 
 
 def make_blocks(
@@ -201,7 +207,9 @@ def make_blocks(
     as_of, truth_until = window(first_date, truth_delay)
     counts = german_counts(pd.read_csv(triangle), as_of)
     cuts = cut_dates(FIRST_CUT, truth_until)
-    jobs = [(counts, c, i, truth_until) for i, c in enumerate(cuts)]
+    jobs = [
+        (counts, c, i, truth_until, truth_delay) for i, c in enumerate(cuts)
+    ]
     with ProcessPoolExecutor(workers) as pool:
         blocks = [b for part in pool.map(_cut, jobs) for b in part]
     with out.open("wb") as f:
@@ -320,13 +328,13 @@ def realdata_blocks(
     states, and Germany with its age groups), from the triangle's first
     date by default, laid out as the fine-tuned model forecasts them
     (`finetune.realtasks.task_blocks`) at the truth delay's lags, with
-    the counts as available on `window.as_of` as the truth, to
-    `window.truth_until`.
+    each day's count as reported the truth delay after it, in the data as
+    available on `window.as_of`, as the truth, to `window.truth_until`.
     """
     horizons = task_horizons()
     model = rt.real_model(block_limit)
     truths = [
-        rt.truth_of(model, task, window.truth_until)
+        rt.truth_of(model, task, window.truth_until, window.truth_delay)
         for task in de.nowcast_tasks(triangle, window.as_of, 1, seed, horizons)
     ]
     rng = np.random.default_rng(seed)

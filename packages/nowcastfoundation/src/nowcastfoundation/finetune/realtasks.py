@@ -10,9 +10,10 @@ those of the study's maximum delay, as its forecasts fix them, or as
 many as the history holds when it is shorter; in a share of blocks the
 count is scaled by a draw from Normal(1, sd), as the simulated blocks'
 lag jitter (`lag_jitter`). Each block's targets after its context hold
-the truth, a later task's final counts, masked step by step after the
-truth date, so no count trained on is younger than the study's truth
-delay.
+the truth, each step's count as reported the study's truth delay $T$
+after it in a later task's releases (`finetune.rolling_counts`, the
+rule the simulated blocks and every evaluation use), masked step by step
+after the truth date.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+import nowcastfoundation.finetune as finetune
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.forecaster import (
     FINETUNED_CONFIG,
@@ -35,7 +37,6 @@ from nowcastfoundation.forecaster import (
     active_zone_rule,
     hub_triangle,
     layout_block,
-    rolling_totals,
 )
 from nowcastutils.base import NATIONAL, ForecastTask
 
@@ -82,27 +83,40 @@ def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:
 
 @dataclass(frozen=True)
 class Truth:
-    """A study's final counts, the targets the blocks train on.
+    """A study's rolling truth, the targets the blocks train on.
 
     Attributes
     ----------
     places : tuple of str
         The places, the rows of `counts`.
     times : list of str
-        The days, the columns of `counts`.
+        The steps, the columns of `counts`.
     counts : numpy.ndarray
-        Each place's count on each day at the truth task's release.
+        Each place's count of each step as reported the truth delay after
+        it, NaN where no release is that late.
     until : str
-        The last day a target may hold; later days are masked.
+        The last step a target may hold; later steps are masked.
+    sums : numpy.ndarray or None
+        Each place's 7-day sum ending on each day as reported the truth
+        delay after that day, for daily steps.
     """
 
     places: tuple[str, ...]
     times: list[str]
     counts: np.ndarray
     until: str
+    sums: np.ndarray | None = None
 
-    def rows(self, places: tuple[str, ...], times: list[str]) -> np.ndarray:
-        """Return the counts of `places` on `times`, NaN where none."""
+    def rows(
+        self, places: tuple[str, ...], times: list[str], sums: bool = False
+    ) -> np.ndarray:
+        """Return the counts (or `sums`) of `places` on `times`.
+
+        NaN where the truth has none.
+        """
+        values = self.sums if sums else self.counts
+        if values is None:
+            raise ValueError("the truth has no 7-day sums")
         out = np.full((len(places), len(times)), np.nan)
         row = {p: i for i, p in enumerate(self.places)}
         col = {t: j for j, t in enumerate(self.times)}
@@ -110,16 +124,38 @@ class Truth:
         have = np.array([c >= 0 for c in cols])
         for i, p in enumerate(places):
             if p in row and have.any():
-                out[i, have] = self.counts[row[p], np.array(cols)[have]]
+                out[i, have] = values[row[p], np.array(cols)[have]]
         return out
 
 
-def truth_of(model: FoundationModel, task: ForecastTask, until: str) -> Truth:
-    """Return the final counts of `task`'s releases, as `model` reads them."""
+def truth_of(
+    model: FoundationModel,
+    task: ForecastTask,
+    until: str,
+    delay_days: int,
+    first_after: bool = False,
+) -> Truth:
+    """Return the rolling truth of `task`'s releases, as `model` reads them.
+
+    Each step's count as reported `delay_days` ($T$, the study's truth
+    delay) after it ends (`finetune.rolling_counts`): in the latest
+    release on or before then, or with `first_after` the first on or
+    after, as the study's scoring takes its truth. Daily steps also have
+    their 7-day sums, as reported $T$ days after each sum's last day.
+    """
     run = model.for_task(task)
     rows, places, weeks = run._rows(task)
     tri = hub_triangle(rows, run.source, places, weeks[-1], max_lag=1)
-    return Truth(tuple(places), list(tri.times), tri.final, until)
+    on = "weekly" if run.source == "weekly" else "daily"
+    counts = finetune.rolling_counts(
+        rows, on, places, tri.times, delay_days, first_after=first_after
+    )
+    sums = None
+    if on == "daily":
+        sums = finetune.rolling_counts(
+            rows, on, places, tri.times, delay_days, 7, first_after
+        )
+    return Truth(tuple(places), list(tri.times), counts, until, sums)
 
 
 def lag_scale(rng: np.random.Generator, jitter: tuple[float, float]) -> float:
@@ -178,10 +214,10 @@ def task_blocks(
         period = run._period(sub)
         group = layout_block(sub, run.layout, view, start, period)
         counts = truth.rows(tuple(view), list(tri.times))
-        final = counts
         if period is not None:
-            final = np.concatenate([counts, rolling_totals(counts, 7)])
-        ahead = final[:, start:].copy()
+            sums = truth.rows(tuple(view), list(tri.times), sums=True)
+            counts = np.concatenate([counts, sums])
+        ahead = counts[:, start:].copy()
         ahead[:, late[start:]] = np.nan
         if np.isnan(ahead).all():
             continue

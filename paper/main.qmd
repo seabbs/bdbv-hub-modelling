@@ -207,6 +207,8 @@ Teams without the capacity to set up specialist models could also use them direc
 - Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
 - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
 - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
+- Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
+  Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
 - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
 - We cut up to 32 training blocks of different sizes from each simulated outbreak.
 - We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
@@ -243,7 +245,7 @@ Lag d is reported up to d days before the latest data, and the lags reported aft
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lag series.
 A series has no bias to itself.
 Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
-(D) Training blocks cut from simulated release histories at random cut-offs are scored against the final simulated counts, and only the LoRA adapters and the attention biases (C) are trained.
+(D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the attention biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.
 (E) Forecasting with the fine-tuned model.
 One forward pass gives quantiles for each place and step.
@@ -296,7 +298,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We report scores relative to the random walk nowcast.
 - We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx].
 - We scored with scoringrules, checked against scoringutils [@zanetta_scoringrules_2024; @bosse2022scoringutils].
-- We scored each reference date against its count as reported $T$ days later, with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
+- We scored each reference date against its count as reported $T$ days later (the rolling truth), with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
   $T$ uses each simulation's full reporting history, so it can differ from the maximum delay the models were given, which sets their number of lagged series and is estimated only from the releases up to each cut-off (Methods, *Model inputs*).
 - We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.
 - Key references: [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx; @gneitingStrictlyProperScoring2007; @gneitingProbabilisticForecastsCalibration2007; @sherrattPredictivePerformanceMultimodel2023].
@@ -312,6 +314,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
 - We also scored the daily counts of our models and the random walk nowcast, which the hub teams do not forecast (Supporting Information, *Daily nowcasts*).
 - We scored as for held-out simulations, with $T$ set to 40 days as the hub did, and 95% rather than 90% coverage as the hub's quantiles have no 5% or 95% level [@Wolffram2023].
+- Where reporting settles later than the hub's truth, as German reports more than 40 days after the reference date do, our simulation-trained models target the settled count rather than the count at 40 days.
 - Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
 - We scored each model at the hub's quantile levels of 2.5%, 10%, 25%, 50%, 75%, 90% and 97.5%.
 - Chronos-2's 21 quantiles do not include 2.5% or 97.5% (Foundation model), so we interpolated them linearly to the hub's levels, with no sampling.

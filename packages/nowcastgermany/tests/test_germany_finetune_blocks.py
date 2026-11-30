@@ -95,8 +95,10 @@ def test_german_blocks_keep_the_real_dates(monkeypatch):
     counts = fg.german_counts(_wide(), "2021-07-31")
     seen = []
 
-    def block(own, _source, _view, cutoffs, max_lag):  # noqa: ARG001
+    def block(own, _source, _view, cutoffs, max_lag, truth_delay):  # noqa: ARG001
         seen.append((own, cutoffs))
+        # The German truth: each count as reported 40 days on.
+        assert truth_delay == 40
 
     monkeypatch.setattr(fg, "training_block", block)
     fg.german_blocks(counts, ["2021-06-01"], "2021-07-31")
