@@ -44,6 +44,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import yaml
 from fig1_pipeline import (
     ACCENT,
     ACCENT_SOFT,
@@ -70,16 +71,20 @@ OUT = Path(__file__).resolve().parent / "fig2-design"
 ROOT = Path(__file__).resolve().parents[2]
 GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
 
-# The simulated data's sizes, as on paper-code: the fine-tune trains on
+# The simulated data's sizes: the fine-tune trains on
 # `finetune.outbreaks` simulations of workflow/config.yaml (6,400, eight
 # rounds of 800); the trainer monitors its loss, and chooses the reported
 # checkpoint, on the first `finetune.holdout` simulations of the
-# validation set (90), which `score.validation.outbreaks` also scores
-# (90); the test set is the paper config's `heldout.synthetic_seeds`, 40
-# seeds of `synthetic.simulations_per_seed` 20 (800), scored only for the
-# final model. Fixed here as this tree's workflow config may lag.
+# validation set, which `score.validation.outbreaks` also scores; the
+# test set is the paper config's `heldout.synthetic_seeds`, 40 seeds of
+# `synthetic.simulations_per_seed` 20 (800), scored only for the final
+# model.
 TRAIN_SIMS = 6400
-VALIDATION_SIMS = 90
+VALIDATION_SIMS = int(
+    yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())["finetune"][
+        "holdout"
+    ]
+)
 TEST_SIMS = 800
 
 # The Ebola study's first scored round, `heldout.ebola_from` of
