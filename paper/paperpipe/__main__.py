@@ -42,6 +42,7 @@ from paperpipe.config import (
     check_finetuned,
     check_no_heldout,
     check_no_heldout_releases,
+    checkpoint_note,
     keep_finetuned,
     run_settings,
 )
@@ -200,6 +201,7 @@ def _figures(a: argparse.Namespace) -> None:
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
         held_out_run=a.mode == "paper",
+        note=checkpoint_note(config),
     )
 
 

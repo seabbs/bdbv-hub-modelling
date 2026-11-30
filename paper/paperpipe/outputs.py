@@ -202,6 +202,7 @@ def _figures(
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
     variant_scores: pd.DataFrame | None = None,
+    note: str = "",
 ) -> dict[str, Figure]:
     # The main text and the other SI figures score the hub's target.
     hub = HUB_TARGETS.get(study)
@@ -235,6 +236,7 @@ def _figures(
         "study": study,
         "split": split,
         "held_out_run": held_out_run,
+        "note": note,
     }
     factors = _factors(locations) if study == "synthetic" else None
     # The SI's fair-CRPS view of the draws, with every model.
@@ -374,6 +376,7 @@ def write_figures(
     baseline: str,
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
+    note: str = "",
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
@@ -404,6 +407,9 @@ def write_figures(
     held_out_run : bool
         Whether the run is the paper run, whose rows without a split are
         the held-out part of each figure.
+    note : str
+        A line at the foot of the results and hub figures, such as the
+        fine-tuned model's checkpoint (`paperpipe.config.checkpoint_note`).
 
     Returns
     -------
@@ -433,6 +439,7 @@ def write_figures(
             crps_scores,
             held_out_run,
             variant_scores,
+            note,
         )
         for part, folder in dirs.items():
             folder.mkdir(parents=True, exist_ok=True)
