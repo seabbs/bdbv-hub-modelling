@@ -141,6 +141,9 @@ def test_the_paper_targets_build_with_no_mailbox(tmp_path):
             "-n",
             "--cores",
             "1",
+            # A placeholder Ebola test start, which a paper run needs.
+            "--config",
+            "heldout={ebola_from: 2026-12-07}",
         ],
         cwd=ROOT,
         env=_bare_env(tmp_path),

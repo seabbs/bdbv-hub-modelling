@@ -46,8 +46,9 @@ def test_the_sensitivity_runs_only_the_models_asked_for() -> None:
     # submitted to the Ebola hub.
     from bdbvhub.pairing import bdbv_sensitivity
 
+    # The newest origin with a week a release reached 42 days after it ends.
     real = load_target(str(DATA)).query("kind == 'real'")
-    origins = real_vintages(real)[-2:-1]
+    origins = real_vintages(real)[-3:-2]
     scores, rho = bdbv_sensitivity(
         str(DATA), str(CONFIG), origins, models=("randomwalknowcast",)
     )

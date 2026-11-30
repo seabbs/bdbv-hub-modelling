@@ -9,6 +9,16 @@ pytest.importorskip("snakemake")
 
 PATH = re.compile(r"(?<![\w.:/])(/[\w.+-]+(?:/[\w.+@=-]+)+)")
 
+EBOLA_FROM = {"heldout": {"ebola_from": "2026-12-07"}}
+"""A placeholder start of the Ebola test part. A paper run refuses the
+Ebola study while `heldout.ebola_from` is unset."""
+
+
+def _dry_run(tmp_path, target):
+    """A dry run of `target` printing each job's shell command."""
+    config = EBOLA_FROM if target == "paper" else None
+    return dry_run(tmp_path, target, config=config, quiet=False, extra=["-p"])
+
 
 def _job_lines(out):
     """The dry run's input, output, log and shell lines."""
@@ -22,7 +32,7 @@ def _job_lines(out):
 
 @pytest.mark.parametrize("target", ["paper", "development"])
 def test_the_paper_targets_resolve_in_the_one_workflow(tmp_path, target):
-    out = dry_run(tmp_path, target, quiet=False, extra=["-p"])
+    out = _dry_run(tmp_path, target)
     assert out.returncode == 0, out.stderr + out.stdout
     for rule in (
         target,
@@ -46,21 +56,21 @@ def test_the_paper_targets_resolve_in_the_one_workflow(tmp_path, target):
 
 @pytest.mark.parametrize("target", ["paper", "development"])
 def test_the_paper_s_realism_reads_the_grid_s_rounds(tmp_path, target):
-    out = dry_run(tmp_path, target, quiet=False, extra=["-p"])
+    out = _dry_run(tmp_path, target)
     assert out.returncode == 0, out.stderr + out.stdout
     for rule in ("sim_realism", "round_summaries", "germany_dev_stats"):
         assert f"rule {rule}:" in out.stdout
 
 
 def test_the_paper_s_disease_table_is_a_workflow_output(tmp_path):
-    out = dry_run(tmp_path, "development", quiet=False, extra=["-p"])
+    out = _dry_run(tmp_path, "development")
     assert out.returncode == 0, out.stderr + out.stdout
     assert "rule sim_diseases:" in out.stdout
     assert "--sim-diseases" in out.stdout
 
 
 def test_the_copula_scores_are_the_ebola_hub_s_in_a_paper_run(tmp_path):
-    out = dry_run(tmp_path, "paper", quiet=False, extra=["-p"])
+    out = _dry_run(tmp_path, "paper")
     assert out.returncode == 0, out.stderr + out.stdout
     assert "rule pairing_ebola:" in out.stdout
     assert "rule coupling_ebola:" in out.stdout
@@ -80,7 +90,7 @@ def test_the_copula_scores_are_the_ebola_hub_s_in_a_paper_run(tmp_path):
 
 def test_a_development_run_has_no_copula_scores(tmp_path):
     # The copula analyses are the Ebola hub's, which development holds out.
-    out = dry_run(tmp_path, "development", quiet=False, extra=["-p"])
+    out = _dry_run(tmp_path, "development")
     assert out.returncode == 0, out.stderr + out.stdout
     for rule in (
         "pairing_ebola",
