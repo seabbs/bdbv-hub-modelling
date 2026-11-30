@@ -149,3 +149,15 @@ def test_outbreak_delays_are_of_the_net_counts(tmp_path):
     assert row["mean_delay"] == 1
     assert row["reported_7d"] == 1
     assert np.isclose(row["withdrawn"], 4 / 16)
+
+
+def test_the_share_after_80_days_is_read_for_simulations_as_for_germany():
+    # The German table's `after_80_share` has a simulated counterpart.
+    c = _withdrawn_counts()
+    late = c.iloc[:1].assign(
+        report_date=c["reference_date"].iloc[0] + pd.Timedelta(days=90),
+        count=16 * 70,
+    )
+    s = gs.series_stats(pd.concat([c, late], ignore_index=True))
+    assert s["after_80_share"] == 0.5
+    assert gs.series_stats(c)["after_80_share"] == 0
