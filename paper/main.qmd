@@ -133,101 +133,150 @@ Teams without the capacity to set up specialist models could also use them direc
 ### Foundation model
 
 ::: {.callout-note title="Plan"}
-- Time series foundation models forecast new series with no training on them [@Ansari2024; @Das2024a; @Woo2024].
-- Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
-- It scales each series by the mean and standard deviation of its history and applies the inverse hyperbolic sine. It then splits the series into patches of consecutive steps, which are the units that the model processes [@Ansari2025].
-- It has attention layers that update what the model has learned about each patch as a weighted mix of other patches, giving more weight to patches that it finds relevant [@Vaswani2017].
-- Time attention mixes patches along one series across time, using the series' own past to forecast its future [@Ansari2025].
-- Group attention mixes the series of a group, using what the other series in its group are doing at the same time step to inform its forecast [@Ansari2025].
-- A group can be a set of related series. These can be series the model is forecasting, and series whose future values are already known and given to the model (for example, known future covariates) [@Ansari2025].
-- Group attention has no positional or identity embedding for series, as series in a group have no natural order [@Ansari2025].
-- Covariates enter as further series of the group. Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing [@Ansari2025].
-- The model infers the forecasting setup, and how the series in a group relate, from these inputs and their context. The loss counts only the targets [@Ansari2025].
-- Chronos-2 improves its forecasts when given related series, though the authors note that the gains from modelling series jointly can be limited [@Ansari2025].
-- Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
-- In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (Figure 1E).
-- Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
-- We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
-- We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
-- Key references: [@Ansari2025; @Ansari2024; @Vaswani2017].
+- **Choice of model.**
+  - Time series foundation models forecast new series with no training on them [@Ansari2024; @Das2024a; @Woo2024].
+  - We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
+  - We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
+  - Key references: [@Ansari2024].
+
+- **Architecture.**
+  - Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
+  - It scales each series by the mean and standard deviation of its history and applies the inverse hyperbolic sine.
+    It then splits the series into patches of consecutive steps, which are the units that the model processes [@Ansari2025].
+  - It has attention layers that update what the model has learned about each patch as a weighted mix of other patches, giving more weight to patches that it finds relevant [@Vaswani2017].
+  - Time attention mixes patches along one series across time, using the series' own past to forecast its future [@Ansari2025].
+  - Group attention mixes the series of a group, using what the other series in its group are doing at the same time step to inform its forecast [@Ansari2025].
+  - Key references: [@Ansari2025; @Vaswani2017].
+
+- **Groups and covariates.**
+  - A group can be a set of related series.
+    These can be series the model is forecasting, and series whose future values are already known and given to the model (for example, known future covariates) [@Ansari2025].
+  - Group attention has no positional or identity embedding for series, as series in a group have no natural order [@Ansari2025].
+  - Covariates enter as further series of the group.
+    Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing [@Ansari2025].
+  - The model infers the forecasting setup, and how the series in a group relate, from these inputs and their context.
+    The loss counts only the targets [@Ansari2025].
+  - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
+  - Chronos-2 improves its forecasts when given related series, though the authors note that the gains from modelling series jointly can be limited [@Ansari2025].
+
+- **Outputs.**
+  - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
+  - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (Figure 1E).
 :::
 
 ### Model inputs
 
 ::: {.callout-note title="Plan"}
-- Surveillance data for nowcasting are a reporting triangle: counts are reported by reference date, such as the date of symptom onset, and by reporting delay, where the most recent dates are incomplete because counts that have longer delays have not been reported yet [@hohle; @Wolffram2023].
-- We call the last date whose counts we treat as complete the last complete date. It is the date of the latest data release less the maximum delay (defined below).
-- For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast. This count series has values up to the last complete date and is the target.
-- We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (Figure 1B). The lagged series can have values up to the latest data release.
-- The lagged series are covariates (Foundation model). Their values up to the last complete date are past inputs, and their values after it are known future inputs, which the model can use to forecast the count series.
-- We put the count and lagged series of every place, at every spatial level of the data, into one group we call a block.
-- Aggregates go in the same block, such as a place's weekly totals or 7-day sums beside its daily counts.
-- Chronos-2 then forecasts every count and aggregate series together in one pass.
-- At forecast time we set the maximum delay, which gives the number of lagged series per place. This is either estimated from the data, where enough data is available, or set by the user for their setting.
-- To estimate it, we find for each past reference date the first delay at which its reported count reaches 98% of its latest count, and take the 98th percentile of these delays over dates old enough to have settled.
-- If not enough data is available for any of the reference dates to settle, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
-- Key references: [@hohle; @Wolffram2023].
+- **The reporting triangle.**
+  - Surveillance data for nowcasting are a reporting triangle: counts are reported by reference date, such as the date of symptom onset, and by reporting delay, where the most recent dates are incomplete because counts that have longer delays have not been reported yet [@hohle; @Wolffram2023].
+  - We call the last date whose counts we treat as complete the last complete date.
+    It is the date of the latest data release less the maximum delay (defined below).
+  - Key references: [@hohle; @Wolffram2023].
+
+- **Series in a block.**
+  - For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast.
+    This count series has values up to the last complete date and is the target.
+  - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (Figure 1B).
+    The lagged series can have values up to the latest data release.
+  - The lagged series are covariates (Foundation model).
+    Their values up to the last complete date are past inputs, and their values after it are known future inputs, which the model can use to forecast the count series.
+  - We put the count and lagged series of every place, at every spatial level of the data, into one group we call a block.
+  - Aggregates go in the same block, such as a place's weekly totals or 7-day sums beside its daily counts.
+  - Chronos-2 then forecasts every count and aggregate series together in one pass.
+
+- **Maximum delay.**
+  - At forecast time we set the maximum delay, which gives the number of lagged series per place.
+    This is either estimated from the data, where enough data is available, or set by the user for their setting.
+  - To estimate it, we find for each past reference date the first delay at which its reported count reaches 98% of its latest count, and take the 98th percentile of these delays over dates old enough to have settled.
+  - If not enough data is available for any of the reference dates to settle, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
 :::
 
 ### Attention biases
 
 ::: {.callout-note title="Plan"}
-- Group attention has no explicit mechanism to represent which lagged series belong to which place's count series, or which places are related, such as a region and the places within it, as they are all in one block (Foundation model).
-- Chronos-2 may learn some of these relations from the data, but we do not tell it them.
-- To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (Figure 1C; Supporting Information, *Attention biases*).
-- The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
-- We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
-- Key references: [@Woo2024; @Yang2022].
+- **What group attention lacks.**
+  - Group attention has no explicit mechanism to represent which lagged series belong to which place's count series, or which places are related, such as a region and the places within it, as they are all in one block (Foundation model).
+  - Chronos-2 may learn some of these relations from the data, but we do not tell it them.
+
+- **Learned attention biases.**
+  - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (Figure 1C; Supporting Information, *Attention biases*).
+  - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
+  - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
+  - Key references: [@Woo2024; @Yang2022].
 :::
 
 ### Synthetic data generation
 
 ::: {.callout-note title="Plan"}
-- We simulated surveillance data with our port of the epinowcast model to Python on top of PyRenew and numpyro [@abbottepinowcast; @pyrenew; @Phan2019].
-- The simulation grid is the set of settings each simulation draws from, such as reproduction numbers, reporting delays and reporting patterns, with their sampling distributions.
-- We simulated the data in five layers (Figure 1A; Supporting Information, *Synthetic data generation*).
-- In layer 1 we simulated infections by a renewal process with susceptible depletion in each place and age group, with R(t) following one of several transmission paths, shifts in R(t), immune escape, imports and mixing between strata.
-- In layer 2 infections became reference events, such as symptom onsets, after a delay such as incubation, and we kept a share of them with negative binomial or Poisson noise.
-- This share, the ascertainment, can change over time, differ between strata and change with the number of cases.
-- In layer 3 these events were reported after a reporting delay that is fixed or changes over time, as in epinowcast's observation model.
-- The delay can also differ and change between strata, lengthen or shorten with the number of cases, and vary by week and stratum.
-- In layer 4 we added the reporting system, with report days and weekday effects, half with patterns such as a weekend dip, backlogs, outages, revisions that can take a release above the final count, short bursts of over-reporting that are later withdrawn, and how often data are released.
-- In layer 5 we set the places and age groups, how they nest and interact, how settings vary between them, and whether totals are exact sums of their parts.
-- Layer 1 is the epidemic setting, and layers 2 to 5 are what fine-tuning teaches.
-- The workflow simulates from the grid's configuration and writes every summary and figure, so a change to the grid regenerates them.
-- Key references: [@abbottepinowcast; @lison2024; @Park2024; @Ansari2024; @Dooley2023; @Muller2022; @Hollmann2025].
+- **Simulator and grid.**
+  - We simulated surveillance data with our port of the epinowcast model to Python on top of PyRenew and numpyro [@abbottepinowcast; @pyrenew; @Phan2019].
+  - The simulation grid is the set of settings each simulation draws from, such as reproduction numbers, reporting delays and reporting patterns, with their sampling distributions.
+  - We set the grid from our expertise and from reviewing the development half of the German COVID-19 hospitalisation nowcast hub's data, nowcast dates from 22 November 2021 to 9 February 2022, and our models' results on it.
+    These data are the hub's reporting triangle of hospitalisations, nationally, by state and by age group (Case study 1).
+  - The workflow simulates from the grid's configuration and writes every summary and figure, so a change to the grid regenerates them.
+  - Key references: [@abbottepinowcast; @lison2024; @Park2024].
+
+- **Five layers.**
+  - We simulated the data in five layers (Figure 1A; Supporting Information, *Synthetic data generation*).
+  - In layer 1 we simulated infections by a renewal process with susceptible depletion in each place and age group, with R(t) following one of several transmission paths, shifts in R(t), immune escape, imports and mixing between strata.
+  - In layer 2 infections became reference events, such as symptom onsets, after a delay such as incubation, and we kept a share of them with negative binomial or Poisson noise.
+    This share, the ascertainment, can change over time, differ between strata and change with the number of cases.
+  - In layer 3 these events were reported after a reporting delay that is fixed or changes over time, as in epinowcast's observation model.
+    The delay can also differ and change between strata, lengthen or shorten with the number of cases, and vary by week and stratum.
+  - In layer 4 we added the reporting system, with report days and weekday effects, half with patterns such as a weekend dip, backlogs, outages, revisions that can take a release above the final count, short bursts of over-reporting that are later withdrawn, and how often data are released.
+  - In layer 5 we set the places and age groups, how they nest and interact, how settings vary between them, and whether totals are exact sums of their parts.
+  - Layer 1 is the epidemic setting, and layers 2 to 5 are what fine-tuning teaches.
+  - Key references: [@Ansari2024; @Dooley2023; @Muller2022; @Hollmann2025].
 :::
 
 ### Fine-tuning
 
 ::: {.callout-note title="Plan"}
-- We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (@fig-design A).
-- Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
-- We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
-- During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
-- The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
-- We cut up to 32 training blocks of different sizes from each simulated outbreak.
-- We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
-  The variations include:
+- **LoRA fine-tuning.**
+  - Figure 1 shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
+  - We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (@fig-design A).
+  - Chronos-2 has many weights that are learned from a large pretraining dataset.
+    Updating all of these weights would be very computationally expensive.
+    In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
+  - Key references: [@Ansari2025; @Hu2021; @Das2024b].
+
+- **Training simulations and loss.**
+  - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
+  - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*).
+    This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
+  - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
+
+- **Training blocks.**
+  - We cut up to 32 training blocks of different sizes from each simulated outbreak.
+  - We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
   - Blocks can be daily, 3-day or weekly.
-  - Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums.
-  - In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub's first release did. This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lag values for earlier dates.
+  - Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums (@fig-pipeline B).
+  - In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub's first release did.
+    This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lag values for earlier dates.
   - 5% of blocks have no delay information, so the model only sees counts up to the last complete date (as when only the latest release is available).
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.
   - In a third each of the blocks with places, the national count equals the sum of the places, exceeds it, or is reported later.
   - Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.
-- We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
-- We scored every checkpoint of every fine-tuned model, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
-- At each checkpoint we monitored whether the 7-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*). If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.
-- We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-  This loss covers the nowcast steps and one week ahead, as in training, so the choice does not see longer horizons.
-  Real data never choose this checkpoint.
-- Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
-- Each block can hold up to 1,000 series. If a set of places exceeds this limit then the block is split into views, in training and at forecast time alike.
-- Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces. Places in different views cannot inform each other except through aggregated totals (Supporting Information, *Fitting in GPU memory*).
-- Figure 1 shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
-- TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
-- Key references: [@Ansari2025; @Hu2021; @Das2024b].
+
+- **Fitting in GPU memory.**
+  - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
+  - Each block can hold up to 1,000 series.
+    If a set of places exceeds this limit then the block is split into views, in training and at forecast time alike.
+  - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces.
+    Places in different views cannot inform each other except through aggregated totals (Supporting Information, *Fitting in GPU memory*).
+
+- **Checkpoints and monitoring.**
+  - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
+  - We scored every checkpoint of every fine-tuned model, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
+  - At each checkpoint we monitored whether the 7-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*).
+    If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.
+
+- **Reported checkpoint.**
+  - We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
+  - This loss covers the nowcast steps and one week ahead, as in training, so the choice does not see longer horizons.
+  - Real data never choose this checkpoint.
+
+TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
 :::
 
 ![The fine-tuning pipeline.
