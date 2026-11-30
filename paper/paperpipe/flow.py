@@ -376,6 +376,30 @@ class PaperFlow:
             ],
         }
 
+    def summary_files(self) -> dict[str, list[str]]:
+        """Return the main simulation figure's inputs, by kind.
+
+        The training rounds' summaries with their settings and the German
+        development half's values (rule sim_realism, or their stored
+        copies), and the main example's counts (`example_files`). A kind
+        not available is empty, and the figure says what it waits on.
+        """
+        evidence = self.workflow_evidence()
+        seed = str(self.synthetic["examples"]["main"]).split("-")[0]
+        return {
+            "sims": [evidence["sim_summaries"]]
+            if "sim_summaries" in evidence
+            else [],
+            "reference": [evidence["sim_realism"]]
+            if "sim_realism" in evidence
+            else [],
+            "counts": [
+                f
+                for f in self.example_files()["counts"]
+                if f.endswith(f"counts-{seed}.csv.gz")
+            ],
+        }
+
     # Each run's progress ----------------------------------------------
 
     def progress_runs(self) -> list[str]:
@@ -855,9 +879,10 @@ class PaperFlow:
     def outputs(self, w: Wildcards) -> list[str]:
         """Every figure and table a run publishes."""
         r, mode, studies = self.results, w.mode, self.studies(w.mode)
-        design = [f"{r}/{mode}/figures/si/sim-examples.png"] + [
-            f"{r}/{mode}/tables/si/{n}.md" for n in DESIGN_TABLES
-        ]
+        design = [
+            f"{r}/{mode}/figures/main/sim-summary.png",
+            f"{r}/{mode}/figures/si/sim-examples.png",
+        ] + [f"{r}/{mode}/tables/si/{n}.md" for n in DESIGN_TABLES]
         joint = [
             f"{r}/{mode}/tables/main/{study}-joint.md"
             for study in studies
