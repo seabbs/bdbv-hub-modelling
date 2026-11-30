@@ -204,3 +204,12 @@ def test_the_scoring_truth_takes_the_shared_rule(monkeypatch) -> None:
     rolling_truth(_obs(), delay_days=6)
     rolling_truth(_obs(), delay_days=6, first_after=True)
     assert calls == [False, True]
+
+
+def test_whole_counts_keep_their_type_when_nothing_is_masked() -> None:
+    obs = _obs().assign(value=[3, 5, 2])
+    # By 4 days on each date has a release, and the last is on time.
+    got = rolling_truth(obs, delay_days=4)
+    want = _old_rolling_truth(obs, delay_days=4)
+    assert got["truth"].notna().all()
+    pd.testing.assert_frame_equal(got, want)
