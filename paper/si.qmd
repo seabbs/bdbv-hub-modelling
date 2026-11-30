@@ -445,7 +445,6 @@ The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
 Truth was the latest release's counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-The blocks of the last 7 German nowcast dates, 2021-11-27 to 2021-12-03, were held out as the validation set, and their loss chooses the reported checkpoint.
 
 ### Baselines
 
