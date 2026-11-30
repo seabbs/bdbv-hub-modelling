@@ -203,7 +203,7 @@ def _figures(a: argparse.Namespace) -> None:
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
         held_out_run=a.mode == "paper",
-        prospective=_date(config["heldout"].get("ebola_prospective_from")),
+        prospective=_date(config["heldout"].get("ebola_from")),
     )
 
 
