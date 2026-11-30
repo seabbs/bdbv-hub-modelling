@@ -1,0 +1,325 @@
+"""Results figures: forecasts against the truth over the model comparison."""
+
+from __future__ import annotations
+
+import matplotlib as mpl
+
+mpl.use("Agg")
+
+import matplotlib.pyplot as plt
+import pandas as pd
+import pytest
+from matplotlib.text import Text
+from nowcasteval.labels import model_label
+
+from paperfigs.dummy import dummy_study
+from paperfigs.results import (
+    HEIGHT_IN,
+    SCORE_PANELS,
+    Shown,
+    hub_results,
+    ours_results,
+    pick_shown,
+)
+from paperfigs.rows import CHUNKS, OURS, hub_models
+from paperfigs.scores import score_forecasts
+from paperfigs.style import TYPE, WIDTH_IN, theme
+from paperfigs.truth import rolling_truth
+
+SPLITS = {
+    "synthetic": None,
+    "germany": pd.Timestamp("2022-02-10"),
+    "ebola": pd.Timestamp("2025-12-06"),
+}
+DELAY = {"synthetic": 28, "germany": 40, "ebola": 42}
+NATIONAL = {"germany": "DE", "ebola": "CD"}
+
+
+def _study(study: str) -> dict:
+    fc, obs = dummy_study(study, seed=2, n_samples=20)
+    truth = rolling_truth(obs, delay_days=DELAY[study])
+    return {
+        "forecasts": fc,
+        "observations": obs,
+        "truth": truth,
+        "scores": score_forecasts(fc),
+    }
+
+
+@pytest.fixture(scope="module", params=["synthetic", "germany", "ebola"])
+def case(request):
+    study = request.param
+    data = _study(study)
+    shown = pick_shown(
+        data["forecasts"],
+        study=study,
+        split=SPLITS[study],
+        national=NATIONAL.get(study),
+        seed=1,
+    )
+    return study, data, shown
+
+
+@pytest.fixture(scope="module")
+def ebola_crps():
+    data = _study("ebola")
+    data["scores"] = score_forecasts(data["forecasts"], samples="crps")
+    return data
+
+
+def _ours(case, **kwargs):
+    study, data, shown = case
+    with theme():
+        return ours_results(
+            data["scores"],
+            data["forecasts"],
+            data["observations"],
+            data["truth"],
+            shown,
+            study=study,
+            split=SPLITS[study],
+            **kwargs,
+        )
+
+
+def _gids(fig, prefix: str) -> list[str]:
+    return [
+        str(ax.get_gid())
+        for ax in fig.axes
+        if str(ax.get_gid()).startswith(prefix)
+    ]
+
+
+def _axis(fig, gid: str):
+    return next(ax for ax in fig.axes if ax.get_gid() == gid)
+
+
+def _texts(fig) -> list[Text]:
+    return [
+        t for t in fig.findobj(Text) if t.get_text().strip() and t.get_visible()
+    ]
+
+
+def _assert_plos(fig) -> None:
+    """No titles, PLOS width and height, and text at the paper's sizes."""
+    width, height = fig.get_size_inches()
+    assert width == pytest.approx(WIDTH_IN)
+    assert height <= HEIGHT_IN
+    assert fig._suptitle is None
+    assert all(ax.get_title() == "" for ax in fig.axes)
+    sizes = {round(t.get_fontsize(), 1) for t in _texts(fig)}
+    assert sizes <= {TYPE["text"], TYPE["letter"]}
+
+
+def test_pick_shown_gives_each_chunk_its_series(case) -> None:
+    study, data, shown = case
+    first, second = CHUNKS[study]
+    assert set(shown) == {first, second}
+    assert shown[first]
+    for chunk, rows in shown.items():
+        for row in rows:
+            assert isinstance(row, Shown)
+            assert row.origins
+            fc = data["forecasts"]
+            at = fc.loc[
+                (fc["location"] == row.location)
+                & (fc["stratum"] == row.stratum)
+                & fc["origin_date"].isin(row.origins)
+            ]
+            assert not at.empty, chunk
+    if study in NATIONAL:
+        assert shown[first][0].location == NATIONAL[study]
+    if SPLITS[study] is not None:
+        assert all(
+            o < SPLITS[study] for row in shown[first] for o in row.origins
+        )
+        assert all(
+            o >= SPLITS[study] for row in shown[second] for o in row.origins
+        )
+
+
+def test_ours_draws_a_forecast_panel_per_model_and_series(case) -> None:
+    study, _, shown = case
+    fig = _ours(case)
+    models = [m for m in OURS]
+    for chunk, rows in shown.items():
+        for r in range(len(rows)):
+            for model in models:
+                ax = _axis(fig, f"forecast:{chunk}:{r}:{model}")
+                gids = [str(c.get_gid()) for c in ax.get_children()]
+                assert gids.count("truth") == 1
+                assert any(g.startswith("median:") for g in gids)
+                assert any(g.startswith("interval:") for g in gids)
+    plt.close(fig)
+
+
+def test_ours_has_the_comparison_panels_for_both_chunks(case) -> None:
+    study, _, _ = case
+    fig = _ours(case)
+    for chunk in CHUNKS[study]:
+        for key in SCORE_PANELS:
+            assert f"score:{chunk}:{key}" in _gids(fig, "score:")
+    _assert_plos(fig)
+    plt.close(fig)
+
+
+def test_ours_names_each_model_once_and_has_no_titles(case) -> None:
+    fig = _ours(case)
+    words = [t.get_text().replace("\n", " ") for t in _texts(fig)]
+    for model in OURS:
+        assert words.count(model_label(model)) == 1
+    assert len(fig.legends) == 1
+    key = {t.get_text() for t in fig.legends[0].get_texts()}
+    assert not key & {model_label(m) for m in OURS}
+    plt.close(fig)
+
+
+def test_ours_marks_both_chunks_and_leaves_an_empty_one_blank(case) -> None:
+    study, data, shown = case
+    first, second = CHUNKS[study]
+    fig = _ours(case)
+    words = [t.get_text() for t in _texts(fig)]
+    assert first.capitalize() in words
+    assert second.capitalize() in words
+    plt.close(fig)
+    # A development build has no second chunk: its panels stay, empty.
+    only = {first: shown[first], second: []}
+    scores = data["scores"]
+    if SPLITS[study] is not None:
+        scores = scores.loc[scores["origin_date"] < SPLITS[study]]
+    with theme():
+        fig = ours_results(
+            scores,
+            data["forecasts"],
+            data["observations"],
+            data["truth"],
+            only,
+            study=study,
+            split=SPLITS[study],
+        )
+    empty = [
+        _axis(fig, g)
+        for g in [*_gids(fig, f"forecast:{second}"), *_gids(fig, "score:")]
+        if f":{second}" in g
+    ]
+    assert empty
+    for ax in empty:
+        assert not ax.lines
+        assert not ax.patches
+        assert not ax.collections
+    assert _gids(fig, f"forecast:{second}")
+    _assert_plos(fig)
+    plt.close(fig)
+
+
+def test_ours_draws_trajectories_for_sample_forecasts() -> None:
+    study = "ebola"
+    data = _study(study)
+    shown = pick_shown(
+        data["forecasts"], study=study, split=None, national="CD", seed=1
+    )
+    with theme():
+        fig = ours_results(
+            data["scores"],
+            data["forecasts"],
+            data["observations"],
+            data["truth"],
+            shown,
+            study=study,
+        )
+    ax = _axis(fig, "forecast:development:0:randomwalknowcast")
+    paths = [ln for ln in ax.lines if str(ln.get_gid()).startswith("path:")]
+    assert paths
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("study", ["germany", "ebola"])
+def test_hub_rows_name_every_model_once(study) -> None:
+    data = _study(study)
+    with theme():
+        fig = hub_results(data["scores"], study=study, split=SPLITS[study])
+    names = [t.get_text() for t in _axis(fig, "rows").get_yticklabels()]
+    models = hub_models(list(data["scores"]["model"].unique()))
+    assert sorted(names) == sorted(model_label(m) for m in models)
+    words = [t.get_text() for t in _texts(fig)]
+    for name in names:
+        assert words.count(name) == 1
+    for chunk in CHUNKS[study]:
+        assert f"horizon:{chunk}" in _gids(fig, "horizon:")
+    assert _gids(fig, "level:")
+    assert len(_gids(fig, "coverage_")) == 2
+    _assert_plos(fig)
+    plt.close(fig)
+
+
+def test_hub_marks_chunks_filled_and_open() -> None:
+    data = _study("germany")
+    with theme():
+        fig = hub_results(
+            data["scores"], study="germany", split=SPLITS["germany"]
+        )
+    ax = _axis(fig, "rows")
+    dots = [ln for ln in ax.lines if ln.get_marker() == "o"]
+    filled = [
+        mpl.colors.same_color(d.get_markerfacecolor(), d.get_markeredgecolor())
+        for d in dots
+    ]
+    assert any(filled)
+    assert not all(filled)
+    key = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert key[:2] == ["Development", "Test"]
+    plt.close(fig)
+
+
+def test_hub_scores_by_the_metric_given(ebola_crps) -> None:
+    with theme():
+        fig = hub_results(ebola_crps["scores"], study="ebola")
+    assert "CRPS" in _axis(fig, "rows").get_xlabel()
+    plt.close(fig)
+
+
+def test_hub_draws_the_ensemble_and_ours_against_the_truth(
+    ebola_crps,
+) -> None:
+    data = ebola_crps
+    drawn = ("hub_ensemble", "randomwalknowcast", "foundation")
+    places = [("CD", "all", "National"), ("CD-KS", "all", "CD-KS")]
+    with theme():
+        fig = hub_results(
+            data["scores"],
+            data["forecasts"],
+            data["truth"],
+            study="ebola",
+            split=SPLITS["ebola"],
+            places=places,
+            drawn=drawn,
+            horizon=1,
+        )
+    panels = _gids(fig, "forecast:")
+    assert len(panels) == len(places)
+    for gid in panels:
+        ax = _axis(fig, gid)
+        gids = [str(c.get_gid()) for c in ax.get_children()]
+        assert gids.count("truth") == 1
+        for model in drawn:
+            assert f"median:{model}" in gids
+        others = set(data["forecasts"]["model"]) - set(drawn)
+        assert not any(f"median:{m}" in gids for m in others)
+    # The drawn models are told apart by the colour of their row names.
+    ticks = {
+        t.get_text(): t.get_color()
+        for t in _axis(fig, "rows").get_yticklabels()
+    }
+    colours = {ticks[model_label(m)] for m in drawn}
+    assert len(colours) == len(drawn)
+    _assert_plos(fig)
+    plt.close(fig)
+
+
+def test_hub_without_scores_keeps_its_panels() -> None:
+    data = _study("ebola")
+    with theme():
+        fig = hub_results(data["scores"].iloc[:0], study="ebola")
+    assert _gids(fig, "horizon:")
+    _assert_plos(fig)
+    plt.close(fig)
