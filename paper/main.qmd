@@ -290,7 +290,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Evaluation on held-out synthetic data
 
 ::: {.callout-note title="Plan"}
-- We split the simulations into training, validation and test sets. Fine-tuning optimised the loss on the nowcast and 1-week ahead forecast on the training set, and the loss on the validation set was used to monitor training, compare models and choose the reported checkpoint. The test set was never used for optimisation or monitoring, and was used only to score the final model (Supporting Information, *Grid settings and checks*).
+- Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the 90 validation simulations chose the reported checkpoint and compared models.
+- The 800 test simulations scored the final model (Supporting Information, *Grid settings and checks*).
 - We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx].
 - We scored with scoringrules, checked against scoringutils [@zanetta_scoringrules_2024; @bosse2022scoringutils].
 - We scored against the data as reported $T$ days later, with $T$ each simulation's 98% reporting delay. Here $T$ is equal to the maximum delay $D$ (Methods, *Model inputs*), but it does not always have to be.
