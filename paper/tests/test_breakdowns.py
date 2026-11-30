@@ -250,3 +250,24 @@ def test_a_study_without_the_baseline_is_pending(germany):
     teams = germany.loc[germany["model"] != REFERENCE]
     table = breakdown_table(teams)
     assert table.empty
+
+
+def test_tables_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
+    from paperpipe.outputs import PENDING, score_tables
+
+    teams = germany.loc[germany["model"] != REFERENCE]
+    locations = pd.DataFrame({"location": ["DE"], "delay_days": [40]})
+    written = score_tables(
+        "germany", teams, locations, tmp_path / "main", tmp_path / "si"
+    )
+    assert written
+    for path in written:
+        assert path.with_suffix(".md").read_text() == PENDING["germany"]
+
+
+def test_the_breakdown_figure_of_a_pending_study_says_so():
+    from paperpipe.outputs import breakdown_or_pending
+
+    fig = breakdown_or_pending(pd.DataFrame(), "germany")
+    texts = [t.get_text() for t in fig.axes[0].texts]
+    assert any("Waiting" in t for t in texts)
