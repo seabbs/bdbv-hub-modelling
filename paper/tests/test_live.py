@@ -183,6 +183,23 @@ def test_a_run_on_real_data_alone_is_its_final_checkpoint() -> None:
     assert set(out.loc[out["run"] == labels[0], "outbreaks"]) == {125, 1000}
 
 
+def test_a_run_on_real_data_alone_is_its_selected_checkpoint() -> None:
+    # Once selected, the reported checkpoint (the lowest held-out loss),
+    # not the final one, is the line.
+    from paperpipe.evidence import comparison_rows
+
+    labels = ("Fine-tuned", "Real data")
+    out = comparison_rows(
+        _real_only(_scores()),
+        "one-model",
+        "realdata",
+        labels,
+        selected={"realdata": 125},
+    )
+    real = out.loc[out["run"] == labels[1]]
+    assert set(real["score"]) == {2.5}
+
+
 def test_the_comparisons_wait_on_the_variants_they_name(tmp_path) -> None:
     rows = tmp_path / "scores.csv"
     _scores().to_csv(rows, index=False)
