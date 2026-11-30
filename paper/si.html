@@ -200,7 +200,7 @@ a_{ij} = \operatorname{softmax}_j\!\left(q_i^\top k_j + M_{ij}\right),
 <ul>
 <li>We add three learned biases to Chronos-2’s group-attention scores (<a href="#tbl-attention-biases" class="quarto-xref">Table&nbsp;1</a>).</li>
 <li>They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model <span class="citation" data-cites="Yang2022">(<a href="#ref-Yang2022" role="doc-biblioref">Yang et al. 2022</a>)</span>.</li>
-<li>The biases train at a learning rate of <span class="math inline">\(10^{-3}\)</span> and the LoRA adapter at <span class="math inline">\(10^{-5}\)</span>, both falling linearly to zero over the 4,800 simulations.</li>
+<li>The biases train at a learning rate of <span class="math inline">\(10^{-3}\)</span> and the LoRA adapter at <span class="math inline">\(10^{-5}\)</span>, both falling linearly to zero over the 6,400 simulations.</li>
 <li>We identify places by name within each block, with no limit on the number of places.</li>
 <li>A place’s parent is the nearest prefix of its name in the block, else the country.</li>
 <li>Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.</li>
@@ -248,7 +248,6 @@ Table&nbsp;1: The learned biases added to Chronos-2’s group-attention scores.
 </figure>
 </div>
 <ul>
-<li>Our change adds a learned nudge to those weights for each pair of rows, by their relation (same place, child to parent, parent to child), so the model can tell which lags belong to which count.</li>
 <li>Each row <span class="math inline">\(i\)</span> belongs to a place <span class="math inline">\(P(i)\)</span>, and each place <span class="math inline">\(p\)</span> has a parent <span class="math inline">\(\pi(p)\)</span> in the block, or none.</li>
 <li>We add a learned bias for each relation <span class="math inline">\(r\)</span> to the scores: <span class="math display">\[
 a_{ij} = \operatorname{softmax}_j\!\left(q_i^\top k_j + M_{ij} + \sum_{r} b_r^{(l,h)}\,\mathbb{1}\!\left[(i,j) \in R_r\right]\right),
@@ -289,7 +288,7 @@ y^{(k)}_{p,t} = \begin{cases} \sum_{s=t-k+1}^{t} y_{p,s} &amp; \text{if day } t 
 <li><span class="math inline">\(D\)</span> is one more than the 98th percentile of the settling delays over the kept dates and places with a count.</li>
 <li>As step 2 depends on <span class="math inline">\(D\)</span>, we take the smallest <span class="math inline">\(D\)</span> that satisfies step 3.</li>
 </ol>
-<p>Reference dates before the first release are left out, as a first release that fills in earlier dates measures when releases began, not a delay. A delay on which no release fell carries the count of the delay before, as with weekly releases of daily data. If no reference date is old enough to have settled, <span class="math inline">\(D\)</span> is the whole release history. <span class="math inline">\(D\)</span> is capped only by the history, keeping two steps of context before the longest lag. Training blocks use the same rule, reading the simulation’s releases up to the cut-off. In 10% of training blocks we scale <span class="math inline">\(D\)</span> by a factor drawn from Normal(1, 0.05), so the model can handle <span class="math inline">\(D\)</span> set slightly differently. The rule is the same for the zero-shot and fine-tuned models. <!-- TODO: compare with baselinenowcast's quantile delay rule, truncate_to_quantile (#1279), and cite @Johnson2025. --></p>
+<p>Reference dates before the first release are left out, as a first release that fills in earlier dates measures when releases began, not a delay. A delay on which no release fell carries the count of the delay before, as with weekly releases of daily data. If no reference date is old enough to have settled, <span class="math inline">\(D\)</span> is the whole release history. <span class="math inline">\(D\)</span> is capped only by the history, keeping two steps of context before the longest lag. Training blocks use the same rule, reading the simulation’s releases up to the cut-off. In 10% of training blocks we scale <span class="math inline">\(D\)</span> by a factor drawn from Normal(1, 0.05), so the model can handle <span class="math inline">\(D\)</span> set slightly differently. The rule is the same for the zero-shot and fine-tuned models. <!-- TODO: compare with baselinenowcast's quantile delay rule, truncate_to_quantile, and cite @Johnson2025. --></p>
 <p><strong>Setting <span class="math inline">\(D\)</span> by hand.</strong> A user can instead fix <span class="math inline">\(D\)</span> for their setting, and both case studies do so.</p>
 <ul>
 <li>For the German hub we set <span class="math inline">\(D\)</span> to 40 days, the delay at which the hub takes its truth, as our models see only reports made within 40 days of each reference date <span class="citation" data-cites="Wolffram2023">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>)</span>.</li>
@@ -426,9 +425,10 @@ y^{(k)}_{p,t} = \begin{cases} \sum_{s=t-k+1}^{t} y_{p,s} &amp; \text{if day } t 
 <li>Reporting shocks add backlogs or outages.</li>
 <li>Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.</li>
 <li>Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.</li>
-<li>The share reported in error is a few percent in most strata, with a tail to half or more of a release.</li>
+<li>The share reported in error is log-normal by stratum, with median 1.7% and 0.3% to 9% (5% to 95%), so a steady high error rate is rare and large over-reporting comes from short bursts instead.</li>
 <li>In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen’s hospitalisations in January 2022.</li>
 <li>Some cases are filed under a nearby reference day and moved later.</li>
+<li>Corrections come on the system’s next report day and can fall after the maximum reporting delay.</li>
 <li>The target is still the final count, and lag series can then fall from one lag to the next.</li>
 <li>Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.</li>
 <li>Figure (planned): “Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date.”</li>
@@ -1203,8 +1203,8 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 </tr>
 <tr class="odd">
 <td><code>revise_over</code></td>
-<td>LogNormal(median 0.017, sdlog 1.5)</td>
-<td>a few percent of counts reported in error (0.1% to 20%, 5-95%), with a tail to 0.5 and beyond (1 in 80) where most of a release is in error</td>
+<td>LogNormal(median 0.017, sdlog 1)</td>
+<td>a few percent of counts reported in error (0.33% to 8.8%, 5-95%); a steady high rate across a stratum is rare (above 0.2 in about 1 in 150 strata), as large over-reporting is the bursts’</td>
 </tr>
 <tr class="even">
 <td><code>burst_at</code></td>
@@ -1225,6 +1225,31 @@ Table&nbsp;2: The simulation grid, read from the grid config: by layer, each cat
 <td><code>revise_keep</code></td>
 <td>LogNormal(median 14, sdlog 0.5)</td>
 <td>errors corrected after about one to five weeks</td>
+</tr>
+<tr class="even">
+<td><strong>Release layer, at fine-tune time</strong></td>
+<td></td>
+<td></td>
+</tr>
+<tr class="odd">
+<td><code>start</code></td>
+<td>15% of blocks; delay Beta(1, 3) on [7, 182] days</td>
+<td>releases that begin after the outbreak, so the first kept release fills in earlier onsets, as the Ebola hub’s first release did</td>
+</tr>
+<tr class="even">
+<td><code>no_lags</code></td>
+<td>5% of blocks</td>
+<td>counts alone, as when only the latest data are at hand</td>
+</tr>
+<tr class="odd">
+<td><code>lag_jitter</code></td>
+<td>10% of blocks; lag count times Normal(1, 0.05), rounded</td>
+<td>lag counts near the rule’s, so the model does not rely on its exact value</td>
+</tr>
+<tr class="even">
+<td><code>cadences</code> (daily)</td>
+<td><code>daily</code> (47%), <code>weekly</code> (33%), <code>daily_gaps</code> (10%), <code>weekdays</code> (10%)</td>
+<td>release cadences of the daily blocks</td>
 </tr>
 </tbody>
 </table>
@@ -1257,7 +1282,7 @@ Figure&nbsp;1: Six contrasting simulations of the grid, from the development rou
 </ul>
 </div>
 </div>
-<p>The grid has one known limitation. Simulated delays are shorter than the German data’s, whose 99% point is (not yet available) days against (not yet available) at the 95% point of the simulations.</p>
+<p>Simulated delays are shorter than the German data’s, whose 99% point is (not yet available) days against (not yet available) at the 95% point of the simulations.</p>
 <div id="fig-sim-realism" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-sim-realism-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1286,7 +1311,7 @@ Table&nbsp;3: The simulated outbreaks’ ranges against published values for sev
 <section id="protocol" class="level5">
 <h5 class="anchored" data-anchor-id="protocol">Protocol</h5>
 <p>Each outbreak is released weekly, on one weekday from Wednesday to Saturday drawn from its id, and a release’s cut-off is its origin. Each outbreak has 4 origins, spread evenly from its 6th release to the last release at least its longest delay plus 5 weeks before its last report. Each forecast covers weeks -4 to 3 from the week of the cut-off, as weekly totals by onset week for the country and each stratum. Scores use rolling truth, the count reported D days after the end of a target week, with D the outbreak’s own 98% reporting delay in whole days, and are relative to <code>randomwalknowcast</code>.</p>
-<p>We cut the held-out simulations into blocks as in training, with the same layouts and non-summing parents (<a href="#tbl-block-layouts" class="quarto-xref">Table&nbsp;4</a>), using a fixed seed. We keep two rounds of simulations out of training, separate from the training rounds. The validation set is the round on which the trainer monitors its loss, on the first 90 of its simulations by seed. The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed. The test set is the paper’s held-out synthetic data.</p>
+<p>For the trainer’s validation loss, we cut the validation simulations into blocks as in training, with the same layouts and non-summing parents (<a href="#tbl-block-layouts" class="quarto-xref">Table&nbsp;4</a>), using a fixed seed. We keep two rounds of simulations out of training, separate from the training rounds. The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first 90 of its simulations by seed. The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed. The test set is the paper’s held-out synthetic data.</p>
 <p>The Ebola case study is held out from model development but not blind. We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design. A few Ebola checkpoint scores were produced in error during development and were not used to choose models or settings.</p>
 </section>
 </section>
@@ -1312,7 +1337,7 @@ Table&nbsp;3: The simulated outbreaks’ ranges against published values for sev
 <section id="lora" class="level4">
 <h4 class="anchored" data-anchor-id="lora">LoRA</h4>
 <ul>
-<li>Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights, which leaves the base model unchanged at the start.</li>
+<li>Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights.</li>
 <li>LoRA replaces a weight matrix <span class="math inline">\(W \in \mathbb{R}^{d_\text{out} \times d_\text{in}}\)</span> with <span class="math display">\[
 W' = W + \frac{\alpha}{r} B A,
 \]</span> where <span class="math inline">\(A \in \mathbb{R}^{r \times d_\text{in}}\)</span> and <span class="math inline">\(B \in \mathbb{R}^{d_\text{out} \times r}\)</span> are trained and <span class="math inline">\(W\)</span> is frozen <span class="citation" data-cites="Hu2021">(<a href="#ref-Hu2021" role="doc-biblioref">Hu et al. 2021</a>)</span>.</li>
@@ -1338,16 +1363,21 @@ L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21
 <ul>
 <li>The learning rate falls linearly from <span class="math inline">\(\eta_0\)</span> to zero over the simulations <span class="citation" data-cites="Devlin2019">(<a href="#ref-Devlin2019" role="doc-biblioref">Devlin et al. 2019</a>)</span>: <span class="math display">\[
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
-\]</span> where <span class="math inline">\(N\)</span> is the number of training simulations, 4,800 in the final run, <span class="math inline">\(s_t\)</span> is the number of simulations trained by step <span class="math inline">\(t\)</span>, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.</li>
+\]</span> where <span class="math inline">\(N\)</span> is the number of training simulations, 6,400 in the fine-tuned model’s run, <span class="math inline">\(s_t\)</span> is the number of simulations trained by step <span class="math inline">\(t\)</span>, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.</li>
 <li><span class="math inline">\(\eta_0 = 10^{-5}\)</span> for the LoRA adapter, the rate Chronos-2’s fine-tuning recommends for LoRA and AutoGluon’s default <span class="citation" data-cites="chronos_forecasting autogluon">(<a href="#ref-chronos_forecasting" role="doc-biblioref">Amazon Science 2025</a>; <a href="#ref-autogluon" role="doc-biblioref">AutoGluon contributors 2025</a>)</span>, and <span class="math inline">\(\eta_0 = 10^{-3}\)</span> for the attention biases.</li>
-<li>We train with AdamW <span class="citation" data-cites="Loshchilov2019">(<a href="#ref-Loshchilov2019" role="doc-biblioref">Loshchilov and Hutter 2019</a>)</span> in fp32 and clip the gradient norm at 1 <span class="citation" data-cites="Pascanu2013">(<a href="#ref-Pascanu2013" role="doc-biblioref">Pascanu, Mikolov, and Bengio 2013</a>)</span>.</li>
+<li>We train with AdamW <span class="citation" data-cites="Loshchilov2019">(<a href="#ref-Loshchilov2019" role="doc-biblioref">Loshchilov and Hutter 2019</a>)</span> and clip the gradient norm at 1 <span class="citation" data-cites="Pascanu2013">(<a href="#ref-Pascanu2013" role="doc-biblioref">Pascanu, Mikolov, and Bengio 2013</a>)</span>.</li>
+<li>On our GPU the forward pass runs in fp16 autocast with a gradient scaler, while the LoRA and bias weights, their gradients and the loss stay in fp32.</li>
 <li>Neither has weight decay or warmup, as in Chronos-2’s fine-tuning <span class="citation" data-cites="Ansari2025">(<a href="#ref-Ansari2025" role="doc-biblioref">Ansari et al. 2025</a>)</span>, and the biases follow Moirai and TableFormer in having no weight decay <span class="citation" data-cites="Woo2024 Yang2022">(<a href="#ref-Woo2024" role="doc-biblioref">Woo et al. 2024</a>; <a href="#ref-Yang2022" role="doc-biblioref">Yang et al. 2022</a>)</span>.</li>
 <li>A step that runs out of GPU memory is run again in halves.</li>
 <li>A single block that runs out of memory stops the run, so no block is dropped.</li>
 <li>A step whose loss or gradients are not finite is skipped and counted.</li>
-<li>We do not stop early.</li>
+<li>We do not stop early: every run trains to its full budget.</li>
+<li>We then report the saved checkpoint with the lowest held-out loss, as Chronos-2’s fine-tuning does when given validation data <span class="citation" data-cites="chronos_forecasting">(<a href="#ref-chronos_forecasting" role="doc-biblioref">Amazon Science 2025</a>)</span>.</li>
+<li>For the simulated runs this is the loss on the held-out validation simulations, never the test simulations.</li>
+<li>The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.</li>
+<li>Real data never choose a simulated run’s checkpoint.</li>
 </ul>
-<p><strong>Training blocks.</strong> A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off. Releases follow the layout’s steps, daily, every 3 days or weekly. Of the daily blocks, 25% have weekly releases, 10% releases on weekdays only and 10% daily releases with missed days. Of the 3-day and weekly blocks, 20% have missed releases. In those blocks each release but the last is missed with chance 0.2. In 30% of blocks the releases start late, 7 to 182 days after the outbreak’s first report, with the delay drawn from a Beta(1, 3) on that range, so short delays are most common. The releases before the start are dropped, so the first kept release fills in the earlier onsets, as the Ebola hub’s first release held onsets from months before. Lag series start at that release, and the counts keep the whole history. In 5% of blocks there are no lag series, and the block holds counts to the last complete step, as the complete layout does. Release starts, cadences and blocks without lag series are drawn per block at fine-tuning time from the simulated releases, and every view of a block shares them. Each simulation gives one observation draw, cut at 14 cut-offs, one drawn at random within each of 14 equal stretches of its weekly cut-offs, so one simulation gives up to 14 blocks. Each block has up to 364 steps of context, and its prediction length is its nowcast steps and one week ahead, rounded up to whole steps. A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off. Each day counts once, at its latest report, in the block’s busiest level. We train on 4,800 simulations drawn from the grid, with checkpoints at 100, 200, 400, 800, 1,600, 3,200 and 4,800.</p>
+<p><strong>Training blocks.</strong> A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off. Releases follow the layout’s steps, daily, every 3 days or weekly. Of the daily blocks, a third have weekly releases, 10% releases on weekdays only and 10% daily releases with missed days. Of the 3-day and weekly blocks, 20% have missed releases. In those blocks each release but the last is missed with chance 0.2. In 15% of blocks the releases start late, 7 to 182 days after the outbreak’s first report, with the delay drawn from a Beta(1, 3) on that range, so short delays are most common. The releases before the start are dropped, so the first kept release fills in the earlier onsets, as the Ebola hub’s first release held onsets from months before. Lag series start at that release, and the counts keep the whole history. In 5% of blocks there are no lag series, and the block holds counts to the last complete step, as the complete layout does. Release starts, cadences and blocks without lag series are drawn per block at fine-tuning time from the simulated releases, and every view of a block shares them. Each simulation gives one observation draw, cut at 32 cut-offs, one drawn at random within each of 32 equal stretches of its weekly cut-offs, so one simulation gives up to 32 blocks. Each block has up to 364 steps of context, and its prediction length is its nowcast steps and one week ahead, rounded up to whole steps. A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off. Each day counts once, at its latest report, in the block’s busiest level. We train on 6,400 simulations drawn from the grid, with checkpoints at 100, 200, 400, 800, 1,600, 3,200, 4,800 and 6,400.</p>
 <div id="tbl-block-layouts" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-block-layouts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1401,7 +1431,6 @@ Table&nbsp;4: The layouts of the training blocks and their shares.
 <li>Outbreaks with a single stratum give only blocks of the country.</li>
 <li>The other blocks hold the whole system, which is the country, every group total, every age group total across places and every leaf.</li>
 <li>Where a block holds the country and its places, a third each have a country equal to the sum of its places, above it (with cases not assigned to a place), or later than it (its own stream).</li>
-<li>The options combine, so a block can be, for example, daily with a weekly row and non-summing.</li>
 <li>Non-summing parents apply only where a block holds both the country and its places.</li>
 <li><a href="#tbl-block-combinations" class="quarto-xref">Table&nbsp;5</a> gives the realised share of each combination.</li>
 </ul>
@@ -1426,7 +1455,6 @@ Table&nbsp;4: The layouts of the training blocks and their shares.
 </ul>
 </div>
 </div>
-<p>Each training block is built as follows.</p>
 <ul>
 <li>A training block cuts one draw’s releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the outbreak’s final counts.</li>
 <li>The blocks with more than one series have as targets every level of their system.</li>
@@ -1442,7 +1470,7 @@ Table&nbsp;5: The realised shares of the combinations of layout and options in t
 </div>
 </figure>
 </div>
-<p><strong>Order of the training data.</strong> Each simulation draws its settings, the grid’s factors among them, independently from their sampling distributions, seeded per simulation. Training takes the simulations in order, in chunks. Each simulation gives up to 14 training blocks, which are shuffled within a chunk and packed into steps. Each step is filled until it holds 256 series or more, so one large block can make a step on its own.</p>
+<p><strong>Order of the training data.</strong> Each simulation draws its settings, the grid’s factors among them, independently from their sampling distributions, seeded per simulation. Training takes the simulations in order, in chunks. Each simulation gives up to 32 training blocks, which are shuffled within a chunk and packed into steps. Each step is filled until it holds 256 series or more, so one large block can make a step on its own.</p>
 </section>
 <section id="fitting-in-gpu-memory" class="level4">
 <h4 class="anchored" data-anchor-id="fitting-in-gpu-memory">Fitting in GPU memory</h4>
@@ -1478,7 +1506,7 @@ Table&nbsp;5: The realised shares of the combinations of layout and options in t
 </section>
 <section id="monitoring-fine-tuning" class="level4">
 <h4 class="anchored" data-anchor-id="monitoring-fine-tuning">Monitoring fine-tuning</h4>
-<p>A local dashboard, part of the fine-tuning workflow, was used to review training as it ran (<a href="#fig-dashboard" class="quarto-xref">Figure&nbsp;3</a>). It showed the training and validation loss by source, each checkpoint’s scores against <code>randomwalknowcast</code> with the zero-shot and complete-only references, and the German nowcasts by checkpoint. At each checkpoint we also check the 7-day forecasts on up to 100 held-out blocks with a 7-day row per place. We compare the median of the 7-day row with the 7-day sums of the same block’s daily medians, and give the share of those sums inside the row’s 90% interval. We compare the roughness of the 7-day median, the mean absolute second difference of its log, with the truth’s, so a ratio of 1 is as smooth as the truth. The dashboard shows these in its checkpoint tables. Reviewing it led to the complete-only reference in the German panels of each run’s progress figure (<a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>). The dashboard was built with the help of a large language model.</p>
+<p>A local dashboard, part of the fine-tuning workflow, was used to review training as it ran (<a href="#fig-dashboard" class="quarto-xref">Figure&nbsp;3</a>). It showed the training and validation loss by source, each checkpoint’s scores against <code>randomwalknowcast</code> with the zero-shot and complete-only references, and the German nowcasts by checkpoint. At each checkpoint we also check the 7-day forecasts on up to 100 held-out blocks with a 7-day row per place. We compare the median of the 7-day row with the 7-day sums of the same block’s daily medians, and give the share of those sums inside the row’s 90% interval. We compare the roughness of the 7-day median, the mean absolute second difference of its log, with the truth’s, so a ratio of 1 is as smooth as the truth. The dashboard shows these in its checkpoint tables. Reviewing it led to the complete-only reference in the German panels of each run’s progress figure (<a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>). The dashboard was built with the help of a large language model.</p>
 <div id="fig-dashboard" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-dashboard-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
@@ -1492,13 +1520,13 @@ Figure&nbsp;3: The fine-tuning dashboard on 16 November 2026 at 17:29, with a ru
 </section>
 <section id="fine-tuning-on-real-data" class="level4">
 <h4 class="anchored" data-anchor-id="fine-tuning-on-real-data">Fine-tuning on real data</h4>
-<p>To compare training on simulations with training on real data, we also fine-tuned Chronos-2 on real data alone (<code>foundation_real</code>). It was trained on the German data and the BDBV data together. The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later. German training blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from 2021-04-20 to 2021-12-03. Each date was laid out as the German nowcast tasks are, with the same block functions as the simulations, from the daily and weekly releases, for Germany alone and with its states or age groups, at release lags of 14 to 49 days (including 40) or 2 to 7 weeks. The hub file’s changes after 80 days hold revisions made up to August 2022, so they were left out. The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05). Daily blocks were cut at each daily release, and weekly blocks at each week from the hub’s public per-case delay table, for the country alone and with its provinces, at every release lag. Truth was the latest release’s counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old. Training followed Chronos-2’s recipe as the simulation fine-tune does, from base Chronos-2, for its default 1,000 steps. The last 14 German nowcast dates were held out to monitor the loss.</p>
+<p>To compare training on simulations with training on real data, we also fine-tuned Chronos-2 on real data alone (<code>foundation_real</code>). It was trained on the German data and the BDBV data together. The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later. German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03. Each date was laid out exactly as the German nowcast tasks are forecast, Germany with its states and Germany with its age groups, from the daily releases with each place’s 7-day row, at lags 0 to <span class="math inline">\(D = 40\)</span> days, with <span class="math inline">\(D\)</span> scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks. The hub file’s changes after 80 days hold revisions made up to August 2022, so they were left out. The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05). Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to <span class="math inline">\(D = 42\)</span> days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province. Truth was the latest release’s counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old. Training followed Chronos-2’s recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model’s run’s training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero. The blocks of the last 7 German nowcast dates, 2021-11-27 to 2021-12-03, were held out as the validation set, and their loss chooses the reported checkpoint.</p>
 </section>
 </section>
 <section id="baselines" class="level3">
 <h3 class="anchored" data-anchor-id="baselines">Baselines</h3>
 <p>We nowcast the most recent weeks by estimating the reporting delay from past releases, and then forecast each nowcast draw forward with a random walk on the log scale. We call this the random walk nowcast. We call the same walk started from the latest complete week, with no nowcast, the random walk. The nowcast uses our port of the baselinenowcast method <span class="citation" data-cites="Johnson2025">(<a href="#ref-Johnson2025" role="doc-biblioref">Johnson et al. 2025</a>)</span>, with one extension for releases more than a day apart.</p>
-<p><strong>Data.</strong> <span class="math inline">\(C_{p,r}(t)\)</span> is the count of place <span class="math inline">\(p\)</span> with onset on day <span class="math inline">\(t\)</span> at release <span class="math inline">\(r\)</span>, and <span class="math inline">\(Y_{p,r}(w)\)</span> its sum over week <span class="math inline">\(w\)</span>. Release <span class="math inline">\(r\)</span> has cut-off <span class="math inline">\(c_r\)</span>, its latest onset day, and the forecast’s latest release is <span class="math inline">\(o\)</span>. Two consecutive releases are <span class="math inline">\(s = c_{r+1} - c_r\)</span> days apart, and only pairs with <span class="math inline">\(1 \le s \le D\)</span>, <span class="math inline">\(D = 42\)</span> days, inform the delay. A pair further apart keeps its counts in the data. Where no pair is that close, the delay is fitted to the longer pairs instead, as a day of every age at their first release is final at their second.</p>
+<p><strong>Data.</strong> <span class="math inline">\(C_{p,r}(t)\)</span> is the count of place <span class="math inline">\(p\)</span> with onset on day <span class="math inline">\(t\)</span> at release <span class="math inline">\(r\)</span>, and <span class="math inline">\(Y_{p,r}(w)\)</span> its sum over week <span class="math inline">\(w\)</span>. Release <span class="math inline">\(r\)</span> has cut-off <span class="math inline">\(c_r\)</span>, its latest onset day, and the forecast’s latest release is <span class="math inline">\(o\)</span>. Two consecutive releases are <span class="math inline">\(s = c_{r+1} - c_r\)</span> days apart, and only pairs with <span class="math inline">\(1 \le s \le D\)</span>, with <span class="math inline">\(D\)</span> the study’s maximum delay (42 days for Ebola, 40 for Germany), inform the delay. A pair further apart keeps its counts in the data. Where no pair is that close, the delay is fitted to the longer pairs instead, as a day of every age at their first release is final at their second.</p>
 <p><strong>Delay.</strong> With <span class="math inline">\(\Delta_p(j) \ge 0\)</span> the daily log growth at age <span class="math inline">\(j\)</span>, and <span class="math inline">\(\Delta_p(j) = 0\)</span> for <span class="math inline">\(j \ge D\)</span>, for each gap <span class="math inline">\(s\)</span> and age <span class="math inline">\(x &lt; D\)</span>, <span class="math display">\[
 \log \frac{\sum_t C_{p,r+1}(t)}{\sum_t C_{p,r}(t)} = \sum_{j=x}^{x+s-1} \Delta_p(j),
 \]</span> summed over pairs of gap <span class="math inline">\(s\)</span> and days <span class="math inline">\(t\)</span> of age <span class="math inline">\(x\)</span> at <span class="math inline">\(r\)</span>.</p>
@@ -1649,7 +1677,6 @@ R_{\mathcal{G}}(t_b) = \frac{\sum_{z \in \mathcal{G}} \Omega_z\, R_z(t_b)}{\sum_
 \tilde\mu_k - \tilde\mu_\mathrm{CD} \sim \mathcal{N}\big(\log R_k(t_b) - \log R_\mathrm{CD}(t_b),\ \kappa^2 \sigma_{\Delta,k}^2\big), \qquad \sigma_{\Delta,k}^2 = \max(\tilde\sigma_k^2 - \tilde\sigma_\mathrm{CD}^2,\ 0.05^2).
 \]</span> <span class="math inline">\(\tilde\mu\)</span> and <span class="math inline">\(\tilde\sigma\)</span> are the log median and the SD from the 90% interval of each estimate.</li>
 <li><span class="math inline">\(\kappa = 1.5\)</span> inflates the release’s SDs, a power prior with tempering <span class="math inline">\(1 / \kappa^2 \approx 0.44\)</span> <span class="citation" data-cites="Ibrahim2000">(<a href="#ref-Ibrahim2000" role="doc-biblioref">Ibrahim and Chen 2000</a>)</span>. It reflects that the external estimates are built partly on the same case data as ours. We set it by judgement, not by tuning on scores.</li>
-<li>So the external estimates move our Rt where our data are weak but do not override them.</li>
 <li>The term adds no parameters, and <span class="math inline">\(\kappa = \infty\)</span> or no qualifying release gives <code>renewal</code>.</li>
 <li>Every renewal model also takes BVDOutbreakSize’s generation interval, incubation period priors, deviation half-life prior and sum-to-zero basis.</li>
 </ul>
@@ -1855,7 +1882,7 @@ Table&nbsp;6: The main priors of the renewal models.
 </div>
 <p>We score quantiles with WIS, split into dispersion, overprediction and underprediction <span class="citation" data-cites="bracherEvaluatingEpidemicForecasts2021">(<a href="#ref-bracherEvaluatingEpidemicForecasts2021" role="doc-biblioref">Bracher et al. 2021</a>)</span>, and samples, where they are the natural form, with the fair CRPS. For a forecast of <span class="math inline">\(m\)</span> samples <span class="math inline">\(x_1, \dots, x_m\)</span> and an observation <span class="math inline">\(y\)</span>, the fair CRPS is <span class="math display">\[
 \mathrm{CRPS}_\mathrm{f}(x, y) = \frac{1}{m}\sum_{i=1}^{m} |x_i - y| - \frac{1}{2m(m-1)}\sum_{i \ne j} |x_i - x_j|.
-\]</span> Its expectation does not depend on <span class="math inline">\(m\)</span>, whereas the usual sample form, with <span class="math inline">\(2m^2\)</span> in the second denominator, favours forecasts with more samples <span class="citation" data-cites="Ferro2014 Zamo2018">(<a href="#ref-Ferro2014" role="doc-biblioref">Ferro 2014</a>; <a href="#ref-Zamo2018" role="doc-biblioref">Zamo and Naveau 2018</a>)</span>. The fair energy score is the same form for a vector of counts, with the Euclidean norm <span class="math inline">\(\lVert \cdot \rVert\)</span> in place of <span class="math inline">\(|\cdot|\)</span>. We compute both with scoringrules’ <code>fair</code> estimator, <code>crps_ensemble</code> and <code>es_ensemble</code>, the CRPS on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts, and the energy score on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts. The random walks give 1,000 samples and hub teams 100, so the fair form compares them on the same footing. Chronos-2 gives quantiles, so its fair scores are of the trajectories the copula draws from them. We score the German hub’s seven quantile levels, and 23 levels, from 1% to 99%, for the synthetic study and for forecasts given as samples. Relative WIS compares each model with the baseline on the forecasts both made, while bias and coverage use every forecast a model made.</p>
+\]</span> Its expectation does not depend on <span class="math inline">\(m\)</span>, whereas the usual sample form, with <span class="math inline">\(2m^2\)</span> in the second denominator, favours forecasts with more samples <span class="citation" data-cites="Ferro2014 Zamo2018">(<a href="#ref-Ferro2014" role="doc-biblioref">Ferro 2014</a>; <a href="#ref-Zamo2018" role="doc-biblioref">Zamo and Naveau 2018</a>)</span>. The fair energy score is the same form for a vector of counts, with the Euclidean norm <span class="math inline">\(\lVert \cdot \rVert\)</span> in place of <span class="math inline">\(|\cdot|\)</span>. We compute both with scoringrules’ <code>fair</code> estimator, <code>crps_ensemble</code> and <code>es_ensemble</code>, the CRPS on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts, and the energy score on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts. The random walks give 1,000 samples and hub teams 100, so the fair form compares them on the same footing. Chronos-2 gives quantiles, so its fair scores are of the trajectories its coupling draws from them. We score the German hub’s seven quantile levels, and 23 levels, from 1% to 99%, for the synthetic study and for forecasts given as samples. Relative WIS compares each model with the baseline on the forecasts both made, while bias and coverage use every forecast a model made.</p>
 </section>
 <section id="ebola-forecast-layout" class="level3">
 <h3 class="anchored" data-anchor-id="ebola-forecast-layout">Ebola forecast layout</h3>
@@ -1894,7 +1921,7 @@ Table&nbsp;6: The main priors of the renewal models.
 </ul>
 <p><strong>The copula.</strong> Each week, each trajectory <span class="math inline">\(k\)</span> draws one normal <span class="math inline">\(z_k\)</span> per province, with correlation <span class="math inline">\(\rho_p\)</span> between any two provinces. Each cell’s <span class="math inline">\(m\)</span> draws are sorted and the <span class="math inline">\(k\)</span>th trajectory takes the draw whose rank matches the rank of <span class="math inline">\(z_k\)</span> in that cell, whether the province is nowcast or walking that week. Weeks are not paired with each other, so a province’s own weeks are not kept as one trajectory, which no score or submission uses.</p>
 <p><strong>The estimator.</strong> <span class="math inline">\(\rho_p\)</span> comes from the model’s own matured errors. For a count <span class="math inline">\(y\)</span> that an earlier release nowcast with negative binomial distribution function <span class="math inline">\(F\)</span>, and that the origin release reports, the randomised PIT is <span class="math inline">\(u = F(y - 1) + U\,(F(y) - F(y - 1))\)</span> with <span class="math inline">\(U \sim \mathrm{U}(0, 1)\)</span>, and its normal score is <span class="math inline">\(\Phi^{-1}(u)\)</span>. We use pairs of provinces in one week, from the releases of the last 8 weeks. With <span class="math inline">\(n\)</span> pairs whose Pearson correlation is <span class="math inline">\(r\)</span>, the estimate is <span class="math inline">\((n r + w \rho_0) / (n + w)\)</span> with <span class="math inline">\(w = 10\)</span> and <span class="math inline">\(\rho_0 = 0.1\)</span>, kept within <span class="math inline">\([0, 0.95]\)</span>. The shrinkage only guards thin windows (<a href="#tbl-tuned-choices" class="quarto-xref">Table&nbsp;7</a>).</p>
-<p><strong>Scores.</strong> We compare each walk model with no pairing, keeping the sample indices the model gave, and with the rolling <span class="math inline">\(\rho_p\)</span>. We score the country and each province by the CRPS and 90% coverage, and each level’s places and weeks as one vector by the energy score <span class="citation" data-cites="Gneiting2008">(<a href="#ref-Gneiting2008" role="doc-biblioref">Gneiting et al. 2008</a>)</span> on <span class="math inline">\(\log(x + 1)\)</span> counts.</p>
+<p><strong>Scores.</strong> We compare <code>randomwalknowcast</code> with no pairing, keeping the sample indices the model gave, and with the rolling <span class="math inline">\(\rho_p\)</span>. We score the country and each province by the CRPS and 90% coverage, and each level’s places and weeks as one vector by the energy score <span class="citation" data-cites="Gneiting2008">(<a href="#ref-Gneiting2008" role="doc-biblioref">Gneiting et al. 2008</a>)</span> on <span class="math inline">\(\log(x + 1)\)</span> counts.</p>
 <div class="callout callout-style-default callout-note callout-titled" title="Plan">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -1906,11 +1933,14 @@ Table&nbsp;6: The main priors of the renewal models.
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li>The Ebola hub takes sample trajectories, so Chronos-2’s submission turns its quantiles into trajectories with a Gaussian copula.</li>
-<li>Each cell keeps its own quantile function, read linearly between the levels and flat beyond them, and the copula joins the cells across places and steps.</li>
-<li>We score Chronos-2’s trajectories with this copula, with every cell drawn independently, and with one level per trajectory across each series’ steps (comonotone), as bounds on the dependence.</li>
+<li>The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.</li>
+<li>At each forecast it picks a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, by the energy score of each on its forecasts at earlier releases.</li>
+<li>We score the fine-tuned model’s samples as drawn, in the paper’s retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round’s forecast from the last release before the round closed.</li>
+<li>We compare them, with no refit, with each cell’s draws shuffled on its own (independent) and sorted, one rank per trajectory across a level’s places and weeks (comonotone).</li>
+<li>Every cell keeps its draws, so each cell’s scores are the same under every coupling.</li>
+<li>Zones outside the joint block take their draws from their province’s block, so zones in different provinces are not drawn jointly.</li>
 <li>We score the random walk nowcast’s trajectories as submitted.</li>
-<li>We score trajectories by the energy score on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts.</li>
+<li>We score the national level, the provinces and the zones apart: the energy score over each level’s places and all weeks, on counts and on <span class="math inline">\(\log(x + 1)\)</span> counts, and the CRPS and 90% coverage of each place’s sum over its nowcast weeks (<span class="math inline">\(h \le 0\)</span>), averaged within the level.</li>
 <li>We score trajectories for the Ebola hub only, at the final held-out evaluation.</li>
 <li>Ebola trajectory scores use the same truth as every other Ebola score, with <span class="math inline">\(D\)</span> the 98% point of the hub data’s national reporting delay.</li>
 </ul>
@@ -2002,7 +2032,6 @@ Table&nbsp;7: Choices tuned on development data, with their values and the data 
 <li>We break down each case study’s scores by location and horizon.</li>
 <li>For Germany we also score our models’ forecasts up to 4 weeks after the nowcast date, which the hub did not ask for.</li>
 <li>We show each case study’s WIS over time.</li>
-<li>We show held-out synthetic scores by the number of fine-tuning outbreaks.</li>
 </ul>
 </div>
 </div>
@@ -2201,103 +2230,10 @@ Table&nbsp;8: Held-out synthetic data: mean scores, coverage and number of forec
 </div>
 </figure>
 </div>
-<div id="tbl-synthetic-joint" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-tbl figure">
-<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-synthetic-joint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;9: Held-out synthetic data: mean energy score of each model’s trajectories on log(x + 1) counts, and their ratio to randomwalknowcast on the forecasts both made. Illustrative, dummy data
-</figcaption>
-<div aria-describedby="tbl-synthetic-joint-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<table class="caption-top table">
-<colgroup>
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-<col style="width: 25%">
-</colgroup>
-<thead>
-<tr class="header">
-<th>model</th>
-<th>n</th>
-<th>energy_log</th>
-<th>rel_energy_log</th>
-</tr>
-</thead>
-<tbody>
-<tr class="odd">
-<td>epinowcast</td>
-<td>142</td>
-<td>0.387</td>
-<td>0.665</td>
-</tr>
-<tr class="even">
-<td>Fine-tuned (reporting triangle), 1,000 outbreaks</td>
-<td>142</td>
-<td>0.522</td>
-<td>0.898</td>
-</tr>
-<tr class="odd">
-<td>Fine-tuned (reporting triangle), 16,000 outbreaks</td>
-<td>142</td>
-<td>0.432</td>
-<td>0.744</td>
-</tr>
-<tr class="even">
-<td>Fine-tuned (reporting triangle), 2,000 outbreaks</td>
-<td>142</td>
-<td>0.474</td>
-<td>0.816</td>
-</tr>
-<tr class="odd">
-<td>Fine-tuned (reporting triangle), 4,000 outbreaks</td>
-<td>142</td>
-<td>0.47</td>
-<td>0.808</td>
-</tr>
-<tr class="even">
-<td>Fine-tuned (reporting triangle), 8,000 outbreaks</td>
-<td>142</td>
-<td>0.447</td>
-<td>0.77</td>
-</tr>
-<tr class="odd">
-<td>Zero-shot (reporting triangle)</td>
-<td>142</td>
-<td>0.691</td>
-<td>1.19</td>
-</tr>
-<tr class="even">
-<td>Zero-shot (baselinenowcast)</td>
-<td>142</td>
-<td>0.567</td>
-<td>0.976</td>
-</tr>
-<tr class="odd">
-<td>Zero-shot (complete data)</td>
-<td>142</td>
-<td>0.677</td>
-<td>1.16</td>
-</tr>
-<tr class="even">
-<td>Random walk</td>
-<td>142</td>
-<td>0.652</td>
-<td>1.12</td>
-</tr>
-<tr class="odd">
-<td>Random walk nowcast</td>
-<td>142</td>
-<td>0.581</td>
-<td>1</td>
-</tr>
-</tbody>
-</table>
-</div>
-</figure>
-</div>
 <div id="tbl-synthetic-evaluated" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-synthetic-evaluated-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;10: The share of evaluated outbreaks in each level of each grid factor, as each simulation recorded its cell. Illustrative, dummy data
+Table&nbsp;9: The share of evaluated outbreaks in each level of each grid factor, as each simulation recorded its cell. Illustrative, dummy data
 </figcaption>
 <div aria-describedby="tbl-synthetic-evaluated-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -2539,20 +2475,10 @@ Figure&nbsp;9: Held-out synthetic data: the main results figure for every model 
 </figcaption>
 </figure>
 </div>
-<div id="fig-synthetic-si-finetune-size" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-synthetic-si-finetune-size-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/synthetic-si-finetune-size.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-synthetic-si-finetune-size-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;10: Held-out synthetic data: relative WIS of each fine-tuning checkpoint, at doublings from 100 outbreaks, against the number of simulated outbreaks it was trained on (log scale). Illustrative, dummy data
-</figcaption>
-</figure>
-</div>
 <div id="tbl-synthetic-horizon" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-synthetic-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy data
+Table&nbsp;10: Held-out synthetic data scores by horizon. Illustrative, dummy data
 </figcaption>
 <div aria-describedby="tbl-synthetic-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -3667,7 +3593,7 @@ Table&nbsp;11: Held-out synthetic data scores by horizon. Illustrative, dummy da
 <div id="tbl-synthetic-location" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-synthetic-location-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrative, dummy data
+Table&nbsp;11: Held-out synthetic data scores by location and stratum. Illustrative, dummy data
 </figcaption>
 <div aria-describedby="tbl-synthetic-location-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -4838,14 +4764,14 @@ Table&nbsp;12: Held-out synthetic data scores by location and stratum. Illustrat
 <img src="build/figures/main/germany-nowcasts.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-nowcasts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;11: German nowcast hub: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model’s median with its 50% and 90% intervals; each column gives the model’s WIS relative to <code>randomwalknowcast</code>.
+Figure&nbsp;10: German nowcast hub: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model’s median with its 50% and 90% intervals; each column gives the model’s WIS relative to <code>randomwalknowcast</code>.
 </figcaption>
 </figure>
 </div>
 <div id="tbl-germany-scores" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-germany-scores-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;13: German nowcast hub: mean scores, coverage and number of forecasts of each model, with scores relative to KIT-frozen_baseline on the forecasts both made, and each model’s pairwise relative skill against every other model on the natural and log scales, scaled to the same model.
+Table&nbsp;12: German nowcast hub: mean scores, coverage and number of forecasts of each model, with scores relative to KIT-frozen_baseline on the forecasts both made, and each model’s pairwise relative skill against every other model on the natural and log scales, scaled to the same model.
 </figcaption>
 <div aria-describedby="tbl-germany-scores-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -5136,7 +5062,7 @@ Table&nbsp;13: German nowcast hub: mean scores, coverage and number of forecasts
 <img src="build/figures/si/germany-si-nowcasts.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-nowcasts-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;12: German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one row per place labelled with why it was picked, at the last origin shown in the main text, one column per model. Black is the rolling truth, grey dashed the data as of the origin, and blue the model’s median with its 50% and 90% intervals.
+Figure&nbsp;11: German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one row per place labelled with why it was picked, at the last origin shown in the main text, one column per model. Black is the rolling truth, grey dashed the data as of the origin, and blue the model’s median with its 50% and 90% intervals.
 </figcaption>
 </figure>
 </div>
@@ -5146,7 +5072,7 @@ Figure&nbsp;12: German nowcast hub: nowcasts for places picked by a rule in the 
 <img src="build/figures/si/germany-si-places.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-places-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;13: German nowcast hub: WIS of every place relative to KIT-frozen_baseline, one dot per model.
+Figure&nbsp;12: German nowcast hub: WIS of every place relative to KIT-frozen_baseline, one dot per model.
 </figcaption>
 </figure>
 </div>
@@ -5156,7 +5082,7 @@ Figure&nbsp;13: German nowcast hub: WIS of every place relative to KIT-frozen_ba
 <img src="build/figures/si/germany-si-location-horizon.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-location-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;14: German nowcast hub: relative WIS by location and horizon, on the hub’s targets only.
+Figure&nbsp;13: German nowcast hub: relative WIS by location and horizon, on the hub’s targets only.
 </figcaption>
 </figure>
 </div>
@@ -5166,7 +5092,7 @@ Figure&nbsp;14: German nowcast hub: relative WIS by location and horizon, on the
 <img src="build/figures/si/germany-si-location-horizon-log.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-location-horizon-log-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;15: German nowcast hub: relative WIS on the log scale by location and horizon, on the hub’s targets only.
+Figure&nbsp;14: German nowcast hub: relative WIS on the log scale by location and horizon, on the hub’s targets only.
 </figcaption>
 </figure>
 </div>
@@ -5176,14 +5102,14 @@ Figure&nbsp;15: German nowcast hub: relative WIS on the log scale by location an
 <img src="build/figures/si/germany-si-wis-over-time.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-wis-over-time-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;16: German nowcast hub: WIS over time, with a dotted line at the split.
+Figure&nbsp;15: German nowcast hub: WIS over time, with a dotted line at the split.
 </figcaption>
 </figure>
 </div>
 <div id="tbl-germany-horizon" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-germany-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;14: German nowcast hub scores by horizon, on the hub’s targets only.
+Table&nbsp;13: German nowcast hub scores by horizon, on the hub’s targets only.
 </figcaption>
 <div aria-describedby="tbl-germany-horizon-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -12260,7 +12186,7 @@ Table&nbsp;14: German nowcast hub scores by horizon, on the hub’s targets only
 <div id="tbl-germany-location" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-germany-location-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;15: German nowcast hub scores by location and stratum.
+Table&nbsp;14: German nowcast hub scores by location and stratum.
 </figcaption>
 <div aria-describedby="tbl-germany-location-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top table">
@@ -17633,30 +17559,33 @@ Table&nbsp;15: German nowcast hub scores by location and stratum.
 <section id="checkpoint-curve" class="level3">
 <h3 class="anchored" data-anchor-id="checkpoint-curve">Checkpoint curve</h3>
 <ul>
-<li>We compare the final run’s checkpoints, fine-tuned on 100, 200, 400, 800, 1,600, 3,200 and 4,800 simulations.</li>
+<li>We compare the checkpoints of the fine-tuned model’s run, fine-tuned on 100, 200, 400, 800, 1,600, 3,200, 4,800 and 6,400 simulations.</li>
 <li>They share the grid, the data order and the recipe, as checkpoints of one run.</li>
-<li><a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a> gives its progress over the checkpoints, in the panels every run’s progress figure has.</li>
-<li>Its loss panel gives the trainer’s training loss and the validation loss by source and by level, for transparency, not to select a checkpoint.</li>
+<li><a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a> gives its progress over the checkpoints, in the panels every run’s progress figure has.</li>
+<li>Its loss panel gives the trainer’s training loss and the validation loss by source and by level, and marks the reported checkpoint, the one with the lowest validation loss.</li>
 <li>Its German panels give development-period relative scores at each checkpoint on every horizon, the nowcasts and the forecasts, with zero-shot Chronos-2 on the reporting-triangle layout and on complete data as reference lines.</li>
 <li>Its 7-day panel gives the 7-day check, and in a paper run its BDBV panel gives the BDBV check, at each checkpoint.</li>
-<li><a href="#tbl-checkpoints" class="quarto-xref">Table&nbsp;17</a> gives the headline scores of each checkpoint, and <a href="#tbl-live-summary" class="quarto-xref">Table&nbsp;16</a> the newest scored checkpoint against zero-shot Chronos-2.</li>
+<li>Its last row gives each checkpoint’s WIS on the validation simulations relative to zero-shot Chronos-2, scored as the case studies are, on every horizon, the nowcasts and the forecasts to 4 weeks, by level.</li>
+<li>These validation scores are for reporting only and do not choose the checkpoint.</li>
+<li><a href="#tbl-checkpoints" class="quarto-xref">Table&nbsp;16</a> gives the headline scores of each checkpoint, and <a href="#tbl-live-summary" class="quarto-xref">Table&nbsp;15</a> the newest scored checkpoint against zero-shot Chronos-2.</li>
 <li>A later checkpoint has also trained for more steps.</li>
-<li>The learning rate falls linearly to zero over the 4,800 simulations, so the earlier checkpoints are taken at 98% (100) to 33% (3,200) of the starting rate, and only the 4,800 checkpoint is annealed.</li>
+<li>The learning rate falls linearly to zero over the 6,400 simulations, so the earlier checkpoints are taken at 98% (100) to 25% (4,800) of the starting rate, and only the 6,400 checkpoint is annealed, so the reported checkpoint may be an earlier, unannealed one.</li>
+<li>The reported checkpoint, with the lowest validation loss, is the pending checkpoint, with validation loss pending.</li>
 </ul>
-<div id="fig-progress-runa" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-progress-finetuned" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-progress-runa-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/progress-runa.png" class="img-fluid figure-img">
+<div aria-describedby="fig-progress-finetuned-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/progress-finetuned.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-runa-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;17: Progress of the final run (<code>runa</code>) over its checkpoints. Loss: the trainer’s training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint’s simulations marked. 7-day check: the 7-day row’s median over the 7-day sums of the daily medians, the share of those sums inside the row’s 90% interval, and the roughness of its median over the truth’s, each with its target dashed. BDBV check: relative CRPS against <code>randomwalknowcast</code> on the hub’s releases, in a paper run only. German rows: WIS (on each model’s own quantiles) relative to <code>randomwalknowcast</code> by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-2 on the reporting-triangle layout (dashed) and on complete data (dotted) and <code>randomwalknowcast</code> at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Panels without rows say so. Fine-tuned checkpoint scores are not yet available. Development data only.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-finetuned-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;16: Progress of the fine-tuned model’s run (<code>finetuned</code>) over its checkpoints. Loss: the trainer’s training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint’s simulations marked and the reported checkpoint drawn solid. 7-day check: the 7-day row’s median over the 7-day sums of the daily medians, the share of those sums inside the row’s 90% interval, and the roughness of its median over the truth’s, each with its target dashed. BDBV check: relative CRPS against <code>randomwalknowcast</code> on the hub’s releases, in a paper run only. German rows: WIS (on each model’s own quantiles) relative to <code>randomwalknowcast</code> by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-2 on the reporting-triangle layout (dashed) and on complete data (dotted) and <code>randomwalknowcast</code> at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint’s WIS on the validation simulations relative to zero-shot Chronos-2 by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 </figure>
 </div>
 <div id="tbl-live-summary" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-live-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;16: Zero-shot Chronos-2 and the newest scored checkpoint of the fine-tuned model: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss, with each cell’s simulations in brackets. <a href="#tbl-checkpoints" class="quarto-xref">Table&nbsp;17</a> gives every checkpoint. Fine-tuned checkpoint scores are not yet available. Development data only.
+Table&nbsp;15: Zero-shot Chronos-2 and the newest scored checkpoint of the fine-tuned model: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss, with each cell’s simulations in brackets. <a href="#tbl-checkpoints" class="quarto-xref">Table&nbsp;16</a> gives every checkpoint. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 <div aria-describedby="tbl-live-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <p><em>Not yet available: waits on the scores of each checkpoint of the final run.</em></p>
@@ -17666,7 +17595,7 @@ Table&nbsp;16: Zero-shot Chronos-2 and the newest scored checkpoint of the fine-
 <div id="tbl-checkpoints" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-checkpoints-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;17: Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned on: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss. Blank cells are not yet scored. Fine-tuned checkpoint scores are not yet available. Development data only.
+Table&nbsp;16: Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned on: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss. Blank cells are not yet scored. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 <div aria-describedby="tbl-checkpoints-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <p><em>Not yet available: waits on the scores of each checkpoint of the final run.</em></p>
@@ -17679,12 +17608,12 @@ Table&nbsp;17: Zero-shot Chronos-2, then each checkpoint by the simulations it w
 <ul>
 <li>We score our models’ daily counts in both case studies directly from the daily rows, not summed.</li>
 <li>The main text scores the hub targets, 7-day counts for Germany and weekly counts for BDBV.</li>
-<li>Hub teams give no daily forecasts, and <code>randomwalknowcast</code> forecasts the 7-day sums only, so for Germany we compare daily counts with zero-shot Chronos-2 on the reporting-triangle layout.</li>
+<li>Hub teams give no daily forecasts, so for Germany we compare daily counts with zero-shot Chronos-2 on the reporting-triangle layout.</li>
 <li>For Germany, the daily zero-shot and fine-tuned models’ block has each place’s rolling 7-day sum row, so one call gives the daily counts and the hub’s 7-day sums for every day.</li>
 <li>We score the hub targets on the rolling rows and the daily counts on the daily rows, with no summing of daily draws.</li>
 <li>The two outputs come from one call and are not forced to agree.</li>
-<li><a href="#fig-compare-daily" class="quarto-xref">Figure&nbsp;18</a> shows both.</li>
-<li><a href="#fig-germany-si-results-daily" class="quarto-xref">Figure&nbsp;19</a> repeats the German results figure for daily counts.</li>
+<li><a href="#fig-compare-daily" class="quarto-xref">Figure&nbsp;17</a> shows both.</li>
+<li><a href="#fig-germany-si-results-daily" class="quarto-xref">Figure&nbsp;18</a> repeats the German results figure for daily counts.</li>
 </ul>
 <div id="fig-compare-daily" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
@@ -17692,7 +17621,7 @@ Table&nbsp;17: Zero-shot Chronos-2, then each checkpoint by the simulations it w
 <img src="build/figures/si/compare-daily.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-daily-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;18: Daily nowcasts: German relative scores on daily counts and on the hub targets, by checkpoint.
+Figure&nbsp;17: Daily nowcasts: German relative scores on daily counts and on the hub targets, by checkpoint.
 </figcaption>
 </figure>
 </div>
@@ -17702,7 +17631,7 @@ Figure&nbsp;18: Daily nowcasts: German relative scores on daily counts and on th
 <img src="build/figures/si/germany-si-results-daily.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-germany-si-results-daily-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;19: German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to <code>randomwalknowcast</code>, without the hub teams or the nowcast panel.
+Figure&nbsp;18: German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to zero-shot Chronos-2 on the reporting-triangle layout, without the hub teams or the nowcast panel.
 </figcaption>
 </figure>
 </div>
@@ -17714,34 +17643,24 @@ Figure&nbsp;19: German nowcast hub, daily counts: the score panels of the German
 <li>Its BDBV training data are every release up to 2026-11-08, so we score it only on held-out Ebola rounds after that release.</li>
 <li>It saw the German development period, so we score it on the test period only.</li>
 <li>Both use the same recipe and the reporting-triangle layout.</li>
-<li><a href="#tbl-real-finetune" class="quarto-xref">Table&nbsp;18</a> gives the scores, and <a href="#fig-compare-realdata" class="quarto-xref">Figure&nbsp;20</a> shows them.</li>
-<li><a href="#fig-progress-realdata" class="quarto-xref">Figure&nbsp;21</a> gives the real-data run’s own progress, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>.</li>
+<li><a href="#tbl-real-finetune" class="quarto-xref">Table&nbsp;17</a> gives the scores.</li>
+<li><a href="#fig-progress-realdata" class="quarto-xref">Figure&nbsp;19</a> gives the real-data run’s own progress, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>.</li>
 <li>We leave the real-data model out of every other table and figure.</li>
 </ul>
-<div id="fig-compare-realdata" class="quarto-float quarto-figure quarto-figure-center anchored">
-<figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-compare-realdata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/compare-realdata.png" class="img-fluid figure-img">
-</div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-realdata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;20: Real-data fine-tune against synthetic: German held-out and BDBV relative scores.
-</figcaption>
-</figure>
-</div>
 <div id="fig-progress-realdata" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
 <div aria-describedby="fig-progress-realdata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <img src="build/figures/si/progress-realdata.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-realdata-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;21: Progress of the real-data run (<code>realdata</code>) over its checkpoints, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>. Its German development scores are on data it trained on. Development data only.
+Figure&nbsp;19: Progress of the real-data run (<code>realdata</code>) over its checkpoints, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>. Its German development scores are on data it trained on. Development data only.
 </figcaption>
 </figure>
 </div>
 <div id="tbl-real-finetune" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-real-finetune-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;18: Chronos-2 zero-shot (<code>foundation_zeroshot</code>), fine-tuned on simulations (<code>foundation</code>) and fine-tuned on real data (<code>foundation_real</code>), by level: WIS on the German test period and on held-out Ebola rounds after the real-data model’s last training release, relative to <code>randomwalknowcast</code>. Blank cells have no scores yet.
+Table&nbsp;17: Chronos-2 zero-shot (<code>foundation_zeroshot</code>), fine-tuned on simulations (<code>foundation</code>) and fine-tuned on real data (<code>foundation_real</code>), by level: WIS on the German test period and on held-out Ebola rounds after the real-data model’s last training release, relative to <code>randomwalknowcast</code>. Blank cells have no scores yet.
 </figcaption>
 <div aria-describedby="tbl-real-finetune-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
 <table class="caption-top">
@@ -17763,63 +17682,59 @@ Table&nbsp;18: Chronos-2 zero-shot (<code>foundation_zeroshot</code>), fine-tune
 <section id="attention-bias-setups" class="level3">
 <h3 class="anchored" data-anchor-id="attention-bias-setups">Attention bias setups</h3>
 <ul>
-<li>We compare four attention bias setups: all three biases (the main model), no biases, the same-place bias only, and the parent and child biases only.</li>
+<li>We compare four attention bias setups: all three biases (the fine-tuned model), no biases, the same-place bias only, and the parent and child biases only.</li>
 <li>All four runs share the grid, the data order, the LoRA recipe and the checkpoints.</li>
-<li><a href="#fig-compare-slots" class="quarto-xref">Figure&nbsp;25</a> shows the trainer’s validation loss and German development-period relative scores of each run by checkpoint and level.</li>
-<li><a href="#fig-progress-noslots" class="quarto-xref">Figure&nbsp;22</a>, <a href="#fig-progress-sameonly" class="quarto-xref">Figure&nbsp;23</a> and <a href="#fig-progress-parentonly" class="quarto-xref">Figure&nbsp;24</a> give each other run’s own progress, as <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a> does for the main model.</li>
-<li><a href="#tbl-slots-summary" class="quarto-xref">Table&nbsp;19</a> gives each run’s scores at its final checkpoint.</li>
-<li>The lag-swap test moves whole lag series to another place.</li>
-<li>A ratio above 1 means the model’s forecast depends on which place’s lags sit with a target.</li>
-<li>Zero-shot Chronos-2 can also match lags to targets by value, so the comparison with the run without biases, not the ratio alone, tests the biases.</li>
-<li>The lag-swap test is not yet scored for this run.</li>
+<li><a href="#fig-compare-nobiases" class="quarto-xref">Figure&nbsp;23</a> shows the trainer’s validation loss and German development-period relative scores of each run by checkpoint and level.</li>
+<li><a href="#fig-progress-nobiases" class="quarto-xref">Figure&nbsp;20</a>, <a href="#fig-progress-sameplace" class="quarto-xref">Figure&nbsp;21</a> and <a href="#fig-progress-parentchild" class="quarto-xref">Figure&nbsp;22</a> give each other run’s own progress, as <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a> does for the fine-tuned model.</li>
+<li><a href="#tbl-slots-summary" class="quarto-xref">Table&nbsp;18</a> gives each run’s scores at the most simulations every run has reached, which can differ from each run’s reported checkpoint that the main text quotes.</li>
 </ul>
-<div id="fig-progress-noslots" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-progress-nobiases" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-progress-noslots-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/progress-noslots.png" class="img-fluid figure-img">
+<div aria-describedby="fig-progress-nobiases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/progress-nobiases.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-noslots-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;22: Progress of the run without attention biases (<code>noslots</code>) over its checkpoints, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>. Development data only.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-nobiases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;20: Progress of the run without attention biases (<code>nobiases</code>) over its checkpoints, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>. Development data only.
 </figcaption>
 </figure>
 </div>
-<div id="fig-progress-sameonly" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-progress-sameplace" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-progress-sameonly-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/progress-sameonly.png" class="img-fluid figure-img">
+<div aria-describedby="fig-progress-sameplace-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/progress-sameplace.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-sameonly-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;23: Progress of the run with the same-place bias only (<code>sameonly</code>) over its checkpoints, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>. Development data only.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-sameplace-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;21: Progress of the run with the same-place bias only (<code>sameplace</code>) over its checkpoints, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>. Development data only.
 </figcaption>
 </figure>
 </div>
-<div id="fig-progress-parentonly" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-progress-parentchild" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-progress-parentonly-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/progress-parentonly.png" class="img-fluid figure-img">
+<div aria-describedby="fig-progress-parentchild-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/progress-parentchild.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-parentonly-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;24: Progress of the run with the parent and child biases only (<code>parentonly</code>) over its checkpoints, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>. Development data only.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-parentchild-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;22: Progress of the run with the parent and child biases only (<code>parentchild</code>) over its checkpoints, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>. Development data only.
 </figcaption>
 </figure>
 </div>
-<div id="fig-compare-slots" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-compare-nobiases" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-compare-slots-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/compare-slots.png" class="img-fluid figure-img">
+<div aria-describedby="fig-compare-nobiases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/compare-nobiases.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-slots-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;25: Attention bias setups: the trainer’s validation loss and German development-period relative scores, by checkpoint and level. Fine-tuned checkpoint scores are not yet available. Development data only.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-nobiases-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;23: Attention bias setups: the trainer’s validation loss and German development-period relative scores, by checkpoint and level. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 </figure>
 </div>
 <div id="tbl-slots-summary" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-tbl figure">
 <figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-slots-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Table&nbsp;19: Zero-shot Chronos-2 and the newest checkpoint of each attention bias setup: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss, with each cell’s simulations in brackets. Fine-tuned checkpoint scores are not yet available. Development data only.
+Table&nbsp;18: Zero-shot Chronos-2 and each attention bias setup at the most simulations every setup has reached: national WIS on the German development period, relative to <code>randomwalknowcast</code> (daily / weekly model), and the trainer’s validation loss, with each cell’s simulations in brackets. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 <div aria-describedby="tbl-slots-summary-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<p><em>Not yet available: waits on the slots and no-slots runs’ scores by checkpoint.</em></p>
+<p><em>Not yet available: waits on the fine-tuned and no attention bias runs’ scores by checkpoint.</em></p>
 </div>
 </figure>
 </div>
@@ -17827,19 +17742,20 @@ Table&nbsp;19: Zero-shot Chronos-2 and the newest checkpoint of each attention b
 <section id="delays-against-no-delays" class="level3">
 <h3 class="anchored" data-anchor-id="delays-against-no-delays">Delays against no delays</h3>
 <ul>
-<li>We fine-tune a run on complete counts only, with the attention biases and without lag series, and compare it with the reporting-triangle run.</li>
+<li>We fine-tune a run on complete counts only, with the attention biases and without delay information, and compare it with the reporting-triangle run.</li>
 <li>Both runs share the grid, the data order, the recipe and the checkpoints.</li>
-<li><a href="#fig-compare-delays" class="quarto-xref">Figure&nbsp;26</a> shows both runs by checkpoint.</li>
-<li><a href="#fig-progress-nodelays" class="quarto-xref">Figure&nbsp;27</a> gives the no-delay run’s own progress.</li>
-<li>Without lag series the no-delay model has no counts after the last complete step, so its context ends there.</li>
+<li><a href="#fig-compare-nodelays" class="quarto-xref">Figure&nbsp;24</a> shows both runs by checkpoint.</li>
+<li><a href="#fig-progress-nodelays" class="quarto-xref">Figure&nbsp;25</a> gives the no-delay run’s own progress.</li>
+<li>Without delay information the no-delay model has no counts after the last complete step, so its context ends there.</li>
+<li>Its validation loss is on complete counts, so it is not like for like with the reporting-triangle run’s, and we compare the two runs on German development scores.</li>
 </ul>
-<div id="fig-compare-delays" class="quarto-float quarto-figure quarto-figure-center anchored">
+<div id="fig-compare-nodelays" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
-<div aria-describedby="fig-compare-delays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-<img src="build/figures/si/compare-delays.png" class="img-fluid figure-img">
+<div aria-describedby="fig-compare-nodelays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="build/figures/si/compare-nodelays.png" class="img-fluid figure-img">
 </div>
-<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-delays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;26: Delays against no delays: validation loss by source and German development-period relative scores, by checkpoint.
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-compare-nodelays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;24: Delays against no delays: validation loss by source and German development-period relative scores, by checkpoint. Fine-tuned checkpoint scores are not yet available. Development data only.
 </figcaption>
 </figure>
 </div>
@@ -17849,7 +17765,7 @@ Figure&nbsp;26: Delays against no delays: validation loss by source and German d
 <img src="build/figures/si/progress-nodelays.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-progress-nodelays-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;27: Progress of the no-delay run (<code>nodelays</code>) over its checkpoints, in the panels of <a href="#fig-progress-runa" class="quarto-xref">Figure&nbsp;17</a>. Development data only.
+Figure&nbsp;25: Progress of the no-delay run (<code>nodelays</code>) over its checkpoints, in the panels of <a href="#fig-progress-finetuned" class="quarto-xref">Figure&nbsp;16</a>. Development data only.
 </figcaption>
 </figure>
 </div>
@@ -17857,9 +17773,11 @@ Figure&nbsp;27: Progress of the no-delay run (<code>nodelays</code>) over its ch
 <section id="impact-of-correlated-trajectories" class="level3">
 <h3 class="anchored" data-anchor-id="impact-of-correlated-trajectories">Impact of correlated trajectories</h3>
 <ul>
-<li><a href="#fig-copula-impact" class="quarto-xref">Figure&nbsp;28</a> compares the rolling <span class="math inline">\(\rho_p\)</span> with no pairing on the Ebola hub, at the national level and for provinces.</li>
+<li><a href="#fig-copula-impact" class="quarto-xref">Figure&nbsp;26</a> compares the rolling <span class="math inline">\(\rho_p\)</span> with no pairing on the Ebola hub, at the national level and for provinces.</li>
+<li>The comparison uses the Ebola release backtest on which the copula’s weight and prior were tuned (<a href="#tbl-tuned-choices" class="quarto-xref">Table&nbsp;7</a>).</li>
 <li>The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.</li>
-<li>The median rolling <span class="math inline">\(\rho_p\)</span> between provinces is (not yet available) for <code>randomwalknowcast</code> and (not yet available) for <code>randomwalk</code>, with (not yet available) and (not yet available) nowcasts falling back to the prior.</li>
+<li>The median rolling <span class="math inline">\(\rho_p\)</span> between provinces is [X] for <code>randomwalknowcast</code>, with [X] of [X] nowcasts falling back to the prior.</li>
+<li><a href="#tbl-coupling" class="quarto-xref">Table&nbsp;19</a> scores the fine-tuned model’s retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell’s draws shuffled on its own (independent) and sorted (comonotone), by level.</li>
 </ul>
 <div id="fig-copula-impact" class="quarto-float quarto-figure quarto-figure-center anchored">
 <figure class="quarto-float quarto-float-fig figure">
@@ -17867,8 +17785,18 @@ Figure&nbsp;27: Progress of the no-delay run (<code>nodelays</code>) over its ch
 <img src="build/figures/si/copula-impact.png" class="img-fluid figure-img">
 </div>
 <figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-copula-impact-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
-Figure&nbsp;28: Each score of <code>randomwalk</code> and <code>randomwalknowcast</code> with the rolling <span class="math inline">\(\rho_p\)</span> relative to no pairing, by study and level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level’s places and weeks on the log scale. Development data only.
+Figure&nbsp;26: Each score of <code>randomwalknowcast</code> with the rolling <span class="math inline">\(\rho_p\)</span> relative to no pairing on the Ebola hub, by level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level’s places and weeks on the log scale.
 </figcaption>
+</figure>
+</div>
+<div id="tbl-coupling" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-coupling-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;19: Ebola hub, by level: the fine-tuned model’s trajectories with each cell’s draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn: the energy score (ES) on counts and on log counts and the CRPS of each place’s sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
+</figcaption>
+<div aria-describedby="tbl-coupling-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<p><em>Held out until the paper run.</em></p>
+</div>
 </figure>
 </div>
 </section>
@@ -17885,14 +17813,24 @@ Figure&nbsp;28: Each score of <code>randomwalk</code> and <code>randomwalknowcas
 </div>
 <div class="callout-body-container callout-body">
 <ul>
-<li>We score <code>renewal</code>, <code>renewalbvd</code> and <code>renewalsp</code> on every Ebola hub round, retrospectively, from the fits each made with the release before the round closed (Renewal model).</li>
-<li>The fits and scores come from the submission workflow’s stored fits and hub comparison, not from the paper workflow, as the renewal models were only used for submission.</li>
+<li>We score <code>renewal</code>, <code>renewalbvd</code> and <code>renewalsp</code> on every Ebola hub round from the forecasts our weekly hub submission workflow made each round (Renewal model).</li>
+<li>Each round’s submission under <code>seabbs-renewal</code> is the variant the submission ledger names, and the other two are the forecasts the workflow stored for that round.</li>
 <li><code>renewalbvd</code> against <code>renewal</code> shows whether stabilising with BVDOutbreakSize’s reproduction number estimates improved the forecasts <span class="citation" data-cites="BVDOutbreakSize">(<a href="#ref-BVDOutbreakSize" role="doc-biblioref">Abbott, Funk, and Holt 2026</a>)</span>.</li>
 <li><code>renewal</code> against <code>renewalsp</code> shows what pooling and transmission between places add.</li>
 <li>We compare them by pairwise relative skill on the forecasts each pair shares, with WIS on the natural and log scales, for the country, provinces and zones apart, as in the Ebola case study.</li>
-<li>Results to be filled in: <code>renewalbvd</code> scored [X] relative to <code>renewal</code>, and <code>renewal</code> [X] relative to <code>renewalsp</code>.</li>
+<li>Nationally, <code>renewalbvd</code> scored [X] relative to <code>renewal</code>, and <code>renewal</code> [X] relative to <code>renewalsp</code> (<a href="#tbl-renewal-variants" class="quarto-xref">Table&nbsp;20</a>).</li>
 </ul>
 </div>
+</div>
+<div id="tbl-renewal-variants" class="quarto-float quarto-figure quarto-figure-center anchored">
+<figure class="quarto-float quarto-float-tbl figure">
+<figcaption class="quarto-float-caption-top quarto-float-caption quarto-float-tbl" id="tbl-renewal-variants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Table&nbsp;20: Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
+</figcaption>
+<div aria-describedby="tbl-renewal-variants-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<p><em>Held out until the paper run.</em></p>
+</div>
+</figure>
 </div>
 </section>
 </section>
