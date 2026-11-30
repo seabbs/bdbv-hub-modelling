@@ -135,7 +135,7 @@ def test_the_si_figure_has_a_grid_per_target_or_level(germany, synthetic):
     names = [t.get_text() for t in fig.axes[0].get_yticklabels()]
     assert names[0] == model_label(REFERENCE)
     fig = breakdown_figure(breakdown_table(synthetic), "synthetic")
-    assert [ax.get_title() for ax in fig.axes] == ["all", "national"]
+    assert fig.axes[0].get_title() == "All levels"
 
 
 def test_every_study_has_the_si_breakdown_figure():

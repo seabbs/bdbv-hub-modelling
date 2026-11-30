@@ -27,7 +27,12 @@ from nowcasteval.labels import model_label
 
 from paperfigs.periods import PERIODS
 
-__all__ = ["TARGET_LABELS", "breakdown_figure", "target_label"]
+__all__ = [
+    "TARGET_LABELS",
+    "breakdown_figure",
+    "level_label",
+    "target_label",
+]
 
 TARGET_LABELS: Final[dict[str, str]] = {
     "all": "All aggregations",
@@ -53,6 +58,13 @@ _CMAP: Final = LinearSegmentedColormap.from_list(
     "rel", ["#2166ac", "#f7f7f7", "#b2182b"]
 )
 _LIMIT: Final = np.log(3.0)
+
+
+def level_label(level: str, pooled: bool = False) -> str:
+    """Return a level's display name: `all` as overall."""
+    if level == "all":
+        return "All levels" if pooled else "Overall"
+    return level[:1].upper() + level[1:]
 
 
 def target_label(study: str, target: str) -> str:
@@ -85,6 +97,7 @@ def _grid(
         interpolation="nearest",
     )
     for (i, j), x in np.ndenumerate(v):
+        dark = np.isfinite(x) and abs(shade[i, j]) > 0.6 * _LIMIT
         ax.text(
             j,
             i,
@@ -92,10 +105,12 @@ def _grid(
             ha="center",
             va="center",
             fontsize=6.5,
+            color="white" if dark else "black",
         )
     ax.set_xticks(range(len(labels)), labels, fontsize=7)
     ax.set_yticks(range(len(models)), [model_label(m) for m in models])
     ax.tick_params(length=0)
+    ax.grid(False)
     for spine in ax.spines.values():
         spine.set_visible(False)
 
@@ -167,11 +182,17 @@ def breakdown_figure(
                 index="model", columns=column, values="rel_score"
             ).reindex(columns=cols)
             labels = [
-                target_label(study, x) if column == "target" else str(x)
+                target_label(study, x)
+                if column == "target"
+                else level_label(str(x))
                 for x in cols
             ]
             _grid(ax, wide, models, labels)
-            name = target_label(study, f) if facet == "target" else str(f)
+            name = (
+                target_label(study, f)
+                if facet == "target"
+                else level_label(str(f), pooled=True)
+            )
             title = name.replace("\n", " ")
             if period is not None:
                 title = f"{title} ({period})"
