@@ -197,13 +197,16 @@ nowcasts:
   factors: [trajectory, delay_form, observation, strata]
   national: {germany: DE, ebola: CD}
   models:
-    # The main nowcast and score figures of every study show the same four
-    # models: the baseline, zero-shot Chronos-2 on complete data and on the
-    # ragged layout, and the fine-tuned ragged model, all daily. Every other model is in the SI only.
+    # The main nowcast and score figures of every study show the same five
+    # models: the random walk nowcast, zero-shot Chronos-2 on complete
+    # data, on the reporting triangle and on the random walk nowcast as
+    # complete counts, and the fine-tuned model, all daily. Every other
+    # model is in the SI only.
     synthetic: &main_models
       - randomwalknowcast
       - foundation_zeroshot_complete
       - foundation_zeroshot
+      - foundation_zeroshot_baselinenowcast
       - foundation
     germany: *main_models
     ebola: *main_models
