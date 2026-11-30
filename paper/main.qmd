@@ -362,21 +362,31 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Sensitivity analyses
 
 ::: {.callout-note title="Plan"}
-- We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts, with the draws as the nowcast's uncertainty, both zero-shot and fine-tuned, with no further fine-tuning (@fig-design C).
-- Its 7-day sums up to the cut-off were the random walk nowcast's draws, and Chronos-2 saw their median.
-- Zero-shot, this is how the Ebola hub teams that use foundation models use them [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
-- The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.
-- We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases, and compared it with the model fine-tuned on simulations (@fig-design A).
-- The real data are finite, so we trained over repeated passes through them, as many as give the simulated fine-tune's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-- The real-data fine-tune has no validation simulations, so we held out its last 7 German nowcast dates, 27 November to 3 December 2021, as a validation set and report the checkpoint with the lowest loss on them.
-- Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases, with only the same-place attention bias, and with only the parent and child attention biases (@fig-design A).
-- We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (@fig-design A).
-- For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing, and scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling, with each cell's draws shuffled on its own and sorted into one rank per trajectory, by level.
-- We compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places, on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
-- We scored the real-data fine-tune on the German test period, and on the Ebola rounds after its last training release.
-- We compared the other three attention bias setups with the fine-tuned model by validation loss and by German development scores, and the model without delay information by German development scores only, as its validation loss is on complete counts and so not like for like.
-- We set the copula weight on the Ebola release backtest before the Ebola study was held out, and its prior after (Supporting Information, *Choices tuned on development data*).
-- We scored the other comparisons as in the case study they apply to, relative to its baseline.
+
+- We did sensitivity analyses to explore the impact of design choices on model performance.
+- **Foundation model with a nowcasting input**
+  - We tested whether the foundation model accounting for delays in its forecast improves performance, in comparison to inputting a nowcast into the foundation model as complete counts (@fig-design C). 
+  - We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts. 
+  - Chronos-2 then forecast from the median nowcast for both daily counts and 7-day sums. 
+  - The draws gave the nowcast and its uncertainty up to the cut-off and Chronos-2 forecast the remaining days.
+  - We did this for zero-shot Chronos-2 and the model fine-tuned on simulations, without fine-tuning on this input, for the held-out synthetic data, the German and Ebola case studies.
+  - We compared this to the models that take the reporting triangle as input (counts and the lag series), and scored them as in each case study relative to the random walk nowcast baseline.
+  - For zero-shot Chronos-2, this is how the Ebola hub teams that use foundation models use them [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.
+- **Fine-tuning on real vs synthetic data**
+  - We tested whether fine-tuning on real data improves performance, in comparison to fine-tuning on synthetic data.
+  - We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases, and compared it with the model fine-tuned on simulations (@fig-design A).
+  - The real data are finite, so we trained over repeated passes through them with the learning rate falling linearly to zero. We did as many passes as give the same number of training steps as the simulated fine-tune had at its last checkpoint, but at most 20.
+  - The real-data fine-tune has no validation simulations, so we held out its last 7 German nowcast dates, 27 November to 3 December 2021, as a validation set and report the checkpoint with the lowest loss on them. No Ebola releases were held out.
+  - We scored the real-data fine-tune on the German test period, and on the Ebola rounds after its last training release.
+- **Attention biases and delay information**
+  - To test the effect of attention biases on performance we fine-tuned ablations with no attention biases, with only the same-place attention bias, and with only the parent and child attention biases (@fig-design A), and compared with the fine-tuned model, which has all three attention biases.
+  - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (@fig-design A), to test whether lag series improve performance.
+  - We compared the other three attention bias setups with the fine-tuned model by validation loss and by German development scores, and the model without delay information by German development scores only, as its validation loss is on complete counts and so not like for like.
+- **Copula pairing**
+  - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing, and scored the fine-tuned model's trajectories as drawn by its online coupling, with each cell's draws shuffled on its own and sorted into one rank per trajectory, by level. We scored as in the Ebola study.
+- **Renewal model variants**
+  - We compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places, on the forecasts our weekly hub submission workflow made each round, scoring as in the Ebola study (Supporting Information, *Renewal model variants*).
 :::
 
 ### Implementation
