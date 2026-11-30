@@ -241,3 +241,77 @@ def test_figures_step_knows_the_run() -> None:
     rule = text[text.index('f"figures_{study}"') :]
     rule = rule[: rule.index("\n# ")]
     assert "--mode {wildcards.mode}" in rule
+
+
+def test_common_rows_keep_forecasts_every_model_made(germany) -> None:
+    from paperfigs.scores import common_rows
+
+    _, _, scores = germany
+    rows = hub_rows(scores)
+    first = rows["origin_date"].min()
+    gap = (rows["model"] == "hub_team_a") & (rows["origin_date"] == first)
+    common, missing = common_rows(rows.loc[~gap])
+    assert first not in set(common["origin_date"])
+    counts = common.groupby("model").size()
+    assert counts.nunique() == 1
+    assert set(counts.index) == set(rows["model"])
+    # Only the team with the gap misses forecasts.
+    assert set(missing.loc[missing > 0].index) == {"hub_team_a"}
+
+
+def test_shared_forecasts_count_those_the_reference_also_made(ebola) -> None:
+    from paperfigs.scores import shared_forecasts
+
+    _, _, scores = ebola
+    rows = hub_rows(scores)
+    first = rows["origin_date"].min()
+    gap = (rows["model"] == REFERENCE) & (rows["origin_date"] == first)
+    shared = shared_forecasts(rows.loc[~gap], REFERENCE)
+    full = shared_forecasts(rows, REFERENCE)
+    assert (shared < full).all()
+    assert shared[REFERENCE] == (rows.loc[~gap, "model"] == REFERENCE).sum()
+
+
+def test_hub_methods_follow_each_hub() -> None:
+    from paperfigs.rows import HUB_METHODS
+
+    assert HUB_METHODS == {"germany": "common", "ebola": "pairwise"}
+
+
+def test_german_hub_figure_ranks_by_relative_wis_on_common_forecasts(
+    germany,
+) -> None:
+    from paperfigs.scores import common_rows, relative_scores
+
+    _, _, scores = germany
+    rows = hub_rows(scores)
+    first = rows["origin_date"].min()
+    gap = (rows["model"] == "hub_team_b") & (rows["origin_date"] == first)
+    fig = hub_figure(rows.loc[~gap], study="germany")
+    common, _ = common_rows(rows.loc[~gap])
+    rel = relative_scores(common, baseline=REFERENCE).set_index("model")
+    ticks = _ticks(_row_axes(fig)[0])
+    assert ticks == [
+        model_label(m) for m in rel["rel_score"].sort_values().index
+    ]
+    titles = {ax.get_title() for ax in fig.axes}
+    assert "Shared forecasts" not in titles
+    plt.close(fig)
+
+
+def test_pairwise_hub_figure_shows_shared_forecasts(ebola, germany) -> None:
+    for scores, study, method in (
+        (ebola[2], "ebola", None),
+        (germany[2], "germany", "pairwise"),
+    ):
+        fig = hub_figure(scores, study=study, method=method)
+        titles = {ax.get_title() for ax in fig.axes}
+        assert "Shared forecasts" in titles
+        plt.close(fig)
+
+
+def test_germany_si_has_the_pairwise_hub_check() -> None:
+    from paperpipe.outputs import figure_names
+
+    assert "si-hub-pairwise" in figure_names("germany", "si")
+    assert "si-hub-pairwise" not in figure_names("ebola", "si")
