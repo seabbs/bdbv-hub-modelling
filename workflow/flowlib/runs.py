@@ -195,13 +195,23 @@ def held_out_dates() -> int:
     return int(raw["realdata_germany"]["held_out_dates"])
 
 
+def precision_option(f: Mapping[str, Any]) -> str:
+    """Return a recipe's `--precision`, only when it is not fp32.
+
+    fp32 is both trainers' default, so an fp32 run's command is as it was.
+    """
+    precision = f.get("precision", "fp32")
+    return option("--precision", None if precision == "fp32" else precision)
+
+
 def real_trainer_options(run: Run, settings: str | None = None) -> str:
     """Return a real run's `finetune-real` options from its recipe.
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
     series bias and its rate, the learning rate, batch size, the steps
     its passes aim at (`target_steps`, from `settings` when trained) and
-    their cap, and the German nowcast dates held out (`held_out_dates`).
+    their cap, the German nowcast dates held out (`held_out_dates`) and a
+    training precision other than fp32.
     """
     f = run.ft
     bias = f"--series-bias --bias-lr {f['bias_lr']}" if f["series_bias"] else ""
@@ -216,6 +226,7 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             option("--target-steps", target_steps(run, settings)),
             option("--max-passes", f.get("max_passes")),
             f"--held-out-dates {held_out_dates()}",
+            precision_option(f),
         )
         if a
     )
@@ -249,12 +260,7 @@ def trainer_options(run: Run) -> str:
             bias,
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
             option("--release-layer", f.get("release_layer")),
-            option(
-                "--precision",
-                None
-                if f.get("precision", "fp32") == "fp32"
-                else f["precision"],
-            ),
+            precision_option(f),
             option(
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,

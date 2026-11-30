@@ -41,6 +41,7 @@ from typing import Any
 import numpy as np
 
 from nowcastfoundation import series_bias
+from nowcastfoundation.backends import chronos2
 from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
@@ -261,6 +262,11 @@ def build_parser() -> argparse.ArgumentParser:
     # CUDA (memory only: not in the hash).
     parser.add_argument("--checkpoint-above", type=int, default=733)
     parser.add_argument("--device", default=None)
+    # Training precision, as the simulation trainer's (`fs.build_parser`):
+    # fp32 unless given, the workflow passing `finetune.precision`.
+    parser.add_argument(
+        "--precision", choices=chronos2.PRECISIONS, default="fp32"
+    )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
     return parser
@@ -284,6 +290,8 @@ def main() -> None:
     commit = fs.code_commit()
     device = torch_device(args.device)
     check_cuda(device, torch.cuda.is_available)
+    precision = chronos2.training_precision(device, args.precision)
+    scaler = chronos2.grad_scaler(device, precision)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_held_out(every, {"germany": args.held_out_dates})
     ids = [block_id(b) for b in train]
@@ -296,7 +304,8 @@ def main() -> None:
     total = sum(len(plan) for plan in plans)
     until = checkpoint_steps(total, prefixes)[args.until]
     log(
-        f"{len(train)} training blocks, {len(held)} held out, on {device}; "
+        f"{len(train)} training blocks, {len(held)} held out, on {device} "
+        f"at {precision} ({args.precision}); "
         f"{passes} passes of about {len(one)} steps, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
@@ -335,6 +344,7 @@ def main() -> None:
             ),
         },
         **fs.bias_settings(args.series_bias, args.bias_lr),
+        **fs.precision_settings(precision),
         "learning_rate": args.learning_rate,
         "lr_decay": "linear to zero over the passes",
         "passes": passes,
@@ -349,7 +359,7 @@ def main() -> None:
     }
     live = out / "state"
     resume_from(live, args.prev, until)
-    state = fs.load_state(live, model, optimiser)
+    state = fs.load_state(live, model, optimiser, scaler)
     for group, base_lr in zip(
         optimiser.param_groups,
         (args.learning_rate, args.bias_lr),
@@ -381,7 +391,16 @@ def main() -> None:
 
     def backward(part: list[int], share: float) -> float:
         batch = data._build_batch(part)
-        value = fs.train_step(model, batch, accepted, device, share, rule)
+        value = fs.train_step(
+            model,
+            batch,
+            accepted,
+            device,
+            share,
+            rule,
+            precision=precision,
+            scaler=scaler,
+        )
         del batch
         return value
 
@@ -391,7 +410,7 @@ def main() -> None:
 
     def snapshot() -> None:
         memory = {"memory": rule.state()} if rule is not None else {}
-        fs.save_state(live, model, optimiser, state | memory)
+        fs.save_state(live, model, optimiser, state | memory, scaler)
 
     t0 = time.perf_counter()
     plan: list[tuple[int, list[int]]] = []
@@ -402,7 +421,7 @@ def main() -> None:
             fs.set_learning_rates(optimiser, state["step"], total)
             optimiser.zero_grad()
             value = fs.accumulate(list(indices), backward, zero)
-            if not fs.finite_step(params, optimiser, value):
+            if not fs.finite_step(params, optimiser, value, scaler):
                 log(f"step {state['step'] + 1}: no update (loss {value})")
             fs.free_memory()
             state["step"] += 1
