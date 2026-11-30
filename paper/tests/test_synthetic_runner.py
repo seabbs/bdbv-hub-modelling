@@ -20,6 +20,7 @@ COLUMNS = [
     "study",
     "model",
     "location",
+    "target",
     "origin_date",
     "target_date",
     "horizon",
@@ -236,6 +237,7 @@ def test_observations_are_every_weekly_release_then_final() -> None:
     assert list(obs.columns) == [
         "study",
         "location",
+        "target",
         "target_date",
         "as_of_date",
         "value",

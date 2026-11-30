@@ -139,6 +139,9 @@ for _mode in MODES:
             # The fine-tuned models run once there is a final run.
             models=FLOW.synthetic_models_arg(),
             samples=config["synthetic"]["samples"],
+            # The first outbreaks also forecast under each further data
+            # aggregation, by the main text's models.
+            outbreaks=config["synthetic"]["aggregation_outbreaks"],
             device=FORECAST.device,
             threads=FORECAST.threads,
             env=FORECAST.env,
@@ -147,6 +150,7 @@ for _mode in MODES:
             "exec >{log} 2>&1; {params.ft} {params.env} "
             "{params.python} paper/scripts/run_synthetic.py {params.sims} "
             "{output} --seeds {params.seeds} --samples {params.samples} "
+            "--aggregation-outbreaks {params.outbreaks} "
             "--device {params.device} --threads {params.threads} {params.models}"
 
 
