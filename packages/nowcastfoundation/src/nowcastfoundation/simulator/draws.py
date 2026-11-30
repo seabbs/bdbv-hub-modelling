@@ -280,7 +280,8 @@ def stratum_values(
 
     As `structure` says: shared (one value), pooled (the shared value
     times LogNormal(0, tau), tau half-normal; on the logit scale for a
-    `probability`) or independent (each its own draw).
+    `probability`, and on the logit scale of its support for any other
+    beta, so it stays within it) or independent (each its own draw).
     """
     match structure:
         case "shared":
@@ -289,8 +290,13 @@ def stratum_values(
             shared = draw_setting(grid, name, rng)
             tau = draw_setting(grid, "pool_tau", rng)
             dev = tau * draw_setting(grid, "pool_z", rng, n)
+            d = grid["distributions"][name]
             if probability:
                 x = stats.logistic.cdf(stats.logistic.ppf(shared) + dev)
+            elif d["dist"] == "beta":
+                lo, hi = d["lower"], d["upper"]
+                z = stats.logistic.ppf((shared - lo) / (hi - lo))
+                x = lo + (hi - lo) * stats.logistic.cdf(z + dev)
             else:
                 x = shared * np.exp(dev)
             return [float(e) for e in np.atleast_1d(x)]

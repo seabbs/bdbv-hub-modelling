@@ -380,6 +380,48 @@ def test_ebola_scores_prospective_rounds_from_the_split(hub, tmp_path) -> None:
     assert set(team["origin_date"]) == {pd.Timestamp("2026-10-31")}
 
 
+def test_ebola_takes_each_model_and_round_from_one_source(
+    hub, tmp_path
+) -> None:
+    # From the split, a model the release backtest forecasts for a round
+    # is also in that round's release when it was not submitted (as
+    # `foundation`, `submit = false`). The backtest's forecast is kept, so
+    # no round's samples are pooled twice; the release fills the models
+    # the backtest has not.
+    releases = tmp_path / "round-releases.csv.gz"
+    pd.DataFrame(
+        {
+            "model": ["randomwalknowcast", "renewal"],
+            "location": "CD",
+            "origin_date": "2026-11-07",
+            "target_date": "2026-10-24",
+            "sample_id": 1,
+            "value": [9.0, 5.0],
+        }
+    ).to_csv(releases, index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=_backtest_at(tmp_path / "q.csv", ["2026-11-03"]),
+        round_releases=releases,
+    )
+    fc = run_forecasts(
+        "ebola",
+        split=pd.Timestamp("2026-10-31"),
+        sources=sources,
+        source="real",
+        baseline="randomwalknowcast",
+    )
+    rw = fc.loc[fc["model"] == "randomwalknowcast"]
+    assert len(rw) == 1
+    assert rw["value"].tolist() == [4.0]
+    renewal = fc.loc[fc["model"] == "renewal"]
+    assert renewal["value"].tolist() == [5.0]
+    assert set(fc.loc[fc["model"] == "team-a", "origin_date"]) == {
+        pd.Timestamp("2026-10-31")
+    }
+
+
 def test_ebola_takes_its_own_models_from_the_draws_backtest(
     hub, tmp_path
 ) -> None:

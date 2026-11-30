@@ -93,6 +93,9 @@ jobs:
       # and its sections as pending.
       - name: Fetch the store, the ledger and the German release; hash them
         id: key
+        # Releases only, never a local copy (nowcastutils.endpoints).
+        env:
+          BDBV_OUTPUT_SOURCE: release
         run: |
           PYTHONPATH=paper uv run python -m paperpipe.stored fetch \
             output/paper-stored --overlay output/paper-stored/overlay.yml \

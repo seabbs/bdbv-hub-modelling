@@ -115,7 +115,7 @@ class NoiseLayers(RandomVariable):
 
     standard normal sites `"{name}::jitter_{k}"` (by week),
     `"{name}::strata_{k}"` (by stratum) and `"{name}::strata_jitter_{k}"`
-    (by stratum and week), each drawn only when its sd is positive.
+    (by week and stratum), each drawn only when its sd is positive.
     Centred over the frame's observed days, as the random effects, unless
     `centre` is False.
 
@@ -181,11 +181,13 @@ class NoiseLayers(RandomVariable):
             )
             total = total + self.strata_sd * z[:, None]
         if self.strata_time_sd:
+            # Weeks first, so a frame padded to more weeks keeps its
+            # triangle's draws.
             z = numpyro.sample(
                 f"{self.name}::strata_jitter_{term}",
-                dist.Normal(0.0, 1.0).expand([G, W]),
+                dist.Normal(0.0, 1.0).expand([W, G]),
             )
-            total = total + self.strata_time_sd * z[:, week]
+            total = total + self.strata_time_sd * z[week].T
         if self.centre:
             total = total - total[:, : self.frame.observed].mean()
         return total

@@ -8,7 +8,7 @@ In the [workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflo
 `real_training_blocks` cuts the German training blocks for the real-data ablation with `nowcastgermany.finetune_blocks`.
 
 The [paper workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/paper/workflow/Snakefile) runs the German study in `germany_fetch`, `germany_development` and `germany_heldout`.
-`germany_development` stacks the reference unit and the final checkpoint's unit as our development forecasts (`nowcastgermany units`), with no backtest of its own.
+`germany_development` stacks the reference unit and the reported checkpoint's unit as our development forecasts (`nowcastgermany units`), with no backtest of its own.
 `release_paper_germany` publishes them in the `paper-germany-<hash>` release.
 
 The [Site results workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/site-results.yml) loads our forecasts from the `paper-germany` release the paper reads (`stored-load`), scores the hub teams (`teams`, `asof`, `paper`) and builds the [German nowcast benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) page.

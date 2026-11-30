@@ -17,7 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, Protocol
 
-from nowcastfoundation.forecaster import FINETUNED_ENV
+from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
+from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.config import run_settings, run_studies
@@ -38,6 +39,9 @@ __all__ = [
     "PaperFlow",
     "Wildcards",
 ]
+
+REAL_MODEL: Final = "foundation_real"
+"""Chronos-2 fine-tuned on real data alone, from the real-data run."""
 
 HELD_OUT_INCLUDES: Final = (
     ("main", "scores"),
@@ -62,25 +66,29 @@ class Wildcards(Protocol):
     study: str
 
 
-def _prefixes(config: Mapping[str, Any]) -> list[int]:
-    """Return the final run's checkpoint prefixes.
+def _prefixes(config: Mapping[str, Any], key: str = "final_run") -> list[int]:
+    """Return the checkpoint prefixes of the run folder `config[key]`.
 
     The run's own `prefixes` in the workflow's `runs`, else `finetune`'s,
-    which they are with no final run.
+    which they are with no such run.
     """
-    name = Path(config["final_run"]).name if config.get("final_run") else ""
+    name = Path(config[key]).name if config.get(key) else ""
     entry = (config.get("runs") or {}).get(name) or {}
     return [
         int(n) for n in entry.get("prefixes") or config["finetune"]["prefixes"]
     ]
 
 
-def _final_prefix(config: Mapping[str, Any]) -> int:
-    """Return the final run's last checkpoint prefix.
+def _selected(config: Mapping[str, Any], key: str = "final_run") -> int | None:
+    """Return run `config[key]`'s reported checkpoint, None until chosen.
 
-    Its final checkpoint, where the learning rate reaches zero.
+    Its lowest held-out loss, as the workflow's `select_checkpoint`
+    recorded it in the run's train folder (`nowcastfoundation.selection`).
     """
-    return _prefixes(config)[-1]
+    if not config.get(key):
+        return None
+    record = read_selection(Path(config[key]) / "train")
+    return int(record["n"]) if record else None
 
 
 @dataclass(frozen=True)
@@ -118,8 +126,9 @@ class PaperFlow:
         config reads the same folders, as are the final run's and the
         rounds' folders and evidence `file`s. `finetuned_record` is the
         release record (`published.json`, rule publish_checkpoint) of the
-        final run's final checkpoint, its last prefix, which every rule
-        running an `_ft` model takes as an input.
+        final run's reported checkpoint (`finetuned_selected`, its lowest
+        held-out loss), which every rule running an `_ft` model takes as
+        an input; None until the run's selection is recorded.
 
         Parameters
         ----------
@@ -159,16 +168,27 @@ class PaperFlow:
             for mode, folder in synthetic["simulations"].items()
         }
         # Null leaves the run or rounds out, and what reads them pending.
-        for key in ("final_run", "rounds_dir", "runs_dir"):
+        for key in ("final_run", "realdata_run", "rounds_dir", "runs_dir"):
             if config.get(key):
                 config[key] = expand(config[key])
         germany["units"] = expand(germany["units"])
-        # The `_ft` models load the final run's final checkpoint, a rule
-        # input, so each new one reruns their forecasts.
+        # The `_ft` models load the final run's reported checkpoint, its
+        # lowest held-out loss, a rule input, so each new one reruns
+        # their forecasts. Until the run's selection is recorded they
+        # are pending, never its last prefix in its place.
+        config["finetuned_selected"] = _selected(config)
         config["finetuned_record"] = (
-            f"{config['final_run']}/train/n{_final_prefix(config)}"
+            f"{config['final_run']}/train/n{config['finetuned_selected']}"
             "/published.json"
-            if config.get("final_run")
+            if config["finetuned_selected"] is not None
+            else None
+        )
+        # `foundation_real` loads the real-data run's reported checkpoint.
+        config["realdata_selected"] = _selected(config, "realdata_run")
+        config["realdata_record"] = (
+            f"{config['realdata_run']}/train/"
+            f"n{config['realdata_selected']}/published.json"
+            if config["realdata_selected"] is not None
             else None
         )
         with (
@@ -262,28 +282,16 @@ class PaperFlow:
         return self.config.get("rounds_dir")
 
     def workflow_evidence(self) -> dict[str, str]:
-        """Return the evidence step's inputs from workflow rules.
+        """Return the evidence step's development inputs from workflow rules.
 
         The published-range table's rows (rule sim_diseases) and the realism
-        step's outputs (rule sim_realism), and the walk models' pairing
-        scores and rho_p (rules si_copula and pairing_germany). Each is
+        step's outputs (rule sim_realism), or their stored copies. Each is
         left out, and its SI result pending, while the rounds folder is
-        null, for the pairing scores while the German benchmark runs on
-        dummy data, and for the walks' scores while the development
-        simulations are null.
+        null and nothing is stored.
         """
         files = {}
         evidence = f"{self.results}/evidence"
         stored = self.stored
-        if self.germany["real"]:
-            if self.pairing_synthetic_file() and self.pairing_germany_file():
-                files["si_copula"] = f"{evidence}/si-copula.csv"
-            if self.host_outputs:
-                files["copula_rho"] = (
-                    f"{evidence}/pairing/pairing-germany-rho.csv.gz"
-                )
-            elif stored.get("copula_rho"):
-                files["copula_rho"] = stored["copula_rho"]
         if where := self.rounds_dir:
             files["sim_diseases"] = f"{where}/report/sim-diseases.csv"
             files["sim_summaries"] = f"{evidence}/sim-summaries.csv"
@@ -293,6 +301,36 @@ class PaperFlow:
                 if stored.get(name):
                     files[name] = stored[name]
         return files
+
+    def ebola_files(self) -> dict[str, str]:
+        """Return the paper run's Ebola analyses, by evidence name.
+
+        randomwalknowcast's pairing scores, summarised, and its rolling
+        rho_p on the Ebola release backtest (rule pairing_ebola), and
+        Chronos-2's trajectories under each coupling (rule
+        coupling_ebola), and the
+        renewal variants compared on the rounds as submitted (rule
+        renewal_variants), which needs the round releases' ledger
+        (`submission_ledger`).
+        """
+        evidence = f"{self.results}/paper/evidence"
+        files = {
+            "si_copula": f"{evidence}/si-copula.csv",
+            "copula_rho": f"{evidence}/pairing/pairing-bdbv-rho.csv.gz",
+            "coupling": f"{evidence}/coupling.csv",
+        }
+        if self.submission_ledger():
+            files["renewal_variants"] = f"{evidence}/renewal-variants.csv"
+        return files
+
+    def ebola_evidence(self, mode: str) -> dict[str, str]:
+        """Return the evidence step's Ebola inputs, a paper run's only.
+
+        A development run holds the Ebola study out, so it has none.
+        """
+        if mode != "paper" or "ebola" not in self.studies(mode):
+            return {}
+        return self.ebola_files()
 
     @property
     def stored(self) -> Mapping[str, str]:
@@ -307,27 +345,10 @@ class PaperFlow:
     def host_outputs(self) -> bool:
         """Whether this run makes the hosts' outputs (`host_outputs`).
 
-        Pages sets it false: the German pairing sensitivity is read from
-        the stored copy, never run.
+        Pages sets it false: the German development table is read from
+        the stored copy, never made.
         """
         return bool(self.config.get("host_outputs", True))
-
-    def pairing_germany_file(self) -> str | None:
-        """Return the German pairing scores: made, stored or none."""
-        if self.host_outputs:
-            return f"{self.results}/evidence/pairing/pairing-germany.csv.gz"
-        return self.stored.get("pairing_germany")
-
-    def pairing_synthetic_file(self) -> str | None:
-        """Return the synthetic pairing scores: made, stored or none.
-
-        Rule pairing_synthetic makes them from the development
-        simulations; without those, the stored file stands in, and with
-        neither the copula figure waits on them.
-        """
-        if self.synthetic["simulations"].get("development"):
-            return f"{self.results}/evidence/pairing/pairing-synthetic.csv.gz"
-        return self.stored.get("pairing_synthetic")
 
     def realism_inputs(self) -> dict[str, Any]:
         """Return the realism step's inputs.
@@ -350,13 +371,44 @@ class PaperFlow:
     def progress_runs(self) -> list[str]:
         """Return the runs with a progress figure.
 
-        The live run and each comparison's run.
+        The live run, each comparison's run and each run of `progress`.
         """
         runs = [
             self.config.get("live_run"),
             *(self.config.get("comparisons") or {}).values(),
+            *(self.config.get("progress") or []),
         ]
         return list(dict.fromkeys(r for r in runs if r))
+
+    def selections(self) -> dict[str, int]:
+        """Return each progress run's reported checkpoint, once selected.
+
+        Read from the run's selection record under `runs_dir`
+        (`nowcastfoundation.selection`); none without `runs_dir`.
+        """
+        runs_dir = self.config.get("runs_dir")
+        if not runs_dir:
+            return {}
+        out = {}
+        for run in self.progress_runs():
+            record = read_selection(Path(runs_dir) / run / "train")
+            if record:
+                out[run] = int(record["n"])
+        return out
+
+    def selection_files(self) -> list[str]:
+        """Return the selection records `selections` reads, as inputs."""
+        runs_dir = self.config.get("runs_dir")
+        return [
+            f"{runs_dir}/{run}/train/{SELECTION_FILE}"
+            for run in self.selections()
+        ]
+
+    def selected_arg(self) -> str:
+        """Return the `paperpipe evidence` options naming each selection."""
+        return " ".join(
+            f"--selected {run}={n}" for run, n in self.selections().items()
+        )
 
     def progress_files(self, run: str) -> dict[str, str]:
         """Return a run's progress tables: made, stored or none.
@@ -367,15 +419,27 @@ class PaperFlow:
         checkpoints it has saved. Without it, the copies the hosts
         published (`paperpipe.stored`), those that exist, which leave out
         the BDBV check. With neither, none, and the figure's panels say so.
+        With `runs_dir`, also the run's selection record once it exists,
+        whose reported checkpoint the figure marks.
         """
         if runs_dir := self.config.get("runs_dir"):
             where = f"{runs_dir}/{run}/reports"
-            return {
+            files = {
                 "loss": f"{where}/progress/loss.csv",
                 "seven_day": f"{where}/progress/seven-day.csv",
                 "bdbv": f"{where}/progress/bdbv.csv",
                 "horizons": f"{where}/horizon-scores.csv",
             }
+            # A simulated run's checkpoints on its validation simulations
+            # (workflow rule validation_scores).
+            entry = (self.config.get("runs") or {}).get(run) or {}
+            if entry.get("data") != "real":
+                files["validation"] = f"{where}/validation-scores.csv"
+            # Its selection once recorded: the reported checkpoint.
+            chosen = Path(runs_dir) / run / "train" / SELECTION_FILE
+            if chosen.exists():
+                files["selection"] = str(chosen)
+            return files
         stored = self.stored.get("progress")
         if not stored:
             return {}
@@ -459,19 +523,19 @@ class PaperFlow:
         """Return the German units our development table stacks.
 
         The reference unit (randomwalknowcast and zero-shot Chronos-2,
-        rule score_germany) and the final run's final checkpoint's unit
-        (rule score_run_germany), the checkpoint the `_ft` models load;
-        the reference alone without a final run. Their done stamps are
-        the rule's inputs.
+        rule score_germany) and the final run's reported checkpoint's
+        unit (rule score_run_germany), the checkpoint the `_ft` models
+        load; the reference alone until that checkpoint is selected.
+        Their done stamps are the rule's inputs.
         """
         units = [f"{self.germany['units']}/{REFERENCE}"]
-        if run := self.config.get("final_run"):
-            n = _final_prefix(self.config)
+        n = self.config.get("finetuned_selected")
+        if (run := self.config.get("final_run")) and n is not None:
             units.append(f"{run}/scores/{GERMANY_UNIT}/n{n}")
         return units
 
     def finetuned_inputs(self) -> list[str]:
-        """Return the final checkpoint's release record, if there is a run.
+        """Return the reported checkpoint's release record, once selected.
 
         Only the final run's own checkpoint, so no other run is an input.
         """
@@ -479,7 +543,7 @@ class PaperFlow:
         return [record] if record else []
 
     def finetuned_env(self) -> str:
-        """Return the environment setting that loads the final checkpoint.
+        """Return the environment setting that loads the reported checkpoint.
 
         Its segment folder as `BDBV_CHRONOS_FT`, which every `_ft` model
         loads; empty while the fine-tuned models are pending.
@@ -489,20 +553,52 @@ class PaperFlow:
             return ""
         return f"{FINETUNED_ENV}={Path(record).parent}"
 
+    def realdata_inputs(self) -> list[str]:
+        """Return the real-data run's reported release record, once selected.
+
+        An input of each rule that runs `foundation_real`.
+        """
+        record = self.config.get("realdata_record")
+        return [record] if record else []
+
+    def realdata_env(self) -> str:
+        """Return the environment setting that loads the real-data checkpoint.
+
+        Its segment folder as `BDBV_CHRONOS_REAL`, which registers and
+        loads `foundation_real`; empty while it is pending, when the
+        pin in `finetune.toml` (`realdata`) is used, if any.
+        """
+        record = self.config.get("realdata_record")
+        if not record:
+            return ""
+        return f"{REALDATA_ENV}={Path(record).parent}"
+
     def ebola_draws_models(self) -> list[str]:
         """Return the models the paper's own Ebola backtest runs.
 
         `backtest_models`, less the fine-tuned ones while the final run
-        has no checkpoint, as for the synthetic runner. `foundation` is
-        not among them: it is a stored model, so `bdbvhub backtest` never
-        runs it and its forecasts are the fit store's.
+        has no checkpoint, as for the synthetic runner, and less
+        `foundation_real` while the real-data run has none. `foundation`
+        is run there too (`ebola_draws_command`), not read from the fit
+        store.
         """
-        models = list(self.ebola["backtest_models"])
-        if self.config.get("finetuned_record"):
-            return models
         from nowcasteval.labels import FINETUNED
 
-        return [m for m in models if m not in FINETUNED]
+        models = list(self.ebola["backtest_models"])
+        if not self.config.get("finetuned_record"):
+            models = [m for m in models if m not in FINETUNED]
+        if not self.config.get("realdata_record"):
+            models = [m for m in models if m != REAL_MODEL]
+        return models
+
+    def ebola_draws_command(self) -> str:
+        """Return the command of the paper's own Ebola backtest.
+
+        `bdbvhub backtest`'s options, run by `paper/scripts/ebola_backtest.py`
+        (`bdbvhub.cli.paper_backtest`), which runs the stored fine-tuned
+        model itself.
+        """
+        return f"{PYTHON} paper/scripts/ebola_backtest.py"
 
     def ebola_site_models(self) -> list[str]:
         """Return the models the site's release backtest file is made with.
@@ -513,7 +609,7 @@ class PaperFlow:
         """
         from nowcasteval.labels import FINETUNED
 
-        chronos = {*FINETUNED, *FINETUNED.values()}
+        chronos = {*FINETUNED, *FINETUNED.values(), REAL_MODEL}
         return [m for m in self.ebola["backtest_models"] if m not in chronos]
 
     def synthetic_models_arg(self) -> str:
@@ -604,6 +700,16 @@ class PaperFlow:
         if not self.ebola.get("round_releases"):
             return None
         return f"{self.results}/evidence/round-releases.csv.gz"
+
+    def submission_ledger(self) -> str | None:
+        """Return the ledger's table the round releases were read with.
+
+        Which model went out under each hub id each round, which rule
+        round_releases keeps beside its samples.
+        """
+        if not self.round_releases():
+            return None
+        return f"{self.results}/evidence/submissions.csv"
 
     def source_files(self, w: Wildcards) -> list[str]:
         """Files a study's real data come from, built by other rules."""
@@ -752,13 +858,35 @@ class PaperFlow:
             for s in self.studies(w.mode)
         ]
 
+    def _summary_selections(self) -> dict[str, str]:
+        """Return the final and real-data runs' selection records that exist."""
+        out = {}
+        for name, key in (
+            ("finetuned", "final_run"),
+            ("realdata", "realdata_run"),
+        ):
+            if run := self.config.get(key):
+                record = Path(run) / "train" / SELECTION_FILE
+                if record.exists():
+                    out[name] = str(record)
+        return out
+
+    def summary_selections(self) -> list[str]:
+        """Return the selection records the summary quotes, as inputs."""
+        return list(self._summary_selections().values())
+
     def summary_args(self) -> str:
         """Return the `paperpipe summary` options the config sets."""
         record = self.config.get("finetuned_record")
         ft = f"--finetuned-record {record}" if record else ""
         prefixes = " ".join(str(n) for n in _prefixes(self.config))
+        chosen = "".join(
+            f" --{name}-selection {path}"
+            for name, path in self._summary_selections().items()
+        )
         return (
             f"{ft} --realdata-after {self.realdata_after} --prefixes {prefixes}"
+            f"{chosen}"
         )
 
     def held_out_placeholders(self, w: Wildcards) -> str:

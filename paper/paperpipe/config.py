@@ -283,14 +283,30 @@ _FINETUNED = re.compile(
 also at a checkpoint size (`_n<outbreaks>`)."""
 
 
+def check_finetuned(config: Mapping[str, Any], mode: str) -> None:
+    """Raise if a paper run would leave the fine-tuned models out.
+
+    With a final run but no reported checkpoint yet (no
+    `finetuned_record`, as before the workflow's `select_checkpoint`), a
+    development run leaves them pending; a paper run fails.
+    """
+    waiting = config.get("final_run") and not config.get("finetuned_record")
+    if mode == "paper" and waiting:
+        raise ValueError(
+            f"The paper run needs {config['final_run']}'s reported "
+            "checkpoint; run the workflow's select_checkpoint rule."
+        )
+
+
 def keep_finetuned(
     forecasts: pd.DataFrame, config: Mapping[str, Any]
 ) -> pd.DataFrame:
-    """Leave out the fine-tuned models while there is no final run.
+    """Leave out the fine-tuned models until their checkpoint is chosen.
 
-    The paper's fine-tuned models load the final run's final checkpoint,
-    whose release record is `finetuned_record` in the config. With no
-    final run, their rows are pending.
+    The paper's fine-tuned models load the final run's reported
+    checkpoint, whose release record is `finetuned_record` in the
+    config. With no final run, or before its selection, their rows are
+    pending.
     """
     if config.get("finetuned_record"):
         return forecasts

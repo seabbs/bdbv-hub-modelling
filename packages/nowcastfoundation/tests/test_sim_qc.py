@@ -62,3 +62,34 @@ def test_the_qc_lists_every_structure_factor():
     ):
         assert factor in CELL
         assert factor in GRID["factors"]
+
+
+def test_withdrawals_do_not_count_as_negative_delays(tmp_path):
+    # Each day 100 cases on the day and 10 at 3 days, 60 withdrawn at 40
+    # days: the delays are the reported cases', the withdrawals apart.
+    from nowcastfoundation.finetune.qc import summaries
+
+    rows = []
+    for i in range(14):
+        ref = pd.Timestamp("2026-01-01") + pd.Timedelta(days=i)
+        for delay, count in ((0, 100), (3, 10), (40, -60)):
+            rep = ref + pd.Timedelta(days=delay)
+            rows.append(
+                {
+                    "outbreak": "1-0001-1",
+                    "timestep": "day",
+                    "location": "P01",
+                    "reference_date": ref.strftime("%Y-%m-%d"),
+                    "report_date": rep.strftime("%Y-%m-%d"),
+                    "count": count,
+                }
+            )
+    pd.DataFrame(rows).to_csv(tmp_path / "counts-1.csv.gz", index=False)
+    pd.DataFrame({"outbreak": ["1-0001"], "revisions": ["yes"]}).to_csv(
+        tmp_path / "settings-1.csv", index=False
+    )
+    row = summaries(tmp_path).iloc[0]
+    assert abs(row["delay_mean_days"] - 30 / 110) < 1e-9
+    assert row["reported_within_7d"] == 1.0
+    assert row["delay_q99_days"] == 3
+    assert abs(row["withdrawn_share"] - 60 / 50) < 1e-9

@@ -6,16 +6,28 @@
 # Simulation rounds to make or read, as round numbers.
 rounds: []
 
+# Endpoint outputs (nowcastutils.endpoints): checkpoints, the
+# `chronos-main` record, the paper's stored input sets and a locally made
+# fit store. No step uploads them: each writes under `local_root`, in
+# `<local_root>/<release tag>/`, and the `task workflow:release-*`
+# commands upload on purpose. Readers take them from `source`: `local`
+# (the local root only), `release` (the releases only) or
+# `local-then-release`. BDBV_OUTPUT_SOURCE and BDBV_LOCAL_ROOT in the
+# environment override these.
+endpoints:
+  source: local-then-release
+  local_root: output/endpoints
+
 # The grid's rounds, validation and test rounds and training sources: a
 # run takes these unless `finetune` sets them. The trainer monitors the
 # validation round; the test round is fresh seeds, never trained on or
 # monitored, and scored only for the final model. A round's number sets
 # its seeds and its release `sims-r<N>`, so a round is never simulated
 # twice (flowlib.grids): the grid validates on round 33, trains on 34 to
-# 37 and tests on 38.
+# 37 and 39 to 42 and tests on 38.
 grid_rounds:
-  # Six rounds of 800 for 4,800 simulations, not the test round (38).
-  rounds: [34, 35, 36, 37, 39, 40]
+  # Eight rounds of 800 for 6,400 simulations, not the test round (38).
+  rounds: [34, 35, 36, 37, 39, 40, 41, 42]
   validation_round: 33
   test_round: 38
   topup_round: null
@@ -46,11 +58,11 @@ simulate:
 finetune:
   # The continuous run, one training
   # segment per prefix (`--until`), in <RUN>/train/n<N>/. Every
-  # fine-tuned setting trains on the same 3,200 simulations, its grid's
-  # four training rounds, so they compare fairly, with checkpoints
+  # fine-tuned setting trains on the same 6,400 simulations, its grid's
+  # eight training rounds, so they compare fairly, with checkpoints
   # doubling from 100.
-  prefixes: [100, 200, 400, 800, 1600, 3200, 4800]
-  outbreaks: 4800
+  prefixes: [100, 200, 400, 800, 1600, 3200, 4800, 6400]
+  outbreaks: 6400
   # Training seeds: the rounds' batches in seed order, or a fixed list
   # from `seed_file` (one seed a line, in order). The validation round is
   # one whole grid block, and the grid's training rounds the blocks
@@ -81,6 +93,15 @@ finetune:
   # machine with less GPU memory sets it lower (CHECKPOINT_ABOVE in
   # config/local.env, or --config finetune.checkpoint_above=N).
   checkpoint_above: 733
+  # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
+  # weights and the loss kept fp32), or auto, the device's mixed
+  # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
+  # it) and fp32 elsewhere. Mixed precision enters the settings hash;
+  # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
+  # 60 steps a minute against fp32's 45, with held-out loss 0.0003 from
+  # fp32's on the same seed, against 0.0027 between two fp32 seeds,
+  # so auto is the default.
+  precision: auto
   # Most series in a training or held-out block: the block capacity of
   # the smallest GPU that trains, measured with every block checkpointed,
   # with a margin. A whole system over it is cut into views that each fit
@@ -120,12 +141,12 @@ finetune:
   # without their lag series, so the context ends at the last complete
   # step). Ragged adds nothing to the settings hash.
   layout: ragged
-  # The release layer's file (null: none): late release starts and the
-  # release cadences, drawn per block at fine-tune time from the
-  # simulations already made
-  # (packages/nowcastfoundation/config/finetune/release-layer.yaml, a
-  # proposal). Unset adds nothing to the settings hash.
-  release_layer: null
+  # The release layer's file (null: none): late release starts, blocks
+  # with no lag series, lag count jitter and the release cadences, drawn
+  # per block at fine-tune time from the simulations already made
+  # (packages/nowcastfoundation/config/finetune/release-layer.yaml). Part
+  # of the recipe, so every run trains with it.
+  release_layer: packages/nowcastfoundation/config/finetune/release-layer.yaml
   # Real-data blocks mixed into the training stream, spread over its
   # chunks (null: none). `germany`: the German triangle's reports before
   # the first scored German date (packages/nowcastgermany/config/germany.toml),
@@ -147,7 +168,7 @@ finetune:
   # checkpoint n<N>.
   data: simulations
   # Part of the settings hash: changing it changes every checkpoint's hash.
-  note: 4,800 simulations, 32 cuts
+  note: 6,400 simulations, 32 cuts
   # The checkpoint checked against zero-shot on the held-out simulations.
   check_at: 800
 
@@ -156,47 +177,48 @@ finetune:
 # and keeps its files in <ROOT>/runs/<name>/ (flowlib.runs). Every run
 # takes the same rules through the {run} wildcard.
 runs:
-  runa: {}
-  # Run A without the attention biases (the paper's slots comparison,
-  # paper/workflow/config.yaml `comparisons`).
-  noslots: {series_bias: false}
-  # Run A with only some of the attention biases: the same-place bias
-  # alone, and the parent and child biases alone (the paper's attention
-  # bias setups, with noslots).
-  sameonly: {bias_pairs: [same]}
-  parentonly: {bias_pairs: [up, down]}
-  # Run A on complete counts, without lag series (the paper's delays
-  # comparison).
+  # The fine-tuned model.
+  finetuned: {}
+  # The recipe without the attention biases (the paper's attention bias
+  # setups, paper/workflow/config.yaml `comparisons`).
+  nobiases: {series_bias: false}
+  # The recipe with only some of the attention biases: the same-place
+  # bias alone, and the parent and child biases alone.
+  sameplace: {bias_pairs: [same]}
+  parentchild: {bias_pairs: [up, down]}
+  # The recipe on complete counts, without delay information.
   nodelays: {layout: complete}
-  # Run A with the German real-data blocks mixed in: simulations and
-  # German data (the paper's `realdata` comparison). Not the real-only
-  # run below.
-  realdata: {real_training: germany}
   # Chronos-2 fine-tuned on real data alone (`foundation_real`, the SI's
-  # "Fine-tuning on real data"): Run A's recipe, layout and attention
-  # biases on the German development half and the BDBV releases. It
-  # trains in passes to Run A's steps (its final checkpoint's 82,040,
-  # chronos-slots-66a7a630d729), at most 20 passes, with checkpoints at
-  # 1/8, 1/4, 1/2 and all of them; the final one is reported, with no
-  # choice on real data. Its final checkpoint is released as realdata-ft-<hash>, which `realdata` in
-  # packages/nowcastfoundation/config/finetune.toml pins. One target
-  # cuts, trains, scores and publishes it: `task workflow:finetune-realonly`
-  # (rule finetune_realonly). The paper's `realonly` comparison.
-  realonly:
+  # "Fine-tuning on real data"): the recipe, layout and attention biases
+  # on the German development half and the BDBV releases. It trains in
+  # passes to the fine-tuned model's steps: those of the final checkpoint
+  # of the run `steps_from` names, an input of each checkpoint, so it
+  # trains after that run (`target_steps`, 82,040, an earlier fine-tuned
+  # run's final steps, only while that checkpoint is missing), at most 20
+  # passes, with checkpoints at 1/8, 1/4, 1/2 and all of them. It reports
+  # the one with the lowest loss on its validation dates, the last
+  # German nowcast dates after a purge gap (finetune.toml
+  # `validation_dates`, `purge_days`; select_checkpoint), staged locally
+  # as realdata-ft-<hash>, and
+  # released by hand as checkpoint-realdata
+  # (`task workflow:release-checkpoint RUN=realdata`),
+  # which `realdata` in packages/nowcastfoundation/config/finetune.toml
+  # pins. One target cuts, trains, scores and stages it:
+  # `task workflow:finetune-realdata` (rule finetune_realdata). Not in
+  # `train_runs`.
+  realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
+    steps_from: finetuned
     target_steps: 82040
     max_passes: 20
     eval: local
     note: real data alone, German development half and BDBV releases
-  # Run B: Run A's recipe with the release
-  # layer (late release starts and the weekly-release share).
-  runb: {release_layer: packages/nowcastfoundation/config/finetune/release-layer.yaml}
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs: [runa, noslots]
+train_runs: [finetuned, nobiases, sameplace, parentchild, nodelays]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), held-out evaluation, backtests (German, Ebola), hub
@@ -212,9 +234,11 @@ score:
   # Checkpoints to score, as labels (`<hash>`, `slots-<hash>`); null takes
   # every checkpoint released from `published_from` (rule release_list).
   # Only checkpoints of the current run, released after this time, are
-  # scored. Earlier checkpoints' cached rows stay in the tables.
+  # scored. Earlier checkpoints' cached rows stay in the tables. Set after
+  # the runs were renamed and the release layer joined the recipe, so no
+  # checkpoint of the old runs is scored.
   labels: null
-  published_from: "2026-11-19T15:00:00Z"
+  published_from: "2026-11-28T00:00:00Z"
   # Checkpoints left out, by label.
   skip: []
   # Labels scored beside every checkpoint: randomwalknowcast and zero-shot
@@ -236,6 +260,14 @@ score:
   # and the held-out evaluation: an 8 GB GPU runs out of memory on a
   # unit and is slower than two CPU workers.
   device: cpu
+  # Each checkpoint's WIS on the first `outbreaks` simulations of its
+  # run's validation round, as the paper scores its studies, at
+  # `samples` draws per forecast (rules validation_synthetic,
+  # validation_scores): for reporting and the checkpoint curves, not to
+  # choose the reported checkpoint.
+  validation:
+    outbreaks: 90
+    samples: 100
 
 hub_rounds:
   # The hub rounds report (rules/report.smk): our last this many submitted
@@ -278,11 +310,11 @@ dashboard:
   # (`paper_model`, default the fine-tuned model) then ", <variant>".
   # A run not named here is "<model> - <its grid> grid".
   run_names:
-    noslots: {variant: no attention bias}
+    nobiases: {variant: no attention biases}
+    sameplace: {variant: same place only}
+    parentchild: {variant: parent and child only}
     nodelays: {paper_model: foundation_complete}
-    realdata: {variant: synthetic and German data}
-    realonly: {paper_model: foundation_real}
-    runb: {variant: release layer}
+    realdata: {paper_model: foundation_real}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each
@@ -322,10 +354,10 @@ dashboard:
   exclude: {hashes: []}
   # The checkpoint scores' rule shown.
   rule: own-quantile-wis_crps-1000-common
-  # Held out of model development: BDBV (Ebola) is entirely held out for
-  # the paper, so no panel, selector, table or mailbox line shows its
-  # scores or nowcasts; so are the German held-out half and the grid's
-  # test round.
+  # Not shown: BDBV (Ebola), so no panel, selector, table or mailbox
+  # line shows its scores or nowcasts (its checkpoints' scores are on
+  # the BDBV check pages); nor the German held-out half and the grid's
+  # test round, which are held out of model development.
   # Datasets and score studies by key; mailbox lines matching `mail`.
   held_out:
     datasets: [bdbv]

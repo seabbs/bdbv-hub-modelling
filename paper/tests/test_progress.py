@@ -68,7 +68,9 @@ def _titles(fig) -> list[str]:
 
 
 def test_the_figure_has_each_standard_panel() -> None:
-    fig = progress_figure(_loss(), _horizons(), _seven_day(), None, run="runa")
+    fig = progress_figure(
+        _loss(), _horizons(), _seven_day(), None, run="finetuned"
+    )
     titles = _titles(fig)
     assert titles[:3] == ["Loss", "7-day check", "BDBV check, relative CRPS"]
     # One German row per part of the horizons, as the checkpoint curve.
@@ -87,7 +89,7 @@ def test_a_run_on_real_data_alone_is_drawn_by_its_share_of_training() -> None:
         {"n100": "n500", "n200": "n1000"}
     )
     rows["outbreaks"] = 0
-    fig = progress_figure(_loss(), rows, _seven_day(), None, run="realonly")
+    fig = progress_figure(_loss(), rows, _seven_day(), None, run="realdata")
     german = [
         ax for ax in fig.get_axes() if ax.get_title().startswith("germany")
     ]
@@ -142,15 +144,86 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
     }
     for name, frame in files.items():
         frame.to_csv(tmp_path / f"{name}.csv", index=False)
-    out = tmp_path / "si" / "progress-runa.png"
+    out = tmp_path / "si" / "progress-finetuned.png"
     main(
         [
             "progress",
             *(a for n in files for a in (f"--{n}", str(tmp_path / f"{n}.csv"))),
             "--title",
-            "runa",
+            "finetuned",
             "--out",
             str(out),
         ]
     )
     assert out.stat().st_size > 0
+
+
+def test_the_reported_checkpoint_is_marked() -> None:
+    # The checkpoint the run reports, its lowest held-out loss.
+    fig = progress_figure(
+        _loss(), _horizons(), _seven_day(), None, run="finetuned", reported=100
+    )
+    loss = fig.get_axes()[0]
+    assert any("reported" in t.get_text() for t in loss.texts)
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), None)
+    assert not any("reported" in t.get_text() for t in fig.get_axes()[0].texts)
+
+
+def test_the_cli_reads_the_run_s_selection(tmp_path: Path) -> None:
+    import json
+
+    from paperpipe.__main__ import main
+
+    loss = tmp_path / "loss.csv"
+    _loss().to_csv(loss, index=False)
+    chosen = tmp_path / "selected.json"
+    chosen.write_text(json.dumps({"n": 100, "checkpoint": "n100"}))
+    out = tmp_path / "fig.png"
+    main(
+        [
+            "progress",
+            "--loss",
+            str(loss),
+            "--selection",
+            str(chosen),
+            "--out",
+            str(out),
+        ]
+    )
+    assert out.stat().st_size > 0
+
+
+def _validation() -> pd.DataFrame:
+    rows = []
+    for part in ("all", "nowcast", "forecast"):
+        for level in ("all", "national", "places"):
+            for ck, n, rel in (("zero-shot", 0, 1.0), ("n100", 100, 0.8)):
+                rows.append(
+                    {
+                        "run": "finetuned",
+                        "checkpoint": ck,
+                        "outbreaks": n,
+                        "model": "foundation",
+                        "horizons": part,
+                        "level": level,
+                        "n": 10,
+                        "wis": 2 * rel,
+                        "rel_wis": rel,
+                        "coverage_50": 0.5,
+                        "coverage_90": 0.9,
+                    }
+                )
+    return pd.DataFrame(rows)
+
+
+def test_the_validation_wis_is_drawn_by_checkpoint() -> None:
+    # Each checkpoint's WIS on the validation simulations, by
+    # part of the horizons, relative to zero-shot.
+    fig = progress_figure(
+        _loss(), _horizons(), _seven_day(), None, validation=_validation()
+    )
+    titles = _titles(fig)
+    for part in ("every horizon", "nowcasts", "forecasts"):
+        assert f"Validation WIS, {part}" in titles
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), None)
+    assert not any(t.startswith("Validation WIS") for t in _titles(fig))

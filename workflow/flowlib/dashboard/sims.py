@@ -174,7 +174,7 @@ CURVES = (
 )
 """Each simulation's curves (`flowlib.delay_structure.curves`)."""
 
-CACHE_VERSION = 5
+CACHE_VERSION = 6
 """The batch summaries' version: a cached summary of another is redone."""
 
 
@@ -204,8 +204,9 @@ def _derived(rows: pd.DataFrame) -> tuple[dict[str, float], dict[str, Any]]:
     delay over the series, by weekday of reference, the release weekdays
     and the gaps between releases.
     """
-    total = float(rows["count"].sum()) or 1.0
-    by_delay = rows.groupby("delay")["count"].sum()
+    # Net count by delay, net withdrawals dropped (`_delays`).
+    by_delay = _delays(rows)
+    total = float(by_delay.sum()) or 1.0
     reports = np.sort(rows["rep"].unique())
     days = (reports[-1] - reports[0]) / np.timedelta64(1, "D") + 1
     gaps = np.diff(reports) / np.timedelta64(1, "D")
@@ -241,8 +242,23 @@ def _derived(rows: pd.DataFrame) -> tuple[dict[str, float], dict[str, Any]]:
     return stats | ds.scalars(st), ds.curves(st)
 
 
+def _delays(rows: pd.DataFrame) -> pd.Series:
+    """Return the net count at each delay, net withdrawals dropped.
+
+    The delay summaries' counts (as `flowlib.delay_structure`): a
+    withdrawal is not a case reported at its delay. The withdrawals are
+    the `withdrawn` statistic.
+    """
+    return rows.groupby("delay")["count"].sum().clip(lower=0).sort_index()
+
+
 def _summary(rows: pd.DataFrame) -> tuple[dict[str, float], list[int], str]:
-    """Return a simulation's statistics, weekly counts and first date."""
+    """Return a simulation's statistics, weekly counts and first date.
+
+    The mean delay and the share within 7 days are of the net count at
+    each delay (`_delays`); `withdrawn` is the negative updates over the
+    final count.
+    """
     first = rows["ref"].min()
     total = float(rows["count"].sum())
     week = (rows["ref"] - first).dt.days // 7
@@ -250,6 +266,9 @@ def _summary(rows: pd.DataFrame) -> tuple[dict[str, float], list[int], str]:
     series = weekly.reindex(range(int(week.max()) + 1), fill_value=0)
     peak = int(np.argmax(series.to_numpy()))
     weighted = total if total else 1.0
+    by_delay = _delays(rows)
+    reported = float(by_delay.sum()) or 1.0
+    at = by_delay.index.to_numpy()
     stats = {
         "cases": int(total),
         "strata": int(rows["location"].nunique()),
@@ -257,13 +276,12 @@ def _summary(rows: pd.DataFrame) -> tuple[dict[str, float], list[int], str]:
         "weeks": len(series),
         "peak": int(series.max()),
         "peak_at": _round(peak / max(len(series) - 1, 1), 3),
-        "delay": _round(
-            float((rows["count"] * rows["delay"]).sum()) / weighted
-        ),
-        "within7": _round(
-            float(rows.loc[rows["delay"] < 7, "count"].sum()) / weighted, 3
-        ),
+        "delay": _round(float((at * by_delay).sum()) / reported),
+        "within7": _round(float(by_delay[at < 7].sum()) / reported, 3),
         "negative": _round(float((rows["count"] < 0).mean()), 3),
+        "withdrawn": _round(
+            float(-rows["count"].clip(upper=0).sum()) / weighted, 3
+        ),
     }
     return stats, [int(v) for v in series], first.strftime("%Y-%m-%d")
 
@@ -545,8 +563,8 @@ def _detail(
         .reindex(dates, fill_value=0)
         .fillna(0)
     )
-    total = rows["count"].sum() or 1
-    by_delay = rows.groupby("delay")["count"].sum()
+    by_delay = _delays(rows)
+    total = by_delay.sum() or 1
     by_delay = by_delay.reindex(
         range(int(by_delay.index.max()) + 1), fill_value=0
     )

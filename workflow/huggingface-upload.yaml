@@ -1,0 +1,6 @@
+# Over workflow/config.yaml for `task workflow:publish-hf UPLOAD=true`:
+# `publish_hf` uploads to the Hub repository ([huggingface] repo in
+# packages/nowcastfoundation/config/finetune.toml) instead of only
+# writing its folder.
+huggingface:
+  dry_run: false

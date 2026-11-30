@@ -151,7 +151,7 @@ EVALUATION_PRIORITY = 50
 `Scoring.evaluation_priority`): below the next segment's batches, above
 the references, scoring and other batches, so the dashboard's validation
 loss comes first among the CPU jobs. No release or check waits for it;
-it joins the checkpoint's release when done (`release_held_out`)."""
+it joins the checkpoint's staged folder when done."""
 
 REFERENCE_PRIORITY = 30
 """The references' job priority: below the trainer, above every
@@ -403,12 +403,45 @@ def fits(
     budget: Mapping[str, int],
     running: Sequence[Mapping[str, int]],
 ) -> bool:
-    """Whether a job needing `need` fits beside `running` in `budget`."""
+    """Whether a job needing `need` fits beside `running` in `budget`.
+
+    On a worker that keeps `trainer_cores` (`keep_trainer_cores`), the
+    jobs beside the trainer (their `side_cores`, `need`) share its cores
+    less the trainer's, each claiming at most all of them, as
+    `side_cores=min(threads, side)` does under `single`; a trainer
+    claims none of them. Where the trainer's cores leave no side core,
+    nothing is kept, as `machine.side_cores` does.
+    """
+    room = dict(budget)
+    side = budget["cores"] - budget.get("trainer_cores", budget["cores"])
+    if side >= 1:
+        room["side_cores"] = side
+
+    def claim(job: Mapping[str, int], k: str) -> int:
+        got = job.get(k, 0)
+        return min(got, room[k]) if k == "side_cores" else got
+
     return all(
-        need.get(k, 0) + sum(r.get(k, 0) for r in running) <= budget[k]
-        for k in ("cores", "mem_mb", "gpu")
-        if k in budget
+        claim(need, k) + sum(claim(r, k) for r in running) <= room[k]
+        for k in ("cores", "mem_mb", "gpu", "side_cores")
+        if k in room
     )
+
+
+def keep_trainer_cores(
+    budgets: Mapping[str, Mapping[str, int]], train: str | None
+) -> dict[str, dict[str, int]]:
+    """Return the budgets with `trainer_cores` kept on `train` alone.
+
+    `train` is the worker the `train` group maps to (`groups`); with
+    none, or `any`, no worker keeps cores for a trainer.
+    """
+    return {
+        name: {
+            k: v for k, v in b.items() if k != "trainer_cores" or name == train
+        }
+        for name, b in budgets.items()
+    }
 
 
 def place(
@@ -531,7 +564,7 @@ def budget_of(
     This machine's, from `cfg`, for a local worker in this checkout.
     """
     if worker.local and Path(worker.checkout) == Path(checkout):
-        return {**machine.budget(cfg), "gpu": machine.gpu_slots(cfg)}
+        return machine.worker_budget(cfg)
     cmd = f"cd {shlex.quote(worker.checkout)} && "
     cmd += "python3 workflow/flowlib/machine.py budget"
     got = subprocess.run(
@@ -619,6 +652,8 @@ def _profile_args(
                     " left out of the pool",
                     file=sys.stderr,
                 )
+        train = groups(cfg, list(found)).get("train")
+        budgets = keep_trainer_cores(budgets, train)
         state = state_dir(checkout)
         state.mkdir(parents=True, exist_ok=True)
         (state / "budgets.json").write_text(json.dumps(budgets) + "\n")
@@ -690,12 +725,18 @@ def read_jobscript(text: str) -> tuple[dict, list[str]]:
 
 
 def need(job: Mapping) -> dict[str, int]:
-    """Return a job's cores, memory (MB) and GPUs."""
+    """Return a job's cores, memory (MB), GPUs and `side_cores`.
+
+    `side_cores`, the cores it takes beside the trainer (`fits`), is its
+    threads, or 0 for a trainer (`GPU_RULES`).
+    """
     res = job.get("resources", {})
+    cores = int(job.get("threads", 1))
     return {
-        "cores": int(job.get("threads", 1)),
+        "cores": cores,
         "mem_mb": int(res.get("mem_mb", 0)),
         "gpu": int(res.get("gpu", 0)),
+        "side_cores": 0 if job.get("rule") in GPU_RULES else cores,
     }
 
 

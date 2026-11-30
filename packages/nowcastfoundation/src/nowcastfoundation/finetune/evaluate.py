@@ -379,21 +379,64 @@ def pack(data: Any, budget: int) -> list[list[int]]:
     return groups
 
 
+def seen_steps(context: Any) -> int:
+    """Return a block's context steps from its first observed value on.
+
+    Of the `ft.CONTEXT` steps before its future columns; the steps
+    before are missing in every row, which `stream.trim_context` cuts
+    from a batch whose blocks all have them.
+    """
+    past = np.asarray(context[:, : ft.CONTEXT])
+    seen = ~np.isnan(past).all(axis=0)
+    return int(past.shape[1] - seen.argmax()) if seen.any() else 0
+
+
+def by_width(data: Any) -> list[list[int]]:
+    """Return batches of blocks of one length and like observed context.
+
+    Within each prediction length (`stream.ByLength`), blocks from the
+    fewest observed steps (`seen_steps`) up, each batch filled while its
+    series stay within the batch size; a block over it runs alone. A
+    batch's context is its widest block's, and group attention runs over
+    all its series, so on a CPU, where the forward pass is the time,
+    this does less work than the trainer's batches (`ByLength.plan`),
+    which mix them in order and may run over the batch size. Row losses
+    are by row, so the losses are the same to float rounding.
+    """
+    groups: list[list[int]] = []
+    for length in data.data:
+        idx = [i for i, n in enumerate(data.lengths) if n == length]
+        rows = {i: int(data.inputs[i]["context"].shape[0]) for i in idx}
+        steps = {i: seen_steps(data.inputs[i]["context"]) for i in idx}
+        group: list[int] = []
+        used = 0
+        for i in sorted(idx, key=lambda k: (steps[k], rows[k], k)):
+            if group and used + rows[i] > data.batch_size:
+                groups.append(group)
+                group, used = [], 0
+            group.append(i)
+            used += rows[i]
+        if group:
+            groups.append(group)
+    return groups
+
+
 def plan(data: Any, budget: int | None) -> list[list[int]]:
     """Return a held-out pass's batches of `data` (`fs.ByLength`).
 
-    The trainer's batches (`ByLength.plan`) without a `budget`, else
-    blocks packed to it (`pack`).
+    Blocks of like context within the batch size (`by_width`) without a
+    `budget`, else blocks packed to it (`pack`).
     """
-    return data.plan() if budget is None else pack(data, budget)
+    return by_width(data) if budget is None else pack(data, budget)
 
 
 def eval_budget(device: str) -> int | None:
     """Return a held-out batch's series x tokens on `device`, or None.
 
     On CUDA the backend's pass budget (`backends.chronos2.pass_budget`),
-    so a batch fills the device; elsewhere None, for the trainer's
-    batches (`stream.ByLength`), as larger ones gain nothing on a CPU.
+    so a batch fills the device; elsewhere None, for batches of like
+    context within the batch size (`by_width`), as larger ones gain
+    nothing on a CPU.
     """
     from nowcastfoundation.backends.chronos2 import pass_budget
 
