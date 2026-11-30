@@ -129,6 +129,16 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
         if runs_dir
     }
 
+    # The checkpoint the `_ft` models loaded: its record and settings, so
+    # a build with no run keeps their rows and names it (`overlay`).
+    checkpoint = {}
+    if record := config.get("finetuned_record"):
+        segment = Path(record).parent
+        checkpoint = {
+            f"checkpoint/{segment.name}/{name}": str(segment / name)
+            for name in ("published.json", "settings.json")
+        }
+
     def file_of(name: str) -> str | None:
         entry = evidence.get(name) or {}
         return entry.get("file")
@@ -141,6 +151,7 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
         },
         "finetune": {
             **progress,
+            **checkpoint,
             "comparison.csv": file_of("checkpoint_scores"),
             "compare-daily.csv": file_of("compare_daily"),
             "block-combinations.csv": file_of("block_combinations"),
@@ -274,6 +285,9 @@ def overlay(folders: Mapping[str, Path]) -> dict[str, Any]:
             config["stored"]["examples"] = str(folder / "examples")
         if (folder / "progress").is_dir():
             config["stored"]["progress"] = str(folder / "progress")
+        # The checkpoint the stored `_ft` forecasts loaded, as a pin.
+        for record in sorted(folder.glob("checkpoint/n*/published.json")):
+            config["finetuned_pin"] = str(record.parent)
         for name, (block, key) in STORED.items():
             path = folder / name
             if not path.is_file():

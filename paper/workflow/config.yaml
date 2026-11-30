@@ -19,6 +19,12 @@ studies: [synthetic, germany, ebola]
 # no selection yet, leaves the fine-tuned forecasts pending (a paper run
 # fails instead).
 final_run: $ROOT/runs/finetuned
+# A development override: a staged checkpoint copy (`n<N>` with its
+# published.json, workflow/scripts/publish_checkpoint.py) that the `_ft`
+# models load in place of the final run's selection, set on the command
+# line for a local render (`--config finetuned_pin=...`) or by Pages from
+# the stored `finetune` set. A paper render refuses it.
+finetuned_pin: null
 # The real-data run (the workflow's `runs.realdata`) under the machine's
 # ROOT. `foundation_real` loads its reported checkpoint, whose release
 # record is an input of the German held-out and Ebola backtest rules

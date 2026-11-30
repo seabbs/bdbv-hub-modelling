@@ -9,6 +9,7 @@ functions: `w` holds the rule's wildcards, `mode` and `study`.
 
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 import tomllib
@@ -89,6 +90,27 @@ def _selected(config: Mapping[str, Any], key: str = "final_run") -> int | None:
         return None
     record = read_selection(Path(config[key]) / "train")
     return int(record["n"]) if record else None
+
+
+def _pin(config: Mapping[str, Any], expand: Any) -> Path:
+    """Return the staged checkpoint folder `finetuned_pin` names.
+
+    A development override: a staged copy of a checkpoint (`n<N>`, with
+    its `published.json`, `workflow/scripts/publish_checkpoint.py`) that
+    the `_ft` models load before the final run's selection, as a local
+    render or Pages build sets it. Never in a paper render.
+    """
+    if config.get("render") == "paper":
+        raise ValueError(
+            "`finetuned_pin` is for development renders only; the paper "
+            "loads the final run's reported checkpoint."
+        )
+    pin = Path(expand(str(config["finetuned_pin"])))
+    if not re.fullmatch(r"n\d+", pin.name):
+        raise ValueError(
+            f"`finetuned_pin` must be a checkpoint folder n<N>, not {pin}."
+        )
+    return pin
 
 
 @dataclass(frozen=True)
@@ -183,6 +205,11 @@ class PaperFlow:
             if config["finetuned_selected"] is not None
             else None
         )
+        # A development pin (`finetuned_pin`) replaces the selection.
+        if config.get("finetuned_pin"):
+            pin = _pin(config, expand)
+            config["finetuned_selected"] = int(pin.name[1:])
+            config["finetuned_record"] = f"{pin}/published.json"
         # `foundation_real` loads the real-data run's reported checkpoint.
         config["realdata_selected"] = _selected(config, "realdata_run")
         config["realdata_record"] = (

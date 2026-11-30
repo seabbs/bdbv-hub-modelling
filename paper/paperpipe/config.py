@@ -288,8 +288,13 @@ def check_finetuned(config: Mapping[str, Any], mode: str) -> None:
 
     With a final run but no reported checkpoint yet (no
     `finetuned_record`, as before the workflow's `select_checkpoint`), a
-    development run leaves them pending; a paper run fails.
+    development run leaves them pending; a paper run fails, as it does
+    with a development pin (`finetuned_pin`).
     """
+    if mode == "paper" and config.get("finetuned_pin"):
+        raise ValueError(
+            "A paper run never loads a development pin (`finetuned_pin`)."
+        )
     waiting = config.get("final_run") and not config.get("finetuned_record")
     if mode == "paper" and waiting:
         raise ValueError(

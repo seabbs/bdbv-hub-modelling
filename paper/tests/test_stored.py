@@ -487,9 +487,7 @@ def test_the_finetune_set_carries_the_checkpoint_the_ft_models_loaded(
     assert found["checkpoint/n4800/published.json"] == str(
         seg / "published.json"
     )
-    assert found["checkpoint/n4800/settings.json"] == str(
-        seg / "settings.json"
-    )
+    assert found["checkpoint/n4800/settings.json"] == str(seg / "settings.json")
     files = {k: v for k, v in found.items() if k.startswith("checkpoint/")}
     bundle = stored.bundle("finetune", files, tmp_path / "out")
     folder = stored.unpack(bundle, tmp_path / "stored" / "finetune")
