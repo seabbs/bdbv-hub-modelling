@@ -1,13 +1,12 @@
 """The renewal model variants compared on the Ebola hub rounds.
 
 The renewal models were run only for our weekly hub submissions, so their
-forecasts are those submissions as submitted, which the paper's Ebola
-table reads with every hub model (`paperdata.ebola.load`): the one each
-round sent, under its hub id `seabbs-renewal`, from the hub's copy, and
-the others from that round's release (`round-<reference date>`).
-`renewal_variants` names each hub id's forecast by the model the
-submission ledger says went out (`paperdata.ebola.submitted`), keeps the
-variants' forecasts of the rounds, and compares each pair of
+forecasts are those the rounds issued, which the Ebola study names by
+model (`paperdata.ebola.as_issued`): the variant each round sent under
+its hub id `seabbs-renewal`, as the submission ledger names it, from the
+hub's copy, and the others from that round's release
+(`round-<reference date>`). `renewal_variants` keeps the variants'
+forecasts of the rounds the ledger records, and compares each pair of
 `RENEWAL_PAIRS` on the forecasts both made, by WIS on the natural and
 log scales, for the country, provinces and zones apart.
 """
@@ -52,26 +51,16 @@ VARIANTS: Final = frozenset(m for pair in RENEWAL_PAIRS.values() for m in pair)
 
 
 def round_scores(scores: pd.DataFrame, ledger: str | Path) -> pd.DataFrame:
-    """Return the variants' scores on the hub rounds, as submitted.
+    """Return the variants' scores on the hub rounds, as issued.
 
-    A hub id's rows of a round are named by the model the ledger's table
-    (`ledger`) says went out under it, where that is a variant. Only the
-    variants' rows of the rounds the ledger records are kept, so a
-    release-backtest forecast of another date is left out.
+    The study names each round's issued forecasts by model, so the rows
+    of the variants are kept as they are; the hub id `seabbs-renewal`
+    stays a hub model and is not read here. Only the rounds the ledger's
+    table (`ledger`) records are kept, so a release-backtest forecast of
+    another date is left out.
     """
-    sent = ebola.submitted(ledger)
-    rounds = set(sent["origin_date"])
-    sent = sent.loc[sent["model"].isin(VARIANTS)]
-    names = dict(
-        zip(
-            zip(sent["hub_id"], sent["origin_date"], strict=True),
-            sent["model"],
-            strict=True,
-        )
-    )
+    rounds = set(ebola.submitted(ledger)["origin_date"])
     scores = scores.assign(origin_date=pd.to_datetime(scores["origin_date"]))
-    keys = zip(scores["model"], scores["origin_date"], strict=True)
-    scores = scores.assign(model=[names.get(k, k[0]) for k in keys])
     keep = scores["model"].isin(VARIANTS) & scores["origin_date"].isin(rounds)
     return scores.loc[keep].reset_index(drop=True)
 

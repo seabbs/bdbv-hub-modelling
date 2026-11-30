@@ -81,10 +81,8 @@ def test_summary_says_which_part_its_numbers_come_from() -> None:
     assert study_summary(germany, _scores())["scope"] == "development period"
     held = _scores(period="held out")
     assert study_summary(germany, held)["scope"] == "test period"
-    assert study_summary(ebola, _scores())["scope"] == (
-        "release backtest before the scored rounds"
-    )
-    assert study_summary(ebola, held)["scope"] == "scored rounds"
+    assert study_summary(ebola, _scores())["scope"] == "development rounds"
+    assert study_summary(ebola, held)["scope"] == "test rounds"
     synthetic = {"study": "synthetic", "source": "real"}
     assert study_summary(synthetic, _scores(), mode="development")["scope"] == (
         "development simulations"

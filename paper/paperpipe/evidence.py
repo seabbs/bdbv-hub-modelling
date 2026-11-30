@@ -115,7 +115,7 @@ model's own quantiles for Germany."""
 
 
 def drop_bdbv(frame: pd.DataFrame) -> pd.DataFrame:
-    """Drop BDBV (Ebola) score rows, which the Ebola study scores itself.
+    """Drop BDBV (Ebola) score rows, as they score every hub release.
 
     Rows whose `study` is `ebola` or `bdbv`, whose `set` names BDBV (the
     `compare_*` layout), or the scale-floor test's BDBV rows (those with

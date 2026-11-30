@@ -1,7 +1,7 @@
 """Release an endpoint the workflow staged locally (`task workflow:release-*`).
 
     python workflow/scripts/release_endpoint.py checkpoint RUN [--force]
-        [--dry-run]
+        [--dry-run] [--checkpoint DIR]
     python workflow/scripts/release_endpoint.py chronos-main [--force]
         [--dry-run]
     python workflow/scripts/release_endpoint.py sims ROUND... [--force]
@@ -11,6 +11,9 @@
 its lowest held-out loss, the workflow's `select_checkpoint`; staged
 by `task workflow:publish` or a run that publishes) to the run's one
 release, `checkpoint-<run>` (`nowcastfoundation.finetune.stream.release_run`).
+With `--checkpoint DIR` it uploads the staged checkpoint copy DIR instead,
+before any selection, to the run's development release
+`checkpoint-<run>-dev`, never `checkpoint-<run>`.
 `chronos-main` uploads the local `chronos-main` record (rule
 `promote_main`), from a commit on one of `promote_branches` only, once the
 run's release it names holds a checkpoint. `sims` uploads each complete round's
@@ -64,6 +67,21 @@ def reported_checkpoint(run_dir: Path) -> Path:
         raise SystemExit(
             f"{where} is not staged: train it and run `task workflow:publish` "
             "first."
+        )
+    return where
+
+
+def named_checkpoint(where: Path) -> Path:
+    """Return a checkpoint folder named by hand, once staged.
+
+    A development release's (`--checkpoint`): a staged copy of a run's
+    checkpoint, outside a live trainer's folders, as its release writes
+    the sums file there.
+    """
+    if not (where / "published.json").is_file():
+        raise SystemExit(
+            f"{where} is not staged: run workflow/scripts/"
+            "publish_checkpoint.py on it first."
         )
     return where
 
@@ -133,6 +151,13 @@ def main(argv: list[str]) -> int:
         "endpoint", choices=["checkpoint", "chronos-main", "sims"]
     )
     parser.add_argument("names", nargs="*", help="RUN, or the ROUNDs")
+    parser.add_argument(
+        "--checkpoint",
+        type=Path,
+        help="A staged checkpoint folder (n<N> with published.json) to "
+        "release to the run's development release checkpoint-<run>-dev "
+        "instead of its reported one",
+    )
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
@@ -144,10 +169,20 @@ def main(argv: list[str]) -> int:
                 raise SystemExit(
                     f"RUN must be one of {', '.join(known)}, not {run!r}"
                 )
-            where = reported_checkpoint(known[run])
-            tag = fs.release_run(
-                where, run, force=args.force, dry_run=args.dry_run
-            )
+            if args.checkpoint:
+                where = named_checkpoint(args.checkpoint)
+                tag = fs.release_run(
+                    where,
+                    run,
+                    force=args.force,
+                    dry_run=args.dry_run,
+                    dev=True,
+                )
+            else:
+                where = reported_checkpoint(known[run])
+                tag = fs.release_run(
+                    where, run, force=args.force, dry_run=args.dry_run
+                )
         elif args.endpoint == "sims":
             if not args.names:
                 raise SystemExit("give the ROUNDS to release")

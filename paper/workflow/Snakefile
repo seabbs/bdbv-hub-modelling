@@ -298,8 +298,9 @@ rule ebola_hub:
 if FLOW.round_releases():
 
     # Our models each round did not submit, from the round's release
-    # (`paperpipe round-releases`); the submitted ones are the hub's copy.
-    # The ledger's table of what each round sent is kept beside them.
+    # (`paperpipe round-releases`), the local copy first and the release
+    # as fallback (`paperpipe.rounds`); the submitted ones are the hub's
+    # copy. The ledger's table of what each round sent is kept beside them.
     rule round_releases:
         output:
             releases=FLOW.round_releases(),
@@ -315,21 +316,13 @@ if FLOW.round_releases():
             repo=EBOLA["round_releases"]["repo"],
             ledger=EBOLA["round_releases"]["ledger"],
             asset=EBOLA["round_releases"]["asset"],
-            tmp=f"{R}/evidence/round-releases.tmp",
         shell:
             "exec >{log} 2>&1; "
-            "rm -rf {params.tmp} && mkdir -p {params.tmp} && "
             "git fetch -q origin {params.ledger} && "
             "git show FETCH_HEAD:submissions.csv > {output.ledger} && "
-            "tags=$(gh release list -R {params.repo} -L 1000 --json tagName "
-            "--jq '.[].tagName | select(startswith(\"round-\"))') && "
-            "for tag in $tags; do "
-            "gh release download $tag -R {params.repo} -p {params.asset} "
-            '-D {params.tmp}/$tag || echo "$tag has no {params.asset}"; '
-            "done && "
             "{params.python} -m paperpipe round-releases "
-            "--releases {params.tmp} --ledger {output.ledger} "
-            "--out {output.releases} && rm -rf {params.tmp}"
+            "--repo {params.repo} --asset {params.asset} "
+            "--ledger {output.ledger} --out {output.releases}"
 
 
 # The paper's own release backtest of the walks and the Chronos-2 models,
@@ -946,18 +939,13 @@ rule summary:
 # its inputs. Nothing is uploaded: `task workflow:release-paper-inputs`
 # releases a staged set to its release paper-<set> on purpose. The target
 # is `paper_inputs`.
-STORED_SETS = {
-    name: files
-    for name, files in stored.sets(
-        {**FLOW.config, "evidence": FLOW.evidence}, R
-    ).items()
-    if {
-        "synthetic": SYNTHETIC["simulations"]["development"],
-        "finetune": config.get("final_run"),
-        "simulations": FLOW.rounds_dir,
-        "germany": GERMANY["real"] and FLOW.host_outputs,
-    }[name]
-}
+STORED_SETS = stored.staged_sets(
+    {**FLOW.config, "evidence": FLOW.evidence},
+    R,
+    synthetic=SYNTHETIC["simulations"]["development"],
+    simulations=FLOW.rounds_dir,
+    germany=GERMANY["real"] and FLOW.host_outputs,
+)
 
 
 for _set, _files in STORED_SETS.items():

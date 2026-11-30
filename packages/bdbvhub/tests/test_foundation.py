@@ -423,6 +423,21 @@ def test_complete_with_a_walk_start_off_the_grid_is_unavailable(
         model.forecast(task)
 
 
+def test_complete_with_no_walk_start_is_unavailable(
+    task: ForecastTask, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A sparse simulation can leave the walk no place to start from: the
+    # model is unavailable for that task, not a failed run.
+    monkeypatch.setattr(
+        foundation, "start_weeks", lambda *_a, **_k: np.array([], int)
+    )
+    model = dataclasses.replace(
+        get_model("foundation_zeroshot_complete"), sample=_constant(0.0)
+    )
+    with pytest.raises(ModelUnavailableError, match="no week"):
+        model.forecast(task)
+
+
 class _FakePipeline:
     """Quantiles that grow with the level and the week."""
 

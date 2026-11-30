@@ -224,12 +224,12 @@ tasks:
 
   release-checkpoint:
     dir: ..
-    desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned; writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned), or with CK=<staged checkpoint copy n<N>> that checkpoint to the development release checkpoint-<RUN>-dev (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
     requires:
       vars: [RUN]
     cmds:
       - >-
-        uv run python workflow/scripts/release_endpoint.py checkpoint {{.RUN}}
+        uv run python workflow/scripts/release_endpoint.py checkpoint {{.RUN}}{{if .CK}} --checkpoint "{{.CK}}"{{end}}
         {{if eq (.FORCE | default "0") "1"}}--force{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 

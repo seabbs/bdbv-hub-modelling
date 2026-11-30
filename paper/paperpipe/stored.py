@@ -133,6 +133,19 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
         if runs_dir
     }
 
+    # The checkpoint the `_ft` models loaded: its record and settings, so
+    # a build with no run keeps their rows and names it (`overlay`).
+    checkpoint = {}
+    if record := config.get("finetuned_record"):
+        # A checkpoint not staged (a development build's newest saved
+        # one) has its settings alone.
+        segment = Path(record).parent
+        names = dict.fromkeys((Path(record).name, "settings.json"))
+        checkpoint = {
+            f"checkpoint/{segment.name}/{name}": str(segment / name)
+            for name in names
+        }
+
     def file_of(name: str) -> str | None:
         entry = evidence.get(name) or {}
         return entry.get("file")
@@ -147,6 +160,7 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
         },
         "finetune": {
             **progress,
+            **checkpoint,
             "comparison.csv": file_of("checkpoint_scores"),
             "compare-daily.csv": file_of("compare_daily"),
             "block-combinations.csv": file_of("block_combinations"),
@@ -178,6 +192,34 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
     return {
         name: {k: v for k, v in files.items() if v}
         for name, files in found.items()
+    }
+
+
+def staged_sets(
+    config: Mapping[str, Any],
+    results: Path | str,
+    *,
+    synthetic: Any,
+    simulations: Any,
+    germany: Any,
+) -> dict[str, dict[str, str]]:
+    """Return the sets a run stages (`sets`), each where it has inputs.
+
+    `synthetic`, `simulations` and `germany` gate their sets, as the
+    workflow's development simulations, rounds folder and German results.
+    The finetune set is staged with a final run, or with a checkpoint the
+    `_ft` models load without one (a pin), so Pages keeps their rows.
+    """
+    gates = {
+        "synthetic": synthetic,
+        "finetune": config.get("final_run") or config.get("finetuned_record"),
+        "simulations": simulations,
+        "germany": germany,
+    }
+    return {
+        name: files
+        for name, files in sets(config, results).items()
+        if gates[name]
     }
 
 
@@ -280,6 +322,9 @@ def overlay(folders: Mapping[str, Path]) -> dict[str, Any]:
             config["stored"]["examples"] = str(folder / "examples")
         if (folder / "progress").is_dir():
             config["stored"]["progress"] = str(folder / "progress")
+        # The checkpoint the stored `_ft` forecasts loaded, as a pin.
+        for record in sorted(folder.glob("checkpoint/n*/settings.json")):
+            config["finetuned_pin"] = str(record.parent)
         for name, (block, key) in STORED.items():
             path = folder / name
             if not path.is_file():

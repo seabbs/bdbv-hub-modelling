@@ -107,7 +107,8 @@ rule publish_hf:
     # [huggingface] repo in packages/nowcastfoundation/config/finetune.toml. A
     # dry run
     # (`huggingface.dry_run`, or no repo) writes the folder only. The
-    # token is HF_TOKEN from the environment, never logged. Opt-in: no
+    # token is HF_TOKEN from the environment, never logged. The `chronos`
+    # group brings huggingface_hub, which the upload imports. Opt-in: no
     # target asks for it; name its output to run it.
     input:
         rules.verify_checkpoint.output,
@@ -122,7 +123,8 @@ rule publish_hf:
         where=lambda wc, output: Path(output[0]).parent,
         args=lambda wc: hf_args(),
     shell:
-        "uv run publish-hf {params.where} {output} {params.args} > {log} 2>&1"
+        "uv run --group chronos publish-hf {params.where} {output} "
+        "{params.args} > {log} 2>&1"
 
 
 rule publish:
