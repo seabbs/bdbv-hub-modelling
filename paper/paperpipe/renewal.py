@@ -54,8 +54,7 @@ def round_scores(scores: pd.DataFrame, ledger: str | Path) -> pd.DataFrame:
     """Return the variants' scores on the hub rounds, as issued.
 
     The study names each round's issued forecasts by model, so the rows
-    of the variants are kept as they are; the hub id `seabbs-renewal`
-    stays a hub model and is not read here. Only the rounds the ledger's
+    of the variants are kept as they are. Only the rounds the ledger's
     table (`ledger`) records are kept, so a release-backtest forecast of
     another date is left out.
     """

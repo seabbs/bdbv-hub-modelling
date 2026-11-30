@@ -236,7 +236,7 @@ def test_summary_ranks_models_by_pairwise_skill() -> None:
             "model": [
                 "BDBVHub-baseline",
                 "foundation",
-                "seabbs-renewal",
+                "renewalbvd",
                 "randomwalknowcast",
                 "no-pairwise",
             ],
@@ -250,7 +250,7 @@ def test_summary_ranks_models_by_pairwise_skill() -> None:
         "n": 4,
         "foundation": 1,
         "randomwalknowcast": 2,
-        "seabbs_renewal": 3,
+        "renewalbvd": 3,
     }
 
 

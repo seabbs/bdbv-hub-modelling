@@ -282,7 +282,7 @@ def _by_round(
     """
     if backtest.empty:
         return backtest
-    rounds = backtest["origin_date"].map(ebola.round_of)
+    rounds = ebola.rounds_of(backtest["origin_date"])
     if before is not None:
         backtest = backtest.loc[rounds < before].reset_index(drop=True)
         rounds = rounds.loc[rounds < before].reset_index(drop=True)
@@ -321,10 +321,9 @@ def _ebola_forecasts(
     Release-backtest forecasts are then kept by the round their release
     feeds (`_by_round`), each round's last release dated by the round
     from `split` or the first issued round, whichever is earlier, and
-    rounds before `before`. The hub's forecasts,
-    our submissions under their hub ids among them, join once the hub's
-    baseline can be scored, and from `split` on in any case, as they are
-    the scored part.
+    rounds before `before`. The hub's forecasts, less our hub ids, join
+    once the hub's baseline can be scored, and from `split` on in any
+    case, as they are the scored part.
     """
     assert sources.ebola_backtest is not None
     main = ebola.backtest_samples(sources.ebola_backtest)
@@ -360,6 +359,10 @@ def _ebola_forecasts(
         issued = ebola.as_table(issued.drop(columns="source"))
         out.append(_before(issued, "origin_date", before))
     if with_hub or split is not None:
+        # Our hub ids' forecasts are scored under their models' names.
+        hub = hub.loc[
+            ~hub["model"].isin(ebola.hub_ids(sources.submission_ledger))
+        ]
         rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]

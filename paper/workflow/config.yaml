@@ -167,8 +167,9 @@ ebola:
     - foundation_real
   # Draws per forecast of the paper's own run of `backtest_models`, with
   # the backtest's seed shared by every model (common random numbers).
-  # Their rows replace the site backtest's, which keeps its own number.
-  n_samples: 1000
+  # Their rows replace the site backtest's. 100, as the hub takes, so
+  # every model is scored on as many samples.
+  n_samples: 100
   hub: data/raw/bdbv-hub
   hub_repo: https://github.com/InsightNet-US/BDBV-Modeling-Hub.git
   # Our models a round did not submit, from that round's release

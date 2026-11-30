@@ -432,9 +432,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     These are every model's forecasts of earlier rounds, the Chronos-2 models we did not run in the rounds, and the fine-tuned model before its first submission.
   - $T$ is 42 days, the maximum delay, and each week is scored against the first release at least $T$ days after the week ends.
     $T$ is part of the scoring rule, not a choice tuned on the data.
-  - We scored retrospective forecasts on 1,000 draws with common random numbers, and issued forecasts, ours and the hub teams', on their 100 trajectories, taking the hub teams' quantiles from their samples.
-  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against forecasts scored on 100 draws, the hub teams' and our issued ones.
-    We therefore also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
+  - We scored every model on 100 samples, as the hub takes 100 trajectories, and took quantiles from the samples.
+    Retrospective forecasts are 100 draws with common random numbers.
+    Issued forecasts, ours and the hub teams', are their 100 trajectories.
+  - To score the samples themselves rather than their quantiles, we also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
     The energy score is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::
