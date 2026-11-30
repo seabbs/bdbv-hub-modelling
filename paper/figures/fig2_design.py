@@ -23,7 +23,11 @@ The panels are:
   through what it is given (complete counts, a nowcast as complete
   counts or the reporting triangle), to the studies it is run in
   (held-out simulations, the German nowcast hub and the Ebola
-  forecasting hub). Stars mark the models submitted to the Ebola hub.
+  forecasting hub). Bars split the held-out simulations into
+  validation and test sets, with their sizes, the German data into
+  development and test periods, and mark the Ebola study as held out
+  from its first scored round. Stars mark the models submitted to the
+  Ebola hub.
 
 It reuses the drawing helpers and palette of Figure 1
 (`fig1_pipeline.py`). Units are points at the final size, 6.5 inches
@@ -40,7 +44,6 @@ import subprocess
 import tomllib
 from pathlib import Path
 
-import yaml
 from fig1_pipeline import (
     ACCENT,
     ACCENT_SOFT,
@@ -58,6 +61,7 @@ from fig1_pipeline import (
     SMALL,
     WIDTH,
     Svg,
+    lag_rows,
 )
 from nowcasteval.labels import MODEL_STYLES, RUN_SHADES
 from nowcastgermany.finetune_blocks import cut_dates, realdata_window
@@ -65,13 +69,30 @@ from nowcastgermany.finetune_blocks import cut_dates, realdata_window
 OUT = Path(__file__).resolve().parent / "fig2-design"
 ROOT = Path(__file__).resolve().parents[2]
 GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
-WORKFLOW = ROOT / "workflow" / "config.yaml"
 
 # The real-data checkpoint's German validation dates: the last nowcast
 # dates of its window, `validation_dates` of
 # packages/nowcastfoundation/config/finetune.toml `[realdata_germany]` on
 # paper-code (7), read here when the tree's settings carry it.
 VALIDATION_DATES = 7
+
+# The simulated data's sizes, as on paper-code: the fine-tune trains on
+# `finetune.outbreaks` simulations of workflow/config.yaml (6,400, eight
+# rounds of 800); the trainer monitors its loss, and chooses the reported
+# checkpoint, on the first `finetune.holdout` simulations of the
+# validation set (90), which `score.validation.outbreaks` also scores
+# (90); the test set is the paper config's `heldout.synthetic_seeds`, 40
+# seeds of `synthetic.simulations_per_seed` 20 (800), scored only for the
+# final model. Fixed here as this tree's workflow config may lag.
+TRAIN_SIMS = 6400
+VALIDATION_SIMS = 90
+TEST_SIMS = 800
+
+# The Ebola study's first scored round, `heldout.ebola_from` of
+# paper/workflow/config.yaml on paper-code: development runs leave the
+# study out, and a paper run scores every round from it, so it has no
+# development period.
+EBOLA_FROM = "2026-06-27"
 
 
 def day(iso: str) -> str:
@@ -89,12 +110,6 @@ def german_periods() -> tuple[str, str, str]:
     """
     raw = tomllib.loads(GERMANY.read_text())["nowcast"]
     return raw["first_date"], raw["split_date"], raw["last_date"]
-
-
-def grid_rounds() -> tuple[int, int]:
-    """Return the simulated validation and test rounds of the grid."""
-    raw = yaml.safe_load(WORKFLOW.read_text())["grid_rounds"]
-    return int(raw["validation_round"]), int(raw["test_round"])
 
 
 def realdata_train_end() -> str:
@@ -132,6 +147,50 @@ def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
     )
 
 
+# Cell styles of the small blocks, as Figure 1's: a complete count, a
+# day to forecast, a count reported so far, no release at that lag, not
+# yet reported, and a nowcast day, drawn from the random walk nowcast.
+_RW_SOFT = "#fbdccd"
+CELL_STYLES = {
+    "final": (CELL, "white", None),
+    "future": (ACCENT_SOFT, ACCENT, None),
+    "lag": (COV_SOFT, COV, None),
+    "none": (PANEL, "white", None),
+    "unseen": ("white", LINE, "0.8 0.5"),
+    "nowcast": (_RW_SOFT, MODEL_STYLES["randomwalknowcast"][0], "0.8 0.5"),
+}
+
+
+def cells(
+    g: Svg,
+    x: float,
+    y: float,
+    rows: list[list[str]],
+    cw: float = 4.2,
+    rh: float = 3.0,
+) -> float:
+    """Draw rows of small cells, a gap after the first; return the bottom."""
+    yy = y
+    for k, row in enumerate(rows):
+        if k == 1:
+            yy += 1
+        for c, kind in enumerate(row):
+            fill, edge, dash = CELL_STYLES[kind]
+            g.rect(
+                x + c * cw,
+                yy,
+                cw,
+                rh,
+                fill=fill,
+                stroke=edge,
+                sw=0.35,
+                rx=0.5,
+                dash=dash,
+            )
+        yy += rh + 0.5
+    return yy - 0.5
+
+
 def mini(
     g: Svg,
     x: float,
@@ -155,25 +214,9 @@ def mini(
             ["lag" if c < 5 - d else "none" for c in range(cols)]
             for d in range(3)
         ]
-    style = {
-        "final": (CELL, "white"),
-        "future": (ACCENT_SOFT, ACCENT),
-        "lag": (COV_SOFT, COV),
-        "none": (PANEL, "white"),
-    }
-    bx = x + 7
-    yy = y
-    for k, row in enumerate(rows):
-        if k == 1:
-            yy += 1
-        for c, kind in enumerate(row):
-            fill, edge = style[kind]
-            g.rect(
-                bx + c * cw, yy, cw, rh, fill=fill, stroke=edge, sw=0.35, rx=0.5
-            )
-        yy += rh + 0.5
+    bottom = cells(g, x + 7, y, rows, cw, rh)
     # Bars at least 7 points tall, centred on the block.
-    h = yy - y - 0.5
+    h = bottom - y
     bh = max(h, 7.0)
     bars = (("same", SLOTS[0]), ("parent", PARENT_SLOT))
     for k, (kind, colour) in enumerate(bars):
@@ -284,12 +327,39 @@ SETTINGS = (
 # model): renewal, renewalbvd and renewalsp.
 RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
 
-# Panel C: what each model is given, a name and a note.
+# Panel C: what each model is given, a name, a note and a small block of
+# seven days with the latest data on day 6, as in Figure 1B: the latest
+# counts taken as complete; the complete days then the random walk
+# nowcast's drawn days, from the last complete day (day 3) to the latest
+# data, given as complete counts; and the target with its lag series,
+# reported so far up to the ragged edge.
+_COLS, _LATEST, _LAST = 7, 6, 3
 CC, NC, RT = range(3)
 INPUTS = (
-    ("Complete counts", ["latest counts only"]),
-    ("Nowcast", ["random walk nowcast", "as complete counts"]),
-    ("Reporting triangle", ["counts and lag series"]),
+    (
+        "Complete counts",
+        ["latest counts", "as complete"],
+        [["final" if c <= _LATEST else "future" for c in range(1, _COLS + 1)]],
+    ),
+    (
+        "Nowcast",
+        ["random walk draws", "as complete counts"],
+        [
+            [
+                "final"
+                if c <= _LAST
+                else "nowcast"
+                if c <= _LATEST
+                else "future"
+                for c in range(1, _COLS + 1)
+            ]
+        ],
+    ),
+    (
+        "Reporting triangle",
+        ["counts and", "lag series"],
+        lag_rows(_COLS, _LATEST, _LAST, 3),
+    ),
 )
 
 # Panel C: the studies, a name and how the maximum delay is set: on the
@@ -305,17 +375,21 @@ STUDIES = (
     ("Ebola forecasting hub", ["max delay 42 d"]),
 )
 
-# Panel C: how the held-out simulations and the German data are split,
-# each part a name and a label under it, the first used in development
-# and the second held out: the simulated validation and test rounds and
-# the German development and test periods.
-_VAL, _TEST = grid_rounds()
+# Panel C: how the studies are split, each part a name and a label under
+# it, the first used in development and the last held out: the simulated
+# validation and test sets with their sizes, the German development and
+# test periods, and the Ebola study, held out whole from its first
+# scored round.
 _FIRST, _SPLIT, _LAST = german_periods()
 SPLITS = {
-    S: (("validation", f"round {_VAL}"), ("test", f"round {_TEST}")),
+    S: (
+        ("validation", f"{VALIDATION_SIMS} simulations"),
+        ("test", f"{TEST_SIMS} simulations"),
+    ),
     G: (("development", day(_FIRST)), ("test", day(_SPLIT))),
+    E: (("test", day(EBOLA_FROM)),),
 }
-SPLIT_END = {G: day(_LAST)}
+SPLIT_END = {G: day(_LAST), E: "ongoing"}
 
 # Panel C: what each model is given and the studies it is run in, each
 # (study, note), the note naming the data scored where it differs: a part
@@ -374,7 +448,7 @@ def stack(
 # models; the gutter the models' links run down; panel B.
 ROOT_W = 52.0
 SPLIT_X = 92.0
-MID_X, MID_W = 110.0, 60.0
+MID_X, MID_W = 102.0, 72.0
 LEAF_X, LEAF_W = 186.0, 130.0
 FRAME_PAD = 4.0
 GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 350.0)
@@ -399,7 +473,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     ry, rh = frame_y + frame_h + 7, 26.0
     bottom = ry + rh
     ys = [fy] + [ay + k * (lh + lgap) for k in range(4)]
-    mid_h = 26.0
+    mid_h = 32.0
     mid_y = (fy + ys[-1] + lh) / 2 - mid_h / 2
     # Root, centred between the fine-tuned node and real data.
     ch = 34.0
@@ -466,7 +540,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         MID_W,
         mid_h,
         "Fine-tuned",
-        ["simulated data"],
+        ["simulated data", f"{TRAIN_SIMS:,} simulations"],
     )
     node(
         g,
@@ -517,6 +591,36 @@ def panel_b(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     return fy + fh, edges
 
 
+def block_rows_height(n: int, rh: float = 3.0) -> float:
+    """Return the height of `n` rows of small cells drawn by `cells`."""
+    return n * (rh + 0.5) - 0.5 + (1 if n > 1 else 0)
+
+
+def input_box(
+    g: Svg,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: str,
+    sub: list[str],
+    rows: list[list[str]],
+    glyph_h: float,
+) -> None:
+    """Draw a model input: its name over a small block and a note.
+
+    The block is centred in a band `glyph_h` tall under the name, the
+    note beside it.
+    """
+    g.rect(x, y, w, h, fill="white", stroke=LINE, sw=0.6, rx=3)
+    g.text(x + 6, y + 11, name, size=BODY, weight="bold")
+    band = y + 16
+    bh = block_rows_height(len(rows))
+    cells(g, x + 6, band + (glyph_h - bh) / 2, rows)
+    ty = band + glyph_h / 2 - 4.4 * (len(sub) - 1) + 2.4
+    g.text(x + 42, ty, sub, size=SMALL, fill=MUTED, lead=1.25)
+
+
 def panel_c(
     g: Svg,
     oy: float,
@@ -529,10 +633,11 @@ def panel_c(
     model and input, from `lane_top`.
     """
     g.label(0, oy + 9, "C", "How the models are used")
-    iw, igap = 100.0, 14.0
+    iw, igap = 112.0, 12.0
     ix = [WIDTH - (3 - i) * iw - (2 - i) * igap for i in range(3)]
     iy = oy + 44
-    ih = 10.0 + 9.0 * max(1 + len(sub) for _, sub in INPUTS)
+    glyph_h = max(block_rows_height(len(rows)) for _, _, rows in INPUTS)
+    ih = 16.0 + glyph_h + 5.0
     # Study notes, one line per note with the models it applies to, and
     # the models marked over each part of a study's split.
     notes: dict[int, dict[str, list[int]]] = {s: {} for s in range(3)}
@@ -600,8 +705,8 @@ def panel_c(
                     colour,
                     w,
                 )
-    for i, (name, sub) in enumerate(INPUTS):
-        node(g, ix[i], iy, iw, ih, name, sub=sub)
+    for i, (name, sub, rows) in enumerate(INPUTS):
+        input_box(g, ix[i], iy, iw, ih, name, sub, rows, glyph_h)
     for s, (name, tag) in enumerate(STUDIES):
         g.rect(sx[s], sy, sw_, sh, fill=PANEL, stroke=LINE, sw=0.6, rx=3)
         y = sy + 13
@@ -629,16 +734,18 @@ def split(
     """Draw a study's split, used in development and then held out.
 
     The part used in development is solid, the held-out part dashed as
-    the unseen cells of Figure 1. Over each part go the marks of the
-    models scored on it alone, under it its label (a round, or the
-    period's first day and, at the right end, its last).
+    the unseen cells of Figure 1; a study held out whole is one dashed
+    part. Over each part go the marks of the models scored on it alone,
+    under it its label (a set's size, or the period's first day and, at
+    the right end, its last).
     """
     bh, my = 9.0, y + 3.5
     by = my + 4.0
-    half = w / 2
-    for k, (name, label) in enumerate(SPLITS[s]):
+    parts = SPLITS[s]
+    half = w / len(parts)
+    for k, (name, label) in enumerate(parts):
         px = x + k * half
-        if k == 0:
+        if k == 0 and len(parts) > 1:
             g.rect(px, by, half, bh, fill=CELL, stroke=LINE, sw=0.5, rx=1.5)
         else:
             g.rect(
@@ -661,7 +768,12 @@ def split(
         if s in SPLIT_END:
             anchor = "start" if k == 0 else "middle"
             g.text(
-                px + (k and 1), ly, label, size=SMALL, fill=MUTED, anchor=anchor
+                px + (k and 1) + (len(parts) == 1),
+                ly,
+                label,
+                size=SMALL,
+                fill=MUTED,
+                anchor=anchor,
             )
         else:
             g.text(
