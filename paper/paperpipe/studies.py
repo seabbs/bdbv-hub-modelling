@@ -21,9 +21,8 @@ functions return dummy data from `paperfigs.dummy`:
 - Ebola reads the release backtest's samples from past releases and the
   releases from main's data, with D and the truth as the backtest sets
   them (`paperdata.ebola`). Once the hub's baseline has a forecast with
-  known truth, the hub's forecasts join from a clone of the hub and
-  scores are relative to it; until then they are relative to
-  `randomwalknowcast` (`study_baseline`).
+  known truth, the hub's forecasts join from a clone of the hub
+  (`hub_scorable`). Scores stay relative to `randomwalknowcast`.
 - The synthetic study reads the synthetic runner's forecasts of the
   simulated outbreaks and its observations and factors beside them
   (`paperdata.synthetic`). Its dummy data are one dummy study,
@@ -55,11 +54,11 @@ __all__ = [
     "DUMMY_EBOLA_DELAY",
     "NO_SOURCES",
     "Sources",
+    "hub_scorable",
     "load_data",
     "missing",
     "run_forecasts",
     "source_of",
-    "study_baseline",
 ]
 
 DUMMY_EBOLA_DELAY: Final = 21
@@ -190,21 +189,20 @@ def missing(
     return None
 
 
-def study_baseline(
+def hub_scorable(
     study: str, sources: Sources, delay_days: int | None = None
-) -> str | None:
-    """Return the model a study's scores are relative to, if not the usual.
+) -> bool:
+    """Return whether the Ebola hub's forecasts join the study.
 
-    Ebola scores are relative to the hub's baseline once it has a
-    forecast with known truth, and to `randomwalknowcast` until then.
+    They join once the hub's baseline has a forecast with known truth.
+    Other studies have no hub forecasts to join.
     """
     if study != "ebola":
-        return None
-    if sources.hub is not None and sources.ebola_data is not None:
-        delay = _ebola_delay(sources, delay_days)
-        if _baseline_scorable(sources.hub, sources.ebola_data, delay):
-            return None
-    return "randomwalknowcast"
+        return False
+    if sources.hub is None or sources.ebola_data is None:
+        return False
+    delay = _ebola_delay(sources, delay_days)
+    return _baseline_scorable(sources.hub, sources.ebola_data, delay)
 
 
 def source_of(
@@ -446,7 +444,7 @@ def run_forecasts(
     n_samples: int = 100,
     sources: Sources = NO_SOURCES,
     source: str = "dummy",
-    baseline: str | None = None,
+    with_hub: bool = False,
     split: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """Return every model's forecasts for a study, in the schema.
@@ -466,9 +464,9 @@ def run_forecasts(
         Where the real data are.
     source : str
         `real` or `dummy`, as `source_of` gave for the study's data.
-    baseline : str, optional
-        The baseline `study_baseline` gave, if not the usual one. Ebola
-        leaves the hub's forecasts before `split` out while it is set.
+    with_hub : bool
+        For Ebola, whether the hub's forecasts join (`hub_scorable`).
+        Without them, the hub's forecasts before `split` are left out.
     split : pandas.Timestamp, optional
         For Ebola, the first scored round: the release backtest is kept
         before it and the prospective rounds from it.
@@ -495,7 +493,7 @@ def run_forecasts(
         return _germany_forecasts(sources, before)
     if study == "ebola" and source == "real":
         return _ebola_forecasts(
-            sources, with_hub=baseline is None, before=before, split=split
+            sources, with_hub=with_hub, before=before, split=split
         )
     fc, _ = dummy_study(study, n_samples=n_samples, targets=True)
     if study == "germany":

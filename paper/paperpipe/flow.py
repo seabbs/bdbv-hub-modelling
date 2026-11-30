@@ -23,6 +23,7 @@ from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.config import run_settings, run_studies
 from paperpipe.outputs import (
+    FAIR_STUDIES,
     JOINT_STUDIES,
     MAIN_TABLES,
     SI_TABLES,
@@ -774,15 +775,18 @@ class PaperFlow:
     def study_files(self, study: str) -> dict[str, str]:
         """Return a study's files, with `{mode}` left open."""
         r = self.results
-        return {
+        files = {
             "forecasts": f"{r}/{{mode}}/forecasts/{study}.csv.gz",
             "observations": f"{r}/{{mode}}/data/{study}-observations.csv.gz",
             "locations": f"{r}/{{mode}}/data/{study}-locations.csv",
             "meta": f"{r}/{{mode}}/data/{study}-meta.json",
             "scores": f"{r}/{{mode}}/scores/{study}.csv.gz",
-            "crps_scores": f"{r}/{{mode}}/scores-crps/{study}.csv.gz",
             "truth": f"{r}/{{mode}}/truth/{study}.csv.gz",
         }
+        # Fair sample scores are the Ebola SI's only (`FAIR_STUDIES`).
+        if study in FAIR_STUDIES:
+            files["crps_scores"] = f"{r}/{{mode}}/scores-crps/{study}.csv.gz"
+        return files
 
     # A run's outputs -----------------------------------------------------
 
@@ -880,6 +884,7 @@ class PaperFlow:
         record = self.config.get("finetuned_record")
         ft = f"--finetuned-record {record}" if record else ""
         prefixes = " ".join(str(n) for n in _prefixes(self.config))
+        validation = self.config["finetune"]["holdout"]
         chosen = "".join(
             f" --{name}-selection {path}"
             for name, path in self._summary_selections().items()
@@ -887,8 +892,8 @@ class PaperFlow:
         outbreaks = self.config["synthetic"]["aggregation_outbreaks"]
         return (
             f"{ft} --realdata-after {self.realdata_after} "
-            f"--aggregation-outbreaks {outbreaks} --prefixes {prefixes}"
-            f"{chosen}"
+            f"--aggregation-outbreaks {outbreaks} --validation {validation} "
+            f"--prefixes {prefixes}{chosen}"
         )
 
     def held_out_placeholders(self, w: Wildcards) -> str:

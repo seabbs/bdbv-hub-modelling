@@ -300,6 +300,55 @@ def test_delay_q98_is_the_outbreaks_98th_delay_percentile_in_days() -> None:
     assert (out["delay_q98"] == 20).all()
 
 
+def test_the_scored_truth_delay_is_the_training_targets() -> None:
+    from nowcastfoundation.finetune import chronos, truth_delay_days
+
+    # One rule gives the held-out truth's T and the training targets'.
+    counts = _counts(("P01", "P02"))
+    settings = pd.DataFrame({"outbreak": ["9-0001"], "gt_mean": [10.0]})
+    out = synthetic.factor_table(counts, settings)
+    assert (out["delay_q98"] == truth_delay_days(counts)).all()
+    assert chronos.truth_delay_days is truth_delay_days
+
+
+def test_validation_targets_and_scored_truth_take_one_rule(monkeypatch) -> None:
+    import nowcastutils.truth as shared
+    from nowcastfoundation.finetune import chronos
+
+    from paperfigs.truth import rolling_truth
+
+    calls: list[str] = []
+    real = shared.truth_release
+
+    def spy(*args, **kwargs):
+        calls.append(where)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(shared, "truth_release", spy)
+    counts = _counts(("P01", "P02"))
+    # The validation blocks are cut as the training blocks are.
+    where = "validation"
+    blocks = chronos.outbreak_blocks(
+        counts, ["P01", "P02"], np.random.default_rng(0), 3, 2
+    )
+    assert blocks
+    assert {b["truth_delay"] for b in blocks} == {
+        chronos.truth_delay_days(counts)
+    }
+    # The held-out scoring's truth at the same T.
+    where = "scoring"
+    settings = pd.DataFrame({"outbreak": ["9-0001"], "gt_mean": [10.0]})
+    delays = synthetic.factor_table(counts, settings).set_index("location")
+    obs = synthetic.observation_table(counts, "9-0001", 2)
+    obs = obs.assign(
+        target_date=pd.to_datetime(obs["target_date"]),
+        as_of_date=pd.to_datetime(obs["as_of_date"]),
+    )
+    truth = rolling_truth(obs, delays["delay_q98"])
+    assert truth["truth"].notna().any()
+    assert {"validation", "scoring"} <= set(calls)
+
+
 def test_observations_have_zero_weeks_so_every_target_has_truth() -> None:
     # P02 has no cases in its first ten weeks.
     counts = _counts(("P01", "P02"))

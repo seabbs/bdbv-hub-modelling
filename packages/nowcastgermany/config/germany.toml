@@ -81,10 +81,11 @@ seed = 20261027
 [scoring]
 # Relative scores on the page divide by this model.
 baseline = "randomwalknowcast"
-# The paper's relative scores divide by the hub's own baseline, as
-# Wolffram et al. (2023) compare to it.
-paper_baseline = "KIT-frozen_baseline"
-# Relative scores on daily counts divide by zero-shot Chronos-2 (ragged).
+# The paper's relative scores divide by the random walk nowcast, on every
+# target. The hub's own baseline is scored as any other model.
+paper_baseline = "randomwalknowcast"
+# The checkpoint comparisons' relative scores on daily counts divide by
+# zero-shot Chronos-2 (ragged). The paper's daily scores do not use it.
 daily_baseline = "foundation_zeroshot"
 
 [page]

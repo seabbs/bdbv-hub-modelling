@@ -52,12 +52,12 @@ def test_pairing_matters_and_baseline_scores_one() -> None:
     truth = np.array([45.0, 49.5, 54])
     fc = pd.concat(
         [
-            _trajectories("BDBVHub-baseline", unpaired, truth),
+            _trajectories("randomwalknowcast", unpaired, truth),
             _trajectories("paired", paired, truth),
         ]
     )
     rel = relative_joint_scores(joint_scores(fc)).set_index("model")
-    assert rel.loc["BDBVHub-baseline", "rel_energy_log"] == 1
+    assert rel.loc["randomwalknowcast", "rel_energy_log"] == 1
     assert rel.loc["paired", "rel_energy_log"] < 1
     assert not any("variogram" in c for c in rel.columns)
 

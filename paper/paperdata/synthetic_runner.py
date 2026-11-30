@@ -49,11 +49,12 @@ import pandas as pd
 from nowcastbaselines.randomwalk import RandomWalk
 from nowcasteval.backtest import run_forecasts
 from nowcasteval.scoring import QUANTILE_LEVELS
-from nowcastfoundation.finetune import delay_quantile as share_delay
 from nowcastfoundation.finetune import (
+    longest_delay_weeks,
     release_weekday,
     releases,
     simulations,
+    truth_delay_days,
     weekly_cutoffs,
 )
 from nowcastutils.base import (
@@ -818,7 +819,7 @@ def factor_table(counts: pd.DataFrame, settings: pd.DataFrame) -> pd.DataFrame:
     )
     for f in factors:
         out[f] = row[f]
-    out["delay_q98"] = delay_quantile(counts, 0.98)
+    out["delay_q98"] = truth_delay_days(counts)
     return out
 
 
@@ -827,7 +828,9 @@ def delay_quantile(counts: pd.DataFrame, q: float) -> int:
 
     The delay is from onset to report over every simulated case, counting
     only onsets at least its longest delay (`longest_delay_weeks`) before
-    the last report, so every delay of theirs is seen.
+    the last report, so every delay of theirs is seen. At 0.98 it is the
+    truth delay $T$ the training blocks' targets take too
+    (`nowcastfoundation.finetune.truth_delay_days`).
 
     Parameters
     ----------
@@ -841,25 +844,7 @@ def delay_quantile(counts: pd.DataFrame, q: float) -> int:
     int
         The fewest days by which at least `q` of the cases are reported.
     """
-    ref = pd.to_datetime(counts["reference_date"])
-    rep = pd.to_datetime(counts["report_date"])
-    longest = pd.Timedelta(weeks=longest_delay_weeks(counts))
-    seen = ref <= rep.max() - longest
-    delay = (rep - ref).dt.days[seen]
-    return int(share_delay(counts.loc[seen, "count"].groupby(delay).sum(), q))
-
-
-def longest_delay_weeks(counts: pd.DataFrame) -> int:
-    """Return an outbreak's longest reporting delay in whole weeks.
-
-    The longest delay seen, rounded up to weeks, within the grid's delay
-    range.
-    """
-    delay = (
-        pd.to_datetime(counts["report_date"])
-        - pd.to_datetime(counts["reference_date"])
-    ).dt.days.max()
-    return -(-int(delay) // 7)
+    return truth_delay_days(counts, q)
 
 
 def first_draws(counts: pd.DataFrame, draw: int = 1) -> pd.DataFrame:

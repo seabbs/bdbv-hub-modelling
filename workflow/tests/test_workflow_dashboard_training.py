@@ -318,7 +318,7 @@ def test_the_recent_rate_starts_at_the_trainer_s_resume(tmp_path):
     train = tmp_path / "train"
     train.mkdir()
     (train / "n3200.log").write_text(
-        "2026-11-23 13:09:17 [train] 90 held-out outbreaks, 3660 blocks\n"
+        "2026-11-23 13:09:17 [train] 80 held-out outbreaks, 3660 blocks\n"
         "2026-11-23 13:09:18 [train] resumed at step 41800, outbreaks 1801-\n"
     )
     (train / "n3200.log.pin-014a2bac5").write_text("")

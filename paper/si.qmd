@@ -130,7 +130,7 @@ The rule is the same for the zero-shot and fine-tuned models.
 A user can instead fix $D$ for their setting, and both case studies do so.
 
 - For the German hub we set $D$ to 40 days, the delay at which the hub takes its truth, as our models see only reports made within 40 days of each reference date [@Wolffram2023].
-- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days.
+- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days. Our submitted models use it too, so the models we ran afterwards compare with the hub's submissions as the hub scores them.
 
 ### Synthetic data generation
 
@@ -208,7 +208,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
 - Some cases are filed under a nearby reference day and moved later.
 - Corrections come on the system's next report day and can fall after the maximum reporting delay.
-- The target is still the final count, and lag series can then fall from one lag to the next.
+- The target is still the count as reported $T$ days after the reference date (*Loss*), and lag series can then fall from one lag to the next.
 - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
 - Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."
 - Table (planned): "Layer 4, sampling distributions of the reporting system settings, each with its reason."
@@ -276,7 +276,7 @@ The simulated outbreaks' ranges against published values for several diseases, t
 
 For the trainer's validation loss, we cut the validation simulations into blocks as in training, with the same layouts and non-summing parents (@tbl-block-layouts), using a fixed seed.
 We keep two rounds of simulations out of training, separate from the training rounds.
-The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first 90 of its simulations by seed.
+The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first {{< meta results.training.validation >}} of its simulations by seed.
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
@@ -306,13 +306,24 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 
 #### Loss
 
+- The target of row $n$ at reference date $t$ is its truth at $T$, the count in the latest release on or before $t + T$:
+$$
+y_{n,t} = C_n\!\left(t, r_t\right), \qquad r_t = \max\left\{r \in \mathcal{R} : r \le t + T\right\},
+$$
+where $C_n(t, r)$ is row $n$'s count of reference date $t$ in release $r$ and $\mathcal{R}$ is the set of releases.
+- A cell whose $t + T$ is after the last release, $t + T > \max \mathcal{R}$, has no truth.
+- For a simulation, $\mathcal{R}$ is every day up to its last report, so $y_{n,t}$ is the count reported by $t + T$.
+- $T$ is the simulation's retrospective 98% reporting delay, the fewest days from reference to report date by which 98% of its cases are reported, over reference dates at least its longest delay before its last report.
+- A step that sums several days, such as a weekly total or a 7-day sum, is the sum of its days in the release $r_t$ of its last day $t$.
+- Validation blocks take their targets in the same way, and the held-out simulations are scored against the same rule over their weekly releases (Methods, *Evaluation on held-out synthetic data*).
+- The real-data blocks take their study's $T$ (*Fine-tuning on real data*).
 - Chronos-2 scales each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
 - The model gives a quantile $\hat q_{n,t,k}$ at each of 21 levels $\tau_k \in \{0.01, 0.05, 0.10, \dots, 0.95, 0.99\}$.
 - The loss is the quantile (pinball) loss [@Koenker1978], averaged over the $H$ steps and the $N$ rows of a batch and summed over levels:
 $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
 $$
-where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target or a lag series' known future value.
+where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a target with no truth at $T$ or a lag series' known future value, so the loss is over the unmasked cells.
 - The loss covers the nowcast steps and one week ahead, so fine-tuning does not change long-range forecasting, and we score every horizon to 4 weeks.
 
 #### Learning rates
@@ -384,7 +395,7 @@ The layouts of the training blocks and their shares.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
 :::
 
-- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the outbreak's final counts.
+- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the truth at $T$ (*Loss*).
 - The blocks with more than one series have as targets every level of their system.
 - Blocks whose places do not nest have no intermediate level, so their targets are the national total and the leaves.
 
@@ -439,13 +450,15 @@ To compare training on simulations with training on real data, we also fine-tune
 It was trained on the German data and the BDBV data together.
 The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later.
 German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
+Each day's target was its count as reported 40 days later, the German truth delay.
+The last 7 of these dates, 2021-11-27 to 2021-12-03, were the validation set, and the earlier dates, to 2021-11-26, were for training.
+Training targets on any day a validation target covers, with the 6 days before each 7-day sum, were masked out of the loss, so no validation target was trained on.
 Each date was laid out exactly as the German nowcast tasks are forecast, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
-Truth was the latest release's counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old.
+Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-The blocks of the last 7 German nowcast dates, 2021-11-27 to 2021-12-03, were held out as the validation set, and their loss chooses the reported checkpoint.
 
 ### Baselines
 
@@ -503,6 +516,7 @@ so each sample is one trajectory.
 - The random walk starts every sample from the reported count of the latest week whose estimated share reported, the mean of $1 / \Gamma_p(c_o - t)$ over its days, is at least 0.95.
 - The random walk nowcast takes the nowcast draws for the weeks up to the cut-off.
   A partial cut-off week adds Poisson counts for its missing days, at the rate walked from the sample's nowcast of the latest full week in the 9 weeks to the cut-off that is at least 5% reported and has at least 5 reported cases itself.
+  A later week less than 5% reported keeps its reported count and adds Poisson counts for its unreported share at the walked rate, as its nowcast rests on almost nothing.
   Each sample then walks on from its own completed cut-off week.
 - A place with recent cases but no such week starts from its mean reported count over the 9 weeks to its latest complete week.
 - The random walk needs a week at least 95% reported in every place, and makes no forecast for the task otherwise.
@@ -518,6 +532,9 @@ Places below that level are forecast on their own, not summed to their parent.
   Releases are the hub's daily onsets by release, which may be several days apart.
 - German nowcast hub: the states and the age groups are two separate sets of places, each summing to Germany.
   Every report date is a release, and targets are 7-day sums.
+  For daily counts we nowcast each day, and each weekday walks on a week at a time from the sample's nowcast of its latest day to the cut-off.
+  The weekday pattern comes from these seven start days.
+  $\sigma_p$ is estimated as above from the changes over 7 days in the reported daily counts, pooled over weekdays.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
   Releases are weekly.
 
@@ -764,7 +781,7 @@ The main priors of the renewal models.
 - Key references: [@bosse2022scoringutils; @jordanEvaluatingProbabilisticForecasts2019; @zanetta_scoringrules_2024].
 :::
 
-We score quantiles with WIS, split into dispersion, overprediction and underprediction [@bracherEvaluatingEpidemicForecasts2021], and samples, where they are the natural form, with the fair CRPS.
+We score quantiles with WIS, split into dispersion, overprediction and underprediction [@bracherEvaluatingEpidemicForecasts2021], and, for the Ebola hub, samples with the fair CRPS.
 For a forecast of $m$ samples $x_1, \dots, x_m$ and an observation $y$, the fair CRPS is
 $$
 \mathrm{CRPS}_\mathrm{f}(x, y) = \frac{1}{m}\sum_{i=1}^{m} |x_i - y| - \frac{1}{2m(m-1)}\sum_{i \ne j} |x_i - x_j|.
@@ -869,6 +886,13 @@ Choices tuned on development data, with their values and the data they were set 
 Held-out synthetic data: nowcasts of one held-out outbreak, drawn with the workflow's seed, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's score relative to `randomwalknowcast`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
+::: {#fig-synthetic-si-variants}
+![](build/figures/si/synthetic-si-variants.png)
+
+Held-out synthetic data, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
 ::: {#tbl-synthetic-scores}
 {{< include build/tables/main/synthetic-scores.md >}}
 
@@ -905,12 +929,6 @@ Held-out synthetic data: relative WIS on the log scale by level of each scenario
 Held-out synthetic data: WIS over time. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
-::: {#fig-synthetic-si-results-crps}
-![](build/figures/si/synthetic-si-results-crps.png)
-
-Held-out synthetic data: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to `randomwalknowcast` on the natural and log scales; (C) bias; (D) 50% and 90% coverage; then relative CRPS by scenario factor and by horizon. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
-:::
-
 ::: {#tbl-synthetic-horizon}
 {{< include build/tables/si/synthetic-scores-by-horizon.md >}}
 
@@ -941,6 +959,19 @@ Held-out synthetic data scores by target and level, with WIS, coverage and the n
 ![](build/figures/main/germany-nowcasts.png)
 
 German nowcast hub: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-variants}
+![](build/figures/si/germany-si-variants.png)
+
+German nowcast hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-hub-pairwise}
+![](build/figures/si/germany-si-hub-pairwise.png)
+
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-hub but scored pairwise on the forecasts each pair shares, so each model is scored on all it made. (A) Pairwise relative WIS against the random walk nowcast; (B) forecasts each model shares with the random walk nowcast; (C) mean national WIS; (D) 50% and 95% coverage; (E) pairwise relative WIS by horizon; (F) by location level. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#tbl-germany-scores}
@@ -1021,6 +1052,13 @@ German nowcast hub scores by target and level, with WIS, coverage and the number
 Ebola: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
+::: {#fig-ebola-si-variants}
+![](build/figures/si/ebola-si-variants.png)
+
+Ebola forecasting hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
 ::: {#tbl-ebola-scores}
 {{< include build/tables/main/ebola-scores.md >}}
 
@@ -1067,7 +1105,7 @@ Ebola: WIS over time. {{< meta results.ebola.label >}} {{< meta results.ebola.no
 ::: {#fig-ebola-si-results-crps}
 ![](build/figures/si/ebola-si-results-crps.png)
 
-Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) bias; (D) 50% and 90% coverage; then relative CRPS by location and by horizon. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) 50% and 90% coverage; (D) bias; then relative CRPS by horizon and by location level. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-horizon}
@@ -1141,7 +1179,7 @@ Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned o
 ::: {#fig-germany-si-results-daily}
 ![](build/figures/si/germany-si-results-daily.png)
 
-German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to zero-shot Chronos-2 on the reporting-triangle layout, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to `randomwalknowcast`, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ### Real-data fine-tune against synthetic
@@ -1208,7 +1246,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ![Each score of `randomwalknowcast` with the rolling $\rho_p$ relative to no pairing on the Ebola hub, by level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level's places and weeks on the log scale.](build/figures/si/copula-impact.png){#fig-copula-impact}
 
 ::: {#tbl-coupling}
-*Held out until the paper run.*
+{{< include build/tables/si/coupling.md >}}
 
 Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 :::
@@ -1225,7 +1263,7 @@ Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws 
 :::
 
 ::: {#tbl-renewal-variants}
-*Held out until the paper run.*
+{{< include build/tables/si/renewal-variants.md >}}
 
 Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
 :::
