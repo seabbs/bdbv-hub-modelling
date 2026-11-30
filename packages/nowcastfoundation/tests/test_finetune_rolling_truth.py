@@ -97,8 +97,59 @@ def test_daily_targets_are_the_counts_reported_t_days_on() -> None:
     # days on each has its 0- and 3-day reports, not its 9-day one.
     assert x[0, start : start + 8].tolist() == [6.0] * 8
     assert x[1, start : start + 8].tolist() == [2.0] * 8
-    assert np.all(x[:3, start + 8 :] == 0.0)
+    # 10-15 to 10-18 have no cases by 5 days on.
+    assert np.all(x[:3, start + 8 : start + 12] == 0.0)
     assert block["truth_delay"] == 5
+
+
+def test_targets_due_after_the_last_report_are_masked() -> None:
+    block = _block("daily", 5)
+    start, x = block["start"], block["context"]
+    # The last report is on 10-23, so a day after 10-18 is not reported
+    # 5 days on in the simulation: its target is missing, not its final
+    # count, as the held-out scoring leaves it out.
+    days = _days("2026-10-07", x.shape[1] - start)
+    late = np.array([d > "2026-10-18" for d in days])
+    assert late.any()
+    assert np.isnan(x[:3, start:][:, late]).all()
+    assert np.isfinite(x[:3, start:][:, ~late]).all()
+
+
+def test_aggregate_targets_due_after_the_last_report_are_masked() -> None:
+    block = _block("daily+rolling7", 5)
+    start, x = block["start"], block["context"]
+    days = _days("2026-10-07", x.shape[1] - start)
+    late = np.array([d > "2026-10-18" for d in days])
+    assert np.isnan(x[3:6, start:][:, late]).all()
+
+
+def test_a_block_with_every_target_masked_is_skipped() -> None:
+    # Cut on the last report with T past it: nothing ahead is known.
+    block = training_block(
+        _late(),
+        "daily",
+        (NATIONAL, "A", "B"),
+        ["2026-10-23"],
+        max_lag=3,
+        ahead_weeks=0,
+        truth_delay=30,
+    )
+    assert block is None
+
+
+def test_targets_take_the_shared_truth_rule(monkeypatch) -> None:
+    import nowcastutils.truth as shared
+
+    calls = []
+    real = shared.truth_release
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs.get("first_after", False))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(shared, "truth_release", spy)
+    _block("daily", 5)
+    assert calls == [False]
 
 
 def test_a_week_is_reported_t_days_after_its_saturday() -> None:

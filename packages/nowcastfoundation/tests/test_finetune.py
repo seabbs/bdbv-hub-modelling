@@ -96,10 +96,11 @@ def test_block_is_the_ragged_layout_with_rolling_truth_ahead() -> None:
         == (pd.Timestamp("2026-11-07") - pd.Timestamp("2026-10-07")).days + 1
     )
     # Targets past the context are the counts as reported T days on: T is
-    # 9 days here, the longest delay, so every report is in.
+    # 9 days here, the longest delay, so every report is in. The last
+    # report is on 10-23, so days after 10-14 are masked.
     assert block["truth_delay"] == 9
     assert context[0, start : start + 8].tolist() == [9.0] * 8
-    assert np.all(context[0, start + 8 :] == 0.0)
+    assert np.isnan(context[:3, start + 8 :]).all()
     # Lag 0 of the country at 10-09 is the cut-off's same-day report.
     assert context[3, 4] == 3.0
     # Lag 0 at 10-08 is missing: no release had its cut-off on 10-08.

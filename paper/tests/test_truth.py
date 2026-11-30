@@ -118,3 +118,89 @@ def test_first_after_takes_the_first_release_past_d() -> None:
 def test_a_location_whose_releases_stop_early_has_no_truth() -> None:
     truth = rolling_truth(_releases(), 20).set_index("location")["truth"]
     assert pd.isna(truth["B"])
+
+
+def _old_rolling_truth(
+    observations: pd.DataFrame,
+    delay_days: int | pd.Series,
+    first_after: bool = False,
+) -> pd.DataFrame:
+    """`rolling_truth` as it was before the shared rule, frozen."""
+    keys = ["study", "location", "stratum", "target_date"]
+    obs = observations.copy()
+    if "stratum" not in obs.columns:
+        obs["stratum"] = "all"
+    if isinstance(delay_days, pd.Series):
+        days = obs["location"].map(delay_days).astype(int)
+    else:
+        days = pd.Series(delay_days, index=obs.index)
+    obs["cutoff"] = obs["target_date"] + pd.to_timedelta(days, unit="D")
+    latest = obs.groupby(["study", "location"])["as_of_date"].transform("max")
+    if first_after:
+        known = obs.loc[obs["as_of_date"] >= obs["cutoff"]]
+        known = known.sort_values("as_of_date").drop_duplicates(keys)
+    else:
+        known = obs.loc[obs["as_of_date"] <= obs["cutoff"]]
+        known = known.sort_values("as_of_date").drop_duplicates(
+            keys, keep="last"
+        )
+    targets = obs.assign(final=latest).drop_duplicates(keys)
+    out = targets.loc[:, [*keys, "cutoff", "final"]].merge(
+        known.loc[:, [*keys, "value"]], on=keys, how="left"
+    )
+    out["truth"] = out["value"].where(out["final"] >= out["cutoff"])
+    return out.loc[:, [*keys, "truth"]].sort_values(keys, ignore_index=True)
+
+
+def _random_obs(seed: int) -> pd.DataFrame:
+    """Weekly releases of three places whose releases end on different days.
+
+    Place `c` has rows only for some releases, and the strata split `a`.
+    """
+    rng = np.random.default_rng(seed)
+    rows = []
+    for loc, last in (("a", 20), ("b", 14), ("c", 17)):
+        for stratum in ("all",) if loc != "a" else ("s1", "s2"):
+            for r in range(last):
+                as_of = pd.Timestamp("2026-01-02") + pd.Timedelta(weeks=r)
+                if loc == "c" and rng.random() < 0.3:
+                    continue
+                for w in range(r + 1):
+                    target = pd.Timestamp("2025-12-27") + pd.Timedelta(weeks=w)
+                    rows.append(
+                        (loc, stratum, target, as_of, float(rng.integers(50)))
+                    )
+    return pd.DataFrame(
+        rows,
+        columns=["location", "stratum", "target_date", "as_of_date", "value"],
+    ).assign(study="synthetic")
+
+
+@pytest.mark.parametrize("first_after", [False, True])
+@pytest.mark.parametrize(
+    "delay", [0, 9, 21, pd.Series({"a": 13, "b": 30, "c": 4})]
+)
+def test_the_scoring_truth_is_unchanged_by_the_shared_rule(
+    first_after, delay
+) -> None:
+    for seed in range(3):
+        obs = _random_obs(seed)
+        got = rolling_truth(obs, delay, first_after=first_after)
+        want = _old_rolling_truth(obs, delay, first_after=first_after)
+        pd.testing.assert_frame_equal(got, want)
+
+
+def test_the_scoring_truth_takes_the_shared_rule(monkeypatch) -> None:
+    import nowcastutils.truth as shared
+
+    calls = []
+    real = shared.truth_release
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs.get("first_after", False))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(shared, "truth_release", spy)
+    rolling_truth(_obs(), delay_days=6)
+    rolling_truth(_obs(), delay_days=6, first_after=True)
+    assert calls == [False, True]
