@@ -556,7 +556,8 @@ Places below that level are forecast on their own, not summed to their parent.
   The weekday pattern comes from these seven start days.
   $\sigma_p$ is estimated as above from the changes over 7 days in the reported daily counts, pooled over weekdays.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
-  Releases are weekly.
+  Releases are weekly, or daily for the further aggregations (Methods, *Evaluation on held-out synthetic data*).
+  For 3-day totals and rolling sums we sum each sample's daily counts over the 3 days.
 
 **Limitations.**
 

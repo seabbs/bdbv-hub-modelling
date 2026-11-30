@@ -317,6 +317,11 @@ def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
     counts = synthetic.hub_codes(_counts(("P01", "P02")))
+    # Counts that change from day to day, so the walk has a spread.
+    rng = np.random.default_rng(1)
+    days = counts["reference_date"].unique()
+    scale = dict(zip(days, rng.integers(1, 6, len(days)), strict=True))
+    counts["count"] = counts["count"] * counts["reference_date"].map(scale)
     task = synthetic.outbreak_tasks(
         counts, "9-0001", 1, 20, aggregation="3day_rolling"
     )[0]

@@ -920,6 +920,10 @@ class RandomWalkNowcast(RandomWalk):
         model (baselinenowcast's 7-day rolling `ref_time_aggregator`).
         With 1, the observation model is fitted on daily counts and the
         7-day sums are sums of daily draws.
+    sum_days : int, default 7
+        Days each target date's count sums: 7 for hub weeks and 7-day
+        sums. Other sums, such as 3-day ones, are sums of the daily
+        draws, as with `error_days` 1.
     delay_summary : pandas.DataFrame or None
         The delay of the last forecast
         (`baselinenowcast.nowcast.delay_summary`), which maps its final
@@ -928,6 +932,7 @@ class RandomWalkNowcast(RandomWalk):
 
     name: str = "randomwalknowcast"
     error_days: int = 7
+    sum_days: int = 7
     delay_summary: pd.DataFrame | None = field(
         init=False, default=None, repr=False
     )
@@ -955,7 +960,8 @@ class RandomWalkNowcast(RandomWalk):
         if not task.locations:
             return frame(task, [], np.zeros((task.n_samples, 0, 0)), [])
         ends = pd.to_datetime(list(task.target_end_dates))
-        if self.error_days != 7 or (ends.weekday != HUB_WEEKDAY).any():
+        daily = self.error_days != 7 or self.sum_days != 7
+        if daily or (ends.weekday != HUB_WEEKDAY).any():
             return self._rolling(task)
         origin = self.origin_at(task, errors=True)
         values, weeks = self.trajectories(origin, task, origin.point)
@@ -1046,29 +1052,30 @@ class RandomWalkNowcast(RandomWalk):
         return weeks, values[:, self.rows(origin, task)]
 
     def _rolling(self, task: ForecastTask) -> pd.DataFrame:
-        """Return draws of the 7-day sums ending on each target date.
+        """Return draws of the `sum_days`-day sums ending on each target date.
 
-        With `error_days` 7 each sum to the cut-off is a block of 7 days
-        ending on its weekday, with its own observation model, as
+        With `error_days` 7 each 7-day sum to the cut-off is a block of 7
+        days ending on its weekday, with its own observation model, as
         baselinenowcast's `ref_time_aggregator` of 7-day rolling sums.
         The sums after the cut-off walk on in daily steps from each
         sample's sum ending on the cut-off (`_walk_days`), so they carry
-        no weekday cycle. With 1, the
+        no weekday cycle. With 1, or other `sum_days`, the
         sums are of draws of daily counts, whose observation model is
         fitted on days.
         """
         self._start(task)
         targets = list(task.target_end_dates)
         draws: dict[str, np.ndarray] = {}
-        if self.error_days == 1:
+        if self.error_days == 1 or self.sum_days != 7:
+            k = self.sum_days
             origin, days = self._block_draws(task, 1)
             labels = list(days)
             x = np.stack([days[d] for d in labels], axis=-1)
             c = np.concatenate(
                 [np.zeros((*x.shape[:2], 1)), np.cumsum(x, axis=-1)], axis=-1
             )
-            week = c[..., 7:] - c[..., :-7]
-            draws = {d: week[..., i] for i, d in enumerate(labels[6:])}
+            sums = c[..., k:] - c[..., :-k]
+            draws = {d: sums[..., i] for i, d in enumerate(labels[k - 1 :])}
         else:
             snap = self._snap
             assert snap is not None

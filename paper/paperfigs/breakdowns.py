@@ -42,6 +42,9 @@ TARGET_LABELS: Final[dict[str, str]] = {
     "weekly_daily_releases": "Weekly totals,\ndaily releases",
     "7day": "7-day rolling sums",
     "daily": "Daily counts",
+    "3day_steps": "3-day totals,\n3-day steps",
+    "3day_totals": "3-day totals,\ndaily counts",
+    "3day_rolling": "3-day rolling sums",
 }
 """Display names of the targets."""
 
@@ -51,6 +54,9 @@ _SYNTHETIC_LABELS: Final[dict[str, str]] = {
     "weekly_daily_releases": "Weekly totals,\ndaily counts,\ndaily releases",
     "7day": "7-day rolling\nsums, daily\nreleases",
     "daily": "Daily counts,\ndaily releases",
+    "3day_steps": "3-day totals,\n3-day steps,\ndaily releases",
+    "3day_totals": "3-day totals,\ndaily counts,\ndaily releases",
+    "3day_rolling": "3-day rolling\nsums, daily\nreleases",
 }
 """The synthetic study's aggregations: what is scored, from which data
 and releases."""

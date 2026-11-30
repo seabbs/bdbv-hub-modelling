@@ -125,11 +125,13 @@ __all__ = [
     "register_realdata_models",
     "release_tag",
     "resolve_checkpoint",
+    "step_days",
 ]
 
-SOURCES: Final = ("weekly", "daily")
+SOURCES: Final = ("weekly", "daily", "3day")
 """The hub target's releases by onset week (`target.csv`) or onset day
-(`daily.csv`)."""
+(`daily.csv`), or the daily releases in 3-day steps, as the training
+blocks bin them (`finetune.BINNED`, `finetune.aggregate_triangle`)."""
 
 FROM_DATA: Final = "data"
 """The source of a model that reads its cadence from each task
@@ -158,10 +160,14 @@ COUPLINGS: Final = ("online", "independent", "comonotone")
 (`nowcastutils.trajectories.choose_coupling`); the other two need no fit
 and are the supplement's comparisons."""
 
-PERIODS: Final = {"daily": "rolling7"}
-"""The aggregate row each place has in a block, ragged or complete, by
-source (`FoundationModel.period`): the daily source's 7-day rolling sums,
-from which the hub's 7-day target is read."""
+PERIODS: Final = {"daily": ("rolling7", "rolling3", "3day")}
+"""The aggregate rows each place can have in a block, ragged or complete,
+by source, the first by default (`FoundationModel.period`): the daily
+source's 7-day rolling sums, from which the hub's 7-day target is read,
+its 3-day rolling sums, or its 3-day totals ending on the cut-off and
+every third day either side. Each is the training source
+`<source>+<row>` and built as its blocks are (`finetune.ROLLING`,
+`finetune.MIXED`)."""
 
 FINETUNED_CONFIG: Final = Path(
     "packages/nowcastfoundation/config/finetune.toml"
@@ -932,6 +938,13 @@ def _step(source: str, day: str) -> dt.date:
     return epiweek_end(day) if source == "weekly" else as_date(day)
 
 
+def step_days(source: str) -> int:
+    """Return the days in one step of a source: 7, 3 or 1."""
+    from nowcastfoundation.finetune import BINNED
+
+    return 7 if source == "weekly" else BINNED.get(source, 1)
+
+
 @dataclass(frozen=True)
 class PeriodRows:
     """Each place's period totals on a daily grid, for its total row.
@@ -1590,11 +1603,11 @@ def active_places(
     rule), as reported at the latest release, over the steps that end
     with its cut-off.
     """
-    per = 7 if source == "daily" else 1
+    days = step_days(source)
     end = tri.last + 1
 
     def total(n_weeks: int) -> np.ndarray:
-        start = max(0, end - n_weeks * per)
+        start = max(0, end - -(-n_weeks * 7 // days))
         return np.nansum(tri.final[:, start:end], axis=1)
 
     window = total(weeks)
@@ -1926,6 +1939,9 @@ class FoundationModel:
         The weeks to the cut-off `active_zone_cases` counts over.
     active_zone_recent_weeks : int
         The weeks to the cut-off an active zone has a case in.
+    aggregate : str or None
+        The aggregate row each place has, one of the source's `PERIODS`;
+        None (the default) takes the source's first.
     """
 
     name: str
@@ -1948,6 +1964,7 @@ class FoundationModel:
     active_zone_cases: int | None = None
     active_zone_weeks: int = 8
     active_zone_recent_weeks: int = 4
+    aggregate: str | None = None
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -1960,6 +1977,19 @@ class FoundationModel:
             self.layout != "complete" or self.source not in ("daily", FROM_DATA)
         ):
             raise ValueError("baselinenowcast needs the complete layout, daily")
+        if self.aggregate is not None:
+            known = PERIODS.get(self.source) or (
+                {p for ps in PERIODS.values() for p in ps}
+                if self.source == FROM_DATA
+                else ()
+            )
+            if self.aggregate not in known:
+                raise ValueError(
+                    f"the {self.source} source has no aggregate row "
+                    f"{self.aggregate!r}"
+                )
+            if self.baselinenowcast and self.aggregate != PERIODS["daily"][0]:
+                raise ValueError("baselinenowcast needs the 7-day rows")
         if self.block_limit is None and os.environ.get(BLOCK_LIMIT_ENV):
             self.block_limit = int(os.environ[BLOCK_LIMIT_ENV])
 
@@ -1967,11 +1997,15 @@ class FoundationModel:
     def period(self) -> str | None:
         """The aggregate row each place has, by source (`PERIODS`).
 
-        The daily source's 7-day rolling sums (`rolling_rows`, as the
-        daily+rolling7 training blocks), from which the hub's 7-day sums
-        are read; None for the weekly source.
+        By default the daily source's 7-day rolling sums (`rolling_rows`,
+        as the daily+rolling7 training blocks), from which the hub's 7-day
+        sums are read, else `aggregate`; None for the weekly and 3-day
+        sources.
         """
-        return PERIODS.get(self.source)
+        periods = PERIODS.get(self.source)
+        if not periods:
+            return None
+        return self.aggregate or periods[0]
 
     def for_task(self, task: ForecastTask) -> FoundationModel:
         """Return the model with its source and lags for `task`.
@@ -1987,13 +2021,13 @@ class FoundationModel:
             daily = (
                 task.daily_history is not None and not task.daily_history.empty
             )
-            run = replace(self, source="daily" if daily else "weekly")
-        if task.max_delay is not None and not run.lags:
-            steps = (
-                -(-int(task.max_delay) // 7)
-                if run.source == "weekly"
-                else int(task.max_delay)
+            run = replace(
+                self,
+                source="daily" if daily else "weekly",
+                aggregate=self.aggregate if daily else None,
             )
+        if task.max_delay is not None and not run.lags:
+            steps = -(-int(task.max_delay) // step_days(run.source))
             run = replace(run, lags=steps + 1)
         return run
 
@@ -2088,13 +2122,15 @@ class FoundationModel:
                 )
         elif self.layout == "complete":
             walk = _walk_start(task)
-            if walk not in tri.times:
+            if not tri.times[0] <= walk <= tri.times[-1]:
                 raise ModelUnavailableError(
                     f"{self.name} starts from the randomwalk week {walk}, "
                     f"which the task for {task.vintage} has no "
                     f"{self.source} release of."
                 )
-            start = tri.times.index(walk) + 1
+            # The steps that end by the walk's week: that week's own for
+            # weekly and daily steps.
+            start = int(np.searchsorted(tri.times, walk, side="right"))
         if start < 2:
             raise ModelUnavailableError(
                 f"{self.name} needs two steps of context, and the task for "
@@ -2192,8 +2228,11 @@ class FoundationModel:
                 else nowcast.copy()
             )
             steps[:, :, start:] = drawn[:, : len(places)]
+            # Each target is a week of steps, or a 3-day step itself.
             week_of = np.array(
-                [_step("weekly", t).isoformat() for t in tri.times]
+                tri.times
+                if step_days(self.source) == 3
+                else [_step("weekly", t).isoformat() for t in tri.times]
             )
             values = np.stack(
                 [steps[:, :, week_of == w].sum(axis=2) for w in weeks],
@@ -2250,15 +2289,55 @@ class FoundationModel:
     def _triangle(
         self, rows: pd.DataFrame, places: Sequence[str], last_time: str
     ) -> HubTriangle:
-        """Return the task's triangle, `lags` or `lag_count` lags wide."""
-        full = hub_triangle(rows, self.source, places, last_time, all_lags=True)
-        # A fixed count is still no more than the history allows.
-        lags = (
-            min(self.lags, max(1, full.last - 1))
-            if self.lags
-            else lag_count(full, self.source)
+        """Return the task's triangle, `lags` or `lag_count` lags wide.
+
+        A binned source's lag count is the daily one in whole steps,
+        capped by its history, as its training blocks take it.
+        """
+        k = step_days(self.source)
+        daily = k == 3
+        source = "daily" if daily else self.source
+        full = hub_triangle(rows, source, places, last_time, all_lags=True)
+        if not daily:
+            # A fixed count is still no more than the history allows.
+            lags = (
+                min(self.lags, max(1, full.last - 1))
+                if self.lags
+                else lag_count(full, self.source)
+            )
+            return replace(full, partial=full.partial[:, :, :lags])
+        # Two bins of context, as `lag_count` caps it in days.
+        most = max(1, (full.last + 1) // k - 2)
+        lags = min(
+            self.lags if self.lags else -(-lag_count(full, source) // k), most
         )
-        return replace(full, partial=full.partial[:, :, :lags])
+        return self._binned(full, max(1, lags))
+
+    def _binned(self, daily: HubTriangle, lags: int) -> HubTriangle:
+        """Return a daily triangle in the source's steps, `lags` wide."""
+        from nowcastfoundation.finetune import aggregate_triangle
+
+        k = step_days(self.source)
+        if daily.last < k - 1:
+            raise ModelUnavailableError(
+                f"{self.name} needs a whole {k}-day step to the cut-off"
+            )
+        cut = replace(daily, partial=daily.partial[:, :, : k * lags])
+        return aggregate_triangle(cut, k, lags)
+
+    def _grid(
+        self,
+        rows: pd.DataFrame,
+        places: Sequence[str],
+        last_time: str,
+        lags: int,
+    ) -> HubTriangle:
+        """Return the source's triangle of `rows`, `lags` steps wide."""
+        k = step_days(self.source)
+        if k != 3:
+            return hub_triangle(rows, self.source, places, last_time, lags)
+        daily = hub_triangle(rows, "daily", places, last_time, k * lags)
+        return self._binned(daily, lags)
 
     def _views(
         self, places: Sequence[str], tri: HubTriangle
@@ -2335,8 +2414,21 @@ class FoundationModel:
         return pd.DataFrame(out)
 
     def _period(self, tri: HubTriangle) -> PeriodRows | None:
-        """Return the block's aggregate rows on `tri`, or None."""
-        return rolling_rows(tri, 7) if self.period == "rolling7" else None
+        """Return the block's aggregate rows on `tri`, or None.
+
+        The rows of the training source `<source>+<period>`: rolling sums
+        on every day (`finetune.ROLLING`), or totals ending on the cut-off
+        and every period either side (`finetune.MIXED`).
+        """
+        from nowcastfoundation.finetune import MIXED, ROLLING, period_totals
+
+        if self.period is None:
+            return None
+        source = f"{self.source}+{self.period}"
+        if source in ROLLING:
+            return rolling_rows(tri, ROLLING[source])
+        totals = period_totals(tri.final, tri.times, MIXED[source], tri.last)
+        return PeriodRows(np.isfinite(totals).any(axis=0), totals)
 
     def _past_blocks(
         self,
@@ -2360,7 +2452,7 @@ class FoundationModel:
         lags = int(tri.partial.shape[2])
         now = self._values(tri)
         index = {t: i for i, t in enumerate(tri.times)}
-        width = 7 if self.source == "weekly" else 1
+        width = step_days(self.source)
         ahead = start + horizon - 1 - tri.last
         out = []
         for v in coupling_releases(rows["vintage"]):
@@ -2370,9 +2462,10 @@ class FoundationModel:
             # A release before any of the places reported has no block.
             if not sub["location"].isin(places).any():
                 continue
-            earlier = hub_triangle(
-                sub, self.source, places, end.isoformat(), lags
-            )
+            try:
+                earlier = self._grid(sub, places, end.isoformat(), lags)
+            except ModelUnavailableError:
+                continue
             first = earlier.last - offset
             if first < 2 or first + horizon != len(earlier.times):
                 continue

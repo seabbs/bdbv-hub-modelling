@@ -30,7 +30,9 @@ cadence, the data the models take and the target scored, each as the
 deployed forecaster takes them. Every aggregation has the same origins.
 Its rows carry the aggregation as `target`; daily counts are each
 model's own daily quantiles (`daily_quantiles`), as the German study
-scores them, so a model without them has none.
+scores them, so a model without them has none. The 3-day aggregations
+are those the fine-tune trains on: 3-day steps, and daily counts with
+3-day totals or 3-day rolling sums.
 """
 
 from __future__ import annotations
@@ -143,19 +145,30 @@ class Aggregation:
     releases : str
         `weekly` (on the outbreak's weekday) or `daily` releases.
     data : str
-        `daily` or `weekly` counts, the data the models take.
+        `daily`, `weekly` or `3day` counts, the data the models take (the
+        foundation models' source).
     ends : str
-        `weekly`, targets ending on Saturdays, or `daily`, ending every
-        day (7-day rolling sums, or daily counts with `quantiles`).
+        `weekly`, targets ending on Saturdays, `daily`, ending every day
+        (rolling sums, or daily counts with `quantiles`), or `3day`,
+        ending on the origin and every third day either side.
     quantiles : bool
         Whether the targets are daily counts, each model's own daily
         quantiles at `QUANTILE_LEVELS`.
+    days : int
+        Days each target sums: 7 for weekly totals and 7-day sums, 3 for
+        3-day ones, 1 for daily counts.
+    row : str or None
+        The aggregate row each place has in the foundation models' daily
+        blocks (`nowcastfoundation.forecaster.PERIODS`), their default if
+        None.
     """
 
     releases: str
     data: str
     ends: str
     quantiles: bool = False
+    days: int = 7
+    row: str | None = None
 
 
 AGGREGATIONS: Final[dict[str, Aggregation]] = {
@@ -163,15 +176,21 @@ AGGREGATIONS: Final[dict[str, Aggregation]] = {
     "weekly_counts": Aggregation("weekly", "weekly", "weekly"),
     "weekly_daily_releases": Aggregation("daily", "daily", "weekly"),
     "7day": Aggregation("daily", "daily", "daily"),
-    "daily": Aggregation("daily", "daily", "daily", quantiles=True),
+    "daily": Aggregation("daily", "daily", "daily", quantiles=True, days=1),
+    "3day_steps": Aggregation("daily", "3day", "3day", days=3),
+    "3day_totals": Aggregation("daily", "daily", "3day", days=3, row="3day"),
+    "3day_rolling": Aggregation(
+        "daily", "daily", "daily", days=3, row="rolling3"
+    ),
 }
 """The aggregations the deployed forecaster takes, by the `target` their
 rows carry: weekly totals from daily counts released weekly (the Ebola
 hub's data, the default), from weekly counts released weekly and from
-daily counts released daily; and from daily releases, 7-day rolling sums
-ending each day and daily counts (the German hub's targets). The
-training's 3-day steps, totals and rolling sums have no forecast path in
-the deployed forecaster, so they are not scored."""
+daily counts released daily; from daily releases, 7-day rolling sums
+ending each day and daily counts (the German hub's targets); and from
+daily releases, 3-day totals from 3-day steps and from daily counts with
+3-day totals, and 3-day rolling sums ending each day (the training's
+3-day blocks)."""
 
 DEFAULT_AGGREGATION: Final = "weekly"
 """The aggregation every outbreak is scored on."""
@@ -332,12 +351,18 @@ def _daily_cutoffs(counts: pd.DataFrame, last: str) -> list[str]:
     return list(pd.date_range(first, last, freq="D").strftime("%Y-%m-%d"))
 
 
-def _target_ends(ref: dt.date, ends: str) -> tuple[str, ...]:
-    """Return the target end dates: Saturdays, or every day they span."""
+def _target_ends(origin: str, ref: dt.date, ends: str) -> tuple[str, ...]:
+    """Return the target end dates: Saturdays, or the days they span.
+
+    Every day, or with 3-day ends the origin and every third day either
+    side.
+    """
     weeks = [ref + dt.timedelta(weeks=h) for h in HORIZONS]
     if ends == "weekly":
         return tuple(w.isoformat() for w in weeks)
     days = pd.date_range(weeks[0] - dt.timedelta(days=6), weeks[-1])
+    if ends == "3day":
+        days = days[(days - pd.Timestamp(origin)).days % 3 == 0]
     return tuple(days.strftime("%Y-%m-%d"))
 
 
@@ -400,7 +425,7 @@ def outbreak_tasks(
                 target=target.reset_index(drop=True),
                 delays=None,
                 locations=provinces,
-                target_end_dates=_target_ends(ref, agg.ends),
+                target_end_dates=_target_ends(origin, ref, agg.ends),
                 n_samples=n_samples,
                 seed=seed,
                 target_history=weekly.loc[
@@ -466,7 +491,9 @@ def _with_parents(rows: pd.DataFrame, values: list[str]) -> pd.DataFrame:
 def _daily_values(
     counts: pd.DataFrame, vintages: Sequence[str], target: str
 ) -> pd.DataFrame:
-    """Return each day's count, or 7-day sum, as each release reported it.
+    """Return each day's count, or sum (`Aggregation.days`), as reported.
+
+    Each release's sums of the days of `target` ending on each day.
 
     Days with no case reported yet are zeros, from the first onset to the
     release's cut-off.
@@ -489,8 +516,9 @@ def _daily_values(
             .reindex(days, fill_value=0)
             .astype(float)
         )
-        if target == "7day":
-            series = series.rolling(7, min_periods=1).sum()
+        width = AGGREGATIONS[target].days
+        if width > 1:
+            series = series.rolling(width, min_periods=1).sum()
         out.append(
             pd.DataFrame(
                 {
@@ -514,8 +542,8 @@ def truth_table(
     counts : pandas.DataFrame
         The outbreak's triangle.
     target : str
-        A key of `AGGREGATIONS`: weekly totals, or with daily ends each
-        day's count (`daily`) or 7-day sum (`7day`).
+        A key of `AGGREGATIONS`: weekly totals, or with other ends each
+        day's count (`daily`) or sum of its days (`Aggregation.days`).
 
     Returns
     -------
@@ -523,7 +551,7 @@ def truth_table(
         `location`, `target_end_date` and `truth`, the country included.
     """
     last = str(pd.Timestamp(counts["report_date"].max()).date())
-    if AGGREGATIONS[target].ends == "daily":
+    if AGGREGATIONS[target].ends != "weekly":
         rows = _daily_values(counts, [last], target)
         return rows.rename(columns={"value": "truth"})[
             ["location", "target_end_date", "truth"]
@@ -607,8 +635,8 @@ def observation_table(
     aggregations : sequence of str
         Keys of `AGGREGATIONS`, each the `target` of its rows. Every
         aggregation's truth is read from the same weekly releases: the
-        weekly totals for weekly ends, and each day's count or 7-day sum
-        for daily ends, over the weeks a release's truth can need
+        weekly totals for weekly ends, and each day's count or sum of its
+        days for other ends, over the weeks a release's truth can need
         (`longest_delay_weeks` and `HORIZON_WEEKS` before it).
 
     Returns
@@ -726,12 +754,20 @@ def further_outbreaks(ids: Sequence[str], n: int) -> list[str]:
 def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
     """Return the model as it takes an aggregation's data.
 
-    With weekly counts, a foundation model takes the weekly releases
-    (source `weekly`); the walks keep the daily releases as their
-    snapshots, which they need.
+    With weekly counts or 3-day steps, a foundation model takes them as
+    its source (`weekly` or `3day`), and its daily blocks have the
+    aggregation's aggregate row (`Aggregation.row`); the walks keep the
+    daily releases as their snapshots, which they need. The random walk
+    nowcast sums the aggregation's days (`sum_days`).
     """
-    if AGGREGATIONS[aggregation].data == "weekly" and hasattr(model, "source"):
-        return dataclasses.replace(model, source="weekly")  # type: ignore[type-var]
+    agg = AGGREGATIONS[aggregation]
+    if hasattr(model, "source"):
+        if agg.data != "daily":
+            model = dataclasses.replace(model, source=agg.data)  # type: ignore[type-var]
+        if agg.row is not None:
+            model = dataclasses.replace(model, aggregate=agg.row)  # type: ignore[type-var]
+    if hasattr(model, "sum_days") and agg.days > 1:
+        model = dataclasses.replace(model, sum_days=agg.days)  # type: ignore[type-var]
     return model
 
 
