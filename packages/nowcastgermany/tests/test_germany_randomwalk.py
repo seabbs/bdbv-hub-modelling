@@ -18,7 +18,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nowcastbaselines.randomwalk import RandomWalk, RandomWalkNowcast
+from nowcastbaselines.randomwalk import (
+    RandomWalk,
+    RandomWalkNowcast,
+    _nowcast_steps,
+)
 from nowcastgermany.data import nowcast_tasks, read_triangle
 from nowcastutils.base import NATIONAL, ForecastTask
 
@@ -137,3 +141,67 @@ def test_daily_medians_repeat_the_week_from_the_cut_off(
             ma, lo_a, hi_a = _median_interval(q, loc, a, n)
             mb, lo_b, hi_b = _median_interval(q, loc, b, n)
             assert abs(ma - mb) <= (hi_a - lo_a) + (hi_b - lo_b), (loc, h)
+
+
+@pytest.fixture(scope="module")
+def week_task() -> ForecastTask:
+    # The anchors, the 7 days to the cut-off, among the targets.
+    triangle = read_triangle(FIXTURE)
+    return nowcast_tasks(triangle, DATE, 2000, 1, horizons=range(-6, 22))[0]
+
+
+def test_daily_forecasts_walk_each_weekday_s_anchor(
+    week_task: ForecastTask,
+) -> None:
+    # Day c + j walks weekly from the nowcast of day c + j - 7k, its
+    # weekday's latest day to the cut-off c. A walk with no drift keeps
+    # its anchor's median, so the ratios between weekdays are the
+    # anchors' too.
+    q = RandomWalkNowcast().daily_quantiles(week_task, (0.5,))
+    q["date"] = pd.to_datetime(q["date"])
+    wide = q.pivot_table(index="date", columns="location", values="value")
+    cut = pd.Timestamp(DATE)
+    for loc in ("CD-BE", "CD-BY"):
+        for j in range(1, 22):
+            day = cut + dt.timedelta(days=j)
+            anchor = cut + dt.timedelta(days=(j - 1) % 7 - 6)
+            got, want = wide.loc[day, loc], wide.loc[anchor, loc]
+            assert got == pytest.approx(want, rel=0.15, abs=2), (loc, j)
+
+
+def test_an_unstable_cut_off_anchor_moves_only_its_weekday(
+    task: ForecastTask,
+) -> None:
+    # A cut-off day nowcast far too high, as from a tiny share reported,
+    # changes the forecasts of the cut-off's weekday alone.
+    model = RandomWalkNowcast()
+    model._start(task)
+    origin = model._block_origin(task, 1, 5, True)
+    origin = dataclasses.replace(origin, steps=_nowcast_steps(origin))
+    cw = origin.snap.cut_week(origin.o)
+    point = np.asarray(origin.point, float).copy()
+    a, labels = model.trajectories(origin, task, point)
+    point[:, cw] *= 50
+    b, _ = model.trajectories(origin, task, point)
+    after = np.arange(len(labels)) > cw
+    own = after & ((np.arange(len(labels)) - cw) % 7 == 0)
+    np.testing.assert_array_equal(a[:, :, after & ~own], b[:, :, after & ~own])
+    assert (np.median(b[:, :, own], 0) > 5 * np.median(a[:, :, own], 0)).all()
+
+
+def test_daily_sums_keep_the_seven_day_scale(task: ForecastTask) -> None:
+    # The 7-day sums of the daily forecasts sum the 7 anchors walked, so
+    # their medians stay near the 7-day path's, which walks the sum
+    # ending on the cut-off.
+    later = task.target_end_dates
+    cut = pd.Timestamp(DATE)
+    ahead = tuple(d for d in later if pd.Timestamp(d) > cut)
+    sums = dataclasses.replace(task, target_end_dates=ahead, n_samples=1000)
+    daily = dataclasses.replace(RandomWalkNowcast(), error_days=1)
+    a = RandomWalkNowcast().forecast(sums)
+    b = daily.forecast(sums)
+    keys = ["location", "target_end_date"]
+    ma = a.groupby(keys)["value"].median()
+    mb = b.groupby(keys)["value"].median()
+    rel = (mb - ma).abs() / ma
+    assert (rel < 0.25).all(), rel.max()
