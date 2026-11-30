@@ -46,8 +46,9 @@ def test_training_blocks_and_their_loss_run_to_day_28(source, cut):
     padded = ft._pad(block, ft.CONTEXT, days, step)
     # Targets past the context are the loss's: it is taken where they are
     # observed. The nowcast steps end at the cut-off's step; the steps of
-    # the 28 days after it follow.
+    # the 28 days after it follow, all but a last binned step that is not
+    # complete by the end of the fourth week after the cut-off's week.
     ahead = padded["context"][: block["n_targets"], ft.CONTEXT :]
-    last = block["nowcast"] + -(-FORECAST_DAYS // step)
+    last = block["nowcast"] + -(-(FORECAST_DAYS - step + 1) // step)
     assert padded["prediction_length"] >= last
     assert np.isfinite(ahead[:, :last]).all()

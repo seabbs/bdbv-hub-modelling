@@ -217,9 +217,15 @@ def _training(settings: Mapping[str, Any]) -> list[str]:
         )
         + "."
     )
+    days = settings.get("loss_horizon_days")
+    covers = (
+        "the whole horizon, to four weeks ahead"
+        if days is None
+        else f"{days} days after the cut-off"
+    )
     lines.append(
         f"- Context of {settings.get('context')} steps; the loss covers "
-        f"{settings.get('loss_horizon_days')} days after the cut-off."
+        f"{covers}."
     )
     lines.append(
         f"- Trained from commit `{str(settings.get('code_commit'))[:12]}` "
