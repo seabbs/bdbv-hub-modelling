@@ -488,7 +488,10 @@ def test_a_german_unit_redoes_dates_without_the_forecast_days(
             "target": list(config.targets),
         }
     ).to_csv(root / f"{second}.csv.gz", index=False)
-    (root / ck.WRITTEN_FILE).write_text(f"{second}\t{TASKS}\n")
+    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
+    (root / ck.WRITTEN_FILE).write_text(
+        "".join(f"{second}\t{m}\t{k}\n" for m, k in keys.items())
+    )
     seen: list = []
     _unit_stubs(monkeypatch, seen)
     ck.germany_unit(tmp_path, "n100")
@@ -669,8 +672,10 @@ def test_a_german_unit_redoes_dates_forecast_from_other_tasks(
                 "target": list(config.targets),
             }
         ).to_csv(root / f"{date}.csv.gz", index=False)
+    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
     (root / ck.WRITTEN_FILE).write_text(
-        f"{old}\ttasks-ffffffffffff\n{current}\t{TASKS}\n"
+        f"{old}\ttasks-ffffffffffff\n"
+        + "".join(f"{current}\t{m}\t{k}\n" for m, k in keys.items())
     )
     seen: list = []
     _unit_stubs(monkeypatch, seen)
@@ -681,7 +686,7 @@ def test_a_german_unit_redoes_dates_forecast_from_other_tasks(
     assert current not in done
     rec = ck.written(root).items()
     got = {k for (d, m), k in rec if d == old and m != ck.EVERY}
-    assert got == {TASKS}
+    assert got == set(keys.values())
 
 
 def test_a_reference_unit_redoes_only_the_models_whose_code_changed(
@@ -1103,3 +1108,44 @@ def test_a_unit_s_workers_stop_with_their_coordinator(
         for p in root.glob("*.pid"):
             if not _gone(int(p.stem)):
                 os.kill(int(p.stem), signal.SIGKILL)
+
+
+def test_a_model_revision_redoes_only_that_model_s_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A checkpoint date written before a model's revision redoes that
+    # model's rows alone.
+    from nowcastgermany import evaluation as de
+
+    config = de.load_germany_config(
+        "packages/nowcastgermany/config/germany.toml"
+    )
+    date = de.nowcast_dates(config, held_out=False)[0]
+    root = tmp_path / ck.GERMANY_UNIT / "n100"
+    root.mkdir(parents=True)
+    models = ck.label_models("n100")
+    pd.DataFrame(
+        {
+            "model": models[0],
+            "origin": date,
+            "horizon": max(config.horizons),
+            "target": list(config.targets),
+        }
+    ).to_csv(root / f"{date}.csv.gz", index=False)
+    (root / ck.WRITTEN_FILE).write_text(f"{date}\t{TASKS}\n")
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    asked: list = []
+    real = de.germany_forecasts
+
+    def forecasts(models_, triangle, dates, *args, **kwargs):
+        if date in dates:
+            asked.append(tuple(models_))
+        out = real(models_, triangle, dates, *args, **kwargs)
+        return out.assign(model=models_[0])
+
+    monkeypatch.setattr(de, "germany_forecasts", forecasts)
+    ck.germany_unit(tmp_path, "n100")
+    revised = tuple(m for m in models if m in ck.MODEL_REVISIONS)
+    assert revised
+    assert asked == [revised]
