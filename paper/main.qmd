@@ -83,6 +83,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
   - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial].
+    Models that do well on simulations like those they were trained on can fail to generalise to unseen simulators or real data [@Palmer2026].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned biases to the attention scores, so the model knows which series are related, such as a count and its reporting delays, or a place and the region that contains it [@Woo2024; @Yang2022].
@@ -203,7 +204,7 @@ Teams without the capacity to set up specialist models could also use them direc
 ### Fine-tuning
 
 ::: {.callout-note title="Plan"}
-- We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT (@fig-design A).
+- We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA (low-rank adaptation) recipe, using PEFT [@Mangrulkar2022] (@fig-design A).
 - Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1D; Supporting Information, *LoRA*).
 - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
 - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
@@ -392,7 +393,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ::: {.callout-note title="Plan"}
 - We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
 - `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
-- `nowcastfoundation` holds the simulation grid, the Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@Ansari2025; @Hu2021].
+- `nowcastfoundation` holds the simulation grid, the Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@Ansari2025; @Hu2021; @Mangrulkar2022].
 - `nowcastbaselines` holds the random walks, our JAX port of baselinenowcast and the copula that pairs places [@Johnson2025].
 - `nowcasteval` scores forecasts by level and over releases with scoringrules, checked against scoringutils, and makes the score figures [@zanetta_scoringrules_2024; @bosse2022scoringutils].
 - `nowcastgermany` and `nowcastbdbv` give each case study's data as forecast tasks.
@@ -559,6 +560,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
 - **Strengths and limitations of the evaluation.**
   - We used one foundation model, one source of synthetic data and two case studies.
     However, the case studies differ in pathogen, reporting system and cadence, and one was in real time.
+    Scores on held-out simulations may overstate performance on real data, as models that do well in distribution can fail on unseen simulators or real data [@Palmer2026].
   - We chose Chronos-2 because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.
   - We did not compare with epinowcast directly, or, for the synthetic study, with the model that generated the data.
     However, the German case study includes the hub's epinowcast-based model [@Wolffram2023].
