@@ -470,6 +470,12 @@ Held-out synthetic data. (A) Nowcasts over time at one place, several origins ov
 On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
 The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons].
 
+::: {#tbl-synthetic-breakdown}
+{{< include build/tables/main/synthetic-breakdown.md >}}
+
+Held-out synthetic data: WIS relative to the random walk nowcast, pooled over every data aggregation and for each aggregation, over every level (Supporting Information, *Held-out synthetic data*). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
 ### German nowcast hub
 
 ::: {.callout-note title="Plan"}
@@ -486,6 +492,12 @@ German nowcast hub. (A) National nowcasts over time, several origins overlaid, a
 
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the hub's baseline, against [X] for zero-shot Chronos-2 on the reporting triangle, [X] on complete data and [X] for the random walk nowcast.
 It [outperformed / performed comparably to] the hub's models, ranking [X] of [X].
+
+::: {#tbl-germany-breakdown}
+{{< include build/tables/main/germany-breakdown.md >}}
+
+German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, overall, nationally, by state and by age group (Supporting Information, *German nowcast hub*, for the daily counts). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
 
 ### Ebola forecasting hub
 
@@ -509,6 +521,12 @@ Ebola forecasting hub: forecasts of every hub round, each from the last release 
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the hub's baseline, against [X] for zero-shot Chronos-2 on the reporting triangle, [X] on complete data and [X] for the random walk nowcast.
 It [outperformed / performed comparably to] the other hub submissions and our renewal model, [before and after its first submission].
+
+::: {#tbl-ebola-breakdown}
+{{< include build/tables/main/ebola-breakdown.md >}}
+
+Ebola forecasting hub: WIS relative to the random walk nowcast, overall and for the country, provinces and health zones (Supporting Information, *Ebola hub submissions*). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
 
 :::::
 

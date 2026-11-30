@@ -70,6 +70,7 @@ def study_summary(
     scores: pd.DataFrame,
     mode: str | None = None,
     breakdown: pd.DataFrame | None = None,
+    aggregation_outbreaks: int | None = None,
 ) -> dict:
     """Return the quoted numbers of one study.
 
@@ -84,6 +85,9 @@ def study_summary(
     breakdown : pandas.DataFrame, optional
         The study's scores by target and level
         (`paperpipe.breakdowns.breakdown_table`).
+    aggregation_outbreaks : int, optional
+        For the synthetic study, the held-out outbreaks also forecast
+        under each further data aggregation, `pending` without it.
 
     Returns
     -------
@@ -101,6 +105,7 @@ def study_summary(
         (`_ranks`); and `breakdown`, each of `BASELINE_MODELS` relative to
         `randomwalknowcast` by target and level, overall as `all`
         (`paperpipe.breakdowns.breakdown_summary`), empty without one.
+        The synthetic study also has `aggregation_outbreaks`.
     """
     baseline = baseline_of(meta)
     dev, scored = SCOPES.get(meta["study"], ("", ""))
@@ -121,7 +126,12 @@ def study_summary(
             return None
         return round(float(best[col]), 2)
 
-    return {
+    further = (
+        {"aggregation_outbreaks": aggregation_outbreaks or PENDING}
+        if meta["study"] == "synthetic"
+        else {}
+    )
+    return further | {
         # The paper shows a study's results only when its run has it.
         "shown": True,
         "source": meta["source"],

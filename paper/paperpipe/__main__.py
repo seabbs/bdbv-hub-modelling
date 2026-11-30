@@ -336,9 +336,8 @@ def _summary(a: argparse.Namespace) -> None:
             pd.read_csv(t),
             a.mode,
             breakdown=pd.read_csv(levels) if levels.exists() else None,
+            aggregation_outbreaks=a.aggregation_outbreaks,
         )
-    if "synthetic" in studies and a.aggregation_outbreaks is not None:
-        studies["synthetic"]["aggregation_outbreaks"] = a.aggregation_outbreaks
     write_summary(
         a.out,
         a.mode,

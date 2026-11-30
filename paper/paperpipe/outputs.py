@@ -708,11 +708,27 @@ def score_tables(
     for path, table in tables.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         table.to_csv(path, index=False)
-        text = to_markdown(table)
+        shown = table
+        if path.name == f"{study}-breakdown.csv":
+            shown = table.rename(columns=lambda c: _breakdown_column(study, c))
+        text = to_markdown(shown)
         if table.empty:
             text = PENDING.get(study, PENDING["germany"])
         path.with_suffix(".md").write_text(text)
     return list(tables)
+
+
+def _breakdown_column(study: str, column: str) -> str:
+    """Return a key breakdown column's name as the main text shows it."""
+    from paperfigs.breakdowns import target_label
+
+    if column == "model":
+        return "Model"
+    if column == "all":
+        return "All aggregations" if study == "synthetic" else "Overall"
+    if study == "synthetic":
+        return target_label(study, column).replace("\n", " ")
+    return column[:1].upper() + column[1:]
 
 
 def to_markdown(table: pd.DataFrame, digits: int = 3) -> str:
