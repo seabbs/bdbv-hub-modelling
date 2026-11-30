@@ -326,37 +326,24 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Case study 2: Ebola forecasting hub
 
 ::: {.callout-note title="Plan"}
-- **Data and submissions.**
   - We used the Ebola forecasting hub's weekly confirmed cases by symptom onset, with every release, by country, province and health zone.
-  - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
-  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
-  - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only, with the lag series as covariates and all attention biases (both location and parent/child).
-  - No model was trained on the hub's data and sensitivity analysis for fine-tuning on real data was only undertaken on the Germany case study, so there is no Ebola training set. The development data are the hub's releases before the fine-tuned model's first submission, and the test data are the releases after it. 
-  - The development data are used to set the copula settings (Supporting Information, *Choices tuned on development data*) and from the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past hub rounds, to decide whether it could be submitted. These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it, and form the test dataset.
-
-- **Forecasting.**
-  - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay.
-  - We therefore set the maximum delay to 42 days for the fine-tuned and zero-shot models and the random walk nowcast alike, based on our experience modelling the outbreak.
-  - Each input block holds the country, its provinces and their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums.
-  - The fine-tuned model makes two forecasts at each nowcast date, as all zones together exceed the block size that fits in GPU memory (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
-  - One is a single block of the country, all provinces and the active health zones.
-  - A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
-  - The other is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
-  - The country, provinces and active zones take their forecast from the single block, and every other zone from its province's block.
-  - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
-  - We paired the province draws of the random walk nowcast within each week with a rolling Gaussian copula, so their national forecast, the sum of the provinces for each sample, is not too narrow.
-  - The hub does not require forecasts to add up across levels, so this was our choice for the random walk nowcast, and Chronos-2 submitted its own national forecast.
-
-
-- **Scoring.**
+  - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
+  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B), and compared with the hub's models, relative to the random walk nowcast. 
+  - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`).
+  - The fine-tuned model forecasts one block with the country, its provinces and active zones; and also a block per province with all its zones. The country, provinces and active zones take their forecast from the first block, and every other zone from its province's block (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
+  - The development data are the hub's releases before the fine-tuned model's first submission and are used to set the copula settings (Supporting Information, *Choices tuned on development data*). From the week of 23 November 2026 we scored each released checkpoint to decide whether to submit it. Only rounds after the fine-tuned model's first submission form the test dataset.
+  - The hub's targets are weekly onset counts up to 3 weeks after the reference date. We scored every model from 4 weeks before to 3 weeks after the reference date.
   - Scores of our submitted models are prospective, on the forecasts they submitted before each round closed. Scores of every other model of ours are retrospective, each forecasting a round from the last release before the round closed.
+  - We started forecasting at the first release with at least two usable releases before it, so the random walk nowcast can estimate its delay.
+  - We scored as for held-out simulations, with $T$ the 98% point of the hub data's reporting delay, which here differs from the maximum delay.
+  - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay, and we set it to 42 days based on our experience modelling the outbreak.
+  - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
+  - The hub does not require forecasts to add up across levels, so we paired the province draws of the random walk nowcast within each week with a rolling Gaussian copula. This ensures that their national forecast, the sum of the provinces for each sample, is not too narrow. Chronos-2 makes a national forecast directly.
+  - We scored Chronos-2 and the random walk nowcast on 1,000 draws with common random numbers, and hub submissions on their 100 submitted trajectories. 
   - We scored the national sum and the provinces by the CRPS and 90% coverage, and the joint forecast by the energy score [@Gneiting2008], which is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
-  - We compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does [@bosse2022scoringutils].
-  - We scored Chronos-2 and the random walk nowcast on 1,000 draws with common random numbers, and hub submissions on their 100 submitted trajectories. Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against the hub teams, which the fair CRPS checks (Supporting Information, *Ebola hub submissions*).
-  - We scored each week against its count in the first release at least $T$ days after the week ends, with $T$ the 98% point of the hub data's reporting delay. By then nearly all of a week's cases are reported, so the truth changes little afterwards while every round can still be scored. $T$ is part of the scoring rule, not a choice tuned on the data, similar to the 40 days in the Germany case study.
-  - We scored every hub round on the hub's own targets and horizons only. Every model, ours and the hub teams', forecasts some targets and places only, so we compared models on the forecasts they share and report the country, provinces and zones apart.
-  - We started forecasting at the first release with at least two usable releases up to it, so the random walk nowcast can estimate its delay.
-- Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
+  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against the hub teams. The fair CRPS and energy score compare fairly across different numbers of samples, so we use these here [@Ferro2014; @Zamo2018; @zanetta_scoringrules_2024] (Supporting Information, *Scoring*;*Ebola hub submissions*). 
+  - Every model forecasts only some targets and places, so we compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does, and report the country, provinces and zones separately [@bosse2022scoringutils].
+  - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::
 
 ### Sensitivity analyses
