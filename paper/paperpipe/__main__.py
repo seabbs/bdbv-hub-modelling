@@ -7,7 +7,8 @@ Steps, in workflow order:
 - `table`: the forecasts checked against the schema and the held-out
   guard;
 - `truth`: the rolling truth, D days after each target date;
-- `scores`: the forecasts scored against the truth;
+- `scores`: the forecasts scored against the truth (with `--samples
+  crps`, the Ebola draws by the fair CRPS);
 - `joint-scores`: sample trajectories scored jointly (energy score);
 - `figures` and `score-tables`: main-text and SI outputs;
 - `evidence`: SI tables, figures and numbers from evidence branches;
@@ -177,9 +178,9 @@ def _truth(a: argparse.Namespace) -> None:
 
 def _scores(a: argparse.Namespace) -> None:
     fc = attach_truth(validate_forecasts(_read(a.forecasts)), _read(a.truth))
-    _write(score_forecasts(fc), a.out)
-    # Sample forecasts by the fair CRPS too, for the SI.
-    _write(score_forecasts(fc, samples="crps"), a.crps_out)
+    # `--samples crps` scores sample forecasts by the fair CRPS, for the
+    # Ebola SI (`paperpipe.outputs.FAIR_STUDIES`).
+    _write(score_forecasts(fc, samples=a.samples), a.out)
 
 
 def _figures(a: argparse.Namespace) -> None:
@@ -442,7 +443,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--forecasts", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--crps-out", type=Path, required=True)
+    p.add_argument("--samples", choices=("wis", "crps"), default="wis")
     p.set_defaults(run=_scores)
 
     p = sub.add_parser("figures")

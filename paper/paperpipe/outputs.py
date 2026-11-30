@@ -3,11 +3,11 @@
 `FIGURES` names each study's figures. The `results` panel goes in the main
 text and the rest in the SI. The main figures show the models of the
 `nowcasts` config and score every study on quantiles by WIS; the SI's
-`si-results-crps` scores the sample studies' draws by the fair CRPS, with
-every model. `score_tables` writes the relative scores
-overall (main text) and by horizon and location (SI), split by half where
-the study has a held-out split, and for the synthetic study the grid of
-scenario factors.
+`si-results-crps` scores the Ebola study's draws by the fair CRPS, with
+every model, against the hub's submitted trajectories. `score_tables`
+writes the relative scores overall (main text) and by horizon and
+location (SI), split by half where the study has a held-out split, and
+for the synthetic study the grid of scenario factors.
 """
 
 from __future__ import annotations
@@ -54,6 +54,7 @@ from paperfigs.style import theme
 from paperpipe.meta import DUMMY_LABEL
 
 __all__ = [
+    "FAIR_STUDIES",
     "FIGURES",
     "JOINT_STUDIES",
     "MAIN_TABLES",
@@ -76,7 +77,6 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-factors",
             "si-factors-log",
             "si-wis-over-time",
-            "si-results-crps",
         ),
     },
     "germany": {
@@ -104,9 +104,13 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 }
 """Figure names of each study, for the main text and the SI."""
 
+FAIR_STUDIES: Final = ("ebola",)
+"""Studies whose samples are also scored by the fair CRPS, for the SI: the
+Ebola hub, to compare our models with the hub's submitted trajectories."""
+
 JOINT_STUDIES: Final = ("ebola",)
-"""Studies whose sample trajectories are also scored jointly: the Ebola
-hub, whose submissions are trajectories."""
+"""Studies whose sample trajectories are also scored jointly, by the fair
+energy score: the Ebola hub, whose submissions are trajectories."""
 
 MAIN_TABLES: Final = ("scores",)
 """Main-text tables of every study; the synthetic study adds `grid`."""
@@ -214,7 +218,6 @@ def _figures(
                 observations,
                 drop_checkpoints(crps),
                 split=split,
-                factors=_factors(locations) if study == "synthetic" else None,
                 **shown,
             )
             if crps is not None and not crps.empty
@@ -364,7 +367,7 @@ def write_figures(
         The model scores are relative to.
     crps_scores : pandas.DataFrame, optional
         `score_forecasts(..., samples="crps")` of the forecasts, for the
-        sample studies' `si-results-crps`.
+        `si-results-crps` of a study in `FAIR_STUDIES`.
 
     Returns
     -------

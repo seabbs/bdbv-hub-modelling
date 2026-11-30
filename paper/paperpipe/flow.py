@@ -23,6 +23,7 @@ from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.config import run_settings, run_studies
 from paperpipe.outputs import (
+    FAIR_STUDIES,
     JOINT_STUDIES,
     MAIN_TABLES,
     SI_TABLES,
@@ -774,15 +775,18 @@ class PaperFlow:
     def study_files(self, study: str) -> dict[str, str]:
         """Return a study's files, with `{mode}` left open."""
         r = self.results
-        return {
+        files = {
             "forecasts": f"{r}/{{mode}}/forecasts/{study}.csv.gz",
             "observations": f"{r}/{{mode}}/data/{study}-observations.csv.gz",
             "locations": f"{r}/{{mode}}/data/{study}-locations.csv",
             "meta": f"{r}/{{mode}}/data/{study}-meta.json",
             "scores": f"{r}/{{mode}}/scores/{study}.csv.gz",
-            "crps_scores": f"{r}/{{mode}}/scores-crps/{study}.csv.gz",
             "truth": f"{r}/{{mode}}/truth/{study}.csv.gz",
         }
+        # Fair sample scores are the Ebola SI's only (`FAIR_STUDIES`).
+        if study in FAIR_STUDIES:
+            files["crps_scores"] = f"{r}/{{mode}}/scores-crps/{study}.csv.gz"
+        return files
 
     # A run's outputs -----------------------------------------------------
 
