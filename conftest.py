@@ -72,7 +72,7 @@ def _write_checkpoint_release(
     )
 
 
-def write_main(root: Path, spec: str, run: str = "runa") -> None:
+def write_main(root: Path, spec: str, run: str = "finetuned") -> None:
     """Name checkpoint `spec` the main run's newest in fake `chronos-main`."""
     import json
 
@@ -114,6 +114,27 @@ def _fake_checkpoint_releases(
     foundation.resolve_checkpoint.cache_clear()
     yield root
     foundation.resolve_checkpoint.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _local_endpoints(
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """Stage and read endpoint outputs under a fresh local root.
+
+    So no test reads or writes the machine's own `output/endpoints`, and
+    the source mode is the default (`nowcastutils.endpoints`), whatever
+    the repository's workflow config says.
+    """
+    from nowcastutils import endpoints
+
+    root = tmp_path_factory.mktemp("endpoints")
+    monkeypatch.setenv(endpoints.ROOT_ENV, str(root))
+    monkeypatch.delenv(endpoints.SOURCE_ENV, raising=False)
+    # Nor the repository's workflow/config.yaml `endpoints`: a test that
+    # reads a config points `CONFIG` at it.
+    monkeypatch.setattr(endpoints, "CONFIG", root / "no-workflow-config.yaml")
+    return root
 
 
 @pytest.fixture(autouse=True)
@@ -210,8 +231,13 @@ class FakeReleases:
             if tag not in self.releases:
                 return done(1, err="release not found")
             for f in files:
-                self.releases[tag][f.name] = f.read_text()
+                self.releases[tag][f.name] = f.read_bytes().decode(
+                    errors="replace"
+                )
             return done(0, "ok")
+        if action == "delete-asset":
+            self.releases[tag].pop(command[4], None)
+            return done(0)
         if action == "edit":
             return done(0 if tag in self.releases else 1, "ok")
         raise AssertionError(command)
