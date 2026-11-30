@@ -24,9 +24,9 @@ Simulation and fine-tuning run on our own CPU and GPU machines, never on CI.
    It needs Quarto and a GitHub token (`GITHUB_TOKEN`, `GH_TOKEN` or a `gh` login).
 
 3. **View the dashboards.**
-   `task workflow:monitor` serves the job monitor on `MONITOR_HOST:MONITOR_PORT` (default `127.0.0.1:8795`).
+   `task workflow:monitor` serves the job monitor on `MONITOR_HOST:MONITOR_PORT` (default `127.0.0.1`, port 8795).
    It also serves the fine-tuning dashboard at `/finetune/` and the simulations at `/sims/`.
-   `task workflow:dashboard` serves the fine-tuning dashboard on its own, on `127.0.0.1:8765` by default.
+   `task workflow:dashboard` serves the fine-tuning dashboard on its own, on `127.0.0.1`, port 8765, by default.
 
 4. **Release by hand.**
    Preview with `DRY_RUN=1`, then run the task without it.
