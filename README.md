@@ -7,35 +7,9 @@
 
 **Nowcasts and forecasts for the BDBV Modeling Hub, and the models and evaluation behind them.**
 
-We build models to nowcast and forecast cases for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
-The hub collects weekly forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo.
-Teams forecast confirmed cases by week of symptom onset for the country, its provinces and its health zones.
-Recent weeks are always incomplete because cases take time to be reported, so a nowcast estimates how many cases those weeks will finally hold.
-
-We fine-tune a general-purpose forecasting model on simulated outbreaks so that it can nowcast and forecast cases from data that are still being reported.
-To judge whether fine-tuning helps, we compare it with simpler baselines: a standard nowcasting method with a random walk for forecasts, and the random walk on its own.
-We evaluate all of them on held-out simulations, on a German COVID-19 hospitalisation benchmark, and on the Ebola outbreak data.
-We describe this work in a paper.
-
-We submit two of these models to the hub each week.
-One is the standard nowcasting method with its random walk.
-The other is the fine-tuned model, once it is switched on for submission.
-
-We also fit renewal models, which describe how new infections arise from earlier ones.
-Our main renewal model takes its estimates of how fast the outbreak spreads from a larger model of the whole outbreak, [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize).
-Two simpler versions, one without those estimates and one that fits each province on its own, show what each part adds.
-Each week we submit the first of the three that passes our checks, trying the main model first.
-
-We also submit weekly estimates of the reproduction number, Rt, from the renewal model we submit that week, by week of infection.
-We do not recommend using them.
-They are estimated from cases by date of symptom onset, including the onsets the hub imputes, so they are likely to react late and be out of step with transmission.
-For Rt, we recommend our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakSize/stable/) instead.
-
-We check every model by backtesting.
-We rerun each model on the data as they stood at past dates and score its forecasts against what was reported later.
-Every model is scored the same way, against the two random walk baselines, and compared with the other teams' forecasts.
-The baselines and the fine-tuned model are also scored on the German benchmark.
-The [backtest](https://samabbott.co.uk/bdbv-hub-modelling/backtest/), [comparison with hub forecasts](https://samabbott.co.uk/bdbv-hub-modelling/comparison/) and [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) pages show the results.
+We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the [BDBV Modeling Hub](https://github.com/InsightNet-US/BDBV-Modeling-Hub).
+This repository holds the models, their evaluation and the paper, for anyone who wants to use, check or reproduce them.
+To start, run `uv sync`, then see [Getting started](#getting-started).
 
 ## Quick links
 
@@ -91,18 +65,57 @@ The packages they are built from:
 ```bash
 git clone https://github.com/seabbs/bdbv-hub-modelling
 cd bdbv-hub-modelling
-uv sync                                    # every package (uv: https://docs.astral.sh/uv/)
-cp config/local.env.example config/local.env   # this machine's settings, then edit
-task --list-all                            # every task
+uv sync                                         # every package (https://docs.astral.sh/uv/)
+cp config/local.env.example config/local.env    # this machine's settings, then edit
+task --list-all                                 # every task
 ```
 
-- Run the tests and checks: `task test` and `task lint`.
-- Try the models: the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page forecasts with both baselines and a stored renewal fit, then scores them.
-- Run the workflow (simulate, fine-tune, score): `task workflow:all`; see [workflow/](workflow/README.md).
-- Watch a fine-tuning run: `task workflow:dashboard`.
-- Extras: the renewal model needs PyRenew (`uv sync --extra model`), Chronos-2 needs torch (`uv sync --group chronos`, a GPU is optional), and the live R checks need R.
+| To | Run or read |
+|---|---|
+| Run the tests and checks | `task test` and `task lint` |
+| Try the models | the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page |
+| Simulate, fine-tune and score | `task workflow:all`, see the [workflow](workflow/README.md) |
+| Render the paper | `task paper`, see the [paper](paper/README.md) |
+| Watch a fine-tuning run | `task workflow:dashboard` |
 
-The repository holds the [packages](packages/README.md), the [workflow](workflow/README.md), the [hub submission package](packages/bdbvsubmission/README.md), the [paper](paper/README.md), the [docs site](docs/README.md), the [config](config/README.md), the [data](data/README.md), the [repository tests](tests/README.md), the [logos](assets/README.md) and the [CI workflows](.github/workflows/README.md).
+Some parts need extras:
+
+- the renewal model needs PyRenew: `uv sync --extra model`;
+- Chronos-2 needs torch: `uv sync --group chronos` (a GPU is optional);
+- the live R checks need R.
+
+The other folders each have a README: [packages](packages/README.md), [hub submission](packages/bdbvsubmission/README.md), [docs site](docs/README.md), [config](config/README.md), [data](data/README.md), [tests](tests/README.md), [logos](assets/README.md) and [CI workflows](.github/workflows/README.md).
+
+## What we do
+
+The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
+Recent weeks are incomplete because cases take time to be reported.
+A nowcast estimates how many cases those weeks will finally hold.
+
+### Models
+
+- **Fine-tuned foundation model.** We fine-tune Chronos-2, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.
+- **Baselines.** A standard nowcasting method with a random walk for forecasts, and the random walk on its own.
+- **Renewal models.** These describe how new infections arise from earlier ones. The main one takes its estimates of spread from [BVDOutbreakSize](https://github.com/epiforecasts/BVDOutbreakSize), a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.
+
+### Weekly submissions
+
+- The baseline nowcast with its random walk.
+- The first renewal model that passes our checks, trying the main model first.
+- The fine-tuned model, once it is switched on for submission.
+
+We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
+We do not recommend using them.
+They come from cases by date of symptom onset, including onsets the hub imputes, so they are likely to lag transmission.
+For Rt, use our [BVDOutbreakSize estimates](https://epiforecasts.io/BVDOutbreakSize/stable/) instead.
+
+### Evaluation
+
+We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
+Every model is scored against the two random walk baselines and compared with the other hub teams.
+The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+See the [backtest](https://samabbott.co.uk/bdbv-hub-modelling/backtest/), [comparison with hub forecasts](https://samabbott.co.uk/bdbv-hub-modelling/comparison/) and [German benchmark](https://samabbott.co.uk/bdbv-hub-modelling/germany/) pages.
+The paper describes the fine-tuning work.
 
 ## Data
 
@@ -133,7 +146,8 @@ Abbott S (2026). bdbv-hub-modelling: renewal-model nowcasts and forecasts for th
 
 The DOI covers all versions, and each release has its own DOI on Zenodo.
 The metadata are in [CITATION.cff](CITATION.cff), which GitHub shows as the "Cite this repository" button.
-That entry is the repository as a whole; each subproject has its own citation, with its own authors: [bdbvhub](packages/bdbvhub/CITATION.cff), [nowcastbaselines](packages/nowcastbaselines/CITATION.cff), [nowcastbdbv](packages/nowcastbdbv/CITATION.cff), [nowcasteval](packages/nowcasteval/CITATION.cff), [nowcastfoundation](packages/nowcastfoundation/CITATION.cff), [nowcastgermany](packages/nowcastgermany/CITATION.cff), [nowcastrenewal](packages/nowcastrenewal/CITATION.cff), [nowcastutils](packages/nowcastutils/CITATION.cff), [bdbvsubmission](packages/bdbvsubmission/CITATION.cff) and the [paper](paper/CITATION.cff).
+That entry cites the whole repository.
+Each subproject has its own citation, with its own authors: [bdbvhub](packages/bdbvhub/CITATION.cff), [nowcastbaselines](packages/nowcastbaselines/CITATION.cff), [nowcastbdbv](packages/nowcastbdbv/CITATION.cff), [nowcasteval](packages/nowcasteval/CITATION.cff), [nowcastfoundation](packages/nowcastfoundation/CITATION.cff), [nowcastgermany](packages/nowcastgermany/CITATION.cff), [nowcastrenewal](packages/nowcastrenewal/CITATION.cff), [nowcastutils](packages/nowcastutils/CITATION.cff), [bdbvsubmission](packages/bdbvsubmission/CITATION.cff) and the [paper](paper/CITATION.cff).
 
 ## Funding
 
