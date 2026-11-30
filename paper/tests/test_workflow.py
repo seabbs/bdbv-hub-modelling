@@ -115,6 +115,10 @@ def test_development_writes_main_and_si_outputs(development: Path) -> None:
     # The SI includes these whatever the run's studies.
     for name in ("coupling", "renewal-variants"):
         assert (development / "tables" / "si" / f"{name}.md").is_file()
+    # Fair scores are the Ebola study's only.
+    assert not (development / "tables" / "main" / "synthetic-joint.md").exists()
+    assert not list(development.glob("scores-crps/*"))
+    assert not list(development.glob("figures/si/*-results-crps.png"))
     design = development / "tables" / "si" / "grid.md"
     assert "Infections" in design.read_text()
     assert (development / "figures" / "si" / "sim-examples.png").is_file()

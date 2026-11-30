@@ -320,6 +320,23 @@ def test_outputs_have_the_ebola_tables_only_in_a_paper_run() -> None:
     assert flow.ebola_real_finetune(_w("development", "germany")) == []
 
 
+def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
+    # Fair sample scores compare our models with the hub's submitted
+    # trajectories, so only the Ebola study has them.
+    flow = _flow()
+    assert "crps_scores" not in flow.study_files("synthetic")
+    assert "crps_scores" not in flow.study_files("germany")
+    assert flow.study_files("ebola")["crps_scores"].endswith(
+        "scores-crps/ebola.csv.gz"
+    )
+    paper = flow.outputs(_w("paper", "germany"))
+    fair = [p for p in paper if "-joint" in p or "results-crps" in p]
+    assert fair
+    assert all("/ebola-" in p for p in fair)
+    dev = flow.outputs(_w("development", "germany"))
+    assert not [p for p in dev if "-joint" in p or "results-crps" in p]
+
+
 # The workflow's fine-tuning checkpoints, as the summary is told them.
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
 

@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from paperpipe.outputs import FIGURES, JOINT_STUDIES
+from paperpipe.outputs import FAIR_STUDIES, FIGURES, JOINT_STUDIES
 
 PAPER = Path(__file__).parents[1]
 TEXT = "\n".join((PAPER / n).read_text() for n in ("main.qmd", "si.qmd"))
@@ -37,6 +37,17 @@ def test_every_study_figure_made_is_read() -> None:
 def test_the_joint_tables_the_paper_reads_are_the_joint_studies() -> None:
     read = set(re.findall(r"build/tables/main/(\w+)-joint\.md", TEXT))
     assert read == set(JOINT_STUDIES)
+
+
+def test_only_the_ebola_study_has_fair_scores() -> None:
+    # Fair sample scores compare our models with the hub's submitted
+    # trajectories, in the SI, so only the Ebola study has them.
+    assert JOINT_STUDIES == ("ebola",)
+    assert FAIR_STUDIES == ("ebola",)
+    fair = {
+        s for s, parts in FIGURES.items() if "si-results-crps" in parts["si"]
+    }
+    assert fair == set(FAIR_STUDIES)
 
 
 def test_the_si_includes_the_coupling_and_renewal_variant_tables() -> None:
