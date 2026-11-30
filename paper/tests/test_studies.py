@@ -465,8 +465,9 @@ def test_ebola_scores_submitted_rounds_on_the_hub_copy(hub, tmp_path) -> None:
         pd.Timestamp("2026-10-20"): 4.0,
         pd.Timestamp("2026-11-07"): 3.0,
     }
-    # The hub submission stays a hub model as well.
-    assert "seabbs-rwnowcast" in set(fc["model"])
+    # Our hub ids are not hub models too: each forecast is scored once.
+    assert "seabbs-rwnowcast" not in set(fc["model"])
+    assert "team-a" in set(fc["model"])
     assert fc.loc[fc["model"] == "randomwalk", "value"].tolist() == [5.0]
 
 
