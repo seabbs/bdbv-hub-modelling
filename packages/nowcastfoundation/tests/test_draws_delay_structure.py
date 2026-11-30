@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy import stats
 from test_draws import GRID_FILE
 
 from nowcastfoundation.simulator import draws
@@ -150,11 +151,43 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
     assert 6 < hi < 8
 
 
-def test_over_reporting_rates_reach_bremen_like_values(grid):
-    rate = draws.draw_setting(grid, "revise_over", draws.generator(2), 50_000)
-    assert 0.005 < np.median(rate) < 0.03
-    assert 0.005 < np.mean(rate > 0.5) < 0.03
-    assert np.mean(rate > 1.5) > 0
+def test_over_reporting_rates_are_lognormal_with_a_rare_tail(grid):
+    # A steady high error rate across a stratum is implausible, so the
+    # rate is a narrow lognormal: 0.33% to 8.8% (5-95%), above 0.2 in
+    # about 1 in 150 strata, above 0.5 in 1 in 2,800 and above 1 in 1 in
+    # 43,000. Large over-reporting comes from the bursts instead.
+    d = grid["distributions"]["revise_over"]
+    assert d["dist"] == "lognormal"
+    assert "upper" not in d
+    rate = stats.lognorm(s=d["sdlog"], scale=d["median"])
+    lo, mid, hi = rate.ppf([0.05, 0.5, 0.95])
+    assert mid == pytest.approx(0.017)
+    assert lo == pytest.approx(0.0033, abs=5e-5)
+    assert hi == pytest.approx(0.088, abs=5e-4)
+    assert 1 / rate.sf(0.2) == pytest.approx(150, rel=0.05)
+    assert 1 / rate.sf(0.5) == pytest.approx(2_800, rel=0.05)
+    assert 1 / rate.sf(1.0) == pytest.approx(43_000, rel=0.05)
+    # The sampler draws the same distribution.
+    x = draws.draw_setting(grid, "revise_over", draws.generator(2), 200_000)
+    q = np.quantile(x, [0.05, 0.5, 0.95])
+    np.testing.assert_allclose(q, [lo, mid, hi], rtol=0.03)
+    assert np.mean(x > 0.2) == pytest.approx(rate.sf(0.2), rel=0.15)
+    assert x.min() > 0
+
+
+def test_pooled_over_reporting_rates_are_positive_and_unbounded(grid):
+    # Pooling multiplies the shared rate by each stratum's deviation: the
+    # rates stay positive, with no upper bound.
+    rng = draws.generator(3)
+    rates = np.concatenate(
+        [
+            draws.stratum_values(grid, "pooled", 8, "revise_over", rng)
+            for _ in range(5_000)
+        ]
+    )
+    assert rates.min() > 0
+    assert 0.014 < np.median(rates) < 0.02
+    assert rates.max() > 0.5
 
 
 def test_ascertainment_changes_are_drawn_by_stratum(grid, sims):

@@ -980,9 +980,9 @@ distributions:
   revise_over:
     dist: lognormal
     median: 0.017
-    sdlog: 1.5
+    sdlog: 1.0
     layer: reporting
-    why: a few percent of counts reported in error (0.1% to 20%, 5-95%), with a tail to 0.5 and beyond (1 in 80) where most of a release is in error
+    why: a few percent of counts reported in error (0.33% to 8.8%, 5-95%); a steady high rate across a stratum is rare (above 0.2 in about 1 in 150 strata), as large over-reporting is the bursts'
   burst_at:
     dist: beta
     a: 2.0

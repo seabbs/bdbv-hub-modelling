@@ -1,0 +1,168 @@
+"""Release an endpoint the workflow staged locally (`task workflow:release-*`).
+
+    python workflow/scripts/release_endpoint.py checkpoint RUN [--force]
+        [--dry-run]
+    python workflow/scripts/release_endpoint.py chronos-main [--force]
+        [--dry-run]
+    python workflow/scripts/release_endpoint.py sims ROUND... [--force]
+        [--dry-run]
+
+`checkpoint` uploads run RUN's reported checkpoint (`reported_checkpoint`:
+its lowest held-out loss, the workflow's `select_checkpoint`; staged
+by `task workflow:publish` or a run that publishes) to the run's one
+release, `checkpoint-<run>` (`nowcastfoundation.finetune.stream.release_run`).
+`chronos-main` uploads the local `chronos-main` record (rule
+`promote_main`), from a commit on one of `promote_branches` only, once the
+run's release it names holds a checkpoint. `sims` uploads each complete round's
+simulated batches with their manifest rows to its release `sims-r<N>`,
+so another machine can train on them (`sims_from: release`); a retired
+grid's round is refused (`flowlib.grids`). An asset a release already
+holds is replaced only with `--force` (FORCE=1); `--dry-run` (DRY_RUN=1)
+prints what would be done and uploads nothing (`nowcastutils.endpoints`).
+No workflow step calls this.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "workflow"))
+
+from flowlib import grids, localconfig, runs, segments  # noqa: E402
+
+from nowcastfoundation import selection  # noqa: E402
+from nowcastfoundation.finetune import stream as fs  # noqa: E402
+from nowcastutils import endpoints  # noqa: E402
+
+
+def _config() -> dict:
+    """Return the workflow's config with the paper's, as Snakemake reads it."""
+    return runs.with_paper_config(runs.load_config())
+
+
+def _runs() -> dict[str, Path]:
+    """Return each run's folder."""
+    found = runs.resolve(_config(), localconfig.read())
+    return {name: Path(run.dir) for name, run in found.items()}
+
+
+def reported_checkpoint(run_dir: Path) -> Path:
+    """Return the folder of the checkpoint a run reports, once staged.
+
+    The run's selection (`nowcastfoundation.selection.selected_dir`): its
+    checkpoint with the lowest held-out loss, as the workflow's
+    `select_checkpoint` recorded it, the one choice every reader takes.
+    """
+    try:
+        where = selection.selected_dir(run_dir / "train")
+    except FileNotFoundError as error:
+        raise SystemExit(str(error)) from error
+    if not (where / "published.json").is_file():
+        raise SystemExit(
+            f"{where} is not staged: train it and run `task workflow:publish` "
+            "first."
+        )
+    return where
+
+
+def _rounds_dir() -> Path:
+    """Return this machine's rounds folder, `<ROOT>/rounds`."""
+    return Path(localconfig.read()["ROOT"]) / "rounds"
+
+
+def sims_files(rounds: Path, round_: int, seeds: list[int]) -> list[Path]:
+    """Return the files of each batch of a round with its manifest row.
+
+    Only a complete round is released: a batch missing any of its files
+    (still simulating, or never begun) stops the release.
+    """
+    files = []
+    missing = []
+    for seed in seeds:
+        batch = [
+            rounds / f"r{round_}" / "sims" / f"counts-{seed}.csv.gz",
+            rounds / f"r{round_}" / "sims" / f"settings-{seed}.csv",
+            rounds / f"r{round_}" / "records" / f"record-{seed}.csv",
+        ]
+        if all(f.is_file() for f in batch):
+            files += batch
+        else:
+            missing.append(seed)
+    if not files:
+        raise SystemExit(f"{rounds}/r{round_} has no recorded batch to release")
+    if missing:
+        raise SystemExit(
+            f"{rounds}/r{round_} is not complete: batches "
+            f"{', '.join(map(str, missing))} are not recorded, so nothing "
+            "is released."
+        )
+    return files
+
+
+def release_sims(rounds: list[int], *, force: bool, dry_run: bool) -> None:
+    """Release each round's recorded batches to `sims-r<N>`."""
+    config = _config()
+    grids.check_release(
+        rounds, config["grid_rounds"], config.get("retired_rounds")
+    )
+    sim = config["simulate"]
+    for r in rounds:
+        seeds = segments.round_seeds(r, sim["seed_base"], sim["batches"])
+        endpoints.release(
+            f"sims-r{r}",
+            sims_files(_rounds_dir(), r, seeds),
+            repo=sim["repo"],
+            title=f"Simulations, round {r}",
+            notes=(
+                f"Fine-tuning simulations of round {r}, one batch per "
+                "asset, with their manifest rows."
+            ),
+            prerelease=True,
+            force=force,
+            dry_run=dry_run,
+        )
+
+
+def main(argv: list[str]) -> int:
+    """Release one endpoint; return the exit code."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "endpoint", choices=["checkpoint", "chronos-main", "sims"]
+    )
+    parser.add_argument("names", nargs="*", help="RUN, or the ROUNDs")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.endpoint == "checkpoint":
+            known = _runs()
+            run = args.names[0] if len(args.names) == 1 else ""
+            if run not in known:
+                raise SystemExit(
+                    f"RUN must be one of {', '.join(known)}, not {run!r}"
+                )
+            where = reported_checkpoint(known[run])
+            tag = fs.release_run(
+                where, run, force=args.force, dry_run=args.dry_run
+            )
+        elif args.endpoint == "sims":
+            if not args.names:
+                raise SystemExit("give the ROUNDS to release")
+            rounds = [int(r) for r in args.names]
+            release_sims(rounds, force=args.force, dry_run=args.dry_run)
+            tag = ", ".join(f"sims-r{r}" for r in rounds)
+        else:
+            branches = _config()["promote_branches"]
+            fs.release_main(branches, force=args.force, dry_run=args.dry_run)
+            tag = "chronos-main"
+    except endpoints.ReleaseExistsError:
+        return 1
+    print(f"{'dry run: ' if args.dry_run else ''}{tag} released")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

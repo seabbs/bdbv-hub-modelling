@@ -15,9 +15,10 @@ each origin, holding the weekly and daily releases up to it. The
 reference date is the Saturday ending the cut-off's week, and the
 forecast weeks are `HORIZONS` weeks from it: four nowcast weeks, the
 cut-off's week and three forecast weeks. The table gives each horizon in
-days from the origin, as `paper/schema.md` asks. The models keep their own
-release lag $D$ (`foundation.MAX_LAG`, 4 weeks or 28 days, inside the
-fine-tune's 2 to 7 weeks).
+days from the origin, as `paper/schema.md` asks. The tasks set no
+`max_delay`, so each model keeps its own release lag $D$: the foundation
+models take theirs from each block's data
+(`nowcastfoundation.forecaster.lag_count`), as the fine-tune's blocks do.
 
 The truth is the final simulated count of each place and week, with the
 country the sum of the places. `evaluate` runs the models and returns

@@ -25,15 +25,17 @@ SEVEN_DAY = "seven-day.json"
 
 STEP = re.compile(
     r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[train\] step (\d+): "
-    r"loss ([\d.eE+-]+), held-out \([^)]*\) "
+    r"loss ([\d.eE+-]+)"
+    r"(?:, held-out \([^)]*\) "
     r"(?:([\d.eE+-]+)|left to the evaluator)"
     r"(?: \(nowcast ([\d.eE+-]+), forecast ([\d.eE+-]+)\))?"
-    r"(?:, by source ((?:[\w+]+ [\d.eE+-]+(?:, |$))+))?"
+    r"(?:, by source ((?:[\w+]+ [\d.eE+-]+(?:, |$))+))?)?"
 )
 """A logged step of the trainer: time, step and loss, then its held-out
-part, which the dashboard does not read (validation is the full set at
-each checkpoint, flowlib.evaluations). The bias relations' means and
-ranges after it are read with `BIAS`."""
+part if any, which the dashboard does not read (validation is the full
+set at each checkpoint, flowlib.evaluations); an offloaded trainer logs
+none. The bias relations' means and ranges after it are read with
+`BIAS`."""
 
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[\w+\] (.*)$")
 """Any line of the trainer: its time and message."""

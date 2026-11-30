@@ -114,8 +114,7 @@ def build(
     """
     ft = config["finetune"]
     dash = dict(config["dashboard"])
-    # Held out of model development (BDBV, the German held-out half):
-    # never shown.
+    # Hidden (`held_out`: BDBV, the German held-out half): never shown.
     held = dict(dash.get("held_out") or {})
     hidden = set(held.get("datasets") or ())
     datasets = [d for d in dash.get("datasets") or [] if d["key"] not in hidden]

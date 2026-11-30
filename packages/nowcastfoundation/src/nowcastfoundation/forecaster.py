@@ -59,7 +59,7 @@ from nowcastfoundation.backends.chronos2 import (
     apply_threads,
     torch_device,
 )
-from nowcastutils import pointers
+from nowcastutils import endpoints, pointers
 from nowcastutils.base import (
     NATIONAL,
     SAMPLE_COLUMNS,
@@ -92,7 +92,9 @@ __all__ = [
     "MAIN_TAG",
     "MAX_LAG",
     "PERIODS",
+    "REALDATA_ENV",
     "REALDATA_PREFIX",
+    "RUN_RELEASE_PREFIX",
     "SLOTS_PREFIX",
     "SLOTS_RELEASE_PREFIX",
     "SOURCES",
@@ -116,6 +118,8 @@ __all__ = [
     "main_release",
     "native_sampler",
     "prefetch",
+    "realdata_available",
+    "realdata_checkpoint",
     "realdata_pinned",
     "realdata_spec",
     "register_realdata_models",
@@ -193,6 +197,12 @@ FINETUNED_ENV: Final = "BDBV_CHRONOS_FT"
 """Environment variable with the settings hash a run resolved once, which
 then overrides `FINETUNED_CONFIG`, so its jobs never list the releases."""
 
+REALDATA_ENV: Final = "BDBV_CHRONOS_REAL"
+"""Environment variable with the real-data checkpoint a run resolved once,
+a segment folder or a settings hash, which then overrides `realdata` in
+`FINETUNED_CONFIG` (`realdata_checkpoint`), as `FINETUNED_ENV` does for
+the simulation-trained checkpoint."""
+
 SUMS_FILE: Final = "sha256sums.txt"
 """A checkpoint release's asset with the SHA-256 of its other assets."""
 
@@ -214,6 +224,12 @@ SLOTS_PREFIX: Final = "slots-"
 
 SLOTS_RELEASE_PREFIX: Final = "chronos-slots"
 """Tag prefix of the releases of checkpoints with the series bias."""
+
+RUN_RELEASE_PREFIX: Final = "checkpoint-"
+"""Tag prefix of each fine-tuning run's one release, `checkpoint-<run>`,
+which holds the run's final checkpoint and is replaced in place when the
+run is released again (`finetune.stream.release_run`). `MAIN_TAG` names
+the main run's, and a spec may name one (`resolve_checkpoint`)."""
 
 FINETUNED_SOURCES: Final = ("huggingface", "github", "local")
 """Where the fine-tuned models' checkpoint is read from (`source` in
@@ -255,6 +271,10 @@ class Checkpoint:
         The Hugging Face Hub repository and pinned revision the adapter is
         read from instead of the release (`hub_checkpoint`). Left out of
         the repr and of equality, as `path` is.
+    release : str or None
+        The release the checkpoint is read from when not its own hashed
+        one: a run's release, `checkpoint-<run>`. Left out of the repr and
+        of equality, as `path` is.
     """
 
     hash: str
@@ -262,14 +282,17 @@ class Checkpoint:
     prefix: str = field(default=FINETUNED_PREFIX, repr=False)
     path: str | None = field(default=None, repr=False, compare=False)
     hub: tuple[str, str] | None = field(default=None, repr=False, compare=False)
+    release: str | None = field(default=None, repr=False, compare=False)
 
     @property
     def tag(self) -> str:
         """The checkpoint's release tag.
 
-        A simulation checkpoint's is `release_tag(hash)`, so `slots-<hash>`
-        is `chronos-slots-<hash>`.
+        `release` when set, else for a simulation checkpoint
+        `release_tag(hash)`, so `slots-<hash>` is `chronos-slots-<hash>`.
         """
+        if self.release is not None:
+            return self.release
         if self.prefix == FINETUNED_PREFIX:
             return release_tag(self.hash)
         return f"{self.prefix}-{self.hash}"
@@ -352,37 +375,51 @@ def _get(url: str) -> bytes:
 def main_release() -> dict[str, Any]:
     """Return the main fine-tuning run's newest checkpoint record.
 
-    Read from `MAIN_FILE` of the release `MAIN_TAG`. A newer release of
-    another run, such as an ablation, is never taken in its place.
+    Read from `MAIN_FILE` of `MAIN_TAG`: the local record under the local
+    root first, then the release, as the output source says
+    (`nowcastutils.endpoints`). A newer release of another run, such as
+    an ablation, is never taken in its place.
 
     Returns
     -------
     dict
-        `run`, `spec` and `tag`, with `hash` and `n_outbreaks`.
+        `run`, `spec` and `tag`, with `hash` and `n_outbreaks`. `tag` is
+        the run's release (`RUN_RELEASE_PREFIX`) or the checkpoint's own.
 
     Raises
     ------
     ConnectionError
         If GitHub cannot be reached.
     LookupError
-        If no checkpoint of the main run is released yet.
+        If no checkpoint of the main run is promoted or released yet.
     ValueError
-        If the record's `tag` is not its `spec`'s release.
+        If the record's `tag` is neither its run's nor its `spec`'s release.
     """
+    endpoint = MAIN_TAG.removesuffix(pointers.SUFFIX)
+    local = pointers.local_record(endpoint)
     url = f"{FINETUNED_URL}/{MAIN_TAG}/{MAIN_FILE}"
-    try:
-        record: dict[str, Any] = json.loads(_get(url))
-    except (OSError, http.client.HTTPException) as err:
-        if _missing(err):
-            raise LookupError(
-                f"No checkpoint of the main fine-tuning run is released: "
-                f"the release {MAIN_TAG} has no {MAIN_FILE} ({url}). "
-                "Promote one with workflow/scripts/publish_checkpoint.py "
-                "--main (rule promote_main)."
-            ) from err
-        raise _unreachable(url, err) from err
+    if endpoints.reads_local(
+        local.is_file(),
+        "No checkpoint of the main fine-tuning run is promoted locally "
+        f"({local})",
+        error=LookupError,
+    ):
+        record: dict[str, Any] = json.loads(local.read_text())
+    else:
+        try:
+            record = json.loads(_get(url))
+        except (OSError, http.client.HTTPException) as err:
+            if _missing(err):
+                raise LookupError(
+                    f"No checkpoint of the main fine-tuning run is released: "
+                    f"the release {MAIN_TAG} has no {MAIN_FILE} ({url}). "
+                    "Promote one (rule promote_main) and release it with "
+                    "`task workflow:release-chronos-main`."
+                ) from err
+            raise _unreachable(url, err) from err
     spec = str(record.get("spec", ""))
-    if not spec or record.get("tag") != release_tag(spec):
+    allowed = {release_tag(spec), f"{RUN_RELEASE_PREFIX}{record.get('run')}"}
+    if not spec or record.get("tag") not in allowed:
         raise ValueError(
             f"{MAIN_FILE} of {MAIN_TAG} names tag {record.get('tag')!r}, "
             f"not the release of checkpoint {spec!r}."
@@ -419,19 +456,63 @@ def realdata_spec(path: Path | str = FINETUNED_CONFIG) -> str:
     return spec
 
 
+def _staged(tag: str, prefix: str) -> Checkpoint | None:
+    """Return checkpoint `tag` staged under the local root, if it is.
+
+    As the output source says (`nowcastutils.endpoints`): never in
+    `release` mode, and in `local` mode a checkpoint not staged fails.
+
+    Raises
+    ------
+    FileNotFoundError
+        In `local` mode, if the checkpoint is not staged.
+    """
+    staged = endpoints.local_dir(tag)
+    if not endpoints.reads_local(
+        (staged / "settings.json").is_file(),
+        f"The checkpoint {tag} is not staged under the local root "
+        f"{endpoints.local_root()}",
+    ):
+        return None
+    local = local_checkpoint(staged)
+    if prefix == FINETUNED_PREFIX:
+        return local
+    settings = json.loads((staged / "settings.json").read_text())
+    return Checkpoint(str(settings["hash"]), local.sha256, prefix, local.path)
+
+
+def _main_release_of(spec: str) -> str | None:
+    """Return the run's release the main record names for `spec`, if any.
+
+    None with no record; a malformed one raises (`main_release`).
+    """
+    try:
+        record = main_release()
+    except LookupError:
+        return None
+    if record.get("spec") != spec or record["tag"] == release_tag(spec):
+        return None
+    return str(record["tag"])
+
+
 @cache
 def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
-    """Return a fine-tuned checkpoint from its release.
+    """Return a fine-tuned checkpoint, staged locally or from its release.
 
-    `"latest"` is the main fine-tuning run's newest released checkpoint
-    (`latest_spec`); another run's release, such as an ablation's, or a
-    `realdata-ft-*` release, is never taken. The release's `SUMS_FILE`
-    gives the SHA-256 of its adapter files. Each process resolves once.
+    `"latest"` is the main fine-tuning run's newest checkpoint
+    (`main_release`); another run's, such as an ablation's, or a
+    `realdata-ft-*` checkpoint, is never taken. A checkpoint staged under
+    the local root (`finetune.stream.stage`) is read in place first, as
+    the output source says (`nowcastutils.endpoints`); else the release's
+    `SUMS_FILE` gives the SHA-256 of its adapter files. The release is
+    the checkpoint's own (`release_tag`), the run's that the main record
+    names, or a run's release given as the spec, `checkpoint-<run>`,
+    whose settings give the hash. Each process resolves once.
 
     Parameters
     ----------
     spec : str
-        `"latest"` or a settings hash.
+        `"latest"`, a settings hash or `checkpoint-<run>`.
     prefix : str
         The release's tag prefix. `"latest"` needs `FINETUNED_PREFIX`.
 
@@ -444,33 +525,72 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     ConnectionError
         If GitHub cannot be reached. No cached checkpoint is used instead.
     LookupError
-        If no checkpoint of the main run is released (`main_release`).
+        If no checkpoint of the main run is promoted (`main_release`).
     FileNotFoundError
-        If the release has no `SUMS_FILE`.
+        If the release has no `SUMS_FILE`, or in `local` mode the
+        checkpoint is not staged.
     ValueError
         If `SUMS_FILE` lacks an adapter file.
     """
     checkpoint = spec
+    release = None
     if spec == "latest" and prefix != FINETUNED_PREFIX:
         raise ValueError(f"Only {FINETUNED_PREFIX} releases resolve latest.")
     if spec == "latest":
-        checkpoint = latest_spec()
-    tag = (
+        record = main_release()
+        checkpoint = str(record["spec"])
+        if record["tag"] != release_tag(checkpoint):
+            release = str(record["tag"])
+    if spec.startswith(RUN_RELEASE_PREFIX):
+        if endpoints.source() == "local":
+            raise FileNotFoundError(
+                f"{spec} is a release, and the output source is local only "
+                f"({endpoints.SOURCE_ENV})."
+            )
+        release = spec
+        url = f"{FINETUNED_URL}/{spec}/settings.json"
+        try:
+            settings = json.loads(_get(url))
+        except (OSError, http.client.HTTPException) as err:
+            if _missing(err):
+                raise FileNotFoundError(
+                    f"The release {spec} has no settings.json ({url})."
+                ) from err
+            raise _unreachable(url, err) from err
+        checkpoint = (
+            checkpoint_spec(settings)
+            if prefix == FINETUNED_PREFIX
+            else str(settings["hash"])
+        )
+    own = (
         release_tag(checkpoint)
         if prefix == FINETUNED_PREFIX
         else f"{prefix}-{checkpoint}"
     )
+    staged = _staged(own, prefix)
+    if staged is not None:
+        return staged
+    tag = release or own
     url = f"{FINETUNED_URL}/{tag}/{SUMS_FILE}"
     try:
         text = _get(url).decode()
     except (OSError, http.client.HTTPException) as err:
-        if _missing(err):
+        if not _missing(err):
+            raise _unreachable(url, err) from err
+        # A checkpoint released only to its run's release, as the main
+        # record names it, such as a `latest` a run resolved and pinned.
+        named = _main_release_of(checkpoint) if release is None else None
+        if named is None:
             raise FileNotFoundError(
                 f"The release {tag} has no {SUMS_FILE} ({url})."
             ) from err
-        raise _unreachable(url, err) from err
+        release = tag = named
+        text = _get(f"{FINETUNED_URL}/{tag}/{SUMS_FILE}").decode()
     return Checkpoint(
-        checkpoint, _adapter_sums(text, f"the release {tag}"), prefix
+        checkpoint,
+        _adapter_sums(text, f"the release {tag}"),
+        prefix,
+        release=release,
     )
 
 
@@ -747,13 +867,30 @@ def _finetuned(
     return _zeroshot(name, layout, baselinenowcast, finetuned_checkpoint())
 
 
+def realdata_checkpoint() -> Checkpoint:
+    """Return the real-data checkpoint `foundation_real` loads.
+
+    `REALDATA_ENV`, when set, is a segment folder, read in place as its
+    `realdata-ft-<hash>` release, or a settings hash; else the release
+    `realdata` in `FINETUNED_CONFIG` pins (`realdata_spec`).
+
+    Returns
+    -------
+    Checkpoint
+    """
+    pinned = os.environ.get(REALDATA_ENV, "")
+    if pinned and Path(pinned).is_dir():
+        local = local_checkpoint(pinned)
+        settings = json.loads((Path(pinned) / "settings.json").read_text())
+        return Checkpoint(
+            str(settings["hash"]), local.sha256, REALDATA_PREFIX, local.path
+        )
+    return resolve_checkpoint(pinned or realdata_spec(), REALDATA_PREFIX)
+
+
 def _real_data(name: str) -> FoundationModel:
-    """Build a model with the real-data checkpoint `realdata_spec`."""
-    return _zeroshot(
-        name,
-        "ragged",
-        checkpoint=resolve_checkpoint(realdata_spec(), REALDATA_PREFIX),
-    )
+    """Build a model with the real-data checkpoint `realdata_checkpoint`."""
+    return _zeroshot(name, "ragged", checkpoint=realdata_checkpoint())
 
 
 Sampler = Callable[[Sequence[Series], int, int, int], list[np.ndarray]]
@@ -1023,7 +1160,8 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     `ADAPTER_FILES` and `settings.json`. They are kept in
     `FINETUNED_CACHE` only once all are downloaded, the settings hash
     matches and each adapter file has its SHA-256. A cached copy is
-    checked against the SHA-256 again on each use. A run's own
+    checked against the settings hash and the SHA-256 again on each use,
+    as a run's release (`checkpoint-<run>`) is replaced in place. A run's own
     checkpoint (`local_checkpoint`) is its folder, checked the same way.
 
     Parameters
@@ -1061,7 +1199,9 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     cache = Path(FINETUNED_CACHE).expanduser()
     out = cache / tag
     if out.is_dir():
-        if all(
+        if _settings_hash(out) == checkpoint.hash.removeprefix(
+            SLOTS_PREFIX
+        ) and all(
             (out / name).is_file()
             and hashlib.sha256((out / name).read_bytes()).hexdigest() == sha
             for name, sha in checkpoint.sha256
@@ -1104,6 +1244,15 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return out
+
+
+def _settings_hash(where: Path) -> str | None:
+    """Return the settings hash in `where`/settings.json, None if unread."""
+    try:
+        found = json.loads((where / "settings.json").read_text()).get("hash")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return None if found is None else str(found)
 
 
 def _hub_adapter(checkpoint: Checkpoint) -> Path:
@@ -1885,9 +2034,22 @@ class FoundationModel:
         ValueError
             If the release holds another checkpoint or adapter.
         """
+        return self._forecast_both(task)
+
+    def _forecast_both(
+        self, task: ForecastTask, levels: np.ndarray | None = None
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return `forecast_both`'s trajectories, or one path per level.
+
+        With `levels`, path `k` is each target's quantile at `levels[k]`
+        (`quantiles`): the sampler must give Chronos-2's native quantiles
+        (`native_sampler`), and a baselinenowcast model's targets to the
+        cut-off are the sample quantiles of all `task.n_samples` of its
+        nowcast draws, whose median is also Chronos-2's context.
+        """
         run = self.for_task(task)
         if run is not self:
-            out = run.forecast_both(task)
+            out = run._forecast_both(task, levels)
             self.copula_fit = run.copula_fit
             return out
         rows, places, weeks = self._rows(task)
@@ -1904,6 +2066,17 @@ class FoundationModel:
             )
             seven = seven_day_nowcast(task, places, tri)
             start = tri.times.index(str(task.cutoff)[:10]) + 1
+            if levels is not None:
+                # Quantiles, not draws: each target to the cut-off is the
+                # sample quantile of every draw, not one draw per level.
+                nowcast = np.quantile(nowcast, levels, axis=0)
+                seven = (
+                    seven[0],
+                    {
+                        w: np.quantile(v, levels, axis=0)
+                        for w, v in seven[1].items()
+                    },
+                )
         elif self.layout == "complete":
             walk = _walk_start(task)
             if walk not in tri.times:
@@ -1918,6 +2091,9 @@ class FoundationModel:
                 f"{self.name} needs two steps of context, and the task for "
                 f"{task.vintage} has {max(start, 0)}."
             )
+        if levels is not None:
+            # One path per level from here on.
+            task = replace(task, n_samples=len(levels))
         horizon = len(tri.times) - start
         seed = int(task.rng(self.stream or self.name).integers(0, 2**31 - 1))
         period = _with_context(self._period(tri), seven, places, places)
@@ -1951,13 +2127,14 @@ class FoundationModel:
             sample = self.sample
             if sample is None:
                 past = (
-                    self._past_blocks(rows, places, tri, start, horizon)
-                    if self.coupling == "online" and whole
+                    self._past_blocks(rows, places, tri, start, horizon, views)
+                    if self.coupling == "online"
                     else []
                 )
                 if self.collect is not None:
                     self.collect.extend(
-                        (g, horizon) for g in [*groups, *(p[0] for p in past)]
+                        (g, horizon)
+                        for g in [*groups, *(b for p in past for b in p[0])]
                     )
                     raise _CollectedError
                 sample = partial(
@@ -1974,6 +2151,7 @@ class FoundationModel:
                         self._history(tri, start),
                         task.n_samples,
                         as_date(str(task.vintage)[:10]).toordinal(),
+                        (views, places, period is not None),
                     ),
                 )
             parts = sample(groups, horizon, task.n_samples, seed)
@@ -2158,11 +2336,13 @@ class FoundationModel:
         tri: HubTriangle,
         start: int,
         horizon: int,
-    ) -> list[tuple[Series, np.ndarray, int, int]]:
+        views: Sequence[tuple[tuple[str, ...], tuple[str, ...]]],
+    ) -> list[tuple[list[Series], np.ndarray, int, int]]:
         """Return the block at each earlier release, with what matured.
 
         Each block (at `coupling_releases`) is built as the task's is,
-        from releases up to its own. It comes with its targets' values at
+        from releases up to its own, and cut into the task's `views`.
+        It comes with its targets' values at
         the task's release, NaN where not yet final (`n_context`), its
         first target step's index in the task's steps, and its release's
         day (an ordinal date).
@@ -2196,10 +2376,17 @@ class FoundationModel:
                 continue
             seen = np.full((now.shape[0], horizon), np.nan)
             seen[:, ok] = now[:, steps[ok]]
-            block = layout_block(
-                earlier, self.layout, places, first, self._period(earlier)
-            )
-            out.append((block, seen, at, as_date(v).toordinal()))
+            blocks = [
+                layout_block(
+                    _sub(earlier, places, view),
+                    self.layout,
+                    view,
+                    first,
+                    self._period(_sub(earlier, places, view)),
+                )
+                for view, _ in views
+            ]
+            out.append((blocks, seen, at, as_date(v).toordinal()))
         return out
 
     def _values(self, tri: HubTriangle) -> np.ndarray:
@@ -2222,20 +2409,22 @@ class FoundationModel:
 
     def _coupling_fit(
         self,
-        past: Sequence[tuple[Series, np.ndarray, int, int]],
+        past: Sequence[tuple[Sequence[Series], np.ndarray, int, int]],
         horizon: int,
         seed: int,
         history: np.ndarray,
         n_samples: int,
         day: int,
+        views: BlockViews,
     ) -> dict[str, Any]:
         """Return the coupling's fit for one task, and keep its record.
 
         For `online`, `choose_coupling` picks and fits the coupling from
-        Chronos-2's quantiles of the earlier blocks (`past`), what matured
-        of them, and the target rows' `history`, with draws seeded from the
-        task's own seed. The record, without the Schaake windows, is kept
-        as `copula_fit`.
+        Chronos-2's quantiles of the earlier blocks (`past`), each put
+        back together from its `views` as the task's draws are (`_owned`),
+        what matured of them, and the target rows' `history`, with draws
+        seeded from the task's own seed. The record, without the Schaake
+        windows, is kept as `copula_fit`.
         """
         if self.coupling != "online":
             fit = fit_coupling(np.empty((0, 0, 0)), self.coupling)
@@ -2243,11 +2432,18 @@ class FoundationModel:
             return fit
         pipeline = _chronos(self.checkpoint)
         levels = np.asarray(pipeline.quantiles, dtype=float)
-        native = _native(pipeline, [p[0] for p in past], horizon, self.known)
+        flat = [b for p in past for b in p[0]]
+        native = _native(pipeline, flat, horizon, self.known)
         rows = history.shape[0]
+        n_views = len(views[0])
         quantiles = np.zeros((len(past), rows, horizon, len(levels)))
-        for k, q in enumerate(native):
-            quantiles[k] = q[:rows]
+        for k in range(len(past)):
+            # [Q, rows, horizon] per view, put together as one block.
+            parts = [
+                np.moveaxis(q, -1, 0)
+                for q in native[k * n_views : (k + 1) * n_views]
+            ]
+            quantiles[k] = np.moveaxis(_owned(parts, *views), 0, -1)
         observed = np.full((len(past), rows, horizon), np.nan)
         for k, (_, seen, _, _) in enumerate(past):
             observed[k] = seen
@@ -2285,7 +2481,11 @@ class FoundationModel:
         step after the draws, the floor at zero, is monotone, so
         trajectory `k` is the quantile at level `k`.
         A week of the daily source read from each place's aggregate row is
-        one step of that row, so it has a native quantile too.
+        one step of that row, so it has a native quantile too. A
+        baselinenowcast model's weeks to the cut-off are no Chronos-2
+        step: they are the sample quantiles of all `task.n_samples` of
+        the walk's 7-day draws, as `randomwalknowcast`'s are, and
+        Chronos-2's context is the median of those draws.
 
         Parameters
         ----------
@@ -2303,7 +2503,7 @@ class FoundationModel:
         run = replace(
             self, sample=native_sampler(at, self.checkpoint, self.known)
         )
-        out = run.forecast(replace(task, n_samples=len(at)))
+        out, _ = run._forecast_both(task, at)
         out["quantile"] = at[out["sample"].to_numpy() - 1]
         return out[["location", "target_end_date", "quantile", "value"]]
 
@@ -2315,7 +2515,9 @@ class FoundationModel:
         The daily source's count rows: each day is one step, so it has a
         native quantile, from the same prediction (`known`) as the 7-day
         sums (the aggregate rows where the block has them, else the summed
-        draws).
+        draws). A baselinenowcast model's days to the cut-off are the
+        sample quantiles of all `task.n_samples` of baselinenowcast's
+        draws.
 
         Parameters
         ----------
@@ -2336,7 +2538,7 @@ class FoundationModel:
         run = replace(
             self, sample=native_sampler(at, self.checkpoint, self.known)
         )
-        _, out = run.forecast_both(replace(task, n_samples=len(at)))
+        _, out = run._forecast_both(task, at)
         out["quantile"] = at[out["sample"].to_numpy() - 1]
         return out[["location", "date", "quantile", "value"]]
 
@@ -2521,11 +2723,26 @@ def realdata_pinned(path: Path | str = FINETUNED_CONFIG) -> bool:
     return bool(tomllib.loads(Path(path).read_text()).get("realdata"))
 
 
+def realdata_available(path: Path | str = FINETUNED_CONFIG) -> bool:
+    """Whether a real-data checkpoint is pinned, by `REALDATA_ENV` or `path`.
+
+    Parameters
+    ----------
+    path : pathlib.Path or str
+        A TOML file with `realdata`.
+
+    Returns
+    -------
+    bool
+    """
+    return bool(os.environ.get(REALDATA_ENV)) or realdata_pinned(path)
+
+
 def register_realdata_models() -> None:
     """Register `foundation_real`, fine-tuned on real data alone.
 
-    The module registers them only once `realdata_pinned`, so while the
-    pin is pending no store plan or backtest resolves their checkpoint.
+    The module registers them only once `realdata_available`, so while
+    no checkpoint is pinned no store plan or backtest resolves theirs.
     """
     register_model(
         "foundation_real",
@@ -2538,5 +2755,5 @@ def register_realdata_models() -> None:
     )
 
 
-if Path(FINETUNED_CONFIG).exists() and realdata_pinned():
+if Path(FINETUNED_CONFIG).exists() and realdata_available():
     register_realdata_models()

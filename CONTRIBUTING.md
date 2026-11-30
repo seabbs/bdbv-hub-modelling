@@ -42,7 +42,7 @@ The tasks' names before the project Taskfiles:
 | `plots` | `bdbvhub:plots` |
 | `simulate` | `workflow:simulate` |
 | `push` | `workflow:push` |
-| `release` | `workflow:release` |
+| `release` | `workflow:release-sims` |
 | `finetune` | `workflow:finetune` |
 | `publish` | `workflow:publish` |
 | `score` | `workflow:score` |

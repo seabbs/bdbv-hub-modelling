@@ -6,7 +6,8 @@ horizon_table, `flowlib.progress`), so no run waits on another:
 
 - loss: the trainer's training loss by step, the validation loss by
   source at each evaluated step and by level at the start and at each
-  checkpoint, with the checkpoints marked;
+  checkpoint, with the checkpoints marked and the reported one (the
+  lowest held-out loss, `nowcastfoundation.selection`) solid;
 - the 7-day check by checkpoint: the 7-day row's median over the 7-day
   sums of the daily medians, the share of those sums in the row's 90%
   interval, and the roughness of its median over the truth's;
@@ -16,13 +17,17 @@ horizon_table, `flowlib.progress`), so no run waits on another:
 - German relative WIS by checkpoint and level, on every horizon, the
   nowcasts and the forecasts, as `paperpipe.evidence.checkpoint_figure`
   draws them, with zero-shot Chronos-2 on the reporting-triangle layout
-  and on complete data as reference lines.
+  and on complete data as reference lines;
+- with validation scores, each checkpoint's WIS on the run's validation
+  simulations relative to zero-shot, by part of the horizons and level
+  (`paperpipe.validation`), for reporting only.
 
 A panel whose rows do not exist yet says so.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Final
 
 import matplotlib.pyplot as plt
@@ -80,7 +85,7 @@ def _log_outbreaks(ax: Axes, sizes: list[int]) -> None:
     ax.set_xlabel("Fine-tuning outbreaks")
 
 
-def _loss_panel(ax: Axes, loss: pd.DataFrame) -> None:
+def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
     if loss.empty:
         _waiting(ax, "No losses logged yet")
         ax.set_title("Loss", fontsize=9)
@@ -117,16 +122,23 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame) -> None:
             label=f"Validation by level, {name}",
         )
     for _, mark in loss.loc[loss["kind"] == "checkpoint"].iterrows():
-        ax.axvline(mark["step"], color="#bbbbbb", lw=0.8, ls=":")
+        # The run's reported checkpoint, its lowest held-out loss, solid.
+        chosen = reported is not None and mark["series"] == f"n{reported}"
+        ax.axvline(
+            mark["step"],
+            color="#333333" if chosen else "#bbbbbb",
+            lw=1.2 if chosen else 0.8,
+            ls="-" if chosen else ":",
+        )
         ax.text(
             mark["step"],
             1.0,
-            f"{int(mark['outbreaks']):,}",
+            f"{int(mark['outbreaks']):,}" + (" (reported)" if chosen else ""),
             transform=ax.get_xaxis_transform(),
             ha="center",
             va="bottom",
             fontsize=6,
-            color="#888888",
+            color="#333333" if chosen else "#888888",
         )
     ax.set_yscale("log")
     ax.set_xlabel("Training step (checkpoints by outbreaks)")
@@ -187,6 +199,42 @@ def _bdbv_panel(ax: Axes, rows: pd.DataFrame | None) -> None:
     ax.legend(frameon=False, fontsize=6)
 
 
+VALIDATION_TITLES: Final = {
+    "all": "Validation WIS, every horizon",
+    "nowcast": "Validation WIS, nowcasts",
+    "forecast": "Validation WIS, forecasts",
+}
+"""The validation WIS panels, by part of the horizons
+(`paperpipe.validation.HORIZON_PARTS`)."""
+
+
+def _validation_row(axes: Sequence[Axes], rows: pd.DataFrame) -> None:
+    """Draw each checkpoint's WIS relative to zero-shot, by level."""
+    tuned = rows.loc[rows["outbreaks"] > 0]
+    sizes = sorted(tuned["outbreaks"].unique())
+    for ax, (part, title) in zip(axes, VALIDATION_TITLES.items(), strict=True):
+        ax.set_title(title, fontsize=9)
+        one = tuned.loc[tuned["horizons"] == part]
+        if one.empty:
+            _waiting(ax, "No validation scores yet")
+            continue
+        for i, (level, g) in enumerate(one.groupby("level", sort=True)):
+            g = g.sort_values("outbreaks")
+            ax.plot(
+                g["outbreaks"],
+                g["rel_wis"],
+                marker="o",
+                ms=3,
+                color="black" if level == "all" else f"C{i}",
+                lw=1.6 if level == "all" else 1,
+                label=level,
+            )
+        ax.axhline(1.0, color="#888888", lw=0.8, ls="--")
+        _log_outbreaks(ax, sizes)
+        ax.set_ylabel("WIS relative to zero-shot")
+    axes[-1].legend(frameon=False, fontsize=6)
+
+
 def _by_share(horizons: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
     """Put a run on real data alone on the axis of its share of passes.
 
@@ -212,6 +260,8 @@ def progress_figure(
     seven_day: pd.DataFrame,
     bdbv: pd.DataFrame | None = None,
     run: str = "",
+    reported: int | None = None,
+    validation: pd.DataFrame | None = None,
 ) -> Figure:
     """Plot one run's fine-tuning progress over its checkpoints.
 
@@ -231,6 +281,15 @@ def progress_figure(
         out.
     run : str
         The run's name, the figure's title.
+    reported : int, optional
+        The run's reported checkpoint `n<N>`, its lowest held-out loss
+        (`nowcastfoundation.selection`), marked on the loss panel; none
+        before it is selected.
+    validation : pandas.DataFrame, optional
+        `paperpipe.validation.validation_rows` of the run's checkpoints:
+        their WIS on the validation simulations relative to zero-shot,
+        drawn by part of the horizons and level in a last row; none for
+        a run without validation simulations.
 
     Returns
     -------
@@ -239,18 +298,21 @@ def progress_figure(
     parts = [
         p for p in HORIZON_TITLES if p in set(horizons.get("horizons", []))
     ]
-    fig = plt.figure(
-        figsize=(11, 3.2 * (1 + max(len(parts), 1))), layout="constrained"
-    )
+    extra = validation is not None and not validation.empty
+    n_rows = 1 + max(len(parts), 1) + extra
+    fig = plt.figure(figsize=(11, 3.2 * n_rows), layout="constrained")
     if run:
         fig.suptitle(run, fontsize=11)
     rows = fig.subfigures(
-        1 + max(len(parts), 1),
+        n_rows,
         1,
-        height_ratios=[1] * max(len(parts), 1) + [1.15],
+        height_ratios=[1] * max(len(parts), 1) + [1.15] + [1] * extra,
     )
+    if extra:
+        assert validation is not None
+        _validation_row(rows[-1].subplots(1, 3), validation)
     top = rows[0].subplots(1, 3, width_ratios=[1.6, 1, 1])
-    _loss_panel(top[0], loss)
+    _loss_panel(top[0], loss, reported)
     _seven_day_panel(top[1], seven_day)
     _bdbv_panel(top[2], bdbv)
     if not parts:

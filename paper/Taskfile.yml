@@ -11,7 +11,7 @@ tasks:
       - uv run ruff check .
       - uv run ruff format --check .
   preview:
-    desc: Download the Site build's paper inputs into build/ and preview the paper (Quarto and uv; no workflow run)
+    desc: Preview the paper from build/ (a local paper run's build first, else the Site build's paper-build release, downloaded; BDBV_OUTPUT_SOURCE=release always downloads; Quarto and uv; no workflow run)
     cmds:
       - uv run --no-project --python ">=3.12" python scripts/fetch_build.py
       - quarto preview main.qmd {{.CLI_ARGS}}

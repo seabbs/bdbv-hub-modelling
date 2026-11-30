@@ -54,6 +54,7 @@ $defs:
       bias_lr: {type: number, exclusiveMinimum: 0}
       batch_size: {$ref: "#/$defs/positive"}
       checkpoint_above: {$ref: "#/$defs/count"}
+      precision: {enum: [fp32, fp16, bf16, auto]}
       block_limit: {$ref: "#/$defs/positive"}
       sources:
         oneOf: [{type: "null"}, {$ref: "#/$defs/sources"}]
@@ -80,6 +81,7 @@ $defs:
       real_training: {enum: [null, germany]}
       data: {enum: [simulations, real]}
       target_steps: {$ref: "#/$defs/positive"}
+      steps_from: {type: string}
       max_passes: {$ref: "#/$defs/positive"}
       note: {type: string}
       check_at: {$ref: "#/$defs/positive"}
@@ -99,8 +101,21 @@ required:
   - ft_check
   - dashboard
   - huggingface
+  - endpoints
 properties:
   rounds: {$ref: "#/$defs/rounds"}
+
+  endpoints:
+    description: >-
+      Where endpoint outputs are staged and read from
+      (nowcastutils.endpoints); BDBV_OUTPUT_SOURCE and BDBV_LOCAL_ROOT
+      override them.
+    type: object
+    additionalProperties: false
+    required: [source, local_root]
+    properties:
+      source: {enum: [local, release, local-then-release]}
+      local_root: {type: string, minLength: 1}
 
   grid_rounds:
     type: object
@@ -152,6 +167,7 @@ properties:
           - bias_lr
           - batch_size
           - checkpoint_above
+          - precision
           - block_limit
           - sources
           - univariate_share
@@ -202,6 +218,7 @@ properties:
       - branch
       - workers
       - device
+      - validation
     properties:
       labels:
         oneOf: [{type: "null"}, {$ref: "#/$defs/labels"}]
@@ -214,6 +231,13 @@ properties:
       workers: {type: integer, minimum: 1}
       device:
         oneOf: [{type: "null"}, {enum: [cpu, cuda, mps]}]
+      validation:
+        type: object
+        additionalProperties: false
+        required: [outbreaks, samples]
+        properties:
+          outbreaks: {$ref: "#/$defs/positive"}
+          samples: {$ref: "#/$defs/positive"}
 
   rt_check:
     type: object

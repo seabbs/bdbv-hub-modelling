@@ -12,7 +12,7 @@ var S={ref:{},layer:null,src:null,data:null,shown:[],levels:{},bins:{},group:nul
  scale:"log",norm:false,sort:"cases",desc:true,sim:null};
 var STATS={cases:"Cases",strata:"Strata",days:"Days",weeks:"Weeks",
  peak:"Peak week's cases",peak_at:"Peak position",delay:"Mean delay (days)",
- within7:"Share within 7 days",negative:"Share of negative updates",
+ within7:"Share within 7 days",negative:"Share of negative updates",withdrawn:"Cases withdrawn over final cases",
  within14:"Share within 14 days",within28:"Share within 28 days",
  releases:"Releases a week",gap:"Days between releases",first_report:"Days to the first report",
  growth:"Largest weekly growth (log)",noise:"Observation noise",
@@ -334,7 +334,7 @@ function scalarPanels(box,keys,gl,refOf){var d=S.data;
  keys.forEach(function(k){var el=box.querySelector('[data-x="'+k[0]+'"]');if(el)intervalPanel(el,d.stats[k[0]],gl.list,gl.colour,!!k[1],refOf?refOf(k[0]):[])})}
 function derived(){var box=$("derivedbody"),gl=groupLists();box.innerHTML="";
  $("derivedleg").innerHTML=groupLegend(gl);
- scalarPanels(box,[["growth"],["peak",true],["peak_at"],["negative"],["noise"]],gl)}
+ scalarPanels(box,[["growth"],["peak",true],["peak_at"],["negative"],["withdrawn"],["noise"]],gl)}
 
 // ---- the structure of the delays ------------------------------------------
 // Each delay summary split by the group-by factor as above, with the German

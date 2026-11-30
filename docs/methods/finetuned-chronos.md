@@ -21,7 +21,8 @@ Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, a
 
 ## Load a checkpoint
 
-`chronos_ft.load` takes `"latest"`, the main fine-tuning run's newest checkpoint (the one the release `chronos-main` names), or a settings hash, which pins that release.
+`chronos_ft.load` takes `"latest"`, the main fine-tuning run's newest checkpoint (the one the `chronos-main` record names, a local one first), or a settings hash, which pins that checkpoint.
+A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
 It downloads the adapter once to `~/.cache/bdbv-hub-modelling/chronos-ft-<hash>`.
 It checks each adapter file against the release's `sha256sums.txt`, on download and on every later use, and fails if one differs.
 The check catches a damaged download, not a release whose files were replaced, as the sums come from the same release.

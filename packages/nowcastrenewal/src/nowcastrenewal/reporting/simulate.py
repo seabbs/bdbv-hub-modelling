@@ -151,6 +151,7 @@ def reporting_model(
                     values["revise_move"],
                     values["revise_keep"],
                     frame.observed,
+                    reports=expected.reports,
                 )(counts=counts, bursts=extra)
             else:
                 reported = counts if extra is None else counts + extra

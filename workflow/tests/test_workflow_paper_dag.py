@@ -31,7 +31,7 @@ def test_the_paper_targets_resolve_in_the_one_workflow(tmp_path, target):
         "evidence",
         "run_progress",
         "horizon_table",
-        "progress_runa",
+        "progress_finetuned",
     ):
         assert f"rule {rule}:" in out.stdout
     lines = _job_lines(out.stdout)
@@ -59,10 +59,36 @@ def test_the_paper_s_disease_table_is_a_workflow_output(tmp_path):
     assert "--sim-diseases" in out.stdout
 
 
-def test_the_copula_scores_are_workflow_outputs(tmp_path):
+def test_the_copula_scores_are_the_ebola_hub_s_in_a_paper_run(tmp_path):
+    out = dry_run(tmp_path, "paper", quiet=False, extra=["-p"])
+    assert out.returncode == 0, out.stderr + out.stdout
+    assert "rule pairing_ebola:" in out.stdout
+    assert "rule coupling_ebola:" in out.stdout
+    assert "rule renewal_variants:" in out.stdout
+    assert "--renewal-variants" in out.stdout
+    # The variants are scored on the rounds as submitted, by the ledger
+    # the round reader keeps.
+    ledger = r"--ledger \S+/evidence/submissions\.csv"
+    assert re.search(rf"renewal-variants --scores \S+ {ledger}", out.stdout)
+    assert "--si-copula" in out.stdout
+    assert "--coupling" in out.stdout
+    assert "--copula-rho" in out.stdout
+    # Only randomwalknowcast is submitted, so only it is compared.
+    assert "pairing-sensitivity" in out.stdout
+    assert "--models randomwalknowcast " in out.stdout
+
+
+def test_a_development_run_has_no_copula_scores(tmp_path):
+    # The copula analyses are the Ebola hub's, which development holds out.
     out = dry_run(tmp_path, "development", quiet=False, extra=["-p"])
     assert out.returncode == 0, out.stderr + out.stdout
-    for rule in ("pairing_germany", "pairing_synthetic", "si_copula"):
-        assert f"rule {rule}:" in out.stdout
-    assert "--si-copula" in out.stdout
-    assert "--copula-rho" in out.stdout
+    for rule in (
+        "pairing_ebola",
+        "coupling_ebola",
+        "renewal_variants",
+        "pairing_germany",
+        "pairing_synthetic",
+    ):
+        assert f"rule {rule}:" not in out.stdout
+    assert "--si-copula" not in out.stdout
+    assert "--copula-rho" not in out.stdout

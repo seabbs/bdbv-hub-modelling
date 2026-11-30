@@ -196,17 +196,29 @@ def total_delay_stats(settings: pd.Series, by_delay: pd.Series) -> dict:
     return {f"total_q{q}": delay_quantile(total, q / 100) for q in (50, 90, 99)}
 
 
+def net_by_delay(counts: pd.DataFrame) -> pd.Series:
+    """Return the net count at each delay, net withdrawals dropped.
+
+    As the QC and the dashboard: a withdrawal is not a case reported at
+    its delay, so a delay whose updates sum below zero counts as none.
+    """
+    delay = (counts["report_date"] - counts["reference_date"]).dt.days
+    return counts["count"].groupby(delay).sum().clip(lower=0).sort_index()
+
+
 def series_stats(counts: pd.DataFrame) -> dict:
     """Return the statistics one series is compared with Germany on.
 
     `counts` has `reference_date`, `report_date` (dates) and `count`, the
     change reported on that report date. As the sim-realism audit: delays
-    pooled over reference dates, the weekday amplitude the largest over
+    pooled over reference dates, of the net count at each delay with net
+    withdrawals dropped (`net_by_delay`), with the share after 80 days,
+    the withdrawals over the final
+    count (`withdrawn`), the weekday amplitude the largest over
     the smallest weekday mean of the final count over its centred 7-day
     mean, and weekly growth over weeks with at least 10 cases.
     """
-    delay = (counts["report_date"] - counts["reference_date"]).dt.days
-    by_delay = counts["count"].groupby(delay).sum()
+    by_delay = net_by_delay(counts)
     total = by_delay.sum()
     out: dict = {}
     if total <= 0:
@@ -214,6 +226,13 @@ def series_stats(counts: pd.DataFrame) -> dict:
     for q in (50, 90, 99):
         out[f"delay_q{q}"] = delay_quantile(by_delay, q / 100)
     out["day0_share"] = float(by_delay.get(0, 0) / total)
+    out["after_80_share"] = float(by_delay[by_delay.index > 80].sum() / total)
+    final_count = counts["count"].sum()
+    out["withdrawn"] = (
+        float(-counts["count"].clip(upper=0).sum() / final_count)
+        if final_count > 0
+        else np.nan
+    )
     nonzero = counts["count"] != 0
     out["negative_share"] = float(
         (counts.loc[nonzero, "count"] < 0).mean() if nonzero.any() else 0
@@ -276,13 +295,14 @@ def outbreak_row(
     total = c["count"].sum()
     row["reported"] = float(total)
     if total > 0:
-        delay = (c["report_date"] - c["reference_date"]).dt.days
-        row["mean_delay"] = float((delay * c["count"]).sum() / total)
-        row["reported_7d"] = float(c.loc[delay <= 7, "count"].sum() / total)
+        by_delay = net_by_delay(c)
+        net = by_delay.sum()
+        at = by_delay.index.to_numpy()
+        row["mean_delay"] = float((at * by_delay).sum() / net)
+        row["reported_7d"] = float(by_delay[at <= 7].sum() / net)
         weekly = c.groupby(pd.Grouper(key="reference_date", freq="7D"))["count"]
         row["peak_weekly"] = float(weekly.sum().max())
         row |= series_stats(c)
-        by_delay = c["count"].groupby(delay).sum()
         row |= total_delay_stats(settings, by_delay)
         row |= phases(
             daily["onsets"], c["report_date"].min(), c["report_date"].max()

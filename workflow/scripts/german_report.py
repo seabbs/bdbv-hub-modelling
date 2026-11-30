@@ -522,7 +522,7 @@ def build(
         "<title>German r7 results</title>"
         f"<style>{style}{page.ui_colours()}</style>{head}"
         "<h1>Fine-tuned Chronos-2 on the German development half</h1>"
-        "<p class=mut>German development half only; BDBV is held out. "
+        "<p class=mut>German development half only. "
         f"Forecasts from {html.escape(where)}.</p>" + "\n".join(parts)
     )
     out_dir.mkdir(parents=True, exist_ok=True)

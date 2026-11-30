@@ -12,6 +12,7 @@ scripts, style and tooltips are in `page/`.
 
 from __future__ import annotations
 
+import csv
 import functools
 import html
 import json
@@ -1018,7 +1019,7 @@ def nowcasts_section(
                 # The horizon control: every model is shown over `days`;
                 # each choice is [name, first day, last day].
                 "days": list(days) if days else None,
-                "ranges": [[k, lo, hi] for k, (lo, hi) in ranges.items()],
+                "ranges": range_choices(ranges),
                 "range": default,
                 "meta": meta,
                 "locs": built["locs"],
@@ -1079,7 +1080,7 @@ def mail_section(ctx: Context) -> str:
     if not ctx.mailbox.exists():
         return "<p class=mut>no notes yet</p>"
     rx = re.compile(ctx.mail_filter, re.I) if ctx.mail_filter else None
-    # Lines about a held-out study (BDBV) are never shown.
+    # Lines about a hidden study (BDBV) are never shown.
     hide = re.compile(ctx.mail_hide, re.I) if ctx.mail_hide else None
     with ctx.mailbox.open(errors="replace") as f:
         tail = deque(f, maxlen=ctx.mail_lines)
@@ -1104,6 +1105,87 @@ def mail_section(ctx: Context) -> str:
     return out
 
 
+def range_choices(
+    ranges: Mapping[str, tuple[int | None, int | None]],
+) -> list[list[Any]]:
+    """Return the horizon control's choices: name, first and last day, label.
+
+    The nowcast and forecast parts are labelled as the paper names them
+    (`labels.HORIZON_PARTS`); any other choice by its name.
+    """
+    return [
+        [k, lo, hi, labels.HORIZON_PARTS.get(k, k)]
+        for k, (lo, hi) in ranges.items()
+    ]
+
+
+VALIDATION_SCORES = "reports/validation-scores.csv"
+"""A run's checkpoints' WIS on its validation simulations
+(workflow rule validation_scores)."""
+
+VALIDATION_PARTS = {"all": "All horizons", **labels.HORIZON_PARTS}
+"""The validation table's horizon switch: every horizon, then its parts."""
+
+
+def validation_table(run_list: Sequence[Run]) -> str:
+    """Return each run's checkpoints' WIS on its validation simulations.
+
+    Over all levels, relative to zero-shot Chronos-2, with coverage, one
+    table per part of the horizons (`VALIDATION_PARTS`), which a switch
+    shows; empty when no run has the table yet.
+    """
+    found = []
+    for r in run_list:
+        path = r.folder / VALIDATION_SCORES if r.folder else None
+        if path is None or not path.is_file():
+            continue
+        with path.open() as f:
+            found += [
+                (r, row) for row in csv.DictReader(f) if row["level"] == "all"
+            ]
+    if not found:
+        return ""
+    options = "".join(
+        f'<option value="{k}">{html.escape(v)}</option>'
+        for k, v in VALIDATION_PARTS.items()
+    )
+    out = [
+        "<h3>Validation WIS</h3><p class=mut>Each checkpoint's WIS on the "
+        "validation simulations, relative to zero-shot Chronos-2, over "
+        "all levels; for reporting, not to choose the checkpoint.</p>"
+        '<label>Horizon <select onchange="document.querySelectorAll('
+        "'.vhz').forEach(function(t){t.hidden=t.dataset.part!=="
+        'this.value},this)">'
+        f"{options}</select></label>"
+    ]
+    for part in VALIDATION_PARTS:
+        rows = [(r, row) for r, row in found if row["horizons"] == part]
+        body = "".join(
+            "<tr>"
+            + "".join(
+                f"<td>{c}"
+                for c in (
+                    html.escape(r.label),
+                    html.escape(row["checkpoint"]),
+                    html.escape(row["outbreaks"]),
+                    _fmt(float(row["wis"]), 3),
+                    _fmt(float(row["rel_wis"]), 2),
+                    _fmt(float(row["coverage_50"]), 2),
+                    _fmt(float(row["coverage_90"]), 2),
+                )
+            )
+            + "</tr>"
+            for r, row in rows
+        )
+        hidden = "" if part == "all" else " hidden"
+        out.append(
+            f'<table class=vhz data-part="{part}"{hidden}><tr><th>run'
+            "<th>ckpt<th>simulations<th>WIS<th>WIS / zero-shot"
+            f"<th>50% coverage<th>90% coverage</tr>{body}</table>"
+        )
+    return "".join(out)
+
+
 def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
     """Return the checkpoint tables and any configured tables (CSV files)."""
     sources = sorted(
@@ -1124,6 +1206,7 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
         for m in MODES
     ]
     out.append("</div>")
+    out.append(validation_table(ctx.runs))
     return "".join(out)
 
 
