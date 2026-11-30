@@ -37,9 +37,15 @@ class _Gh:
         raise AssertionError(cmd)
 
 
-def test_round_archives_read_the_local_copy_first(tmp_path, monkeypatch):
-    monkeypatch.delenv("BDBV_OUTPUT_SOURCE", raising=False)
+def _root(tmp_path, monkeypatch):
+    """The local root, as the environment names it."""
     root = tmp_path / "endpoints"
+    monkeypatch.setenv("BDBV_LOCAL_ROOT", str(root))
+    return root
+
+
+def test_round_archives_read_the_local_copy_first(tmp_path, monkeypatch):
+    root = _root(tmp_path, monkeypatch)
     _zip(root / "round-2026-11-07" / "hub.zip")
     # A round staged here but never released is read too.
     _zip(root / "round-2026-11-28" / "hub.zip")
@@ -47,7 +53,7 @@ def test_round_archives_read_the_local_copy_first(tmp_path, monkeypatch):
         ["round-2026-11-07", "round-2026-11-14", "round-2026-11-21", "v1"],
         {"round-2026-11-07", "round-2026-11-14"},
     )
-    got = rounds.round_archives("o/r", "hub.zip", run=gh, root=root)
+    got = rounds.round_archives("o/r", "hub.zip", run=gh)
     assert sorted(got) == [
         "round-2026-11-07",
         "round-2026-11-14",
@@ -59,16 +65,14 @@ def test_round_archives_read_the_local_copy_first(tmp_path, monkeypatch):
     assert gh.downloads == ["round-2026-11-14"]
 
 
-def test_round_archives_in_local_mode_never_call_gh(tmp_path):
-    root = tmp_path / "endpoints"
+def test_round_archives_in_local_mode_never_call_gh(tmp_path, monkeypatch):
+    root = _root(tmp_path, monkeypatch)
     _zip(root / "round-2026-11-07" / "hub.zip")
 
     def no_gh(cmd, **_kwargs):
         raise AssertionError(cmd)
 
-    got = rounds.round_archives(
-        "o/r", "hub.zip", run=no_gh, root=root, mode="local"
-    )
+    got = rounds.round_archives("o/r", "hub.zip", run=no_gh, mode="local")
     assert list(got) == ["round-2026-11-07"]
 
 
