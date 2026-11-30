@@ -334,7 +334,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - We do not stop early: every run trains to its full budget.
 - We then report the saved checkpoint with the lowest held-out loss, as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
 - For the simulated runs this is the loss on the held-out validation simulations, never the test simulations.
-- The real data are finite, so the real-data run holds out the last 14 German nowcast dates and reports the checkpoint with the lowest loss on them.
+- The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set, after an 84-day gap used for neither training nor validation, and reports the checkpoint with the lowest loss on them.
 - Real data never choose a simulated run's checkpoint.
 
 **Training blocks.**
@@ -443,14 +443,16 @@ The dashboard was built with the help of a large language model.
 To compare training on simulations with training on real data, we also fine-tuned Chronos-2 on real data alone (`foundation_real`).
 It was trained on the German data and the BDBV data together.
 The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later.
-German training blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
+German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
 Each date was laid out exactly as the German nowcast tasks are forecast, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
 Truth was the latest release's counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-The blocks of the last 14 German training nowcast dates, 2021-11-20 to 2021-12-03, were held out, and their loss chooses the reported checkpoint.
+The blocks of the last 7 German nowcast dates, 2021-11-27 to 2021-12-03, were held out as the validation set, and their loss chooses the reported checkpoint.
+Training used the dates up to 2021-09-04, 84 days earlier, so no validation target, nor any day its 7-day sums cover, was a training target.
+The validation targets were final before the German test period began.
 
 ### Baselines
 
