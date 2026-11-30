@@ -1,4 +1,4 @@
-"""The real-only fine-tune: held-out dates, settings and its release."""
+"""The real-only fine-tune: validation dates, settings and its release."""
 
 import pytest
 
@@ -17,17 +17,20 @@ def _block(data: str, cut: str, lag: int = 14) -> dict:
     }
 
 
-def test_the_last_german_dates_are_held_out():
-    days = [f"2021-12-{d:02d}" for d in range(1, 21)]
+def test_the_last_german_dates_validate_after_a_purge_gap():
+    days = [f"2021-{m:02d}-{d:02d}" for m in (9, 10, 11) for d in (1, 15)]
     blocks = [_block("germany", d) for d in days]
     blocks += [_block("bdbv", "2026-10-07")]
-    train, held = fr.split_held_out(blocks, {"germany": 14, "bdbv": 0})
-    assert {b["cut"] for b in held} == set(days[-14:])
-    assert {b["data"] for b in held} == {"germany"}
-    assert len(train) + len(held) == len(blocks)
-    assert {b["cut"] for b in train if b["data"] == "germany"} == set(
-        days[:-14]
-    )
+    train, val = fr.split_blocks(blocks, validation_dates=2, purge_days=40)
+    # The last two dates validate; the dates within 40 days before the
+    # first of them neither train nor validate. BDBV blocks all train.
+    assert {b["cut"] for b in val} == {"2021-11-01", "2021-11-15"}
+    assert {b["data"] for b in val} == {"germany"}
+    assert {b["cut"] for b in train if b["data"] == "germany"} == {
+        "2021-09-01",
+        "2021-09-15",
+    }
+    assert {b["data"] for b in train} == {"germany", "bdbv"}
 
 
 def test_a_block_id_names_its_data_cut_source_places_and_lag():

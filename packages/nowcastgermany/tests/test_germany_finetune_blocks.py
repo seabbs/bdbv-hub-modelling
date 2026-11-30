@@ -1,6 +1,7 @@
 """The German real-data training blocks (the real-data ablation)."""
 
 import datetime as dt
+import math
 
 import numpy as np
 import pandas as pd
@@ -130,9 +131,61 @@ def test_the_realdata_window_is_the_development_half():
     cuts = window.cuts("2021-04-06")
     assert (cuts[0], cuts[-1]) == ("2021-04-06", "2021-12-03")
     assert len(cuts) == len(set(cuts)) == 242
-    assert window.held_out_dates == 14
+    assert window.validation_dates == 7
+    assert window.purge_days == 84
     # The German forecasts' maximum delay: the benchmark's truth delay.
     assert window.max_delay == 40
+
+
+def _day(day: str, days: int = 0) -> dt.date:
+    return dt.date.fromisoformat(day) + dt.timedelta(days=days)
+
+
+def test_the_realdata_window_trains_validates_and_purges_between():
+    window = fg.realdata_window()
+    cuts = window.cuts("2021-04-06")
+    train, val = window.split(cuts)
+    assert val == cuts[-window.validation_dates :]
+    assert (train[0], train[-1]) == ("2021-04-06", "2021-09-04")
+    assert (val[0], val[-1]) == ("2021-11-27", "2021-12-03")
+    # The purge gap is at least the maximum delay.
+    assert window.purge_days >= window.max_delay
+    assert (_day(val[0]) - _day(train[-1])).days >= window.purge_days
+
+
+def test_the_purge_gap_keeps_validation_targets_out_of_training():
+    # A block's targets run from its cut less its lags to the forecast
+    # horizon after it, and its 7-day sums reach 6 days further back.
+    # Training's last target is before the first validation target's
+    # window even at lags 15% (3 sd of the lag jitter) over the maximum
+    # delay's; the trainer checks the blocks' own targets
+    # (`realtasks.check_purged`).
+    window = fg.realdata_window()
+    train, val = window.split(window.cuts("2021-04-06"))
+    ahead = fg.AHEAD_WEEKS * 7
+    lags = math.ceil((window.max_delay + 1) * 1.15)
+    last_train_target = _day(train[-1], ahead)
+    first_val_window = _day(val[0], -(lags - 1) - 6)
+    assert last_train_target < first_val_window
+    # Training inputs are reports up to each cut, before any of them.
+    assert _day(train[-1]) < first_val_window
+
+
+def test_the_validation_set_ends_before_the_german_test_period():
+    # The test period, from `split_date`, is untouched: the validation
+    # targets and the reports that make them final are before it, and
+    # none is a test target (the first test date's nowcast reaches 28
+    # days back, its 7-day sums 6 more).
+    german = _germany_config()
+    split = german["nowcast"]["split_date"]
+    window = fg.realdata_window()
+    _, val = window.split(window.cuts("2021-04-06"))
+    last_target = _day(val[-1], fg.AHEAD_WEEKS * 7)
+    assert last_target.isoformat() <= window.truth_until
+    final = last_target + dt.timedelta(days=window.truth_delay)
+    assert final.isoformat() <= window.as_of < split
+    first_test_target = _day(split, min(fg.de.HORIZONS) - 6)
+    assert last_target < first_test_target
 
 
 def test_the_realdata_triangle_holds_nothing_after_the_window(tmp_path):
@@ -152,7 +205,8 @@ def _window(**kw) -> "fg.RealdataWindow":
     base = {
         "as_of": "2021-07-31",
         "truth_delay": 40,
-        "held_out_dates": 2,
+        "validation_dates": 2,
+        "purge_days": 84,
     }
     return fg.RealdataWindow(**(base | kw))
 

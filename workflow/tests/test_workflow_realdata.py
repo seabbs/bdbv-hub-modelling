@@ -87,17 +87,20 @@ def test_the_real_and_simulated_runs_train_at_one_precision():
     assert defaults == {"fp32"}
 
 
-def test_the_real_trainer_holds_out_the_configured_german_dates(
+def test_the_real_trainer_takes_the_configured_validation_split(
     tmp_path, monkeypatch
 ):
-    # The held-out German dates come from finetune.toml
-    # `[realdata_germany] held_out_dates`, not the trainer's default.
+    # The validation dates and the purge gap come from finetune.toml
+    # `[realdata_germany]`, not the trainer's defaults.
     toml = tmp_path / "finetune.toml"
-    toml.write_text("[realdata_germany]\nheld_out_dates = 9\n")
+    toml.write_text(
+        "[realdata_germany]\nvalidation_dates = 9\npurge_days = 90\n"
+    )
     monkeypatch.setattr(runs, "FINETUNE_CONFIG", toml)
     _, found = _found()
     opts = runs.real_trainer_options(found["realdata"])
-    assert "--held-out-dates 9" in opts
+    assert "--validation-dates 9 --purge-days 90" in opts
+    assert "--held-out-dates" not in opts
 
 
 def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
