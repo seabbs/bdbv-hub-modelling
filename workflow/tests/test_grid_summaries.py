@@ -116,3 +116,36 @@ def test_infection_to_report_delay_adds_the_incubation_to_the_reporting():
     wide["incubation_family"], wide["incubation_cv"] = "lognormal", 1.0
     lognormal = gs.total_delay_stats(wide, pd.Series({0: 1.0}))
     assert lognormal["total_q99"] > at0["total_q99"]
+
+
+def _withdrawn_counts() -> pd.DataFrame:
+    # Each reference date: 10 on the day, 10 two days on, 4 withdrawn nine
+    # days on, so 16 in the end.
+    days = pd.date_range("2026-01-05", periods=70)
+    ref = np.repeat(days, 3)
+    return pd.DataFrame(
+        {
+            "reference_date": ref,
+            "report_date": ref + pd.to_timedelta(np.tile([0, 2, 9], 70), "D"),
+            "count": np.tile([10, 10, -4], 70),
+        }
+    )
+
+
+def test_delays_are_of_the_net_counts_and_withdrawals_apart():
+    # As the dashboard and the QC (net count by delay clipped at 0): a
+    # withdrawal is not a case reported at its delay.
+    s = gs.series_stats(_withdrawn_counts())
+    assert s["day0_share"] == 0.5
+    assert np.isclose(s["withdrawn"], 4 / 16)
+
+
+def test_outbreak_delays_are_of_the_net_counts(tmp_path):
+    _batch(tmp_path)
+    settings = pd.read_csv(tmp_path / "settings-1.csv").iloc[0]
+    latent = pd.read_csv(tmp_path / "latent-1.csv.gz")
+    row = gs.outbreak_row(settings, latent, _withdrawn_counts())
+    assert row["reported"] == 16 * 70
+    assert row["mean_delay"] == 1
+    assert row["reported_7d"] == 1
+    assert np.isclose(row["withdrawn"], 4 / 16)
