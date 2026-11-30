@@ -19,8 +19,11 @@ def _samples(models=("randomwalknowcast", "foundation_zeroshot")):
     (round 2026-11-07), for the country and one province, ten draws."""
     rows = []
     for model in models:
-        for origin in ("2026-10-24", "2026-11-01"):
-            ref = pd.Timestamp(origin) + pd.Timedelta(days=7)
+        for origin, ref in (
+            ("2026-10-24", "2026-10-31"),
+            ("2026-11-01", "2026-11-07"),
+        ):
+            ref = pd.Timestamp(ref)
             # One week before the hub's horizons, its eight, one after.
             weeks = [ref + pd.Timedelta(weeks=h) for h in range(-5, 5)]
             for loc in ("CD", "CD-IT"):
@@ -243,3 +246,24 @@ def test_a_checkpoint_folder_s_model_takes_its_label():
     got = relabel(run, "nodelays n100")
     assert set(got.samples["model"]) == {"nodelays n100"}
     assert set(got.runs["model"]) == {"nodelays n100"}
+
+
+def test_the_check_s_cli_writes_units_and_skill_with_a_test_cut():
+    from bdbvhub.cli import build_parser
+
+    args = build_parser().parse_args(
+        ["ft-check", "unit", "--out", "o", "--before", "2026-11-07", "a", "b"]
+    )
+    assert (args.action, args.before, args.parts) == (
+        "unit",
+        "2026-11-07",
+        ["a", "b"],
+    )
+    args = build_parser().parse_args(
+        ["ft-check", "skill", "--out", "o.csv", "--label", "n100=x", "a"]
+    )
+    assert args.label == ["n100=x"]
+    args = build_parser().parse_args(
+        ["ft-check", "forecast", "--model", "m", "--out", "o"]
+    )
+    assert args.before is None
