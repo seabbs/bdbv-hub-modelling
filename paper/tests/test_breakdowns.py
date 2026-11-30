@@ -279,7 +279,7 @@ def test_figures_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
     teams = germany.loc[germany["model"] != REFERENCE]
     written = write_figures(
         "germany",
-        pd.DataFrame(),
+        pd.DataFrame(columns=["model"]),
         pd.DataFrame(),
         teams,
         pd.DataFrame(),

@@ -116,6 +116,8 @@ def study_summary(
         scope = scored if "period" in scores.columns else dev
     if "period" in scores.columns:
         scores = scores.loc[scores["period"] == PERIODS[-1]]
+    if "rel_score" not in scores.columns:
+        scores = scores.assign(rel_score=pd.Series(dtype=float))
     others = scores.loc[scores["model"] != baseline].dropna(
         subset=["rel_score"]
     )

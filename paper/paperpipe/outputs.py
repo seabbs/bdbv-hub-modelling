@@ -463,20 +463,24 @@ def write_figures(
     if crps_scores is not None:
         crps_scores = drop_real_data(crps_scores)
     with theme():
-        figs = _figures(
-            study,
-            forecasts,
-            observations,
-            scores,
-            locations,
-            split,
-            truth,
-            nowcasts,
-            baseline,
-            crps_scores,
-            held_out_run,
-            variant_scores,
-            prospective,
+        figs = (
+            _waiting_figures(study)
+            if scores.empty or baseline not in set(scores["model"])
+            else _figures(
+                study,
+                forecasts,
+                observations,
+                scores,
+                locations,
+                split,
+                truth,
+                nowcasts,
+                baseline,
+                crps_scores,
+                held_out_run,
+                variant_scores,
+                prospective,
+            )
         )
         for part, folder in dirs.items():
             folder.mkdir(parents=True, exist_ok=True)
@@ -519,6 +523,13 @@ def _energy_figure(
     skill = {c: pairwise_joint(pairs.loc[chunk == c], REFERENCE) for c in shown}
     skill["all"] = pairwise_joint(pairs, REFERENCE, by_horizon=False)
     return joint_figure(skill, round_cover(fc), study=study, chunks=shown)
+
+
+def _waiting_figures(study: str) -> dict[str, Figure]:
+    """Return a pending note for each of a study's figures."""
+    note = "Waiting on the random walk nowcast's scores."
+    names = [*figure_names(study, "main"), *figure_names(study, "si")]
+    return {name: _pending(note) for name in names}
 
 
 def breakdown_or_pending(table: pd.DataFrame, study: str) -> Figure:
