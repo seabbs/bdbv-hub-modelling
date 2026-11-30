@@ -338,6 +338,7 @@ def _summary(a: argparse.Namespace) -> None:
         else None,
         realdata_after=a.realdata_after,
         prefixes=a.prefixes,
+        validation=a.validation,
         selections={
             run: json.loads(path.read_text())
             for run, path in (
@@ -578,6 +579,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--finetuned-record", type=Path, default=None)
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
+    # The validation set's size, the first simulations of its round.
+    p.add_argument("--validation", type=int, default=None)
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)

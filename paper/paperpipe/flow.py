@@ -884,13 +884,14 @@ class PaperFlow:
         record = self.config.get("finetuned_record")
         ft = f"--finetuned-record {record}" if record else ""
         prefixes = " ".join(str(n) for n in _prefixes(self.config))
+        validation = self.config["finetune"]["holdout"]
         chosen = "".join(
             f" --{name}-selection {path}"
             for name, path in self._summary_selections().items()
         )
         return (
-            f"{ft} --realdata-after {self.realdata_after} --prefixes {prefixes}"
-            f"{chosen}"
+            f"{ft} --realdata-after {self.realdata_after} "
+            f"--validation {validation} --prefixes {prefixes}{chosen}"
         )
 
     def held_out_placeholders(self, w: Wildcards) -> str:

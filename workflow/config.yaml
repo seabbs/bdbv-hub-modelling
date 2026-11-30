@@ -72,7 +72,7 @@ finetune:
   rounds: null
   seed_file: null
   validation_round: null
-  holdout: 90
+  holdout: 80
   # Where the batches come from: `local` (this machine's rounds),
   # `remote` (the rounds host's, REMOTE in config/local.env) or `release`
   # (the sims-r<N> releases); SIMS_FROM in config/local.env sets it.
@@ -266,7 +266,7 @@ score:
   # validation_scores): for reporting and the checkpoint curves, not to
   # choose the reported checkpoint.
   validation:
-    outbreaks: 90
+    outbreaks: 80
     samples: 100
 
 hub_rounds:

@@ -52,8 +52,8 @@ def test_finetune_config_is_the_agreed_design(key):
 def test_the_validation_scores_use_the_validation_set():
     # The checkpoint curves' WIS and the trainer's loss are on the same
     # first simulations of the validation round.
-    ft = CONFIG["finetune"]
-    assert ft["validation"]["outbreaks"] == ft["holdout"]
+    validation = CONFIG["score"]["validation"]["outbreaks"]
+    assert validation == CONFIG["finetune"]["holdout"]
 
 
 def test_the_trainer_s_default_validation_set_is_the_workflow_s():
