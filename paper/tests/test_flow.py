@@ -839,10 +839,17 @@ def test_a_run_publishes_the_simulation_figures() -> None:
 
 def test_ebola_reads_the_ledger_and_the_fine_tuned_start() -> None:
     # The ledger names our hub copies; the fine-tuned model counts as
-    # issued from `heldout.ebola_from` (unset, it stays on the backtest).
+    # issued from `heldout.ebola_from`, the prospective start.
     flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": "2026-12-05"})
     ledger = flow.submission_ledger()
     assert ledger in flow.source_files(_w("paper", "ebola"))
     sources = flow.sources(_w("development", "ebola"))
     assert f"--submission-ledger {ledger}" in sources
     assert "--finetuned-from 2026-12-05" in sources
+
+
+def test_ebola_keeps_the_fine_tuned_model_on_the_backtest_while_unset() -> None:
+    # `heldout.ebola_from` is null until the prospective start is set.
+    flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": None})
+    for mode in ("development", "paper"):
+        assert "--finetuned-from" not in flow.sources(_w(mode, "ebola"))

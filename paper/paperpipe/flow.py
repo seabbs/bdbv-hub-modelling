@@ -838,8 +838,9 @@ class PaperFlow:
             if releases:
                 args.append(f"--round-releases {releases}")
                 args.append(f"--submission-ledger {self.submission_ledger()}")
-            # The fine-tuned model's issued forecasts count from its first
-            # hub submission; unset, it stays on the release backtest.
+            # `heldout.ebola_from` is the prospective start, the fine-tuned
+            # model's first hub submission. Its issued forecasts count from
+            # then. Null until set, which keeps it on the release backtest.
             start = run_settings(self.config, w.mode).ebola_from
             if start is not None:
                 args.append(f"--finetuned-from {start:%Y-%m-%d}")
