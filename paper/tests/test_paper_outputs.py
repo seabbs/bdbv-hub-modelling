@@ -110,6 +110,9 @@ def _written(tmp_path: Path, studies: tuple[str, ...]) -> dict:
             for s in studies
         },
         prefixes=[100, 200],
+        validation=yaml.safe_load(
+            (PAPER.parent / "workflow" / "config.yaml").read_text()
+        )["finetune"]["holdout"],
     )
     evidence = tmp_path / "evidence.yml"
     write_evidence({}, tmp_path / "si", tmp_path / "fig", evidence)
