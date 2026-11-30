@@ -152,3 +152,19 @@ def test_the_further_outbreaks_are_spread_over_the_seeds():
     assert len(picked) == 6
     assert {p.split("-")[0] for p in picked} == {"1", "2", "3"}
     assert synthetic.further_outbreaks(ids[:4], 6) == ids[:4]
+
+
+def test_places_of_age_groups_by_place_have_their_totals_everywhere():
+    counts = _counts(("CD-01-A1", "CD-01-A2", "CD-02-A1"))
+    settings = pd.DataFrame({"outbreak": ["9-0001"], "trajectory": ["flat"]})
+    counts = counts.assign(outbreak="9-0001-1")
+    place = synthetic.series_label("9-0001-1", "CD-01")
+    factors = synthetic.factor_table(counts, settings)
+    assert place in set(factors["location"])
+    obs = synthetic.observation_table(
+        counts, "9-0001-1", 2, aggregations=("weekly", "daily")
+    )
+    for target in ("weekly", "daily"):
+        assert place in set(obs.loc[obs["target"] == target, "location"])
+    truth = synthetic.truth_table(counts)
+    assert "CD-01" in set(truth["location"])
