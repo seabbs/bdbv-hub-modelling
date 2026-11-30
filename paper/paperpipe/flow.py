@@ -350,6 +350,16 @@ class PaperFlow:
         """
         return bool(self.config.get("host_outputs", True))
 
+    def round_sims(self) -> list[str]:
+        """Return the training rounds' simulation folders.
+
+        Their settings join the rounds' summaries (`paperpipe realism`).
+        """
+        return [
+            f"{self.rounds_dir}/r{r}/sims"
+            for r in self.config["grid_rounds"]["rounds"]
+        ]
+
     def realism_inputs(self) -> dict[str, Any]:
         """Return the realism step's inputs.
 
@@ -637,25 +647,64 @@ class PaperFlow:
         ]
         return [*files, f"{Path(folder).parent}/READY"]
 
-    def example_files(self) -> dict[str, list[str]]:
-        """Return the SI examples' simulation files, by kind.
+    def example_round(self) -> int:
+        """Return the examples' round, one of the grid's training rounds.
 
-        The examples are picked from the workflow's validation round
-        (`grid_rounds.validation_round` in `rounds_dir`), which the
-        simulate rule builds, so the held-out round is never read for them.
-        Each pick names a simulation, `<seed>-<n>`, and the files are its
-        seed's. With no rounds folder they are the stored examples, and
-        with neither there are none, and the figure says what it waits on.
+        Raises
+        ------
+        ValueError
+            If `synthetic.examples.round` is not in `grid_rounds.rounds`,
+            so the test and validation rounds are never read for them.
+        """
+        round_ = int(self.synthetic["examples"]["round"])
+        rounds = [int(r) for r in self.config["grid_rounds"]["rounds"]]
+        if round_ not in rounds:
+            raise ValueError(
+                f"`synthetic.examples.round` {round_} is not a training "
+                f"round (`grid_rounds.rounds`: {rounds})."
+            )
+        return round_
+
+    def example_sims(self) -> list[str]:
+        """Return the example simulations: the main figure's and the picks.
+
+        Raises
+        ------
+        ValueError
+            If one is not of the example round's seeds (`simulate`'s
+            `seed_base` + 100 r, `batches` of them).
+        """
+        examples = self.synthetic["examples"]
+        sims = [str(examples["main"]), *(str(s) for s, _ in examples["picks"])]
+        sim = self.config.get("simulate")
+        if sim:
+            first = sim["seed_base"] + 100 * self.example_round()
+            seeds = range(first, first + sim["batches"])
+            for name in sims:
+                if int(name.split("-")[0]) not in seeds:
+                    raise ValueError(
+                        f"Example {name} is not of round "
+                        f"{self.example_round()}'s seeds."
+                    )
+        return sims
+
+    def example_files(self) -> dict[str, list[str]]:
+        """Return the example simulations' files, by kind.
+
+        The examples are of one of the grid's training rounds
+        (`example_round` in `rounds_dir`), so the test and validation
+        rounds are never read for them. Each names a simulation,
+        `<seed>-<n>`, and the files are its seed's. With no rounds folder
+        they are the stored examples, and with neither there are none,
+        and the figures say what they wait on.
         """
         if self.rounds_dir is not None:
-            round_ = self.config["grid_rounds"]["validation_round"]
-            folder = f"{self.rounds_dir}/r{round_}/sims"
+            folder = f"{self.rounds_dir}/r{self.example_round()}/sims"
         elif self.stored.get("examples"):
             folder = self.stored["examples"]
         else:
             return {"counts": [], "settings": []}
-        picks = self.synthetic["examples"]["picks"]
-        seeds = sorted({str(sim).split("-")[0] for sim, _ in picks})
+        seeds = sorted({s.split("-")[0] for s in self.example_sims()})
         return {
             "counts": [f"{folder}/counts-{s}.csv.gz" for s in seeds],
             "settings": [f"{folder}/settings-{s}.csv" for s in seeds],

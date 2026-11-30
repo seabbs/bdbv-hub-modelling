@@ -655,7 +655,7 @@ for _run in FLOW.progress_runs():
             "--title {params.title} --out {output}"
 
 
-# Example simulations of the grid, from the development round
+# Example simulations of the grid, from one of its training rounds
 # (`paperfigs.sim_examples`), or a note of what they wait on.
 rule sim_examples:
     input:
