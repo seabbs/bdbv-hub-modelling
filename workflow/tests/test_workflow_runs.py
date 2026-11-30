@@ -274,3 +274,18 @@ def test_every_run_trains_at_the_config_s_precision():
 def test_only_mixed_precision_is_passed_to_the_trainer():
     assert "--precision" not in runs.trainer_options(_run(precision="fp32"))
     assert "--precision auto" in runs.trainer_options(_run(precision="auto"))
+
+
+def test_the_paper_config_merges_into_the_workflow_s_as_snakemake_does(
+    tmp_path,
+):
+    # Nested keys merge, as two `configfile:` loads do, rather than the
+    # paper's section replacing the workflow's.
+    paper = tmp_path / "paper.yaml"
+    paper.write_text("endpoints:\n  source: release\nlive_run: x\n")
+    base = {"endpoints": {"source": "local", "local_root": "out"}, "a": 1}
+    got = runs.with_paper_config(base, paper)
+    assert got["endpoints"] == {"source": "release", "local_root": "out"}
+    assert got["live_run"] == "x"
+    assert got["a"] == 1
+    assert base["endpoints"]["source"] == "local"

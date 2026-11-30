@@ -298,3 +298,26 @@ def test_a_cached_run_release_is_its_checkpoint_s(
     (cached / "settings.json").write_text(json.dumps({"hash": "older"}))
     out = fc.finetuned_adapter(got)
     assert json.loads((out / "settings.json").read_text())["hash"] == "main4800"
+
+
+def test_a_malformed_main_record_is_named_not_hidden(
+    releases: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A record whose tag is neither its run's nor its spec's release says
+    # so, rather than the pinned spec's release lacking its sums.
+    folder = releases / fc.MAIN_TAG
+    folder.mkdir()
+    record = {"run": "finetuned", "spec": "slots-main4800", "tag": "other"}
+    (folder / fc.MAIN_FILE).write_text(json.dumps(record))
+    monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
+    with pytest.raises(ValueError, match="other"):
+        fc.resolve_checkpoint("slots-main4800")
+
+
+def test_a_run_s_release_is_never_read_in_local_mode(
+    releases: Path, write_release, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_release(releases, "realdata", ADAPTER, "abc", "checkpoint")
+    monkeypatch.setenv(endpoints.SOURCE_ENV, "local")
+    with pytest.raises(FileNotFoundError, match="local only"):
+        fc.resolve_checkpoint("checkpoint-realdata", fc.REALDATA_PREFIX)
