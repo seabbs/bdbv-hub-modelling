@@ -1215,17 +1215,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#what-is-scored" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What is scored
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#scores" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1236,6 +1225,17 @@
   
     <nav class="md-nav" aria-label="Scores">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#bias-relative-crps-and-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bias, relative CRPS and coverage
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#energy-score" class="md-nav__link">
@@ -2217,17 +2217,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#what-is-scored" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        What is scored
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#scores" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2238,6 +2227,17 @@
   
     <nav class="md-nav" aria-label="Scores">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#bias-relative-crps-and-coverage" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bias, relative CRPS and coverage
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#energy-score" class="md-nav__link">
@@ -2446,9 +2446,9 @@
 
 
 <h1 id="evaluation">Evaluation<a class="headerlink" href="#evaluation" title="Permanent link">&para;</a></h1>
-<p class="page-subtitle">Scoring, and the evaluations.</p>
-<h2 id="what-is-scored">What is scored<a class="headerlink" href="#what-is-scored" title="Permanent link">&para;</a></h2>
-<p>Forecasts from real releases are scored on the count each later release reports, and on each week's count once its reporting is close to complete (<a href="#real-releases">Real releases</a>).</p>
+<p class="page-subtitle">How we score forecasts, and how each evaluation is set up.</p>
+<p>This page is for readers who want to check or reproduce a score on the site or in the paper.
+Forecasts from real releases are scored on the count each later release reports, and on each week's count once its reporting is close to complete (<a href="#real-releases">Real releases</a>).</p>
 <h2 id="scores">Scores<a class="headerlink" href="#scores" title="Permanent link">&para;</a></h2>
 <p>The hub takes sample trajectories, so every BDBV forecast is scored on its samples by the continuous ranked probability score (CRPS), as the paper scores Ebola.
 We use the fair form, scoringrules' <code>crps_ensemble</code> with <code>estimator="fair"</code>, as defined in the paper's <a href="../../paper/si.html#scoring">supporting information</a>.
@@ -2489,8 +2489,8 @@ So scores compare fairly although the number of draws differs across models and 
 </tr>
 </tbody>
 </table>
-<p>Every model shares the backtest's seed, so its draws use common random numbers.
-Each page states the counts it scores.</p>
+<p>Every model shares the backtest's seed, so its draws use common random numbers.</p>
+<h3 id="bias-relative-crps-and-coverage">Bias, relative CRPS and coverage<a class="headerlink" href="#bias-relative-crps-and-coverage" title="Permanent link">&para;</a></h3>
 <div class="arithmatex">\[
 \text{Bias} = 1 - \big(P(X \le y) + P(X \le y - 1)\big),
 \qquad
@@ -2499,13 +2499,14 @@ Each page states the counts it scores.</p>
 <p>Positive bias is overprediction.
 Relative CRPS is a ratio of means against a baseline <span class="arithmatex">\(b\)</span> over the forecasts both made, and below 1 beats it.
 Relative CRPS on the log scale is the same ratio of mean CRPS on the log scale.
-The baseline is <code>randomwalknowcast</code>, set by <code>[scores] baseline</code> in <code>docs/site.toml</code>.
-Of the Chronos-2 models the site shows only <code>foundation</code> (<code>[models]</code> in <code>docs/site.toml</code>); the others are still fitted, scored and in the paper.
-The interactive summaries and the checks chart have a Relative to picker that makes any model the baseline, and the overall score tables a baseline filter.
-In the summaries a new baseline changes which forecasts are matched, so <span class="arithmatex">\(n\)</span> and the means change too.
-A model with every one of the baseline's forecasts has the baseline's <span class="arithmatex">\(n\)</span>, so those rows are read side by side.
-A model with fewer is marked partial, with its <span class="arithmatex">\(n\)</span> of the baseline's, and comes after them, as its scores are on fewer forecasts.
 Coverage is whether <span class="arithmatex">\(y\)</span> falls in the central 50% and 90% sample intervals.</p>
+<ul>
+<li>The baseline is <code>randomwalknowcast</code>, set by <code>[scores] baseline</code> in <code>docs/site.toml</code>.</li>
+<li>Of the Chronos-2 models the site shows only <code>foundation</code> (<code>[models]</code> in <code>docs/site.toml</code>). The paper has the others.</li>
+<li>The interactive summaries and the checks chart have a Relative to picker that makes any model the baseline. The overall score tables have a baseline filter.</li>
+<li>A new baseline changes which forecasts are matched, so <span class="arithmatex">\(n\)</span> and the means change too.</li>
+<li>A model with fewer forecasts than the baseline is marked partial, with its <span class="arithmatex">\(n\)</span>, and listed after the others.</li>
+</ul>
 <h3 id="energy-score">Energy score<a class="headerlink" href="#energy-score" title="Permanent link">&para;</a></h3>
 <p>The energy score scores one forecast of a vector <span class="arithmatex">\(\mathbf{y}\)</span>.
 For an origin, a release and a scale, <span class="arithmatex">\(\mathbf{y}\)</span> holds every place at that scale in every scored week, and national holds the weeks only.
@@ -2560,7 +2561,7 @@ The random walk models forecast from the releases up to the origin only.
 The renewal models' stored forecasts from the origin are scored with them.
 So are hub teams' forecasts for a round, at the latest release serving it.
 A model that cannot forecast from an origin is listed with no forecasts there.
-Two targets are scored.</p>
+Two targets are scored: reported counts and complete weeks.</p>
 <p><strong>Reported.</strong> The count each later release <span class="arithmatex">\(o'\)</span> shows for every forecast week it reports.
 <code>randomwalk</code> is scored on its samples as they are, with no delay.
 Every other model with a modelled delay forecasts the final count <span class="arithmatex">\(X\)</span> of week <span class="arithmatex">\(w\)</span>, which is mapped to what <span class="arithmatex">\(o'\)</span> shows by that delay.</p>
@@ -2654,10 +2655,20 @@ A round is pending until a later real release exists.</p>
 <p>The German COVID-19 hospitalisation nowcasting hub<sup id="fnref:wolffram"><a class="footnote-ref" href="#fn:wolffram">1</a></sup> collected nowcasts of the 7-day hospitalisation incidence by Meldedatum, the date a case was reported positive, for Germany, its 16 states and six age groups.
 <code>randomwalk</code> and <code>randomwalknowcast</code> run on its data unchanged, as follows.</p>
 <ol>
-<li>Each day's data version is a release whose cut-off is that day, and the Meldedatum is the onset date. A release's count of a day is the count reported by then in the hub's reporting triangle, with the changes after 80 days put at 81 days, as epinowcast's <code>germany_covid19_hosp</code> does. A day's last count is carried to every later release.</li>
-<li>Germany is the country. The states are its provinces in one task and Germany's age groups its provinces in another. Germany's nowcast is the sum of the states.</li>
-<li>The hub's targets are the 7-day sums ending on every day from the nowcast date to 28 days before it. Each nowcast date is forecast once, so every sum comes from one forecast with one context end. Models of daily steps read each day's 7-day sum from their own rolling-sum row (reporting-triangle layout) or sum their daily draws (complete layout). Dates are real: the nowcast date is the cut-off, whatever its weekday. Models of weekly steps forecast the sums that end on a Saturday.</li>
-<li><code>randomwalk</code> and <code>randomwalknowcast</code> pair their draws inside their forecast, as on BDBV (<a href="#correlated-trajectories">Correlated trajectories</a>). Each state's and age group's nowcast is unchanged, and Germany's, the sum of the paired states, widens.</li>
+<li><strong>Releases.</strong> Each day's data version is a release cut off that day, and the Meldedatum is the onset date.
+   A release's count of a day is the count reported by then in the hub's reporting triangle.
+   Changes after 80 days are put at 81 days, as epinowcast's <code>germany_covid19_hosp</code> does.
+   A day's last count is carried to every later release.</li>
+<li><strong>Places.</strong> Germany is the country.
+   The states are its provinces in one task, and Germany's age groups its provinces in another.
+   Germany's nowcast is the sum of the states.</li>
+<li><strong>Targets.</strong> The hub's targets are the 7-day sums ending on every day from the nowcast date to 28 days before it.
+   Each nowcast date is forecast once, so every sum comes from one forecast.
+   Models of daily steps read each 7-day sum from their rolling-sum row (reporting-triangle layout) or sum their daily draws (complete layout).
+   The nowcast date is the cut-off, whatever its weekday.
+   Models of weekly steps forecast the sums that end on a Saturday.</li>
+<li><strong>Pairing.</strong> <code>randomwalk</code> and <code>randomwalknowcast</code> pair their draws inside their forecast, as on BDBV (<a href="#correlated-trajectories">Correlated trajectories</a>).
+   Each state's and age group's nowcast is unchanged, and Germany's, the sum of the paired states, widens.</li>
 </ol>
 <p>The nowcast dates are the paper's, every day from 2021-11-22 to 2022-04-29.
 They are split at their midpoint.
@@ -2669,10 +2680,10 @@ Our models and the hub teams are then scored the same way, as the paper did.
 The scores are the weighted interval score (WIS) of the seven quantiles, the absolute error of the median and the coverage of the 50% and 95% intervals.
 These are quantile forecasts, so this benchmark keeps WIS where the BDBV pages use CRPS.
 With quantiles <span class="arithmatex">\(q_\tau\)</span> at the <span class="arithmatex">\(2K + 1\)</span> levels <span class="arithmatex">\(\tau\)</span>,</p>
-<p>$$
-\text{WIS}(F, y) = \frac{1}{K + 1/2} \sum_{\tau} \left(\mathbb{1}{y &lt; q_\tau} - \tau\right)\left(q_\tau - y\right), \qquad K = 3.
-$$
-Each 7-day sum's truth is its count in the data 40 days after it ends, the paper's 40-day truth.
+<div class="arithmatex">\[
+\text{WIS}(F, y) = \frac{1}{K + 1/2} \sum_{\tau} \left(\mathbb{1}\{y &lt; q_\tau\} - \tau\right)\left(q_\tau - y\right), \qquad K = 3.
+\]</div>
+<p>Each 7-day sum's truth is its count in the data 40 days after it ends, the paper's 40-day truth.
 Our models see only reports made within 40 days of each reference date, so they forecast the count the truth holds.
 The backtest scores its complete weeks the same way, on the first release the truth delay after each week (<a href="#real-releases">Real releases</a>).
 Relative scores divide a model's mean score by <code>randomwalknowcast</code>'s on the nowcasts both made.

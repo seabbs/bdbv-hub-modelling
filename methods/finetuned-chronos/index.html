@@ -2252,10 +2252,12 @@
 
 <h1 id="using-the-fine-tuned-model">Using the fine-tuned model<a class="headerlink" href="#using-the-fine-tuned-model" title="Permanent link">&para;</a></h1>
 <p class="page-subtitle">How to nowcast your own reporting triangle with the Chronos-2 checkpoints we fine-tuned on simulated outbreaks.</p>
-<p>Each fine-tuned checkpoint is a GitHub release of this repository, <code>chronos-ft-&lt;hash&gt;</code>, where the hash is that of the fine-tuning settings.
+<p>This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-2.
+Install the package, then call <code>chronos_ft.load("latest")</code> and <code>chronos_ft.forecast_triangle</code>.</p>
+<p>Each fine-tuning run's selected checkpoint is a GitHub release of this repository, <code>checkpoint-&lt;run&gt;</code>.
+Older checkpoints are releases named <code>chronos-ft-&lt;hash&gt;</code>, where the hash is that of the fine-tuning settings.
 A release holds a LoRA adapter for Chronos-2, the settings that made it (<code>settings.json</code>) and the SHA-256 of each file (<code>sha256sums.txt</code>).
-How the checkpoints are made is in the paper's <a href="../../paper/si.html#fine-tuning">supporting information</a>.
-Fine-tuning runs locally, not on CI.</p>
+How the checkpoints are made is in the paper's <a href="../../paper/si.html#fine-tuning">supporting information</a>.</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>uv<span class="w"> </span>add<span class="w"> </span><span class="s2">"nowcastfoundation @ git+https://github.com/seabbs/bdbv-hub-modelling#subdirectory=packages/nowcastfoundation"</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>add<span class="w"> </span>chronos-forecasting<span class="o">==</span><span class="m">2</span>.3.2<span class="w"> </span><span class="s2">"peft&gt;=0.17"</span><span class="w"> </span><span class="s2">"torch&gt;=2.7"</span>
@@ -2264,8 +2266,13 @@ Fine-tuning runs locally, not on CI.</p>
 Chronos-2 runs on a CPU, a CUDA GPU or an Apple GPU.
 Set <code>GH_TOKEN</code> or <code>GITHUB_TOKEN</code> to a GitHub token if you list releases often, as anonymous requests are rate limited.</p>
 <h2 id="load-a-checkpoint">Load a checkpoint<a class="headerlink" href="#load-a-checkpoint" title="Permanent link">&para;</a></h2>
-<p><code>chronos_ft.load</code> takes <code>"latest"</code>, the main fine-tuning run's newest checkpoint (the one the <code>chronos-main</code> record names, a local one first), or a settings hash, which pins that checkpoint.
-A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
+<p><code>chronos_ft.load</code> takes one of:</p>
+<ul>
+<li><code>"latest"</code>: the checkpoint the <code>chronos-main</code> record names, the main fine-tuning run's selected checkpoint;</li>
+<li><code>checkpoint-&lt;run&gt;</code>: a run's released checkpoint;</li>
+<li>a settings hash, which pins that checkpoint.</li>
+</ul>
+<p>A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
 It downloads the adapter once to <code>~/.cache/bdbv-hub-modelling/chronos-ft-&lt;hash&gt;</code>.
 It checks each adapter file against the release's <code>sha256sums.txt</code>, on download and on every later use, and fails if one differs.
 The check catches a damaged download, not a release whose files were replaced, as the sums come from the same release.

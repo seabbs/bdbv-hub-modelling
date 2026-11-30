@@ -464,6 +464,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-we-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What we do
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What we do">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#weekly-submissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Weekly submissions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Evaluation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#data-credit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2116,6 +2166,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#what-we-do" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What we do
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="What we do">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Models
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#weekly-submissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Weekly submissions
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#evaluation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Evaluation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#data-credit" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2161,38 +2261,18 @@
 
 <h1 id="_1"><img alt="bdbv-hub-modelling" class="title-logo" height="44" src="assets/logo.svg#only-light" width="336" /> <img alt="" class="title-logo" height="44" src="assets/logo-dark.svg#only-dark" width="336" /><a class="headerlink" href="#_1" title="Permanent link">&para;</a></h1>
 <p class="page-subtitle">Nowcasts and forecasts of confirmed Bundibugyo virus disease cases for the BDBV Modeling Hub.</p>
-<p>We build models to nowcast and forecast cases for the <a href="https://github.com/InsightNet-US/BDBV-Modeling-Hub">BDBV Modeling Hub</a>.
-The hub collects weekly forecasts of the 2026 Bundibugyo virus disease outbreak in the Democratic Republic of the Congo.
-Teams forecast confirmed cases by week of symptom onset for the country, its provinces and its health zones.
-Recent weeks are always incomplete because cases take time to be reported, so a nowcast estimates how many cases those weeks will finally hold.</p>
-<p>We fine-tune a general-purpose forecasting model on simulated outbreaks so that it can nowcast and forecast cases from data that are still being reported.
-To judge whether fine-tuning helps, we compare it with simpler baselines: a standard nowcasting method with a random walk for forecasts, and the random walk on its own.
-We evaluate all of them on held-out simulations, on a German COVID-19 hospitalisation benchmark, and on the Ebola outbreak data.
-We describe this work in a <a href="paper/main.html">paper</a>.</p>
-<p>We submit two of these models to the hub each week.
-One is the standard nowcasting method with its random walk.
-The other is the fine-tuned model, once it is switched on for submission.</p>
-<p>We also fit renewal models, which describe how new infections arise from earlier ones.
-Our main renewal model takes its estimates of how fast the outbreak spreads from a larger model of the whole outbreak, <a href="https://github.com/epiforecasts/BVDOutbreakSize">BVDOutbreakSize</a>.
-Two simpler versions, one without those estimates and one that fits each province on its own, show what each part adds.
-Each week we submit the first of the three that passes our checks, trying the main model first.</p>
-<p>We also submit weekly estimates of the reproduction number, Rt, from the renewal model we submit that week, by week of infection.
-We do not recommend using them.
-They are estimated from cases by date of symptom onset, including the onsets the hub imputes, so they are likely to react late and be out of step with transmission.
-For Rt, we recommend our <a href="https://epiforecasts.io/BVDOutbreakSize/stable/">BVDOutbreakSize estimates</a> instead.</p>
-<p>We check every model by backtesting.
-We rerun each model on the data as they stood at past dates and score its forecasts against what was reported later.
-Every model is scored the same way, against the two random walk baselines, and compared with the other teams' forecasts.
-The baselines and the fine-tuned model are also scored on the German benchmark.
-The <a href="backtest/">backtest</a>, <a href="comparison/">comparison with hub forecasts</a> and <a href="germany/">German benchmark</a> pages show the results.</p>
+<p>We forecast cases of the 2026 Bundibugyo virus disease (BDBV) outbreak in the Democratic Republic of the Congo each week for the <a href="https://github.com/InsightNet-US/BDBV-Modeling-Hub">BDBV Modeling Hub</a>.
+This site documents the models, their evaluation and the <a href="paper/main.html">paper</a>, for anyone who wants to use, check or reproduce them.
+To try the models, start with <a href="getting-started/">Getting started</a>.</p>
 <h2 id="getting-started">Getting started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/seabbs/bdbv-hub-modelling<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">cd</span><span class="w"> </span>bdbv-hub-modelling
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>uv<span class="w"> </span>sync<span class="w">                                        </span><span class="c1"># every package</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>cp<span class="w"> </span>config/local.env.example<span class="w"> </span>config/local.env<span class="w">   </span><span class="c1"># this machine's settings</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>task<span class="w"> </span>--list-all<span class="w">                                </span><span class="c1"># every task</span>
 </code></pre></div>
-<p>Then <a href="getting-started/">Getting started</a> makes and scores forecasts in Python, and <a href="setup/">Setup</a> covers the extras (PyRenew, torch, R) and a machine's settings.
-Each package below has a page or its own site, and a README on GitHub with how to install it, an example and its tasks.</p>
+<p>Then <a href="getting-started/">Getting started</a> makes and scores forecasts in Python.
+<a href="setup/">Setup</a> covers working in a REPL or notebook and running a forecast from a script.
+The renewal model needs PyRenew (<code>uv sync --extra model</code>) and Chronos-2 needs torch (<code>uv sync --group chronos</code>).</p>
 <h2 id="quick-links">Quick links<a class="headerlink" href="#quick-links" title="Permanent link">&para;</a></h2>
 <p>The three projects:</p>
 <div class="grid cards">
@@ -2263,6 +2343,31 @@ Each package below has a page or its own site, and a README on GitHub with how t
 </tr>
 </tbody>
 </table>
+<h2 id="what-we-do">What we do<a class="headerlink" href="#what-we-do" title="Permanent link">&para;</a></h2>
+<p>The hub collects forecasts of confirmed cases by week of symptom onset, for the country, its provinces and its health zones.
+Recent weeks are incomplete because cases take time to be reported.
+A nowcast estimates how many cases those weeks will finally hold.</p>
+<h3 id="models">Models<a class="headerlink" href="#models" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Fine-tuned foundation model.</strong> We fine-tune Chronos-2, a general-purpose forecasting model, on simulated outbreaks so it can nowcast from data still being reported.</li>
+<li><strong>Baselines.</strong> A standard nowcasting method with a random walk for forecasts, and the random walk on its own.</li>
+<li><strong>Renewal models.</strong> These describe how new infections arise from earlier ones. The main one takes its estimates of spread from <a href="https://github.com/epiforecasts/BVDOutbreakSize">BVDOutbreakSize</a>, a model of the whole outbreak. Two simpler versions, one without those estimates and one fitting each province on its own, show what each part adds.</li>
+</ul>
+<h3 id="weekly-submissions">Weekly submissions<a class="headerlink" href="#weekly-submissions" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The baseline nowcast with its random walk.</li>
+<li>The first renewal model that passes our checks, trying the main model first.</li>
+<li>The fine-tuned model, once it is switched on for submission.</li>
+</ul>
+<p>We also submit weekly estimates of the reproduction number, Rt, from the renewal model submitted that week.
+We do not recommend using them.
+They come from cases by date of symptom onset, including onsets the hub imputes, so they are likely to lag transmission.
+For Rt, use our <a href="https://epiforecasts.io/BVDOutbreakSize/stable/">BVDOutbreakSize estimates</a> instead.</p>
+<h3 id="evaluation">Evaluation<a class="headerlink" href="#evaluation" title="Permanent link">&para;</a></h3>
+<p>We backtest every model: we rerun it on the data as they stood at past dates and score it against what was reported later.
+Every model is scored against the two random walk baselines and compared with the other hub teams.
+The baselines and the fine-tuned model are also scored on held-out simulations and a German COVID-19 hospitalisation benchmark.
+See the <a href="backtest/">backtest</a>, <a href="comparison/">comparison with hub forecasts</a> and <a href="germany/">German benchmark</a> pages.</p>
 <h2 id="data-credit">Data credit<a class="headerlink" href="#data-credit" title="Permanent link">&para;</a></h2>
 <p>Surveillance data: Institut National de Santé Publique (INSP) and the Incident Management Support Team (IMST), Democratic Republic of the Congo.
 Processed by ACCIDDA and the Kinshasa School of Public Health, University of Kinshasa, and distributed through the <a href="https://github.com/InsightNet-US/BDBV-Modeling-Hub">BDBV Modeling Hub</a>.</p>

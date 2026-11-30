@@ -752,7 +752,6 @@ Figure&nbsp;4: German nowcast hub. (A) National nowcasts over time, several orig
 </section>
 <section id="discussion" class="level2">
 <h2 class="anchored" data-anchor-id="discussion">Discussion</h2>
-<p>We used one foundation model, Chronos-2, because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs. In the Supporting Information we compare fine-tuning on simulations with fine-tuning on real data, on the German test period and on the held-out Ebola rounds after the real-data model’s last training release. Those Ebola scores are retrospective, from data released before each round closed. The fine-tuned model is trained on simulations only, so it never sees the BDBV truth it is scored against.</p>
 <div class="callout callout-style-default callout-note callout-titled" title="Plan">
 <div class="callout-header d-flex align-content-center">
 <div class="callout-icon-container">
@@ -781,11 +780,12 @@ Figure&nbsp;4: German nowcast hub. (A) National nowcasts over time, several orig
 <li><strong>Strengths and limitations of the evaluation.</strong>
 <ul>
 <li>We used one foundation model, one source of synthetic data and two case studies. However, the case studies differ in pathogen, reporting system and cadence, and one was in real time.</li>
+<li>We chose Chronos-2 because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.</li>
 <li>We did not compare with epinowcast directly, or, for the synthetic study, with the model that generated the data. However, the German case study includes the hub’s epinowcast-based model <span class="citation" data-cites="Wolffram2023">(<a href="#ref-Wolffram2023" role="doc-biblioref">Wolffram et al. 2023</a>)</span>.</li>
 <li>We ported the epinowcast model to PyRenew rather than using it directly. However, we validated the port by submitting renewal models built on it to the Ebola hub in real time, where they scored [X] against the other submissions (Supporting Information, <em>Renewal model</em>).</li>
 <li>We did not compare directly with Mantis or other custom neural networks trained for this task <span class="citation" data-cites="Dudley2026">(<a href="#ref-Dudley2026" role="doc-biblioref">Dudley et al. 2026</a>)</span>. The ACCIDDA-Chromantis hub submission is one such model, a negative binomial nowcast followed by neural networks trained on past Ebola outbreaks, and we compare with it only through its Ebola hub forecasts <span class="citation" data-cites="bdbv_accidda_chromantis bdbv_modeling_hub_2026">(<a href="#ref-bdbv_accidda_chromantis" role="doc-biblioref">ACCIDDA 2026a</a>; <a href="#ref-bdbv_modeling_hub_2026" role="doc-biblioref">InsightNet-US 2026</a>)</span>.</li>
 <li>The Ebola case study is held out from model development but not blind. We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.</li>
-<li>From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past Ebola rounds to decide whether to submit it. Those rounds informed that decision, so only rounds after its first submission are prospective for it. The German test period and the simulated test set were fixed in advance, so they are held out for every decision.</li>
+<li>From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past Ebola rounds to decide whether to submit it. Those rounds informed that decision, so only rounds after its first submission are prospective for it. The German test period and the simulated test set were fixed in advance, so they are held out for every decision. The real-data fine-tune’s Ebola scores are retrospective, from data released before each round closed (Supporting Information, <em>Real-data fine-tune against synthetic</em>).</li>
 </ul></li>
 <li><strong>Strengths and limitations of the model and data.</strong>
 <ul>
@@ -846,12 +846,16 @@ Figure&nbsp;4: German nowcast hub. (A) National nowcasts over time, several orig
 
 <div id="quarto-appendix" class="default"><section id="funding" class="level2 appendix"><h2 class="anchored quarto-appendix-heading">Funding</h2><div class="quarto-appendix-contents">
 
+<p>This study is funded by the National Institute for Health and Care Research (NIHR) Health Protection Research Unit in Health Analytics &amp; Modelling, a partnership between the UK Health Security Agency, Imperial College London and the London School of Hygiene &amp; Tropical Medicine (grant code NIHR207404). The views expressed are those of the author(s) and not necessarily those of the NIHR, UK Health Security Agency or the Department of Health and Social Care.</p>
+<p>[Funding for other authors, e.g.&nbsp;Charlotte Holt.]</p>
 </div></section><section id="acknowledgements" class="level2 appendix"><h2 class="anchored quarto-appendix-heading">Acknowledgements</h2><div class="quarto-appendix-contents">
 
+<p>[Acknowledgements.]</p>
 </div></section><section id="data-and-software-availability" class="level2 appendix"><h2 class="anchored quarto-appendix-heading">Data and software availability</h2><div class="quarto-appendix-contents">
 
 </div></section><section id="ai-disclosure" class="level2 appendix"><h2 class="anchored quarto-appendix-heading">AI disclosure</h2><div class="quarto-appendix-contents">
 
+<p>Anthropic’s Claude models (Claude Opus and Claude Sonnet, https://www.anthropic.com/claude), run through Claude Code, were used to write and review code, run analyses, and draft and edit the manuscript text. The authors directed this work, checked all outputs and take responsibility for the content.</p>
 </div></section><section class="quarto-appendix-contents" role="doc-bibliography" id="quarto-bibliography"><h2 class="anchored quarto-appendix-heading">References</h2><div id="refs" class="references csl-bib-body hanging-indent" data-entry-spacing="0" role="list">
 <div id="ref-abbott_bdbv_hub_modelling_2026" class="csl-entry" role="listitem">
 Abbott, Sam. 2026a. <span>“<span class="nocase">bdbv-hub-modelling</span>.”</span> GitHub. <a href="https://doi.org/10.5281/zenodo.23942616">https://doi.org/10.5281/zenodo.23942616</a>.
