@@ -518,6 +518,8 @@ Places below that level are forecast on their own, not summed to their parent.
   Releases are the hub's daily onsets by release, which may be several days apart.
 - German nowcast hub: the states and the age groups are two separate sets of places, each summing to Germany.
   Every report date is a release, and targets are 7-day sums.
+  For daily counts the random walk nowcast nowcasts each day, and each weekday walks on a week at a time from the sample's nowcast of its latest day to the cut-off.
+  The weekday pattern comes from these seven start days, and $\sigma_p$ from the weekly changes of each weekday's reported daily counts.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
   Releases are weekly.
 
