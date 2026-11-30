@@ -699,5 +699,21 @@ def need(job: Mapping) -> dict[str, int]:
     }
 
 
+def words(options: Sequence[str]) -> str:
+    """Return options as one line the shell splits back into them.
+
+    The workflow Taskfile substitutes this line unquoted
+    (`$(python3 workflow/flowlib/compute.py)`), so the shell splits it on
+    spaces and keeps quotes as literal text: options go out bare, and one
+    the shell would split or expand is refused.
+    """
+    bad = [
+        o for o in options if not o or any(c.isspace() or c in "*?[" for c in o)
+    ]
+    if bad:
+        raise ValueError(f"options the shell would split or expand: {bad}")
+    return " ".join(options)
+
+
 if __name__ == "__main__":
-    print(" ".join(shlex.quote(a) for a in args(localconfig.read())))
+    print(words(args(localconfig.read())))
