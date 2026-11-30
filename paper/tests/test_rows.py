@@ -17,6 +17,7 @@ from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 from paperfigs.dummy import dummy_study
 from paperfigs.joint import pairwise_joint, place_energy
 from paperfigs.rows import (
+    _SWING,
     CHUNKS,
     DEVELOPMENT,
     HELD_OUT,
@@ -467,7 +468,24 @@ def test_by_horizon_and_level_panels_each_have_a_ratio_axis(ebola) -> None:
         assert len(key) == 3
         assert key[1] == "1"
         assert key[2] in ("2/3", f"1/{key[0]}")
-        assert any(ln.get_gid() == "ratio-axis" for ln in ax.lines)
+        axis = [ln for ln in ax.lines if ln.get_gid() == "ratio-axis"]
+        assert len(axis) == 1
+        assert list(axis[0].get_xdata()) == [1.0, 1.0]
+        assert list(axis[0].get_ydata()) == pytest.approx([-_SWING, _SWING])
+    plt.close(fig)
+
+
+def test_each_within_row_panel_scales_to_its_own_values() -> None:
+    from paperfigs.rows import _spark
+
+    order = ["a", "b"]
+    near = pd.DataFrame({1: [1.2, 0.9], 2: [1.1, 0.8]}, index=order)
+    far = pd.DataFrame({1: [15.0, 0.9], 2: [1.1, 0.1]}, index=order)
+    fig, (left, right) = plt.subplots(1, 2)
+    _spark(left, [near], order, line=True)
+    _spark(right, [far], order, line=False)
+    assert _key(left) == ["1.5", "1", "2/3"]
+    assert _key(right) == ["20", "1", "1/20"]
     plt.close(fig)
 
 

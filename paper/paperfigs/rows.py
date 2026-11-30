@@ -36,7 +36,6 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
-from weakref import WeakKeyDictionary
 
 import matplotlib as mpl
 
@@ -218,9 +217,6 @@ _FRACTIONS: Final = {1.5: "2/3"}
 """How the foot of a within-row scale is written where not `1/<limit>`."""
 
 _MINUS: Final = "\N{MINUS SIGN}"
-
-_REFERENCE_AT: Final = WeakKeyDictionary()
-"""Each panel's reference value, whose tick label `_clear_ticks` keeps."""
 
 
 def label_chunks(
@@ -471,8 +467,10 @@ def _dodge(k: int, n: int) -> float:
 
 
 def _rule(ax: Axes, x: float) -> None:
-    """Draw a dashed line at a reference value."""
-    ax.axvline(x, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1)
+    """Draw a dashed line at a reference value, whose tick label stays."""
+    ax.axvline(
+        x, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1, gid="reference"
+    )
 
 
 def _dots(
@@ -510,7 +508,6 @@ def _dots(
                 ax.plot(x, ys[k], **_markers(colour, k))
     if at is not None:
         _rule(ax, at)
-        _REFERENCE_AT[ax] = at
     seen = table[np.isfinite(table)]
     if at is not None:
         seen = np.append(seen, at)
@@ -639,20 +636,18 @@ def _spark(
     order: Sequence[str],
     *,
     line: bool,
-    limit: float | None = None,
-    key: bool = True,
 ) -> None:
     """Each model's relative score across categories, inside its row.
 
     A value sits above its row's line when over 1 and below when under,
-    on a log scale shared by every row (`_limit`), keyed once beside the
-    first row. With `line` the categories are ordered (horizons) and
-    joined; otherwise each is a stem from the row's line. Each row's line
-    is dashed: it is where the relative score is 1. `limit` is the ratio
-    the scale runs to (default: the smallest of `_LIMITS` holding the
-    values), and the scale is keyed beside the first row with `key`.
+    on a log scale shared by every row of the panel and running to the
+    smallest of `_LIMITS` holding its values (`_limit`). The panel's scale
+    is drawn as an axis at its right edge (`_ratio_axis`). With `line` the
+    categories are ordered (horizons) and joined; otherwise each is a stem
+    from the row's line. Each row's line is dashed: it is where the
+    relative score is 1.
     """
-    limit = limit or _limit(tables)
+    limit = _limit(tables)
     for i in range(len(order)):
         ax.axhline(i, color=INK["muted"], ls=(0, (3, 2)), lw=0.6, zorder=1)
     cats = list(tables[0].columns) if tables else []
@@ -687,7 +682,7 @@ def _spark(
                 ax.vlines(x, i, y, color=colour, lw=0.9, zorder=2)
             if not (line and dense):
                 ax.plot(x, y, **(_markers(colour, k) | {"ms": 3.0, "mew": 0.8}))
-    if key and len(order) and len(cats):
+    if len(order) and len(cats):
         _ratio_axis(ax, limit)
     if not len(cats):
         ax.xaxis.set_major_locator(NullLocator())
@@ -945,16 +940,12 @@ def _clear_ticks(fig: Figure) -> None:
             if t.get_text() and t.get_rotation() == 0
         ]
         boxes = {id(t): t.get_window_extent() for t in labels}
-        at = _REFERENCE_AT.get(ax)
-        first = [
-            t
-            for t in labels
-            if (
-                np.isclose(t.get_position()[0], at)
-                if at is not None
-                else t.get_text() in ("1", "0")
-            )
-        ]
+        rules = [ln for ln in ax.lines if ln.get_gid() == "reference"]
+        if rules:
+            at = float(rules[0].get_xdata()[0])
+            first = [t for t in labels if np.isclose(t.get_position()[0], at)]
+        else:
+            first = [t for t in labels if t.get_text() in ("1", "0")]
         rest = [t for t in labels if t not in first]
         outside_in = [
             rest[i // 2] if i % 2 == 0 else rest[-1 - i // 2]
