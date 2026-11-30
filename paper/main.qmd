@@ -255,7 +255,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 - **Foundation model baselines.**
   - We compared the fine-tuned model with zero-shot Chronos-2 in two ways (@fig-design C):
     - Zero-shot Chronos-2 on the reporting triangle gets the same inputs as the fine-tuned model, so only the weights differ.
-    - Zero-shot Chronos-2 on complete data gets each place's latest counts as if complete, with no delay information. Foundation models in hubs do not handle reporting delays directly, if teams account for them this is done in a separate step [@ohtjhu_bm; @xilab_gleam_ai_hybrid; @emory_epirsi; @bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+    - Zero-shot Chronos-2 on complete data gets each place's latest counts as if complete, with no delay information.
   - We plotted each checkpoint's scores against both (Supporting Information, *Checkpoint curve*).
 - **Random walk nowcast.**
   - The random walk nowcast nowcasts recent weeks with our port of baselinenowcast, which we extended to releases more than a day apart, and forecasts each nowcast draw with a random walk on the log scale [@Johnson2025] (Supporting Information, *Baselines*).
