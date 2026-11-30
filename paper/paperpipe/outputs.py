@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -95,6 +95,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-location-horizon-log",
             "si-wis-over-time",
             "si-results-daily",
+            "si-hub-pairwise",
         ),
     },
     "ebola": {
@@ -115,7 +116,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 `results` shows our models and `si-variants` their variants, in the same
 layout (`paperfigs.rows.ours_figure`); a case study's `hub` shows every hub
 model with the random walk nowcast and the fine-tuned model
-(`paperfigs.rows.hub_figure`)."""
+(`paperfigs.rows.hub_figure`), scored as that hub did
+(`paperfigs.rows.HUB_METHODS`). Germany's `si-hub-pairwise` checks it by
+pairwise relative skill, as the German hub's appendix did."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -228,7 +231,11 @@ def _figures(
     origins = pick_origins(pool, int(nowcasts["origins"]), seed)
     # Every row figure: the study, its split and whether the run is the
     # paper run, whose rows without a split are the held-out part.
-    parts = {"study": study, "split": split, "held_out_run": held_out_run}
+    parts: dict[str, Any] = {
+        "study": study,
+        "split": split,
+        "held_out_run": held_out_run,
+    }
     factors = _factors(locations) if study == "synthetic" else None
     # The SI's fair-CRPS view of the draws, with every model.
     extra = {}
@@ -316,6 +323,9 @@ def _figures(
     national = _national(study, forecasts, nowcasts)
     daily = {}
     if study == "germany":
+        daily["si-hub-pairwise"] = hub_figure(
+            drop_checkpoints(scores), method="pairwise", **parts
+        )
         daily["si-results-daily"] = (
             ours_figure(
                 None,
@@ -496,6 +506,7 @@ def panel_grid(locations: pd.DataFrame) -> pd.DataFrame:
 
 _level = location_level
 """Each German or Ebola row's level (`paperfigs.rows.location_level`)."""
+
 
 def real_finetune_table(
     scores: pd.DataFrame,

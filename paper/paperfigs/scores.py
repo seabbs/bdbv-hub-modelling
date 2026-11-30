@@ -74,6 +74,7 @@ __all__ = [
     "STUDY_COUNTS",
     "STUDY_COVERAGE",
     "WIS_PARTS",
+    "common_rows",
     "coverage_column",
     "coverage_columns",
     "forecast_share",
@@ -81,6 +82,7 @@ __all__ = [
     "pairwise_scores",
     "relative_scores",
     "score_forecasts",
+    "shared_forecasts",
     "summarise_scores",
 ]
 
@@ -502,6 +504,60 @@ def pairwise_scores(
             )[["study", "model", *by, "pair_score", "pair_log_score"]]
         )
     return pd.concat(parts, ignore_index=True)
+
+
+def common_rows(scores: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Keep the forecasts every model made, as the German hub scored.
+
+    Wolffram et al. (2023) compare mean WIS and relative WIS on the
+    targets every model covers. A forecast is a study, location, stratum,
+    origin, target date and horizon.
+
+    Parameters
+    ----------
+    scores : pandas.DataFrame
+        Output of `score_forecasts`.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame and pandas.Series
+        The rows of the forecasts every model made, and the number of
+        forecasts any model made that each model did not.
+    """
+    key = ["study", *_MATCH]
+    n_models = scores["model"].nunique()
+    made = scores.groupby(key, observed=True)["model"].nunique()
+    every = made.loc[made == n_models].index
+    keys = pd.MultiIndex.from_frame(scores[key])
+    kept = scores.loc[keys.isin(every)]
+    per_model = scores.groupby("model", observed=True).size()
+    missing = (len(made) - per_model).rename("missing")
+    return kept, missing
+
+
+def shared_forecasts(scores: pd.DataFrame, reference: str) -> pd.Series:
+    """Count each model's forecasts the reference also made.
+
+    The pairwise comparison against the reference rests on these.
+
+    Parameters
+    ----------
+    scores : pandas.DataFrame
+        Output of `score_forecasts`.
+    reference : str
+        The reference model.
+
+    Returns
+    -------
+    pandas.Series
+        Shared forecasts by model.
+    """
+    key = ["study", *_MATCH]
+    ref = scores.loc[scores["model"] == reference, key].drop_duplicates()
+    shared = scores.merge(ref, on=key, how="inner")
+    out = shared.groupby("model", observed=True).size()
+    models = scores["model"].unique()
+    return out.reindex(models, fill_value=0).rename("shared")
 
 
 def forecast_share(forecasts: pd.DataFrame) -> pd.DataFrame:

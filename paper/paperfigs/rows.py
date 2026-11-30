@@ -19,8 +19,9 @@ by score in the latest part present, held out once the paper run has it.
   variants in the SI with the same layout).
 - `hub_figure`: every hub team's model, the hub's baseline and ensembles
   as ordinary rows, with the random walk nowcast and the fine-tuned model
-  (`HUB_OURS`), ranked by pairwise relative skill against the random walk
-  nowcast on shared forecasts (`paperfigs.scores.pairwise_scores`).
+  (`HUB_OURS`), scored against the random walk nowcast as each hub did
+  (`HUB_METHODS`): on the forecasts every model made for Germany, by
+  pairwise relative skill on shared forecasts for Ebola.
 """
 
 from __future__ import annotations
@@ -69,15 +70,18 @@ from paperfigs.plots import (
 )
 from paperfigs.scores import (
     WIS_PARTS,
+    common_rows,
     coverage_columns,
     metric_of,
     pairwise_scores,
     relative_scores,
+    shared_forecasts,
     summarise_scores,
 )
 from paperfigs.style import INK, MODEL_ORDER, model_style
 
 __all__ = [
+    "HUB_METHODS",
     "HUB_OURS",
     "NATIONALS",
     "OURS",
@@ -120,6 +124,16 @@ study has no scores for are left out."""
 
 HUB_OURS: Final = ("randomwalknowcast", "foundation")
 """Our models in the figure against the hub."""
+
+HUB_METHODS: Final[dict[str, str]] = {
+    "germany": "common",
+    "ebola": "pairwise",
+}
+"""How each figure against the hub scores, following the hub. Germany as
+Wolffram et al. (2023): mean and relative WIS on the forecasts every model
+made, with the pairwise comparison an SI check. Ebola: the hub's models
+cover different targets, places and rounds, so pairwise relative skill on
+shared forecasts."""
 
 HUB_SHARED: Final = ("KIT-frozen_baseline", "BDBVHub-baseline", "hub_ensemble")
 """The hubs' own models that have display names: shown as hub models."""
@@ -888,6 +902,34 @@ def ours_figure(
     return fig
 
 
+def _bars_count(ax: Axes, counts: pd.Series, models: Sequence[str]) -> None:
+    """Forecasts per model, as bars labelled with the count."""
+    v = counts.reindex(list(models)).to_numpy(dtype=float)
+    for i, m in enumerate(models):
+        if not np.isfinite(v[i]):
+            continue
+        ax.barh(i, v[i], height=0.72, color=_colour(m, models))
+        _value(ax, i, v[i], f"{v[i]:,.0f}")
+    top = np.nanmax(v, initial=1.0)
+    ax.set_xlim(0, top * 1.6)
+    ax.set_xticks([])
+    ax.set_xlabel("With the reference")
+
+
+def _hub_scores(
+    one: pd.DataFrame, method: str, by: Sequence[str] = ()
+) -> pd.DataFrame:
+    """Return each model's score against the reference by `method`.
+
+    Columns `model`, `by` and `value`; `method` as `HUB_METHODS`.
+    """
+    if method == "common":
+        out = relative_scores(one, list(by), REFERENCE)
+        return out.rename(columns={"rel_score": "value"})
+    out = pairwise_scores(one, list(by), REFERENCE)
+    return out.rename(columns={"pair_score": "value"})
+
+
 def hub_figure(
     scores: pd.DataFrame,
     *,
@@ -895,15 +937,21 @@ def hub_figure(
     split: pd.Timestamp | None = None,
     held_out_run: bool = False,
     note: str = "",
+    method: str | None = None,
 ) -> Figure:
-    """Plot every hub model with ours, ranked by pairwise relative skill.
+    """Plot every hub model with ours, scored as the study's hub did.
 
-    Panels, each with one row per model (`hub_models`): pairwise relative
-    score against the random walk nowcast on the log scale, by which the
-    rows are ranked; mean score at the national level stacked from its WIS
-    parts; coverage; pairwise relative score by horizon; and by location
-    level. Rows are those `hub_rows` keeps. The development part is drawn
-    above the held-out part.
+    Panels, each with one row per model (`hub_models`): relative score
+    against the random walk nowcast on the log scale, by which the rows
+    are ranked; mean score at the national level stacked from its WIS
+    parts; coverage; relative score by horizon; and by location level.
+    By `method` (default `HUB_METHODS[study]`): `common` scores every
+    panel on the forecasts every model made (`common_rows`), with the
+    relative score a ratio of mean scores; `pairwise` uses pairwise
+    relative skill on shared forecasts and adds a panel of each model's
+    forecasts shared with the reference (`shared_forecasts`). Rows are
+    those `hub_rows` keeps. The development part is drawn above the
+    held-out part.
 
     Parameters
     ----------
@@ -918,55 +966,83 @@ def hub_figure(
         Whether the run is the paper run.
     note : str
         A line at the foot of the figure.
+    method : str, optional
+        `common` or `pairwise`.
 
     Returns
     -------
     matplotlib.figure.Figure
         The figure.
     """
+    method = method or HUB_METHODS[study]
+    if method not in ("common", "pairwise"):
+        raise ValueError(f"Unknown hub scoring method {method}.")
     sc = label_parts(hub_rows(scores), split, held_out_run)
     models = hub_models(list(sc["model"].unique()))
     name = metric_of(sc).upper()
     present = _parts_present(sc)
-    pair = {
-        p: pairwise_scores(sc.loc[sc["period"] == p], baseline=REFERENCE)
-        for p in present
-    }
+    rows: dict[str, pd.DataFrame] = {}
+    lines = []
+    for p in present:
+        one = sc.loc[sc["period"] == p]
+        if method == "common":
+            kept, missing = common_rows(one)
+            rows[p] = kept
+            short = int((missing > 0).sum())
+            lines.append(
+                f"{PART_TITLES[study][p].split(',')[0]}: scored on the "
+                f"{kept.groupby('model').size().max():,} forecasts all "
+                f"{one['model'].nunique()} models made"
+                + (f"; {short} models missed some." if short else ".")
+            )
+        else:
+            rows[p] = one
+    main = {p: _hub_scores(rows[p], method) for p in present}
     order = row_order(
-        {p: x.set_index("model")["pair_score"] for p, x in pair.items()}, models
+        {p: x.set_index("model")["value"] for p, x in main.items()}, models
     )
     heights = [
         _block_height(len(order), 1) if p in present else 0.35 for p in PERIODS
     ]
-    fig = plt.figure(figsize=(7.5, sum(heights) + 0.2), layout="constrained")
+    fig = plt.figure(figsize=(7.5, sum(heights) + 0.3), layout="constrained")
     subs = _blocks(fig, heights)
-    letters = iter("ABCDE")
-    layout: Any = [["pair", "wis", "cov", "hz", "where"]]
+    keys = ["rel", "wis", "cov", "hz", "where"]
+    if method == "pairwise":
+        keys.insert(1, "n")
+    letters = iter("ABCDEF")
     titles = {
-        "pair": f"Relative {name}",
+        "rel": f"Relative {name}",
+        "n": "Shared forecasts",
         "wis": f"Mean {name}",
         "cov": "Coverage",
         "hz": "By horizon",
         "where": "By level",
     }
+    label = "Pairwise" if method == "pairwise" else "Ratio of means"
     lettered = False
     for sub, part in zip(subs, PERIODS, strict=True):
         if part not in present:
             _placeholder(sub, study, part)
             continue
-        one = sc.loc[sc["period"] == part]
+        one = rows[part]
         _part_title(sub, study, part, 0)
         hz, hz_label = _horizon_bins(one, study)
         n_hz = max(len(pd.unique(hz)), 1)
-        axd = sub.subplot_mosaic(
-            layout, width_ratios=[1.0, 1.0, 0.75, 0.3 * n_hz + 0.2, 1.0]
-        )
+        widths = {
+            "rel": 1.0,
+            "n": 0.6,
+            "wis": 1.0,
+            "cov": 0.75,
+            "hz": 0.3 * n_hz + 0.2,
+            "where": 1.0,
+        }
+        layout: Any = [keys]
+        axd = sub.subplot_mosaic(layout, width_ratios=[widths[k] for k in keys])
         _dots_log(
-            axd["pair"],
-            pair[part].set_index("model")["pair_score"],
-            order,
-            "Pairwise",
+            axd["rel"], main[part].set_index("model")["value"], order, label
         )
+        if "n" in axd:
+            _bars_count(axd["n"], shared_forecasts(one, REFERENCE), order)
         national = one.loc[
             one["location"].isin(NATIONALS) & (one["stratum"] == "all")
         ]
@@ -976,30 +1052,32 @@ def hub_figure(
             order,
         )
         _bars_coverage(axd["cov"], summarise_scores(one), order)
-        hpair = pairwise_scores(
-            one.assign(hbin=hz.astype(str)), ["hbin"], REFERENCE
-        )
-        table = _wide(hpair, "hbin", "pair_score")
+        hrel = _hub_scores(one.assign(hbin=hz.astype(str)), method, ["hbin"])
         cats = [str(c) for c in pd.unique(hz.sort_values())]
-        _grid(axd["hz"], table.reindex(columns=cats), order, hz_label)
+        _grid(
+            axd["hz"],
+            _wide(hrel, "hbin", "value").reindex(columns=cats),
+            order,
+            hz_label,
+        )
         lone = _levels(one)
-        lpair = pairwise_scores(
-            lone.assign(level=lone["level"].astype(str)), ["level"], REFERENCE
+        lrel = _hub_scores(
+            lone.assign(level=lone["level"].astype(str)), method, ["level"]
         )
         lcats = [str(c) for c in lone["level"].cat.categories]
         _grid(
             axd["where"],
-            _wide(lpair, "level", "pair_score").reindex(columns=lcats),
+            _wide(lrel, "level", "value").reindex(columns=lcats),
             order,
             "Location level",
             rotate=True,
         )
         for key, ax in axd.items():
-            _rows_axis(ax, order, names=key == "pair")
+            _rows_axis(ax, order, names=key == "rel")
             letter = "" if lettered else next(letters)
             _letter(ax, letter, titles[key])
         lettered = True
         if part == present[-1]:
             _part_legend(sub, True)
-    _note(fig, note)
+    _note(fig, " ".join([*lines, note]).strip())
     return fig
