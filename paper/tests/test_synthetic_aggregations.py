@@ -144,3 +144,11 @@ def test_observations_give_each_aggregations_target():
         weekly.reset_index(drop=True), counts_only.reset_index(drop=True)
     )
     assert dt.date.fromisoformat(end)
+
+
+def test_the_further_outbreaks_are_spread_over_the_seeds():
+    ids = [f"{seed}-{i:04d}-1" for seed in (1, 2, 3) for i in range(1, 21)]
+    picked = synthetic.further_outbreaks(ids, 6)
+    assert len(picked) == 6
+    assert {p.split("-")[0] for p in picked} == {"1", "2", "3"}
+    assert synthetic.further_outbreaks(ids[:4], 6) == ids[:4]

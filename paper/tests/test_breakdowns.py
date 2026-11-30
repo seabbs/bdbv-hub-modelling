@@ -210,3 +210,38 @@ def test_the_summary_quotes_the_outbreaks_of_the_further_aggregations(
     got = yaml.safe_load(out.read_text())["results"]["synthetic"]
     assert got["aggregation_outbreaks"] == 20
     assert "7day" in got["breakdown"]
+
+
+def test_the_synthetic_main_table_is_of_its_default_aggregation(
+    synthetic, tmp_path
+):
+    from paperpipe.outputs import score_tables
+
+    main_dir, si_dir = tmp_path / "main", tmp_path / "si"
+    locations = pd.DataFrame(
+        {"location": ["x"], "delay_days": [7], "trajectory": ["growth"]}
+    )
+    score_tables("synthetic", synthetic, locations, main_dir, si_dir)
+    got = pd.read_csv(main_dir / "synthetic-scores.csv")
+    weekly = synthetic.loc[synthetic["target"] == "weekly"]
+    score_tables("synthetic", weekly, locations, tmp_path / "m", tmp_path / "s")
+    want = pd.read_csv(tmp_path / "m" / "synthetic-scores.csv")
+    pd.testing.assert_frame_equal(got, want)
+
+
+def test_the_pooled_aggregations_share_their_outbreaks_and_models(synthetic):
+    # Only the main text's models have every aggregation; the rest are
+    # left out of the pooled score rather than scored on fewer.
+    table = breakdown_table(synthetic)
+    pooled = table.loc[table["target"] == TARGET_ALL]
+    assert set(pooled["model"]) == {
+        "randomwalknowcast",
+        "foundation_zeroshot_complete",
+        "foundation_zeroshot",
+        "foundation",
+    }
+    one = synthetic.loc[synthetic["model"] == "foundation"]
+    n = pooled.loc[
+        (pooled["model"] == "foundation") & (pooled["level"] == LEVEL_ALL), "n"
+    ]
+    assert int(n.iloc[0]) == len(one)
