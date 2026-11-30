@@ -956,3 +956,49 @@ def test_the_layer_figures_and_numbers_wait_then_draw(tmp_path) -> None:
     assert out["evidence"]["sims"]["n"] == 3
     assert out["evidence"]["sims"]["label"] == ""
     assert (tmp_path / "fig" / "sim-layer-delays.png").stat().st_size > 10_000
+
+
+def test_summaries_without_matching_settings_fail() -> None:
+    from paperpipe.evidence import with_settings
+
+    summaries = pd.DataFrame({"outbreak": ["34400-0001", "34400-0002"]})
+    unmatched = pd.DataFrame(
+        {"outbreak": ["34400-0001"], "delay_family": ["gamma"]}
+    )
+    with pytest.raises(ValueError, match="34400-0002"):
+        with_settings(summaries, unmatched, 34)
+    doubled = pd.DataFrame(
+        {
+            "outbreak": ["34400-0001", "34400-0001", "34400-0002"],
+            "delay_family": ["gamma", "lognormal", "gamma"],
+        }
+    )
+    with pytest.raises(ValueError, match="34400-0001"):
+        with_settings(summaries, doubled, 34)
+
+
+def test_a_round_without_settings_files_names_its_folder(tmp_path) -> None:
+    from paperpipe.__main__ import _round_summaries
+
+    sims = tmp_path / "r0" / "sims"
+    sims.mkdir(parents=True)
+    out = tmp_path / "r0" / "summaries" / "outbreaks.csv"
+    out.parent.mkdir()
+    pd.DataFrame({"outbreak": ["00000-0001"]}).to_csv(out, index=False)
+    with pytest.raises(FileNotFoundError, match=str(sims)):
+        _round_summaries(out, sims)
+    pd.DataFrame({"outbreak": ["00000-0001"], "shocks": ["none"]}).to_csv(
+        sims / "settings-00000.csv", index=False
+    )
+    # Round 0 is a round, not a missing one.
+    assert set(_round_summaries(out, sims)["round"]) == {0}
+
+
+def test_an_all_missing_summary_is_not_yet_available() -> None:
+    from paperpipe.evidence import NOT_YET, SIM_NUMBERS, sims_numbers
+
+    name = SIM_NUMBERS[0]
+    sims = pd.DataFrame({"round": [34, 34], name: [np.nan, np.nan]})
+    assert sims_numbers(sims)[name] == dict.fromkeys(
+        ("q5", "q50", "q95"), NOT_YET
+    )
