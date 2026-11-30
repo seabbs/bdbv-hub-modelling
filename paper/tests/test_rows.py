@@ -315,3 +315,19 @@ def test_germany_si_has_the_pairwise_hub_check() -> None:
 
     assert "si-hub-pairwise" in figure_names("germany", "si")
     assert "si-hub-pairwise" not in figure_names("ebola", "si")
+
+
+def test_figure_note_names_the_fine_tuned_checkpoint(tmp_path) -> None:
+    import json
+
+    from paperpipe.config import checkpoint_note
+
+    ck = tmp_path / "finetuned" / "train" / "n3200"
+    ck.mkdir(parents=True)
+    (ck / "held-out.json").write_text(json.dumps({"held_out_loss": 0.2573}))
+    note = checkpoint_note({"finetuned_record": f"{ck}/published.json"})
+    assert note == (
+        "Fine-tuned model: checkpoint n3200 of run finetuned "
+        "(held-out loss 0.257)."
+    )
+    assert checkpoint_note({"finetuned_record": None}) == ""
