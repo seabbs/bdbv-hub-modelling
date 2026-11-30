@@ -159,6 +159,55 @@ def test_blocks_pack_by_length_into_a_series_token_budget():
     assert fe.pack(data, budget=1) == [[i] for i in range(6)]
 
 
+def _widths(n: int = 8) -> list[dict]:
+    """Held-out blocks, every other one seen only in its last 16 steps."""
+    out = []
+    for i, block in enumerate(blocks(n)):
+        if i % 2 == 0:
+            context = block["context"].copy()
+            context[:, : fs.ft.CONTEXT - 16] = np.nan
+            block = {**block, "context": context}
+        out.append(block)
+    return out
+
+
+@pytest.mark.usefixtures("short_context")
+def test_cpu_batches_hold_blocks_of_like_context_within_the_batch_size():
+    from chronos.chronos2.dataset import DatasetMode
+
+    val = _widths(8)
+    rows = int(val[0]["context"].shape[0])
+    data = fs.ByLength(val, 2 * rows, DatasetMode.VALIDATION)
+    groups = fe.plan(data, None)
+    # Every block once, each batch of one length and at most the batch
+    # size, the short contexts batched together, not padded to the long.
+    assert sorted(i for g in groups for i in g) == list(range(8))
+    assert all(len(g) == 2 for g in groups)
+    assert all(len({i % 2 for i in g}) == 1 for g in groups)
+    # A block over the batch size runs alone.
+    alone = fs.ByLength(val, rows - 1, DatasetMode.VALIDATION)
+    assert sorted(fe.plan(alone, None)) == [[i] for i in range(8)]
+
+
+@pytest.mark.usefixtures("short_context")
+def test_cpu_batches_give_the_trainer_s_batches_losses():
+    from chronos.chronos2.dataset import DatasetMode
+
+    model = trained()
+    val = _widths(8)
+    rows = int(val[0]["context"].shape[0])
+    data = fs.ByLength(val, 2 * rows, DatasetMode.VALIDATION, True)
+    assert fe.plan(data, None) != data.plan()
+    ours = fe.held_out_pass(model, val, 2 * rows)
+    theirs = fe.held_out_pass(model, val, 2 * rows, groups=data.plan())
+    for a, b in zip(theirs, ours, strict=True):
+        for part in ("loss", "nowcast", "forecast"):
+            assert b[part] == pytest.approx(a[part], rel=1e-5, abs=1e-7)
+        assert [r["in90"].tolist() for r in b["cover"]] == [
+            r["in90"].tolist() for r in a["cover"]
+        ]
+
+
 @pytest.mark.usefixtures("short_context")
 def test_packed_batches_give_the_same_losses():
     model = trained()
