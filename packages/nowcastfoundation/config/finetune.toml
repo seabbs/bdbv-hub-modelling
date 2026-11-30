@@ -53,13 +53,19 @@ realdata = ""
 # cut at every nowcast date from the triangle's first whose truth, four
 # weeks ahead, is at least `truth_delay` days old by `as_of`, each date's
 # tasks laid out as the fine-tuned model forecasts them, at lags to the
-# truth delay. The last `held_out_dates` nowcast dates are held out: not
-# trained on, their loss chooses the reported checkpoint (the workflow
-# passes this to `finetune-real --held-out-dates`).
+# truth delay. The last `validation_dates` nowcast dates validate: not
+# trained on, their loss chooses the reported checkpoint. Training takes
+# the dates at least `purge_days` before the first of them, so no
+# validation target, nor the 7-day sums reaching 6 days back from it, is
+# a training target: a block's targets run from its cut less its lags
+# (41, up to 48 with the lag jitter) to 28 days after it, so the gap is
+# at least 28 + 48 + 6 days. The workflow passes both to `finetune-real
+# --validation-dates --purge-days`, which checks the blocks' own targets.
 [realdata_germany]
 as_of = "2022-02-09"
 truth_delay = 40
-held_out_dates = 14
+validation_dates = 7
+purge_days = 84
 
 # The BDBV data the real-data checkpoint trained on: every public release
 # up to `release` (cut-off `cutoff`), with truth masked after `truth_until`,

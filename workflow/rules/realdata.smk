@@ -21,7 +21,7 @@
 # Target: `finetune_realdata` (task workflow:finetune-realdata), which
 # trains every checkpoint, scores them on the German development half,
 # writes the run's tables and German report, selects the reported
-# checkpoint (its lowest held-out loss on the held-out real dates) and,
+# checkpoint (its lowest loss on the validation dates) and,
 # once selected, stages it locally. It uploads nothing; it is not part
 # of `all`.
 #

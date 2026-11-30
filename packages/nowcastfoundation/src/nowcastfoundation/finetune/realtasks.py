@@ -17,6 +17,9 @@ delay.
 
 from __future__ import annotations
 
+import datetime as dt
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any
@@ -236,3 +239,63 @@ def _padded_times(
     width = padded["context"].shape[1]
     days = [""] * (ft.CONTEXT - keep) + list(times[start - keep :])
     return (days + [""] * width)[:width]
+
+
+def split_cuts(
+    cuts: Iterable[str], validation_dates: int, purge_days: int
+) -> tuple[list[str], list[str]]:
+    """Return the training and the validation nowcast dates.
+
+    The last `validation_dates` dates validate. The dates up to
+    `purge_days` days before the first of them train, and those between
+    neither train nor validate, so that no validation target is a
+    training target (`check_purged`). Every date trains when
+    `validation_dates` is 0.
+    """
+    ordered = sorted(cuts)
+    if validation_dates <= 0:
+        return ordered, []
+    validation = ordered[-validation_dates:]
+    gap = dt.timedelta(days=purge_days)
+    last = (dt.date.fromisoformat(validation[0]) - gap).isoformat()
+    return [c for c in ordered if c <= last], validation
+
+
+def target_days(block: dict[str, Any]) -> tuple[str, str]:
+    """Return the first day a block's targets depend on and its last target.
+
+    The targets are the padded block's days from the context on
+    (`times`). A rolling sum's target also depends on the days before
+    it in its window (a `+rolling<k>` source).
+    """
+    days = [d for d in block["times"][ft.CONTEXT :] if d]
+    window = re.search(r"rolling(\d+)", block["source"])
+    back = int(window.group(1)) - 1 if window else 0
+    first = dt.date.fromisoformat(min(days)) - dt.timedelta(days=back)
+    return first.isoformat(), max(days)
+
+
+def check_purged(
+    train: Sequence[dict[str, Any]], validation: Sequence[dict[str, Any]]
+) -> None:
+    """Check that no validation target depends on a training target.
+
+    Every training block's last target is before the first day any
+    validation target depends on (`target_days`). Training inputs, the
+    reports up to each block's cut, are then before it too.
+
+    Raises
+    ------
+    ValueError
+        Naming the training cut whose targets reach the validation's.
+    """
+    if not train or not validation:
+        return
+    first = min(target_days(b)[0] for b in validation)
+    late = [b["cut"] for b in train if target_days(b)[1] >= first]
+    if late:
+        raise ValueError(
+            f"training cuts {sorted(set(late))} have targets on or after "
+            f"{first}, the first day a validation target depends on: "
+            "widen the purge gap"
+        )

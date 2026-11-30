@@ -196,9 +196,10 @@ runs:
   # trains after that run (`target_steps`, 82,040, an earlier fine-tuned
   # run's final steps, only while that checkpoint is missing), at most 20
   # passes, with checkpoints at 1/8, 1/4, 1/2 and all of them. It reports
-  # the one with the lowest loss on its held-out real dates, the last
-  # German nowcast dates (finetune.toml `held_out_dates`;
-  # select_checkpoint), staged locally as realdata-ft-<hash>, and
+  # the one with the lowest loss on its validation dates, the last
+  # German nowcast dates after a purge gap (finetune.toml
+  # `validation_dates`, `purge_days`; select_checkpoint), staged locally
+  # as realdata-ft-<hash>, and
   # released by hand as checkpoint-realdata
   # (`task workflow:release-checkpoint RUN=realdata`),
   # which `realdata` in packages/nowcastfoundation/config/finetune.toml

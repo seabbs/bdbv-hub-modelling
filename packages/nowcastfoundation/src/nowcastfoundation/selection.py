@@ -6,7 +6,7 @@ each prefix. Afterwards the run reports the saved checkpoint with the
 lowest held-out loss, as Chronos-2's own fine-tuning does when given
 validation data. A simulated run's held-out loss is on its
 held-out (validation) simulations, never the test round; the real-data
-run's is on its held-out real dates (`finetune.realdata`). Nothing else,
+run's is on its validation dates (`finetune.realdata`). Nothing else,
 such as a German or BDBV score, enters the choice.
 
 A checkpoint's loss is its `settings.json`'s `held_out_loss`, or its

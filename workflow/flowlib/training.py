@@ -172,7 +172,7 @@ class Training:
         """Return what a run's selection reads: each checkpoint's losses.
 
         Every prefix's settings, with its sidecar if offloaded; a real
-        run's alone, its loss on its held-out real dates being the
+        run's alone, its loss on its validation dates being the
         trainer's, never a simulated sidecar's.
         """
         real = self.runs[wc.run].real

@@ -213,14 +213,15 @@ def target_steps(run: Run, settings: str | None = None) -> int | None:
     return None if value is None else int(value)
 
 
-def held_out_dates() -> int:
-    """Return the German nowcast dates the real-data run holds out.
+def validation_split() -> tuple[int, int]:
+    """Return the real-data run's German validation dates and purge gap.
 
-    `[realdata_germany] held_out_dates` of `FINETUNE_CONFIG`, as the
-    blocks are cut (`nowcastgermany.finetune_blocks.realdata_window`).
+    `[realdata_germany] validation_dates` and `purge_days` of
+    `FINETUNE_CONFIG`, as the blocks are cut
+    (`nowcastgermany.finetune_blocks.realdata_window`).
     """
-    raw = tomllib.loads(FINETUNE_CONFIG.read_text())
-    return int(raw["realdata_germany"]["held_out_dates"])
+    raw = tomllib.loads(FINETUNE_CONFIG.read_text())["realdata_germany"]
+    return int(raw["validation_dates"]), int(raw["purge_days"])
 
 
 def precision_option(f: Mapping[str, Any]) -> str:
@@ -238,10 +239,11 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
     Its checkpoints (`prefixes`, thousandths of the whole training), the
     series bias and its rate, the learning rate, batch size, the steps
     its passes aim at (`target_steps`, from `settings` when trained) and
-    their cap, the German nowcast dates held out (`held_out_dates`) and a
-    training precision other than fp32.
+    their cap, the German validation dates and purge gap
+    (`validation_split`) and a training precision other than fp32.
     """
     f = run.ft
+    dates, purge = validation_split()
     bias = f"--series-bias --bias-lr {f['bias_lr']}" if f["series_bias"] else ""
     prefixes = " ".join(str(p) for p in f["prefixes"])
     return " ".join(
@@ -253,7 +255,7 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             f"--batch-size {f['batch_size']}",
             option("--target-steps", target_steps(run, settings)),
             option("--max-passes", f.get("max_passes")),
-            f"--held-out-dates {held_out_dates()}",
+            f"--validation-dates {dates} --purge-days {purge}",
             precision_option(f),
         )
         if a

@@ -129,7 +129,7 @@ tasks:
 
   finetune-realdata:
     dir: ..
-    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its held-out dates) locally as realdata-ft-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
+    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as realdata-ft-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
     cmds:
       - task: wf
         vars: {WF_TARGET: finetune_realdata}
