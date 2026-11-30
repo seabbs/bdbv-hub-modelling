@@ -199,6 +199,7 @@ def _figures(a: argparse.Namespace) -> None:
         truth=_read(a.truth),
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
+        held_out_run=a.mode == "paper",
     )
 
 
@@ -449,6 +450,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("figures")
     _outputs(p)
+    p.add_argument("--mode", default="development")
     p.add_argument("--crps-scores", type=Path, default=None)
     p.add_argument("--meta", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)

@@ -37,12 +37,17 @@ from paperfigs.plots import (
     DAILY,
     HUB_TARGETS,
     nowcast_panels,
-    results_panel,
     rows_of_target,
     si_place_dots,
     si_scores_by_factor,
     si_scores_by_location_horizon,
     si_wis_over_time,
+)
+from paperfigs.rows import (
+    VARIANTS,
+    hub_figure,
+    location_level,
+    ours_figure,
 )
 from paperfigs.scores import (
     STUDY_BASELINES,
@@ -50,7 +55,7 @@ from paperfigs.scores import (
     relative_scores,
     summarise_scores,
 )
-from paperfigs.style import theme
+from paperfigs.style import model_order, theme
 from paperpipe.meta import DUMMY_LABEL
 
 __all__ = [
@@ -73,6 +78,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
     "synthetic": {
         "main": ("nowcasts", "results"),
         "si": (
+            "si-variants",
             "si-nowcasts",
             "si-factors",
             "si-factors-log",
@@ -80,8 +86,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
         ),
     },
     "germany": {
-        "main": ("nowcasts", "results"),
+        "main": ("nowcasts", "results", "hub"),
         "si": (
+            "si-variants",
             "si-nowcasts",
             "si-places",
             "si-location-horizon",
@@ -91,8 +98,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
         ),
     },
     "ebola": {
-        "main": ("nowcasts", "results"),
+        "main": ("nowcasts", "results", "hub"),
         "si": (
+            "si-variants",
             "si-nowcasts",
             "si-places",
             "si-location-horizon",
@@ -102,7 +110,12 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
         ),
     },
 }
-"""Figure names of each study, for the main text and the SI."""
+"""Figure names of each study, for the main text and the SI.
+
+`results` shows our models and `si-variants` their variants, in the same
+layout (`paperfigs.rows.ours_figure`); a case study's `hub` shows every hub
+model with the random walk nowcast and the fine-tuned model
+(`paperfigs.rows.hub_figure`)."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -184,9 +197,14 @@ def _figures(
     nowcasts: Mapping,
     baseline: str,
     crps_scores: pd.DataFrame | None = None,
+    held_out_run: bool = False,
+    variant_scores: pd.DataFrame | None = None,
 ) -> dict[str, Figure]:
     # The main text and the other SI figures score the hub's target.
     hub = HUB_TARGETS.get(study)
+    variants = rows_of_target(
+        scores if variant_scores is None else variant_scores, hub
+    )
     crps = None if crps_scores is None else rows_of_target(crps_scores, hub)
     daily_fc = rows_of_target(forecasts, DAILY)
     daily_sc = rows_of_target(scores, DAILY)
@@ -208,21 +226,36 @@ def _figures(
         else shown_fc
     )
     origins = pick_origins(pool, int(nowcasts["origins"]), seed)
-    shown = {"baseline": baseline, "nowcast": False}
+    # Every row figure: the study, its split and whether the run is the
+    # paper run, whose rows without a split are the held-out part.
+    parts = {"study": study, "split": split, "held_out_run": held_out_run}
+    factors = _factors(locations) if study == "synthetic" else None
     # The SI's fair-CRPS view of the draws, with every model.
     extra = {}
     if "si-results-crps" in figure_names(study, "si"):
+        every = model_order(drop_checkpoints(scores)["model"].unique())
         extra["si-results-crps"] = (
-            results_panel(
-                drop_checkpoints(forecasts),
-                observations,
+            ours_figure(
+                None,
+                None,
                 drop_checkpoints(crps),
-                split=split,
-                **shown,
+                models=every,
+                nowcast=False,
+                factors=factors,
+                **parts,
             )
             if crps is not None and not crps.empty
             else _pending("Fair-CRPS scores are pending.")
         )
+    extra["si-variants"] = ours_figure(
+        None,
+        None,
+        drop_checkpoints(variants),
+        models=VARIANTS,
+        nowcast=False,
+        factors=factors,
+        **parts,
+    )
     reference = REFERENCE if REFERENCE in set(scores["model"]) else baseline
     rel = (
         relative_scores(drop_checkpoints(scores), baseline=reference)
@@ -234,18 +267,21 @@ def _figures(
     # the nowcast panels say what they wait on.
     waiting = f"Waiting on forecasts of {', '.join(nowcasts['models'][study])}."
 
-    def over_time(location: str) -> dict:
-        # Panel A of the main results: the shown origins overlaid at one
-        # place, each nowcast over its horizons against the truth.
-        if not origins:
-            return {"baseline": baseline, "nowcast": False}
-        return {
-            "baseline": baseline,
-            "nowcast": True,
-            "location": location,
-            "origins": origins,
-            "truth": truth,
-        }
+    def ours(location: str) -> Figure:
+        # Our models, with their nowcasts at the shown origins of one place
+        # against the truth, one facet per model, where there are any.
+        return ours_figure(
+            drop_checkpoints(forecasts),
+            observations,
+            drop_checkpoints(scores),
+            models=models,
+            location=location,
+            origins=origins,
+            truth=truth,
+            nowcast=bool(origins),
+            factors=factors,
+            **parts,
+        )
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
@@ -262,21 +298,14 @@ def _figures(
     if study == "synthetic":
         # Outbreaks are many, so scores break down by scenario factor.
         # The fine-tune's checkpoints are left out.
-        factors = _factors(locations)
+        assert factors is not None
         main = drop_checkpoints(scores)
         panels_ = pick_outbreaks(
             locations, nowcasts["factors"], int(nowcasts["outbreaks"]), seed
         )
         return extra | {
             "nowcasts": by_origin(panels_[0][0]),
-            "results": results_panel(
-                drop_checkpoints(forecasts),
-                observations,
-                main,
-                factors=factors,
-                models=models,
-                **over_time(panels_[0][0]),
-            ),
+            "results": ours(panels_[0][0]),
             "si-nowcasts": by_place(panels_),
             "si-factors": si_scores_by_factor(main, factors, baseline),
             "si-factors-log": si_scores_by_factor(
@@ -288,14 +317,13 @@ def _figures(
     daily = {}
     if study == "germany":
         daily["si-results-daily"] = (
-            results_panel(
-                daily_fc,
-                observations,
+            ours_figure(
+                None,
+                None,
                 daily_sc,
-                split=split,
-                target=None,
-                # Daily counts are relative to the random walk nowcast too.
-                **{**shown, "baseline": REFERENCE},
+                models=model_order(daily_sc["model"].unique()),
+                nowcast=False,
+                **parts,
             )
             if not daily_fc.empty
             else _pending("Daily-target rows are pending.")
@@ -305,14 +333,8 @@ def _figures(
         | daily
         | {
             "nowcasts": by_origin(national),
-            "results": results_panel(
-                forecasts,
-                observations,
-                scores,
-                split=split,
-                models=models,
-                **over_time(national),
-            ),
+            "results": ours(national),
+            "hub": hub_figure(drop_checkpoints(scores), **parts),
             "si-nowcasts": by_place(other_places(forecasts, national)),
             "si-places": si_place_dots(scores, models, baseline),
             "si-location-horizon": si_scores_by_location_horizon(
@@ -341,6 +363,7 @@ def write_figures(
     nowcasts: Mapping,
     baseline: str,
     crps_scores: pd.DataFrame | None = None,
+    held_out_run: bool = False,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
@@ -368,6 +391,9 @@ def write_figures(
     crps_scores : pandas.DataFrame, optional
         `score_forecasts(..., samples="crps")` of the forecasts, for the
         `si-results-crps` of a study in `FAIR_STUDIES`.
+    held_out_run : bool
+        Whether the run is the paper run, whose rows without a split are
+        the held-out part of each figure.
 
     Returns
     -------
@@ -376,7 +402,9 @@ def write_figures(
     """
     dirs = {"main": main_dir, "si": si_dir}
     written = []
-    # The real-data models appear in their own SI table only.
+    # The real-data models appear in their own SI table and with the
+    # variants only.
+    variant_scores = scores
     forecasts = drop_real_data(forecasts)
     scores = drop_real_data(scores)
     if crps_scores is not None:
@@ -393,6 +421,8 @@ def write_figures(
             nowcasts,
             baseline,
             crps_scores,
+            held_out_run,
+            variant_scores,
         )
         for part, folder in dirs.items():
             folder.mkdir(parents=True, exist_ok=True)
@@ -464,38 +494,8 @@ def panel_grid(locations: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(parts, ignore_index=True)[["factor", "level", "share"]]
 
 
-NATIONALS: Final = ("DE", "CD")
-"""The country's location in the German and BDBV scores."""
-
-
-def _level(scores: pd.DataFrame) -> pd.Series:
-    """Return the level of each German or BDBV score row.
-
-    Age groups (German strata of the country), national, zones (BDBV
-    health zones, two parts below the country) and states or provinces.
-    """
-
-    def level(location: str, stratum: str) -> str:
-        if stratum != "all":
-            return "age groups"
-        if location in NATIONALS:
-            return "national"
-        if location.count("-") >= 2:
-            return "zones"
-        return "states" if location.startswith("DE") else "provinces"
-
-    return pd.Series(
-        [
-            level(str(loc), str(st))
-            for loc, st in zip(
-                scores["location"],
-                scores["stratum"].fillna("all"),
-                strict=True,
-            )
-        ],
-        index=scores.index,
-    )
-
+_level = location_level
+"""Each German or Ebola row's level (`paperfigs.rows.location_level`)."""
 
 def real_finetune_table(
     scores: pd.DataFrame,

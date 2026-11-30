@@ -627,7 +627,8 @@ for study in STUDIES:
             "{params.crps} "
             "--meta {input.meta} --truth {input.truth} "
             "--config {params.config} "
-            "--main-dir {params.main} --si-dir {params.si} {params.split}"
+            "--main-dir {params.main} --si-dir {params.si} {params.split} "
+            "--mode {wildcards.mode}"
 
     rule:
         name:
