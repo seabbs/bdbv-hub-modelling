@@ -29,6 +29,9 @@ functions return dummy data from `paperfigs.dummy`:
   (`paperdata.synthetic`). Its dummy data are one dummy study,
   for the run's first seed, so a dummy run stays small.
 
+Dummy data give every target of `paperfigs.dummy.DUMMY_TARGETS`, so the
+breakdowns by target are drawn in a development run.
+
 `missing` says why a study cannot use its real data. A development run
 may then use dummy data; a paper run fails.
 """
@@ -410,7 +413,7 @@ def load_data(
     if study == "synthetic":
         obs, locs = [], []
         for seed in seeds[:1]:
-            _, one = dummy_study(study, seed=seed, n_samples=1)
+            _, one = dummy_study(study, seed=seed, n_samples=1, targets=True)
             factors = dummy_factors(one, seed=seed)
             obs.append(_relabel(one, seed))
             locs.append(_relabel(factors, seed))
@@ -428,7 +431,7 @@ def load_data(
         assert sources.ebola_data is not None
         obs = ebola.release_observations(sources.ebola_data)
         return obs, _locations(obs, _ebola_delay(sources, delay_days))
-    _, obs = dummy_study(study, n_samples=1)
+    _, obs = dummy_study(study, n_samples=1, targets=True)
     if study == "germany":
         assert delay_days is not None
         obs = _development_releases(obs, before, delay_days)
@@ -479,7 +482,12 @@ def run_forecasts(
         return _synthetic_forecasts(sources, seeds)
     if study == "synthetic":
         parts = [
-            _relabel(dummy_study(study, seed=s, n_samples=n_samples)[0], s)
+            _relabel(
+                dummy_study(study, seed=s, n_samples=n_samples, targets=True)[
+                    0
+                ],
+                s,
+            )
             for s in seeds[:1]
         ]
         return pd.concat(parts, ignore_index=True)
@@ -489,7 +497,7 @@ def run_forecasts(
         return _ebola_forecasts(
             sources, with_hub=baseline is None, before=before, split=split
         )
-    fc, _ = dummy_study(study, n_samples=n_samples)
+    fc, _ = dummy_study(study, n_samples=n_samples, targets=True)
     if study == "germany":
         fc = _before(fc, "origin_date", before)
     return fc

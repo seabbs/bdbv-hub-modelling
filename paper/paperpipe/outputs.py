@@ -112,10 +112,16 @@ JOINT_STUDIES: Final = ("synthetic", "ebola")
 hub, whose submissions are trajectories, and (TRANSITIONAL) the
 synthetic study, whose joint table main's paper text still reads."""
 
-MAIN_TABLES: Final = ("scores",)
-"""Main-text tables of every study; the synthetic study adds `grid`."""
+MAIN_TABLES: Final = ("scores", "breakdown")
+"""Main-text tables of every study: the overall scores and the key
+breakdown (`paperpipe.breakdowns.key_breakdown`); the synthetic study
+adds `grid`."""
 
-SI_TABLES: Final = ("scores-by-horizon", "scores-by-location")
+SI_TABLES: Final = (
+    "scores-by-horizon",
+    "scores-by-location",
+    "scores-by-level",
+)
 
 STUDY_SI_TABLES: Final[dict[str, tuple[str, ...]]] = {
     "germany": ("real-finetune",),
@@ -626,7 +632,10 @@ def score_tables(
     study's baseline, and to `REFERENCE` as well when the baseline is
     another model, and `pair_score` and `pair_log_score`, the pairwise
     relative skill on the natural and log scales (`pairwise_scores`).
-    With a `split`, every table is split by `period`.
+    With a `split`, every table is split by `period`. The breakdowns by
+    target and level (`paperpipe.breakdowns`) are against `REFERENCE`:
+    the main text's key breakdown (`<study>-breakdown`) and the SI's full
+    one (`<study>-scores-by-level`).
 
     Parameters
     ----------
@@ -652,9 +661,15 @@ def score_tables(
     list of pathlib.Path
         The tables written.
     """
+    from paperpipe.breakdowns import breakdown_table, key_breakdown
+
     baseline = baseline or STUDY_BASELINES[study]
-    # The tables score the hub's target; daily scores are in the SI's
-    # daily-nowcast section.
+    # The breakdowns hold every target, against the random walk nowcast.
+    levels = breakdown_table(
+        drop_checkpoints(drop_real_data(scores)), split=split
+    )
+    # The other tables score the hub's target; daily scores are in the
+    # SI's daily-nowcast section and the breakdowns.
     scores = rows_of_target(scores, HUB_TARGETS.get(study))
     every = scores
     scores = add_period(drop_checkpoints(drop_real_data(scores)), split)
@@ -667,6 +682,8 @@ def score_tables(
         si_dir / f"{study}-scores-by-location.csv": _table(
             scores, [*period, "location", "stratum"], baseline
         ),
+        main_dir / f"{study}-breakdown.csv": key_breakdown(levels, study),
+        si_dir / f"{study}-scores-by-level.csv": levels,
     }
     if study == "synthetic":
         tables[main_dir / f"{study}-grid.csv"] = panel_grid(locations)
