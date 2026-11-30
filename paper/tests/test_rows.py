@@ -601,12 +601,12 @@ def test_studies_have_the_main_and_si_row_figures() -> None:
     ebola = figure_names("ebola", "si")
     assert "si-hub-development" in ebola
     assert "si-hub-pairwise" not in ebola
-    # The fair scores of trajectories are the Ebola study's only.
-    assert {"si-hub-crps", "si-hub-energy"} <= set(ebola)
+    # The joint score of trajectories is the Ebola study's only. Its main
+    # figure against the hub is on the fair CRPS, so the SI has no other.
+    assert "si-hub-energy" in ebola
+    assert "si-hub-crps" not in ebola
     for other in ("synthetic", "germany"):
-        assert not {"si-hub-crps", "si-hub-energy"} & set(
-            figure_names(other, "si")
-        )
+        assert "si-hub-energy" not in figure_names(other, "si")
 
 
 def test_figures_step_knows_the_run_and_the_first_submission() -> None:

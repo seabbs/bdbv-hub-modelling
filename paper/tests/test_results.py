@@ -325,3 +325,77 @@ def test_hub_without_scores_keeps_its_panels() -> None:
     assert _gids(fig, "horizon:")
     _assert_plos(fig)
     plt.close(fig)
+
+
+# --------------------------------------------------------------------------
+# In the pipeline and the paper
+
+
+def _pipeline(study: str, **kwargs):
+    from pathlib import Path
+
+    import yaml
+
+    from paperpipe.outputs import _figures
+
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "workflow/config.yaml").read_text()
+    )
+    data = _study(study)
+    places = data["forecasts"]["location"].unique()
+    locations = pd.DataFrame({"location": places, "delay_days": DELAY[study]})
+    with theme():
+        return _figures(
+            study,
+            data["forecasts"],
+            data["observations"],
+            data["scores"],
+            locations,
+            SPLITS[study],
+            data["truth"],
+            config["nowcasts"],
+            "randomwalknowcast",
+            **kwargs,
+        )
+
+
+def test_the_pipeline_draws_forecasts_in_the_german_results() -> None:
+    figs = _pipeline("germany")
+    assert _gids(figs["results"], "forecast:development")
+    assert _gids(figs["results"], "forecast:test")
+    assert _gids(figs["results"], "score:test")
+    assert _gids(figs["hub"], "horizon:")
+    assert _gids(figs["hub"], "level:")
+    for fig in figs.values():
+        plt.close(fig)
+
+
+def test_the_pipeline_scores_the_ebola_hub_figure_by_the_fair_crps(
+    ebola_crps,
+) -> None:
+    figs = _pipeline("ebola", crps_scores=ebola_crps["scores"])
+    hub = figs["hub"]
+    words = [t.get_text() for t in _texts(hub)]
+    assert "Relative CRPS" in words
+    # The hub's ensemble and ours are drawn against the truth.
+    assert _gids(hub, "forecast:")
+    # The main figure is on the fair CRPS, so the SI has no second one.
+    assert "si-hub-crps" not in figs
+    assert "si-hub-energy" in figs
+    for fig in figs.values():
+        plt.close(fig)
+
+
+def test_the_main_text_has_no_tables_and_the_si_has_them() -> None:
+    from pathlib import Path
+
+    paper = Path(__file__).parents[1]
+    main = (paper / "main.qmd").read_text()
+    si = (paper / "si.qmd").read_text()
+    assert "#tbl-" not in main
+    assert "@tbl-" not in main
+    assert "include build/tables" not in main
+    for study in ("synthetic", "germany", "ebola"):
+        assert si.count(f"{{#tbl-{study}-breakdown}}") == 1
+        include = f"{{{{< include build/tables/main/{study}-breakdown.md >}}}}"
+        assert si.count(include) == 1
