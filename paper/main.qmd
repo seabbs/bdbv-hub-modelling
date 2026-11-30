@@ -240,8 +240,8 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Training simulations and loss.**
   - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
-  - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*).
-    This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
+  - During training the loss is Chronos-2's quantile loss over every horizon we forecast, the nowcast steps and 4 weeks ahead (Supporting Information, *Loss*).
+    This means the model learns both the reporting process simulated in layers 2 to 5 of the synthetic data generation and forecasting from it.
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
   - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
@@ -273,7 +273,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-  - This is the same loss as in training (Training simulations and loss), so the choice does not see longer horizons.
+  - This is the same loss as in training (Training simulations and loss), over the same horizons.
   - Real data never choose this checkpoint.
 
 TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.

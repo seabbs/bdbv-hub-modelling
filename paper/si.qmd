@@ -346,7 +346,8 @@ $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
 $$
 where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a target with no truth at $T$ or a lag series' known future value, so the loss is over the unmasked cells.
-- The loss covers the nowcast steps and one week ahead, so fine-tuning does not change long-range forecasting, and we score every horizon to 4 weeks.
+- The loss covers the nowcast steps and every step to the end of the fourth week after the cut-off's week.
+  This is every horizon we forecast.
 
 #### Learning rates
 
@@ -378,7 +379,7 @@ Lag series start at that release, and the counts keep the whole history.
 In 5% of blocks there are no lag series, and the block holds counts to the last complete step, as the complete layout does.
 Release starts, cadences and blocks without lag series are drawn per block at fine-tuning time from the simulated releases, and every view of a block shares them.
 Each simulation gives one observation draw, cut at 32 cut-offs, one drawn at random within each of 32 equal stretches of its weekly cut-offs, so one simulation gives up to 32 blocks.
-Each block has up to 364 steps of context, and its prediction length is its nowcast steps and one week ahead, rounded up to whole steps.
+Each block has up to 364 steps of context, and its prediction length is its nowcast steps and the steps to the end of the fourth week after the cut-off's week, rounded up to whole output patches of 16 steps.
 A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off.
 Each day counts once, at its latest report, in the block's busiest level.
 We train on {{< meta results.training.simulations >}} simulations drawn from the grid, with checkpoints at {{< meta results.training.checkpoints >}}.

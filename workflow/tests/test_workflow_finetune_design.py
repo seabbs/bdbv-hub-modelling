@@ -16,7 +16,8 @@ DESIGN = {
     "outbreaks": 6400,
     # The checkpoints, then the end.
     "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400],
-    "loss_horizon_days": 7,
+    # The whole horizon, to four weeks ahead.
+    "loss_horizon_days": None,
     "quiet_min_cases": 10,
     "draws": 1,
     "cuts": 32,
@@ -143,7 +144,7 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.outbreaks == 6400
     assert args.prefixes == [100, 200, 400, 800, 1600, 3200, 4800, 6400]
     assert not hasattr(args, "stop_from")
-    assert args.loss_horizon_days == 7
+    assert args.loss_horizon_days is None
     assert args.quiet_min_cases == 10
     assert args.draws_per_simulation == 1
     assert args.blocks_per_simulation == DESIGN["cuts"]
