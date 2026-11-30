@@ -399,3 +399,21 @@ def test_the_main_text_has_no_tables_and_the_si_has_them() -> None:
         assert si.count(f"{{#tbl-{study}-breakdown}}") == 1
         include = f"{{{{< include build/tables/main/{study}-breakdown.md >}}}}"
         assert si.count(include) == 1
+
+
+def test_the_summary_says_how_many_dates_have_truth(tmp_path) -> None:
+    from paperpipe.outputs import score_tables
+    from paperpipe.summary import study_summary
+
+    data = _study("ebola")
+    places = data["forecasts"]["location"].unique()
+    locations = pd.DataFrame({"location": places, "delay_days": 42})
+    main = tmp_path / "main"
+    score_tables("ebola", data["scores"], locations, main, tmp_path / "si")
+    scored = pd.read_csv(main / "ebola-scored.csv")
+    n = data["scores"]["target_date"].nunique()
+    assert scored["target_dates"].tolist() == [n]
+    meta = {"study": "ebola", "source": "dummy"}
+    table = pd.read_csv(main / "ebola-scores.csv")
+    assert study_summary(meta, table, scored=scored)["truth_dates"] == n
+    assert study_summary(meta, table)["truth_dates"] == "pending"
