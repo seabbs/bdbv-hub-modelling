@@ -360,12 +360,9 @@ def _ebola_forecasts(
         out.append(_before(issued, "origin_date", before))
     if with_hub or split is not None:
         # Our hub ids' forecasts are scored under their models' names.
-        ours = (
-            set(ebola.submitted(sources.submission_ledger)["hub_id"])
-            if sources.submission_ledger is not None
-            else set()
-        )
-        hub = hub.loc[~hub["model"].isin(ours)]
+        hub = hub.loc[
+            ~hub["model"].isin(ebola.hub_ids(sources.submission_ledger))
+        ]
         rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]

@@ -61,6 +61,7 @@ __all__ = [
     "as_table",
     "backtest_samples",
     "choose_sources",
+    "hub_ids",
     "hub_samples",
     "load",
     "release_observations",
@@ -180,6 +181,11 @@ def submitted(ledger: str | Path) -> pd.DataFrame:
             "own": (start == table["model"]) | (start == ""),
         }
     ).reset_index(drop=True)
+
+
+def hub_ids(ledger: str | Path | None) -> set[str]:
+    """Return our hub ids the ledger's table names, none without one."""
+    return set() if ledger is None else set(submitted(ledger)["hub_id"])
 
 
 def _submitted(ledger: str | Path) -> set[tuple[str, pd.Timestamp]]:
