@@ -185,6 +185,8 @@ Teams without the capacity to set up specialist models could also use them direc
 ::: {.callout-note title="Plan"}
 - We simulated surveillance data with our port of the epinowcast model to Python on top of PyRenew and numpyro [@abbottepinowcast; @pyrenew; @Phan2019].
 - The simulation grid is the set of settings each simulation draws from, such as reproduction numbers, reporting delays and reporting patterns, with their sampling distributions.
+- We set the grid from our expertise and from reviewing the development half of the German COVID-19 hospitalisation nowcast hub's data, nowcast dates from 22 November 2021 to 9 February 2022, and our models' results on it.
+  These data are the hub's reporting triangle of hospitalisations, nationally, by state and by age group (Case study 1).
 - We simulated the data in five layers (Figure 1A; Supporting Information, *Synthetic data generation*).
 - In layer 1 we simulated infections by a renewal process with susceptible depletion in each place and age group, with R(t) following one of several transmission paths, shifts in R(t), immune escape, imports and mixing between strata.
 - In layer 2 infections became reference events, such as symptom onsets, after a delay such as incubation, and we kept a share of them with negative binomial or Poisson noise.
