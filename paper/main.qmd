@@ -475,7 +475,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Every figure and table names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
 :::
 
-### Simulated outbreaks and model development
+### Simulated outbreaks and the development process
 
 ::: {.callout-note title="Plan"}
 - **Simulated outbreaks.**
@@ -523,10 +523,15 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ::: {#fig-sims}
 ![](build/figures/main/sim-summary.png)
 
-Simulated outbreaks against the German development period. (A) The reporting triangle of one example training simulation. (B) Its final counts against the counts reported by the nowcast date. (C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported by each delay and the size of revisions, with the German development period marked. @fig-pipeline A shows the layers the simulations are drawn in, and the Supporting Information compares them with published ranges for other diseases.
+Simulated outbreaks against the German development period.
+(A) The reporting triangle of one example training simulation.
+(B) Its final counts against the counts reported by the nowcast date.
+(C to F) Distributions across the training simulations of the growth rate, the reporting delay, the share reported by each delay and the size of revisions, with the German development period marked.
+@fig-pipeline A shows the layers the simulations are drawn in, and the Supporting Information compares them with published ranges for other diseases.
+{{< meta evidence.sims.label >}} {{< meta evidence.sims.note >}}
 :::
 
-### Performance on held-out simulated outbreaks
+### Performance on held-out synthetic data
 
 ::: {.callout-note title="Plan"}
 - The first paragraph describes the nowcasts: whether the fine-tuned model's intervals [cover / miss] the final counts as recent counts fill in, and whether zero-shot Chronos-2 [follows the incomplete recent counts down].
