@@ -283,7 +283,7 @@ TODO: replace the Supporting Information's dashboard screenshot with a static re
 Each place has a target, complete up to the last complete date, one series per reporting delay (lag), and an aggregate row of its 7-day rolling sums, with a value every day.
 Some training blocks have 3-day rolling sums, weekly or 3-day totals with a value only on each period's last day, or no aggregate row instead.
 Every place in a block has the same kind of aggregate row.
-Lag d is reported up to d days before the latest data, and the lags reported after the last complete date enter as known-future inputs.
+Lag d is reported up to d days before the latest data, and the lagged values reported after the last complete date enter as known-future inputs.
 (C) The attention biases are learned for a series and the other series of its place, of its parent (up) and of its children (down), as in Moirai's any-variate attention [@Woo2024].
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
 A series has no bias to itself.
