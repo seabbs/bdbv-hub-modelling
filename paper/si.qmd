@@ -872,6 +872,13 @@ Choices tuned on development data, with their values and the data they were set 
 Held-out synthetic data: nowcasts of one held-out outbreak, drawn with the workflow's seed, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's score relative to `randomwalknowcast`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
+::: {#fig-synthetic-si-variants}
+![](build/figures/si/synthetic-si-variants.png)
+
+Held-out synthetic data, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
 ::: {#tbl-synthetic-scores}
 {{< include build/tables/main/synthetic-scores.md >}}
 
@@ -926,6 +933,13 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ![](build/figures/main/germany-nowcasts.png)
 
 German nowcast hub: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-variants}
+![](build/figures/si/germany-si-variants.png)
+
+German nowcast hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#tbl-germany-scores}
@@ -994,6 +1008,13 @@ German nowcast hub scores by location and stratum. {{< meta results.germany.labe
 Ebola: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
+::: {#fig-ebola-si-variants}
+![](build/figures/si/ebola-si-variants.png)
+
+Ebola forecasting hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
 ::: {#tbl-ebola-scores}
 {{< include build/tables/main/ebola-scores.md >}}
 
@@ -1040,7 +1061,7 @@ Ebola: WIS over time. {{< meta results.ebola.label >}} {{< meta results.ebola.no
 ::: {#fig-ebola-si-results-crps}
 ![](build/figures/si/ebola-si-results-crps.png)
 
-Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) bias; (D) 50% and 90% coverage; then relative CRPS by location and by horizon. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) 50% and 90% coverage; (D) bias; then relative CRPS by horizon and by location level. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-horizon}
