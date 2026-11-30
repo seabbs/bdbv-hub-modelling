@@ -332,7 +332,7 @@ The schematics in the inputs show complete counts, the nowcast's drawn days from
 The nowcast is the random walk nowcast's median given to Chronos-2 as complete counts.
 The fine-tuned model trains on 6,400 simulations.
 Bars split the held-out simulations into a validation set of 90 simulations, which chooses the checkpoint, and a test set of 800, and the German data into development and test periods.
-The Ebola study has no development period and is held out from its first scored round on 27 June 2026.
+The Ebola study has no development period, and every hub round is scored, from the hub's first round in October 2026.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
 On the held-out simulations Chronos-2 sets the maximum delay from the 98th percentile of the settling delays, or takes the whole release history if none have settled.
