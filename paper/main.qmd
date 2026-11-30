@@ -435,7 +435,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Fine-tuning on real data.**
   - We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases, and compared it with the model fine-tuned on simulations (@fig-design A).
   - The real data are finite, so we trained over repeated passes through them, as many as give the simulated fine-tune's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-  - The real-data fine-tune has no validation simulations, so we held out its last 7 German nowcast dates as a validation set and report the checkpoint with the lowest loss on them.
+  - The real-data fine-tune trained on German nowcast dates from the start of the German data to 26 November 2021, and on the Ebola hub's releases up to {{< meta results.realdata_after >}}.
+  - It has no validation simulations, so we held out the last 7 German nowcast dates, 27 November to 3 December 2021, as its validation set, whose loss chose the reported checkpoint as for every run.
+  - Training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
+  - The German test period, from 10 February 2022, was not trained on.
   - We scored the real-data fine-tune on the German test period, and on the Ebola rounds after its last training release.
 
 - **Attention bias and delay ablations.**
