@@ -98,11 +98,10 @@ def build_folder(
         "".join(f"{sha}  {name}\n" for name, sha in sums)
     )
     settings = json.loads((out / "settings.json").read_text())
-    evaluation = CardEvaluation(
-        _json(checkpoint / SIDECAR),
-        _json(checkpoint / SEVEN_DAY_FILE),
-        scores,
-    )
+    # The workflow writes the check under `seven_day`, beside the device
+    # and the time it took (workflow/scripts/evaluate_offloaded.py).
+    seven_day = _json(checkpoint / SEVEN_DAY_FILE).get("seven_day") or {}
+    evaluation = CardEvaluation(_json(checkpoint / SIDECAR), seven_day, scores)
     card = model_card(
         settings,
         tuple(s for s in sums if s[0] in ADAPTER_FILES),

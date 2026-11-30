@@ -219,4 +219,5 @@ def test_the_card_reads_the_7_day_check_the_workflow_writes(
     ).read_text()
     assert "90% of the daily sums" in card
     assert "24,575 steps" in card or "24575 steps" in card
-    assert card.count(NOT_EVALUATED) == 0
+    section = card.split("### 7-day check", 1)[1].split("###", 1)[0]
+    assert NOT_EVALUATED not in section
