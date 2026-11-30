@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Final
 
 import numpy as np
@@ -25,9 +25,13 @@ __all__ = [
     "CHRONOS_REVISION",
     "PRECISIONS",
     "apply_threads",
+    "check_cuda",
     "chronos_batch",
+    "grad_scaler",
     "inference_precision",
     "torch_device",
+    "training_autocast",
+    "training_precision",
 ]
 
 CHRONOS_MODEL: Final = "amazon/chronos-2"
@@ -64,8 +68,29 @@ def torch_device(device: str | None = None) -> str:
     return device
 
 
+def check_cuda(device: str, available: Callable[[], bool]) -> None:
+    """Stop at once if `device` is a CUDA one torch cannot reach.
+
+    `available` is the probe (`torch.cuda.is_available`). A trainer calls
+    this before it loads anything, so a missing driver library is named
+    at the start rather than failing the first step.
+
+    Raises
+    ------
+    RuntimeError
+        If `device` is `cuda` (or `cuda:<n>`) and `available()` is False.
+    """
+    if device.startswith("cuda") and not available():
+        raise RuntimeError(
+            f"device {device}: torch finds no NVIDIA driver. Check that "
+            "the system's libcuda.so.1 is on the loader path this Python "
+            "uses (LD_LIBRARY_PATH), or name another DEVICE"
+        )
+
+
 PRECISIONS: Final = ("fp32", "fp16", "bf16", "auto")
-"""Inference precisions (`PRECISION`). Training always runs in fp32."""
+"""Inference precisions (`PRECISION`) and training precisions
+(`training_precision`)."""
 
 
 def inference_precision(device: str, precision: str | None = None) -> str:
@@ -112,6 +137,61 @@ def autocast(device: str, precision: str | None = None) -> Any:
 
     dtype = torch.float16 if precision == "fp16" else torch.bfloat16
     return torch.autocast(device_type=device.split(":")[0], dtype=dtype)
+
+
+def training_precision(device: str, precision: str = "auto") -> str:
+    """Return the precision Chronos-2 fine-tunes in on `device`.
+
+    `auto` takes each CUDA GPU's mixed precision: fp16 autocast below
+    compute capability 8 (fp16 tensor cores, no bf16), with a gradient
+    scaler (`grad_scaler`), and bf16 autocast on compute capability 8 and
+    above. Elsewhere it is fp32: on the CPU, and on Apple GPUs, where
+    mixed-precision training is untested. Either way the LoRA and bias
+    weights, their gradients and the loss stay fp32. The fine-tuning
+    config's `finetune.precision` sets it, apart from the inference
+    precision (`PRECISION`).
+
+    Raises
+    ------
+    ValueError
+        If the precision is not one of `PRECISIONS`.
+    """
+    if precision not in PRECISIONS:
+        raise ValueError(f"precision {precision!r} is not one of {PRECISIONS}")
+    if precision != "auto":
+        return precision
+    if device.split(":")[0] == "cuda":
+        return inference_precision(device, "auto")
+    return "fp32"
+
+
+def training_autocast(device: str, precision: str) -> Any:
+    """Return the context a training step's forward pass runs in.
+
+    Autocast at `training_precision`'s half precision, or none at fp32,
+    so an fp32 step runs exactly as without the setting.
+    """
+    precision = training_precision(device, precision)
+    if precision == "fp32":
+        return contextlib.nullcontext()
+    import torch
+
+    dtype = torch.float16 if precision == "fp16" else torch.bfloat16
+    return torch.autocast(device_type=device.split(":")[0], dtype=dtype)
+
+
+def grad_scaler(device: str, precision: str) -> Any:
+    """Return the gradient scaler for training at `precision` on `device`.
+
+    Enabled only for fp16, whose small gradients would underflow
+    unscaled; disabled (each call a no-op) for fp32 and bf16.
+    """
+    import torch
+
+    precision = training_precision(device, precision)
+    return torch.amp.GradScaler(
+        device.split(":")[0], enabled=precision == "fp16"
+    )
 
 
 def apply_threads() -> None:

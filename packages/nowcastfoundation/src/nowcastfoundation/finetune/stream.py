@@ -11,7 +11,9 @@ falls linearly to zero over the run's `--outbreaks` simulations
 (`sims_done`), so the checkpoint after the first N outbreaks is
 Chronos-2 fine-tuned on those N in one pass of that schedule. Each is
 saved in `OUT/n<N>` with its consumed order and settings hash; the
-workflow's `publish_checkpoint` releases it (`publish`).
+workflow's `publish_checkpoint` stages it locally (`stage`), and
+`task workflow:release-checkpoint` releases the one a run reports
+(`release_run`).
 Held-out loss is on the first `--holdout` outbreaks of the held-out
 seeds, simulated first.
 
@@ -52,7 +54,8 @@ import numpy as np
 import pandas as pd
 
 from nowcastfoundation import series_bias, sidecar
-from nowcastfoundation.backends.chronos2 import torch_device
+from nowcastfoundation.backends import chronos2
+from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import combinations, simulations, verify
 from nowcastfoundation.forecaster import (
@@ -60,11 +63,12 @@ from nowcastfoundation.forecaster import (
     CHRONOS_REVISION,
     LAYOUTS,
     MAIN_TAG,
+    RUN_RELEASE_PREFIX,
     SUMS_FILE,
     checkpoint_spec,
     release_tag,
 )
-from nowcastutils import pointers
+from nowcastutils import endpoints, pointers
 
 CHUNK = 500
 """Outbreaks per chunk."""
@@ -385,6 +389,19 @@ def layout_settings(layout: str) -> dict[str, Any]:
     return {} if layout == "ragged" else {"layout": layout}
 
 
+def precision_settings(precision: str) -> dict[str, Any]:
+    """Return the training precision's entry of a checkpoint's settings.
+
+    `precision` is the resolved one (`chronos2.training_precision`), so a
+    run resumed on another GPU cannot mix fp16 and bf16 segments. fp32,
+    as every run before the setting, adds no entry.
+    """
+    if precision == "fp32":
+        return {}
+    scaler = ", gradient scaler" if precision == "fp16" else ""
+    return {"training_precision": f"{precision} autocast{scaler}, fp32 weights"}
+
+
 def quiet_settings(min_cases: int | None) -> dict[str, Any]:
     """Return the quiet cut-off rule's entry of a checkpoint's settings."""
     if min_cases is None:
@@ -489,17 +506,6 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
     smoothly.
     """
     return done + size * position / steps
-
-
-MIN_GAIN = 0.01
-"""Share of held-out loss a doubling must cut, from `--stop-from` on."""
-
-
-def should_stop(losses: list[float], done: int, stop_from: int) -> bool:
-    """Return whether the last doubling cut held-out loss under `MIN_GAIN`."""
-    if done < stop_from or len(losses) < 2:
-        return False
-    return losses[-2] - losses[-1] < MIN_GAIN * losses[-2]
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
@@ -861,8 +867,15 @@ def train_step(
     share: float,
     rule: MemoryRule | None = None,
     meter: Any = None,
+    precision: str = "fp32",
+    scaler: Any = None,
 ) -> float:
     """Accumulate a batch's gradients, scaled by `share`; return its loss.
+
+    The forward pass runs at `precision` (`chronos2.training_autocast`):
+    the weights, their gradients and the loss stay fp32. With a `scaler`
+    (`chronos2.grad_scaler`), the loss is scaled before backward, and
+    `finite_step` unscales the gradients.
 
     Forward and backward both run with the rows' places assigned, so a
     block recomputed in backward (`checkpoint_large_batches`) gets the
@@ -895,8 +908,14 @@ def train_step(
                 model, batch.get("series_rows"), checkpoint=not keep
             ),
         ):
-            loss = forward(model, batch, accepted, device, not keep).loss
-            (loss * share).backward()
+            with chronos2.training_autocast(str(device), precision):
+                loss = forward(model, batch, accepted, device, not keep).loss
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
+            loss = loss.float()
+            scaled = loss * share
+            if scaler is not None:
+                scaled = scaler.scale(scaled)
+            scaled.backward()
     except RuntimeError as error:
         recomputed = large or _RECOMPUTING["all"]
         if (
@@ -911,6 +930,40 @@ def train_step(
         recomputed = large or _RECOMPUTING["all"]
         rule.record(series, tokens, recomputed, meter.peak(), held, keep)
     return float(loss.detach())
+
+
+def batch_backward(
+    data: Any,
+    model: Any,
+    accepted: Any,
+    device: Any,
+    rule: MemoryRule | None,
+    precision: str,
+    scaler: Any,
+) -> Callable[[list[int], float], float]:
+    """Return `accumulate`'s backward over `data`'s batches.
+
+    It builds the batch of the given rows, accumulates its gradients
+    scaled by the share (`train_step`) and returns its loss. Both trainers
+    use it.
+    """
+
+    def backward(part: list[int], share: float) -> float:
+        batch = data._build_batch(part)
+        value = train_step(
+            model,
+            batch,
+            accepted,
+            device,
+            share,
+            rule,
+            precision=precision,
+            scaler=scaler,
+        )
+        del batch
+        return value
+
+    return backward
 
 
 def bias_summary(model: Any) -> dict[str, Any]:
@@ -1632,80 +1685,133 @@ def memory() -> str:
     return "CPU"
 
 
-def publish(where: Path, key: str, run: Any = subprocess.run) -> None:
-    """Publish a checkpoint as the release `chronos-ft-<key>`.
+CHECKPOINT_FILES: Final = (
+    "finetuned-ckpt/adapter_config.json",
+    "finetuned-ckpt/adapter_model.safetensors",
+    "settings.json",
+)
+"""A checkpoint's files under its folder, which its release holds."""
 
-    Safe to run again: a release whose sha256sums match is left as it is,
-    one missing assets gets them uploaded, and one whose sums differ is an
-    error.
+RECORD_FILES: Final = ("outbreaks.txt", "blocks.txt")
+"""What a checkpoint trained on, the one its folder holds."""
+
+
+def write_sums(where: Path) -> Path:
+    """Write `SUMS_FILE` of checkpoint `where`'s files; return the files.
+
+    Its adapter, settings and the record of what it trained on
+    (`RECORD_FILES`), the files its release holds besides the sums.
     """
-    tag = release_tag(key)
-    files = [
-        where / "finetuned-ckpt" / "adapter_config.json",
-        where / "finetuned-ckpt" / "adapter_model.safetensors",
-        where / "settings.json",
-        where / "outbreaks.txt",
-    ]
-    sums = where / "sha256sums.txt"
+    files = [where / f for f in CHECKPOINT_FILES]
+    files += [where / f for f in RECORD_FILES if (where / f).is_file()]
+    sums = where / SUMS_FILE
     sums.write_text("".join(f"{ft._sha256(f)}  {f.name}\n" for f in files))
-    files.append(sums)
+    return sums
 
-    def gh(*command: str) -> subprocess.CompletedProcess[str]:
-        done: subprocess.CompletedProcess[str] = run(
-            ["gh", "release", *command, "-R", REPO],
-            capture_output=True,
-            text=True,
-        )
-        return done
 
-    view = gh("view", tag, "--json", "assets")
-    if view.returncode != 0:
-        n = json.loads((where / "settings.json").read_text())["n_outbreaks"]
-        result = gh(
-            "create",
-            tag,
-            "--latest=false",
-            "--title",
-            f"Chronos-2 fine-tuned checkpoint {key} ({n} outbreaks)",
-            "--notes",
-            f"LoRA adapter of Chronos-2 for the _ft models, fine-tuned in one "
-            f"pass on {n} simulated outbreaks (scripts/finetune_stream.py). "
-            f"Check the files with sha256sums.txt.\n\nThis was opened by a "
-            f"bot. Please ping @seabbs for any questions.",
-            *map(str, files),
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"could not publish {tag}: {result.stderr}")
-        log(f"published {tag}: {result.stdout.strip()}")
-        return
-    present = {a["name"] for a in json.loads(view.stdout)["assets"]}
-    if sums.name in present:
-        theirs = gh("download", tag, "-p", sums.name, "-O", "-").stdout
-        if theirs != sums.read_text():
-            raise RuntimeError(f"{tag} exists and its sha256sums differ")
-    missing = [f for f in files if f.name not in present]
-    if not missing:
-        log(f"{tag} already published")
-        return
-    result = gh("upload", tag, *map(str, missing))
-    if result.returncode != 0:
-        raise RuntimeError(f"could not upload to {tag}: {result.stderr}")
-    log(f"uploaded {[f.name for f in missing]} to {tag}")
+def stage_as(where: Path, tag: str, root: Path | str | None = None) -> str:
+    """Stage checkpoint `where` under the local root as `tag`; return it.
+
+    Writes its `SUMS_FILE` and links `<root>/<tag>` to its folder
+    (`nowcastutils.endpoints`), so readers load it by its spec before,
+    or without, any release. Nothing is uploaded.
+    """
+    write_sums(where)
+    link = endpoints.local_dir(tag, root)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    tmp = link.with_name(f".{tag}.tmp")
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(where.resolve(), target_is_directory=True)
+    if link.is_dir() and not link.is_symlink():
+        shutil.rmtree(link)
+    tmp.replace(link)
+    log(f"staged {tag} at {link}")
+    return tag
+
+
+def stage(where: Path, key: str, root: Path | str | None = None) -> str:
+    """Stage a checkpoint as `chronos-ft-<key>`; return the tag.
+
+    `chronos-slots-<hash>` for a `slots-<hash>` key (`release_tag`).
+    Safe to run again: the link and sums are replaced in place.
+    """
+    return stage_as(where, release_tag(key), root)
+
+
+def run_release(run_name: str) -> str:
+    """Return the release of run `run_name`'s reported checkpoint."""
+    return f"{RUN_RELEASE_PREFIX}{run_name}"
+
+
+def release_run(
+    where: Path,
+    run_name: str,
+    *,
+    repo: str = REPO,
+    force: bool = False,
+    dry_run: bool = False,
+    run: Any = subprocess.run,
+) -> str:
+    """Release checkpoint `where` as run `run_name`'s one release.
+
+    The release `checkpoint-<run>` holds the checkpoint the run reports
+    only (workflow/scripts/release_endpoint.py chooses it): its adapter,
+    settings, what it trained on, its held-out losses if scored and
+    `SUMS_FILE`. An existing release's assets are replaced
+    only with `force`, which also deletes any asset of the checkpoint
+    before that this one lacks; with `dry_run` nothing is uploaded and
+    `SUMS_FILE` is not rewritten (`nowcastutils.endpoints.release`).
+
+    Returns
+    -------
+    str
+        The release tag.
+    """
+    if not dry_run:
+        write_sums(where)
+    files = [where / f for f in CHECKPOINT_FILES]
+    files += [where / f for f in RECORD_FILES if (where / f).is_file()]
+    if (where / sidecar.SIDECAR).is_file():
+        files.append(where / sidecar.SIDECAR)
+    files.append(where / SUMS_FILE)
+    settings = json.loads((where / "settings.json").read_text())
+    tag = run_release(run_name)
+    endpoints.release(
+        tag,
+        files,
+        repo=repo,
+        title=f"Chronos-2 fine-tuned, run {run_name}",
+        notes=(
+            f"The reported checkpoint of fine-tuning run {run_name}, its "
+            "lowest held-out loss: the LoRA "
+            f"adapter of Chronos-2 with settings hash {settings['hash']}. "
+            "Replaced in place when the run is released again. Check the "
+            f"files with {SUMS_FILE}.\n\nThis was opened by a bot. Please "
+            "ping @seabbs for any questions."
+        ),
+        force=force,
+        dry_run=dry_run,
+        exact=True,
+        run=run,
+    )
+    return tag
 
 
 def promote_main(
     where: Path,
     run_name: str,
-    branches: Sequence[str],
+    root: Path | str | None = None,
     run: Any = subprocess.run,
 ) -> dict[str, Any]:
-    """Name a released checkpoint the main run's newest, in `MAIN_TAG`.
+    """Name checkpoint `where` the main run's newest, in `MAIN_TAG`, locally.
 
-    `MAIN_FILE` of the release `MAIN_TAG` records the run and the
-    checkpoint (`nowcastutils.pointers.promote`); the fine-tuned models
-    load it (`forecaster.latest_spec`). Only the main fine-tuning run
-    (the paper's `live_run`) calls this, from a commit on one of
-    `branches`.
+    `MAIN_FILE` under the local root records the run and the checkpoint
+    (`nowcastutils.pointers.promote`); the fine-tuned models load it
+    (`forecaster.latest_spec`), and `release_main` uploads it. The record
+    names the run's release (`run_release`), which holds its final
+    checkpoint once released, and the checkpoint's `spec`, by which a
+    staged checkpoint is read. Only the main fine-tuning run (the
+    paper's `live_run`) calls this.
 
     Parameters
     ----------
@@ -1713,43 +1819,62 @@ def promote_main(
         The checkpoint's folder, with its `settings.json`.
     run_name : str
         The main run's workflow name.
-    branches : sequence of str
-        The branches a promotion may run from.
+    root : path, optional
+        The local root (`nowcastutils.endpoints.local_root`).
     run : callable
         Runs a command, as `subprocess.run`.
 
     Returns
     -------
     dict
-        The record written to `MAIN_FILE`.
-
-    Raises
-    ------
-    RuntimeError
-        If the checkpoint's own release (with its `SUMS_FILE`) is missing,
-        HEAD is on none of `branches`, or `gh` fails.
+        The record written.
     """
     settings = json.loads((where / "settings.json").read_text())
     spec = checkpoint_spec(settings)
-    tag = release_tag(spec)
     record = pointers.promote(
         MAIN_TAG.removesuffix(pointers.SUFFIX),
-        tag,
+        run_release(run_name),
         hash=str(settings["hash"]),
-        produced_by=f"fine-tuning run {run_name} (rule publish_checkpoint)",
-        branches=branches,
-        repo=REPO,
+        produced_by=f"fine-tuning run {run_name} (rule promote_main)",
         title="Chronos-2 fine-tuned, main run",
-        needs=SUMS_FILE,
         extra={
             "run": run_name,
             "spec": spec,
             "n_outbreaks": settings.get("n_outbreaks"),
         },
+        root=root,
         run=run,
     )
-    log(f"{MAIN_TAG} names {tag} of {run_name}")
+    log(f"{MAIN_TAG} names {spec} of {run_name}, locally")
     return record
+
+
+def release_main(
+    branches: Sequence[str],
+    *,
+    repo: str = REPO,
+    force: bool = False,
+    dry_run: bool = False,
+    root: Path | str | None = None,
+    run: Any = subprocess.run,
+) -> dict[str, Any]:
+    """Upload the local `MAIN_TAG` record, once its run's release holds it.
+
+    From a commit on one of `branches` only, and only while the run's
+    release holds the checkpoint the record names: its `settings.json`
+    has the record's hash (`nowcastutils.pointers`).
+    """
+    return pointers.release(
+        MAIN_TAG.removesuffix(pointers.SUFFIX),
+        branches=branches,
+        repo=repo,
+        needs=SUMS_FILE,
+        verify="settings.json",
+        force=force,
+        dry_run=dry_run,
+        root=root,
+        run=run,
+    )
 
 
 OOM_PAUSE = 60
@@ -1853,11 +1978,15 @@ def accumulate(
         wait(runs + 1)
 
 
-def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
+def finite_step(
+    params: list[Any], optimiser: Any, value: float, scaler: Any = None
+) -> bool:
     """Clip and apply the gradients unless any is not finite.
 
     The step is skipped if the loss or a gradient is not finite, and the
-    gradients are cleared either way.
+    gradients are cleared either way. With a `scaler`, the gradients are
+    unscaled first, and its scale updated after, skipped or not, so a
+    scale that overflows backs off.
 
     Returns
     -------
@@ -1867,6 +1996,10 @@ def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
     import torch
 
     grads = [p.grad for p in params if p.grad is not None]
+    # Unscaled in place; a step with no gradients has nothing to scale.
+    scaled = scaler is not None and bool(grads)
+    if scaled:
+        scaler.unscale_(optimiser)
     # One check on the device, read back once, not once a tensor.
     finite = (
         np.isfinite(value)
@@ -1875,7 +2008,12 @@ def finite_step(params: list[Any], optimiser: Any, value: float) -> bool:
     )
     if finite:
         torch.nn.utils.clip_grad_norm_(params, 1.0)
-        optimiser.step()
+        if scaled:
+            scaler.step(optimiser)
+        else:
+            optimiser.step()
+    if scaled:
+        scaler.update()
     optimiser.zero_grad()
     return finite
 
@@ -2133,9 +2271,17 @@ def load_rng(where: Path) -> bool:
 
 
 def save_state(
-    where: Path, model: Any, optimiser: Any, state: dict[str, Any]
+    where: Path,
+    model: Any,
+    optimiser: Any,
+    state: dict[str, Any],
+    scaler: Any = None,
 ) -> None:
-    """Save the trainer's state: adapter, optimiser and position."""
+    """Save the trainer's state: adapter, optimiser and position.
+
+    With an enabled gradient `scaler` (fp16), its scale too, so a resumed
+    segment carries on from it rather than from the start.
+    """
     import torch
     from peft import get_peft_model_state_dict
 
@@ -2143,6 +2289,8 @@ def save_state(
     tmp.mkdir(parents=True, exist_ok=True)
     torch.save(get_peft_model_state_dict(model), tmp / "adapter.pt")
     torch.save(optimiser.state_dict(), tmp / "optimiser.pt")
+    if scaler is not None and scaler.is_enabled():
+        torch.save(scaler.state_dict(), tmp / "scaler.pt")
     (tmp / "state.json").write_text(json.dumps(state))
     save_rng(tmp)
     # The last state is kept until the new one is in place.
@@ -2226,11 +2374,13 @@ def resume_progress(
 
 
 def load_state(
-    where: Path, model: Any, optimiser: Any
+    where: Path, model: Any, optimiser: Any, scaler: Any = None
 ) -> dict[str, Any] | None:
     """Load the trainer's saved state into the model and optimiser.
 
     If a save stopped between its renames, the last state is in `.old`.
+    A gradient `scaler` takes the saved scale if there is one, and
+    otherwise keeps its own.
     """
     import torch
     from peft import set_peft_model_state_dict
@@ -2245,6 +2395,10 @@ def load_state(
     optimiser.load_state_dict(
         torch.load(where / "optimiser.pt", weights_only=True)
     )
+    if scaler is not None and (where / "scaler.pt").is_file():
+        scaler.load_state_dict(
+            torch.load(where / "scaler.pt", weights_only=True)
+        )
     # A state saved without the random state resumes without it.
     load_rng(where)
     state: dict[str, Any] = json.loads((where / "state.json").read_text())
@@ -2338,6 +2492,13 @@ def build_parser() -> argparse.ArgumentParser:
         "--block-limit", type=int, default=ft.workflow_finetune("block_limit")
     )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
+    # Training precision (`chronos2.training_precision`): fp32, fp16,
+    # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
+    # unless given: the workflow passes it only when it is not
+    # (`finetune.precision`; flowlib.runs.trainer_options).
+    parser.add_argument(
+        "--precision", choices=chronos2.PRECISIONS, default="fp32"
+    )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
     parser.add_argument("--grid-file", type=Path, default=ft.GRID_FILE)
@@ -2345,7 +2506,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--prefixes", type=int, nargs="+", default=list(ft.PREFIXES)
     )
-    parser.add_argument("--stop-from", type=int, default=8000)
     # Series above which a step recomputes activations in backward.
     # Memory only: the steps and blocks are the same.
     parser.add_argument(
@@ -2383,19 +2543,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--eval-every", type=int, default=ft.EVAL_EVERY)
     parser.add_argument("--by-source-every", type=int, default=BY_SOURCE_EVERY)
     return parser
-
-
-def check_offload(mode: str, stop_from: int, outbreaks: int) -> None:
-    """Raise if evaluation is offloaded while early stopping can act.
-
-    Stopping reads each checkpoint's held-out loss, which an offloaded
-    run does not compute.
-    """
-    if mode == "offload" and stop_from <= outbreaks:
-        raise ValueError(
-            f"--eval offload needs --stop-from above --outbreaks "
-            f"({stop_from} <= {outbreaks}): stopping reads held-out loss"
-        )
 
 
 def save_snapshot(model: Any, where: Path, request: dict[str, Any]) -> None:
@@ -2536,6 +2683,7 @@ def main(root: Path | None = None) -> None:
 
     parser = build_parser()
     args = parser.parse_args()
+    check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
     ft.use_grid(args.grid_file)
     ft.SOURCES = tuple(args.sources or ft.SOURCE_SHARES)
@@ -2571,7 +2719,6 @@ def main(root: Path | None = None) -> None:
         parser.error("give one of --train-seeds and --seed-list")
     try:
         check_cadence(args.eval_every, args.by_source_every)
-        check_offload(args.eval, args.stop_from, args.outbreaks)
     except ValueError as error:
         parser.error(str(error))
     offload = args.eval == "offload"
@@ -2661,6 +2808,9 @@ def main(root: Path | None = None) -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
     device = torch_device(args.device)
+    precision = chronos2.training_precision(device, args.precision)
+    scaler = chronos2.grad_scaler(device, precision)
+    log(f"training precision {precision} ({args.precision})")
     # Saved held-out blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
     pipeline = Chronos2Pipeline.from_pretrained(
@@ -2725,6 +2875,7 @@ def main(root: Path | None = None) -> None:
         },
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         "learning_rate": args.learning_rate,
+        **precision_settings(precision),
         **(
             {"seed_list_sha256": ft._sha256(args.seed_list)}
             if args.seed_list
@@ -2753,7 +2904,7 @@ def main(root: Path | None = None) -> None:
     }
     consumed = out / "consumed.txt"
     state_dir = out / "state"
-    state = load_state(state_dir, model, optimiser)
+    state = load_state(state_dir, model, optimiser, scaler)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
@@ -2778,7 +2929,6 @@ def main(root: Path | None = None) -> None:
     trained: list[str] = []
     chunk: list[str] = []
     seen: dict[str, Any] = {"blocks": 0, "series": 0}
-    losses: list[float] = []
     history: list[dict[str, Any]]
 
     def request(kinds: list[str], **extra: Any) -> dict[str, Any]:
@@ -2824,7 +2974,7 @@ def main(root: Path | None = None) -> None:
     else:
         step, done, position = state["step"], state["done"], state["position"]
         start_loss, history = state["start_loss"], state["history"]
-        seen, losses = state["seen"], state["losses"]
+        seen = state["seen"]
         trained = (
             state.get("trained")
             or ready_outbreaks(sim_dir, training_seeds())[:done]
@@ -2852,10 +3002,10 @@ def main(root: Path | None = None) -> None:
                 "start_loss": start_loss,
                 "history": history,
                 "seen": seen,
-                "losses": losses,
                 "timings": timings,
                 **({"memory": rule.state()} if rule is not None else {}),
             },
+            scaler,
         )
         write_timings(out, timings)
 
@@ -2867,11 +3017,11 @@ def main(root: Path | None = None) -> None:
         return split | {"train_s": split["train_s"] + ran}
 
     def backward(part: list[int], share: float) -> float:
-        """Accumulate the gradients of part of a batch."""
-        batch = data._build_batch(part)
-        value = train_step(model, batch, accepted, device, share, rule)
-        del batch
-        return value
+        """Accumulate the gradients of part of the open chunk's batch."""
+        step = batch_backward(
+            data, model, accepted, device, rule, precision, scaler
+        )
+        return step(part, share)
 
     def zero() -> None:
         optimiser.zero_grad()
@@ -3004,7 +3154,7 @@ def main(root: Path | None = None) -> None:
             optimiser.zero_grad()
             cost = rule.cost if rule is not None else 0
             value = accumulate(list(indices), backward, zero)
-            if not finite_step(params, optimiser, value):
+            if not finite_step(params, optimiser, value, scaler):
                 # The step still counts, so the schedule, the evaluation
                 # steps and consumed.txt keep their step numbers.
                 log(f"step {step + 1}: no update (loss {value})")
@@ -3181,14 +3331,6 @@ def main(root: Path | None = None) -> None:
                 f"held-out loss {described}; {memory()}"
             )
             report(last_checkpoint=f"n{done} {settings_key}")
-            # From `stop_from` on, go on only while the last doubling cut
-            # held-out loss by more than `MIN_GAIN`; an offloaded run never
-            # reaches `stop_from` (`check_offload`).
-            if not offload:
-                losses.append(settings["held_out_loss"])
-                if should_stop(losses, done, args.stop_from):
-                    log(f"held-out loss gained under {MIN_GAIN:.0%}: stop")
-                    break
         split["eval_s"] += time.perf_counter() - tick
         log(
             "chunk time: "

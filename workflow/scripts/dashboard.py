@@ -32,7 +32,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import localconfig
+from flowlib import localconfig, runs
 from flowlib.dashboard import context, nowcasts, page, serve, sims, validation
 from flowlib.dashboard.runs import Run
 
@@ -399,10 +399,7 @@ def read_config(path: Path, paper: Path = PAPER_CONFIG) -> dict:
     As the workflow loads them (workflow/Snakefile), so the dashboard
     shows the paper's `live_run` as the fine-tuned model.
     """
-    config = yaml.safe_load(path.read_text())
-    if paper.exists():
-        config = {**config, **yaml.safe_load(paper.read_text())}
-    return config
+    return runs.with_paper_config(yaml.safe_load(path.read_text()), paper)
 
 
 def main() -> None:

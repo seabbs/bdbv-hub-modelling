@@ -541,7 +541,7 @@ def training_block(
         Release lag $D$ in the source's steps. By default the rule
         forecasts use (`nowcastfoundation.forecaster.lag_count`), read
         from the block's own releases up to the cut: the largest of its
-        places' truncation-aware 99% delays, at most the history before
+        places' truncation-aware 98% delays, at most the history before
         the cut-off. A binned source takes it in whole bins.
     ahead_weeks : int
         Weeks after the cut-off's week to the last step.

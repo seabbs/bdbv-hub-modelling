@@ -278,14 +278,41 @@ def _online(
 
 def _scores(draws: np.ndarray, a: dict[str, np.ndarray]) -> dict[str, float]:
     """Return the joint scores of one origin's trajectories."""
-    truth, ok = a["truth"], _cells(a) & np.isfinite(a["truth"])
+    truth = np.where(_cells(a), a["truth"], np.nan)
+    return joint_scores(draws, truth, a["horizon"])
+
+
+def joint_scores(
+    draws: np.ndarray, truth: np.ndarray, horizon: np.ndarray
+) -> dict[str, Any]:
+    """Return the joint scores of one set of trajectories.
+
+    Parameters
+    ----------
+    draws : numpy.ndarray
+        Trajectories, `[samples, places, steps]`.
+    truth : numpy.ndarray
+        Each cell's truth, `[places, steps]`, NaN for a cell not scored.
+    horizon : numpy.ndarray
+        Each cell's horizon, `[places, steps]`; the nowcast cells are
+        those at or below zero.
+
+    Returns
+    -------
+    dict
+        `n_cells`, the energy score of the scored cells on counts
+        (`energy`) and on log counts (`log_energy`), and the mean CRPS and
+        90% coverage of each place's sum over its nowcast cells
+        (`sum_crps`, `sum_cover90`).
+    """
+    ok = np.isfinite(truth)
     x, y = draws[:, ok], truth[ok]
     out = {
         "n_cells": int(ok.sum()),
         "energy": energy_sample(y, x),
         "log_energy": energy_sample(np.log1p(y), np.log1p(np.maximum(x, 0))),
     }
-    now = ok & (a["horizon"] <= 0)
+    now = ok & (horizon <= 0)
     crps, cover = [], []
     for p in range(truth.shape[0]):
         if not now[p].any():

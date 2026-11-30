@@ -1,17 +1,24 @@
 """SI tables and figures from results kept on evidence branches.
 
-The copula and the fine-tuning runs write
-their results as rows to evidence branches (see
-`workflow/config.yaml`, block `evidence`). This module turns those rows
-into the SI's tables, figures and quoted numbers, so nothing is typed into
-the paper. A result whose rows are not set yet gets a note saying what it
-waits on in place of its table, and `None` in place of its numbers.
+The fine-tuning runs write their results as rows to evidence branches
+(see `workflow/config.yaml`, block `evidence`), and the paper run's
+Ebola analyses write theirs as workflow outputs (`EBOLA_EVIDENCE`). This
+module turns those rows into the SI's tables, figures and quoted
+numbers, so nothing is typed into the paper. A result whose rows are
+not set yet gets a note saying what it waits on in place of its table,
+and `None` in place of its numbers.
 
-- `copula_figure`: the rolling copula against no pairing, by study and
-  level.
-- `rho_medians`: the median rolling rho_p of each walk model.
+- `copula_figure`: the rolling copula against no pairing on the Ebola
+  hub, by level.
+- `rho_medians`: the median rolling rho_p of `randomwalknowcast`.
+- `pairing_numbers`: how the rolling copula changed its scores.
+- `coupling_table` and `coupling_numbers`: Chronos-2's Ebola
+  trajectories under each coupling, against the trajectories as drawn,
+  by level.
+- `renewal_table` and `renewal_numbers`: the renewal variants compared.
 - `realism_figure`: the simulated outbreaks against the data and
   published values.
+- `ablation_numbers`: how each ablation changed the German score.
 - `checkpoint_figure`: relative scores by checkpoint, the German panels of
   each run's progress figure (`paperpipe.progress`).
 """
@@ -36,6 +43,7 @@ from nowcasteval.labels import (
 )
 from nowcastfoundation.live_checkpoint import (
     LIVE_RUN,
+    MODELS,
     checkpoint_table,
     newest,
     summary_table,
@@ -46,9 +54,15 @@ from nowcastfoundation.live_checkpoint import label as checkpoint_label
 from paperpipe.outputs import to_markdown
 
 __all__ = [
+    "ABLATIONS",
     "BIAS_SUBSETS",
     "COMPARISONS",
+    "EBOLA_EVIDENCE",
     "EVIDENCE",
+    "REPORTED",
+    "SHARED",
+    "ablation_numbers",
+    "check_selected",
     "checkpoint_figure",
     "checkpoint_numbers",
     "checkpoint_rows",
@@ -56,12 +70,17 @@ __all__ = [
     "comparison_figure",
     "comparison_rows",
     "copula_figure",
+    "coupling_numbers",
+    "coupling_table",
     "diseases_table",
     "drop_bdbv",
     "live_numbers",
+    "pairing_numbers",
     "realism_figure",
     "realism_numbers",
     "realism_reference",
+    "renewal_numbers",
+    "renewal_table",
     "rho_medians",
     "slots_summary",
     "waiting",
@@ -126,36 +145,27 @@ VALIDATION_LEVELS: Final = ("national", "intermediate", "leaf")
 tables), each reported on its own."""
 
 COMPARISONS: Final = {
-    "slots": (
-        "the slots and no-slots runs' scores by checkpoint",
-        ("all biases", "no biases"),
+    "nobiases": (
+        "the fine-tuned and no attention bias runs' scores by checkpoint",
+        ("Fine-tuned", "No attention biases"),
     ),
-    "delays": (
-        "the full and no-delay runs' scores by checkpoint",
-        ("with delays", "without delays"),
-    ),
-    # The workflow's `realdata` run: German blocks mixed into Run A's
-    # simulations.
-    "realdata": (
-        "the real-data and synthetic fine-tunes' scores",
-        ("synthetic", "synthetic and German"),
-    ),
-    # The workflow's `realonly` run: real data alone (`foundation_real`).
-    "realonly": (
-        "the real-only and synthetic fine-tunes' scores",
-        ("synthetic", "real data alone"),
+    "nodelays": (
+        "the fine-tuned and no delay information runs' scores by checkpoint",
+        ("Fine-tuned", "No delay information"),
     ),
 }
 """Each fine-tuning comparison of the live run with a variant: what it
 waits on until the variant is scored, and the two runs' labels. The
-variant is named by its workflow run (the paper config's `comparisons`)."""
+variant is named by its workflow run (the paper config's `comparisons`).
+The real-data run is none: it trains on the German development half, so
+it is quoted from its held-out scores alone (`outputs.real_finetune_table`)."""
 
 BIAS_SUBSETS: Final = {
-    "sameonly": "same place only",
-    "parentonly": "parent and child only",
+    "sameplace": "Same place only",
+    "parentchild": "Parent and child only",
 }
 """The runs with only some of the attention biases, by their name in the
-paper config's `comparisons`, and their labels. Each joins the slots
+paper config's `comparisons`, and their labels. Each joins the no-biases
 comparison beside the run without biases, rather than being one of its
 own."""
 
@@ -165,12 +175,12 @@ def compared(
 ) -> tuple[list[str], tuple[str, ...]]:
     """Return a comparison's variant runs and the labels of all its runs.
 
-    The live run's label comes first. The slots comparison also takes
+    The live run's label comes first. The no-biases comparison also takes
     each attention bias subset that `pairs` names (`BIAS_SUBSETS`).
     """
     labels = COMPARISONS[name][1]
     others = [pairs[name]]
-    if name == "slots":
+    if name == "nobiases":
         for key, label in BIAS_SUBSETS.items():
             if key in pairs:
                 others.append(pairs[key])
@@ -192,12 +202,18 @@ def _step(label: str) -> int:
     return int(label[1:]) if re.fullmatch(r"n\d+", label) else 0
 
 
-def _on_live_axis(rows: pd.DataFrame, run: str, other: str) -> pd.DataFrame:
+def _on_live_axis(
+    rows: pd.DataFrame,
+    run: str,
+    other: str,
+    selected: Mapping[str, int] | None = None,
+) -> pd.DataFrame:
     """Put a variant trained on no simulations on the live run's axis.
 
     A run on real data alone (the workflow's `data: real`) has steps, not
-    outbreaks, so its rows have none. Its final checkpoint's German rows
-    are repeated at each of the live run's outbreaks, a line to compare
+    outbreaks, so its rows have none. Its reported checkpoint's German
+    rows (`selected`, else its final checkpoint until it is selected) are
+    repeated at each of the live run's outbreaks, a line to compare
     with; its held-out loss, on real blocks, is left out. Any other
     variant's rows are returned as they are.
     """
@@ -205,7 +221,8 @@ def _on_live_axis(rows: pd.DataFrame, run: str, other: str) -> pd.DataFrame:
     if not mine.any() or (rows.loc[mine, "outbreaks"] > 0).any():
         return rows
     labels = rows.loc[mine, "checkpoint"].astype(str).unique()
-    final = max(labels, key=_step)
+    chosen = (selected or {}).get(other)
+    final = max(labels, key=_step) if chosen is None else f"n{chosen}"
     last = rows.loc[
         mine
         & (rows["checkpoint"].astype(str) == final)
@@ -223,6 +240,7 @@ def comparison_rows(
     run: str,
     other: str | Sequence[str],
     labels: Sequence[str],
+    selected: Mapping[str, int] | None = None,
 ) -> pd.DataFrame:
     """Return the live run and its variants, by checkpoint.
 
@@ -231,8 +249,8 @@ def comparison_rows(
     in the layout of `comparison_figure` (`set`, `run`, `outbreaks`,
     `score`). `labels` name `run` and then each run of `other`, one
     variant or several (`compared`). Empty while no variant has a scored
-    checkpoint. A variant on real data alone is its final checkpoint
-    at each of the live run's outbreaks (`_on_live_axis`).
+    checkpoint. A variant on real data alone is its reported checkpoint
+    (`selected`) at each of the live run's outbreaks (`_on_live_axis`).
     """
     others = [other] if isinstance(other, str) else list(other)
     rows = tidy(scores)
@@ -240,7 +258,7 @@ def comparison_rows(
     if not rows["run"].isin(others).any():
         return pd.DataFrame(columns=["set", "run", "outbreaks", "score"])
     for variant in others:
-        rows = _on_live_axis(rows, run, variant)
+        rows = _on_live_axis(rows, run, variant, selected)
     rows = rows.loc[rows["run"].isin(names) & (rows["outbreaks"] > 0)]
     loss = rows.loc[
         (rows["study"] == "held_out") & rows["level"].isin(VALIDATION_LEVELS)
@@ -274,7 +292,7 @@ def slots_summary(
     scores: pd.DataFrame,
     run: str,
     without: str | Sequence[str],
-    labels: Sequence[str] = COMPARISONS["slots"][1],
+    labels: Sequence[str] = COMPARISONS["nobiases"][1],
 ) -> pd.DataFrame:
     """Return zero-shot and each attention bias setup at a shared size.
 
@@ -629,8 +647,6 @@ def diseases_table(diseases: pd.DataFrame) -> pd.DataFrame:
 
 
 EVIDENCE: Final = {
-    "si_copula": "the walks' scores, no pairing against rolling rho_p",
-    "copula_rho": "the walk models' German rho_p by nowcast date",
     "sim_summaries": "per-outbreak summaries of the final grid's simulations",
     "sim_realism": "the German development half's values",
     "sim_diseases": "the published disease values",
@@ -645,17 +661,56 @@ case study and level), `run`, `outbreaks` (the run's checkpoint) and
 `score` (validation loss, or relative WIS or CRPS against
 `randomwalknowcast`)."""
 
+EBOLA_EVIDENCE: Final = {
+    "si_copula": (
+        "randomwalknowcast's Ebola scores, no pairing against rolling rho_p"
+    ),
+    "copula_rho": "randomwalknowcast's Ebola rho_p by origin",
+    "coupling": "Chronos-2's Ebola trajectories scored under each coupling",
+    "renewal_variants": "the renewal variants' Ebola scores",
+}
+"""Each Ebola input and what it waits on until set: the paper run's own
+analyses of the held-out Ebola study (rules pairing_ebola and the
+like), which a development run never reads. Their rows are BDBV rows, so
+`drop_bdbv` leaves them be."""
+
 
 NOT_YET: Final = "(not yet available)"
 """What the paper quotes in place of a number whose rows are not set."""
 
-COPULA_MODELS: Final = ("randomwalk", "randomwalknowcast")
-"""The models that pair their province draws by rho_p."""
+COPULA_MODELS: Final = ("randomwalknowcast",)
+"""The models whose pairing of province draws by rho_p is compared: the
+walk submitted to the Ebola hub (`randomwalk` is not submitted)."""
+
+TRANSITIONAL_RHO: Final = {
+    "randomwalk": {"rho_p": NOT_YET, "fallback": NOT_YET}
+}
+"""TRANSITIONAL: rho keys main's paper text still reads; no study
+makes them, so they read as not yet available."""
 
 QUOTED: Final = {
     "rho": {
-        m: {"rho_p": NOT_YET, "origins": NOT_YET, "fallback": NOT_YET}
+        **{
+            m: {"rho_p": NOT_YET, "origins": NOT_YET, "fallback": NOT_YET}
+            for m in COPULA_MODELS
+        },
+        **TRANSITIONAL_RHO,
+    },
+    "pairing": {
+        m: {"national_crps": NOT_YET, "provinces_energy": NOT_YET}
         for m in COPULA_MODELS
+    },
+    "coupling": {
+        level: {"independent": NOT_YET, "comonotone": NOT_YET}
+        for level in ("national", "provinces", "zones")
+    },
+    "renewal": {
+        name: {
+            key: NOT_YET
+            for level in ("national", "provinces", "zones")
+            for key in (level, f"{level}_change")
+        }
+        for name in ("bvd", "pooling")
     },
     "realism": {
         "zero_share": {"sim_q95": NOT_YET, "Germany_states": NOT_YET},
@@ -665,13 +720,11 @@ QUOTED: Final = {
 """The numbers the paper quotes, as they read until their rows exist."""
 
 
-COPULA_STUDIES: Final = {
-    "germany": "Germany",
-    "synthetic": "Synthetic",
-}
-"""The copula figure's studies, in its row order, all on development data."""
+COPULA_STUDIES: Final = {"bdbv": "Ebola"}
+"""The copula figure's studies, in its row order: the Ebola hub only, by
+its rows' study (`bdbvhub.pairing`)."""
 
-COPULA_LEVELS: Final = ("national", "provinces", "states")
+COPULA_LEVELS: Final = ("national", "provinces")
 """The levels the copula changes: the country, which is the sum of the
 provinces (or states), and the provinces themselves. Zones are not
 paired."""
@@ -687,15 +740,18 @@ on log counts of the level's places and weeks as one vector."""
 
 
 def rho_medians(rho: pd.DataFrame) -> dict:
-    """Return each walk model's median rolling rho_p between German states.
+    """Return the median rolling rho_p between provinces of `COPULA_MODELS`.
 
-    `rho` has the walk models' German rows (`nowcasteval.pairing.
+    `rho` has the walk models' Ebola rows (`nowcasteval.pairing.
     RHO_COLUMNS`): `model`, `origin`, `level`, `n_scores`,
-    `rho_provinces`, `n_pairs` and `fallback`, one per task. Only the
-    states tasks count, as rho_p pairs provinces. Tasks that fell back to
-    the prior for want of pairs are counted, not in the median.
+    `rho_provinces`, `n_pairs` and `fallback`, one per origin. Only the
+    provinces rows count, as rho_p pairs provinces. Origins that fell
+    back to the prior for want of pairs are counted, not in the median.
+    Other models' rows are left out.
     """
-    rho = rho.loc[rho["level"] == "states"]
+    rho = rho.loc[
+        (rho["level"] == "provinces") & rho["model"].isin(COPULA_MODELS)
+    ]
     fallback = rho["fallback"].astype(str).str.lower() == "true"
     out: dict = {}
     for model, g in rho.groupby("model", sort=False):
@@ -709,12 +765,262 @@ def rho_medians(rho: pd.DataFrame) -> dict:
     return out
 
 
+def _change(ratio: float) -> str:
+    """Return a ratio as the signed percentage change it is."""
+    return f"{100 * (ratio - 1):+.1f}%"
+
+
+def pairing_numbers(rows: pd.DataFrame) -> dict:
+    """Return how the rolling copula changed `COPULA_MODELS`' scores.
+
+    `rows` are `summarise_pairing`'s (`copula_figure`). For each model,
+    `national_crps` is the change in the CRPS of the national sum and
+    `provinces_energy` in the energy score of the provinces on log
+    counts, rolling against no pairing, as signed percentages.
+    """
+    out = {m: dict(v) for m, v in QUOTED["pairing"].items()}
+    picks = {
+        "national_crps": ("national", "cell", "crps"),
+        "provinces_energy": ("provinces", "joint", "log_energy"),
+    }
+    rows = rows.loc[rows["model"].isin(COPULA_MODELS)]
+    for model, g in rows.groupby("model"):
+        node = out[str(model)]
+        for key, (level, target, metric) in picks.items():
+            one = g.loc[
+                (g["level"] == level)
+                & (g["target"] == target)
+                & (g["metric"] == metric)
+            ].set_index("variant")["value"]
+            if {"off", "rolling"} <= set(one.index):
+                node[key] = _change(float(one["rolling"] / one["off"]))
+    return out
+
+
+COUPLING_LABELS: Final = {
+    "online": "As drawn (online coupling)",
+    "independent": "Independent",
+    "comonotone": "Comonotone",
+}
+"""The couplings of Chronos-2's Ebola trajectories (`paperpipe.coupling`),
+the trajectories as drawn first."""
+
+COUPLING_LEVELS: Final = ("national", "provinces", "zones")
+"""The levels the coupling is scored at, each on its own cells."""
+
+COUPLING_SCORES: Final = {
+    "energy": "ES",
+    "log_energy": "ES (log)",
+    "sum_crps": "CRPS of nowcast sums",
+}
+"""The coupling table's scores (`nowcasteval.coupling.summary`)."""
+
+COUPLING_MODEL: Final = "foundation"
+"""The model whose coupling the paper quotes: the fine-tuned Chronos-2,
+from the release backtest (it is not submitted to the hub)."""
+
+
+def coupling_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Return each coupling's scores relative to the drawn ones, by level.
+
+    `rows` are `paperpipe.coupling.ebola_coupling`'s summary against
+    `online`, the trajectories as drawn, within each level: each score
+    cell is the ratio of means with its 90% bootstrap interval over
+    origins, and `Coverage of nowcast sums` the mean 90% coverage of each
+    place's nowcast sum.
+    """
+    rows = rows.loc[
+        rows["coupling"].isin(list(COUPLING_LABELS))
+        & rows["score"].isin(list(COUPLING_SCORES))
+        & rows["level"].isin(COUPLING_LEVELS)
+    ]
+    order = list(COUPLING_LABELS)
+    out = []
+    for (model, level, coupling), g in rows.groupby(
+        ["model", "level", "coupling"]
+    ):
+        cells = {
+            r.score: f"{r.ratio:.3f} [{r.lower:.3f}, {r.upper:.3f}]"
+            for r in g.itertuples()
+        }
+        out.append(
+            {
+                "model": model,
+                "_level": COUPLING_LEVELS.index(str(level)),
+                "_order": order.index(str(coupling)),
+                "Level": str(level).capitalize(),
+                "Coupling": COUPLING_LABELS[str(coupling)],
+                **{
+                    name: cells[s]
+                    for s, name in COUPLING_SCORES.items()
+                    if s in cells
+                },
+                "Coverage of nowcast sums": f"{g['cover90'].iloc[0]:.2f}",
+                "Origins": int(g["n_origins"].max()),
+            }
+        )
+    table = pd.DataFrame(out).sort_values(["model", "_level", "_order"])
+    return table.drop(columns=["_level", "_order"]).reset_index(drop=True)
+
+
+def coupling_numbers(rows: pd.DataFrame) -> dict:
+    """Return how each bound changed the quoted model's energy score.
+
+    For each of `COUPLING_LEVELS`, the change in the energy score on log
+    counts of independent cells and of comonotone trajectories against
+    the trajectories as drawn, as signed percentages (`QUOTED`'s where
+    the model has no rows at a level).
+    """
+    out = {level: dict(v) for level, v in QUOTED["coupling"].items()}
+    mine = rows.loc[
+        (rows["model"] == COUPLING_MODEL) & (rows["score"] == "log_energy")
+    ]
+    for level, node in out.items():
+        one = mine.loc[mine["level"] == level].set_index("coupling")["ratio"]
+        for coupling in node:
+            if coupling in one.index:
+                node[coupling] = _change(float(one[coupling]))
+    return out
+
+
+ABLATIONS: Final = ("nobiases", "sameplace", "parentchild", "nodelays")
+"""The ablation runs the paper quotes against the live run, by their name
+in the paper config's `comparisons`."""
+
+
+REPORTED: Final = "reported"
+"""`<name>_checkpoint` of an ablation taken at each run's reported
+checkpoint."""
+
+SHARED: Final = "last shared, not selected"
+"""`<name>_checkpoint` of an ablation taken, before any selection, at the
+most simulations both runs have scored: a development number, never the
+reported checkpoint."""
+
+
+def check_selected(
+    selected: Mapping[str, int],
+    run: str = LIVE_RUN,
+    pairs: Mapping[str, str] | None = None,
+) -> None:
+    """Raise unless the live run and every ablation run are selected.
+
+    A paper run quotes each of `ABLATIONS` that `pairs` names at each
+    run's reported checkpoint (`ablation_numbers`), so it needs the
+    selection record of `run` and of each ablation's run.
+    """
+    wanted = [run] + [
+        pairs[name] for name in ABLATIONS if name in (pairs or {})
+    ]
+    missing = [r for r in dict.fromkeys(wanted) if r not in selected]
+    if missing:
+        raise ValueError(
+            "The paper run quotes each run at its reported checkpoint, but "
+            + ", ".join(missing)
+            + " has no selection record; run the workflow's "
+            "select_checkpoint rule."
+        )
+
+
+def ablation_numbers(
+    scores: pd.DataFrame | None,
+    run: str = LIVE_RUN,
+    pairs: Mapping[str, str] | None = None,
+    selected: Mapping[str, int] | None = None,
+) -> dict:
+    """Return how each ablation changed the German development score.
+
+    For each of `ABLATIONS` that `pairs` names, the change in the national
+    German relative WIS of its run against the live run's (`tidy`'s
+    `rel`), as a signed percentage, with the ablation's simulations as
+    `<name>_simulations` and which checkpoints they are as
+    `<name>_checkpoint`. Once runs are `selected` (each run's reported
+    checkpoint, by its simulations), each run is taken at its own
+    reported checkpoint (`REPORTED`), and an ablation whose run or the
+    live run is not yet selected reads `NOT_YET`. With no selections at
+    all, while the runs train, both are taken at the most simulations
+    both have scored (`SHARED`); a paper run never is
+    (`check_selected`). An ablation with no such checkpoint reads
+    `NOT_YET`.
+    """
+    out: dict = {}
+    for name in ABLATIONS:
+        out[name] = NOT_YET
+        out[f"{name}_simulations"] = NOT_YET
+        out[f"{name}_checkpoint"] = NOT_YET
+    if scores is None:
+        return out
+    rows = tidy(scores)
+    rows = rows.loc[
+        (rows["study"] == "germany")
+        & (rows["level"] == "national")
+        & (rows["outbreaks"] > 0)
+    ].dropna(subset=["rel"])
+    if "model" in rows:
+        rows = rows.loc[rows["model"] == MODELS[0]]
+    live = rows.loc[rows["run"] == run].groupby("outbreaks")["rel"].first()
+    for name in ABLATIONS:
+        other = (pairs or {}).get(name)
+        if other is None:
+            continue
+        mine = rows.loc[rows["run"] == other].groupby("outbreaks")["rel"]
+        mine = mine.first()
+        if selected:
+            ours, theirs = selected.get(run), selected.get(other)
+            if ours not in live.index or theirs not in mine.index:
+                continue
+        else:
+            shared = sorted(set(live.index) & set(mine.index))
+            if not shared:
+                continue
+            ours = theirs = shared[-1]
+        out[name] = _change(float(mine[theirs] / live[ours]))
+        out[f"{name}_simulations"] = f"{int(theirs):,}"
+        out[f"{name}_checkpoint"] = REPORTED if selected else SHARED
+    return out
+
+
+RENEWAL_LABELS: Final = {
+    "bvd": "With BVDOutbreakSize against without",
+    "pooling": "Pooled against each zone alone",
+}
+"""Each renewal comparison (`paperpipe.renewal.RENEWAL_PAIRS`)."""
+
+
+def renewal_table(rows: pd.DataFrame) -> pd.DataFrame:
+    """Return the renewal comparisons as the SI shows them."""
+    return pd.DataFrame(
+        {
+            "Comparison": rows["comparison"].map(RENEWAL_LABELS),
+            "Level": rows["level"].str.capitalize(),
+            "Relative WIS": rows["rel_score"],
+            "Relative WIS (log)": rows["rel_log_score"],
+            "Forecasts": rows["n"].astype(int),
+        }
+    )
+
+
+def renewal_numbers(rows: pd.DataFrame) -> dict:
+    """Return each renewal comparison's relative WIS by level.
+
+    Each level's ratio to two decimals and, as `<level>_change`, the
+    signed percentage change it is (`QUOTED`'s where a level has no row).
+    """
+    out = {k: dict(v) for k, v in QUOTED["renewal"].items()}
+    for r in rows.itertuples():
+        node = out.setdefault(str(r.comparison), {})
+        node[str(r.level)] = round(float(r.rel_score), 2)
+        node[f"{r.level}_change"] = _change(float(r.rel_score))
+    return out
+
+
 def copula_figure(rows: pd.DataFrame) -> Figure:
     """Plot each score of the rolling copula relative to no pairing.
 
     One panel per study and level in `COPULA_LEVELS`, never pooled across
     levels. Each panel gives the ratio rolling / off of every score in
-    `COPULA_METRICS`, one marker per model, with 1 no pairing. `rows` are
+    `COPULA_METRICS`, one marker per model in `COPULA_MODELS`, with 1 no
+    pairing. `rows` are
     `evaluation.pairing.summarise_pairing`'s: `study`, `level`, `model`,
     `variant` (`off` or `rolling`), `target`, `metric`, `value` and `n`.
     """
@@ -722,6 +1028,7 @@ def copula_figure(rows: pd.DataFrame) -> Figure:
     rows = rows.loc[
         rows["metric"].isin(list(COPULA_METRICS))
         & rows["level"].isin(COPULA_LEVELS)
+        & rows["model"].isin(COPULA_MODELS)
     ]
     wide = rows.pivot_table(
         index=["study", "level", "model", "metric"],
@@ -839,13 +1146,15 @@ def write_evidence(
     out_yml: Path,
     run: str = LIVE_RUN,
     comparisons: Mapping[str, str] | None = None,
+    selected: Mapping[str, int] | None = None,
 ) -> dict:
     """Write every evidence table and figure, and the numbers they quote.
 
     Parameters
     ----------
     paths : mapping
-        `EVIDENCE` name to its file, or None while it is not set.
+        `EVIDENCE` or `EBOLA_EVIDENCE` name to its file; a name missing
+        or None is not set.
     si_dir, fig_dir : pathlib.Path
         Folders for the SI tables and figures.
     out_yml : pathlib.Path
@@ -857,6 +1166,9 @@ def write_evidence(
         `COMPARISONS` name to the variant run compared with `run`; a
         comparison not named, or whose variant has no scored checkpoint,
         waits.
+    selected : mapping, optional
+        Each run's reported checkpoint, by its simulations
+        (`nowcastfoundation.selection`), which the ablations quote.
 
     Returns
     -------
@@ -865,9 +1177,9 @@ def write_evidence(
     """
     si_dir.mkdir(parents=True, exist_ok=True)
     fig_dir.mkdir(parents=True, exist_ok=True)
-    data = {name: _read(paths, name) for name in EVIDENCE}
+    data = {name: _read(paths, name) for name in EVIDENCE | EBOLA_EVIDENCE}
     for name, frame in data.items():
-        if frame is not None and name != "sim_realism":
+        if frame is not None and name in EVIDENCE and name != "sim_realism":
             kept = drop_bdbv(frame)
             data[name] = None if kept.empty else kept
     raw = data["checkpoint_scores"]
@@ -875,9 +1187,15 @@ def write_evidence(
     for name in COMPARISONS:
         rows = None
         if raw is not None and name in pairs:
-            rows = comparison_rows(raw, run, *compared(name, pairs))
+            rows = comparison_rows(
+                raw, run, *compared(name, pairs), selected=selected
+            )
         data[f"compare_{name}"] = None if rows is None or rows.empty else rows
-    waits = EVIDENCE | {f"compare_{n}": d for n, (d, _) in COMPARISONS.items()}
+    waits = (
+        EVIDENCE
+        | EBOLA_EVIDENCE
+        | {f"compare_{n}": d for n, (d, _) in COMPARISONS.items()}
+    )
 
     def table(name: str, frame: pd.DataFrame | None, needs: list[str]) -> None:
         # Rows for another study only still leave this one waiting.
@@ -908,6 +1226,18 @@ def write_evidence(
         None if cop is None else copula_figure(cop),
         ["si_copula"],
     )
+    coupling = data["coupling"]
+    table(
+        "coupling",
+        None if coupling is None else coupling_table(coupling),
+        ["coupling"],
+    )
+    renewal = data["renewal_variants"]
+    table(
+        "renewal-variants",
+        None if renewal is None else renewal_table(renewal),
+        ["renewal_variants"],
+    )
     dis = data["sim_diseases"]
     table(
         "sim-diseases",
@@ -928,16 +1258,16 @@ def write_evidence(
     table(
         "slots-summary",
         None
-        if data["compare_slots"] is None
-        else slots_summary(raw, run, *compared("slots", pairs)),
-        ["compare_slots"],
+        if data["compare_nobiases"] is None
+        else slots_summary(raw, run, *compared("nobiases", pairs)),
+        ["compare_nobiases"],
     )
     table(
         "block-combinations",
         data["block_combinations"],
         ["block_combinations"],
     )
-    for name in ("slots", "delays", "realdata", "realonly", "daily"):
+    for name in ("nobiases", "nodelays", "daily"):
         rows = data[f"compare_{name}"]
         figure(
             f"compare-{name}",
@@ -953,9 +1283,27 @@ def write_evidence(
     rho = data["copula_rho"]
     numbers = {
         "evidence": {
-            "rho": QUOTED["rho"] if rho is None else rho_medians(rho),
+            "rho": (
+                QUOTED["rho"]
+                if rho is None
+                else {**rho_medians(rho), **TRANSITIONAL_RHO}
+            ),
+            "pairing": (
+                QUOTED["pairing"] if cop is None else pairing_numbers(cop)
+            ),
+            "coupling": (
+                QUOTED["coupling"]
+                if coupling is None
+                else coupling_numbers(coupling)
+            ),
+            "renewal": (
+                QUOTED["renewal"]
+                if renewal is None
+                else renewal_numbers(renewal)
+            ),
             "checkpoints": (None if ckpt is None else checkpoint_numbers(ckpt)),
             "live": live_numbers(raw, run),
+            "ablations": ablation_numbers(raw, run, pairs, selected),
             "realism": (
                 QUOTED["realism"] if ref is None else realism_numbers(ref)
             ),

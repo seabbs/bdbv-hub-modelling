@@ -89,7 +89,8 @@ def germany(triangle: Path, split: str) -> pd.DataFrame:
     """Return the German development half's series statistics.
 
     Reference dates from `DEV_FIRST` to the day before `split`. Delay
-    quantiles are within 80 days; `after_80_share` is the rest. One row
+    quantiles are within 80 days; `after_80_share` (`gs.series_stats`,
+    read for the simulations too) is the rest. One row
     per statistic: the national series, and the medians over states and
     over age groups.
     """
@@ -104,12 +105,6 @@ def germany(triangle: Path, split: str) -> pd.DataFrame:
             for k, v in gs.series_stats(within).items()
             if k.startswith("delay_q")
         }
-        total = c["count"].sum()
-        s["after_80_share"] = (
-            float(c.loc[c["delay"] > 80, "count"].sum() / total)
-            if total > 0
-            else np.nan
-        )
         if loc == "DE" and age == "00+":
             kind = "national"
         elif age == "00+":
@@ -281,6 +276,24 @@ def _sum(x: object) -> float:
     return float(x)
 
 
+def report_weekdays_n(d: pd.DataFrame) -> pd.Series:
+    """Return each outbreak's weekdays with reports.
+
+    Independent strata that report on different days are `mixed`: the
+    outbreak reports on as many weekdays as its most frequent stratum
+    (`stratum_report_weekdays`, strata `|` separated).
+    """
+    days = d.get("report_weekdays", pd.Series("all", index=d.index)).astype(str)
+    own = d.get("stratum_report_weekdays", pd.Series("", index=d.index))
+    days = days.where(days != "mixed", own.astype(str))
+    return days.map(
+        lambda x: max(
+            7 if s in ("all", "nan", "") else len(s.split(";"))
+            for s in x.split("|")
+        )
+    )
+
+
 def derived(d: pd.DataFrame) -> pd.DataFrame:
     """Add the columns the report reads that the summaries do not have."""
     d = d.copy()
@@ -290,10 +303,7 @@ def derived(d: pd.DataFrame) -> pd.DataFrame:
     d["population_total"] = d.get(
         "population", pd.Series(np.nan, index=d.index)
     ).map(_sum)
-    days = d.get("report_weekdays", pd.Series("all", index=d.index)).astype(str)
-    d["report_weekdays_n"] = days.map(
-        lambda s: 7 if s in ("all", "nan") else len(s.split(";"))
-    )
+    d["report_weekdays_n"] = report_weekdays_n(d)
     d["sparse_reporting"] = d["report_weekdays_n"] <= 2
     d["max_delay_days"] = pd.to_numeric(d.get("max_delay"), errors="coerce")
     d["leaves"] = d.get("n_places", 1) * d.get("n_ages", 1)
@@ -904,6 +914,7 @@ LAYERS = [
                 None,
                 False,
             ),
+            ("withdrawn", "Share of the final count withdrawn", None, False),
         ],
         [
             "report_days",

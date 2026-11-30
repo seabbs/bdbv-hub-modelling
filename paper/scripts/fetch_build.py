@@ -8,11 +8,18 @@ paper-build.tar.gz of the `paper-build` release. This replaces
 `<paper>/build/` with it, so Quarto renders the paper without running its
 workflow. The repository is public, so no token is needed. Standard
 library only.
+
+A build a local paper run made (`<paper>/build/results.yml`) is the local
+output and is kept, as the output source says: BDBV_OUTPUT_SOURCE
+`local-then-release` (the default) keeps it and downloads only when there
+is none, `release` always downloads, and `local` never does
+(`nowcastutils.endpoints`, whose settings this reads without importing).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 import tarfile
@@ -45,6 +52,17 @@ def fetch(url: str, paper: Path) -> Path:
     return build
 
 
+SOURCE_ENV = "BDBV_OUTPUT_SOURCE"
+"""The output source (`nowcastutils.endpoints.SOURCE_ENV`).
+
+This script runs without the project's packages (`uv run --no-project`),
+so it keeps its own copy; a test checks it matches.
+"""
+
+DEFAULT_SOURCE = "local-then-release"
+"""The default output source (`nowcastutils.endpoints.DEFAULT_SOURCE`)."""
+
+
 def main(argv: list[str]) -> int:
     """Fetch the build; return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -53,6 +71,18 @@ def main(argv: list[str]) -> int:
         "--paper", type=Path, default=Path(__file__).resolve().parents[1]
     )
     args = parser.parse_args(argv)
+    mode = os.environ.get(SOURCE_ENV) or DEFAULT_SOURCE
+    local = args.paper / "build"
+    if mode != "release" and (local / "results.yml").is_file():
+        print(f"The paper's inputs are the local build in {local}.")
+        return 0
+    if mode == "local":
+        print(
+            f"No local build in {local}, and the output source is local "
+            f"only ({SOURCE_ENV}).",
+            file=sys.stderr,
+        )
+        return 1
     build = fetch(args.url, args.paper)
     print(f"The paper's inputs are in {build}, from {args.url}")
     return 0

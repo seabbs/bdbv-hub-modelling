@@ -1,6 +1,7 @@
 """Each Taskfile lives beside its code; the root only includes them."""
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -38,7 +39,7 @@ MOVED = {
     "plots": "bdbvhub:plots",
     "simulate": "workflow:simulate",
     "push": "workflow:push",
-    "release": "workflow:release",
+    "release": "workflow:release-sims",
     "finetune": "workflow:finetune",
     "publish": "workflow:publish",
     "score": "workflow:score",
@@ -182,3 +183,194 @@ def test_a_task_runs_at_the_repository_root_from_anywhere(where, task):
     assert out.returncode == 0, out.stderr
     after = {p for p in ROOT.rglob("home") if ".venv" not in p.parts}
     assert after == before
+
+
+@pytest.mark.parametrize(
+    ("task", "command"),
+    [
+        (
+            ["workflow:paper-inputs"],
+            "paper_run.py --targets paper_inputs",
+        ),
+        (["workflow:paper"], "paper_run.py development"),
+        (["workflow:paper", "MODE=paper"], "paper_run.py paper"),
+        (["workflow:finetune-realdata"], "finetune_realdata"),
+        (["workflow:render"], "--targets render --config render=development"),
+        (
+            ["workflow:render", "MODE=paper"],
+            "--targets render --config render=paper",
+        ),
+    ],
+)
+def test_each_paper_step_has_a_workflow_task(task, command):
+    # The stored inputs, the real-data run, the paper in either mode and
+    # its render each have a command beside the other workflow targets.
+    out = subprocess.run(
+        ["task", "--dry", *task],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert command in out.stdout + out.stderr
+
+
+def test_no_scheduled_tick_runs_the_paper():
+    # The paper's tasks are run by hand: a tick never reads held-out data.
+    from flowlib import schedule
+
+    for target in ("paper", "paper_inputs", "finetune_realdata"):
+        assert target not in schedule.TARGETS
+
+
+def test_every_workflow_task_is_in_the_readme():
+    # Each stage is run by hand, so each task has a desc and a line in
+    # workflow/README.md.
+    readme = (ROOT / "workflow" / "README.md").read_text()
+    tasks = {n: t for n, t in _tasks().items() if n.startswith("workflow:")}
+    assert [n for n, t in tasks.items() if not t["desc"]] == []
+    missing = [
+        n
+        for n in tasks
+        if not re.search(rf"task {re.escape(n)}(?![\w-])", readme)
+    ]
+    assert missing == []
+
+
+@pytest.mark.parametrize(
+    ("task", "has", "lacks"),
+    [
+        (
+            ["workflow:publish-hf", "CK=n4800"],
+            [
+                "runs/finetuned/train/n4800/huggingface.json",
+                # It never simulates or trains to reach the checkpoint.
+                'n4800/settings.json" ||',
+            ],
+            ["huggingface-upload.yaml"],
+        ),
+        (
+            ["workflow:publish-hf", "CK=n100", "RUN=nodelays", "UPLOAD=true"],
+            [
+                "runs/nodelays/train/n100/huggingface.json",
+                "--configfile workflow/huggingface-upload.yaml",
+            ],
+            [],
+        ),
+        (
+            ["submission:foundation-dry"],
+            ["packages/bdbvsubmission/steps/foundation_dry.sh"],
+            [],
+        ),
+        (
+            ["submission:foundation-dry", "HASH=slots-abc"],
+            ["HASH=slots-abc", "steps/foundation_dry.sh"],
+            [],
+        ),
+    ],
+)
+def test_the_manual_release_steps_are_dry_runs_by_default(task, has, lacks):
+    # Publishing to the Hugging Face Hub and the fine-tuned
+    # Chronos-2 hub track are run by hand: the Hub upload only
+    # with UPLOAD=true, and the track always a dry run.
+    out = subprocess.run(
+        ["task", "--dry", *task],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    text = out.stdout + out.stderr
+    assert [h for h in has if h not in text] == []
+    assert [x for x in lacks if x in text] == []
+
+
+def test_publish_hf_needs_a_checkpoint():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:publish-hf"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode != 0
+
+
+def test_the_upload_overlay_only_turns_the_dry_run_off():
+    import yaml
+
+    overlay = ROOT / "workflow" / "huggingface-upload.yaml"
+    assert yaml.safe_load(overlay.read_text()) == {
+        "huggingface": {"dry_run": False}
+    }
+
+
+@pytest.mark.parametrize(
+    ("task", "command"),
+    [
+        (["workflow:release-sims", "ROUNDS=34"], "release_endpoint.py sims 34"),
+        (
+            ["workflow:release-checkpoint", "RUN=finetuned", "FORCE=1"],
+            "release_endpoint.py checkpoint finetuned --force",
+        ),
+        (
+            ["workflow:release-chronos-main", "DRY_RUN=1"],
+            "release_endpoint.py chronos-main  --dry-run",
+        ),
+        (
+            ["workflow:release-paper-inputs", "SETS=germany"],
+            "paperpipe.stored release germany",
+        ),
+    ],
+)
+def test_each_release_is_a_task_of_its_own(task, command):
+    # Uploading is only ever one of these, by hand, with FORCE and DRY_RUN.
+    out = subprocess.run(
+        ["task", "--dry", *task], cwd=ROOT, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    assert command in " ".join((out.stdout + out.stderr).split("\n"))
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "workflow:release-sims",
+        "workflow:release-checkpoint",
+        "workflow:release-chronos-main",
+        "workflow:release-paper-inputs",
+    ],
+)
+@pytest.mark.parametrize(
+    ("given", "has", "lacks"),
+    [
+        ([], [], ["--force", "--dry-run"]),
+        (["FORCE=0", "DRY_RUN=false"], [], ["--force", "--dry-run"]),
+        (["FORCE=1", "DRY_RUN=1"], ["--force", "--dry-run"], []),
+    ],
+)
+def test_a_release_forces_or_dry_runs_only_with_1(task, given, has, lacks):
+    # FORCE=0 or DRY_RUN=false is not a request: only 1 is.
+    out = subprocess.run(
+        ["task", "--dry", task, "ROUNDS=34", "RUN=finetuned", *given],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    text = out.stdout + out.stderr
+    assert [h for h in has if h not in text] == []
+    assert [x for x in lacks if x in text] == []
+
+
+def test_release_paper_inputs_names_no_set_unless_given():
+    # With no SETS, paperpipe.stored releases every staged set itself.
+    out = subprocess.run(
+        ["task", "--dry", "workflow:release-paper-inputs"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    text = " ".join((out.stdout + out.stderr).split())
+    assert "paperpipe.stored release" in text
+    assert "synthetic" not in text

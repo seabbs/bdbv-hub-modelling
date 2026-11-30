@@ -158,6 +158,21 @@ def test_training_seeds_are_the_seed_file_s_else_the_rounds(tmp_path):
     assert segments.training_seeds(tmp_path / "s.txt", [2], of) == [5, 3]
 
 
+def test_training_seeds_never_include_validation_or_test_seeds(tmp_path):
+    def of(r):
+        return [r * 10, r * 10 + 1]
+
+    # Disjoint: the seeds as before.
+    assert segments.training_seeds(None, [2], of, held=[30, 31]) == [20, 21]
+    # A round's seeds that are held out fail.
+    with pytest.raises(ValueError, match="21"):
+        segments.training_seeds(None, [2], of, held=[21])
+    # So does a seed file that lists one.
+    (tmp_path / "s.txt").write_text("5\n31\n")
+    with pytest.raises(ValueError, match="31"):
+        segments.training_seeds(tmp_path / "s.txt", [2], of, held=[30, 31])
+
+
 def test_available_seeds_stop_at_the_first_unlisted_batch():
     order, held = [1, 2, 3, 4], [9]
     assert segments.available_seeds(order, held, None) == order

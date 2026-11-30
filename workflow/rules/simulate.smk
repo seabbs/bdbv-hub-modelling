@@ -11,8 +11,9 @@
 # and `round_ready` writes the seed lists and READY last. Every
 # simulation is kept: the QC only records summaries (qc/).
 #
-# Targets: `simulate` (the rounds in `rounds`), and the opt-in `release`,
-# which uploads each batch to the release sims-r<r>. Opt-in too:
+# Target: `simulate` (the rounds in `rounds`). No rule uploads: `task
+# workflow:release-sims` uploads each recorded batch to the release
+# sims-r<r> on purpose (workflow/scripts/release_endpoint.py). Opt-in:
 # <ROOT>/rounds/bench/simulator-<cpu|cuda>-n<n>-s<seed>.json, the
 # simulator's benchmark on one seeded batch of the grid
 # (nowcastfoundation.simulator.bench).
@@ -207,52 +208,6 @@ rule round_ready:
         mark_ready(input, output, params, wildcards)
 
 
-# Refuses to upload into the release of an earlier grid's round
-# (`retired_rounds`, flowlib.grids).
-GRID_GUARD = """
-        if [ "{params.owner}" = retired ]; then
-            echo "{params.tag} holds an earlier grid's batches: not uploading"
-            exit 1
-        fi
-"""
-
-
-rule release_batch:
-    # Opt-in (target `release`): uploads a batch to the release sims-r<r>,
-    # so another machine can train on it before the round ends.
-    input:
-        unpack(batch_files),
-        record=rules.batch_record.output,
-    output:
-        touch(f"{ROUNDS_DIR}/r{{round}}/released/{{seed}}.done"),
-    log:
-        f"{ROUNDS_DIR}/r{{round}}/logs/release-{{seed}}.log",
-    localrule: True
-    conda:
-        TOOLS_ENV
-    params:
-        repo=SIM["repo"],
-        tag="sims-r{round}",
-        owner=release_owner,
-        counts=rules.simulate_batch.output.counts,
-        settings=rules.simulate_batch.output.settings,
-    shell:
-        """
-        exec >{log} 2>&1
-        """
-        + GRID_GUARD
-        + """
-        gh release view {params.tag} -R {params.repo} >/dev/null 2>&1 \
-            || gh release create {params.tag} -R {params.repo} --prerelease \
-                --title "Simulations, round {wildcards.round}" \
-                --notes "Fine-tuning simulations of round {wildcards.round}, one batch per asset, with their manifest rows." \
-                >/dev/null 2>&1 \
-            || gh release view {params.tag} -R {params.repo} >/dev/null
-        gh release upload {params.tag} -R {params.repo} --clobber \
-            {params.counts} {params.settings} {input.record}
-        """
-
-
 rule push_batch:
     # A helping host's batch, sent to the rounds host's round: its files,
     # then its manifest row (flowlib.hosts.push).
@@ -287,15 +242,3 @@ rule push:
 rule simulate:
     input:
         expand(f"{ROUNDS_DIR}/r{{round}}/READY", round=config["rounds"]),
-
-
-rule release:
-    input:
-        # Never an earlier grid's round: its release holds that grid's
-        # batches.
-        release_check,
-        [
-            f"{ROUNDS_DIR}/r{r}/released/{s}.done"
-            for r in config["rounds"]
-            for s in seeds_of(r)
-        ],

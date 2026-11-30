@@ -29,9 +29,9 @@ task paper TARGET=paper    # the paper run, with the held-out data
 
 CI runs the same steps (`python3 workflow/scripts/paper_run.py --render development --pages`, [`paper_run.py`](../workflow/scripts/paper_run.py)), with [`workflow/pages.yaml`](workflow/pages.yaml) over the config.
 That never runs the simulations, fine-tuning runs and their scores, which the workflow's hosts make.
-The hosts publish their development outputs instead, each set (`synthetic`, `finetune`, `simulations`, `germany`) as a `paper-<set>-<hash>` release once per version, and name it the set's current one in the release `paper-<set>-main` (`snakemake -s workflow/Snakefile paper_inputs`, [`paperpipe/stored.py`](paperpipe/stored.py)).
-CI fetches the release each `paper-<set>-main` names and reads its files as inputs; a set never promoted leaves its results saying what they wait on.
-Publishing refuses any held-out synthetic seed, held-out German date or Ebola row.
+The hosts stage their development outputs instead, each set (`synthetic`, `finetune`, `simulations`, `germany`) under the local root as `paper-<set>/paper-inputs.tar.gz` (`task workflow:paper-inputs`, [`paperpipe/stored.py`](paperpipe/stored.py)), and release a set to `paper-<set>` by hand (`task workflow:release-paper-inputs`, which replaces a release only with `FORCE=1`).
+The paper reads a staged set first, then the release `paper-<set>`, then the release the set's old pointer `paper-<set>-main` names; CI reads releases only. A set found nowhere leaves its results saying what they wait on.
+Staging refuses any held-out synthetic seed, held-out German date or Ebola row.
 It runs the target's missing steps, renders the paper as HTML and PDF and copies it into `docs/paper/`.
 `CORES=8 task paper`, or `CORES` in `config/local.env`, sets Snakemake's cores (4 by default).
 From `paper/`, `task pipeline:dev`, `task pipeline:paper` and `task render` run the steps one at a time.
@@ -41,7 +41,7 @@ flowchart LR
   sim[Simulate] --> ft[Fine-tune] --> fc[Forecast] --> sc[Score] --> fig[Figures and tables] --> paper[Paper]
 ```
 
-Simulation and fine-tuning run locally, not on CI, and publish each checkpoint as a `chronos-ft-<hash>` release.
+Simulation and fine-tuning run locally, not on CI, and stage each checkpoint locally; a run's final checkpoint is released by hand as `checkpoint-<run>`.
 A round's simulations are made on a CPU host (`task workflow:simulate`) and trained on a GPU (`task workflow:finetune`) by the Snakemake workflow in [`workflow/`](../workflow/README.md).
 Everything from forecasting on runs in this workflow, locally or on CI.
 
@@ -80,7 +80,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 <details>
 <summary>How the held-out data are protected</summary>
 
-- BDBV (Ebola) is held out from the fine-tuned model's development.
+- BDBV (Ebola) data up to now are used in development: the workflow's BDBV check scores each released fine-tuned checkpoint on the BDBV releases (`ft_check_released`), and the real-data run trains on them (`realdata_blocks_bdbv`).
   We did not tune the training grid, recipe or settings on BDBV scores.
   The Ebola case study is run once, after the models are finalised, as held-out evaluation, and development builds skip it.
   It is not blind.
@@ -92,6 +92,11 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 - The German held-out benchmark rule runs only for the `paper` target.
 - The `table` rule fails if a development forecast table holds a held-out seed, a German date or any Ebola row.
 - The paper hides the Ebola results when the run has none, which needs Quarto 1.4 or later (`when-meta`).
+  A development summary has no Ebola entry, so its keys appear only inside those hidden sections.
+- The text quotes workflow numbers (`{{< meta ... >}}`) only for development and validation results: the synthetic study, the German development period, the checkpoint curves and the ablations.
+  Held-out numbers outside the hidden sections stay `[X]` until the paper run.
+  A quoted number a development run cannot fill yet reads `pending` (`paperpipe.summary.PENDING`) or `(not yet available)` (`paperpipe.evidence.NOT_YET`).
+  A key no run writes renders as `?meta:<key>` with a Quarto warning; `tests/test_paper_outputs.py` checks every key the text shows is written.
 - The evidence figures and numbers read no BDBV scores.
 - Development German data stop at the split, with releases up to D days after it for the truth of the last dates.
 - CI runs the development target.

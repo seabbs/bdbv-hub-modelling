@@ -371,3 +371,18 @@ def test_a_reference_without_a_structure_is_left_out_of_the_figures():
     ):
         assert fig is not None
         sr.plt.close(fig)
+
+
+def test_mixed_report_days_count_the_most_frequent_stratum():
+    d = pd.DataFrame(
+        {
+            "report_weekdays": ["all", "Mon;Thu", "mixed", "mixed"],
+            "stratum_report_weekdays": [
+                "",
+                "",
+                "Mon;Thu|Mon;Tue;Wed;Thu;Fri",
+                "Tue|Mon;Thu",
+            ],
+        }
+    )
+    assert list(sr.report_weekdays_n(d)) == [7, 2, 5, 2]

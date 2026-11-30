@@ -5,18 +5,24 @@ A real-data block is a forecast task (`ForecastTask`, built by the study's
 own task builder) laid out by `FoundationModel` exactly as its forecast
 is: the source the task gives (`for_task`), the ragged triangle with each
 place's lag series and 7-day rows, and the model's views
-(`active_views`, or `block_views` over the block limit). Only the lag
-count differs from a forecast's: the data rule (`lag_count`), scaled in
-a share of blocks by a draw from Normal(1, sd), as the simulated blocks'
-lag jitter (`LAG_JITTER`). Each block's targets after its context hold
-the truth, a later task's final counts, masked after the truth date, so
-no count trained on is younger than the study's truth delay.
+(`active_views`, or `block_views` over the block limit). Its lags are
+those of the study's maximum delay, as its forecasts fix them, or as
+many as the history holds when it is shorter; in a share of blocks the
+count is scaled by a draw from Normal(1, sd), as the simulated blocks'
+lag jitter (`lag_jitter`). Each block's targets after its context hold
+the truth, a later task's final counts, masked step by step after the
+truth date, so no count trained on is younger than the study's truth
+delay.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import re
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, Final
+from functools import cache
+from typing import Any
 
 import numpy as np
 
@@ -28,7 +34,6 @@ from nowcastfoundation.forecaster import (
     _sub,
     active_zone_rule,
     hub_triangle,
-    lag_count,
     layout_block,
     rolling_totals,
 )
@@ -40,14 +45,16 @@ RELEASE_LAYER = (
 """The release layer, whose `lag_jitter` the real blocks' lags take."""
 
 
-def _jitter() -> tuple[float, float]:
+@cache
+def lag_jitter() -> tuple[float, float]:
+    """Return the share of blocks whose lag count is scaled, and the sd.
+
+    The simulated blocks' `lag_jitter`, 10% of blocks by Normal(1, 0.05),
+    read from the release layer on first use rather than on import, as
+    an installed package has no repository to read it from.
+    """
     raw = ft.read_release_layer(RELEASE_LAYER)["lag_jitter"]
     return float(raw["share"]), float(raw["sd"])
-
-
-LAG_JITTER: Final = _jitter()
-"""The share of blocks whose lag count is scaled, and the scale's sd: the
-simulated blocks' `lag_jitter`, 10% of blocks by Normal(1, 0.05)."""
 
 
 BLOCK_LIMIT = 1000
@@ -63,7 +70,7 @@ def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:
     """
     cases, weeks, recent = active_zone_rule(ft.ROOT / FINETUNED_CONFIG)
     return FoundationModel(
-        "realonly",
+        "realdata",
         FROM_DATA,
         "ragged",
         block_limit=block_limit,
@@ -141,24 +148,26 @@ def task_blocks(
     task: ForecastTask,
     truth: Truth,
     rng: np.random.Generator,
-    jitter: tuple[float, float] = LAG_JITTER,
+    max_delay: int,
+    jitter: tuple[float, float] | None = None,
     **labels: Any,
 ) -> list[dict[str, Any]]:
     """Return the training blocks of one task, one per view.
 
-    The task is laid out as `model` forecasts it, at the data rule's lag
-    count scaled by `lag_scale`, and each view of its block becomes a
-    training block, its targets after the context the truth's, missing
-    after `truth.until`. `labels` (such as `data` and `cut`) are added to
-    each block. None if the task has under two steps of context.
+    The task is laid out as `model` forecasts it, at lags 0 to
+    `max_delay` days (scaled by `lag_scale`), or as many as its history
+    holds (`FoundationModel._triangle`), and each view of its block
+    becomes a training block, its targets after the context the truth's,
+    missing on each step after `truth.until`. `labels` (such as `data` and
+    `cut`) are added to each block. None if the task has under two steps
+    of context or no truth.
     """
     run = model.for_task(task)
     rows, places, weeks = run._rows(task)
-    full = hub_triangle(rows, run.source, places, weeks[-1], all_lags=True)
-    scale = lag_scale(rng, jitter)
-    lags = max(1, round(lag_count(full, run.source) * scale))
-    run = replace(run, lags=lags)
+    scale = lag_scale(rng, lag_jitter() if jitter is None else jitter)
+    run = replace(run, lags=max(1, round((max_delay + 1) * scale)))
     tri = run._triangle(rows, places, weeks[-1])
+    lags = int(tri.partial.shape[2])
     start = tri.n_context
     if start < 2 or start >= len(tri.times):
         return []
@@ -230,3 +239,63 @@ def _padded_times(
     width = padded["context"].shape[1]
     days = [""] * (ft.CONTEXT - keep) + list(times[start - keep :])
     return (days + [""] * width)[:width]
+
+
+def split_cuts(
+    cuts: Iterable[str], validation_dates: int, purge_days: int
+) -> tuple[list[str], list[str]]:
+    """Return the training and the validation nowcast dates.
+
+    The last `validation_dates` dates validate. The dates up to
+    `purge_days` days before the first of them train, and those between
+    neither train nor validate, so that no validation target is a
+    training target (`check_purged`). Every date trains when
+    `validation_dates` is 0.
+    """
+    ordered = sorted(cuts)
+    if validation_dates <= 0:
+        return ordered, []
+    validation = ordered[-validation_dates:]
+    gap = dt.timedelta(days=purge_days)
+    last = (dt.date.fromisoformat(validation[0]) - gap).isoformat()
+    return [c for c in ordered if c <= last], validation
+
+
+def target_days(block: dict[str, Any]) -> tuple[str, str]:
+    """Return the first day a block's targets depend on and its last target.
+
+    The targets are the padded block's days from the context on
+    (`times`). A rolling sum's target also depends on the days before
+    it in its window (a `+rolling<k>` source).
+    """
+    days = [d for d in block["times"][ft.CONTEXT :] if d]
+    window = re.search(r"rolling(\d+)", block["source"])
+    back = int(window.group(1)) - 1 if window else 0
+    first = dt.date.fromisoformat(min(days)) - dt.timedelta(days=back)
+    return first.isoformat(), max(days)
+
+
+def check_purged(
+    train: Sequence[dict[str, Any]], validation: Sequence[dict[str, Any]]
+) -> None:
+    """Check that no validation target depends on a training target.
+
+    Every training block's last target is before the first day any
+    validation target depends on (`target_days`). Training inputs, the
+    reports up to each block's cut, are then before it too.
+
+    Raises
+    ------
+    ValueError
+        Naming the training cut whose targets reach the validation's.
+    """
+    if not train or not validation:
+        return
+    first = min(target_days(b)[0] for b in validation)
+    late = [b["cut"] for b in train if target_days(b)[1] >= first]
+    if late:
+        raise ValueError(
+            f"training cuts {sorted(set(late))} have targets on or after "
+            f"{first}, the first day a validation target depends on: "
+            "widen the purge gap"
+        )

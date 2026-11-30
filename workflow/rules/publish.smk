@@ -4,16 +4,18 @@
 # `interim/s<step>` (`finetune.interim`), the `{ck}` wildcard.
 #
 # `verify_checkpoint` checks that a checkpoint's hash recomputes from its
-# commit (`finetune-verify`); `publish_checkpoint` releases a
-# verified one (workflow/scripts/publish_checkpoint.py), without waiting
-# for its held-out losses, which `release_held_out` adds to the release
-# once scored (rules/evaluate.smk); `publish_hf`
-# uploads a verified one to the Hugging Face Hub (opt-in, named by its
-# output only); and
-# `promote_main` names the main run's newest released checkpoint in the
-# release `chronos-main`. Publishing writes
-# GitHub releases, so it is the opt-in target `publish`, never part of
-# `finetune` or `all`.
+# commit (`finetune-verify`); `publish_checkpoint` stages a verified one
+# under the local root (workflow/scripts/publish_checkpoint.py,
+# `nowcastutils.endpoints`), where readers find it before any release; its
+# held-out losses join it there once scored (rules/evaluate.smk), as the
+# staged folder is the checkpoint's own; `publish_hf` uploads a verified
+# one to the Hugging Face Hub (opt-in, named by its output only); and
+# `promote_main` names the live run's reported checkpoint (its newest
+# while it trains) in the local `chronos-main` record. No rule here
+# uploads to GitHub: a run's final checkpoint and the `chronos-main`
+# record are released on purpose with `task workflow:release-checkpoint`
+# and `task workflow:release-chronos-main`
+# (workflow/scripts/release_endpoint.py).
 
 
 wildcard_constraints:
@@ -62,11 +64,12 @@ rule publish_checkpoint:
 
 
 rule promote_main:
-    # The main fine-tuning run's (the paper's `live_run`) newest released
-    # checkpoint, named in the release `chronos-main`, which the
-    # fine-tuned models load (`bdbvhub finetuned-checkpoint`). A newer
-    # checkpoint of that run changes the input, so it reruns; no other
-    # run's checkpoint reaches it.
+    # The live run's (the paper's `live_run`) reported checkpoint once
+    # chosen (`select_checkpoint`), else its newest staged one while it
+    # trains, named in the local `chronos-main` record, which the
+    # fine-tuned models load (`bdbvhub finetuned-checkpoint`). A change
+    # of that checkpoint changes the input, so it reruns; no other run's
+    # checkpoint reaches it.
     input:
         TRAINING.main_checkpoint,
     output:
@@ -80,10 +83,9 @@ rule promote_main:
     params:
         run=config["live_run"],
         where=lambda wc, input: Path(input[0]).parent,
-        branches=PROMOTE_BRANCHES,
     shell:
         "uv run python workflow/scripts/publish_checkpoint.py --main "
-        "{params.run} {params.where} {output} {params.branches} > {log} 2>&1"
+        "{params.run} {params.where} {output} > {log} 2>&1"
 
 
 rule ft_check_release:
@@ -96,26 +98,6 @@ rule ft_check_release:
         touch(f"{TRAIN}/{{ck}}/ft-check.done"),
     priority: HANDOFF_PRIORITY
     localrule: True
-
-
-rule release_held_out:
-    # An offloaded checkpoint's held-out losses, added to its release once
-    # scored, so the release never waits for them.
-    input:
-        published=f"{TRAIN}/{{ck}}/published.json",
-        held_out=f"{TRAIN}/{{ck}}/{SIDECAR}",
-    output:
-        f"{TRAIN}/{{ck}}/held-out-released.txt",
-    log:
-        f"{TRAIN}/{{ck}}/held-out-released.log",
-    localrule: True
-    conda:
-        TOOLS_ENV
-    params:
-        where=lambda wc, output: Path(output[0]).parent,
-    shell:
-        "uv run python workflow/scripts/publish_checkpoint.py --held-out "
-        "{params.where} {output} > {log} 2>&1"
 
 
 rule publish_hf:

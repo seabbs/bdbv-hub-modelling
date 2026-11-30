@@ -17,7 +17,8 @@ Two sources give samples of the rounds.
   submission ledger's table says which model went out under each hub id,
   and those models are left to the hub's copy.
   `write_release_samples` writes them for the workflow, and
-  `round_samples` reads them back.
+  `round_samples` reads them back. `submitted` gives the ledger's
+  table: which model went out under each hub id each round.
 
 `load` gives every hub forecast's samples, one row per sample, in the
 paper's schema with `truth` left for the workflow to attach.
@@ -51,6 +52,7 @@ __all__ = [
     "round_close",
     "round_of",
     "round_samples",
+    "submitted",
     "truth_delay",
     "write_release_samples",
 ]
@@ -133,17 +135,27 @@ def hub_samples(hub: str | Path) -> pd.DataFrame:
     return _samples(pd.concat(frames, ignore_index=True))
 
 
-def _submitted(ledger: str | Path) -> set[tuple[str, pd.Timestamp]]:
-    """Return each model and round the ledger says went to the hub."""
+def submitted(ledger: str | Path) -> pd.DataFrame:
+    """Return what the ledger's table says each round sent to the hub.
+
+    One row per round and hub id that submitted: `origin_date` (the
+    round), `hub_id` and `model`, the model that went out under it.
+    """
     table = pd.read_csv(ledger, dtype=str, keep_default_na=False)
     table = table.loc[table["status"] == "submitted"]
-    return set(
-        zip(
-            table["model"],
-            pd.to_datetime(table["reference_date"]),
-            strict=True,
-        )
-    )
+    return pd.DataFrame(
+        {
+            "origin_date": pd.to_datetime(table["reference_date"]),
+            "hub_id": table["hub_id"],
+            "model": table["model"],
+        }
+    ).reset_index(drop=True)
+
+
+def _submitted(ledger: str | Path) -> set[tuple[str, pd.Timestamp]]:
+    """Return each model and round the ledger says went to the hub."""
+    sent = submitted(ledger)
+    return set(zip(sent["model"], sent["origin_date"], strict=True))
 
 
 def release_samples(releases: str | Path, ledger: str | Path) -> pd.DataFrame:
@@ -206,16 +218,23 @@ def round_samples(path: str | Path) -> pd.DataFrame:
 def load(
     hub: str | Path,
     releases: str | Path | None = None,
+    taken: set[tuple[str, pd.Timestamp]] | None = None,
 ) -> pd.DataFrame:
     """Return every forecast's samples, with `truth` left empty.
 
     `hub` is a clone of the hub and `releases` our unsubmitted models'
     forecasts from the round releases (`round_samples`). A model and
-    round in both is taken from the hub.
+    round in both is taken from the hub. A model and round in `taken`
+    (already read from elsewhere, the release backtest) is left out of
+    the releases, so no round's samples are read twice.
     """
     parts = [hub_samples(hub)]
     if releases is not None:
-        parts.append(round_samples(releases))
+        rel = round_samples(releases)
+        if taken:
+            pairs = zip(rel["model"], rel["origin_date"], strict=True)
+            rel = rel.loc[[p not in taken for p in pairs]]
+        parts.append(rel)
     seen: set[tuple[str, pd.Timestamp]] = set()
     kept = []
     for part in parts:

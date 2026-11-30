@@ -261,6 +261,25 @@ def test_release_unit_merges_an_offloaded_release_s_held_out_losses(
     assert got == {"grid": "r6", "held_out_loss": 0.2}
 
 
+def test_release_unit_reads_a_staged_checkpoint_first(tmp_path, monkeypatch):
+    # A checkpoint staged under the local root (`nowcastutils.endpoints`)
+    # is read in place, with its held-out losses: no release is read.
+    from nowcastutils import endpoints
+
+    staged = endpoints.local_dir("chronos-ft-abc")
+    staged.mkdir(parents=True)
+    (staged / "settings.json").write_text(json.dumps({"grid": "r7"}))
+    (staged / "held-out.json").write_text(json.dumps({"held_out_loss": 0.1}))
+
+    def fake(cmd, **_kw):
+        raise AssertionError(cmd)
+
+    monkeypatch.setattr(ck.subprocess, "run", fake)
+    ck.release_unit(tmp_path, "abc")
+    got = json.loads((tmp_path / "heldout" / "abc.json").read_text())
+    assert got == {"grid": "r7", "held_out_loss": 0.1}
+
+
 def test_cached_draws_keep_the_7day_target(tmp_path):
     rows = pd.DataFrame(
         {
@@ -292,11 +311,11 @@ def test_relative_rows_mean_the_wis_components():
     )
 
 
-def test_tables_score_no_bdbv_held_out_for_the_paper(
+def test_tables_score_no_bdbv(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # BDBV is held out: the tables compute no BDBV rows, and rows already
-    # in them stay.
+    # BDBV is the BDBV check's: the tables compute no BDBV rows, and
+    # rows already in them stay.
     monkeypatch.setattr(
         ck, "germany_rows", lambda *_a: pd.DataFrame(columns=ck.COLUMNS)
     )
@@ -365,14 +384,14 @@ def test_a_run_s_table_scores_its_own_saved_checkpoints(
         ).reindex(columns=ck.COLUMNS)  # fmt: skip
 
     monkeypatch.setattr(ck, "germany_rows", germany)
-    got = ck.run_table(train, scores, ref, "runa")
+    got = ck.run_table(train, scores, ref, "finetuned")
     assert seen == {ck.REFERENCE: ref, "n100": scores / "n100"}
     held = got.loc[got["study"] == "held_out"].set_index("checkpoint")
     assert held.loc["n200", "loss"] == 0.4
     assert held.loc["n100", "loss"] == 0.5
     by = got.drop_duplicates("checkpoint").set_index("checkpoint")
     assert by.loc["n200", "outbreaks"] == 200
-    assert by.loc["n100", "run"] == "runa"
+    assert by.loc["n100", "run"] == "finetuned"
     assert by.loc["zero-shot", "run"] == "zero-shot"
 
 
@@ -384,8 +403,8 @@ def test_the_comparison_holds_each_run_and_one_zero_shot() -> None:
              for c, r in (("zero-shot", "zero-shot"), ("n100", run))]
         ).reindex(columns=ck.COLUMNS)  # fmt: skip
 
-    got = ck.comparison([rows("runa"), rows("noslots")])
-    assert sorted(got["run"]) == ["noslots", "runa", "zero-shot"]
+    got = ck.comparison([rows("finetuned"), rows("nobiases")])
+    assert sorted(got["run"]) == ["finetuned", "nobiases", "zero-shot"]
 
 
 def test_the_german_config_scores_four_weeks_ahead_too() -> None:
@@ -469,7 +488,10 @@ def test_a_german_unit_redoes_dates_without_the_forecast_days(
             "target": list(config.targets),
         }
     ).to_csv(root / f"{second}.csv.gz", index=False)
-    (root / ck.WRITTEN_FILE).write_text(f"{second}\t{TASKS}\n")
+    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
+    (root / ck.WRITTEN_FILE).write_text(
+        "".join(f"{second}\t{m}\t{k}\n" for m, k in keys.items())
+    )
     seen: list = []
     _unit_stubs(monkeypatch, seen)
     ck.germany_unit(tmp_path, "n100")
@@ -613,7 +635,7 @@ def test_a_run_s_daily_table_holds_both_views_by_checkpoint(
         ).reindex(columns=ck.COLUMNS)  # fmt: skip
 
     monkeypatch.setattr(ck, "germany_rows", germany)
-    got = ck.daily_table(train, scores, tmp_path / "r", "runa")
+    got = ck.daily_table(train, scores, tmp_path / "r", "finetuned")
     assert {(t, b) for t, b, _ in seen} == {
         ("7day", "randomwalknowcast"),
         ("daily", "foundation_zeroshot"),
@@ -623,7 +645,7 @@ def test_a_run_s_daily_table_holds_both_views_by_checkpoint(
         "Germany, 7-day sums, national",
         "Germany, daily counts, national",
     ]
-    assert set(got["run"]) == {"runa"}
+    assert set(got["run"]) == {"finetuned"}
     by = got.set_index(["set", "outbreaks"])["score"]
     assert by[("Germany, daily counts, national", 200)] == 0.6
 
@@ -650,8 +672,10 @@ def test_a_german_unit_redoes_dates_forecast_from_other_tasks(
                 "target": list(config.targets),
             }
         ).to_csv(root / f"{date}.csv.gz", index=False)
+    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
     (root / ck.WRITTEN_FILE).write_text(
-        f"{old}\ttasks-ffffffffffff\n{current}\t{TASKS}\n"
+        f"{old}\ttasks-ffffffffffff\n"
+        + "".join(f"{current}\t{m}\t{k}\n" for m, k in keys.items())
     )
     seen: list = []
     _unit_stubs(monkeypatch, seen)
@@ -662,7 +686,7 @@ def test_a_german_unit_redoes_dates_forecast_from_other_tasks(
     assert current not in done
     rec = ck.written(root).items()
     got = {k for (d, m), k in rec if d == old and m != ck.EVERY}
-    assert got == {TASKS}
+    assert got == set(keys.values())
 
 
 def test_a_reference_unit_redoes_only_the_models_whose_code_changed(
@@ -863,13 +887,13 @@ def test_a_run_s_horizon_table_scores_each_part_of_its_checkpoints(
         ).reindex(columns=ck.COLUMNS)  # fmt: skip
 
     monkeypatch.setattr(ck, "germany_rows", germany)
-    got = ck.horizon_table(train, scores, ref, "runa")
+    got = ck.horizon_table(train, scores, ref, "finetuned")
     assert [h for _, h in seen] == list(ck.HORIZON_PARTS)
     assert seen[0][0] == {ck.REFERENCE: ref, "n100": scores / "n100"}
     assert sorted(set(got["horizons"])) == sorted(ck.HORIZON_PARTS)
     by = got.drop_duplicates("checkpoint").set_index("checkpoint")
     assert by.loc["n100", "outbreaks"] == 100
-    assert by.loc["n100", "run"] == "runa"
+    assert by.loc["n100", "run"] == "finetuned"
     assert by.loc["zero-shot", "outbreaks"] == 0
     assert by.loc["zero-shot", "run"] == "zero-shot"
 
@@ -1084,3 +1108,44 @@ def test_a_unit_s_workers_stop_with_their_coordinator(
         for p in root.glob("*.pid"):
             if not _gone(int(p.stem)):
                 os.kill(int(p.stem), signal.SIGKILL)
+
+
+def test_a_model_revision_redoes_only_that_model_s_rows(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # A checkpoint date written before a model's revision redoes that
+    # model's rows alone.
+    from nowcastgermany import evaluation as de
+
+    config = de.load_germany_config(
+        "packages/nowcastgermany/config/germany.toml"
+    )
+    date = de.nowcast_dates(config, held_out=False)[0]
+    root = tmp_path / ck.GERMANY_UNIT / "n100"
+    root.mkdir(parents=True)
+    models = ck.label_models("n100")
+    pd.DataFrame(
+        {
+            "model": models[0],
+            "origin": date,
+            "horizon": max(config.horizons),
+            "target": list(config.targets),
+        }
+    ).to_csv(root / f"{date}.csv.gz", index=False)
+    (root / ck.WRITTEN_FILE).write_text(f"{date}\t{TASKS}\n")
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    asked: list = []
+    real = de.germany_forecasts
+
+    def forecasts(models_, triangle, dates, *args, **kwargs):
+        if date in dates:
+            asked.append(tuple(models_))
+        out = real(models_, triangle, dates, *args, **kwargs)
+        return out.assign(model=models_[0])
+
+    monkeypatch.setattr(de, "germany_forecasts", forecasts)
+    ck.germany_unit(tmp_path, "n100")
+    revised = tuple(m for m in models if m in ck.MODEL_REVISIONS)
+    assert revised
+    assert asked == [revised]
