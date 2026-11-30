@@ -271,7 +271,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-  - This is the training loss (Training simulations and loss), so the choice does not see longer horizons.
+  - This is the same loss as in training (Training simulations and loss), so the choice does not see longer horizons.
   - Real data never choose this checkpoint.
 
 TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
@@ -387,7 +387,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, of 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only.
-  - The hub's releases before the fine-tuned model's first submission set the copula settings (Supporting Information, *Choices tuned on development data*).
+  - The hub's releases before the fine-tuned model's first submission set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
   - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on past hub rounds, to decide whether it could be submitted.
     These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it.
 
@@ -408,7 +408,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Scoring.**
   - We scored as for held-out synthetic data, relative to the random walk nowcast, and compared with the other submissions, except as below.
   - The hub's targets are weekly onset counts up to 3 weeks after the reference date.
-    We scored every hub round, from 4 weeks before to 3 weeks after the reference date.
+    We scored every hub round, on the hub's own targets only, from 4 weeks before to 3 weeks after the reference date.
   - Every model, ours and the hub teams', forecasts some targets and places only.
     We therefore compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does, and report the country, provinces and zones apart [@bosse2022scoringutils].
   - Scores of our submitted models are prospective, on the forecasts they submitted before each round closed.
@@ -644,9 +644,9 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
   - Past Ebola rounds informed the decision to submit the fine-tuned model, so only rounds after its first submission are prospective for it (Methods, *Case study 2*).
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
+    The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
   - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period.
     The German hub comparison is also retrospective, against the teams' real-time submissions.
-    The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
 - **Strengths and limitations of the model and data.**
   - Fine-tuning ran on one machine, so it needs no shared compute, and the synthetic data can be tuned to a setting.
   - We could only fine-tune and forecast with blocks that fit in the memory of our available GPUs, which forced several approximations (Methods; Supporting Information, *Fitting in GPU memory*).

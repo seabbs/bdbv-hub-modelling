@@ -353,7 +353,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - A single block that runs out of memory stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
-- We then report the saved checkpoint chosen as in the main text (Methods, *Fine-tuning*), never on the test simulations.
+- We then report the saved checkpoint chosen on the validation simulations as in the main text (Methods, *Fine-tuning*), never the test simulations.
 - The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
 
 **Training blocks.**
