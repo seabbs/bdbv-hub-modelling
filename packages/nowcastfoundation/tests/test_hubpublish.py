@@ -111,12 +111,21 @@ class _Api:
     """A fake `HfApi` recording its calls."""
 
     calls: ClassVar[list[tuple[str, tuple, dict]]] = []
+    tags: ClassVar[list[str]] = []
 
     def __init__(self, token: str) -> None:
         self.calls.append(("init", (), {"token": token}))
 
     def create_repo(self, *args: object, **kwargs: object) -> None:
         self.calls.append(("create_repo", args, kwargs))
+
+    def list_repo_refs(
+        self, *args: object, **kwargs: object
+    ) -> types.SimpleNamespace:
+        self.calls.append(("list_repo_refs", args, kwargs))
+        return types.SimpleNamespace(
+            tags=[types.SimpleNamespace(name=t) for t in self.tags]
+        )
 
     def upload_folder(self, **kwargs: object) -> types.SimpleNamespace:
         self.calls.append(("upload_folder", (), kwargs))
@@ -129,6 +138,7 @@ class _Api:
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch) -> type[_Api]:
     _Api.calls = []
+    _Api.tags = []
     fake = types.ModuleType("huggingface_hub")
     fake.HfApi = _Api  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "huggingface_hub", fake)
@@ -168,3 +178,46 @@ def test_an_upload_needs_a_token(
     with pytest.raises(SystemExit):
         hp.main([str(checkpoint), str(tmp_path / "o.json"), "--repo", "org/m"])
     assert not api.calls
+
+
+def test_a_published_revision_never_moves(
+    checkpoint: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    api: type[_Api],
+) -> None:
+    # The checkpoint's tag is on the Hub already: nothing is committed,
+    # so the repository's head stays where it was.
+    monkeypatch.setenv(hp.HF_TOKEN_ENV, "hf_secret")
+    api.tags = ["slots-abc123"]
+    with pytest.raises(ValueError, match="slots-abc123"):
+        hp.main([str(checkpoint), str(tmp_path / "o.json"), "--repo", "org/m"])
+    names = [name for name, _, _ in api.calls]
+    assert "upload_folder" not in names
+    assert "create_tag" not in names
+
+
+def test_the_card_reads_the_7_day_check_the_workflow_writes(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    # rules/evaluate.smk's `seven-day.json` holds the check under
+    # `seven_day`, beside the device and time it took
+    # (workflow/scripts/evaluate_offloaded.py).
+    check = {
+        "ratio": 1.0008,
+        "inside90": 0.8958,
+        "rough": 0.061,
+        "rough_truth": 0.101,
+        "rough_ratio": 0.605,
+        "n": 24575,
+    }
+    (checkpoint / hp.SEVEN_DAY_FILE).write_text(
+        json.dumps({"seven_day": check, "device": "cpu", "seconds": 519.6})
+    )
+    card = (
+        hp.build_folder(checkpoint, tmp_path / "hf") / CARD_FILE
+    ).read_text()
+    assert "90% of the daily sums" in card
+    assert "24,575 steps" in card or "24575 steps" in card
+    section = card.split("### 7-day check", 1)[1].split("###", 1)[0]
+    assert NOT_EVALUATED not in section

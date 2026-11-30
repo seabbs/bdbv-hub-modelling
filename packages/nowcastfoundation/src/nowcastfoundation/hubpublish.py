@@ -98,11 +98,10 @@ def build_folder(
         "".join(f"{sha}  {name}\n" for name, sha in sums)
     )
     settings = json.loads((out / "settings.json").read_text())
-    evaluation = CardEvaluation(
-        _json(checkpoint / SIDECAR),
-        _json(checkpoint / SEVEN_DAY_FILE),
-        scores,
-    )
+    # The workflow writes the check under `seven_day`, beside the device
+    # and the time it took (workflow/scripts/evaluate_offloaded.py).
+    seven_day = _json(checkpoint / SEVEN_DAY_FILE).get("seven_day") or {}
+    evaluation = CardEvaluation(_json(checkpoint / SIDECAR), seven_day, scores)
     card = model_card(
         settings,
         tuple(s for s in sums if s[0] in ADAPTER_FILES),
@@ -117,7 +116,8 @@ def upload(folder: Path | str, repo: str, tag: str, token: str) -> str:
     """Upload a built folder to a Hub repository as the revision `tag`.
 
     The repository is made if it is missing. The commit is tagged `tag`;
-    an existing tag is an error, so a published revision never moves.
+    an existing tag is an error before anything is committed, so a
+    published revision, and the repository's head, never move.
 
     Parameters
     ----------
@@ -134,11 +134,19 @@ def upload(folder: Path | str, repo: str, tag: str, token: str) -> str:
     -------
     str
         The commit's hash.
+
+    Raises
+    ------
+    ValueError
+        If the repository already has the tag `tag`.
     """
     from huggingface_hub import HfApi
 
     api = HfApi(token=token)
     api.create_repo(repo, repo_type="model", exist_ok=True)
+    refs = api.list_repo_refs(repo, repo_type="model")
+    if tag in {t.name for t in refs.tags}:
+        raise ValueError(f"{repo} already has the revision {tag}.")
     commit = api.upload_folder(
         folder_path=str(folder),
         repo_id=repo,
