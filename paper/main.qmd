@@ -295,7 +295,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx].
 - We scored with scoringrules, checked against scoringutils [@zanetta_scoringrules_2024; @bosse2022scoringutils].
 - We scored each reference date against its count as reported $T$ days later, with $T$ the simulation's retrospective 98% reporting delay, so every date has the same time to be revised [@Wolffram2023].
-  This can differ from the maximum delay the models use, which is estimated from the releases up to each cut-off (Methods, *Model inputs*).
+  $T$ uses each simulation's full reporting history, so it can differ from the maximum delay the models were given, which sets their number of lagged series and is estimated only from the releases up to each cut-off (Methods, *Model inputs*).
 - We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.
 - Key references: [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx; @gneitingStrictlyProperScoring2007; @gneitingProbabilisticForecastsCalibration2007; @sherrattPredictivePerformanceMultimodel2023].
 :::
