@@ -250,27 +250,10 @@ The simulation grid, read from the grid config: by layer, each categorical setti
 The last group is the release layer, drawn per training block at fine-tuning time.
 :::
 
-
-![Six contrasting simulations of the grid, from the development round: the final daily counts (black) and the counts known at releases 40%, 65% and 90% of the way through each outbreak (dashed), summed over strata.](build/figures/si/sim-examples.png){#fig-sim-examples}
-
 Outbreak length is drawn from a log-normal distribution with median 30 weeks, and is at least 4 weeks.
 A simulation that fails or reports no cases is redrawn with a new seed.
 No simulation is rejected for its size, growth or reporting delay.
 We test the simulator so that a stratum never has more cases than its population.
-
-::: {.callout-note title="Plan"}
-- We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
-:::
-
-Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
-
-![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
-
-::: {#tbl-sim-diseases}
-{{< include build/tables/si/sim-diseases.md >}}
-
-The simulated outbreaks' ranges against published values for several diseases, the case studies among them.
-:::
 
 {{< include build/tables/si/heldout-set.md >}}
 
@@ -860,6 +843,79 @@ Choices tuned on development data, with their values and the data they were set 
 - We show each case study's WIS over time.
 :::
 
+### Simulated outbreaks
+
+#### Summary statistics by layer
+
+::: {.callout-note title="Plan"}
+- **Layer 1, infections.**
+  - @fig-sim-layer-infections summarises the infections across the training simulations, from the renewal process with susceptible depletion, the transmission paths and shifts in R(t), immune escape, imports and the generation time mean (*Layer 1: infections*).
+
+- **Layer 2, observation.**
+  - @fig-sim-layer-observation summarises how infections become observed cases, through the infection to reference delay, ascertainment and its changes, and the observation noise (*Layer 2: observation*).
+
+- **Layer 3, reporting delays.**
+  - @fig-sim-layer-delays summarises the reporting delays, their families, means and tails, and how they change over time, by reference weekday, between strata and with counts (*Layer 3: reporting delays*).
+
+- **Layer 4, the reporting system.**
+  - @fig-sim-layer-reporting summarises the reporting system, its report days and weekday effects, reporting shocks, revisions, cases reported in error and over-reporting bursts, and release cadences (*Layer 4: the reporting system*).
+
+- **Layer 5, strata and aggregation.**
+  - @fig-sim-layer-strata summarises the places and age groups, how they nest and interact, and whether aggregates are exact sums of their strata (*Layer 5: strata and aggregation*).
+:::
+
+::: {#fig-sim-layer-infections}
+![](build/figures/si/sim-layer-infections.png)
+
+Layer 1, infections: summary statistics across the training simulations, such as R(t) and effective R, the generation time mean, growth and outbreak size.
+:::
+
+::: {#fig-sim-layer-observation}
+![](build/figures/si/sim-layer-observation.png)
+
+Layer 2, observation: summary statistics across the training simulations, such as the infection to reference delay, ascertainment and its changes over time, and the observation noise.
+:::
+
+::: {#fig-sim-layer-delays}
+![](build/figures/si/sim-layer-delays.png)
+
+Layer 3, reporting delays: summary statistics across the training simulations, such as the mean reporting delay, its tail, its changes over time and its differences between strata.
+:::
+
+::: {#fig-sim-layer-reporting}
+![](build/figures/si/sim-layer-reporting.png)
+
+Layer 4, the reporting system: summary statistics across the training simulations, such as report days, weekday effects, reporting shocks, revisions and release cadence.
+:::
+
+::: {#fig-sim-layer-strata}
+![](build/figures/si/sim-layer-strata.png)
+
+Layer 5, strata and aggregation: summary statistics across the training simulations, such as the number of places and age groups, their nesting and the share of aggregates that are not exact sums of their strata.
+:::
+
+#### Example datasets
+
+![Contrasting simulations of the grid, examples from the training rounds: the final daily counts (black) and the counts known at releases 40%, 65% and 90% of the way through each outbreak (dashed), summed over strata.](build/figures/si/sim-examples.png){#fig-sim-examples}
+
+#### Realism checks against the German development period
+
+::: {.callout-note title="Plan"}
+- **Reporting delays.**
+  - Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
+  - We recheck this delay comparison with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
+
+- **Other diseases.**
+  - @tbl-sim-diseases gives the published ranges for other diseases against the simulations, which the main text figure does not show.
+:::
+
+![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
+
+::: {#tbl-sim-diseases}
+{{< include build/tables/si/sim-diseases.md >}}
+
+The simulated outbreaks' ranges against published values for several diseases, the case studies among them.
+:::
 
 ### Held-out synthetic data
 
