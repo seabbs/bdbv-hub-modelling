@@ -33,11 +33,14 @@ wide, so font sizes are the printed sizes.
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import math
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
+import yaml
 from fig1_pipeline import (
     ACCENT,
     ACCENT_SOFT,
@@ -57,8 +60,57 @@ from fig1_pipeline import (
     Svg,
 )
 from nowcasteval.labels import MODEL_STYLES, RUN_SHADES
+from nowcastgermany.finetune_blocks import cut_dates, realdata_window
 
 OUT = Path(__file__).resolve().parent / "fig2-design"
+ROOT = Path(__file__).resolve().parents[2]
+GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
+WORKFLOW = ROOT / "workflow" / "config.yaml"
+
+# The real-data checkpoint's German validation dates: the last nowcast
+# dates of its window, `validation_dates` of
+# packages/nowcastfoundation/config/finetune.toml `[realdata_germany]` on
+# paper-code (7), read here when the tree's settings carry it.
+VALIDATION_DATES = 7
+
+
+def day(iso: str) -> str:
+    """Return an ISO date as `22 Nov 2021`."""
+    d = dt.date.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
+
+
+def german_periods() -> tuple[str, str, str]:
+    """Return the German nowcast dates' first day, split day and last day.
+
+    Read from `[nowcast]` of the German config: the development period
+    runs from `first_date` to the day before `split_date`, the held-out
+    test period from `split_date` to `last_date`.
+    """
+    raw = tomllib.loads(GERMANY.read_text())["nowcast"]
+    return raw["first_date"], raw["split_date"], raw["last_date"]
+
+
+def grid_rounds() -> tuple[int, int]:
+    """Return the simulated validation and test rounds of the grid."""
+    raw = yaml.safe_load(WORKFLOW.read_text())["grid_rounds"]
+    return int(raw["validation_round"]), int(raw["test_round"])
+
+
+def realdata_train_end() -> str:
+    """Return the last German nowcast date the real-data model trains on.
+
+    Its window's nowcast dates run to the last whose truth is in by its
+    `as_of` (`realdata_window`, `cut_dates`); the last `VALIDATION_DATES`
+    validate and every earlier date trains, the overlap masked.
+    """
+    window = realdata_window()
+    n = getattr(window, "validation_dates", VALIDATION_DATES)
+    last = dt.date.fromisoformat(
+        cut_dates("2021-01-01", window.truth_until)[-1]
+    )
+    return (last - dt.timedelta(days=n)).isoformat()
+
 
 ALL_BIASES = ("same", "parent")
 
@@ -236,26 +288,44 @@ INPUTS = (
     ("Reporting triangle", ["counts and lag series"]),
 )
 
-# Panel C: the studies, a name and the maximum delay.
+# Panel C: the studies, a name and how the maximum delay is set: on the
+# held-out simulations by the lag count rule (Supporting Information,
+# *Lag count*), in the case studies by hand.
 S, G, E = range(3)
 STUDIES = (
-    ("Held-out simulations", ""),
-    ("German nowcast hub", "max delay 40 d"),
-    ("Ebola forecasting hub", "max delay 42 d"),
+    (
+        "Held-out simulations",
+        ["max delay 98% settling delay", "or all releases"],
+    ),
+    ("German nowcast hub", ["max delay 40 d"]),
+    ("Ebola forecasting hub", ["max delay 42 d"]),
 )
 
+# Panel C: how the held-out simulations and the German data are split,
+# each part a name and a label under it, the first used in development
+# and the second held out: the simulated validation and test rounds and
+# the German development and test periods.
+_VAL, _TEST = grid_rounds()
+_FIRST, _SPLIT, _LAST = german_periods()
+SPLITS = {
+    S: (("validation", f"round {_VAL}"), ("test", f"round {_TEST}")),
+    G: (("development", day(_FIRST)), ("test", day(_SPLIT))),
+}
+SPLIT_END = {G: day(_LAST)}
+
 # Panel C: what each model is given and the studies it is run in, each
-# (study, note), the note naming the data scored where it differs.
+# (study, note), the note naming the data scored where it differs: a part
+# of the study's split, marked over it, or a note.
 ALL = ((S, ""), (G, ""), (E, ""))
-ABLATED = ((S, "validation"), (G, "development period"))
+ABLATED = ((S, "validation"), (G, "development"))
 USES = {
     ZS: ((CC, ALL), (NC, ALL), (RT, ALL)),
     FT: ((NC, ALL), (RT, ALL)),
     NB: ((RT, ABLATED),),
     SP: ((RT, ABLATED),),
     PC: ((RT, ABLATED),),
-    ND: ((CC, ((G, "development period"),)),),
-    RD: ((RT, ((G, "test period"), (E, "after 8 Nov 2026"))),),
+    ND: ((CC, ((G, "development"),)),),
+    RD: ((RT, ((G, "test"), (E, "after 8 Nov 2026"))),),
     RW: ((RT, ALL),),
     RN: ((RT, ((E, ""),)),),
 }
@@ -401,7 +471,10 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         LEAF_W,
         rh,
         "Real data",
-        ["Germany to 4 Sep 2021", "Ebola hub to 8 Nov 2026"],
+        [
+            f"Germany to {day(realdata_train_end())}",
+            "Ebola hub to 8 Nov 2026",
+        ],
         glyph=(True, ALL_BIASES),
     )
     edges[RD] = (ry, rh)
@@ -456,20 +529,30 @@ def panel_c(
     ix = [WIDTH - (3 - i) * iw - (2 - i) * igap for i in range(3)]
     iy = oy + 44
     ih = 10.0 + 9.0 * max(1 + len(sub) for _, sub in INPUTS)
-    # Study notes, one line per note with the models it applies to.
+    # Study notes, one line per note with the models it applies to, and
+    # the models marked over each part of a study's split.
     notes: dict[int, dict[str, list[int]]] = {s: {} for s in range(3)}
+    marks: dict[int, dict[str, list[int]]] = {s: {} for s in range(3)}
     for model, uses in USES.items():
         for _, studies in uses:
             for s, note in studies:
+                parts = [name for name, _ in SPLITS.get(s, ())]
+                into = marks if note in parts else notes
                 if note:
-                    models = notes[s].setdefault(note, [])
+                    models = into[s].setdefault(note, [])
                     if model not in models:
                         models.append(model)
     sw_, sgap = 142.0, (WIDTH - 3 * 142.0) / 2
     sx = [s * (sw_ + sgap) for s in range(3)]
     sy = iy + ih + 56
-    sh = 12.0 + 9.5 * max(
-        1 + bool(tag) + len(notes[s]) for s, (_, tag) in enumerate(STUDIES)
+    # The splits line up below the longest maximum delay note.
+    split_h = 30.0
+    tags = max(len(tag) for _, tag in STUDIES)
+    sh = 18.0 + max(
+        9.5 * (tags * (s in SPLITS) + len(tag) * (s not in SPLITS))
+        + 9.5 * len(notes[s])
+        + (split_h if s in SPLITS else 0)
+        for s, (_, tag) in enumerate(STUDIES)
     )
     # Ports on the inputs' top and bottom edges and the studies' tops.
     i_in: dict[int, list] = {i: [] for i in range(3)}
@@ -519,9 +602,13 @@ def panel_c(
         g.rect(sx[s], sy, sw_, sh, fill=PANEL, stroke=LINE, sw=0.6, rx=3)
         y = sy + 13
         g.text(sx[s] + 7, y, name, size=HEAD, weight="bold")
-        if tag:
+        for line in tag:
             y += 9.5
-            g.text(sx[s] + 7, y, tag, size=SMALL, fill=MUTED)
+            g.text(sx[s] + 7, y, line, size=SMALL, fill=MUTED)
+        if s in SPLITS:
+            y = sy + 13 + 9.5 * tags
+            split(g, sx[s] + 7, y + 4, sw_ - 14, s, marks[s])
+            y += split_h
         for note, models in notes[s].items():
             y += 9.5
             x = sx[s] + 7
@@ -530,6 +617,66 @@ def panel_c(
                 x += 6.5
             g.text(x + 2, y, note, size=SMALL, fill=MUTED, italic=True)
     return sy + sh
+
+
+def split(
+    g: Svg, x: float, y: float, w: float, s: int, marks: dict[str, list[int]]
+) -> None:
+    """Draw a study's split, used in development and then held out.
+
+    The part used in development is solid, the held-out part dashed as
+    the unseen cells of Figure 1. Over each part go the marks of the
+    models scored on it alone, under it its label (a round, or the
+    period's first day and, at the right end, its last).
+    """
+    bh, my = 9.0, y + 3.5
+    by = my + 4.0
+    half = w / 2
+    for k, (name, label) in enumerate(SPLITS[s]):
+        px = x + k * half
+        if k == 0:
+            g.rect(px, by, half, bh, fill=CELL, stroke=LINE, sw=0.5, rx=1.5)
+        else:
+            g.rect(
+                px + 1,
+                by,
+                half - 1,
+                bh,
+                fill="white",
+                stroke=MUTED,
+                sw=0.6,
+                rx=1.5,
+                dash="1.5 1.5",
+            )
+        g.text(px + half / 2, by + 6.5, name, size=SMALL, anchor="middle")
+        mx = px + 2
+        for model in marks.get(name, []):
+            g.line(mx, my, mx + 5, my, COLOURS[model], 1.5)
+            mx += 6.5
+        ly = by + bh + 7.5
+        if s in SPLIT_END:
+            anchor = "start" if k == 0 else "middle"
+            g.text(
+                px + (k and 1), ly, label, size=SMALL, fill=MUTED, anchor=anchor
+            )
+        else:
+            g.text(
+                px + half / 2,
+                ly,
+                label,
+                size=SMALL,
+                fill=MUTED,
+                anchor="middle",
+            )
+    if s in SPLIT_END:
+        g.text(
+            x + w,
+            by + bh + 7.5,
+            SPLIT_END[s],
+            size=SMALL,
+            fill=MUTED,
+            anchor="end",
+        )
 
 
 def build() -> str:
