@@ -493,7 +493,11 @@ def test_the_pairing_change_waits_on_its_rows(tmp_path) -> None:
     pairing = out["evidence"]["pairing"]["randomwalknowcast"]
     assert pairing["national_crps"] == "(not yet available)"
     assert set(out["evidence"]["pairing"]) == {"randomwalknowcast"}
-    assert set(out["evidence"]["rho"]) == {"randomwalknowcast"}
+    # `randomwalk` only as a transitional not-yet key (#1296).
+    assert set(out["evidence"]["rho"]) == {"randomwalknowcast", "randomwalk"}
+    assert (
+        out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
+    )
 
 
 def _copula_rho() -> pd.DataFrame:
@@ -537,7 +541,10 @@ def test_rho_p_is_quoted_once_its_rows_exist(tmp_path) -> None:
         paths, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml"
     )
     assert out["evidence"]["rho"]["randomwalknowcast"]["rho_p"] == 0.6
-    assert "randomwalk" not in out["evidence"]["rho"]
+    # `randomwalk` is never computed, only a transitional key (#1296).
+    assert (
+        out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
+    )
 
 
 def test_drop_bdbv_keeps_no_bdbv_score_rows() -> None:
