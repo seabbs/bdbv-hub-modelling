@@ -272,15 +272,17 @@ def _by_round(
 ) -> pd.DataFrame:
     """Keep release-backtest forecasts by the round each release feeds.
 
-    Releases of rounds before `before` are kept as they are. From
-    `split`, each round keeps the last release before it closed, dated
-    by the round, as the forecast the model would have made for it.
+    Only releases of rounds before `before` are kept. Before `split`,
+    each release is kept as it is. From `split`, each round keeps the
+    last release before it closed, dated by the round, as the forecast
+    the model would have made for it.
     """
     if backtest.empty:
         return backtest
     rounds = backtest["origin_date"].map(ebola.round_of)
     if before is not None:
-        return backtest.loc[rounds < before].reset_index(drop=True)
+        backtest = backtest.loc[rounds < before].reset_index(drop=True)
+        rounds = rounds.loc[rounds < before].reset_index(drop=True)
     if split is None:
         return backtest
     early = backtest.loc[rounds < split]
@@ -314,7 +316,9 @@ def _ebola_forecasts(
     the first issued round, the models no round issues, and the
     fine-tuned model before `finetuned_from` (`ebola.choose_sources`).
     Release-backtest forecasts are then kept by the round their release
-    feeds (`_by_round`), and rounds before `before`. The hub's forecasts,
+    feeds (`_by_round`), each round's last release dated by the round
+    from `split` or the first issued round, whichever is earlier, and
+    rounds before `before`. The hub's forecasts,
     our submissions under their hub ids among them, join once the hub's
     baseline can be scored, and from `split` on in any case, as they are
     the scored part.
@@ -345,7 +349,10 @@ def _ebola_forecasts(
         "Ebola sources by round:\n%s",
         ebola.source_table(backtest, issued).to_string(index=False),
     )
-    out = [_by_round(backtest, before, split)]
+    # Issued forecasts are dated by round, so the backtest is too from
+    # the first issued round, or they would share no forecast.
+    starts = [d for d in (split, issued["origin_date"].min()) if pd.notna(d)]
+    out = [_by_round(backtest, before, min(starts) if starts else None)]
     if not issued.empty:
         issued = ebola.as_table(issued.drop(columns="source"))
         out.append(_before(issued, "origin_date", before))
