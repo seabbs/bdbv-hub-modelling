@@ -9,7 +9,7 @@ from paperpipe.summary import finetuned_spec, study_summary, write_summary
 def _scores(**extra) -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "model": ["KIT-frozen_baseline", "a", "b"],
+            "model": ["randomwalknowcast", "a", "b"],
             "rel_score": [1.0, 0.8, 0.6],
             "rel_log_score": [1.0, 0.9, 0.7],
             **extra,
@@ -21,7 +21,7 @@ def test_summary_names_the_best_model_against_the_baseline() -> None:
     out = study_summary({"study": "germany", "source": "real"}, _scores())
     assert out["best_model"] == "b"
     assert out["best_rel_score"] == 0.6
-    assert out["baseline"] == "KIT-frozen_baseline"
+    assert out["baseline"] == "randomwalknowcast"
     assert out["label"] == ""
 
 
@@ -41,6 +41,10 @@ def test_summary_uses_the_heldout_half_and_labels_dummy_data() -> None:
 def test_meta_and_summary_round_trip(tmp_path) -> None:
     write_meta(tmp_path / "m.json", "ebola", "dummy")
     assert read_meta(tmp_path / "m.json")["source"] == "dummy"
+    # Whether the hub's forecasts join is its own field, not a baseline.
+    write_meta(tmp_path / "h.json", "ebola", "real", with_hub=True)
+    assert read_meta(tmp_path / "h.json")["with_hub"] is True
+    assert "baseline" not in read_meta(tmp_path / "h.json")
     write_summary(tmp_path / "r.yml", "development", {"ebola": {"n": 1}})
     doc = yaml.safe_load((tmp_path / "r.yml").read_text())
     assert doc["results"]["mode"] == "development"
@@ -77,10 +81,8 @@ def test_summary_says_which_part_its_numbers_come_from() -> None:
     assert study_summary(germany, _scores())["scope"] == "development period"
     held = _scores(period="held out")
     assert study_summary(germany, held)["scope"] == "test period"
-    assert study_summary(ebola, _scores())["scope"] == (
-        "release backtest before the scored rounds"
-    )
-    assert study_summary(ebola, held)["scope"] == "scored rounds"
+    assert study_summary(ebola, _scores())["scope"] == "development rounds"
+    assert study_summary(ebola, held)["scope"] == "test rounds"
     synthetic = {"study": "synthetic", "source": "real"}
     assert study_summary(synthetic, _scores(), mode="development")["scope"] == (
         "development simulations"
@@ -113,9 +115,8 @@ def test_summary_quotes_each_model_against_randomwalknowcast() -> None:
                 "randomwalknowcast",
                 "foundation_zeroshot_baselinenowcast",
             ],
-            "rel_score": [1.0, 1.2, 0.9],
-            "rel_log_score": [1.0, 1.1, 0.95],
-            "rel_score_randomwalknowcast": [0.83, 1.0, 0.754],
+            "rel_score": [0.83, 1.0, 0.754],
+            "rel_log_score": [0.9, 1.0, 0.86],
         }
     )
     out = study_summary({"study": "germany", "source": "real"}, scores)
@@ -180,6 +181,15 @@ def test_summary_gives_the_training_checkpoints_from_the_config(
         "reported": "pending",
         "reported_loss": "pending",
     }
+
+
+def test_summary_quotes_the_validation_set_size(tmp_path) -> None:
+    # The trainer's validation set, the first `finetune.holdout`
+    # simulations of the validation round.
+    path = tmp_path / "results.yml"
+    write_summary(path, "paper", {}, prefixes=[100, 200], validation=80)
+    training = yaml.safe_load(path.read_text())["results"]["training"]
+    assert training["validation"] == "80"
 
 
 def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:

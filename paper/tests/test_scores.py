@@ -137,10 +137,8 @@ def test_relative_scores_need_the_baseline() -> None:
         relative_scores(s)
 
 
-def test_baselines_differ_by_study() -> None:
-    assert STUDY_BASELINES["synthetic"] == "randomwalknowcast"
-    assert STUDY_BASELINES["germany"] == "KIT-frozen_baseline"
-    assert STUDY_BASELINES["ebola"] == "BDBVHub-baseline"
+def test_every_study_is_relative_to_the_random_walk_nowcast() -> None:
+    assert set(STUDY_BASELINES.values()) == {"randomwalknowcast"}
 
 
 def test_quantile_forecasts_are_scored_by_wis() -> None:
@@ -235,12 +233,12 @@ def test_sample_coverage_uses_linear_quantiles() -> None:
         assert s["coverage_50"].item() == inside
 
 
-def test_relative_scores_per_study_baseline() -> None:
+def test_relative_scores_default_to_the_random_walk_nowcast() -> None:
     df = pd.concat(
-        [_samples("BDBVHub-baseline", X, 4.0), _samples("m", X + 3, 4.0)]
+        [_samples("randomwalknowcast", X, 4.0), _samples("m", X + 3, 4.0)]
     )
     rel = relative_scores(score_forecasts(df)).set_index("model")
-    assert rel.loc["BDBVHub-baseline", "rel_score"] == 1
+    assert rel.loc["randomwalknowcast", "rel_score"] == 1
     assert rel.loc["m", "rel_score"] > 1
 
 

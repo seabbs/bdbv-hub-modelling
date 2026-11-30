@@ -130,111 +130,153 @@ The rule is the same for the zero-shot and fine-tuned models.
 A user can instead fix $D$ for their setting, and both case studies do so.
 
 - For the German hub we set $D$ to 40 days, the delay at which the hub takes its truth, as our models see only reports made within 40 days of each reference date [@Wolffram2023].
-- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days.
+- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days. Our submitted models use it too, so the models we ran afterwards compare with the hub's submissions as the hub scores them.
 
 ### Synthetic data generation
 
 ::: {.callout-note title="Plan"}
-- We describe the simulation in five layers: infections, observation, reporting delays, the reporting system, and strata and aggregation.
-- Each layer has a subsection in the same order: what the layer simulates, with its equations, how its settings vary across simulations and strata, a table of its settings and a figure of example trajectories.
-- Each table has one row per setting, with its symbol, sampling distribution and range, units and reason, grouped by part of the layer under header rows.
-- Categorical settings give their levels and weights in the same table.
-- The workflow generates every table from the grid config.
-- A further subsection gives the order in which one simulation draws the layers, with a figure of sample simulations across the grid.
-- Layer 1 is the epidemic setting, and layers 2 to 5 are the delays and surveillance quirks fine-tuning teaches.
-- The workflow simulates outbreaks from the grid config and writes every figure below, so a change to the grid regenerates the tables and figures.
-- The layer tables replace the grid tables after the layers, and the workflow's figures replace the example simulations and comparisons.
-- The main text's coverage panel reads the sourced reference-values table, as @tbl-sim-diseases does.
-- The simulator composes PyRenew's components [@pyrenew] for infections, the infection to reference delay and observation noise, with small components on PyRenew's base classes where it has none.
-- The reporting step is part of the same model and gives counts by reference and report date as epinowcast's observation model does [@abbottepinowcast].
-- We test the simulator by calling epinowcast, EpiNow2 [@EpiNow2] and primarycensored [@abbottprimarycensored] directly and comparing the outputs, with delay distributions matched to primarycensored's discretisation.
-- Key references: [@abbottepinowcast; @lison2024; @Park2024; @abbottprimarycensored].
+- **The layers.**
+  - We describe the simulation in five layers: infections, observation, reporting delays, the reporting system, and strata and aggregation.
+  - Layer 1 is the epidemic setting, and layers 2 to 5 are the delays and surveillance quirks fine-tuning teaches.
+
+- **Layer subsections.**
+  - Each layer has a subsection in the same order: what the layer simulates, with its equations, how its settings vary across simulations and strata, a table of its settings and a figure of example trajectories.
+  - Each table has one row per setting, with its symbol, sampling distribution and range, units and reason, grouped by part of the layer under header rows.
+  - Categorical settings give their levels and weights in the same table.
+  - A further subsection gives the order in which one simulation draws the layers, with a figure of sample simulations across the grid.
+
+- **Tables and figures from the grid config.**
+  - The workflow generates every table from the grid config.
+  - The workflow simulates outbreaks from the grid config and writes every figure below, so a change to the grid regenerates the tables and figures.
+  - The layer tables replace the grid tables after the layers, and the workflow's figures replace the example simulations and comparisons.
+  - The main text figure compares the simulations with the German development period, and @tbl-sim-diseases reads the sourced reference-values table to compare them with published ranges for other diseases.
+
+- **The simulator.**
+  - The simulator composes PyRenew's components [@pyrenew] for infections, the infection to reference delay and observation noise, with small components on PyRenew's base classes where it has none.
+  - The reporting step is part of the same model and gives counts by reference and report date as epinowcast's observation model does [@abbottepinowcast].
+  - We test the simulator by calling epinowcast, EpiNow2 [@EpiNow2] and primarycensored [@abbottprimarycensored] directly and comparing the outputs, with delay distributions matched to primarycensored's discretisation.
+  - Key references: [@abbottepinowcast; @lison2024; @Park2024; @abbottprimarycensored].
 :::
 
 #### Layer 1: infections
 
 ::: {.callout-note title="Plan"}
-- We simulate infections in each place and age group by a renewal process with susceptible depletion, and strata infect one another through a mixing matrix.
-- R(t) follows one of the transmission paths (growth, decline, flat, a sharp or gradual rise and fall, a fall and rise, oscillating and several waves).
-- We add shifts in R(t) that mostly react to the epidemic, down while effective R is above 1 and up while it is below.
-- In established and endemic settings, immune escape events return part of the immune to the susceptible pool and raise R(t).
-- We draw the generation time mean on a continuous scale covering influenza to Ebola.
-- The window opens either at seeding or on an epidemic already running, with imports.
-- Figure (planned): "Layer 1, infections. One panel per transmission path: daily infections of one simulated outbreak, with R(t) and effective R below."
-- Table (planned): "Layer 1, sampling distributions of the infection settings, each with its reason."
+- **What the layer simulates.**
+  - We simulate infections in each place and age group by a renewal process with susceptible depletion, and strata infect one another through a mixing matrix.
+  - R(t) follows one of the transmission paths (growth, decline, flat, a sharp or gradual rise and fall, a fall and rise, oscillating and several waves).
+  - We add shifts in R(t) that mostly react to the epidemic, down while effective R is above 1 and up while it is below.
+  - In established and endemic settings, immune escape events return part of the immune to the susceptible pool and raise R(t).
+
+- **Generation time and start.**
+  - We draw the generation time mean on a continuous scale covering influenza to Ebola.
+  - The window opens either at seeding or on an epidemic already running, with imports.
+
+- **Figure and table.**
+  - Figure (planned): "Layer 1, infections. One panel per transmission path: daily infections of one simulated outbreak, with R(t) and effective R below."
+  - Table (planned): "Layer 1, sampling distributions of the infection settings, each with its reason."
+  - @fig-sim-layer-infections summarises the layer across the training simulations (*Summary statistics by layer*).
 :::
 
 #### Layer 2: observation
 
 ::: {.callout-note title="Plan"}
-- We turn infections into reference events, such as symptom onsets, tests or admissions, after a delay drawn as a discretised gamma, as in the renewal model.
-- We ascertain a share of the reference events as cases.
-- In half of simulations ascertainment changes over time on the logit scale, by a drift, a step, a periodic or smooth cycle or a weekly walk, shared by the strata, related or independent between them, and possibly diverging or converging part way through.
-- In half of simulations ascertainment also depends on each stratum's log expected counts by reference date, lower at peaks as testing saturates in 60% of slopes and higher with more attention otherwise.
-- Ascertainment can also take noise by week, by stratum, or by stratum and week.
-- We add NB1 or Poisson noise, with a drawn dispersion that varies between strata.
-- Figure (planned): "Layer 2, observation. Infections of one simulated outbreak against its expected and observed cases by reference date, for short and long infection-to-reference delays, low and high ascertainment, and Poisson and NB1 noise."
-- Table (planned): "Layer 2, sampling distributions of the observation settings, each with its reason."
+- **Reference events and ascertainment.**
+  - We turn infections into reference events, such as symptom onsets, tests or admissions, after a delay drawn as a discretised gamma, as in the renewal model.
+  - We ascertain a share of the reference events as cases.
+
+- **How ascertainment varies.**
+  - In half of simulations ascertainment changes over time on the logit scale, by a drift, a step, a periodic or smooth cycle or a weekly walk, shared by the strata, related or independent between them, and possibly diverging or converging part way through.
+  - In half of simulations ascertainment also depends on each stratum's log expected counts by reference date, lower at peaks as testing saturates in 60% of slopes and higher with more attention otherwise.
+  - Ascertainment can also take noise by week, by stratum, or by stratum and week.
+
+- **Observation noise.**
+  - We add NB1 or Poisson noise, with a drawn dispersion that varies between strata.
+
+- **Figure and table.**
+  - Figure (planned): "Layer 2, observation. Infections of one simulated outbreak against its expected and observed cases by reference date, for short and long infection-to-reference delays, low and high ascertainment, and Poisson and NB1 noise."
+  - Table (planned): "Layer 2, sampling distributions of the observation settings, each with its reason."
+  - @fig-sim-layer-observation summarises the layer across the training simulations (*Summary statistics by layer*).
 :::
 
 #### Layer 3: reporting delays
 
 ::: {.callout-note title="Plan"}
-- We report cases by reference and report date through a reporting delay hazard, as epinowcast's observation model does.
-- The reporting delay has a drawn family and mean, and differs between places and age groups.
-- Mean delays range from a day to several weeks, and the tails vary widely, from a fast head with a long tail to heavy-tailed families with tail parameters drawn from wide distributions, so long and slow delays are a real share of training.
-- In a third of simulations, the mean delay varies by reference weekday, by 4% to 23% (5% to 95%), spanning the weekday effects of the German and Ebola data.
-- The delay is static or changes over time by one of the delay changes, among them a drift, a step, a slowdown, a weekly walk interpolated between weeks and a smooth periodic change, or by two of them combined.
-- Strata share the delay change, mix it with a change of their own, or each follow their own, so one place's delays can lengthen while the others' stay the same, and strata can share the change for part of the series and then diverge, or the reverse.
-- In half of simulations the delay depends on each stratum's log expected counts by reference date, not its infections: longer when counts are high in 65% of slopes and shorter otherwise, as the German states show both.
-- Every delay parameter takes noise by week shared by the strata, by stratum, or by stratum and week, in any mix.
-- Figure (planned): "Layer 3, reporting delays. (A) The mean reporting delay by reference date for each kind of delay change. (B) The delay distributions drawn across the grid."
-- Table (planned): "Layer 3, sampling distributions of the reporting delay settings, each with its reason."
+- **The reporting delay.**
+  - We report cases by reference and report date through a reporting delay hazard, as epinowcast's observation model does.
+  - The reporting delay has a drawn family and mean, and differs between places and age groups.
+  - Mean delays range from a day to several weeks, and the tails vary widely, from a fast head with a long tail to heavy-tailed families with tail parameters drawn from wide distributions, so long and slow delays are a real share of training.
+
+- **How the delay changes.**
+  - In a third of simulations, the mean delay varies by reference weekday, by 4% to 23% (5% to 95%), spanning the weekday effects of the German and Ebola data.
+  - The delay is static or changes over time by one of the delay changes, among them a drift, a step, a slowdown, a weekly walk interpolated between weeks and a smooth periodic change, or by two of them combined.
+  - Strata share the delay change, mix it with a change of their own, or each follow their own, so one place's delays can lengthen while the others' stay the same, and strata can share the change for part of the series and then diverge, or the reverse.
+  - In half of simulations the delay depends on each stratum's log expected counts by reference date, not its infections: longer when counts are high in 65% of slopes and shorter otherwise, as the German states show both.
+  - Every delay parameter takes noise by week shared by the strata, by stratum, or by stratum and week, in any mix.
+
+- **Figure and table.**
+  - Figure (planned): "Layer 3, reporting delays. The mean reporting delay by reference date for each kind of delay change."
+  - Table (planned): "Layer 3, sampling distributions of the reporting delay settings, each with its reason."
+  - @fig-sim-layer-delays summarises the layer across the training simulations, with the delay distributions drawn across the grid (*Summary statistics by layer*).
 :::
 
 #### Layer 4: the reporting system
 
 ::: {.callout-note title="Plan"}
-- Cases are reported every day in 45% of simulations, on weekdays only in a quarter, on two or three fixed weekdays in 15% and on one day a week in 15%, with the days drawn.
-- In half of the simulations reporting every day, the chance of reporting varies by report weekday.
-- In two thirds of simulations, counts vary by reference weekday.
-- Both weekday effects have a log weekday profile with a standard deviation of 0.13 to 0.69 (5% to 95%), so effects as strong as the German data's are common and mild ones are kept.
-- In half of simulations the weekday profiles are structured, built from parts such as a weekend dip, a catch-up on the first day after it, a Friday surge, one quiet day or weekdays above the weekend, with some free noise added.
-- Otherwise each weekday's effect is drawn freely.
-- Reporting shocks add backlogs or outages.
-- Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.
-- Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.
-- The share reported in error is log-normal by stratum, with median 1.7% and 0.3% to 9% (5% to 95%), so a steady high error rate is rare and large over-reporting comes from short bursts instead.
-- In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
-- Some cases are filed under a nearby reference day and moved later.
-- Corrections come on the system's next report day and can fall after the maximum reporting delay.
-- The target is still the final count, and lag series can then fall from one lag to the next.
-- Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
-- Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."
-- Table (planned): "Layer 4, sampling distributions of the reporting system settings, each with its reason."
+- **Report days and weekday effects.**
+  - Cases are reported every day in 45% of simulations, on weekdays only in a quarter, on two or three fixed weekdays in 15% and on one day a week in 15%, with the days drawn.
+  - In half of the simulations reporting every day, the chance of reporting varies by report weekday.
+  - In two thirds of simulations, counts vary by reference weekday.
+  - Both weekday effects have a log weekday profile with a standard deviation of 0.13 to 0.69 (5% to 95%), so effects as strong as the German data's are common and mild ones are kept.
+  - In half of simulations the weekday profiles are structured, built from parts such as a weekend dip, a catch-up on the first day after it, a Friday surge, one quiet day or weekdays above the weekend, with some free noise added.
+  - Otherwise each weekday's effect is drawn freely.
+
+- **Shocks, revisions and errors.**
+  - Reporting shocks add backlogs or outages.
+  - Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.
+  - Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.
+  - The share reported in error is log-normal by stratum, with median 1.7% and 0.3% to 9% (5% to 95%), so a steady high error rate is rare and large over-reporting comes from short bursts instead.
+  - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
+  - Some cases are filed under a nearby reference day and moved later.
+  - Corrections come on the system's next report day and can fall after the maximum reporting delay.
+  - The target is still the count as reported $T$ days after the reference date (*Loss*), and a lagged series can then fall from one delay to the next.
+
+- **Release cadence.**
+  - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
+
+- **Figure and table.**
+  - Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."
+  - Table (planned): "Layer 4, sampling distributions of the reporting system settings, each with its reason."
+  - @fig-sim-layer-reporting summarises the layer across the training simulations (*Summary statistics by layer*).
 :::
 
 #### Layer 5: strata and aggregation
 
 ::: {.callout-note title="Plan"}
-- We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
-- Places nest in one to three levels below the country, crossed with age groups, and R(t), mixing and delays share structure within a region.
-- Systems range up to several hundred leaves, so systems the size of Germany's 16 states by 6 age groups are common.
-- Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
-- Each layer's settings are shared across strata, partially pooled or independent.
-- Aggregates are either the exact sum of their strata or do not add up, with a share of cases reported only at the aggregate or an aggregate reported later than its strata.
-- A third of aggregates are exact sums, a third also hold cases not assigned to a stratum and a third are reported later.
-- The unallocated share is drawn from a Beta(3, 14) distribution, with mean 18%, and the later aggregate's lag from a log-normal distribution with median 7 days.
-- Figure (planned): "Layer 5, strata and aggregation. One simulated system: leaf series, group totals and the national series, with one aggregate that does not add up and the leaves' partially pooled reporting delays."
-- Table (planned): "Layer 5, sampling distributions of the strata and aggregation settings, each with its reason."
+- **Places and age groups.**
+  - We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
+  - Places nest in one to three levels below the country, crossed with age groups, and R(t), mixing and delays share structure within a region.
+  - Systems range up to several hundred leaves, so systems the size of Germany's 16 states by 6 age groups are common.
+  - Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
+  - Each layer's settings are shared across strata, partially pooled or independent.
+
+- **Aggregates.**
+  - Aggregates are either the exact sum of their strata or do not add up, with a share of cases reported only at the aggregate or an aggregate reported later than its strata.
+  - A third of aggregates are exact sums, a third also hold cases not assigned to a stratum and a third are reported later.
+  - The unallocated share is drawn from a Beta(3, 14) distribution, with mean 18%, and the later aggregate's lag from a log-normal distribution with median 7 days.
+
+- **Figure and table.**
+  - Figure (planned): "Layer 5, strata and aggregation. One simulated system: leaf series, group totals and the national series, with one aggregate that does not add up and the leaves' partially pooled reporting delays."
+  - Table (planned): "Layer 5, sampling distributions of the strata and aggregation settings, each with its reason."
+  - @fig-sim-layer-strata summarises the layer across the training simulations (*Summary statistics by layer*).
 :::
 
 #### All layers
 
 ::: {.callout-note title="Plan"}
-- We combine the five layers in every simulation.
-- Figure (planned): "All layers combined. Sample simulations across the grid's settings, each with its final counts and counts reported by the nowcast date, and a strip of the mean reporting delay over time."
-- The main text figure compares the grid's summaries with the German development period and other diseases.
+- **All layers.**
+  - We combine the five layers in every simulation.
+  - Figure (planned): "All layers combined. Sample simulations across the grid's settings, each with its final counts and counts reported by the nowcast date, and a strip of the mean reporting delay over time."
+  - The main text figure compares the grid's summaries with the German development period.
 :::
 
 #### Grid settings and checks
@@ -250,39 +292,20 @@ The simulation grid, read from the grid config: by layer, each categorical setti
 The last group is the release layer, drawn per training block at fine-tuning time.
 :::
 
-
-![Six contrasting simulations of the grid, from the development round: the final daily counts (black) and the counts known at releases 40%, 65% and 90% of the way through each outbreak (dashed), summed over strata.](build/figures/si/sim-examples.png){#fig-sim-examples}
-
 Outbreak length is drawn from a log-normal distribution with median 30 weeks, and is at least 4 weeks.
 A simulation that fails or reports no cases is redrawn with a new seed.
 No simulation is rejected for its size, growth or reporting delay.
 We test the simulator so that a stratum never has more cases than its population.
 
-::: {.callout-note title="Plan"}
-- We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
-:::
-
-Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
-
-![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
-
-::: {#tbl-sim-diseases}
-{{< include build/tables/si/sim-diseases.md >}}
-
-The simulated outbreaks' ranges against published values for several diseases, the case studies among them.
-:::
-
 {{< include build/tables/si/heldout-set.md >}}
 
 For the trainer's validation loss, we cut the validation simulations into blocks as in training, with the same layouts and non-summing parents (@tbl-block-layouts), using a fixed seed.
 We keep two rounds of simulations out of training, separate from the training rounds.
-The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first 90 of its simulations by seed.
+The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first {{< meta results.training.validation >}} of its simulations by seed.
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-The Ebola case study is held out from model development but not blind.
-We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
-A few Ebola checkpoint scores were produced in error during development and were not used to choose models or settings.
+The Ebola study's development rounds are the hub's rounds before the fine-tuned model's first submission, and its test rounds are those from it (main text, *Case study 2*).
 
 ### Fine-tuning
 
@@ -293,7 +316,6 @@ A few Ebola checkpoint scores were produced in error during development and were
 
 #### LoRA
 
-- Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights.
 - LoRA replaces a weight matrix $W \in \mathbb{R}^{d_\text{out} \times d_\text{in}}$ with
 $$
 W' = W + \frac{\alpha}{r} B A,
@@ -306,13 +328,24 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 
 #### Loss
 
+- The target of row $n$ at reference date $t$ is its truth at $T$, the count in the latest release on or before $t + T$:
+$$
+y_{n,t} = C_n\!\left(t, r_t\right), \qquad r_t = \max\left\{r \in \mathcal{R} : r \le t + T\right\},
+$$
+where $C_n(t, r)$ is row $n$'s count of reference date $t$ in release $r$ and $\mathcal{R}$ is the set of releases.
+- A cell whose $t + T$ is after the last release, $t + T > \max \mathcal{R}$, has no truth.
+- For a simulation, $\mathcal{R}$ is every day up to its last report, so $y_{n,t}$ is the count reported by $t + T$.
+- $T$ is the simulation's retrospective 98% reporting delay, the fewest days from reference to report date by which 98% of its cases are reported, over reference dates at least its longest delay before its last report.
+- A step that sums several days, such as a weekly total or a 7-day sum, is the sum of its days in the release $r_t$ of its last day $t$.
+- Validation blocks take their targets in the same way, and the held-out simulations are scored against the same rule over their weekly releases (Methods, *Evaluation on held-out synthetic data*).
+- The real-data blocks take their study's $T$ (*Fine-tuning on real data*).
 - Chronos-2 scales each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
 - The model gives a quantile $\hat q_{n,t,k}$ at each of 21 levels $\tau_k \in \{0.01, 0.05, 0.10, \dots, 0.95, 0.99\}$.
 - The loss is the quantile (pinball) loss [@Koenker1978], averaged over the $H$ steps and the $N$ rows of a batch and summed over levels:
 $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
 $$
-where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target or a lag series' known future value.
+where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a target with no truth at $T$ or a lag series' known future value, so the loss is over the unmasked cells.
 - The loss covers the nowcast steps and one week ahead, so fine-tuning does not change long-range forecasting, and we score every horizon to 4 weeks.
 
 #### Learning rates
@@ -330,10 +363,8 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - A single block that runs out of memory stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
-- We then report the saved checkpoint with the lowest held-out loss, as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-- For the simulated runs this is the loss on the held-out validation simulations, never the test simulations.
+- We then report the saved checkpoint chosen on the validation simulations as in the main text (Methods, *Fine-tuning*), never the test simulations.
 - The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
-- Real data never choose a simulated run's checkpoint.
 
 **Training blocks.**
 A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off.
@@ -384,7 +415,7 @@ The layouts of the training blocks and their shares.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
 :::
 
-- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the outbreak's final counts.
+- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the truth at $T$ (*Loss*).
 - The blocks with more than one series have as targets every level of their system.
 - Blocks whose places do not nest have no intermediate level, so their targets are the national total and the leaves.
 
@@ -439,13 +470,15 @@ To compare training on simulations with training on real data, we also fine-tune
 It was trained on the German data and the BDBV data together.
 The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later.
 German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
+Each day's target was its count as reported 40 days later, the German truth delay.
+The last 7 of these dates, 2021-11-27 to 2021-12-03, were the validation set, and the earlier dates, to 2021-11-26, were for training.
+Training targets on any day a validation target covers, with the 6 days before each 7-day sum, were masked out of the loss, so no validation target was trained on.
 Each date was laid out exactly as the German nowcast tasks are forecast, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
-Truth was the latest release's counts, left out after 2026-10-01, so every count trained on was at least the BDBV truth delay of 35 days old.
+Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
-The blocks of the last 7 German nowcast dates, 2021-11-27 to 2021-12-03, were held out as the validation set, and their loss chooses the reported checkpoint.
 
 ### Baselines
 
@@ -503,6 +536,7 @@ so each sample is one trajectory.
 - The random walk starts every sample from the reported count of the latest week whose estimated share reported, the mean of $1 / \Gamma_p(c_o - t)$ over its days, is at least 0.95.
 - The random walk nowcast takes the nowcast draws for the weeks up to the cut-off.
   A partial cut-off week adds Poisson counts for its missing days, at the rate walked from the sample's nowcast of the latest full week in the 9 weeks to the cut-off that is at least 5% reported and has at least 5 reported cases itself.
+  A later week less than 5% reported keeps its reported count and adds Poisson counts for its unreported share at the walked rate, as its nowcast rests on almost nothing.
   Each sample then walks on from its own completed cut-off week.
 - A place with recent cases but no such week starts from its mean reported count over the 9 weeks to its latest complete week.
 - The random walk needs a week at least 95% reported in every place, and makes no forecast for the task otherwise.
@@ -518,6 +552,9 @@ Places below that level are forecast on their own, not summed to their parent.
   Releases are the hub's daily onsets by release, which may be several days apart.
 - German nowcast hub: the states and the age groups are two separate sets of places, each summing to Germany.
   Every report date is a release, and targets are 7-day sums.
+  For daily counts we nowcast each day, and each weekday walks on a week at a time from the sample's nowcast of its latest day to the cut-off.
+  The weekday pattern comes from these seven start days.
+  $\sigma_p$ is estimated as above from the changes over 7 days in the reported daily counts, pooled over weekdays.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
   Releases are weekly.
 
@@ -764,7 +801,7 @@ The main priors of the renewal models.
 - Key references: [@bosse2022scoringutils; @jordanEvaluatingProbabilisticForecasts2019; @zanetta_scoringrules_2024].
 :::
 
-We score quantiles with WIS, split into dispersion, overprediction and underprediction [@bracherEvaluatingEpidemicForecasts2021], and samples, where they are the natural form, with the fair CRPS.
+We score quantiles with WIS, split into dispersion, overprediction and underprediction [@bracherEvaluatingEpidemicForecasts2021], and, for the Ebola hub, samples with the fair CRPS.
 For a forecast of $m$ samples $x_1, \dots, x_m$ and an observation $y$, the fair CRPS is
 $$
 \mathrm{CRPS}_\mathrm{f}(x, y) = \frac{1}{m}\sum_{i=1}^{m} |x_i - y| - \frac{1}{2m(m-1)}\sum_{i \ne j} |x_i - x_j|.
@@ -780,12 +817,8 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 ### Ebola forecast layout
 
 ::: {.callout-note title="Plan"}
-- For the Ebola case study the fine-tuned model makes an active forecast and a by-province forecast at each nowcast date.
-- The active forecast is one joint block of the country, all provinces and the active zones.
-- A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
+- The main text gives the active and by-province forecasts and the rule for active zones (Methods, *Case study 2*).
 - The threshold and both windows are set in the workflow configuration.
-- The by-province forecast is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
-- The country, provinces and active zones take their forecast from the active block, and every other zone from its province's block.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
 :::
 
@@ -795,8 +828,6 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 - We pair the province draws within each week with a Gaussian copula, by rank reordering as in the Schaake shuffle [@Clark2004] and ensemble copula coupling [@Schefzik2013].
 - Copulas have been used for coherent bottom-up forecasts of hierarchies [@BenTaieb2017] and for joint forecasts of seasonal influenza [@Ray2018; @Brooks2018].
 - Provinces are their own forecasts, the country is the per-sample sum of the provinces, and zones are their own forecasts, not summed.
-- The hub does not require coherence across levels.
-  We choose the sum of the provinces for the walks' national forecast, and Chronos-2 submits its joint block's own national row.
 - Pairing happens inside each walk model's forecast, so every score and submission reads the same paired draws.
 - Pairing only reorders draws, so each cell keeps its own draws.
 
@@ -818,28 +849,28 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 
 ::: {.callout-note title="Plan"}
 - The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.
-- At each forecast it picks a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, by the energy score of each on its forecasts at earlier releases.
+- At each forecast it picks its copula as in the main text (Figure 1E).
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
 - Zones outside the joint block take their draws from their province's block, so zones in different provinces are not drawn jointly.
 - We score the random walk nowcast's trajectories as submitted.
 - We score the national level, the provinces and the zones apart: the energy score over each level's places and all weeks, on counts and on $\log(x + 1)$ counts, and the CRPS and 90% coverage of each place's sum over its nowcast weeks ($h \le 0$), averaged within the level.
-- We score trajectories for the Ebola hub only, at the final held-out evaluation.
-- Ebola trajectory scores use the same truth as every other Ebola score, with $D$ the 98% point of the hub data's national reporting delay.
+- We score trajectories for the Ebola hub only.
+- Ebola trajectory scores use the same truth as every other Ebola score (main text, *Case study 2: Ebola forecasting hub*).
 :::
 
 ### Choices tuned on development data
 
 @tbl-tuned-choices lists each choice we tuned and the data it was set on.
-The copula weight of the walk baselines was set on the Ebola release backtest before BDBV was held out from development; its prior was set there after.
+The copula weight and prior of the walk baselines were set on the Ebola development rounds.
 
 ::: {#tbl-tuned-choices}
 | Choice | Value | Set on |
 |---|---|---|
 | Floor on Chronos-2's scale at inference | None, Chronos-2's default | Held-out simulations |
-| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola release backtest |
-| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola release backtest |
+| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola development rounds |
+| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola development rounds |
 | Realism checks of the simulation grid | Grid ranges | German development period and published ranges for other diseases |
 
 Choices tuned on development data, with their values and the data they were set on.
@@ -860,6 +891,80 @@ Choices tuned on development data, with their values and the data they were set 
 - We show each case study's WIS over time.
 :::
 
+### Simulated outbreaks
+
+#### Summary statistics by layer
+
+::: {.callout-note title="Plan"}
+- **Layer 1, infections.**
+  - @fig-sim-layer-infections summarises the infections across the training simulations, from the renewal process with susceptible depletion, the transmission paths and shifts in R(t), immune escape, imports and the generation time mean (*Layer 1: infections*).
+
+- **Layer 2, observation.**
+  - @fig-sim-layer-observation summarises how infections become observed cases, through the infection to reference delay, ascertainment and its changes, and the observation noise (*Layer 2: observation*).
+
+- **Layer 3, reporting delays.**
+  - @fig-sim-layer-delays summarises the reporting delays, their families, means and tails, and how they change over time, by reference weekday, between strata and with counts (*Layer 3: reporting delays*).
+
+- **Layer 4, the reporting system.**
+  - @fig-sim-layer-reporting summarises the reporting system, its report days and weekday effects, reporting shocks, revisions, cases reported in error and over-reporting bursts, and release cadences (*Layer 4: the reporting system*).
+
+- **Layer 5, strata and aggregation.**
+  - @fig-sim-layer-strata summarises the places and age groups, how they nest and interact, and whether aggregates are exact sums of their strata (*Layer 5: strata and aggregation*).
+:::
+
+::: {#fig-sim-layer-infections}
+![](build/figures/si/sim-layer-infections.png)
+
+Layer 1, infections: summary statistics across the training simulations, such as R(t) and effective R, the generation time mean, growth and outbreak size.
+:::
+
+::: {#fig-sim-layer-observation}
+![](build/figures/si/sim-layer-observation.png)
+
+Layer 2, observation: summary statistics across the training simulations, such as the infection to reference delay, ascertainment and its changes over time, and the observation noise.
+:::
+
+::: {#fig-sim-layer-delays}
+![](build/figures/si/sim-layer-delays.png)
+
+Layer 3, reporting delays: summary statistics across the training simulations, such as the mean reporting delay, its tail, its changes over time and its differences between strata.
+:::
+
+::: {#fig-sim-layer-reporting}
+![](build/figures/si/sim-layer-reporting.png)
+
+Layer 4, the reporting system: summary statistics across the training simulations, such as report days, weekday effects, reporting shocks, revisions and release cadence.
+:::
+
+::: {#fig-sim-layer-strata}
+![](build/figures/si/sim-layer-strata.png)
+
+Layer 5, strata and aggregation: summary statistics across the training simulations, such as the number of places and age groups, their nesting and the share of aggregates that are not exact sums of their strata.
+:::
+
+#### Example datasets
+
+![Contrasting simulations of the grid, examples from the training rounds: the final daily counts (black) and the counts known at releases 40%, 65% and 90% of the way through each outbreak (dashed), summed over strata.](build/figures/si/sim-examples.png){#fig-sim-examples}
+
+#### Realism checks against the German development period
+
+::: {.callout-note title="Plan"}
+- **Reporting delays.**
+  - We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
+
+- **Other diseases.**
+  - @tbl-sim-diseases gives the published ranges for other diseases against the simulations, which the main text figure does not show.
+:::
+
+Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
+
+![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
+
+::: {#tbl-sim-diseases}
+{{< include build/tables/si/sim-diseases.md >}}
+
+The simulated outbreaks' ranges against published values for several diseases, the case studies among them.
+:::
 
 ### Held-out synthetic data
 
@@ -867,6 +972,13 @@ Choices tuned on development data, with their values and the data they were set 
 ![](build/figures/main/synthetic-nowcasts.png)
 
 Held-out synthetic data: nowcasts of one held-out outbreak, drawn with the workflow's seed, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's score relative to `randomwalknowcast`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
+::: {#fig-synthetic-si-variants}
+![](build/figures/si/synthetic-si-variants.png)
+
+Held-out synthetic data, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-scores}
@@ -905,12 +1017,6 @@ Held-out synthetic data: relative WIS on the log scale by level of each scenario
 Held-out synthetic data: WIS over time. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
-::: {#fig-synthetic-si-results-crps}
-![](build/figures/si/synthetic-si-results-crps.png)
-
-Held-out synthetic data: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to `randomwalknowcast` on the natural and log scales; (C) bias; (D) 50% and 90% coverage; then relative CRPS by scenario factor and by horizon. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
-:::
-
 ::: {#tbl-synthetic-horizon}
 {{< include build/tables/si/synthetic-scores-by-horizon.md >}}
 
@@ -929,6 +1035,19 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ![](build/figures/main/germany-nowcasts.png)
 
 German nowcast hub: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-variants}
+![](build/figures/si/germany-si-variants.png)
+
+German nowcast hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+::: {#fig-germany-si-hub-pairwise}
+![](build/figures/si/germany-si-hub-pairwise.png)
+
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-hub but scored pairwise on the forecasts each pair shares, so each model is scored on all it made. (A) Pairwise relative WIS against the random walk nowcast; (B) forecasts each model shares with the random walk nowcast; (C) mean national WIS; (D) 50% and 95% coverage; (E) pairwise relative WIS by horizon; (F) by location level. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#tbl-germany-scores}
@@ -997,6 +1116,13 @@ German nowcast hub scores by location and stratum. {{< meta results.germany.labe
 Ebola: national nowcasts, one column per model and one row per origin. Black is the rolling truth, grey dashed the data as of the origin, and blue the model's median with its 50% and 90% intervals; each column gives the model's WIS relative to `randomwalknowcast`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
+::: {#fig-ebola-si-variants}
+![](build/figures/si/ebola-si-variants.png)
+
+Ebola forecasting hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
 ::: {#tbl-ebola-scores}
 {{< include build/tables/main/ebola-scores.md >}}
 
@@ -1043,7 +1169,7 @@ Ebola: WIS over time. {{< meta results.ebola.label >}} {{< meta results.ebola.no
 ::: {#fig-ebola-si-results-crps}
 ![](build/figures/si/ebola-si-results-crps.png)
 
-Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) bias; (D) 50% and 90% coverage; then relative CRPS by location and by horizon. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola: the main results figure for every model that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. (A, B) CRPS relative to {{< meta results.ebola.baseline >}} on the natural and log scales; (C) 50% and 90% coverage; (D) bias; then relative CRPS by horizon and by location level. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-horizon}
@@ -1105,13 +1231,13 @@ Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned o
 ::: {#fig-germany-si-results-daily}
 ![](build/figures/si/germany-si-results-daily.png)
 
-German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to zero-shot Chronos-2 on the reporting-triangle layout, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to `randomwalknowcast`, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ### Real-data fine-tune against synthetic
 
 - We fine-tune a model on the German development period and BDBV releases, and compare it with the model fine-tuned on simulations.
-- Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on held-out Ebola rounds after that release.
+- Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on Ebola rounds after that release.
 - It saw the German development period, so we score it on the test period only.
 - Both use the same recipe and the reporting-triangle layout.
 - @tbl-real-finetune gives the scores.
@@ -1123,7 +1249,7 @@ German nowcast hub, daily counts: the score panels of the German results figure,
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}
 
-Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on held-out Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
+Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
 ### Attention bias setups
@@ -1164,7 +1290,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.
-- The comparison uses the Ebola release backtest on which the copula's weight and prior were tuned (@tbl-tuned-choices).
+- The comparison uses every round of the Ebola release backtest, though the copula's weight and prior were tuned on the development rounds only (@tbl-tuned-choices).
 - The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.
 - The median rolling $\rho_p$ between provinces is [X] for `randomwalknowcast`, with [X] of [X] nowcasts falling back to the prior.
 - @tbl-coupling scores the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.
@@ -1172,7 +1298,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ![Each score of `randomwalknowcast` with the rolling $\rho_p$ relative to no pairing on the Ebola hub, by level: CRPS and 90% coverage of each cell, where the national level is the sum of the provinces, and the energy score (ES) of each level's places and weeks on the log scale.](build/figures/si/copula-impact.png){#fig-copula-impact}
 
 ::: {#tbl-coupling}
-*Held out until the paper run.*
+{{< include build/tables/si/coupling.md >}}
 
 Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 :::
@@ -1189,7 +1315,7 @@ Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws 
 :::
 
 ::: {#tbl-renewal-variants}
-*Held out until the paper run.*
+{{< include build/tables/si/renewal-variants.md >}}
 
 Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
 :::

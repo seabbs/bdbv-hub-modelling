@@ -25,9 +25,10 @@ The panels are:
   (held-out simulations, the German nowcast hub and the Ebola
   forecasting hub). Bars split the held-out simulations into
   validation and test sets, with their sizes, the German data into
-  development and test periods, and mark the Ebola study as held out
-  from its first scored round. Stars mark the models submitted to the
-  Ebola hub.
+  development and test periods, and the Ebola rounds into the
+  retrospective development rounds and the prospective test rounds from
+  the fine-tuned model's first submission. Stars mark the models
+  submitted to the Ebola hub.
 
 It reuses the drawing helpers and palette of Figure 1
 (`fig1_pipeline.py`). Units are points at the final size, 6.5 inches
@@ -44,6 +45,7 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+import yaml
 from fig1_pipeline import (
     ACCENT,
     ACCENT_SOFT,
@@ -70,29 +72,28 @@ OUT = Path(__file__).resolve().parent / "fig2-design"
 ROOT = Path(__file__).resolve().parents[2]
 GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
 
-# The real-data checkpoint's German validation dates: the last nowcast
-# dates of its window, `validation_dates` of
-# packages/nowcastfoundation/config/finetune.toml `[realdata_germany]` on
-# paper-code (7), read here when the tree's settings carry it.
-VALIDATION_DATES = 7
-
-# The simulated data's sizes, as on paper-code: the fine-tune trains on
+# The simulated data's sizes: the fine-tune trains on
 # `finetune.outbreaks` simulations of workflow/config.yaml (6,400, eight
 # rounds of 800); the trainer monitors its loss, and chooses the reported
 # checkpoint, on the first `finetune.holdout` simulations of the
-# validation set (90), which `score.validation.outbreaks` also scores
-# (90); the test set is the paper config's `heldout.synthetic_seeds`, 40
-# seeds of `synthetic.simulations_per_seed` 20 (800), scored only for the
-# final model. Fixed here as this tree's workflow config may lag.
+# validation set, which `score.validation.outbreaks` also scores; the
+# test set is the paper config's `heldout.synthetic_seeds`, 40 seeds of
+# `synthetic.simulations_per_seed` 20 (800), scored only for the final
+# model.
 TRAIN_SIMS = 6400
-VALIDATION_SIMS = 90
+VALIDATION_SIMS = int(
+    yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())["finetune"][
+        "holdout"
+    ]
+)
 TEST_SIMS = 800
 
-# The Ebola study's first scored round, `heldout.ebola_from` of
-# paper/workflow/config.yaml on paper-code: development runs leave the
-# study out, and a paper run scores every round from it, so it has no
-# development period.
-EBOLA_FROM = "2026-06-27"
+# The Ebola study's split: the hub's rounds from its first, in October
+# 2026, are development data until the fine-tuned model's first
+# submission, `heldout.ebola_from` of paper/workflow/config.yaml, from
+# which they are the prospective test rounds. That date is not set yet.
+EBOLA_FIRST = "Oct 2026"
+EBOLA_FROM = "first submission"
 
 
 def day(iso: str) -> str:
@@ -116,19 +117,17 @@ def realdata_train_end() -> str:
     """Return the last German nowcast date the real-data model trains on.
 
     Its window's nowcast dates run to the last whose truth is in by its
-    `as_of` (`realdata_window`, `cut_dates`); the last `VALIDATION_DATES`
-    validate. Every earlier date trains, the overlap masked, or with a
-    `purge_days` setting those at least that many days before the first
-    validation date (`realtasks.split_cuts`).
+    `as_of` (`realdata_window`, `cut_dates`); the last `validation_dates`
+    validate. Every earlier date trains, the overlap masked
+    (`realtasks.split_cuts`).
     """
     window = realdata_window()
-    n = getattr(window, "validation_dates", VALIDATION_DATES)
-    gap = getattr(window, "purge_days", 0) or 1
+    n = window.validation_dates
     last = dt.date.fromisoformat(
         cut_dates("2021-01-01", window.truth_until)[-1]
     )
     first_validation = last - dt.timedelta(days=n - 1)
-    return (first_validation - dt.timedelta(days=gap)).isoformat()
+    return (first_validation - dt.timedelta(days=1)).isoformat()
 
 
 ALL_BIASES = ("same", "parent")
@@ -378,8 +377,8 @@ STUDIES = (
 # Panel C: how the studies are split, each part a name and a label under
 # it, the first used in development and the last held out: the simulated
 # validation and test sets with their sizes, the German development and
-# test periods, and the Ebola study, held out whole from its first
-# scored round.
+# test periods, and the Ebola rounds before and from the fine-tuned
+# model's first submission.
 _FIRST, _SPLIT, _LAST = german_periods()
 SPLITS = {
     S: (
@@ -387,7 +386,7 @@ SPLITS = {
         ("test", f"{TEST_SIMS} simulations"),
     ),
     G: (("development", day(_FIRST)), ("test", day(_SPLIT))),
-    E: (("test", day(EBOLA_FROM)),),
+    E: (("development", EBOLA_FIRST), ("test", EBOLA_FROM)),
 }
 SPLIT_END = {G: day(_LAST), E: "ongoing"}
 

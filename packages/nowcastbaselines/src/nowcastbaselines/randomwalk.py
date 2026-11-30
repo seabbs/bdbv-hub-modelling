@@ -33,20 +33,29 @@ Weeks with data keep their nowcast draws. If the week holding the cut-off
 is partial, its days after the cut-off add a Poisson draw from that week's
 walk rate, walked by each sample from its own nowcast of the latest full
 week at least `Settings.start_share` reported with at least
-`Settings.start_count` cases (`_start_weeks`). Each sample's completed
-cut-off week, its nowcast plus that draw, is the base the walk goes on
-from for the weeks after the cut-off.
+`Settings.start_count` cases (`_start_weeks`). A week after that start
+reported at a share below `Settings.start_share` keeps its reported count
+and draws its unreported share from the walk's rate instead
+(`_thin_blocks`), as its chain ladder nowcast rests on almost nothing.
+Each sample's completed cut-off week is the base the walk goes on from
+for the weeks after the cut-off.
+Blocks of one day, the daily counts, take the same path. The walk
+still steps a week, so each weekday walks from its own anchor
+(`walk.phase_walks`), and an unstable anchor moves only its own weekday.
+The windows count `walk_weeks` weeks of days, and `Settings.start_count`,
+cases a week, is a seventh of it a day.
 
 The spread of the walk is the standard deviation of the weekly changes of
 $\log(1 + y)$ in reported counts, over the weeks ending at the start of
 `randomwalk`, net of their delta-method Poisson noise
-(`walk.walk_variance`).
+(`walk.walk_variance`). With blocks of one day the changes are those of
+each weekday over a week.
 A place whose net variance is 0 or below has no own estimate.
 The delay, the observation model and the walk spread each use their own
 estimate where a place has at least 10 cases a week, and otherwise the
 pooled estimate of the nearest parent that does (`pooling`).
 A place with no case in the latest `walk_weeks` weeks is silent. It is
-exactly 0 until its first introduction, which comes each week with its
+exactly 0 until its first introduction, which comes each block with its
 pooled probability times the share of the week not yet reported, and then
 walks from a count drawn from Poisson(1) given at least 1
 (`introductions.silent_trajectories`).
@@ -94,6 +103,7 @@ from nowcastbaselines.introductions import silent_trajectories
 from nowcastbaselines.pooling import pool_matrix, source_index
 from nowcastbaselines.walk import (
     DailySteps,
+    phase_walks,
     random_walks,
     same_weekday_variance,
     weekday_means,
@@ -240,29 +250,6 @@ def _rolling_sums(y: np.ndarray) -> np.ndarray:
     return out
 
 
-def _walk(
-    keys: jax.Array,
-    x0: np.ndarray,
-    sigma: np.ndarray,
-    h: int,
-    steps: DailySteps | None,
-    first: np.ndarray | None,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return `walk.random_walks` in weeks (`sigma`) or in days (`steps`)."""
-    x = np.asarray(x0, np.float32)
-    if steps is None:
-        return random_walks(keys, x, np.asarray(sigma, np.float32), h)
-    assert first is not None
-    mean, spread = steps.at(first, h)
-    return random_walks(
-        keys,
-        x,
-        np.asarray(spread, np.float32),
-        h,
-        np.asarray(mean, np.float32),
-    )
-
-
 def _walks(
     key: jax.Array,
     x0: np.ndarray,
@@ -273,27 +260,43 @@ def _walks(
     steps: DailySteps | None = None,
     first: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return `h` steps of walk rates and counts after `start` from `x0`.
+    """Return `h` blocks of walk rates and counts after `start` from `x0`.
 
     Places in `quiet` `[L]` draw their introductions
-    (`silent_trajectories`), and the others walk from `x0` `[L, S]`. The
-    rates `[L, S, h]` are the walk's, also for places drawing
-    introductions, whose counts do not use them. A walk in weeks steps
-    with `Origin.sigma`; one in days with `steps`, from the weekday
-    `first` `[L]` of each place's first step's day (`DailySteps.at`).
+    (`silent_trajectories`), and the others walk from `x0`, `[L, S]`, or
+    from the anchors of each phase, `[L, S, P]`, a week a step with
+    `Origin.sigma` (`walk.phase_walks`). The rates `[L, S, h]` are the
+    walk's, also for places drawing introductions, whose counts do not
+    use them. After an introduction a place walks a block at a time, with
+    the spread of a week over the square root of its `P` blocks. A walk
+    of 7-day sums in days' steps (`_day_walks`) steps with `steps` from
+    the weekday `first` `[L]` of each place's first step's day
+    (`DailySteps.at`).
     """
     k_walk, k_silent = jax.random.split(key)
-    keys = jax.random.split(k_walk, x0.shape[0])
-    lam, drawn = _walk(keys, x0, origin.sigma, h, steps, first)
+    anchors = x0 if x0.ndim == 3 else x0[:, :, None]
+    if steps is None:
+        lam, drawn = phase_walks(k_walk, anchors, origin.sigma, h)
+    else:
+        assert first is not None
+        mean, spread = steps.at(first, h)
+        lam, drawn = random_walks(
+            jax.random.split(k_walk, x0.shape[0]),
+            np.asarray(x0, np.float32),
+            np.asarray(spread, np.float32),
+            h,
+            np.asarray(mean, np.float32),
+        )
+    phases = 7 // origin.snap.period
     silent = silent_trajectories(
         k_silent,
         quiet,
         origin.intro,
         1.0 - np.clip(origin.complete, 0.0, 1.0),
         start,
-        origin.sigma,
+        origin.sigma / np.sqrt(phases),
         h,
-        x0.shape[1],
+        anchors.shape[1],
     )
     counts = np.where(
         quiet[:, None, None], silent, np.asarray(drawn, np.float64)
@@ -418,11 +421,13 @@ def _start_ok(origin: Origin) -> np.ndarray:
 
     A week can when its share reported is at least `Settings.start_share`,
     its reported count is at least `Settings.start_count`, and it is within
-    `start_window` weeks of the cut-off week.
+    `start_window` weeks of the cut-off week. The count is of a week, so
+    a block of one day needs a seventh of it.
     """
     settings, full = origin.settings, origin.start_nowcast
+    count = settings.start_count * (origin.snap.period / 7)
     ok = (origin.complete[:, : full + 1] >= settings.start_share) & (
-        origin.reported[:, : full + 1] >= settings.start_count
+        origin.reported[:, : full + 1] >= count
     )
     first = (
         origin.snap.cut_week(origin.o)
@@ -969,18 +974,14 @@ class RandomWalkNowcast(RandomWalk):
         task: ForecastTask,
         period: int,
         end: int = HUB_WEEKDAY,
-        weekdays: bool = False,
     ) -> tuple[Origin, dict[str, np.ndarray]]:
         """Return the draws of each block of `period` days ending `end`.
 
         The delay is fitted once, on the hub weeks' snapshots, and shared
         by every block (`_shared_delay`); the observation model, the walk
-        and the copula are fitted on the blocks. With `weekdays`, blocks
-        of one day walk in days (`_nowcast_steps`).
+        and the copula are fitted on the blocks (`trajectories`).
         """
         origin = self._block_origin(task, period, end, True)
-        if weekdays:
-            origin = replace(origin, steps=_nowcast_steps(origin))
         values, labels = self.trajectories(origin, task, origin.point)
         values = self.pair(origin, task, values)
         return origin, {w: values[:, :, i] for i, w in enumerate(labels)}
@@ -1060,7 +1061,7 @@ class RandomWalkNowcast(RandomWalk):
         targets = list(task.target_end_dates)
         draws: dict[str, np.ndarray] = {}
         if self.error_days == 1:
-            origin, days = self._block_draws(task, 1, weekdays=True)
+            origin, days = self._block_draws(task, 1)
             labels = list(days)
             x = np.stack([days[d] for d in labels], axis=-1)
             c = np.concatenate(
@@ -1148,10 +1149,10 @@ class RandomWalkNowcast(RandomWalk):
         """Return quantiles of each target date's count, by place.
 
         The draws are of blocks of one day, with the observation model
-        fitted on daily counts, and the walk steps a day, into each
-        weekday with its mean and the spread of `_nowcast_steps`. The
-        country is
-        the sum of the provinces by sample (`add_national`).
+        fitted on daily counts. After the cut-off each weekday walks a
+        week at a time from the sample's nowcast of its latest day to
+        the cut-off (`trajectories`). The country is the sum of
+        the provinces by sample (`add_national`).
 
         Parameters
         ----------
@@ -1166,7 +1167,7 @@ class RandomWalkNowcast(RandomWalk):
             Columns `location`, `date`, `quantile` and `value`.
         """
         self._start(task)
-        origin, days = self._block_draws(task, 1, weekdays=True)
+        origin, days = self._block_draws(task, 1)
         targets = list(task.target_end_dates)
         n = task.n_samples
         values = np.stack(
@@ -1207,7 +1208,9 @@ class RandomWalkNowcast(RandomWalk):
         -------
         tuple
             Samples `[S, L, H]` for every hub week from the first data
-            week to the last target, and those weeks.
+            week to the last target, and those weeks. With blocks of one
+            day the blocks are days, and those after the cut-off are each
+            weekday's latest day to the cut-off walked in weeks.
         """
         snap = origin.snap
         assert origin.size is not None
@@ -1230,30 +1233,39 @@ class RandomWalkNowcast(RandomWalk):
             ),
             np.float64,
         )
-        # Each sample walks on from its own nowcast of the start week.
+        # A walk step is a week, `phases` blocks: each phase, a weekday
+        # for blocks of one day, walks from its own anchor.
+        phases = 7 // snap.period
         cw = snap.cut_week(origin.o)
         w0 = _start_weeks(origin)
         quiet = _quiet(origin)
         rows = np.arange(n_loc)
-        # Only silent places draw introductions: one with recent cases has
-        # a level to walk from.
-        x0 = nowcast[:, rows, w0].T
+        # Each sample walks on from its own nowcast of the blocks to the
+        # start. Only silent places draw introductions: one with recent
+        # cases has a level to walk from.
+        x0 = _anchors(nowcast, w0, phases)
         low = quiet & ~origin.silent
-        x0[low] = _level(origin)[low, None]
-        # A walk in days steps into each day's weekday (`Origin.steps`).
-        day0 = as_date(snap.week_ends[0]).weekday()
-        lam, y = _walks(
-            key_walk,
-            x0,
-            origin,
-            w0,
-            n_all,
-            origin.silent,
-            origin.steps,
-            (day0 + w0 + 1) % 7,
-        )
+        x0[low] = _level(origin)[low, None, None]
+        lam, y = _walks(key_walk, x0, origin, w0, n_all, origin.silent)
+        # A block after the start reported at a share below the start
+        # rule's has a chain ladder nowcast resting on almost nothing, so
+        # its unreported share is drawn from the walk's rate.
+        thin = _thin_blocks(origin, w0, quiet)
+        if thin.any():
+            lag = np.clip(np.arange(n_data)[None, :] - w0[:, None] - 1, 0, None)
+            rate = np.take_along_axis(lam, lag[:, None, :], axis=2)
+            unreported = 1.0 - np.clip(origin.complete, 0.0, 1.0)
+            walked = origin.reported[:, None, :] + np.asarray(
+                jax.random.poisson(
+                    jax.random.fold_in(key_part, 1),
+                    np.asarray(rate * unreported[:, None, :], np.float32),
+                ),
+                np.float64,
+            )
+            nowcast = np.where(thin[None], walked.transpose(1, 0, 2), nowcast)
         # Days of the cut-off week after the cut-off are drawn from the
-        # walk's rate that week. A partial cut-off week's start week is the
+        # walk's rate that week, unless the whole week's unreported share
+        # was. A partial cut-off week's start week is the
         # week before it when that week meets the start rule, so the rate
         # is one step from each sample's nowcast of the week before, and
         # otherwise steps on from the latest earlier week that meets it.
@@ -1270,18 +1282,17 @@ class RandomWalkNowcast(RandomWalk):
             dtype=np.float64,
         )  # [L, S]
         # Each sample's completed cut-off week is the base for the weeks
-        # after it, from which the walk goes on.
-        done = nowcast[:, rows, cw].T + np.where(miss > 0, part, 0.0)
+        # after it, from which the walk goes on: each phase from its
+        # latest block to the cut-off.
+        add = (miss > 0) & ~thin[:, cw]
+        nowcast[:, rows, cw] += np.where(add[:, None], part, 0.0).T
         h = n_all - cw - 1
-        _, ahead = _walk(
-            jax.random.split(key_ahead, n_loc),
-            done,
+        _, ahead = phase_walks(
+            key_ahead,
+            _anchors(nowcast, np.full(n_loc, cw), phases),
             origin.sigma,
             max(h, 1),
-            origin.steps,
-            np.full(n_loc, (day0 + cw + 1) % 7),
         )
-        ahead = np.asarray(ahead, np.float64)[:, :, :h]
         values = np.zeros((n, n_loc, n_all))
         for loc in range(n_loc):
             s = int(w0[loc])
@@ -1291,10 +1302,40 @@ class RandomWalkNowcast(RandomWalk):
                 values[:, loc, : s + 1] = origin.reported[loc, : s + 1]
                 values[:, loc, s + 1 :] = y[loc, :, : n_all - s - 1]
                 continue
-            values[:, loc, :cw] = nowcast[:, loc, :cw]
-            values[:, loc, cw] = done[loc]
-            values[:, loc, cw + 1 :] = ahead[loc]
+            values[:, loc, : cw + 1] = nowcast[:, loc, : cw + 1]
+            values[:, loc, cw + 1 :] = ahead[loc, :, :h]
         return values, weeks
+
+
+def _anchors(nowcast: np.ndarray, end: np.ndarray, phases: int) -> np.ndarray:
+    """Return each place's draws of the `phases` blocks to `end`, `[L, S, P]`.
+
+    `nowcast` is `[S, L, W]` and `end` `[L]`. Blocks before the first are
+    the first's.
+    """
+    at = np.clip(end[:, None] - np.arange(phases)[::-1][None, :], 0, None)
+    rows = np.arange(nowcast.shape[1])[:, None]
+    out: np.ndarray = nowcast[:, rows, at].transpose(1, 0, 2).copy()
+    return out
+
+
+def _thin_blocks(
+    origin: Origin, w0: np.ndarray, quiet: np.ndarray
+) -> np.ndarray:
+    """Return the blocks after the start below the start share, `[L, W]`.
+
+    These are each walking place's blocks after its start block
+    (`_start_weeks`), to the cut-off block, whose share reported is below
+    `Settings.start_share`, the share the start rule asks of a block to
+    walk from its nowcast. A partial cut-off block's share counts its
+    days after the cut-off as unreported.
+    """
+    blocks = np.arange(origin.snap.n_weeks)[None, :]
+    cw = origin.snap.cut_week(origin.o)
+    after = (blocks > w0[:, None]) & (blocks <= cw)
+    low = origin.complete < origin.settings.start_share
+    out: np.ndarray = after & low & ~quiet[:, None]
+    return out
 
 
 register_model(

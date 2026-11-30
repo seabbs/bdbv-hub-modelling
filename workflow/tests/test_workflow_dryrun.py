@@ -1566,6 +1566,22 @@ def test_publish_hf_is_a_dry_run_until_a_repository_is_set(tmp_path):
     assert "--repo" not in command
 
 
+def test_publish_hf_runs_where_huggingface_hub_is_installed(tmp_path):
+    # `upload` imports huggingface_hub, which only the `chronos` group
+    # brings (through chronos-forecasting); the default `dev` group does
+    # not, so a real upload would fail on the import.
+    where = tmp_path / "runs" / "finetuned" / "train" / "interim" / "s48100"
+    (where / "finetuned-ckpt").mkdir(parents=True)
+    (where / "settings.json").write_text("{}")
+    (where / "finetuned-ckpt" / "adapter_model.safetensors").write_text("")
+    out = dry_run(tmp_path, f"{where}/huggingface.json", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    (command,) = [
+        line for line in out.stdout.splitlines() if "publish-hf" in line
+    ]
+    assert "uv run --group chronos publish-hf" in command
+
+
 def test_a_scored_step_0_is_kept(tmp_path):
     # finetuned's step 0 was scored once on the laptop and copied in: a later
     # run never scores it again, the evaluator's code key and the

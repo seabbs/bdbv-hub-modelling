@@ -133,32 +133,59 @@ def test_development_reads_releases_up_to_d_days_after_the_split() -> None:
     check_no_heldout_releases(_obs("2022-04-01", "2022-06-01"), paper, 40)
 
 
-def test_development_runs_no_held_out_study() -> None:
-    from paperpipe.config import HELD_OUT_STUDIES, run_studies
+def test_development_runs_every_study() -> None:
+    from paperpipe.config import run_studies
 
     studies = ("synthetic", "germany", "ebola")
-    assert HELD_OUT_STUDIES == ("ebola",)
-    assert run_studies(studies, "development") == ("synthetic", "germany")
+    assert run_studies(studies, "development") == studies
     assert run_studies(studies, "paper") == studies
 
 
-def test_paper_run_scores_every_ebola_round() -> None:
+def _ebola_start(day: str | None) -> dict:
     cfg = _config()
-    first = pd.Timestamp(cfg["heldout"]["ebola_from"])
-    paper = run_settings(cfg, "paper")
-    assert (paper.ebola_before, paper.ebola_split) == (None, first)
+    cfg["heldout"]["ebola_from"] = day
+    return cfg
 
 
-def test_guard_rejects_any_ebola_row_in_development() -> None:
-    cfg = _config()
+def test_the_ebola_test_part_waits_for_the_first_submission() -> None:
+    assert _config()["heldout"]["ebola_from"] is None
+    dev = run_settings(_config(), "development")
+    paper = run_settings(_config(), "paper")
+    assert (dev.ebola_before, dev.ebola_split) == (None, None)
+    assert (paper.ebola_before, paper.ebola_split) == (None, None)
+
+
+def test_a_set_ebola_start_splits_development_from_test() -> None:
+    start = pd.Timestamp("2026-12-07")
+    cfg = _ebola_start("2026-12-07")
     dev = run_settings(cfg, "development")
-    first = pd.Timestamp(cfg["heldout"]["ebola_from"])
-    before = first - pd.Timedelta(days=7)
-    for day in (before, first):
-        with pytest.raises(ValueError, match="Ebola"):
-            check_no_heldout(_table("ebola", "CD", f"{day:%Y-%m-%d}"), dev)
     paper = run_settings(cfg, "paper")
-    check_no_heldout(_table("ebola", "CD", f"{before:%Y-%m-%d}"), paper)
+    assert (dev.ebola_before, dev.ebola_split) == (start, None)
+    assert (paper.ebola_before, paper.ebola_split) == (None, start)
+
+
+def test_development_keeps_the_ebola_rounds_so_far() -> None:
+    dev = run_settings(_config(), "development")
+    check_no_heldout(_table("ebola", "CD", "2026-11-23"), dev)
+
+
+def test_guard_rejects_ebola_rows_from_the_start() -> None:
+    cfg = _ebola_start("2026-12-07")
+    dev = run_settings(cfg, "development")
+    check_no_heldout(_table("ebola", "CD", "2026-11-30"), dev)
+    with pytest.raises(ValueError, match="Ebola"):
+        check_no_heldout(_table("ebola", "CD", "2026-12-07"), dev)
+    paper = run_settings(cfg, "paper")
+    check_no_heldout(_table("ebola", "CD", "2026-12-07"), paper)
+
+
+def test_a_paper_run_needs_the_ebola_start() -> None:
+    from paperpipe.config import check_ebola_start
+
+    check_ebola_start(run_settings(_config(), "development"))
+    with pytest.raises(ValueError, match="ebola_from"):
+        check_ebola_start(run_settings(_config(), "paper"))
+    check_ebola_start(run_settings(_ebola_start("2026-12-07"), "paper"))
 
 
 def test_fine_tuned_rows_wait_for_a_checkpoint_of_the_final_run() -> None:
@@ -249,13 +276,9 @@ def test_development_synthetic_set_is_the_validation_round() -> None:
     )
 
 
-def test_the_daily_reference_is_the_german_configs_daily_baseline(
-    tmp_path,
-) -> None:
-    from paperpipe.config import daily_baseline
+def test_german_daily_scores_are_relative_to_the_random_walk_nowcast() -> None:
+    # The German config's daily baseline is the checkpoint comparisons'
+    # reference only; the paper scores every target against REFERENCE.
+    import paperpipe.config as config
 
-    toml = tmp_path / "germany.toml"
-    toml.write_text('[scoring]\ndaily_baseline = "foundation_zeroshot"\n')
-    assert daily_baseline({"germany": {"config": str(toml)}}) == (
-        "foundation_zeroshot"
-    )
+    assert not hasattr(config, "daily_baseline")
