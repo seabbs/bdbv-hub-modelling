@@ -501,7 +501,7 @@ Outputs are in `paper/results/<mode>/`.
 - Round releases: `round_releases` reads the models each round did not submit from that round's release (`round-<reference date>`).
 - Forecasts and scores: `forecasts`, `table`, `truth`, `scores`, `joint_scores` and `real_finetune`.
 - Evidence read from git: `evidence_checkpoint_scores`, gathered by `evidence`.
-- Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
+- Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_summary`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
 - Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-2's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
 - Progress figures: `progress_finetuned`, `progress_nobiases`, `progress_sameplace`, `progress_parentchild`, `progress_nodelays` and `progress_realdata`, one per paper run.
 - Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations` and `stage_paper_germany`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.
