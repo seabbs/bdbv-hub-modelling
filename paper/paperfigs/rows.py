@@ -47,6 +47,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.font_manager import FontProperties
+from matplotlib.lines import TICKRIGHT
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.textpath import TextPath
 from matplotlib.ticker import (
@@ -149,6 +150,9 @@ shared forecasts."""
 HUB_SHARED: Final = ("KIT-frozen_baseline", "BDBVHub-baseline", "hub_ensemble")
 """The hubs' own models that have display names: shown as hub models."""
 
+_HUB_BASELINES: Final = ("KIT-frozen_baseline", "BDBVHub-baseline")
+"""The hubs' baselines, drawn and named as their other models are."""
+
 _OUR_PREFIXES: Final = ("foundation", "randomwalk", "pprandomwalk", "renewal")
 
 NATIONALS: Final = ("DE", "CD")
@@ -189,7 +193,7 @@ _ROW_IN: Final = 0.36
 _GAP_IN: Final = 0.17
 """Space between panels, in inches."""
 
-_KEY_IN: Final = 0.2
+_KEY_IN: Final = 0.3
 """Room right of a panel for the key of its within-row scale, in inches."""
 
 _SIZE: Final = {
@@ -402,10 +406,10 @@ def round_cover(scores: pd.DataFrame) -> pd.DataFrame:
 
 
 def _colour(model: str, models: Sequence[str]) -> str:
-    """Return a model's colour; hub teams without one are neutral."""
+    """Return a model's colour; hub teams and baselines are neutral."""
     from paperfigs.style import _STYLE
 
-    if model in _STYLE:
+    if model in _STYLE and model not in _HUB_BASELINES:
         return model_style(model, models)[0]
     return NEUTRAL
 
@@ -679,21 +683,7 @@ def _spark(
             if not (line and dense):
                 ax.plot(x, y, **(_markers(colour, k) | {"ms": 3.0, "mew": 0.8}))
     if key and len(order) and len(cats):
-        marks = [(-_SWING, f"{limit:g}"), (0.0, "1")]
-        marks.append((_SWING, _FRACTIONS.get(limit, f"1/{limit:g}")))
-        for dy, text in marks:
-            ax.annotate(
-                text,
-                (1.0, dy),
-                xycoords=("axes fraction", "data"),
-                xytext=(1.5, 0),
-                textcoords="offset points",
-                va="center",
-                ha="left",
-                fontsize=_SIZE["tick"],
-                color=INK["text"],
-                annotation_clip=False,
-            )
+        _ratio_axis(ax, limit)
     if not len(cats):
         ax.xaxis.set_major_locator(NullLocator())
         return
@@ -714,6 +704,46 @@ def _spark(
             rotation_mode="anchor",
         )
         ax.tick_params(axis="x", length=0, pad=2)
+
+
+def _ratio_axis(ax: Axes, limit: float) -> None:
+    """Draw a within-row scale's axis at the right edge of its panel.
+
+    A vertical line over the first row's reach, ticked and labelled at
+    `limit`, 1 and its inverse, so each panel's scale reads as its own.
+    """
+    edge = ax.get_yaxis_transform()
+    style = {"color": INK["axis"], "lw": 0.6, "clip_on": False}
+    ax.plot(
+        [1.0, 1.0], [-_SWING, _SWING], transform=edge, gid="ratio-axis", **style
+    )
+    marks = [(-_SWING, f"{limit:g}"), (0.0, "1")]
+    marks.append((_SWING, _FRACTIONS.get(limit, f"1/{limit:g}")))
+    ax.plot(
+        [1.0] * len(marks),
+        [dy for dy, _ in marks],
+        transform=edge,
+        ls="none",
+        marker=TICKRIGHT,
+        ms=2.5,
+        mew=0.6,
+        mec=INK["axis"],
+        clip_on=False,
+    )
+    for dy, text in marks:
+        ax.annotate(
+            text,
+            (1.0, dy),
+            xycoords=edge,
+            xytext=(3.5, 0),
+            textcoords="offset points",
+            va="center",
+            ha="left",
+            fontsize=_SIZE["tick"],
+            color=INK["text"],
+            annotation_clip=False,
+            gid="ratio-key",
+        )
 
 
 def _tiles(
@@ -745,15 +775,16 @@ def _tiles(
         if 0 < before < len(rounds):
             ax.axvline(before - 0.5, color=INK["muted"], lw=0.7, zorder=4)
     ax.set_xlim(-0.6, max(len(rounds), 1) - 0.4)
-    if rounds:
-        ends = [0, len(rounds) - 1] if len(rounds) > 1 else [0]
-        ax.xaxis.set_major_locator(FixedLocator(ends))
-        labels = [f"{pd.Timestamp(rounds[j]):%-d %b}" for j in ends]
-        ax.set_xticklabels(labels)
-        for tick, ha in zip(
-            ax.get_xticklabels(), ("left", "right"), strict=False
-        ):
-            tick.set_ha(ha if len(ends) > 1 else "center")
+    # Every round is labelled, set upright to fit beside the next.
+    ax.xaxis.set_major_locator(FixedLocator(list(range(len(rounds)))))
+    ax.set_xticklabels(
+        [f"{pd.Timestamp(r):%-d %b}" for r in rounds],
+        rotation=90,
+        ha="right",
+        va="center",
+        rotation_mode="anchor",
+    )
+    ax.tick_params(axis="x", pad=2)
 
 
 def _counts(ax: Axes, counts: pd.Series, order: Sequence[str]) -> None:
@@ -1033,11 +1064,10 @@ def _by_panels(
         _wide(_relative(p, method, ["level"]), "level", "value", lcats)
         for p in (with_l if levels else [])
     ]
-    # One within-row scale for both panels, keyed beside the last.
-    limit = _limit([*htables, *ltables])
 
+    # Each panel has its own within-row scale, on an axis at its right.
     def horizon(ax: Axes) -> None:
-        _spark(ax, htables, order, line=True, limit=limit, key=not levels)
+        _spark(ax, htables, order, line=True)
         ax.set_xlabel(f"Horizon ({unit})", fontsize=_SIZE["tick"], labelpad=2)
 
     out.append(
@@ -1046,13 +1076,13 @@ def _by_panels(
             f"Relative {name}\nby horizon",
             1.0,
             horizon,
-            keyed=not levels,
+            keyed=True,
         )
     )
     if levels:
 
         def level(ax: Axes) -> None:
-            _spark(ax, ltables, order, line=False, limit=limit)
+            _spark(ax, ltables, order, line=False)
 
         out.append(
             _Panel(
@@ -1295,6 +1325,7 @@ def hub_figure(
                 "Rounds\nforecast",
                 min(0.9 + 0.09 * cover.shape[1], 1.8),
                 rounds,
+                slanted=True,
             )
         )
         panels.append(_Panel("n", "Shared\nforecasts", 0.62, count))
@@ -1385,6 +1416,8 @@ def joint_figure(
         def rounds(ax: Axes) -> None:
             _tiles(ax, cover, order)
 
-        panels.append(_Panel("rounds", "Rounds\nforecast", 1.3, rounds))
+        panels.append(
+            _Panel("rounds", "Rounds\nforecast", 1.3, rounds, slanted=True)
+        )
     panels.append(_Panel("n", "Shared\nforecasts", 0.6, count))
     return _grid_figure(order, panels, bold=HUB_OURS)
