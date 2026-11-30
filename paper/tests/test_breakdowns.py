@@ -271,3 +271,34 @@ def test_the_breakdown_figure_of_a_pending_study_says_so():
     fig = breakdown_or_pending(pd.DataFrame(), "germany")
     texts = [t.get_text() for t in fig.axes[0].texts]
     assert any("Waiting" in t for t in texts)
+
+
+def test_figures_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
+    from paperpipe.outputs import figure_names, write_figures
+
+    teams = germany.loc[germany["model"] != REFERENCE]
+    written = write_figures(
+        "germany",
+        pd.DataFrame(),
+        pd.DataFrame(),
+        teams,
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=pd.DataFrame(),
+        nowcasts={},
+        baseline=REFERENCE,
+    )
+    names = [*figure_names("germany", "main"), *figure_names("germany", "si")]
+    assert len(written) == len(names)
+
+
+def test_the_summary_of_a_pending_score_table_is_pending():
+    from paperpipe.summary import study_summary
+
+    meta = {"study": "germany", "source": "real", "note": ""}
+    pending = pd.DataFrame(columns=["study", "model", "period"])
+    got = study_summary(meta, pending, mode="development")
+    assert got["models"] in ("pending", {}) or all(
+        v == "pending" for v in got["models"].values()
+    )
