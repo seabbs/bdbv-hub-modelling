@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from paperdata.synthetic_runner import AGGREGATIONS
 from paperfigs.dummy import dummy_study
 from paperfigs.scores import score_forecasts
 from paperpipe.breakdowns import (
@@ -14,6 +15,8 @@ from paperpipe.breakdowns import (
     score_levels,
 )
 from paperpipe.outputs import REFERENCE
+
+THREE_DAY = {k for k, a in AGGREGATIONS.items() if a.days == 3}
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +46,7 @@ def test_dummy_synthetic_targets_are_the_aggregations_scored():
         "weekly_daily_releases",
         "7day",
         "daily",
+        *THREE_DAY,
     }
 
 
@@ -111,7 +115,21 @@ def test_the_key_breakdown_is_by_level_or_by_aggregation(germany, synthetic):
     assert list(de.columns[:2]) == ["model", LEVEL_ALL]
     assert {"national", "states", "age groups"} <= set(de.columns)
     sy = key_breakdown(breakdown_table(synthetic), "synthetic")
-    assert {TARGET_ALL, "weekly", "daily", "7day"} <= set(sy.columns)
+    assert {TARGET_ALL, "weekly", "daily", "7day", *THREE_DAY} <= set(
+        sy.columns
+    )
+
+
+def test_the_synthetic_breakdown_table_has_the_three_day_aggregations(
+    synthetic,
+):
+    table = breakdown_table(synthetic)
+    assert set(table["target"]) >= THREE_DAY
+    for target in THREE_DAY:
+        rows = table.loc[table["target"] == target]
+        assert set(rows["level"]) >= {LEVEL_ALL, "national"}
+        ref = rows.loc[rows["model"] == REFERENCE, "rel_score"]
+        assert ref.eq(1.0).all()
 
 
 def test_the_summary_quotes_each_breakdown_against_the_random_walk(germany):
@@ -243,3 +261,62 @@ def test_the_pooled_aggregations_share_their_outbreaks_and_models(synthetic):
         (pooled["model"] == "foundation") & (pooled["level"] == LEVEL_ALL), "n"
     ]
     assert int(n.iloc[0]) == len(one)
+
+
+def test_a_study_without_the_baseline_is_pending(germany):
+    # Only the hub teams scored, as before our models' scores exist.
+    teams = germany.loc[germany["model"] != REFERENCE]
+    table = breakdown_table(teams)
+    assert table.empty
+
+
+def test_tables_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
+    from paperpipe.outputs import PENDING, score_tables
+
+    teams = germany.loc[germany["model"] != REFERENCE]
+    locations = pd.DataFrame({"location": ["DE"], "delay_days": [40]})
+    written = score_tables(
+        "germany", teams, locations, tmp_path / "main", tmp_path / "si"
+    )
+    assert written
+    for path in written:
+        assert path.with_suffix(".md").read_text() == PENDING["germany"]
+
+
+def test_the_breakdown_figure_of_a_pending_study_says_so():
+    from paperpipe.outputs import breakdown_or_pending
+
+    fig = breakdown_or_pending(pd.DataFrame(), "germany")
+    texts = [t.get_text() for t in fig.axes[0].texts]
+    assert any("Waiting" in t for t in texts)
+
+
+def test_figures_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
+    from paperpipe.outputs import figure_names, write_figures
+
+    teams = germany.loc[germany["model"] != REFERENCE]
+    written = write_figures(
+        "germany",
+        pd.DataFrame(columns=["model"]),
+        pd.DataFrame(),
+        teams,
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=pd.DataFrame(),
+        nowcasts={},
+        baseline=REFERENCE,
+    )
+    names = [*figure_names("germany", "main"), *figure_names("germany", "si")]
+    assert len(written) == len(names)
+
+
+def test_the_summary_of_a_pending_score_table_is_pending():
+    from paperpipe.summary import study_summary
+
+    meta = {"study": "germany", "source": "real", "note": ""}
+    pending = pd.DataFrame(columns=["study", "model", "period"])
+    got = study_summary(meta, pending, mode="development")
+    assert got["models"] in ("pending", {}) or all(
+        v == "pending" for v in got["models"].values()
+    )

@@ -240,8 +240,8 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Training simulations and loss.**
   - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
-  - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*).
-    This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
+  - During training the loss is Chronos-2's quantile loss over every horizon we forecast, the nowcast steps and 4 weeks ahead (Supporting Information, *Loss*).
+    This means the model learns both the reporting process simulated in layers 2 to 5 of the synthetic data generation and forecasting from it.
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
   - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
@@ -273,7 +273,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-  - This is the same loss as in training (Training simulations and loss), so the choice does not see longer horizons.
+  - This is the same loss as in training (Training simulations and loss), over the same horizons.
   - Real data never choose this checkpoint.
 
 TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
@@ -358,8 +358,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
   - We also forecast {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, spread over the seeds, under each other data aggregation the model takes, at the same origins.
     The models forecast under them were the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model.
-  - The other aggregations are weekly totals from weekly counts released weekly, and weekly totals, 7-day rolling sums ending each day and daily counts from daily counts released daily.
-  - The 3-day steps, totals and rolling sums used in training have no forecast path in the model, so we did not score them.
+  - The other aggregations are grouped by the data the model takes.
+    - Weekly counts released weekly give weekly totals.
+    - Daily counts released daily give weekly totals, 7-day and 3-day rolling sums ending each day, 3-day totals ending on the origin and every third day either side, and daily counts.
+    - Daily releases summed into 3-day steps give the same 3-day totals.
   - We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
   - The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
   - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
@@ -428,11 +430,12 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     A submitted model's forecast is its hub submission, and an unsubmitted model's is its forecast in that round's release.
   - We scored our other forecasts retrospectively, each forecasting a round from the last release before the round closed.
     These are every model's forecasts of earlier rounds, the Chronos-2 models we did not run in the rounds, and the fine-tuned model before its first submission.
-  - $T$ is the 98% point of the hub data's national reporting delay, which here differs from the maximum delay, and each week is scored against the first release at least $T$ days after the week ends.
+  - $T$ is 42 days, the maximum delay, and each week is scored against the first release at least $T$ days after the week ends.
     $T$ is part of the scoring rule, not a choice tuned on the data.
-  - We scored retrospective forecasts on 1,000 draws with common random numbers, and issued forecasts, ours and the hub teams', on their 100 trajectories, taking the hub teams' quantiles from their samples.
-  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against forecasts scored on 100 draws, the hub teams' and our issued ones.
-    In the Supporting Information we therefore also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (*Scoring*; *Ebola hub submissions*).
+  - We scored every model on 100 samples, as the hub takes 100 trajectories, and took quantiles from the samples.
+    Retrospective forecasts are 100 draws with common random numbers.
+    Issued forecasts, ours and the hub teams', are their 100 trajectories.
+  - To score the samples themselves rather than their quantiles, we also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
     The energy score is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::

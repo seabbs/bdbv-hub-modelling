@@ -1,23 +1,22 @@
-"""Our round releases, read local first.
+"""Find our round releases' assets, the local copy first.
 
 Each hub round's release, `round-<reference date>`, holds every model's
-forecast of that round in the hub's format (`hub.zip`). `round_archives`
-finds each round's asset as the output source says
-(`nowcastutils.endpoints.resolve`): the copy staged under the local
-root first, then the release. The rounds are those staged locally and
-those released, so a round staged but not released is read too. Nothing
-is uploaded.
+forecast of that round in the hub's format (`hub.zip`). Nothing is
+uploaded.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from pathlib import Path
 
 from nowcastutils import endpoints
 
 __all__ = ["PREFIX", "round_archives"]
+
+log = logging.getLogger(__name__)
 
 PREFIX = "round-"
 """Every round release's tag starts with this."""
@@ -40,24 +39,11 @@ def round_archives(
     root: Path | str | None = None,
     mode: str | None = None,
 ) -> dict[str, Path]:
-    """Return each round release's `asset`, by tag, local copy first.
+    """Return each round release's `asset`, by tag.
 
-    Parameters
-    ----------
-    repo : str
-        The repository the rounds are released on, `owner/name`.
-    asset : str
-        The asset to read, `hub.zip`.
-    run : callable
-        Runs `gh`, as `subprocess.run`.
-    root, mode : optional
-        The local root and the output source (`nowcastutils.endpoints`).
-
-    Returns
-    -------
-    dict of str to pathlib.Path
-        The asset of each round that has it, in tag order. A round
-        without it, locally or released, is left out.
+    The tags are those staged under the local root and those released.
+    The local copy wins (`nowcastutils.endpoints.resolve`, which takes
+    `root` and `mode`). A round without the asset is left out.
     """
     local = endpoints.local_root(root)
     tags = {p.name for p in local.glob(f"{PREFIX}*") if p.is_dir()}
@@ -74,5 +60,5 @@ def round_archives(
                 tag, asset, fetch, mode=mode, root=root
             )
         except FileNotFoundError as err:
-            print(f"{tag}: {err}; left out.")
+            log.warning("%s: %s; left out.", tag, err)
     return found

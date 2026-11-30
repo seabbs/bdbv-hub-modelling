@@ -123,7 +123,7 @@ def breakdown_table(
         `POOLED_STUDIES` target `TARGET_ALL` over every target.
     """
     rows = with_keys(scores)
-    if rows.empty:
+    if rows.empty or baseline not in set(rows["model"]):
         return pd.DataFrame(columns=["study", "model", "target", "level"])
     rows = add_period(rows, split) if split is not None else rows
     period = ["period"] if split is not None else []
@@ -182,6 +182,8 @@ def key_breakdown(table: pd.DataFrame, study: str) -> pd.DataFrame:
     `model`, then each category with scores, in `LEVEL_ORDER` or
     `TARGET_ORDER`; the latest period only.
     """
+    if table.empty:
+        return pd.DataFrame(columns=["model"])
     rows = _latest(table)
     order: tuple[str, ...]
     if study in POOLED_STUDIES:

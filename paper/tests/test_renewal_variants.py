@@ -59,7 +59,8 @@ def _round(tmp_path):
         [[ROUND, "seabbs-renewal", "submitted", "renewalbvd"]],
         columns=["reference_date", "hub_id", "status", "model"],
     ).to_csv(ledger, index=False)
-    return release.parent, tmp_path / "hub", ledger
+    releases = {f"round-{ROUND}": release / "hub.zip"}
+    return releases, tmp_path / "hub", ledger
 
 
 def _round_scores(tmp_path):

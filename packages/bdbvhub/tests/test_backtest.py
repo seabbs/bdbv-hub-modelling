@@ -45,8 +45,8 @@ def test_load_config() -> None:
     assert BacktestConfig().bvd_max_rhat is None
     # The origins come from the data, not the config.
     assert not hasattr(cfg, "skip_origins")
-    # The truth delay is estimated from the data unless fixed.
-    assert cfg.truth_delay is None
+    # Ebola scores each week against the first release 42 days after it.
+    assert cfg.truth_delay == 42
     assert cfg.truth_level == 0.98
     assert BacktestConfig().truth_delay is None
 
@@ -55,11 +55,14 @@ def test_load_config_takes_a_fixed_truth_delay(tmp_path: Path) -> None:
     text = (
         ROOT / "packages" / "nowcastbdbv" / "config" / "backtest.toml"
     ).read_text()
-    assert 'truth_delay = "auto"' in text
+    assert "truth_delay = 42" in text
     path = tmp_path / "backtest.toml"
-    path.write_text(text.replace('truth_delay = "auto"', "truth_delay = 28"))
+    path.write_text(text.replace("truth_delay = 42", "truth_delay = 28"))
     assert load_config(path).truth_delay == 28
-    path.write_text(text.replace('truth_delay = "auto"', 'truth_delay = "x"'))
+    # "auto" estimates the delay from the releases.
+    path.write_text(text.replace("truth_delay = 42", 'truth_delay = "auto"'))
+    assert load_config(path).truth_delay is None
+    path.write_text(text.replace("truth_delay = 42", 'truth_delay = "x"'))
     with pytest.raises(ValueError, match="truth_delay"):
         load_config(path)
     path.write_text(text.replace("truth_level = 0.98", "truth_level = 2"))

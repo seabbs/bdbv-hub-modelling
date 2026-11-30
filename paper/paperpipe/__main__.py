@@ -353,8 +353,8 @@ def _round_releases(a: argparse.Namespace) -> None:
     from paperdata import ebola
     from paperpipe import rounds
 
-    releases = a.releases or rounds.round_archives(a.repo, a.asset)
-    ebola.write_release_samples(releases, a.ledger, a.out)
+    archives = rounds.round_archives(a.repo, a.asset)
+    ebola.write_release_samples(archives, a.ledger, a.out)
 
 
 def _germany_extra(a: argparse.Namespace) -> None:
@@ -616,8 +616,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(run=_ebola_extra)
 
     p = sub.add_parser("round-releases")
-    # The rounds' folders, or else the releases of `--repo`, local first.
-    p.add_argument("--releases", type=Path, default=None)
     p.add_argument("--repo", default="seabbs/bdbv-hub-modelling")
     p.add_argument("--asset", default="hub.zip")
     p.add_argument("--ledger", type=Path, required=True)
