@@ -55,7 +55,7 @@ div.csl-indent {
 <link href="main_files/libs/quarto-html/quarto-syntax-highlighting-587c61ba64f3a5504c4d52d930310e48.css" rel="stylesheet" id="quarto-text-highlighting-styles">
 <script src="main_files/libs/bootstrap/bootstrap.min.js"></script>
 <link href="main_files/libs/bootstrap/bootstrap-icons.css" rel="stylesheet">
-<link href="main_files/libs/bootstrap/bootstrap-d387409dd495f78ddfe62d5279bc0297.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
+<link href="main_files/libs/bootstrap/bootstrap-80cfaaadbd636737add31b9eb4ebb66e.min.css" rel="stylesheet" append-hash="true" id="quarto-bootstrap" data-mode="light">
 
   <script src="https://cdnjs.cloudflare.com/polyfill/v3/polyfill.min.js?features=es6"></script>
   <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml-full.js" type="text/javascript"></script>
@@ -388,15 +388,16 @@ Figure&nbsp;1: The fine-tuning pipeline. (A) The five layers of the simulations:
 <ul>
 <li><strong>Foundation model baselines.</strong>
 <ul>
-<li>We compared the fine-tuned model with zero-shot Chronos-2 in two ways (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> C).</li>
+<li>We compared the fine-tuned model with zero-shot Chronos-2 in two ways (<a href="#fig-design" class="quarto-xref">Figure&nbsp;2</a> C):
+<ul>
 <li>Zero-shot Chronos-2 on the reporting triangle gets the same inputs as the fine-tuned model, so only the weights differ.</li>
-<li>Zero-shot Chronos-2 on complete data gets each place’s latest counts as if complete, with no delay information, as foundation models are mostly used in forecast hubs <span class="citation" data-cites="ohtjhu_bm xilab_gleam_ai_hybrid emory_epirsi">(<a href="#ref-ohtjhu_bm" role="doc-biblioref">OHTJHU 2026b</a>; <a href="#ref-xilab_gleam_ai_hybrid" role="doc-biblioref">Xi lab 2026</a>; <a href="#ref-emory_epirsi" role="doc-biblioref">Emory 2026</a>)</span>.</li>
+<li>Zero-shot Chronos-2 on complete data gets each place’s latest counts as if complete, with no delay information.</li>
+</ul></li>
 <li>We plotted each checkpoint’s scores against both (Supporting Information, <em>Checkpoint curve</em>).</li>
 </ul></li>
 <li><strong>Random walk nowcast.</strong>
 <ul>
 <li>The random walk nowcast nowcasts recent weeks with our port of baselinenowcast, which we extended to releases more than a day apart, and forecasts each nowcast draw with a random walk on the log scale <span class="citation" data-cites="Johnson2025">(<a href="#ref-Johnson2025" role="doc-biblioref">Kaitlyn E. Johnson et al. 2025</a>)</span> (Supporting Information, <em>Baselines</em>).</li>
-<li>Scores in each study are relative to the random walk nowcast unless the study has its own baseline.</li>
 </ul></li>
 <li><strong>Renewal models.</strong>
 <ul>
@@ -435,8 +436,8 @@ Figure&nbsp;2: The study design. (A) What we fine-tune Chronos-2 on. Zero-shot C
 <ul>
 <li>We held out a test set of simulations from development, and monitored training and chose the reported checkpoint on a separate validation set (Supporting Information, <em>Grid settings and checks</em>).</li>
 <li>We set each tuned choice on development data, apart from every scored set (Supporting Information, <em>Choices tuned on development data</em>).</li>
+<li>We report scores relative to the random walk nowcast.</li>
 <li>We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage <span class="citation" data-cites="bracherEvaluatingEpidemicForecasts2021 Bosse2023-sx">(<a href="#ref-bracherEvaluatingEpidemicForecasts2021" role="doc-biblioref">Bracher et al. 2021</a>; <a href="#ref-Bosse2023-sx" role="doc-biblioref">Bosse et al. 2023</a>)</span>.</li>
-<li>We also scored samples with the fair CRPS and the fair energy score, so forecasts with different numbers of samples compare fairly <span class="citation" data-cites="Ferro2014 Zamo2018 zanetta_scoringrules_2024">(<a href="#ref-Ferro2014" role="doc-biblioref">Ferro 2014</a>; <a href="#ref-Zamo2018" role="doc-biblioref">Zamo and Naveau 2018</a>; <a href="#ref-zanetta_scoringrules_2024" role="doc-biblioref">Zanetta and Allen 2024</a>)</span> (Supporting Information, <em>Scoring</em>).</li>
 <li>We scored with scoringrules, checked against scoringutils <span class="citation" data-cites="zanetta_scoringrules_2024 bosse2022scoringutils">(<a href="#ref-zanetta_scoringrules_2024" role="doc-biblioref">Zanetta and Allen 2024</a>; <a href="#ref-bosse2022scoringutils" role="doc-biblioref">Bosse et al. 2022</a>)</span>.</li>
 <li>We scored against the data as reported <span class="math inline">\(T\)</span> days later, with <span class="math inline">\(T\)</span> each simulation’s 98% reporting delay.</li>
 <li>We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.</li>
@@ -959,9 +960,6 @@ Emory. 2026. <span>“<span>Emory-EpiRSI</span> Model Metadata, <span>FluSight</
 <div id="ref-respicast_si_hub" class="csl-entry" role="listitem">
 European Respiratory Diseases Forecasting Hub. 2026. <span>“<span>RespiCast</span> Syndromic Indicators Forecasting Hub.”</span> <a href="https://github.com/european-modelling-hubs/RespiCast-SyndromicIndicators">https://github.com/european-modelling-hubs/RespiCast-SyndromicIndicators</a>.
 </div>
-<div id="ref-Ferro2014" class="csl-entry" role="listitem">
-Ferro, Christopher A. T. 2014. <span>“Fair Scores for Ensemble Forecasts.”</span> <em>Quarterly Journal of the Royal Meteorological Society</em> 140 (683): 1917–23. <a href="https://doi.org/10.1002/qj.2270">https://doi.org/10.1002/qj.2270</a>.
-</div>
 <div id="ref-fluxengine_atlas" class="csl-entry" role="listitem">
 fluxengine. 2026. <span>“<span class="nocase">fluxengine-atlas</span> Model Metadata, <span>RespiCast</span> Syndromic Indicators Hub.”</span> <a href="https://github.com/european-modelling-hubs/RespiCast-SyndromicIndicators/blob/main/model-metadata/fluxengine-atlas.yml">https://github.com/european-modelling-hubs/RespiCast-SyndromicIndicators/blob/main/model-metadata/fluxengine-atlas.yml</a>.
 </div>
@@ -1141,9 +1139,6 @@ Xi lab. 2026. <span>“<span class="nocase">Xi_lab-GLEAM_AI_hybrid</span> Model 
 </div>
 <div id="ref-Yang2022" class="csl-entry" role="listitem">
 Yang, Jingfeng, Aditya Gupta, Shyam Upadhyay, Luheng He, Rahul Goel, and Shachi Paul. 2022. <span>“<span>TableFormer</span>: Robust Transformer Modeling for Table-Text Encoding.”</span> In <em>Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)</em>. <a href="https://arxiv.org/abs/2203.00274">https://arxiv.org/abs/2203.00274</a>.
-</div>
-<div id="ref-Zamo2018" class="csl-entry" role="listitem">
-Zamo, Michaël, and Philippe Naveau. 2018. <span>“Estimation of the Continuous Ranked Probability Score with Limited Information and Applications to Ensemble Weather Forecasts.”</span> <em>Mathematical Geosciences</em> 50 (2): 209–34. <a href="https://doi.org/10.1007/s11004-017-9709-7">https://doi.org/10.1007/s11004-017-9709-7</a>.
 </div>
 <div id="ref-zanetta_scoringrules_2024" class="csl-entry" role="listitem">
 Zanetta, Francesco, and Sam Allen. 2024. <span>“Scoringrules: A Python Library for Probabilistic Forecast Evaluation.”</span> <a href="https://github.com/frazane/scoringrules">https://github.com/frazane/scoringrules</a>.
