@@ -7,12 +7,14 @@ Steps, in workflow order:
 - `table`: the forecasts checked against the schema and the held-out
   guard;
 - `truth`: the rolling truth, D days after each target date;
-- `scores`: the forecasts scored against the truth;
+- `scores`: the forecasts scored against the truth (with `--samples
+  crps`, the Ebola draws by the fair CRPS);
 - `joint-scores`: sample trajectories scored jointly (energy score);
 - `figures` and `score-tables`: main-text and SI outputs;
 - `evidence`: SI tables, figures and numbers from evidence branches;
 - `progress`: a fine-tuning run's progress figure, from its own tables;
-- `realism`: the grid's simulations against the German development half;
+- `realism`: the grid's simulations, with their settings, against the
+  German development half;
 - `pairing`: the walks' scores with and without pairing, summarised;
 - `coupling`: Chronos-2's Ebola trajectories under each coupling;
 - `renewal-variants`: the renewal variants compared on the Ebola rounds;
@@ -26,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import re
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -41,7 +44,7 @@ from paperpipe.config import (
     check_finetuned,
     check_no_heldout,
     check_no_heldout_releases,
-    daily_baseline,
+    checkpoint_note,
     keep_finetuned,
     run_settings,
 )
@@ -50,6 +53,7 @@ from paperpipe.evidence import (
     EVIDENCE,
     check_selected,
     realism_reference,
+    with_settings,
     write_evidence,
 )
 from paperpipe.meta import baseline_of, read_meta, write_meta
@@ -63,10 +67,10 @@ from paperpipe.outputs import (
 from paperpipe.studies import (
     NO_SOURCES,
     Sources,
+    hub_scorable,
     load_data,
     missing,
     run_forecasts,
-    study_baseline,
 )
 from paperpipe.summary import finetuned_spec, study_summary, write_summary
 
@@ -141,8 +145,8 @@ def _data(a: argparse.Namespace) -> None:
         a.meta,
         a.study,
         "dummy" if reason else "real",
-        baseline=None if reason else study_baseline(a.study, sources, a.delay),
         note="" if reason else a.note,
+        with_hub=None if reason else hub_scorable(a.study, sources, a.delay),
     )
 
 
@@ -154,7 +158,7 @@ def _forecasts(a: argparse.Namespace) -> None:
         n_samples=a.n_samples,
         sources=_sources(a),
         source=read_meta(a.meta)["source"],
-        baseline=read_meta(a.meta).get("baseline"),
+        with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
     )
     _write(fc, a.out)
@@ -178,9 +182,9 @@ def _truth(a: argparse.Namespace) -> None:
 
 def _scores(a: argparse.Namespace) -> None:
     fc = attach_truth(validate_forecasts(_read(a.forecasts)), _read(a.truth))
-    _write(score_forecasts(fc), a.out)
-    # Sample forecasts by the fair CRPS too, for the SI.
-    _write(score_forecasts(fc, samples="crps"), a.crps_out)
+    # `--samples crps` scores sample forecasts by the fair CRPS, for the
+    # Ebola SI (`paperpipe.outputs.FAIR_STUDIES`).
+    _write(score_forecasts(fc, samples=a.samples), a.out)
 
 
 def _figures(a: argparse.Namespace) -> None:
@@ -199,7 +203,8 @@ def _figures(a: argparse.Namespace) -> None:
         truth=_read(a.truth),
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
-        daily_baseline=daily_baseline(config) if a.study == "germany" else None,
+        held_out_run=a.mode == "paper",
+        note=checkpoint_note(config),
     )
 
 
@@ -215,7 +220,7 @@ def _evidence(a: argparse.Namespace) -> None:
     ebola = [n for n in EBOLA_EVIDENCE if paths[n] is not None]
     if a.mode != "paper" and ebola:
         raise ValueError(
-            "The Ebola study is held out of development runs, so a "
+            "The Ebola analyses run only in a paper run, so a "
             f"{a.mode} run cannot read {', '.join(ebola)}."
         )
     pairs = dict(c.split("=", 1) for c in a.comparison)
@@ -279,8 +284,39 @@ def _progress(a: argparse.Namespace) -> None:
     plt.close(fig)
 
 
+def _round_of(path: Path) -> int | None:
+    """Return the round of a round's file or folder, `r<round>/...`."""
+    for part in reversed(path.parts):
+        if found := re.fullmatch(r"r(\d+)", part):
+            return int(found[1])
+    return None
+
+
+def _round_summaries(summaries: Path, sims: Path | None) -> pd.DataFrame:
+    """Return a round's summaries, joined with its settings when given."""
+    frame = pd.read_csv(summaries, low_memory=False)
+    round_ = _round_of(summaries.parent)
+    if sims is None:
+        return frame if round_ is None else frame.assign(round=round_)
+    files = sorted(sims.glob("settings-*.csv"))
+    if not files:
+        raise FileNotFoundError(f"no settings-*.csv in {sims}")
+    settings = pd.concat(
+        [pd.read_csv(f, low_memory=False) for f in files], ignore_index=True
+    )
+    found = _round_of(sims)
+    return with_settings(frame, settings, round_ if found is None else found)
+
+
 def _realism(a: argparse.Namespace) -> None:
-    sims = pd.concat([pd.read_csv(p) for p in a.summaries], ignore_index=True)
+    folders = a.sims or [None] * len(a.summaries)
+    sims = pd.concat(
+        [
+            _round_summaries(p, f)
+            for p, f in zip(a.summaries, folders, strict=True)
+        ],
+        ignore_index=True,
+    )
     sims.to_csv(a.out_sims, index=False)
     realism_reference(pd.read_csv(a.germany), sims).to_csv(a.out_reference)
 
@@ -339,6 +375,7 @@ def _summary(a: argparse.Namespace) -> None:
         else None,
         realdata_after=a.realdata_after,
         prefixes=a.prefixes,
+        validation=a.validation,
         selections={
             run: json.loads(path.read_text())
             for run, path in (
@@ -444,11 +481,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--forecasts", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--crps-out", type=Path, required=True)
+    p.add_argument("--samples", choices=("wis", "crps"), default="wis")
     p.set_defaults(run=_scores)
 
     p = sub.add_parser("figures")
     _outputs(p)
+    p.add_argument("--mode", default="development")
     p.add_argument("--crps-scores", type=Path, default=None)
     p.add_argument("--meta", type=Path, required=True)
     p.add_argument("--truth", type=Path, required=True)
@@ -532,6 +570,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--germany", type=Path, required=True)
     p.add_argument("--out-sims", type=Path, required=True)
     p.add_argument("--out-reference", type=Path, required=True)
+    p.add_argument(
+        "--sims",
+        type=Path,
+        nargs="+",
+        help="Each round's simulation folder, in the summaries' order.",
+    )
     p.set_defaults(run=_realism)
 
     p = sub.add_parser("pairing")
@@ -579,6 +623,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--finetuned-record", type=Path, default=None)
     p.add_argument("--prefixes", type=int, nargs="*", default=[])
+    # The validation set's size, the first simulations of its round.
+    p.add_argument("--validation", type=int, default=None)
     # Each run's selection record (nowcastfoundation.selection).
     p.add_argument("--finetuned-selection", type=Path, default=None)
     p.add_argument("--realdata-selection", type=Path, default=None)

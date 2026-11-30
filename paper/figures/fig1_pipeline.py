@@ -255,8 +255,8 @@ def cell(g: Svg, x: float, y: float, w: float, h: float, kind: str) -> None:
     """Draw one cell of a triangle or block, styled by what it holds.
 
     `kind` is `final` (a complete count), `lag` (a count reported so
-    far), `future` (to forecast), `truth` (a final count the training
-    loss scores), `none` (no release at that lag) or `unseen` (not yet
+    far), `future` (to forecast), `truth` (the rolling truth the
+    training loss scores), `none` (no release at that lag) or `unseen` (not yet
     reported).
     """
     if kind == "final":
@@ -997,7 +997,7 @@ def panel_d(g: Svg, oy: float) -> float:
     g.text(
         bx + (n_ctx + cols) / 2 * cw,
         by - 10,
-        "final counts",
+        "rolling truth",
         size=SMALL,
         anchor="middle",
         fill=TRUTH,

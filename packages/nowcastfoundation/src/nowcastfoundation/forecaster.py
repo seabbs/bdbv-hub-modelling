@@ -1678,15 +1678,18 @@ def baselinenowcast_draws(
     )
     for i, place in enumerate(places):
         cells, mask = daily_triangle(history, place, cutoff, rows, delay)
-        drawn = np.asarray(
-            baselinenowcast(
+        try:
+            nowcast = baselinenowcast(
                 cells,
                 mask,
                 key=jax.random.fold_in(key, i),
                 draws=task.n_samples,
-            ),
-            np.float64,
-        )
+            )
+        except ValueError as err:
+            # Too sparse to fill the chain ladder (only 0s reported
+            # recently): unavailable for this task, as a backtest skips.
+            raise ModelUnavailableError(f"baselinenowcast: {err}") from err
+        drawn = np.asarray(nowcast, np.float64)
         draws[:, i, at - rows + 1 : at + 1] = drawn
         final[i, at - rows + 1 : at + 1] = np.median(drawn, axis=0)
     return replace(tri, final=final), draws
@@ -1770,7 +1773,13 @@ def _walk_start(task: ForecastTask) -> str:
     """
     walk = RandomWalk()
     snap = walk.snapshots(task)
-    return str(snap.week_ends[int(start_weeks(snap, walk.settings).min())])
+    starts = start_weeks(snap, walk.settings)
+    if starts.size == 0:
+        # A sparse simulation can leave no place to walk from.
+        raise ModelUnavailableError(
+            f"randomwalk has no week to start from for {task.vintage}"
+        )
+    return str(snap.week_ends[int(starts.min())])
 
 
 def _weekly_from_totals(

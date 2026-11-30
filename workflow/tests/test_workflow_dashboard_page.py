@@ -582,7 +582,7 @@ def test_a_just_restarted_run_shows_its_position_from_the_status(tmp_path):
     (folder / "train" / "stream-status.json").write_text(
         json.dumps(
             {
-                "stage": "cutting held-out blocks of 90 outbreaks",
+                "stage": "cutting held-out blocks of 80 outbreaks",
                 "step": 51250,
                 "outbreaks": 2200,
                 "segment": "n3200",

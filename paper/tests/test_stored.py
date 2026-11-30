@@ -75,10 +75,12 @@ def test_each_set_names_its_files_from_the_config() -> None:
     assert {"sim-diseases.csv", "sim-summaries.csv", "sim-realism.csv"} <= set(
         sims
     )
-    # The examples' seeds, from the development round only.
-    assert all(
-        "/r33/sims/" in f for n, f in sims.items() if n.startswith("examples/")
-    )
+    # The examples' seeds, from their training round only.
+    round_ = CONFIG["synthetic"]["examples"]["round"]
+    examples = {n: f for n, f in sims.items() if n.startswith("examples/")}
+    assert examples
+    assert all(f"/r{round_}/sims/" in f for f in examples.values())
+    assert "/r33/" not in json.dumps(sets)
     # Nothing from the held-out round or the paper run's forecasts.
     text = json.dumps(sets)
     assert "/r38/" not in text

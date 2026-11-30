@@ -355,7 +355,8 @@ Its blocks are each study's forecast tasks laid out as the fine-tuned model fore
 It trains with the attention biases in passes over every block, the learning rate falling to zero over them, as many passes as give the fine-tuned run's steps, at most 20.
 The steps are read from the final checkpoint of the run `steps_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it; `target_steps` is used only while that checkpoint is missing.
 Its prefixes are thousandths of the whole training (1/8, 1/4, 1/2 and all).
-It trains to the whole budget and reports the checkpoint with the lowest loss on its validation dates, the last 7 German nowcast dates, with an 84-day purge gap before them that neither trains nor validates (`finetune.toml` `[realdata_germany]`, `select_checkpoint`).
+It trains to the whole budget and reports the checkpoint with the lowest loss on its validation dates, the last 7 German nowcast dates (`finetune.toml` `[realdata_germany]`, `select_checkpoint`).
+Every earlier German date trains, with its target cells on the days the validation targets depend on masked out of the loss.
 
 - `realdata_blocks_germany`: the German triangle as available on the last day of the development half (2022-02-09), changes after 80 days left out. Each nowcast date whose truth is at least 40 days old by then (2021-04-20 to 2021-12-03) gives its two German tasks (Germany with its states, Germany with its age groups), as the benchmark builds them (`nowcastgermany.finetune_blocks --realdata`, `<run>/real/germany.pkl`). The window is `[realdata_germany]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
@@ -499,9 +500,9 @@ Outputs are in `paper/results/<mode>/`.
 - German development table: `germany_development` stacks the reference unit and the final run's reported checkpoint unit, so the German development half is forecast once.
 - Benchmarks: `germany_heldout` (paper mode only), `ebola_backtest` and `ebola_backtest_draws`.
 - Round releases: `round_releases` reads the models each round did not submit from that round's release (`round-<reference date>`).
-- Forecasts and scores: `forecasts`, `table`, `truth`, `scores`, `joint_scores` and `real_finetune`.
+- Forecasts and scores: `forecasts`, `table`, `truth`, `scores`, `crps_scores` (fair CRPS of samples, Ebola only), `joint_scores` and `real_finetune`.
 - Evidence read from git: `evidence_checkpoint_scores`, gathered by `evidence`.
-- Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
+- Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_summary`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
 - Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-2's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
 - Progress figures: `progress_finetuned`, `progress_nobiases`, `progress_sameplace`, `progress_parentchild`, `progress_nodelays` and `progress_realdata`, one per paper run.
 - Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations` and `stage_paper_germany`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.

@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-from paperpipe.outputs import FIGURES, JOINT_STUDIES
+from paperpipe.outputs import FAIR_STUDIES, FIGURES, JOINT_STUDIES
 
 PAPER = Path(__file__).parents[1]
 TEXT = "\n".join((PAPER / n).read_text() for n in ("main.qmd", "si.qmd"))
@@ -31,27 +31,30 @@ def test_every_study_figure_made_is_read() -> None:
         for part, names in parts.items()
         for name in names
     }
-    # The fine-tuning size figure is made only while main's text reads it
-    # (TRANSITIONAL).
-    made -= {("si", "synthetic", "si-finetune-size")}
     assert made <= read, sorted(made - read)
 
 
 def test_the_joint_tables_the_paper_reads_are_the_joint_studies() -> None:
     read = set(re.findall(r"build/tables/main/(\w+)-joint\.md", TEXT))
-    # A subset while the synthetic joint table is transitional; equality
-    # again once the transitional outputs go.
-    assert read <= set(JOINT_STUDIES)
+    assert read == set(JOINT_STUDIES)
 
 
-def test_transitional_outputs_are_only_those_main_s_text_reads() -> None:
-    # The synthetic runner forecasts the final checkpoint only, and the
-    # design scores trajectories jointly for the Ebola hub only; the
-    # fine-tuning size figure and the synthetic joint table stay only
-    # while main's paper text reads them.
-    assert "ebola" in JOINT_STUDIES
-    assert set(JOINT_STUDIES) - {"ebola"} <= {"synthetic"}
-    assert "si-finetune-size" in FIGURES["synthetic"]["si"]
+def test_only_the_ebola_study_has_fair_scores() -> None:
+    # Fair sample scores compare our models with the hub's submitted
+    # trajectories, in the SI, so only the Ebola study has them.
+    assert JOINT_STUDIES == ("ebola",)
+    assert FAIR_STUDIES == ("ebola",)
+    fair = {
+        s for s, parts in FIGURES.items() if "si-results-crps" in parts["si"]
+    }
+    assert fair == set(FAIR_STUDIES)
+
+
+def test_the_si_includes_the_coupling_and_renewal_variant_tables() -> None:
+    for name in ("coupling", "renewal-variants"):
+        include = f"{{{{< include build/tables/si/{name}.md >}}}}"
+        assert TEXT.count(include) == 1, name
+    assert "Held out until the paper run" not in TEXT
 
 
 META = re.compile(r"\{\{< meta ([\w.]+) >\}\}")
@@ -107,6 +110,9 @@ def _written(tmp_path: Path, studies: tuple[str, ...]) -> dict:
             for s in studies
         },
         prefixes=[100, 200],
+        validation=yaml.safe_load(
+            (PAPER.parent / "workflow" / "config.yaml").read_text()
+        )["finetune"]["holdout"],
     )
     evidence = tmp_path / "evidence.yml"
     write_evidence({}, tmp_path / "si", tmp_path / "fig", evidence)

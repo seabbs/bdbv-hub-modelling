@@ -505,8 +505,7 @@ rule scores:
         forecasts=rules.table.output,
         truth=rules.truth.output,
     output:
-        wis=f"{R}/{{mode}}/scores/{{study}}.csv.gz",
-        crps=f"{R}/{{mode}}/scores-crps/{{study}}.csv.gz",
+        f"{R}/{{mode}}/scores/{{study}}.csv.gz",
     log:
         f"{R}/{{mode}}/logs/scores-{{study}}.log",
     conda:
@@ -519,7 +518,32 @@ rule scores:
     shell:
         "exec >{log} 2>&1; "
         "{params.python} -m paperpipe scores --forecasts {input.forecasts} "
-        "--truth {input.truth} --out {output.wis} --crps-out {output.crps}"
+        "--truth {input.truth} --out {output}"
+
+
+rule crps_scores:
+    # Sample forecasts by the fair CRPS, for the Ebola SI only, to compare
+    # our models with the hub's submitted trajectories (FAIR_STUDIES).
+    input:
+        forecasts=rules.table.output,
+        truth=rules.truth.output,
+    output:
+        f"{R}/{{mode}}/scores-crps/{{study}}.csv.gz",
+    log:
+        f"{R}/{{mode}}/logs/crps_scores-{{study}}.log",
+    wildcard_constraints:
+        study="|".join(FAIR_STUDIES),
+    conda:
+        TOOLS_ENV
+    # One memory-heavy step at a time with `--resources heavy=1`.
+    resources:
+        heavy=1,
+    params:
+        python=PYTHON,
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} -m paperpipe scores --forecasts {input.forecasts} "
+        "--truth {input.truth} --out {output} --samples crps"
 
 
 rule joint_scores:
@@ -550,7 +574,6 @@ rule real_finetune:
     # The real-data comparison of both case studies as one table.
     input:
         germany=f"{R}/{{mode}}/tables/si/germany-real-finetune.csv",
-        # Development runs have no Ebola study, so Germany only.
         ebola=FLOW.ebola_real_finetune,
     output:
         f"{R}/{{mode}}/tables/si/real-finetune.md",
@@ -588,16 +611,23 @@ for study in STUDIES:
             config=shlex.quote(json.dumps(config)),
             main=f"{R}/{{mode}}/figures/main",
             si=f"{R}/{{mode}}/figures/si",
+            # The fair CRPS of the draws, for a study in FAIR_STUDIES.
+            crps=lambda w, input: (
+                f"--crps-scores {input.crps_scores}"
+                if "crps_scores" in input.keys()
+                else ""
+            ),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe figures {params.study} "
             "--forecasts {input.forecasts} "
             "--observations {input.observations} "
             "--scores {input.scores} --locations {input.locations} "
-            "--crps-scores {input.crps_scores} "
+            "{params.crps} "
             "--meta {input.meta} --truth {input.truth} "
             "--config {params.config} "
-            "--main-dir {params.main} --si-dir {params.si} {params.split}"
+            "--main-dir {params.main} --si-dir {params.si} {params.split} "
+            "--mode {wildcards.mode}"
 
     rule:
         name:
@@ -655,7 +685,7 @@ for _run in FLOW.progress_runs():
             "--title {params.title} --out {output}"
 
 
-# Example simulations of the grid, from the development round
+# Example simulations of the grid, from one of its training rounds
 # (`paperfigs.sim_examples`), or a note of what they wait on.
 rule sim_examples:
     input:
@@ -675,11 +705,44 @@ rule sim_examples:
         "--settings {input.settings} --picks {params.picks} --out {output}"
 
 
+# The main simulation figure: the main example and the training rounds'
+# summaries against the German development half
+# (`paperfigs.sim_figures`), or a note of what it waits on.
+rule sim_summary:
+    input:
+        **FLOW.summary_files(),
+    output:
+        f"{R}/{{mode}}/figures/main/sim-summary.png",
+    log:
+        f"{R}/{{mode}}/logs/sim_summary.log",
+    conda:
+        TOOLS_ENV
+    params:
+        python=PYTHON,
+        args=lambda w, input: " ".join(
+            [
+                *(f"--sims {f}" for f in input.sims),
+                *(f"--reference {f}" for f in input.reference),
+                *(
+                    [
+                        f"--counts {' '.join(input.counts)}",
+                        f"--example {SYNTHETIC['examples']['main']}",
+                    ]
+                    if input.counts
+                    else []
+                ),
+            ]
+        ),
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} -m paperfigs.sim_figures {params.args} --out {output}"
+
+
 # The scores of randomwalknowcast, the walk submitted to the Ebola hub,
 # with no pairing and with the rolling rho_p on the Ebola release
 # backtest (`bdbvhub pairing-sensitivity`), summarised for the SI's
-# copula figure, with each origin's rho_p. The Ebola study is held out,
-# so only a paper run asks for them (`FLOW.ebola_evidence`).
+# copula figure, with each origin's rho_p. Only a paper run asks for
+# them (`FLOW.ebola_evidence`).
 rule pairing_ebola:
     input:
         f"{EBOLA['data']}/target.csv",
@@ -775,11 +838,14 @@ if FLOW.rounds_dir:
             TOOLS_ENV
         params:
             python=PYTHON,
+            # Each round's settings, joined to its summaries.
+            sims=" ".join(FLOW.round_sims()),
         shell:
             "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe realism {input.rounds} "
+            "{params.python} -m paperpipe realism "
             "--germany {input.germany} --out-sims {output.sims} "
-            "--out-reference {output.reference}"
+            "--out-reference {output.reference} "
+            "--sims {params.sims} -- {input.rounds}"
 
 
 # The grid tables and SI notes, read from the grid config

@@ -97,7 +97,8 @@ def test_teams_scores_the_hub_teams(tmp_path: Path) -> None:
     assert set(paper["model"]) == {"KIT", "KIT-frozen_baseline"}
     meta = json.loads((out / "paper-forecasts.json").read_text())
     assert meta["split_date"] == "2021-10-06"
-    assert meta["baseline"] == "KIT-frozen_baseline"
+    # The paper's German scores are relative to the random walk nowcast.
+    assert meta["baseline"] == "randomwalknowcast"
 
 
 @pytest.mark.slow
