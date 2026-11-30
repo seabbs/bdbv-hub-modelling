@@ -2,14 +2,15 @@
 
 The workflow config (`workflow/config.yaml`) names the held-out sets in its
 `heldout` block: the German nowcast dates from `germany_from` on, the
-Ebola rounds from `ebola_from` on, and the synthetic outbreaks of
+Ebola rounds from `ebola_from` on (the fine-tuned model's first hub
+submission, unset until then), and the synthetic outbreaks of
 `synthetic_seeds`. `run_settings` turns the config into the settings of
-one run. A `development` run gets the development seeds and only the
-German dates before `germany_from`.
-The Ebola study is held out entirely (`HELD_OUT_STUDIES`): only a `paper`
-run has it (`run_studies`).
+one run. A `development` run gets the development seeds, only the
+German dates before `germany_from` and the Ebola rounds before
+`ebola_from` (every round while it is unset).
 A `paper` run gets the held-out seeds and every date, split at
-`germany_from`, with every Ebola round from `ebola_from` scored.
+`germany_from` and `ebola_from`; `check_ebola_start` refuses its Ebola
+study while `ebola_from` is unset.
 `check_no_heldout` fails if a development forecast table holds held-out
 rows.
 """
@@ -26,9 +27,9 @@ from typing import Any, Final
 import pandas as pd
 
 __all__ = [
-    "HELD_OUT_STUDIES",
     "MODES",
     "RunSettings",
+    "check_ebola_start",
     "check_no_heldout",
     "check_no_heldout_releases",
     "checkpoint_note",
@@ -42,9 +43,6 @@ __all__ = [
 
 MODES: Final = ("development", "paper")
 """Run modes: `development` leaves out the held-out sets, `paper` uses them."""
-
-HELD_OUT_STUDIES: Final = ("ebola",)
-"""Studies held out entirely: only a `paper` run has them."""
 
 _SEED: Final = re.compile(r"^s?(\d+)-")
 
@@ -73,11 +71,13 @@ class RunSettings:
         Ebola rounds and release-backtest origins are kept before this
         date. None keeps every round.
     ebola_split : pandas.Timestamp or None
-        First scored Ebola round, to split scores into the release
-        backtest before it and the prospective rounds from it. None when
-        the run has only the development part.
-    ebola_from : pandas.Timestamp
-        First scored Ebola round.
+        First Ebola test round, to split scores into the retrospective
+        development rounds before it and the prospective rounds from it.
+        None when the run has only the development part, or the start is
+        unset.
+    ebola_from : pandas.Timestamp or None
+        First Ebola test round, the fine-tuned model's first hub
+        submission. None until it is set.
     """
 
     mode: str
@@ -88,7 +88,7 @@ class RunSettings:
     heldout_from: pd.Timestamp
     ebola_before: pd.Timestamp | None
     ebola_split: pd.Timestamp | None
-    ebola_from: pd.Timestamp
+    ebola_from: pd.Timestamp | None
 
 
 def _entry(block: Mapping[str, Any], name: str, key: str) -> Any:
@@ -126,7 +126,8 @@ def run_settings(config: Mapping[str, Any], mode: str) -> RunSettings:
         int(s) for s in _entry(held, "heldout", "synthetic_seeds")
     )
     held_from = pd.Timestamp(_entry(held, "heldout", "germany_from"))
-    ebola_from = pd.Timestamp(_entry(held, "heldout", "ebola_from"))
+    start = _entry(held, "heldout", "ebola_from")
+    ebola_from = None if start is None else pd.Timestamp(start)
     dev_seeds = tuple(
         int(s) for s in _entry(dev, "development", "synthetic_seeds")
     )
@@ -164,13 +165,25 @@ def run_settings(config: Mapping[str, Any], mode: str) -> RunSettings:
 def run_studies(studies: Sequence[str], mode: str) -> tuple[str, ...]:
     """Return the studies a run in `mode` has, in the given order.
 
-    A `development` run leaves out `HELD_OUT_STUDIES`.
+    Every run has every study: each has a development part.
     """
     if mode not in MODES:
         raise ValueError(f"Unknown mode {mode!r}; use one of {MODES}.")
-    if mode == "paper":
-        return tuple(studies)
-    return tuple(s for s in studies if s not in HELD_OUT_STUDIES)
+    return tuple(studies)
+
+
+def check_ebola_start(settings: RunSettings) -> None:
+    """Raise if a paper run's Ebola study has no test start.
+
+    The Ebola test part starts with the fine-tuned model's first hub
+    submission, `heldout.ebola_from`, which is unset until then.
+    """
+    if settings.mode == "paper" and settings.ebola_from is None:
+        raise ValueError(
+            "The paper run needs `heldout.ebola_from`, the fine-tuned "
+            "model's first Ebola hub submission, to score the Ebola test "
+            "part; it is unset."
+        )
 
 
 def synthetic_location(seed: int, name: str) -> str:
@@ -249,9 +262,8 @@ def check_no_heldout(forecasts: pd.DataFrame, settings: RunSettings) -> None:
     Raises
     ------
     ValueError
-        If a German origin is on or after the held-out date, the table
-        has Ebola rows, or a synthetic location comes from a held-out
-        seed.
+        If a German or Ebola origin is on or after its held-out date, or
+        a synthetic location comes from a held-out seed.
     """
     if settings.mode != "development":
         return
@@ -264,11 +276,16 @@ def check_no_heldout(forecasts: pd.DataFrame, settings: RunSettings) -> None:
             f"{len(late)} German rows are from held-out dates "
             f"(from {settings.heldout_from:%Y-%m-%d})."
         )
-    held = forecasts.loc[forecasts["study"].isin(HELD_OUT_STUDIES)]
-    if not held.empty:
-        raise ValueError(
-            f"{len(held)} Ebola rows: the Ebola study is held out entirely."
-        )
+    if settings.ebola_from is not None:
+        ebola = forecasts.loc[forecasts["study"] == "ebola"]
+        late = ebola.loc[
+            pd.to_datetime(ebola["origin_date"]) >= settings.ebola_from
+        ]
+        if not late.empty:
+            raise ValueError(
+                f"{len(late)} Ebola rows are from held-out rounds "
+                f"(from {settings.ebola_from:%Y-%m-%d})."
+            )
     synthetic = forecasts.loc[forecasts["study"] == "synthetic"]
     seeds = synthetic["location"].map(seed_of)
     bad = sorted(set(seeds.dropna().astype(int)) & set(settings.heldout_seeds))

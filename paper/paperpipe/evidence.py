@@ -18,6 +18,9 @@ and `None` in place of its numbers.
 - `renewal_table` and `renewal_numbers`: the renewal variants compared.
 - `realism_figure`: the simulated outbreaks against the data and
   published values.
+- `with_settings` and `sims_numbers`: the training simulations'
+  summaries with their settings, and the quantiles the paper quotes; the
+  layer figures (`SIM_LAYERS`) are `paperfigs.sim_figures`'.
 - `ablation_numbers`: how each ablation changed the German score.
 - `checkpoint_figure`: relative scores by checkpoint, the German panels of
   each run's progress figure (`paperpipe.progress`).
@@ -51,6 +54,7 @@ from nowcastfoundation.live_checkpoint import (
 )
 from nowcastfoundation.live_checkpoint import label as checkpoint_label
 
+from paperfigs.sim_figures import LAYERS, SUMMARY_PANELS, layer_figure
 from paperpipe.outputs import to_markdown
 
 __all__ = [
@@ -61,6 +65,9 @@ __all__ = [
     "EVIDENCE",
     "REPORTED",
     "SHARED",
+    "SIM_LAYERS",
+    "SIM_NUMBERS",
+    "SIM_SETTINGS",
     "ablation_numbers",
     "check_selected",
     "checkpoint_figure",
@@ -82,8 +89,10 @@ __all__ = [
     "renewal_numbers",
     "renewal_table",
     "rho_medians",
+    "sims_numbers",
     "slots_summary",
     "waiting",
+    "with_settings",
     "write_evidence",
 ]
 
@@ -106,7 +115,7 @@ model's own quantiles for Germany."""
 
 
 def drop_bdbv(frame: pd.DataFrame) -> pd.DataFrame:
-    """Drop BDBV (Ebola) score rows, as the Ebola study is held out.
+    """Drop BDBV (Ebola) score rows, as they score every hub release.
 
     Rows whose `study` is `ebola` or `bdbv`, whose `set` names BDBV (the
     `compare_*` layout), or the scale-floor test's BDBV rows (those with
@@ -605,6 +614,125 @@ def realism_reference(
     return out
 
 
+SIM_SETTINGS: Final = (
+    "strata",
+    "delay_family",
+    "delay_form",
+    "observation",
+    "ascertainment_change",
+    "shocks",
+    "bursts",
+    "imports",
+    "mixing",
+    "spread",
+    "place_rt",
+    "strata_link",
+)
+"""The settings joined to the summaries, which the layer figures read.
+The settings' `strata` is the strata layout, joined as `layout`."""
+
+SIM_LAYERS: Final = tuple(LAYERS)
+"""The layers with an SI figure, `sim-layer-<layer>.png`."""
+
+SIM_NUMBERS: Final = tuple(
+    col for _, rows, _, _ in SUMMARY_PANELS for col, _ in rows
+)
+"""The summaries whose quantiles over the simulations the paper quotes."""
+
+
+def with_settings(
+    summaries: pd.DataFrame, settings: pd.DataFrame, round_: int
+) -> pd.DataFrame:
+    """Return a round's summaries with its settings and the round.
+
+    Parameters
+    ----------
+    summaries : pandas.DataFrame
+        One row per outbreak (`outbreak`), from rule round_summaries.
+    settings : pandas.DataFrame
+        The round's simulation settings, one row per `outbreak`.
+    round_ : int
+        The round.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The summaries in their order, with the `SIM_SETTINGS` they lack
+        (`strata` as `layout`) and `round`.
+
+    Raises
+    ------
+    ValueError
+        If the settings repeat an outbreak or lack one the summaries have.
+    """
+    doubled = settings["outbreak"][settings["outbreak"].duplicated()]
+    if len(doubled):
+        raise ValueError(f"settings repeat outbreaks {sorted(set(doubled))}")
+    missing = set(summaries["outbreak"]) - set(settings["outbreak"])
+    if missing:
+        raise ValueError(f"no settings for outbreaks {sorted(missing)}")
+    kept = settings[
+        ["outbreak", *(c for c in SIM_SETTINGS if c in settings)]
+    ].rename(columns={"strata": "layout"})
+    kept = kept.drop(
+        columns=[c for c in kept if c != "outbreak" and c in summaries]
+    )
+    out = summaries.merge(kept, on="outbreak", how="left", validate="m:1")
+    out["round"] = round_
+    return out
+
+
+def _runs(values: Sequence[int]) -> str:
+    """Return integers as runs, such as `34 to 37 and 39 to 42`."""
+    runs: list[list[int]] = []
+    for v in sorted(set(values)):
+        if runs and v == runs[-1][-1] + 1:
+            runs[-1].append(v)
+        else:
+            runs.append([v])
+    parts = [str(r[0]) if len(r) == 1 else f"{r[0]} to {r[-1]}" for r in runs]
+    return (
+        parts[0]
+        if len(parts) == 1
+        else (", ".join(parts[:-1]) + f" and {parts[-1]}")
+    )
+
+
+def sims_numbers(sims: pd.DataFrame) -> dict:
+    """Return the simulations' count, rounds and quoted quantiles.
+
+    Keys are `n`, `rounds`, `label` (empty), `note` and each of
+    `SIM_NUMBERS`, its `q5`, `q50` and `q95` over the simulations rounded
+    to three figures; a summary the simulations lack reads as not yet
+    available.
+    """
+    n = len(sims)
+    rounds = (
+        _runs([int(r) for r in sims["round"].dropna()])
+        if "round" in sims
+        else NOT_YET
+    )
+    out: dict = {
+        "n": int(n),
+        "rounds": rounds,
+        "label": "",
+        "note": f"Across {n:,} simulations of training rounds {rounds}.",
+    }
+    for name in SIM_NUMBERS:
+        if name not in sims:
+            out[name] = dict.fromkeys(("q5", "q50", "q95"), NOT_YET)
+            continue
+        values = pd.to_numeric(sims[name], errors="coerce").dropna()
+        if values.empty:
+            out[name] = dict.fromkeys(("q5", "q50", "q95"), NOT_YET)
+            continue
+        out[name] = {
+            f"q{round(100 * q)}": float(f"{values.quantile(q):.3g}")
+            for q in REALISM_QUANTILES
+        }
+    return out
+
+
 def realism_numbers(reference: pd.DataFrame) -> dict:
     """Return each summary's simulated quantiles and data values.
 
@@ -670,8 +798,8 @@ EBOLA_EVIDENCE: Final = {
     "renewal_variants": "the renewal variants' Ebola scores",
 }
 """Each Ebola input and what it waits on until set: the paper run's own
-analyses of the held-out Ebola study (rules pairing_ebola and the
-like), which a development run never reads. Their rows are BDBV rows, so
+analyses of the Ebola study (rules pairing_ebola and the like), which
+a development run never reads. Their rows are BDBV rows, so
 `drop_bdbv` leaves them be."""
 
 
@@ -706,6 +834,16 @@ QUOTED: Final = {
     "realism": {
         "zero_share": {"sim_q95": NOT_YET, "Germany_states": NOT_YET},
         "delay_q99": {"sim_q95": NOT_YET, "Germany_states": NOT_YET},
+    },
+    "sims": {
+        "n": NOT_YET,
+        "rounds": NOT_YET,
+        "label": waiting(EVIDENCE["sim_summaries"]).strip("*\n"),
+        "note": "",
+        **{
+            name: dict.fromkeys(("q5", "q50", "q95"), NOT_YET)
+            for name in SIM_NUMBERS
+        },
     },
 }
 """The numbers the paper quotes, as they read until their rows exist."""
@@ -1271,6 +1409,12 @@ def write_evidence(
         None if sims is None or ref is None else realism_figure(sims, ref),
         ["sim_summaries", "sim_realism"],
     )
+    for layer in SIM_LAYERS:
+        figure(
+            f"sim-layer-{layer}",
+            None if sims is None else layer_figure(sims, ref, layer),
+            ["sim_summaries"],
+        )
     rho = data["copula_rho"]
     numbers = {
         "evidence": {
@@ -1294,6 +1438,7 @@ def write_evidence(
             "realism": (
                 QUOTED["realism"] if ref is None else realism_numbers(ref)
             ),
+            "sims": QUOTED["sims"] if sims is None else sims_numbers(sims),
             "waiting": [waits[n] for n, d in data.items() if d is None],
         }
     }
