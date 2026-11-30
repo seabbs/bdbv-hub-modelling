@@ -53,7 +53,8 @@ realdata = ""
 # cut at every nowcast date from the triangle's first whose truth, four
 # weeks ahead, is at least `truth_delay` days old by `as_of`, each date's
 # tasks laid out as the fine-tuned model forecasts them, at lags to the
-# truth delay. The last `validation_dates` nowcast dates validate: not
+# truth delay, each day's target its count as reported `truth_delay` days
+# later. The last `validation_dates` nowcast dates validate: not
 # trained on, their loss chooses the reported checkpoint. Training takes
 # the dates at least `purge_days` before the first of them, so no
 # validation target, nor the 7-day sums reaching 6 days back from it, is
@@ -68,7 +69,8 @@ validation_dates = 7
 purge_days = 84
 
 # The BDBV data the real-data checkpoint trained on: every public release
-# up to `release` (cut-off `cutoff`), with truth masked after `truth_until`,
+# up to `release` (cut-off `cutoff`), each step's target its count in the
+# first release `truth_delay` days after it, masked after `truth_until`,
 # the cut-off less `truth_delay` days (the release backtest's BDBV truth
 # delay on these releases). The SI scores the real-data models on BDBV only
 # from the rounds after `release`, so its BDBV scores are out of sample
