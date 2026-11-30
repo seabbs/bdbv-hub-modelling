@@ -879,7 +879,7 @@ Choices tuned on development data, with their values and the data they were set 
 ### Implementation
 
 ::: {.callout-note title="Plan"}
-- We used Python, PyTorch, chronos-forecasting, PEFT for LoRA, PyRenew and numpyro for simulation, and scoringrules for scoring, checked against scoringutils.
+- We used Python, PyTorch, chronos-forecasting, PEFT for LoRA [@Mangrulkar2022], PyRenew and numpyro for simulation, and scoringrules for scoring, checked against scoringutils.
 - A Snakemake workflow runs the evaluation from the raw data to every figure and table.
 :::
 
