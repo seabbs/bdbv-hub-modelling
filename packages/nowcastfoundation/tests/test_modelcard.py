@@ -102,6 +102,15 @@ def test_the_card_describes_the_checkpoint() -> None:
         assert text in card, text
 
 
+def test_the_card_states_the_loss_horizon() -> None:
+    # Unset, the loss covers each block's whole horizon.
+    whole = {k: v for k, v in SETTINGS.items() if k != "loss_horizon_days"}
+    card = _card(settings=whole)
+    assert "None" not in card
+    assert "the loss covers the whole horizon, to four weeks ahead" in card
+    assert "the loss covers 7 days after the cut-off" in _card()
+
+
 def test_the_card_reports_the_evaluation() -> None:
     card = _card()
     assert "0.74" in card
