@@ -252,7 +252,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 
 ::: {.callout-note title="Plan"}
 - **Foundation model baselines.**
-  - We compared the fine-tuned model with zero-shot Chronos-2 in two ways (@fig-design B).
+  - We compared the fine-tuned model with zero-shot Chronos-2 in two ways (@fig-design C).
   - Zero-shot Chronos-2 on the reporting triangle gets the same inputs as the fine-tuned model, so only the weights differ.
   - Zero-shot Chronos-2 on complete data gets each place's latest counts as if complete, with no delay information, as foundation models are mostly used in forecast hubs [@ohtjhu_bm; @xilab_gleam_ai_hybrid; @emory_epirsi].
   - We plotted each checkpoint's scores against both (Supporting Information, *Checkpoint curve*).
@@ -271,8 +271,11 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 (A) What we fine-tune Chronos-2 on.
 Zero-shot Chronos-2 is used as pretrained, and each fine-tuned model trains LoRA adapters on simulated or real data.
 Each glyph shows the model's input block and attention biases as in Figure 1.
+The fine-tuned model has all attention biases.
 The ablations are fine-tuned in the same way as the fine-tuned model but with no attention biases, with only the same-place or only the parent and child attention biases, or without delay information.
-(B) Each model and our two baselines, the random walk nowcast and the renewal models, linked in the model's colour through what it is given to the studies it is run in.
+(B) Our two baselines, the random walk nowcast and the renewal models.
+The three renewal models pool the health zones, add the reproduction number estimates of BVDOutbreakSize, or fit each zone alone.
+(C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
 The nowcast is the random walk nowcast's median given to Chronos-2 as complete counts.
 Notes give the data a model is scored on where it differs.
 Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig-design}
@@ -294,7 +297,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Case study 1: German nowcast hub
 
 ::: {.callout-note title="Plan"}
-- We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by state and by age group (@fig-design B).
+- We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by state and by age group (@fig-design C).
 - We compared with the hub's models, relative to the hub's baseline, and evaluated as the hub did.
 - We scored as for held-out simulations, against the data as reported 40 days later, with 95% rather than 90% coverage as the hub's quantiles have no 5% or 95% level [@Wolffram2023].
 - Our models saw only reports made within 40 days of each reference date, so they forecast the count the truth holds.
@@ -320,7 +323,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Data and submissions.**
   - We used the Ebola forecasting hub's weekly confirmed cases by symptom onset, with every release, by country, province and health zone.
   - We excluded the hub's first release, of 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
-  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design B).
+  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only.
   - From the week of 23 November 2026 we scored each released checkpoint of the fine-tuned model on past hub rounds, to decide whether it could be submitted.
   - These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it.
@@ -358,7 +361,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Sensitivity analyses
 
 ::: {.callout-note title="Plan"}
-- We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts, with the draws as the nowcast's uncertainty, both zero-shot and fine-tuned, with no further fine-tuning (@fig-design B).
+- We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts, with the draws as the nowcast's uncertainty, both zero-shot and fine-tuned, with no further fine-tuning (@fig-design C).
 - Its 7-day sums up to the cut-off were the random walk nowcast's draws, and Chronos-2 saw their median.
 - Zero-shot, this is how the Ebola hub teams that use foundation models use them [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
 - The fine-tuned model on this input shows what the simulated data teach beyond the reporting delays.
