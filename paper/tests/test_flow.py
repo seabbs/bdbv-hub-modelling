@@ -12,7 +12,7 @@ import pytest
 import yaml
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
-from paperpipe.flow import HELD_OUT_INCLUDES, PaperFlow
+from paperpipe.flow import PaperFlow
 
 # The config the workflow passes the paper: the project workflow's, with
 # the paper's settings on top (workflow/Snakefile).
@@ -302,22 +302,34 @@ def test_truth_arguments_follow_the_config() -> None:
     assert flow.truth_rule_arg(_w("paper", "germany")) == ""
 
 
-def test_development_publishes_placeholders_for_the_held_out_study() -> None:
+def test_development_publishes_no_placeholders() -> None:
     flow = _flow()
-    held = flow.held_out_placeholders(_w("development", "germany")).split()
-    assert len(held) == len(HELD_OUT_INCLUDES)
-    assert all("/ebola-" in path for path in held)
+    assert flow.held_out_placeholders(_w("development", "germany")) == ""
     assert flow.held_out_placeholders(_w("paper", "germany")) == ""
 
 
-def test_outputs_have_the_ebola_tables_only_in_a_paper_run() -> None:
+def test_outputs_have_the_ebola_tables_in_both_runs() -> None:
     flow = _flow()
-    dev = flow.outputs(_w("development", "germany"))
-    paper = flow.outputs(_w("paper", "germany"))
-    assert not any("/ebola-" in path for path in dev)
-    assert any("/ebola-" in path for path in paper)
-    assert dev[0].endswith("development/evidence.yml")
-    assert flow.ebola_real_finetune(_w("development", "germany")) == []
+    for mode in ("development", "paper"):
+        out = flow.outputs(_w(mode, "germany"))
+        assert any("/ebola-" in path for path in out)
+    assert flow.ebola_real_finetune(_w("development", "germany"))
+
+
+def test_development_scores_every_ebola_round_so_far() -> None:
+    flow = _flow()
+    assert flow.limits(_w("development", "ebola")) == ""
+    assert flow.study_split("development", "ebola") == ""
+
+
+def test_a_paper_run_refuses_ebola_until_its_start_is_set() -> None:
+    with pytest.raises(ValueError, match="ebola_from"):
+        _flow().study_split("paper", "ebola")
+    config = copy.deepcopy(CONFIG)
+    config["heldout"]["ebola_from"] = "2026-12-07"
+    flow = PaperFlow(config, {}, "2026-08-01")
+    assert flow.study_split("paper", "ebola") == "--split 2026-12-07"
+    assert flow.limits(_w("development", "ebola")) == "--before 2026-12-07"
 
 
 def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
@@ -329,12 +341,11 @@ def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
     assert flow.study_files("ebola")["crps_scores"].endswith(
         "scores-crps/ebola.csv.gz"
     )
-    paper = flow.outputs(_w("paper", "germany"))
-    fair = [p for p in paper if "-joint" in p or "results-crps" in p]
-    assert fair
-    assert all("/ebola-" in p for p in fair)
-    dev = flow.outputs(_w("development", "germany"))
-    assert not [p for p in dev if "-joint" in p or "results-crps" in p]
+    for mode in ("development", "paper"):
+        out = flow.outputs(_w(mode, "germany"))
+        fair = [p for p in out if "-joint" in p or "results-crps" in p]
+        assert fair
+        assert all("/ebola-" in p for p in fair)
 
 
 # The workflow's fine-tuning checkpoints, as the summary is told them.
@@ -410,24 +421,70 @@ def test_evidence_from_a_workflow_output_is_read_where_it_is_written(
     assert flow.pinned() == {}
 
 
-def test_examples_are_read_from_the_development_round() -> None:
-    picks = [["33307-0006", "Multi-wave"], ["33300-0001", "Spread"]]
-    flow = _flow(
-        synthetic__examples={"picks": picks},
-        grid_rounds={"validation_round": 33},
-    )
-    files = flow.example_files()
-    folder = f"{CONFIG['rounds_dir']}/r33/sims"
-    assert files == {
-        "counts": [
-            f"{folder}/counts-33300.csv.gz",
-            f"{folder}/counts-33307.csv.gz",
-        ],
-        "settings": [
-            f"{folder}/settings-33300.csv",
-            f"{folder}/settings-33307.csv",
-        ],
+def _round_of(path: str) -> int:
+    """Return the round a rounds-folder path is in (`.../r<N>/...`)."""
+    import re
+
+    found = re.findall(r"/r(\d+)/", path)
+    assert len(found) == 1, path
+    return int(found[0])
+
+
+def test_the_simulation_figures_read_only_the_training_rounds() -> None:
+    # The examples, the main figure's example and the summaries are the
+    # training rounds' alone: never the test or the validation round.
+    flow = _flow()
+    rounds = CONFIG["grid_rounds"]
+    examples = flow.example_files()
+    files = [
+        *examples["counts"],
+        *examples["settings"],
+        *flow.realism_inputs()["rounds"],
+        *flow.round_sims(),
+    ]
+    assert examples["counts"]
+    for path in files:
+        assert _round_of(path) in rounds["rounds"], path
+        assert _round_of(path) not in (
+            rounds["test_round"],
+            rounds["validation_round"],
+        )
+    # The main figure's example is one of the examples' seeds.
+    seed = CONFIG["synthetic"]["examples"]["main"].split("-")[0]
+    assert any(f.endswith(f"counts-{seed}.csv.gz") for f in examples["counts"])
+
+
+def test_the_examples_are_the_example_round_s_seeds() -> None:
+    examples = CONFIG["synthetic"]["examples"]
+    round_ = examples["round"]
+    assert round_ in CONFIG["grid_rounds"]["rounds"]
+    sim = CONFIG["simulate"]
+    first = sim["seed_base"] + 100 * round_
+    seeds = range(first, first + sim["batches"])
+    picked = [examples["main"], *(p for p, _ in examples["picks"])]
+    assert 9 <= len(examples["picks"]) <= 12
+    for pick in picked:
+        assert int(str(pick).split("-")[0]) in seeds, pick
+    flow = _flow()
+    folder = f"{CONFIG['rounds_dir']}/r{round_}/sims"
+    assert all(f.startswith(folder) for f in flow.example_files()["counts"])
+
+
+@pytest.mark.parametrize("which", ["test_round", "validation_round"])
+def test_an_example_round_out_of_training_is_refused(which: str) -> None:
+    examples = {
+        **CONFIG["synthetic"]["examples"],
+        "round": CONFIG["grid_rounds"][which],
     }
+    with pytest.raises(ValueError, match="training round"):
+        _flow(synthetic__examples=examples).example_files()
+
+
+def test_an_example_from_another_round_is_refused() -> None:
+    examples = copy.deepcopy(CONFIG["synthetic"]["examples"])
+    examples["picks"] = [*examples["picks"], ["33800-0001", "Test round"]]
+    with pytest.raises(ValueError, match="33800-0001"):
+        _flow(synthetic__examples=examples).example_files()
 
 
 def test_ebola_reads_our_unsubmitted_models_from_the_round_releases() -> None:
@@ -651,6 +708,23 @@ def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
     assert flow.progress_files("finetuned")["selection"] == (
         f"{tmp_path}/finetuned/train/selected.json"
     )
+
+
+def test_a_run_publishes_the_simulation_figures() -> None:
+    from paperpipe.evidence import SIM_LAYERS
+
+    flow = _flow()
+    outputs = flow.outputs(SimpleNamespace(mode="development"))
+    run = f"{CONFIG['results']}/development/figures"
+    assert f"{run}/main/sim-summary.png" in outputs
+    assert f"{run}/si/sim-examples.png" in outputs
+    assert set(SIM_LAYERS) == {
+        "infections",
+        "observation",
+        "delays",
+        "reporting",
+        "strata",
+    }
 
 
 def test_ebola_reads_the_ledger_and_the_fine_tuned_start() -> None:
