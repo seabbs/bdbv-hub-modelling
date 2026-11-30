@@ -305,8 +305,7 @@ The validation set is the round on which the trainer monitors its loss and choos
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-The Ebola case study is held out from model development but not blind.
-We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
+The Ebola case study is held out from model development but not blind (main text, Discussion).
 A few Ebola checkpoint scores were produced in error during development and were not used to choose models or settings.
 
 ### Fine-tuning
@@ -318,7 +317,6 @@ A few Ebola checkpoint scores were produced in error during development and were
 
 #### LoRA
 
-- Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights.
 - LoRA replaces a weight matrix $W \in \mathbb{R}^{d_\text{out} \times d_\text{in}}$ with
 $$
 W' = W + \frac{\alpha}{r} B A,
@@ -355,10 +353,8 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - A single block that runs out of memory stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
-- We then report the saved checkpoint with the lowest held-out loss, as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
-- For the simulated runs this is the loss on the held-out validation simulations, never the test simulations.
+- We then report the saved checkpoint chosen as in the main text (Methods, *Fine-tuning*), never on the test simulations.
 - The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
-- Real data never choose a simulated run's checkpoint.
 
 **Training blocks.**
 A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off.
@@ -805,12 +801,8 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 ### Ebola forecast layout
 
 ::: {.callout-note title="Plan"}
-- For the Ebola case study the fine-tuned model makes an active forecast and a by-province forecast at each nowcast date.
-- The active forecast is one joint block of the country, all provinces and the active zones.
-- A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
+- The main text gives the active and by-province forecasts and the rule for active zones (Methods, *Case study 2*).
 - The threshold and both windows are set in the workflow configuration.
-- The by-province forecast is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
-- The country, provinces and active zones take their forecast from the active block, and every other zone from its province's block.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
 :::
 
@@ -820,8 +812,6 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 - We pair the province draws within each week with a Gaussian copula, by rank reordering as in the Schaake shuffle [@Clark2004] and ensemble copula coupling [@Schefzik2013].
 - Copulas have been used for coherent bottom-up forecasts of hierarchies [@BenTaieb2017] and for joint forecasts of seasonal influenza [@Ray2018; @Brooks2018].
 - Provinces are their own forecasts, the country is the per-sample sum of the provinces, and zones are their own forecasts, not summed.
-- The hub does not require coherence across levels.
-  We choose the sum of the provinces for the walks' national forecast, and Chronos-2 submits its joint block's own national row.
 - Pairing happens inside each walk model's forecast, so every score and submission reads the same paired draws.
 - Pairing only reorders draws, so each cell keeps its own draws.
 
@@ -843,7 +833,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 
 ::: {.callout-note title="Plan"}
 - The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.
-- At each forecast it picks a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, by the energy score of each on its forecasts at earlier releases.
+- At each forecast it picks its copula as in the main text (Figure 1E).
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
