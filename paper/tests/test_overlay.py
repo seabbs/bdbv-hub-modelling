@@ -112,3 +112,17 @@ def test_overlay_fits_the_journals_page_and_type(germany) -> None:
     assert min(sizes) >= 8
     assert max(sizes) <= 12
     plt.close(fig)
+
+
+def test_quantiles_without_the_90_percent_bounds_use_the_95() -> None:
+    day = pd.Timestamp("2022-01-01")
+    one = pd.DataFrame(
+        {
+            "target_date": day,
+            "quantile_level": [0.025, 0.25, 0.5, 0.75, 0.975],
+            "sample_id": float("nan"),
+            "value": [1.0, 2.0, 3.0, 4.0, 5.0],
+        }
+    )
+    q = overlay_quantiles(one)
+    assert q.loc[day].to_dict() == {"lower": 1.0, "median": 3.0, "upper": 5.0}

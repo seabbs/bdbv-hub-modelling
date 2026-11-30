@@ -964,7 +964,7 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ::: {#fig-germany-nowcasts}
 ![](build/figures/main/germany-nowcasts.png)
 
-German nowcast hub: national nowcasts, one panel per origin with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub: national nowcasts, one panel per origin with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 95% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-results-development}
@@ -1014,7 +1014,7 @@ German nowcast hub: mean scores, coverage and number of forecasts of each model,
 ::: {#fig-germany-si-nowcasts}
 ![](build/figures/si/germany-si-nowcasts.png)
 
-German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin shown in the main text, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin shown in the main text, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 95% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-places}

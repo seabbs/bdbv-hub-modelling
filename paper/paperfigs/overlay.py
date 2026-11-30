@@ -30,10 +30,14 @@ from nowcasteval.labels import model_label
 
 from paperfigs.style import _DASHES, INK, TYPE, WIDTH_IN, model_style
 
-__all__ = ["INTERVAL", "nowcast_overlay", "overlay_quantiles"]
+__all__ = ["INTERVAL", "WIDER", "nowcast_overlay", "overlay_quantiles"]
 
 INTERVAL: Final = (0.05, 0.95)
 """The central interval drawn around each median: 90%."""
+
+WIDER: Final = (0.025, 0.975)
+"""The interval drawn for quantile forecasts without `INTERVAL`'s levels:
+95%, the German hub's widest."""
 
 _WIDTH_IN: Final = WIDTH_IN
 _PANEL_IN: Final = 1.75
@@ -83,6 +87,10 @@ def overlay_quantiles(one: pd.DataFrame) -> pd.DataFrame:
         index="target_date", columns="quantile_level", values="value"
     ).sort_index()
     wide.columns = [round(float(c), 4) for c in wide.columns]
+    if not {levels["lower"], levels["upper"]} <= set(wide.columns):
+        # Quantile forecasts without the 90% bounds (the German hub's
+        # levels) are drawn with their 95% interval.
+        levels |= dict(zip(("lower", "upper"), WIDER, strict=True))
     return pd.DataFrame(
         {name: wide.get(q, np.nan) for name, q in levels.items()},
         index=wide.index,
