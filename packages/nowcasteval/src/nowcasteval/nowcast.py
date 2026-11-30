@@ -61,6 +61,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, Self
 import numpy as np
 import pandas as pd
 
+import nowcastutils.truth as shared_truth
 from nowcasteval.scoring import (
     SCORE_COLUMNS,
     energy_scores,
@@ -539,11 +540,21 @@ def rolling_truth(target: pd.DataFrame, delay: int) -> pd.DataFrame:
         `truth_vintage`, the release used. Weeks with no release $D$ days
         after them have no row.
     """
-    due = pd.to_datetime(target["target_end_date"]) + pd.Timedelta(days=delay)
-    late = target.loc[pd.to_datetime(target["cutoff"]) >= due]
-    first = late.sort_values(["cutoff", "vintage"]).drop_duplicates(
-        ["location", "target_end_date"]
+    keys = ["location", "target_end_date"]
+    rows = target.sort_values(["cutoff", "vintage"], ignore_index=True)
+    group = rows.groupby(keys, sort=False).ngroup().to_numpy()
+    weeks = rows.assign(group=group).drop_duplicates(keys)
+    due = pd.to_datetime(weeks["target_end_date"]) + pd.Timedelta(days=delay)
+    # The first release on or after the week's end plus $D$, as every
+    # truth at $T$ is taken (`nowcastutils.truth`).
+    pick = shared_truth.truth_release(
+        pd.to_datetime(rows["cutoff"]).to_numpy(),
+        due.to_numpy(),
+        first_after=True,
+        release_group=group,
+        target_group=weeks["group"].to_numpy(),
     )
+    first = rows.iloc[pick[pick >= 0]]
     out = first.rename(columns={"total": "truth", "vintage": "truth_vintage"})
     return out[
         ["location", "target_end_date", "truth", "truth_vintage"]

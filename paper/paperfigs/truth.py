@@ -3,11 +3,15 @@
 As in the German nowcast hub evaluation (Wolffram et al. 2023), a target
 is scored against the count in the latest release made on or before
 `target_date + D` days. The truth is missing until a release on or after
-that date exists, since a later release could still change it.
+that date exists, since a later release could still change it. The rule
+is `nowcastutils.truth.truth_release`, the one the fine-tune's training
+targets take.
 """
 
 from __future__ import annotations
 
+import nowcastutils.truth as shared
+import numpy as np
 import pandas as pd
 
 from paperfigs.schema import DEFAULT_STRATUM
@@ -67,21 +71,24 @@ def rolling_truth(
         raise ValueError("delay_days must be at least zero.")
     obs["cutoff"] = obs["target_date"] + pd.to_timedelta(days, unit="D")
     # A location's releases may stop before another's.
-    latest = obs.groupby(["study", "location"])["as_of_date"].transform("max")
-    if first_after:
-        known = obs.loc[obs["as_of_date"] >= obs["cutoff"]]
-        known = known.sort_values("as_of_date").drop_duplicates(_KEYS)
-    else:
-        known = obs.loc[obs["as_of_date"] <= obs["cutoff"]]
-        known = known.sort_values("as_of_date").drop_duplicates(
-            _KEYS, keep="last"
-        )
-    targets = obs.assign(final=latest).drop_duplicates(_KEYS)
-    out = targets.loc[:, [*_KEYS, "cutoff", "final"]].merge(
-        known.loc[:, [*_KEYS, "value"]], on=_KEYS, how="left"
+    obs["final"] = obs.groupby(["study", "location"])["as_of_date"].transform(
+        "max"
     )
-    out["truth"] = out["value"].where(out["final"] >= out["cutoff"])
-    return out.loc[:, [*_KEYS, "truth"]].sort_values(_KEYS, ignore_index=True)
+    obs = obs.sort_values("as_of_date", kind="stable", ignore_index=True)
+    group = obs.groupby(_KEYS, sort=False).ngroup().to_numpy()
+    targets = obs.assign(group=group).drop_duplicates(_KEYS)
+    pick = shared.truth_release(
+        obs["as_of_date"].to_numpy(),
+        targets["cutoff"].to_numpy(),
+        last=targets["final"].to_numpy(),
+        first_after=first_after,
+        release_group=group,
+        target_group=targets["group"].to_numpy(),
+    )
+    value = obs["value"].to_numpy(dtype=float)
+    out = targets.loc[:, _KEYS].copy()
+    out["truth"] = np.where(pick >= 0, value[np.maximum(pick, 0)], np.nan)
+    return out.sort_values(_KEYS, ignore_index=True)
 
 
 def attach_truth(forecasts: pd.DataFrame, truth: pd.DataFrame) -> pd.DataFrame:

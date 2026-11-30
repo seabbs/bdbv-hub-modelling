@@ -15,6 +15,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+import nowcastutils.truth as shared_truth
 from nowcastfoundation import forecaster
 from nowcastfoundation.forecaster import (
     HubTriangle,
@@ -276,13 +277,12 @@ def rolling_counts(
     cut = ordered["cutoff"].to_numpy().astype("datetime64[D]").astype(int)
     index_of = {v: i for i, v in enumerate(ordered["vintage"])}
     ends = np.array(times, dtype="datetime64[D]").astype(int)
-    due = ends + int(delay_days)
-    if first_after:
-        pick = np.searchsorted(cut, due, side="left")
-        known = pick < len(cut)
-    else:
-        pick = np.searchsorted(cut, due, side="right") - 1
-        known = (pick >= 0) & (cut[-1] >= due)
+    # The release each step's truth is read from, masked (-1) where no
+    # release is that late: the rule every truth at $T$ takes.
+    pick = shared_truth.truth_release(
+        cut, ends + int(delay_days), first_after=first_after
+    )
+    known = pick >= 0
     out[:, known] = 0.0
     mine = rows.loc[rows["location"].isin(places)]
     if mine.empty:
@@ -725,13 +725,16 @@ def training_block(
         horizon up to and including the cut-off's, and `truth_delay`
         $T$. None if no release up
         to the cut has a row for any of `places`, as for strata with no
-        cases, or, for a binned source, if no whole bin ends at the
-        cut-off.
+        cases, for a binned source, if no whole bin ends at the cut-off,
+        or if every step ahead is due after the simulation's last report.
     """
     cut = cutoffs[-1]
     end = epiweek_end(cut) + dt.timedelta(weeks=ahead_weeks)
     if truth_delay is None:
         truth_delay = truth_delay_days(counts)
+    # The simulation's last report: a step due after it is masked, as the
+    # held-out scoring leaves it out.
+    last_report = pd.Timestamp(counts["report_date"].max()).date()
 
     def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
         """Return `times`, `k` steps each, as reported $T$ days after."""
@@ -740,8 +743,11 @@ def training_block(
             {
                 (as_date(t) + dt.timedelta(days=truth_delay)).isoformat()
                 for t in times
+                if as_date(t) + dt.timedelta(days=truth_delay) <= last_report
             }
         )
+        if not due:
+            return np.full((len(places), len(times)), np.nan)
         rows = releases(counts, on, due, totals, country)
         return rolling_counts(rows, on, places, times, truth_delay, k)
 
@@ -826,6 +832,9 @@ def training_block(
         sums[:, start:] = np.where(np.isfinite(sums[:, start:]), late, np.nan)
         target = np.concatenate([target, sums])
         target_places += target_places
+    if not np.isfinite(target[:, start:]).any():
+        # Every step ahead is due after the simulation's last report.
+        return None
     context = np.concatenate([target, lagged]).astype(np.float32)
     return {
         "context": context,

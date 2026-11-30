@@ -46,11 +46,11 @@ def test_a_target_due_before_every_release_is_masked() -> None:
 def test_groups_pick_only_their_own_releases() -> None:
     as_of = _days("2026-10-05", "2026-10-12", "2026-10-08")
     groups = np.array([0, 0, 1])
-    due = _days("2026-10-10", "2026-10-10", "2026-10-06")
+    due = _days("2026-10-10", "2026-10-08", "2026-10-06")
     got = truth_release(
         as_of, due, release_group=groups, target_group=np.array([0, 1, 1])
     )
-    # Group 1's only release is 10-08: on or before 10-10, after 10-06.
+    # Group 1's only release is 10-08: on 10-08, after 10-06.
     assert got.tolist() == [0, 2, -1]
     got = truth_release(
         as_of,
@@ -59,7 +59,7 @@ def test_groups_pick_only_their_own_releases() -> None:
         release_group=groups,
         target_group=np.array([0, 1, 1]),
     )
-    assert got.tolist() == [1, -1, 2]
+    assert got.tolist() == [1, 2, 2]
 
 
 def test_no_releases_masks_every_target() -> None:

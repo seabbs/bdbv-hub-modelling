@@ -189,9 +189,11 @@ def test_weekly_targets_are_reported_t_days_after_each_week() -> None:
         d.strftime("%Y-%m-%d")
         for d in pd.date_range("2026-09-05", periods=x.shape[1], freq="7D")
     ][start:]
+    # Weeks due after the last report, 10-14, are masked.
     due = sorted(
         (pd.Timestamp(w) + pd.Timedelta(days=5)).strftime("%Y-%m-%d")
         for w in weeks
+        if pd.Timestamp(w) + pd.Timedelta(days=5) <= pd.Timestamp("2026-10-14")
     )
     rows = releases(counts, "weekly", due)
     want = rolling_counts(rows, "weekly", places, weeks, 5)

@@ -125,8 +125,9 @@ def test_three_level_block_has_country_place_and_strata() -> None:
     counts["location"] = counts["location"].map({"A": "P1-A1", "B": "P1-A2"})
     cutoffs = weekly_cutoffs("2026-10-05", "2026-10-21", 2)
     places = (NATIONAL, "P1", "P1-A1", "P1-A2")
+    # T of 2 days leaves steps ahead reported by the last report, 10-23.
     block = training_block(
-        counts, "daily", places, cutoffs, max_lag=3, totals=True
+        counts, "daily", places, cutoffs, max_lag=3, totals=True, truth_delay=2
     )
     assert block["n_targets"] == 4
     start = block["start"]
@@ -396,8 +397,9 @@ def test_a_mixed_blocks_totals_in_the_context_are_the_releases_counts() -> None:
     assert ends
     for e in ends:
         assert np.allclose(agg[:, e], daily[:, e - 6 : e + 1].sum(1))
-    truth = training_block(counts, "daily", places, ["2026-12-31"], max_lag=3)
-    assert truth is not None
+    # A cut past the last report has no step ahead reported $T$ days on.
+    late = training_block(counts, "daily", places, ["2026-12-31"], max_lag=3)
+    assert late is None
 
 
 @pytest.mark.parametrize(
@@ -418,10 +420,16 @@ def test_a_rolling_block_adds_each_places_rolling_sums_every_day(
     assert np.array_equal(x[:n], d[:n], equal_nan=True)
     assert np.array_equal(x[2 * n :], d[n:], equal_nan=True)
     agg = x[n : 2 * n]
-    # Every day from the first whole window has its window's sum.
+    # Every day from the first whole window has its window's sum, up to
+    # the last day reported $T$ days on; later days are masked as the
+    # daily rows are.
     assert np.isnan(agg[:, : width - 1]).all()
-    assert np.isfinite(agg[:, width - 1 :]).all()
-    for e in range(width - 1, agg.shape[1]):
+    known = np.isfinite(d[:n]).all(axis=0)
+    assert np.array_equal(
+        np.isfinite(agg).all(axis=0)[width - 1 :], known[width - 1 :]
+    )
+    assert known[block["start"] :].any()
+    for e in np.flatnonzero(known)[np.flatnonzero(known) >= width - 1]:
         assert np.allclose(agg[:, e], d[:n, e - width + 1 : e + 1].sum(1))
 
 
