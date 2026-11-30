@@ -554,7 +554,8 @@ def rolling_truth(target: pd.DataFrame, delay: int) -> pd.DataFrame:
         release_group=group,
         target_group=weeks["group"].to_numpy(),
     )
-    first = rows.iloc[pick[pick >= 0]]
+    # In release order, as the truth has always been listed.
+    first = rows.iloc[np.sort(pick[pick >= 0])]
     out = first.rename(columns={"total": "truth", "vintage": "truth_vintage"})
     return out[
         ["location", "target_end_date", "truth", "truth_vintage"]
