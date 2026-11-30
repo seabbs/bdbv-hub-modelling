@@ -37,7 +37,8 @@ complete_after_weeks = 3
 # over the releases (less a cumulative first release) against the latest one
 # (`nowcasteval.nowcast.reporting_delay`). A number of days
 # fixes it.
-truth_delay = "auto"
+# 42 days, the maximum delay every model is given.
+truth_delay = 42
 truth_level = 0.98
 
 [sampler]
