@@ -16,6 +16,7 @@ Germany uses quantiles; synthetic and Ebola use samples.
 | `model` | str | Model name, such as `randomwalknowcast` or `foundation`. |
 | `location` | str | Location code within the study. |
 | `stratum` | str | Optional. Subgroup within a location, such as a German age group (`00-04`, ..., `80+`). Defaults to `all` when the column is absent. |
+| `target` | str | Optional. What is forecast and scored, such as the German `7day` sums or `daily` counts. Defaults to the study's entry in `paperfigs.schema.DEFAULT_TARGETS` when the column is absent. |
 | `origin_date` | date | Date the forecast was made, using data as of this date. |
 | `target_date` | date | Date the forecast is for; its meaning is set per study (see below). |
 | `horizon` | int | `target_date - origin_date` in the study's one time step (days for `synthetic` and `germany`, weeks for `ebola`). Zero or negative is a nowcast. |
@@ -63,6 +64,7 @@ One row per study, location, target date and as-of date.
 | `study` | str | As above. |
 | `location` | str | As above. |
 | `stratum` | str | As above; optional, default `all`. |
+| `target` | str | As above; optional, default by study. |
 | `target_date` | date | Reference date of the count. |
 | `as_of_date` | date | Date the data were available. |
 | `value` | float | Count as reported by `as_of_date`, at least zero. |
@@ -81,5 +83,5 @@ The latest `as_of_date` for a study is the final data.
 
 These match scoringutils 2.2 defaults, checked live by `tests/test_scoringutils.py`, which runs `tests/scoringutils_reference.R` (CI's r-live job).
 
-`paperfigs.scores.relative_scores` divides each model's mean score by the baseline's on the forecasts both made (matched on location, stratum, origin, target and horizon), within each group.
+`paperfigs.scores.relative_scores` divides each model's mean score by the baseline's on the forecasts both made (matched on location, stratum, target, origin, target date and horizon), within each group.
 The baseline is set per study in `STUDY_BASELINES`: `randomwalknowcast` for synthetic, `KIT-frozen_baseline` for germany and `BDBVHub-baseline` for Ebola.

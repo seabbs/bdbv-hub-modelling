@@ -59,7 +59,7 @@ def test_each_target_takes_its_own_truth():
             "stratum": "all",
             "target": ["7day", "daily"],
             "target_date": pd.Timestamp("2021-11-30"),
-            "as_of_date": pd.Timestamp("2021-12-30"),
+            "as_of_date": pd.Timestamp("2021-11-30"),
             "value": [70.0, 10.0],
         }
     )
@@ -84,8 +84,10 @@ def test_relative_scores_pair_forecasts_within_a_target():
     )
     sc = score_forecasts(validate_forecasts(fc))
     assert set(sc["target"]) == {"7day", "daily"}
-    rel = relative_scores(sc, by=["target"], baseline="base")
-    one = rel.set_index(["model", "target"])["rel_score"]
-    # Paired with the baseline's 7-day forecast only, `a` scores 0 there.
-    assert one[("a", "7day")] == pytest.approx(0.0)
-    assert ("a", "daily") not in one.index
+    pooled = relative_scores(sc, baseline="base").set_index("model")
+    week = sc.loc[sc["target"] == "7day"].set_index("model")["score"]
+    # Paired with the baseline's 7-day forecast only, not its daily one.
+    assert pooled.loc["a", "rel_score"] == pytest.approx(
+        week["a"] / week["base"]
+    )
+    assert pooled.loc["a", "n"] == 1

@@ -66,7 +66,7 @@ from nowcasteval.scoring import (
     wis_quantile,
 )
 
-from paperfigs.schema import DEFAULT_STRATUM, FORECAST_KEYS
+from paperfigs.schema import FORECAST_KEYS, with_keys
 
 __all__ = [
     "SCORE_COLUMNS",
@@ -129,6 +129,7 @@ SAMPLE_METRICS: Final = ("wis", "crps")
 _MATCH: Final = (
     "location",
     "stratum",
+    "target",
     "origin_date",
     "target_date",
     "horizon",
@@ -324,9 +325,7 @@ def score_forecasts(
     if samples not in SAMPLE_METRICS:
         raise ValueError(f"samples must be one of {SAMPLE_METRICS}.")
     keys = list(FORECAST_KEYS)
-    df = forecasts.loc[forecasts["truth"].notna()]
-    if "stratum" not in df.columns:
-        df = df.assign(stratum=DEFAULT_STRATUM)
+    df = with_keys(forecasts.loc[forecasts["truth"].notna()])
     parts = []
     for study, one in df.groupby("study", sort=False):
         widths = coverage or STUDY_COVERAGE[str(study)]
@@ -417,7 +416,7 @@ def relative_scores(
         If a study's baseline has no scores.
     """
     parts = []
-    for study, sc in scores.groupby("study", sort=False):
+    for study, sc in with_keys(scores).groupby("study", sort=False):
         ref = baseline or STUDY_BASELINES[str(study)]
         parts.append(_relative_one(sc, by, ref))
     return pd.concat(parts, ignore_index=True)
@@ -481,7 +480,7 @@ def pairwise_scores(
         skill on the natural and log scales. The baseline scores 1.
     """
     parts = []
-    for study, sc in scores.groupby("study", sort=False):
+    for study, sc in with_keys(scores).groupby("study", sort=False):
         ref = baseline or STUDY_BASELINES[str(study)]
         skill = pairwise_skill(
             sc,
@@ -521,9 +520,7 @@ def forecast_share(forecasts: pd.DataFrame) -> pd.DataFrame:
         `study`, `model`, `made`, `expected`, `missing` and `share`.
     """
     keys = [k for k in FORECAST_KEYS if k != "model"]
-    df = forecasts
-    if "stratum" not in df.columns:
-        df = df.assign(stratum=DEFAULT_STRATUM)
+    df = with_keys(forecasts)
     made = df.drop_duplicates([*keys, "model"])
     expected = made.drop_duplicates(keys).groupby("study").size()
     out = made.groupby(["study", "model"]).size().rename("made").reset_index()

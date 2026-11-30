@@ -24,6 +24,7 @@ from paperfigs.schema import (
     OBSERVATION_COLUMNS,
     validate_forecasts,
     validate_observations,
+    with_keys,
 )
 
 __all__ = [
@@ -391,8 +392,8 @@ def dummy_study(
     obs = _observations(setup, study, dates, final, origins, rng)
     fc = _forecasts(setup, study, dates, final, origins, rng, n_samples)
     return (
-        validate_forecasts(fc.loc[:, list(FORECAST_COLUMNS)]),
-        validate_observations(obs.loc[:, list(OBSERVATION_COLUMNS)]),
+        validate_forecasts(with_keys(fc).loc[:, list(FORECAST_COLUMNS)]),
+        validate_observations(with_keys(obs).loc[:, list(OBSERVATION_COLUMNS)]),
     )
 
 
