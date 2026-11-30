@@ -686,7 +686,7 @@ for _run in FLOW.progress_runs():
             "--title {params.title} --out {output}"
 
 
-# Example simulations of the grid, from the development round
+# Example simulations of the grid, from one of its training rounds
 # (`paperfigs.sim_examples`), or a note of what they wait on.
 rule sim_examples:
     input:
@@ -704,6 +704,39 @@ rule sim_examples:
         "exec >{log} 2>&1; "
         "{params.python} -m paperfigs.sim_examples --counts {input.counts} "
         "--settings {input.settings} --picks {params.picks} --out {output}"
+
+
+# The main simulation figure: the main example and the training rounds'
+# summaries against the German development half
+# (`paperfigs.sim_figures`), or a note of what it waits on.
+rule sim_summary:
+    input:
+        **FLOW.summary_files(),
+    output:
+        f"{R}/{{mode}}/figures/main/sim-summary.png",
+    log:
+        f"{R}/{{mode}}/logs/sim_summary.log",
+    conda:
+        TOOLS_ENV
+    params:
+        python=PYTHON,
+        args=lambda w, input: " ".join(
+            [
+                *(f"--sims {f}" for f in input.sims),
+                *(f"--reference {f}" for f in input.reference),
+                *(
+                    [
+                        f"--counts {' '.join(input.counts)}",
+                        f"--example {SYNTHETIC['examples']['main']}",
+                    ]
+                    if input.counts
+                    else []
+                ),
+            ]
+        ),
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} -m paperfigs.sim_figures {params.args} --out {output}"
 
 
 # The scores of randomwalknowcast, the walk submitted to the Ebola hub,
@@ -806,11 +839,14 @@ if FLOW.rounds_dir:
             TOOLS_ENV
         params:
             python=PYTHON,
+            # Each round's settings, joined to its summaries.
+            sims=" ".join(FLOW.round_sims()),
         shell:
             "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe realism {input.rounds} "
+            "{params.python} -m paperpipe realism "
             "--germany {input.germany} --out-sims {output.sims} "
-            "--out-reference {output.reference}"
+            "--out-reference {output.reference} "
+            "--sims {params.sims} -- {input.rounds}"
 
 
 # The grid tables and SI notes, read from the grid config
