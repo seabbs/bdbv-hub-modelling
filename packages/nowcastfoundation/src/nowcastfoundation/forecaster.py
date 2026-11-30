@@ -1773,7 +1773,13 @@ def _walk_start(task: ForecastTask) -> str:
     """
     walk = RandomWalk()
     snap = walk.snapshots(task)
-    return str(snap.week_ends[int(start_weeks(snap, walk.settings).min())])
+    starts = start_weeks(snap, walk.settings)
+    if starts.size == 0:
+        # A sparse simulation can leave no place to walk from.
+        raise ModelUnavailableError(
+            f"randomwalk has no week to start from for {task.vintage}"
+        )
+    return str(snap.week_ends[int(starts.min())])
 
 
 def _weekly_from_totals(
