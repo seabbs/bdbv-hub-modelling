@@ -437,7 +437,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases (No attention biases), with only the same-place attention bias (Same place only), and with only the parent and child attention biases (Parent and child only) (@fig-design A).
   - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (No delay information), to test whether delay information improves performance (@fig-design A).
   - We scored the ablations on the held-out test data at the paper run, in the same way as the fine-tuned model.
-  - Validation loss and German development scores only guided development.
+  - Unlike the other analyses, we also compared them by checkpoint, on validation loss and German development scores, which only guided development (Supporting Information, *Checkpoint curve*).
     The model without delay information was compared by German development scores only, as its validation loss is on complete counts and so not like for like.
 
 - **Fine-tuning on real data.**
@@ -463,7 +463,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We also scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling (As drawn), with each cell's draws shuffled on its own (Independent), and sorted into one rank per trajectory, by level (Comonotone).
 
 - **Renewal model variants.**
-  - For the Ebola hub only, we compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places, on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
+  - For the Ebola hub only, we compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places (With BVDOutbreakSize against without; Pooled against each zone alone), on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
 :::
 
 ### Implementation
