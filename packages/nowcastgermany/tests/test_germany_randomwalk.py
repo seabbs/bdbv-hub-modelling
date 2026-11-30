@@ -191,17 +191,16 @@ def test_an_unstable_cut_off_anchor_moves_only_its_weekday(
 
 def test_daily_sums_keep_the_seven_day_scale(task: ForecastTask) -> None:
     # The 7-day sums of the daily forecasts sum the 7 anchors walked, so
-    # their medians stay near the 7-day path's, which walks the sum
-    # ending on the cut-off.
-    later = task.target_end_dates
+    # after the cut-off they keep their ratio to the 7-day path's, which
+    # walks the sum ending on the cut-off. The two nowcasts of that sum,
+    # from daily and from 7-day blocks, need not agree.
     cut = pd.Timestamp(DATE)
-    ahead = tuple(d for d in later if pd.Timestamp(d) > cut)
-    sums = dataclasses.replace(task, target_end_dates=ahead, n_samples=1000)
+    on = tuple(d for d in task.target_end_dates if pd.Timestamp(d) >= cut)
+    sums = dataclasses.replace(task, target_end_dates=on, n_samples=1000)
     daily = dataclasses.replace(RandomWalkNowcast(), error_days=1)
-    a = RandomWalkNowcast().forecast(sums)
-    b = daily.forecast(sums)
     keys = ["location", "target_end_date"]
-    ma = a.groupby(keys)["value"].median()
-    mb = b.groupby(keys)["value"].median()
-    rel = (mb - ma).abs() / ma
-    assert (rel < 0.25).all(), rel.max()
+    ma = RandomWalkNowcast().forecast(sums).groupby(keys)["value"].median()
+    mb = daily.forecast(sums).groupby(keys)["value"].median()
+    ratio = (mb / ma).unstack()
+    drift = ratio.div(ratio[cut.date().isoformat()], axis=0)
+    assert ((drift - 1).abs() < 0.25).all().all(), drift.max().max()
