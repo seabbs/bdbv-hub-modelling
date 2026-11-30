@@ -112,8 +112,8 @@ def test_development_writes_main_and_si_outputs(development: Path) -> None:
         assert list((development / "figures" / "si").glob(f"{study}-*.png"))
         assert list((development / "tables" / "si").glob(f"{study}-*.csv"))
     assert (development / "tables" / "main" / "synthetic-grid.csv").is_file()
-    joint = development / "tables" / "main" / "synthetic-joint.md"
-    assert "rel_energy_log" in joint.read_text()
+    # Trajectories are scored jointly for the Ebola hub only.
+    assert not (development / "tables" / "main" / "synthetic-joint.md").exists()
     design = development / "tables" / "si" / "grid.md"
     assert "Infections" in design.read_text()
     assert (development / "figures" / "si" / "sim-examples.png").is_file()
@@ -189,6 +189,47 @@ def test_dry_run_with_real_data_runs_the_benchmark(tmp_path: Path) -> None:
     paper = _snakemake("paper", "-n", "--configfile", base, str(cfg))
     for rule in ("germany_heldout", "ebola_hub"):
         assert f"rule {rule}" in paper.stdout + paper.stderr
+
+
+def test_the_german_held_out_run_loads_the_real_data_checkpoint(
+    tmp_path: Path,
+) -> None:
+    # `foundation_real` joins the German test period from the real-data
+    # run's reported checkpoint (its selection, #1292), an input of the
+    # rule, as the `_ft` models load the final run's.
+    real = tmp_path / "runs" / "realdata"
+    (real / "train").mkdir(parents=True)
+    (real / "train" / "selected.json").write_text(
+        '{"n": 500, "checkpoint": "n500", "held_out_loss": 0.1}'
+    )
+    # Staged outside the machine's runs, so the record is given.
+    (real / "train" / "n500").mkdir()
+    (real / "train" / "n500" / "published.json").write_text("{}")
+    cfg = tmp_path / "real.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "realdata_run": str(real),
+                "results": str(tmp_path / "results"),
+                "build": str(tmp_path / "build"),
+                "germany": {
+                    "data": str(tmp_path / "germany"),
+                    "results": str(tmp_path / "germany-results"),
+                },
+                "ebola": {"hub": str(tmp_path / "hub")},
+            }
+        )
+    )
+    base = str(PAPER / "workflow" / "config.yaml")
+    res = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
+    assert res.returncode == 0, res.stderr
+    log = res.stdout + res.stderr
+    held = [
+        ln for ln in log.splitlines() if "backtest" in ln and "--held-out" in ln
+    ]
+    assert held
+    assert all("BDBV_CHRONOS_REAL=" in ln for ln in held)
+    assert "realdata/train/n500" in log
 
 
 def test_only_the_paper_runs_ebola_scoring_every_round(
@@ -306,12 +347,16 @@ def test_the_paper_runs_its_ebola_models_at_its_own_draws(
     assert CONFIG["ebola"]["n_samples"] == 1000
     # The zero-shot Chronos-2 models run there too, and a fine-tuned one
     # loads the final checkpoint, as in the other studies.
-    draws = [ln for ln in log.splitlines() if "backtest --config" in ln]
+    draws = [ln for ln in log.splitlines() if "ebola_backtest.py" in ln]
     assert draws
     for line in draws:
         assert "foundation_zeroshot_baselinenowcast" in line
-        if "foundation_baselinenowcast" in line.split():
-            assert "BDBV_CHRONOS_FT=" in line
+        assert "bdbvhub backtest" not in line
+        for model in ("foundation", "foundation_baselinenowcast"):
+            if model in line.split():
+                assert "BDBV_CHRONOS_FT=" in line
+        if "foundation_real" in line.split():
+            assert "BDBV_CHRONOS_REAL=" in line
         # The device and threads prefix the backtest, not the mkdir.
         command = line.split(" && ")[-1]
         assert "DEVICE=" in command
@@ -353,14 +398,18 @@ def test_the_workflow_pins_and_records_the_fine_tuned_checkpoint(
     runner = [line for line in log.splitlines() if "run_synthetic.py" in line]
     assert runner
     assert not {w for line in runner for w in line.split()} & set(FINETUNED)
-    # With one, they load its final checkpoint, whose release record is
-    # the runner's and the summary's input.
+    # With one, they load its reported checkpoint (its selection, #1292),
+    # whose release record is the runner's and the summary's input.
     run = tmp_path / "run"
     run.mkdir()
-    segment = run / "train" / f"n{WORKFLOW['finetune']['prefixes'][-1]}"
+    n = WORKFLOW["finetune"]["prefixes"][-2]
+    segment = run / "train" / f"n{n}"
     segment.mkdir(parents=True)
     (segment / "settings.json").write_text('{"hash": "abcdef123456"}')
     (segment / "published.json").write_text('{"hash": "abcdef123456"}')
+    (run / "train" / "selected.json").write_text(
+        f'{{"n": {n}, "checkpoint": "n{n}", "held_out_loss": 0.1}}'
+    )
     pinned = _snakemake(
         "development",
         "-n",
@@ -457,9 +506,6 @@ def test_the_pages_render_computes_nothing_the_workflow_hosts_make(
         "train_segment",
         "evaluate_checkpoint",
         "synthetic_forecasts_development",
-        "pairing_synthetic",
-        "pairing_germany",
-        "si_copula",
         "sim_realism",
     ):
         assert f"rule {rule}:" not in log
@@ -476,18 +522,8 @@ def test_the_pages_render_reads_stored_outputs_as_inputs(
         "synthetic": {
             "forecasts": {"development": str(store / "synthetic-dev.csv.gz")}
         },
-        "stored": {
-            "pairing_synthetic": str(store / "pairing.csv.gz"),
-            "pairing_germany": str(store / "pairing-germany.csv.gz"),
-            "copula_rho": str(store / "rho.csv.gz"),
-        },
     }
-    for name in (
-        "synthetic-dev.csv.gz",
-        "pairing.csv.gz",
-        "pairing-germany.csv.gz",
-        "rho.csv.gz",
-    ):
+    for name in ("synthetic-dev.csv.gz",):
         (store / name).write_text("")
     (tmp_path / "germany-results").mkdir()
     (tmp_path / "germany-results" / "paper-forecasts.csv.gz").write_text("")
@@ -522,12 +558,9 @@ def test_the_pages_render_reads_stored_outputs_as_inputs(
     )
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
-    assert "rule si_copula:" in log
     for rule in (
         "simulate_batch",
         "synthetic_forecasts_development",
-        "pairing_synthetic",
-        "pairing_germany",
         "train_segment",
     ):
         assert f"rule {rule}:" not in log

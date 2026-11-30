@@ -74,9 +74,9 @@ def test_summary_says_when_the_scored_part_has_no_scores_yet() -> None:
 def test_summary_says_which_part_its_numbers_come_from() -> None:
     germany = {"study": "germany", "source": "real"}
     ebola = {"study": "ebola", "source": "real"}
-    assert study_summary(germany, _scores())["scope"] == "development half"
+    assert study_summary(germany, _scores())["scope"] == "development period"
     held = _scores(period="held out")
-    assert study_summary(germany, held)["scope"] == "held-out half"
+    assert study_summary(germany, held)["scope"] == "test period"
     assert study_summary(ebola, _scores())["scope"] == (
         "release backtest before the scored rounds"
     )
@@ -176,4 +176,80 @@ def test_summary_gives_the_training_checkpoints_from_the_config(
         "first_rate": "98%",
         "penultimate": "3,200",
         "penultimate_rate": "33%",
+        # Until the run's checkpoint is selected (#1292).
+        "reported": "pending",
+        "reported_loss": "pending",
     }
+
+
+def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:
+    # The checkpoint each run reports, its lowest held-out loss
+    # (nowcastfoundation.selection), and that loss, for development.
+    path = tmp_path / "results.yml"
+    write_summary(
+        path,
+        "development",
+        {},
+        prefixes=[100, 1600, 4800],
+        selections={
+            "finetuned": {"n": 1600, "steps": 30000, "held_out_loss": 0.21234},
+            "realdata": {"n": 500, "steps": 41020, "held_out_loss": 0.3},
+        },
+    )
+    results = yaml.safe_load(path.read_text())["results"]
+    assert results["training"]["reported"] == "1,600"
+    assert results["training"]["reported_loss"] == "0.2123"
+    assert results["realdata"] == {
+        "reported_steps": "41,020",
+        "reported_loss": "0.3000",
+    }
+
+
+def test_summary_quotes_each_model_against_the_study_s_baseline() -> None:
+    scores = pd.DataFrame(
+        {
+            "model": ["KIT-frozen_baseline", "randomwalknowcast", "foundation"],
+            "rel_score": [1.0, 1.2, 0.9],
+            "rel_log_score": [1.0, 1.1, 0.95],
+            "rel_score_randomwalknowcast": [0.83, 1.0, 0.75],
+        }
+    )
+    out = study_summary({"study": "germany", "source": "real"}, scores)
+    assert out["vs_baseline"]["foundation"] == 0.9
+    assert out["vs_baseline"]["randomwalknowcast"] == 1.2
+    assert out["vs_baseline"]["foundation_zeroshot"] == "pending"
+
+
+def test_summary_ranks_models_by_pairwise_skill() -> None:
+    scores = pd.DataFrame(
+        {
+            "model": [
+                "BDBVHub-baseline",
+                "foundation",
+                "seabbs-renewal",
+                "randomwalknowcast",
+                "no-pairwise",
+            ],
+            "rel_score": [1.0, 0.7, 0.9, 1.1, 0.5],
+            "rel_log_score": [1.0, 0.8, 0.9, 1.0, 0.5],
+            "pair_score": [1.0, 0.6, 0.95, 0.8, float("nan")],
+        }
+    )
+    out = study_summary({"study": "ebola", "source": "real"}, scores)
+    assert out["rank"] == {
+        "n": 4,
+        "foundation": 1,
+        "randomwalknowcast": 2,
+        "seabbs_renewal": 3,
+    }
+
+
+def test_a_study_a_run_leaves_out_has_no_entry(tmp_path) -> None:
+    # A held-out study's numbers are only in the text its sections hide
+    # (`content-visible when-meta="results.<study>.shown"`), so a
+    # development run writes nothing for it.
+    path = tmp_path / "r.yml"
+    write_summary(path, "development", {"germany": {"n": 1}})
+    doc = yaml.safe_load(path.read_text())["results"]
+    assert doc["germany"] == {"n": 1}
+    assert "ebola" not in doc

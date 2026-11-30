@@ -243,6 +243,7 @@ rule germany_heldout:
     input:
         TRIANGLE,
         FINETUNED,
+        REALDATA,
     output:
         f"{GERMANY['results']}/held-out/paper-forecasts.csv.gz",
     log:
@@ -257,13 +258,14 @@ rule germany_heldout:
     params:
         env=FORECAST.env,
         ft=FT_EXPORT,
+        real=REAL_EXPORT,
         germany=GERMANY_CLI,
         germany_root_config=GERMANY["config"],
         args=f"--config {GERMANY['config']} --data {GERMANY['data']}",
         # The held-out forecasts are in the results folder's held-out/.
         out=lambda w, output: Path(output[0]).parent.parent,
     shell:
-        "exec >{log} 2>&1; {params.ft} {params.env} "
+        "exec >{log} 2>&1; {params.ft} {params.real} {params.env} "
         "{params.germany} backtest {params.args} --held-out "
         "--out {params.out} && "
         "{params.germany} teams {params.args} --held-out --out {params.out} && "
@@ -295,9 +297,11 @@ if FLOW.round_releases():
 
     # Our models each round did not submit, from the round's release
     # (`paperpipe round-releases`); the submitted ones are the hub's copy.
+    # The ledger's table of what each round sent is kept beside them.
     rule round_releases:
         output:
-            FLOW.round_releases(),
+            releases=FLOW.round_releases(),
+            ledger=FLOW.submission_ledger(),
         log:
             f"{R}/logs/round_releases.log",
         # git fetch and gh release download: runs on the driver's host.
@@ -314,7 +318,7 @@ if FLOW.round_releases():
             "exec >{log} 2>&1; "
             "rm -rf {params.tmp} && mkdir -p {params.tmp} && "
             "git fetch -q origin {params.ledger} && "
-            "git show FETCH_HEAD:submissions.csv > {params.tmp}/submissions.csv && "
+            "git show FETCH_HEAD:submissions.csv > {output.ledger} && "
             "tags=$(gh release list -R {params.repo} -L 1000 --json tagName "
             "--jq '.[].tagName | select(startswith(\"round-\"))') && "
             "for tag in $tags; do "
@@ -322,17 +326,19 @@ if FLOW.round_releases():
             '-D {params.tmp}/$tag || echo "$tag has no {params.asset}"; '
             "done && "
             "{params.python} -m paperpipe round-releases "
-            "--releases {params.tmp} --ledger {params.tmp}/submissions.csv "
-            "--out {output} && rm -rf {params.tmp}"
+            "--releases {params.tmp} --ledger {output.ledger} "
+            "--out {output.releases} && rm -rf {params.tmp}"
 
 
-# The paper's own release backtest of the walks and the paper-only
-# Chronos-2 models, the fine-tuned ones loading the final checkpoint as in
-# the other studies. `foundation` is the fit store's, in EBOLA["backtest"].
+# The paper's own release backtest of the walks and the Chronos-2 models,
+# the fine-tuned ones loading the reported checkpoint as in the other
+# studies (`foundation` too, not the fit store's) and `foundation_real`
+# the real-data run's.
 rule ebola_backtest_draws:
     input:
         f"{EBOLA['data']}/target.csv",
         FINETUNED,
+        REALDATA,
     output:
         EBOLA_DRAWS,
     log:
@@ -348,14 +354,15 @@ rule ebola_backtest_draws:
     params:
         env=FORECAST.env,
         ft=FT_EXPORT,
-        bdbv=BDBV,
+        real=REAL_EXPORT,
+        backtest=FLOW.ebola_draws_command(),
         models=" ".join(FLOW.ebola_draws_models()),
         n=EBOLA["n_samples"],
         folder=lambda w: os.path.abspath(f"{R}/ebola-backtest"),
         config=EBOLA["config"],
     shell:
         "exec >{log} 2>&1; mkdir -p {params.folder} && "
-        "{params.ft} {params.env} {params.bdbv} backtest --config {params.config} --samples {params.n} "
+        "{params.ft} {params.real} {params.env} {params.backtest} --config {params.config} --samples {params.n} "
         "--models {params.models} "
         "--results {params.folder}/results --output {params.folder}"
 
@@ -666,85 +673,88 @@ rule sim_examples:
         "--settings {input.settings} --picks {params.picks} --out {output}"
 
 
-# The walk models' scores with no pairing and with the rolling rho_p, on
-# development data only (`nowcasteval.pairing`): the German development
-# half, and the development seeds' outbreaks as the synthetic runner
-# forecasts them. `si_copula` summarises both for the SI's copula figure.
-# A dummy German benchmark leaves them out, and null development
-# simulations the synthetic half and `si_copula`.
-if GERMANY["real"] and FLOW.host_outputs:
+# The scores of randomwalknowcast, the walk submitted to the Ebola hub,
+# with no pairing and with the rolling rho_p on the Ebola release
+# backtest (`bdbvhub pairing-sensitivity`), summarised for the SI's
+# copula figure, with each origin's rho_p. The Ebola study is held out,
+# so only a paper run asks for them (`FLOW.ebola_evidence`).
+rule pairing_ebola:
+    input:
+        f"{EBOLA['data']}/target.csv",
+    output:
+        scores=f"{R}/paper/evidence/pairing/pairing-bdbv.csv.gz",
+        rho=FLOW.ebola_files()["copula_rho"],
+        summary=FLOW.ebola_files()["si_copula"],
+    log:
+        f"{R}/logs/pairing_ebola.log",
+    conda:
+        TOOLS_ENV
+    threads: FORECAST.threads
+    resources:
+        gpu=FORECAST.gpu,
+        heavy=1,
+    params:
+        env=FORECAST.env,
+        bdbv=BDBV,
+        python=PYTHON,
+        data=EBOLA["data"],
+        config=EBOLA["config"],
+        out=lambda w, output: Path(output.scores).parent,
+    shell:
+        "exec >{log} 2>&1; {params.env} "
+        "{params.bdbv} pairing-sensitivity --data {params.data} "
+        "--config {params.config} --models randomwalknowcast "
+        "--out {params.out} && "
+        "{params.python} -m paperpipe pairing {output.scores} "
+        "--out {output.summary}"
 
-    rule pairing_germany:
+
+# Chronos-2's Ebola trajectories scored as drawn (its online coupling),
+# with each cell's draws independent and comonotone, by level
+# (`paperpipe.coupling`), a paper run's only.
+rule coupling_ebola:
+    input:
+        forecasts=f"{R}/paper/forecasts/ebola.csv.gz",
+        truth=f"{R}/paper/truth/ebola.csv.gz",
+    output:
+        scores=f"{R}/paper/evidence/coupling-scores.csv.gz",
+        summary=FLOW.ebola_files()["coupling"],
+    log:
+        f"{R}/logs/coupling_ebola.log",
+    conda:
+        TOOLS_ENV
+    resources:
+        heavy=1,
+    params:
+        python=PYTHON,
+    shell:
+        "exec >{log} 2>&1; "
+        "{params.python} -m paperpipe coupling --forecasts {input.forecasts} "
+        "--truth {input.truth} --out-scores {output.scores} "
+        "--out {output.summary}"
+
+
+# The renewal variants compared on the Ebola hub rounds, from our
+# submissions as submitted: the paper run's Ebola scores, named by the
+# ledger's table of what each round sent (`paperpipe.renewal`).
+if FLOW.submission_ledger():
+
+    rule renewal_variants:
         input:
-            TRIANGLE,
+            scores=f"{R}/paper/scores/ebola.csv.gz",
+            ledger=FLOW.submission_ledger(),
         output:
-            scores=f"{R}/evidence/pairing/pairing-germany.csv.gz",
-            # Each walk model's rolling rho_p by nowcast date and level.
-            rho=FLOW.workflow_evidence()["copula_rho"],
+            FLOW.ebola_files()["renewal_variants"],
         log:
-            f"{R}/logs/pairing_germany.log",
-        conda:
-            TOOLS_ENV
-        threads: FORECAST.threads
-        resources:
-            gpu=FORECAST.gpu,
-            heavy=1,
-        params:
-            env=FORECAST.env,
-            germany=GERMANY_CLI,
-            args=f"--config {GERMANY['config']} --data {GERMANY['data']}",
-            out=lambda w, output: Path(output.scores).parent,
-        shell:
-            "exec >{log} 2>&1; {params.env} "
-            "{params.germany} pairing-sensitivity {params.args} "
-            "--out {params.out}"
-
-
-if GERMANY["real"] and SYNTHETIC["simulations"]["development"]:
-
-    rule pairing_synthetic:
-        input:
-            FLOW.synthetic_simulations("development"),
-        output:
-            f"{R}/evidence/pairing/pairing-synthetic.csv.gz",
-        log:
-            f"{R}/logs/pairing_synthetic.log",
-        conda:
-            TOOLS_ENV
-        threads: FORECAST.threads
-        resources:
-            gpu=FORECAST.gpu,
-            heavy=1,
-        params:
-            env=FORECAST.env,
-            python=PYTHON,
-            sims=lambda w, input: str(Path(input[0]).parent),
-            seeds=FLOW.seeds("development"),
-            samples=config["synthetic"]["samples"],
-        shell:
-            "exec >{log} 2>&1; {params.env} "
-            "{params.python} paper/scripts/pairing_synthetic.py {params.sims} "
-            "{output} --seeds {params.seeds} --samples {params.samples}"
-
-
-# The synthetic half made above, or the stored one (`stored`).
-if GERMANY["real"] and FLOW.pairing_germany_file() and FLOW.pairing_synthetic_file():
-
-    rule si_copula:
-        input:
-            FLOW.pairing_germany_file(),
-            FLOW.pairing_synthetic_file(),
-        output:
-            FLOW.workflow_evidence()["si_copula"],
-        log:
-            f"{R}/logs/si_copula.log",
+            f"{R}/logs/renewal_variants.log",
         conda:
             TOOLS_ENV
         params:
             python=PYTHON,
         shell:
             "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe pairing {input} --out {output}"
+            "{params.python} -m paperpipe renewal-variants "
+            "--scores {input.scores} --ledger {input.ledger} --out {output}"
 
 
 # The grid's training rounds against the German development half, for
@@ -803,9 +813,13 @@ rule grid_tables:
 rule evidence:
     input:
         **{n: FLOW.evidence_file(n) for n in EVIDENCE if n in EVIDENCE_NAMES},
-        # The validation loss curve, the published-range rows, the realism
-        # step's outputs and the pairing scores, from workflow rules.
+        # The validation loss curve, the published-range rows and the
+        # realism step's outputs, from workflow rules.
         **FLOW.workflow_evidence(),
+        # The paper run's Ebola analyses, which development holds out.
+        ebola=lambda w: list(FLOW.ebola_evidence(w.mode).values()),
+        # Each run's reported checkpoint, which the ablations quote.
+        selected=FLOW.selection_files(),
     output:
         yml=f"{R}/{{mode}}/evidence.yml",
     log:
@@ -816,18 +830,20 @@ rule evidence:
         python=PYTHON,
         args=FLOW.evidence_args(EVIDENCE_NAMES),
         workflow=FLOW.options(FLOW.workflow_evidence()),
+        ebola=lambda w: FLOW.options(FLOW.ebola_evidence(w.mode)),
         si=f"{R}/{{mode}}/tables/si",
         fig=f"{R}/{{mode}}/figures/si",
         # The live fine-tuning run, whose newest scored checkpoints are
         # shown as preliminary.
         live=FLOW.live_arg(),
         comparisons=FLOW.comparisons_arg(),
+        selected=FLOW.selected_arg(),
     shell:
         "exec >{log} 2>&1; "
         "{params.python} -m paperpipe evidence {params.args} --mode {wildcards.mode} "
-        "{params.workflow} "
+        "{params.workflow} {params.ebola} "
         "--si-dir {params.si} --fig-dir {params.fig} --out {output.yml} "
-        "{params.live} {params.comparisons}"
+        "{params.live} {params.comparisons} {params.selected}"
 
 
 rule summary:
@@ -836,6 +852,8 @@ rule summary:
         scores=FLOW.summary_scores,
         # The checkpoint the `_ft` models loaded, which the summary names.
         finetuned=FINETUNED,
+        # The runs' selections, whose reported checkpoints it quotes.
+        selected=FLOW.summary_selections(),
     output:
         f"{R}/{{mode}}/results.yml",
     log:
@@ -853,14 +871,13 @@ rule summary:
 
 
 # The host-made development outputs the Site build reads, each set
-# released once per contents as paper-<set>-<hash> (`paperpipe.stored`):
-# the synthetic forecasts and pairing scores, the final run's validation
-# curve and the runs' checkpoint tables, and the simulation summaries and
-# example seeds. Each set's rule exists on a host that makes its inputs.
-# `promote_paper_<set>` then names that release the set's current one in
-# the release paper-<set>-main, which the Site build reads, from a commit
-# on `promote_branches` only. Writes releases, so it is the opt-in target
-# `paper_inputs`.
+# bundled under the local root as <root>/paper-<set>/paper-inputs.tar.gz
+# (`paperpipe.stored stage`): the synthetic forecasts, the final run's
+# validation curve and the runs' checkpoint tables, and the simulation
+# summaries and example seeds. Each set's rule exists on a host that makes
+# its inputs. Nothing is uploaded: `task workflow:release-paper-inputs`
+# releases a staged set to its release paper-<set> on purpose. The target
+# is `paper_inputs`.
 STORED_SETS = {
     name: files
     for name, files in stored.sets(
@@ -879,14 +896,13 @@ for _set, _files in STORED_SETS.items():
 
     rule:
         name:
-            f"release_paper_{_set}"
+            f"stage_paper_{_set}"
         input:
             list(_files.values()),
         output:
-            f"{R}/released/{_set}.json",
+            f"{R}/staged/{_set}.json",
         log:
-            f"{R}/logs/release_paper_{_set}.log",
-        # gh: runs on the driver's host.
+            f"{R}/logs/stage_paper_{_set}.log",
         localrule: True
         conda:
             TOOLS_ENV
@@ -898,35 +914,14 @@ for _set, _files in STORED_SETS.items():
             heldout=shlex.quote(json.dumps(config["heldout"])),
         shell:
             "exec >{log} 2>&1; "
-            f"{{params.python}} -m paperpipe.stored publish {_set} "
+            f"{{params.python}} -m paperpipe.stored stage {_set} "
             "--heldout {params.heldout} --record {output} "
             "--file {params.files}"
-
-    rule:
-        name:
-            f"promote_paper_{_set}"
-        input:
-            f"{R}/released/{_set}.json",
-        output:
-            f"{R}/promoted/{_set}.json",
-        log:
-            f"{R}/logs/promote_paper_{_set}.log",
-        # gh and git: runs on the driver's host.
-        localrule: True
-        conda:
-            TOOLS_ENV
-        params:
-            python=PYTHON,
-            branches=PROMOTE_BRANCHES,
-        shell:
-            "exec >{log} 2>&1; "
-            "{params.python} -m paperpipe.stored promote --released {input} "
-            "--record {output} --branches {params.branches}"
 
 
 rule paper_inputs:
     input:
-        [f"{R}/promoted/{name}.json" for name in STORED_SETS],
+        [f"{R}/staged/{name}.json" for name in STORED_SETS],
 
 
 # The paper reads `build`, so it shows the last run published.

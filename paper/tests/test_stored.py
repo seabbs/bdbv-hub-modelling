@@ -1,4 +1,11 @@
-"""The paper's host-made outputs, published and read back (paperpipe.stored)."""
+"""The paper's host-made outputs, staged, released and read back.
+
+Each set is staged under the local root (`paperpipe.stored stage`) and
+uploaded only by `release`, which refuses to replace the set's release
+without force. `fetch` reads a staged set first, then the set's one
+release `paper-<set>`, then the release its old pointer
+`paper-<set>-main` names.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +18,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-from nowcastutils import pointers
+from nowcastutils import endpoints, pointers
 
 from paperpipe import stored
 from paperpipe.flow import PaperFlow
@@ -31,8 +38,6 @@ def test_each_set_names_its_files_from_the_config() -> None:
     sets = stored.sets(CONFIG, "paper/results")
     assert set(sets) == {"synthetic", "finetune", "simulations", "germany"}
     assert set(sets["germany"]) == {
-        "pairing-germany.csv.gz",
-        "pairing-germany-rho.csv.gz",
         "germany-forecasts.csv.gz",
         "germany-units.csv.gz",
         "germany-units.json",
@@ -53,9 +58,8 @@ def test_each_set_names_its_files_from_the_config() -> None:
         sets["synthetic"]["synthetic-dev.csv.gz"]
         == (CONFIG["synthetic"]["forecasts"]["development"])
     )
-    assert sets["synthetic"]["pairing-synthetic.csv.gz"].endswith(
-        "evidence/pairing/pairing-synthetic.csv.gz"
-    )
+    # The copula analyses are the Ebola hub's, never a stored input.
+    assert not [n for files in sets.values() for n in files if "pairing" in n]
     runs = dict.fromkeys([CONFIG["live_run"], *CONFIG["comparisons"].values()])
     assert set(sets["finetune"]) == {
         "comparison.csv",
@@ -145,7 +149,7 @@ def test_development_rows_pass(tmp_path: Path) -> None:
 
 def test_a_bundle_unpacks_to_its_files_and_overlay(tmp_path: Path) -> None:
     files = {
-        "progress/runa/loss.csv": _write(
+        "progress/finetuned/loss.csv": _write(
             tmp_path / "h" / "v.csv", pd.DataFrame({"v": [1]})
         ),
         "comparison.csv": _write(
@@ -155,9 +159,11 @@ def test_a_bundle_unpacks_to_its_files_and_overlay(tmp_path: Path) -> None:
     bundle = stored.bundle("finetune", files, tmp_path / "out")
     with tarfile.open(bundle) as tar:
         names = set(tar.getnames())
-    assert {"manifest.json", "progress/runa/loss.csv", "comparison.csv"} <= (
-        names
-    )
+    assert {
+        "manifest.json",
+        "progress/finetuned/loss.csv",
+        "comparison.csv",
+    } <= (names)
     folder = stored.unpack(bundle, tmp_path / "stored" / "finetune")
     overlay = stored.overlay({"finetune": folder})
     assert overlay["stored"]["progress"] == str(folder / "progress")
@@ -172,10 +178,11 @@ def _pointer(gh):  # type: ignore[no-untyped-def]
     return functools.partial(pointers.read, repo="owner/repo", run=gh)
 
 
-def test_fetch_takes_the_release_each_set_s_pointer_names(
+def test_fetch_falls_back_to_the_release_each_set_s_pointer_names(
     tmp_path: Path, fake_releases
 ) -> None:
-    # A newer release of the set than its pointer names is never taken.
+    # With no staged set and no `paper-<set>` release, the old pointer's
+    # release; a newer release than its pointer names is never taken.
     gh = fake_releases(
         {
             "paper-finetune-aaa": {stored.ASSET: ""},
@@ -194,13 +201,20 @@ def test_fetch_takes_the_release_each_set_s_pointer_names(
 
     def download(tag: str, dest: Path) -> Path:
         asked.append(tag)
+        if tag not in gh.releases:
+            raise FileNotFoundError(tag)
         return stored.bundle("finetune", files, dest)
 
     overlay = stored.fetch(tmp_path / "stored", _pointer(gh), download)
-    assert asked == ["paper-finetune-aaa"]
+    assert "paper-finetune-aaa" in asked
+    assert "paper-finetune-bbb" not in asked
     assert "checkpoint_scores" in overlay["evidence"]
     # A set never promoted is left out, so its results stay pending.
     assert "synthetic" not in json.dumps(overlay)
+
+
+def _missing(tag: str, _dest: Path) -> Path:
+    raise FileNotFoundError(tag)
 
 
 def test_a_broken_pointer_fails_the_fetch(
@@ -211,35 +225,158 @@ def test_a_broken_pointer_fails_the_fetch(
         stored.fetch(
             tmp_path / "stored",
             _pointer(gh),
-            lambda _tag, dest: dest,
+            _missing,
             ["germany"],
         )
 
 
-def test_promoting_a_set_names_its_release_in_its_pointer(
+def _germany_files(tmp_path: Path) -> dict[str, Path]:
+    return {
+        "germany-units.csv.gz": _write(
+            tmp_path / "h" / "u.csv", pd.DataFrame({"v": [1]})
+        )
+    }
+
+
+def test_staging_a_set_uploads_nothing(tmp_path: Path) -> None:
+    record = stored.stage("germany", _germany_files(tmp_path))
+    assert record["tag"] == "paper-germany"
+    assert record["set"] == "germany"
+    assert record["hash"]
+    staged = endpoints.local_dir("paper-germany") / stored.ASSET
+    assert Path(record["local"]) == staged
+    assert staged.is_file()
+
+
+def test_the_stage_command_runs_no_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(command, **_):  # type: ignore[no-untyped-def]
+        if command[:2] == ["git", "rev-parse"]:
+            import subprocess
+
+            return subprocess.CompletedProcess(command, 0, "c0ffee\n", "")
+        pytest.fail(f"ran {command}")
+
+    monkeypatch.setattr(stored.subprocess, "run", run)
+    path = _germany_files(tmp_path)["germany-units.csv.gz"]
+    out = tmp_path / "staged" / "germany.json"
+    heldout = json.dumps(CONFIG["heldout"])
+    argv = ["stage", "germany", "--heldout", heldout, "--record", str(out)]
+    assert stored.main([*argv, "--file", f"germany-units.csv.gz={path}"]) == 0
+    assert json.loads(out.read_text())["tag"] == "paper-germany"
+
+
+def test_a_set_is_released_to_its_one_release_only_when_forced(
     tmp_path: Path, fake_releases
 ) -> None:
-    released = tmp_path / "released" / "germany.json"
-    released.parent.mkdir()
-    released.write_text(
-        json.dumps(
-            {"set": "germany", "tag": "paper-germany-abc", "hash": "abcdef"}
-        )
+    stored.stage("germany", _germany_files(tmp_path))
+    gh = fake_releases({})
+    stored.release("germany", run=gh)
+    assert stored.ASSET in gh.releases["paper-germany"]
+    with pytest.raises(endpoints.ReleaseExistsError):
+        stored.release("germany", run=gh)
+    before = dict(gh.releases["paper-germany"])
+    stored.release("germany", force=True, dry_run=True, run=gh)
+    assert gh.releases["paper-germany"] == before
+    stored.release("germany", force=True, run=gh)
+
+
+def test_a_set_never_staged_is_never_released(fake_releases) -> None:
+    gh = fake_releases({})
+    with pytest.raises(FileNotFoundError, match="stage"):
+        stored.release("germany", run=gh)
+    assert gh.releases == {}
+
+
+def test_releasing_a_set_never_staged_fails(monkeypatch) -> None:
+    # Each staged set is still released; the command then exits non-zero.
+    released = []
+
+    def release(name, **_):
+        if name == "germany":
+            raise FileNotFoundError("stage it")
+        released.append(name)
+        return f"paper-{name}"
+
+    monkeypatch.setattr(stored, "release", release)
+    assert stored.main(["release", "germany", "finetune", "--dry-run"]) == 1
+    assert released == ["finetune"]
+    assert stored.main(["release", "finetune", "--dry-run"]) == 0
+
+
+def test_releasing_with_no_sets_takes_every_staged_set(monkeypatch) -> None:
+    # No SETS: each staged set is released, and one staged is enough.
+    staged = {"finetune"}
+    released = []
+
+    def release(name, **_):
+        if name not in staged:
+            raise FileNotFoundError("stage it")
+        released.append(name)
+        return f"paper-{name}"
+
+    monkeypatch.setattr(stored, "release", release)
+    assert stored.main(["release", "--dry-run"]) == 0
+    assert released == ["finetune"]
+    staged.clear()
+    assert stored.main(["release", "--dry-run"]) == 1
+
+
+def test_fetch_reads_a_staged_set_first(tmp_path: Path, fake_releases) -> None:
+    stored.stage("germany", _germany_files(tmp_path))
+    gh = fake_releases({})
+    overlay = stored.fetch(
+        tmp_path / "stored", _pointer(gh), _missing, names=("germany",)
     )
-    gh = fake_releases({"paper-germany-abc": {stored.ASSET: ""}})
-    record = stored.promote(released, ("main", "next"), run=gh)
-    assert record["tag"] == "paper-germany-abc"
-    assert record["hash"] == "abcdef"
-    assert record["endpoint"] == "paper-germany"
-    assert "release_paper_germany" in record["produced_by"]
-    assert pointers.read("paper-germany", "owner/repo", run=gh) == record
-    # Not from a configured branch: no promotion.
-    gh = fake_releases(
-        {"paper-germany-abc": {stored.ASSET: ""}}, branches=("feature",)
+    assert (tmp_path / "stored" / "germany" / "germany-units.csv.gz").exists()
+    assert overlay == {}
+    assert gh.calls == []
+
+
+def test_fetch_takes_the_set_s_one_release(
+    tmp_path: Path, fake_releases
+) -> None:
+    gh = fake_releases({"paper-germany": {stored.ASSET: ""}})
+    asked = []
+
+    def download(tag: str, dest: Path) -> Path:
+        asked.append(tag)
+        return stored.bundle("germany", _germany_files(tmp_path), dest)
+
+    stored.fetch(tmp_path / "stored", _pointer(gh), download, ["germany"])
+    assert asked == ["paper-germany"]
+
+
+def test_release_only_skips_a_staged_set(
+    tmp_path: Path, fake_releases, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored.stage("germany", _germany_files(tmp_path))
+    monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
+    asked = []
+
+    def download(tag: str, dest: Path) -> Path:
+        asked.append(tag)
+        return stored.bundle("germany", _germany_files(tmp_path), dest)
+
+    gh = fake_releases({})
+    stored.fetch(tmp_path / "stored", _pointer(gh), download, ["germany"])
+    assert asked == ["paper-germany"]
+
+
+def test_local_only_never_downloads(
+    tmp_path: Path, fake_releases, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(endpoints.SOURCE_ENV, "local")
+    gh = fake_releases({"paper-germany": {stored.ASSET: ""}})
+
+    def download(tag: str, _dest: Path) -> Path:
+        raise AssertionError(tag)
+
+    overlay = stored.fetch(
+        tmp_path / "stored", _pointer(gh), download, ["germany"]
     )
-    with pytest.raises(RuntimeError, match="main"):
-        stored.promote(released, ("main",), run=gh)
-    assert "paper-germany-main" not in gh.releases
+    assert overlay == {}
 
 
 def test_fetch_takes_only_the_sets_asked_for(
@@ -268,12 +405,14 @@ def test_fetch_takes_only_the_sets_asked_for(
 
     def download(tag: str, dest: Path) -> Path:
         asked.append(tag)
+        if tag not in gh.releases:
+            raise FileNotFoundError(tag)
         return stored.bundle("germany", files, dest)
 
     stored.fetch(
         tmp_path / "stored", _pointer(gh), download, names=("germany",)
     )
-    assert asked == ["paper-germany-bbb"]
+    assert asked == ["paper-germany", "paper-germany-bbb"]
     assert (tmp_path / "stored" / "germany" / "germany-units.csv.gz").exists()
     out = tmp_path / "cli"
     args = ["fetch", str(out), "--overlay", str(tmp_path / "o.yml")]
@@ -290,22 +429,19 @@ def test_stored_outputs_stand_in_for_the_host_rules() -> None:
         "sim_diseases": "s/sim-diseases.csv",
         "sim_summaries": "s/sim-summaries.csv",
         "sim_realism": "s/sim-realism.csv",
-        "pairing_synthetic": "s/pairing-synthetic.csv.gz",
         "examples": "s/examples",
     }
     flow = PaperFlow(config, {}, "2026-08-01")
     files = flow.workflow_evidence()
     assert files["sim_diseases"] == "s/sim-diseases.csv"
     assert files["sim_realism"] == "s/sim-realism.csv"
-    assert "si_copula" in files
-    assert flow.pairing_synthetic_file() == "s/pairing-synthetic.csv.gz"
     examples = flow.example_files()
     assert examples["counts"]
     assert all(f.startswith("s/examples/") for f in examples["counts"])
 
 
 def test_every_row_of_the_german_set_is_german(tmp_path: Path) -> None:
-    # The pairing tables have no `study` column; their dates are German.
+    # A German table with no `study` column is held out by its dates.
     path = _write(
         tmp_path / "rho.csv", pd.DataFrame({"nowcast_date": ["2022-03-01"]})
     )
@@ -315,34 +451,6 @@ def test_every_row_of_the_german_set_is_german(tmp_path: Path) -> None:
         tmp_path / "ok.csv", pd.DataFrame({"nowcast_date": ["2022-01-01"]})
     )
     stored.check_development({"x.csv": ok}, CONFIG, german=True)
-
-
-def test_the_stored_german_pairing_stands_in(tmp_path: Path) -> None:
-    folder = tmp_path / "germany"
-    folder.mkdir()
-    for name in ("pairing-germany.csv.gz", "pairing-germany-rho.csv.gz"):
-        (folder / name).write_text("")
-    overlay = stored.overlay({"germany": folder})
-    assert overlay["stored"]["pairing_germany"].endswith(
-        "pairing-germany.csv.gz"
-    )
-    assert overlay["stored"]["copula_rho"].endswith("rho.csv.gz")
-    config = copy.deepcopy(CONFIG)
-    config["host_outputs"] = False
-    config["synthetic"]["simulations"]["development"] = None
-    config["stored"] = {
-        **overlay["stored"],
-        "pairing_synthetic": "s/pairing-synthetic.csv.gz",
-    }
-    flow = PaperFlow(config, {}, "2026-08-01")
-    files = flow.workflow_evidence()
-    assert files["copula_rho"] == overlay["stored"]["copula_rho"]
-    assert "si_copula" in files
-    assert flow.pairing_germany_file() == overlay["stored"]["pairing_germany"]
-    # Without a stored copy Pages leaves the German pairing pending.
-    config["stored"] = {}
-    files = PaperFlow(config, {}, "2026-08-01").workflow_evidence()
-    assert "copula_rho" not in files
 
 
 def test_the_stored_german_forecasts_stand_in_on_pages(tmp_path: Path) -> None:

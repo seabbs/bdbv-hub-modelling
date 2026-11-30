@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import yaml
+from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.flow import HELD_OUT_INCLUDES, PaperFlow
 
@@ -33,6 +35,15 @@ def _flow(**changes: object) -> PaperFlow:
         else:
             config[block] = value
     return PaperFlow(config, {}, "2026-08-01")
+
+
+def _select(run: Path, n: int) -> None:
+    """Write run `run`'s selection record naming checkpoint `n`."""
+    train = run / "train"
+    train.mkdir(parents=True, exist_ok=True)
+    (train / "selected.json").write_text(
+        json.dumps({"n": n, "checkpoint": f"n{n}", "held_out_loss": 0.1})
+    )
 
 
 def _w(mode: str, study: str) -> SimpleNamespace:
@@ -61,10 +72,13 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     config = copy.deepcopy(CONFIG)
     config["germany"]["config"] = str(germany)
     root = tmp_path / "root"
-    # An older saved checkpoint is never what the paper loads.
-    older = root / "runs" / "runa" / "train" / "n800"
+    # An older saved checkpoint is never what the paper loads: each run's
+    # reported checkpoint is the one its selection record names (#1292).
+    older = root / "runs" / "finetuned" / "train" / "n800"
     (older / "finetuned-ckpt").mkdir(parents=True)
     (older / "settings.json").write_text('{"hash": "abc123"}')
+    _select(root / "runs" / "finetuned", 1600)
+    _select(root / "runs" / "realdata", 500)
     monkeypatch.delenv("BDBV_CHRONOS_FT", raising=False)
     flow = PaperFlow.load(
         config, {}, tmp_path, lambda f: f.replace("$ROOT", str(root))
@@ -73,14 +87,20 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     assert flow.synthetic["simulations"]["paper"] == sims
     # Steps passed the config read the same folders and checkpoint.
     assert config["synthetic"]["simulations"]["paper"] == sims
-    # The `_ft` models load the final run's final checkpoint, a rule
-    # input: its release record, whatever is saved when the flow plans.
-    final = CONFIG["finetune"]["prefixes"][-1]
-    segment = root / "runs" / "runa" / "train" / f"n{final}"
+    # The `_ft` models load the final run's reported checkpoint, a rule
+    # input: its release record, whatever else is saved.
+    segment = root / "runs" / "finetuned" / "train" / "n1600"
     assert config["finetuned_record"] == f"{segment}/published.json"
     assert flow.finetuned_env() == f"BDBV_CHRONOS_FT={segment}"
     assert "BDBV_CHRONOS_FT" not in os.environ
     assert flow.realdata_after == "2026-08-01"
+    # `foundation_real` loads the real-data run's reported checkpoint, a
+    # rule input, as the `_ft` models load the final run's.
+    segment = root / "runs" / "realdata" / "train" / "n500"
+    assert config["realdata_record"] == f"{segment}/published.json"
+    assert flow.realdata_inputs() == [f"{segment}/published.json"]
+    assert flow.realdata_env() == f"BDBV_CHRONOS_REAL={segment}"
+    assert "BDBV_CHRONOS_REAL" not in os.environ
 
 
 def test_with_no_saved_checkpoint_the_fine_tuned_models_are_pending(
@@ -102,10 +122,20 @@ def test_with_no_saved_checkpoint_the_fine_tuned_models_are_pending(
     )
     assert config["finetuned_record"] is None
     assert flow.finetuned_env() == ""
+    # Without a real-data run, `foundation_real` is pending too.
+    config = copy.deepcopy(CONFIG)
+    config["germany"]["config"] = str(germany)
+    config["realdata_run"] = None
+    flow = PaperFlow.load(
+        config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
+    )
+    assert config["realdata_record"] is None
+    assert flow.realdata_inputs() == []
+    assert flow.realdata_env() == ""
     assert "BDBV_CHRONOS_FT" not in os.environ
 
 
-def test_the_final_checkpoint_is_the_runs_own_last_prefix(
+def test_the_fine_tuned_models_wait_for_the_run_s_selection(
     tmp_path: Path,
 ) -> None:
     germany = tmp_path / "germany.toml"
@@ -115,16 +145,28 @@ def test_the_final_checkpoint_is_the_runs_own_last_prefix(
     (
         tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
     ).write_text('[realdata_bdbv]\nrelease = "2026-08-01"\n')
-    config = copy.deepcopy(CONFIG)
-    config["germany"]["config"] = str(germany)
-    config["runs"] = {"runa": {"prefixes": [100, 3200]}, "other": {}}
-    flow = PaperFlow.load(
-        config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
-    )
+
+    def load() -> PaperFlow:
+        config = copy.deepcopy(CONFIG)
+        config["germany"]["config"] = str(germany)
+        config["runs"] = {"finetuned": {"prefixes": [100, 3200]}, "other": {}}
+        return PaperFlow.load(
+            config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
+        )
+
+    # Before its selection, never its last prefix: pending.
+    assert load().finetuned_inputs() == []
+    assert load().germany_units() == [f"{load().germany['units']}/{REFERENCE}"]
+    _select(tmp_path / "runs" / "finetuned", 100)
+    flow = load()
     # Only the final run's own record: no other run is an input.
     assert flow.finetuned_inputs() == [
-        f"{tmp_path}/runs/runa/train/n3200/published.json"
+        f"{tmp_path}/runs/finetuned/train/n100/published.json"
     ]
+    assert flow.germany_units()[-1] == (
+        f"{tmp_path}/runs/finetuned/scores/{GERMANY_UNIT}/n100"
+    )
+    assert flow.config["finetuned_selected"] == 100
 
 
 def test_no_script_pins_the_checkpoint() -> None:
@@ -133,7 +175,7 @@ def test_no_script_pins_the_checkpoint() -> None:
     assert "finetuned" not in CONFIG
     assert "finetune_run" not in CONFIG
     assert "final_checkpoints" not in CONFIG
-    assert CONFIG["final_run"] == "$ROOT/runs/runa"
+    assert CONFIG["final_run"] == "$ROOT/runs/finetuned"
 
 
 def test_extra_args_name_only_what_the_entry_sets() -> None:
@@ -171,14 +213,13 @@ def test_germany_reads_its_held_out_half_only_in_a_paper_run() -> None:
 
 
 def test_germany_s_development_table_is_the_fine_tuning_units() -> None:
-    # The reference unit and the final run's final checkpoint's unit,
+    # The reference unit and the final run's reported checkpoint's unit,
     # which the fine-tuning workflow scores (rules score_germany and
     # score_run_germany): no separate German backtest.
-    final = CONFIG["finetune"]["prefixes"][-1]
-    flow = _flow(final_run="/r/runs/runa")
+    flow = _flow(final_run="/r/runs/finetuned", finetuned_selected=1600)
     assert flow.germany_units() == [
         f"{CONFIG['germany']['units']}/reference",
-        f"/r/runs/runa/scores/germany-days/n{final}",
+        "/r/runs/finetuned/scores/germany-days/n1600",
     ]
     # Without a final run, the reference alone.
     assert _flow(final_run=None).germany_units() == [
@@ -206,27 +247,45 @@ def test_ebola_sources_name_every_input() -> None:
 CHRONOS = (
     "foundation_zeroshot_complete",
     "foundation_zeroshot",
+    "foundation",
     "foundation_zeroshot_baselinenowcast",
     "foundation_baselinenowcast",
+    "foundation_real",
 )
 """The Chronos-2 models the paper's own Ebola backtest runs."""
 
 
 def test_ebola_runs_every_study_s_chronos_set() -> None:
-    # The fine-tuned ragged model is the fit store's (`foundation` is a
-    # stored model, which `bdbvhub backtest` never runs); the rest run in
-    # the paper's own release backtest.
+    # Every Chronos-2 model runs in the paper's own release backtest, the
+    # fine-tuned ragged model (`foundation`) from the final checkpoint, as
+    # in the other studies, not from the fit store, and the real-data
+    # model from the real-data run's final checkpoint.
     models = CONFIG["ebola"]["backtest_models"]
     assert set(models) >= {"randomwalk", "randomwalknowcast", *CHRONOS}
-    assert "foundation" not in models
 
 
 def test_the_ebola_fine_tuned_models_wait_for_the_final_checkpoint() -> None:
     pending = _flow().ebola_draws_models()
-    assert "foundation_baselinenowcast" not in pending
+    for model in ("foundation", "foundation_baselinenowcast"):
+        assert model not in pending
+    assert "foundation_real" not in pending
     assert {"randomwalknowcast", "foundation_zeroshot"} <= set(pending)
-    ready = _flow(finetuned_record="runs/runa/train/n1/published.json")
-    assert "foundation_baselinenowcast" in ready.ebola_draws_models()
+    ready = _flow(finetuned_record="runs/finetuned/train/n1/published.json")
+    for model in ("foundation", "foundation_baselinenowcast"):
+        assert model in ready.ebola_draws_models()
+    assert "foundation_real" not in ready.ebola_draws_models()
+    real = _flow(realdata_record="runs/realdata/train/n1/published.json")
+    assert "foundation_real" in real.ebola_draws_models()
+    assert "foundation" not in real.ebola_draws_models()
+
+
+def test_the_paper_s_ebola_backtest_runs_the_stored_model_itself() -> None:
+    # `bdbvhub backtest` leaves `foundation` to the fit store; the paper's
+    # own command (`bdbvhub.cli.paper_backtest`) runs it.
+    command = _flow().ebola_draws_command()
+    assert command.endswith("paper/scripts/ebola_backtest.py")
+    script = Path(__file__).parents[1] / "scripts" / "ebola_backtest.py"
+    assert "paper_backtest" in script.read_text()
 
 
 def test_the_site_backtest_runs_the_walks_only() -> None:
@@ -261,8 +320,12 @@ def test_outputs_have_the_ebola_tables_only_in_a_paper_run() -> None:
     assert flow.ebola_real_finetune(_w("development", "germany")) == []
 
 
+# The workflow's fine-tuning checkpoints, as the summary is told them.
+PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
+
+
 def test_summary_args_name_the_checkpoint_when_set() -> None:
-    prefixes = "--prefixes 100 200 400 800 1600 3200 4800"
+    prefixes = PREFIXES
     assert _flow().summary_args() == (
         f" --realdata-after 2026-08-01 {prefixes}"
     )
@@ -273,14 +336,10 @@ def test_summary_args_name_the_checkpoint_when_set() -> None:
 
 
 def test_the_summary_takes_the_final_runs_own_checkpoints() -> None:
-    runs = {"runa": {"prefixes": [100, 3200]}}
+    runs = {"finetuned": {"prefixes": [100, 3200]}}
     assert _flow(runs=runs).summary_args().endswith("--prefixes 100 3200")
     # With no final run, the workflow's fine-tuning settings.
-    assert (
-        _flow(final_run=None, runs=runs)
-        .summary_args()
-        .endswith("--prefixes 100 200 400 800 1600 3200 4800")
-    )
+    assert _flow(final_run=None, runs=runs).summary_args().endswith(PREFIXES)
 
 
 def test_grid_config_has_both_runs_seeds() -> None:
@@ -358,6 +417,12 @@ def test_ebola_reads_our_unsubmitted_models_from_the_round_releases() -> None:
     assert _flow(ebola__round_releases=None).round_releases() is None
 
 
+def test_the_round_reader_keeps_the_ledger_of_what_each_round_sent() -> None:
+    ledger = _flow().submission_ledger()
+    assert ledger.endswith("evidence/submissions.csv")
+    assert _flow(ebola__round_releases=None).submission_ledger() is None
+
+
 def test_the_evidence_reads_the_workflow_runs_comparison() -> None:
     runs = yaml.safe_load(
         (Path(__file__).parents[2] / "workflow" / "config.yaml").read_text()
@@ -367,20 +432,19 @@ def test_the_evidence_reads_the_workflow_runs_comparison() -> None:
     assert CONFIG["evidence"]["checkpoint_scores"] == {
         "file": "$ROOT/runs/comparison.csv"
     }
-    # The no-slots run writes the joint tally and cuts the same blocks
-    # as Run A, so its tally is Run A's design.
+    # The no-biases run writes the joint tally and cuts the same blocks
+    # as the fine-tuned model's run, so its tally is that run's design.
     assert CONFIG["evidence"]["block_combinations"] == {
-        "file": "$ROOT/runs/noslots/train/block-combinations.csv"
+        "file": "$ROOT/runs/nobiases/train/block-combinations.csv"
     }
-    assert set(CONFIG["comparisons"]) == {
-        "slots",
-        "sameonly",
-        "parentonly",
-        "delays",
-        "realdata",
-        "realonly",
+    assert CONFIG["comparisons"] == {
+        "nobiases": "nobiases",
+        "sameplace": "sameplace",
+        "parentchild": "parentchild",
+        "nodelays": "nodelays",
     }
-    assert CONFIG["comparisons"]["slots"] in runs
+    assert set(CONFIG["comparisons"].values()) <= set(runs)
+    assert set(CONFIG["progress"]) <= set(runs)
     for name in CONFIG["comparisons"]:
         assert f"compare_{name}" not in CONFIG["evidence"]
 
@@ -388,9 +452,8 @@ def test_the_evidence_reads_the_workflow_runs_comparison() -> None:
 def test_the_comparisons_are_passed_by_run_name() -> None:
     flow = _flow()
     assert flow.comparisons_arg() == (
-        "--comparison slots=noslots --comparison sameonly=sameonly "
-        "--comparison parentonly=parentonly --comparison delays=nodelays "
-        "--comparison realdata=realdata --comparison realonly=realonly"
+        "--comparison nobiases=nobiases --comparison sameplace=sameplace "
+        "--comparison parentchild=parentchild --comparison nodelays=nodelays"
     )
 
 
@@ -427,45 +490,22 @@ def test_the_evidence_reads_the_workflow_rules_outputs() -> None:
     args = flow.options(files)
     assert f"--sim-diseases {files['sim_diseases']}" in args
     assert _flow(final_run=None).workflow_evidence().keys() == {
-        "si_copula",
-        "copula_rho",
         "sim_diseases",
         "sim_summaries",
         "sim_realism",
     }
 
 
-def test_with_no_development_simulations_the_copula_scores_pend(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    germany = tmp_path / "germany.toml"
-    split = CONFIG["heldout"]["germany_from"]
-    germany.write_text(f'[nowcast]\nsplit_date = "{split}"\n')
-    (tmp_path / "packages" / "nowcastfoundation" / "config").mkdir(parents=True)
-    (
-        tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
-    ).write_text('[realdata_bdbv]\nrelease = "2026-08-01"\n')
-    config = copy.deepcopy(CONFIG)
-    config["germany"]["config"] = str(germany)
-    config["synthetic"]["simulations"]["development"] = None
-    monkeypatch.delenv("BDBV_CHRONOS_FT", raising=False)
-    flow = PaperFlow.load(
-        config, {}, tmp_path, lambda f: f.replace("$ROOT", str(tmp_path))
-    )
-    assert flow.synthetic["simulations"]["development"] is None
-    files = flow.workflow_evidence()
-    # The German rho_p needs no simulation; the walks' scores do.
-    assert "copula_rho" in files
-    assert "si_copula" not in files
-
-
-def test_the_copula_evidence_reads_real_german_data_only() -> None:
-    files = _flow().workflow_evidence()
-    assert files["si_copula"].endswith("evidence/si-copula.csv")
-    assert files["copula_rho"].endswith("pairing-germany-rho.csv.gz")
-    dummy = _flow(germany__real=False).workflow_evidence()
-    assert "si_copula" not in dummy
-    assert "copula_rho" not in dummy
+def test_the_copula_evidence_is_the_ebola_hub_s_in_a_paper_run_only() -> None:
+    flow = _flow()
+    assert flow.ebola_evidence("development") == {}
+    files = flow.ebola_evidence("paper")
+    assert files["si_copula"].endswith("paper/evidence/si-copula.csv")
+    assert files["copula_rho"].endswith("pairing/pairing-bdbv-rho.csv.gz")
+    assert files["coupling"].endswith("paper/evidence/coupling.csv")
+    assert files["renewal_variants"].endswith("evidence/renewal-variants.csv")
+    assert "si_copula" not in flow.workflow_evidence()
+    assert "copula_rho" not in flow.workflow_evidence()
 
 
 def test_the_simulations_and_their_ready_file_are_always_inputs(
@@ -490,11 +530,28 @@ def test_each_paper_run_has_a_progress_figure_from_its_own_tables() -> None:
     flow = _flow()
     runs = flow.progress_runs()
     assert runs == list(
-        dict.fromkeys([CONFIG["live_run"], *CONFIG["comparisons"].values()])
+        dict.fromkeys(
+            [
+                CONFIG["live_run"],
+                *CONFIG["comparisons"].values(),
+                *CONFIG["progress"],
+            ]
+        )
     )
+    # The real-data run keeps its progress figure, with no comparison.
+    assert "realdata" in runs
     for run in runs:
         files = flow.progress_files(run)
-        assert set(files) == {"loss", "seven_day", "bdbv", "horizons"}
+        # Simulated runs' checkpoints are also scored on their validation
+        # simulations (#1292); the real-data run has none.
+        validation = {"validation"} if run != "realdata" else set()
+        assert set(files) == {
+            "loss",
+            "seven_day",
+            "bdbv",
+            "horizons",
+            *validation,
+        }
         assert all(f"/runs/{run}/reports/" in f for f in files.values())
     outputs = flow.outputs(SimpleNamespace(mode="development", study=""))
     assert flow.progress_figure("development", runs[0]) in outputs
@@ -523,4 +580,50 @@ def test_only_a_paper_run_s_progress_figure_reads_the_bdbv_check() -> None:
     assert PaperFlow.progress_args("development", files) == "--loss l.csv"
     assert PaperFlow.progress_args("paper", files) == (
         "--loss l.csv --bdbv b.csv"
+    )
+
+
+def test_the_real_data_run_is_no_development_comparison() -> None:
+    # It trains on the German development half, so a comparison there is
+    # in-sample: it is quoted from its held-out scores alone
+    # (real-finetune.md).
+    from paperpipe.evidence import COMPARISONS
+
+    assert "realdata" not in CONFIG["comparisons"]
+    assert "realdata" not in COMPARISONS
+    assert "realdata" in CONFIG["progress"]
+
+
+def test_the_evidence_reads_each_compared_run_s_selection(
+    tmp_path: Path,
+) -> None:
+    runs = tmp_path / "runs"
+    _select(runs / "finetuned", 1600)
+    _select(runs / "nobiases", 800)
+    flow = _flow(runs_dir=str(runs), live_run="finetuned")
+    assert (
+        flow.selected_arg()
+        == "--selected finetuned=1600 --selected nobiases=800"
+    )
+    assert flow.selection_files() == [
+        f"{runs}/finetuned/train/selected.json",
+        f"{runs}/nobiases/train/selected.json",
+    ]
+
+
+def test_the_summary_reads_the_runs_selections(tmp_path: Path) -> None:
+    _select(tmp_path / "finetuned", 1600)
+    flow = _flow(final_run=str(tmp_path / "finetuned"), realdata_run=None)
+    record = f"{tmp_path}/finetuned/train/selected.json"
+    assert f"--finetuned-selection {record}" in flow.summary_args()
+    assert "--realdata-selection" not in flow.summary_args()
+    assert flow.summary_selections() == [record]
+
+
+def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
+    flow = _flow(runs_dir=str(tmp_path))
+    assert "selection" not in flow.progress_files("finetuned")
+    _select(tmp_path / "finetuned", 1600)
+    assert flow.progress_files("finetuned")["selection"] == (
+        f"{tmp_path}/finetuned/train/selected.json"
     )

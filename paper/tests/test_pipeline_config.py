@@ -185,6 +185,21 @@ def test_fine_tuned_rows_wait_for_a_checkpoint_of_the_final_run() -> None:
     assert len(pinned) == len(fc)
 
 
+def test_a_paper_run_needs_the_reported_checkpoint() -> None:
+    # A paper run never leaves the fine-tuned models out because the
+    # final run's checkpoint is not yet selected (#1292).
+    from paperpipe.config import check_finetuned
+
+    waiting = {"final_run": "runs/finetuned", "finetuned_record": None}
+    check_finetuned(waiting, "development")
+    with pytest.raises(ValueError, match="select_checkpoint"):
+        check_finetuned(waiting, "paper")
+    check_finetuned(
+        {**waiting, "finetuned_record": "n9/published.json"}, "paper"
+    )
+    check_finetuned({"final_run": None, "finetuned_record": None}, "paper")
+
+
 def test_the_heldout_set_is_the_runs_test_round() -> None:
     cfg = _config()
     # The run's test round (workflow config `grid_rounds`): `batches`
