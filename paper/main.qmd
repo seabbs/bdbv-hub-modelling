@@ -462,7 +462,9 @@ Key references: the Methods references, with [@bracherEvaluatingEpidemicForecast
 ::: {#fig-synthetic}
 ![](build/figures/main/synthetic-results.png)
 
-Held-out synthetic data, one row per model ranked by score, the validation simulations above the test simulations. (A) Nowcasts over time at one place, several origins overlaid, against the truth, one panel per model; (B, C) WIS relative to the random walk nowcast on the natural and log scales, as stacked dispersion, overprediction and underprediction; (D) 50% and 90% coverage; (E) bias; (F) relative WIS by horizon; (G) relative WIS by scenario factor. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data, our models, one row per model, on the {{< meta results.synthetic.scope >}}.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, places, age groups and places by age), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
@@ -479,13 +481,17 @@ The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random
 ::: {#fig-germany}
 ![](build/figures/main/germany-results.png)
 
-German nowcast hub, our models, one row per model ranked by score, the development period above the test period. (A) National nowcasts over time, several origins overlaid, against the truth, one panel per model; (B, C) WIS relative to the random walk nowcast on the natural and log scales, as stacked dispersion, overprediction and underprediction; (D) 50% and 95% coverage; (E) bias; (F) relative WIS by horizon; (G) by location level, the hub's targets only. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, our models, one row per model, on the {{< meta results.germany.scope >}}, at the hub's targets.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 95% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, states and age groups), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-hub}
 ![](build/figures/main/germany-hub.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, one row per model ranked by (A), the development period above the test period, on the forecasts every model made at the hub's horizons. (A) Mean WIS relative to the random walk nowcast; (B) mean national WIS, as stacked dispersion, overprediction and underprediction; (C) 50% and 95% coverage; (D) relative WIS by horizon; (E) by location level (national, states and age groups). @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the forecasts every model made at the hub's horizons in the {{< meta results.germany.scope >}}.
+(A) Mean WIS relative to the random walk nowcast, on a log scale; (B) mean national WIS, as stacked underprediction, dispersion and overprediction; (C, D) 50% and 95% coverage; (E) relative WIS by horizon and (F) by location level, drawn as in @fig-germany.
+@fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
@@ -508,13 +514,17 @@ It [outperformed / performed comparably to] the hub's models, ranking [X] of [X]
 ::: {#fig-ebola}
 ![](build/figures/main/ebola-results.png)
 
-Ebola forecasting hub, our models: forecasts of every hub round, each from the last release before the round closed, one row per model ranked by score. (A) National nowcasts over time, several origins overlaid, against the truth, one panel per model; (B, C) WIS relative to {{< meta results.ebola.baseline >}} on the natural and log scales, as stacked dispersion, overprediction and underprediction, on the forecasts each model shares with it; (D) 50% and 90% coverage; (E) bias; (F) relative WIS by horizon; (G) by location level, the hub's own horizons only. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models, one row per model, on the {{< meta results.ebola.scope >}}: forecasts of every hub round, each from the last release before the round closed.
+Filled markers and solid lines are the rounds before the fine-tuned model's first submission (development), and open markers and dashed lines the rounds from it (test).
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's line), keyed at the top right.
+The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-hub}
 ![](build/figures/main/ebola-hub.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model, one row per model ranked by (A). (A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares; (B) forecasts each model shares with the random walk nowcast; (C) mean national WIS, as stacked dispersion, overprediction and underprediction; (D) 50% and 90% coverage; (E) pairwise relative WIS by horizon; (F) by location level (national, provinces and zones), at the hub's horizons. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), marked as in @fig-ebola.
+(A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares, on a log scale; (B, C) 50% and 90% coverage; (D) pairwise relative WIS by horizon and (E) by location level (national, provinces and zones), drawn as in @fig-ebola; (F) the rounds each model forecast, shaded by the share of the round's places it forecast; (G) the forecasts it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
