@@ -543,8 +543,51 @@ def test_figures_step_knows_the_run_and_the_first_submission() -> None:
     rule = rule[: rule.index("\n# ")]
     assert "--mode {wildcards.mode}" in rule
     config = yaml.safe_load((workflow / "config.yaml").read_text())
-    # Null until the fine-tuned model is submitted to the hub.
-    assert "ebola_prospective_from" in config["heldout"]
+    # One key for the Ebola split, null until the fine-tuned model is
+    # submitted to the hub.
+    assert "ebola_from" in config["heldout"]
+    assert "ebola_prospective_from" not in config["heldout"]
+
+
+@pytest.mark.parametrize(
+    ("start", "prospective"),
+    [(None, None), ("2026-12-07", pd.Timestamp("2026-12-07"))],
+)
+def test_figures_step_splits_ebola_at_heldout_ebola_from(
+    monkeypatch, start, prospective
+) -> None:
+    # The Ebola figures mark rounds from `heldout.ebola_from` as the test
+    # part; while it is null there is no test part.
+    import json
+    from types import SimpleNamespace
+
+    import paperpipe.__main__ as cli
+
+    seen = {}
+    monkeypatch.setattr(cli, "_read", lambda path: path)
+    monkeypatch.setattr(cli, "validate_forecasts", lambda x: x)
+    monkeypatch.setattr(cli, "validate_observations", lambda x: x)
+    monkeypatch.setattr(cli, "read_meta", lambda _: {"source": "hub"})
+    monkeypatch.setattr(cli, "baseline_of", lambda _: "baseline")
+    monkeypatch.setattr(cli, "write_figures", lambda *_, **k: seen.update(k))
+    config = {"nowcasts": [], "heldout": {"ebola_from": start}}
+    args = SimpleNamespace(
+        config=json.dumps(config),
+        study="ebola",
+        forecasts="f",
+        observations="o",
+        scores="s",
+        locations="l",
+        main_dir="m",
+        si_dir="si",
+        split=None,
+        crps_scores=None,
+        meta="x",
+        truth="t",
+        mode="paper",
+    )
+    cli._figures(args)
+    assert seen["prospective"] == prospective
 
 
 def test_theme_uses_an_installed_journal_face() -> None:
