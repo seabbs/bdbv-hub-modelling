@@ -202,12 +202,18 @@ def _step(label: str) -> int:
     return int(label[1:]) if re.fullmatch(r"n\d+", label) else 0
 
 
-def _on_live_axis(rows: pd.DataFrame, run: str, other: str) -> pd.DataFrame:
+def _on_live_axis(
+    rows: pd.DataFrame,
+    run: str,
+    other: str,
+    selected: Mapping[str, int] | None = None,
+) -> pd.DataFrame:
     """Put a variant trained on no simulations on the live run's axis.
 
     A run on real data alone (the workflow's `data: real`) has steps, not
-    outbreaks, so its rows have none. Its final checkpoint's German rows
-    are repeated at each of the live run's outbreaks, a line to compare
+    outbreaks, so its rows have none. Its reported checkpoint's German
+    rows (`selected`, else its final checkpoint until it is selected) are
+    repeated at each of the live run's outbreaks, a line to compare
     with; its held-out loss, on real blocks, is left out. Any other
     variant's rows are returned as they are.
     """
@@ -215,7 +221,8 @@ def _on_live_axis(rows: pd.DataFrame, run: str, other: str) -> pd.DataFrame:
     if not mine.any() or (rows.loc[mine, "outbreaks"] > 0).any():
         return rows
     labels = rows.loc[mine, "checkpoint"].astype(str).unique()
-    final = max(labels, key=_step)
+    chosen = (selected or {}).get(other)
+    final = max(labels, key=_step) if chosen is None else f"n{chosen}"
     last = rows.loc[
         mine
         & (rows["checkpoint"].astype(str) == final)
@@ -233,6 +240,7 @@ def comparison_rows(
     run: str,
     other: str | Sequence[str],
     labels: Sequence[str],
+    selected: Mapping[str, int] | None = None,
 ) -> pd.DataFrame:
     """Return the live run and its variants, by checkpoint.
 
@@ -241,8 +249,8 @@ def comparison_rows(
     in the layout of `comparison_figure` (`set`, `run`, `outbreaks`,
     `score`). `labels` name `run` and then each run of `other`, one
     variant or several (`compared`). Empty while no variant has a scored
-    checkpoint. A variant on real data alone is its final checkpoint
-    at each of the live run's outbreaks (`_on_live_axis`).
+    checkpoint. A variant on real data alone is its reported checkpoint
+    (`selected`) at each of the live run's outbreaks (`_on_live_axis`).
     """
     others = [other] if isinstance(other, str) else list(other)
     rows = tidy(scores)
@@ -250,7 +258,7 @@ def comparison_rows(
     if not rows["run"].isin(others).any():
         return pd.DataFrame(columns=["set", "run", "outbreaks", "score"])
     for variant in others:
-        rows = _on_live_axis(rows, run, variant)
+        rows = _on_live_axis(rows, run, variant, selected)
     rows = rows.loc[rows["run"].isin(names) & (rows["outbreaks"] > 0)]
     loss = rows.loc[
         (rows["study"] == "held_out") & rows["level"].isin(VALIDATION_LEVELS)
@@ -1179,7 +1187,9 @@ def write_evidence(
     for name in COMPARISONS:
         rows = None
         if raw is not None and name in pairs:
-            rows = comparison_rows(raw, run, *compared(name, pairs))
+            rows = comparison_rows(
+                raw, run, *compared(name, pairs), selected=selected
+            )
         data[f"compare_{name}"] = None if rows is None or rows.empty else rows
     waits = (
         EVIDENCE
