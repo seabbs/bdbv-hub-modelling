@@ -1,7 +1,7 @@
 ---
-title: "Fine-tuning a time series foundation model on synthetic outbreaks for nowcasting and forecasting"
+title: "Fine-tuning a time series foundation model on synthetic infectious disease surveillance data"
 # Candidate titles:
-# 1. Fine-tuning a time series foundation model on synthetic outbreaks for nowcasting and forecasting
+# 1. Fine-tuning a time series foundation model on synthetic infectious disease surveillance data
 # 2. Teaching a foundation model to nowcast with domain-informed synthetic data
 # 3. Off-the-shelf forecasting models with domain knowledge for real-time infectious disease surveillance
 date: today

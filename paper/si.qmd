@@ -1,5 +1,5 @@
 ---
-title: "Supporting Information: title to be chosen"
+title: "Supporting Information: Fine-tuning a time series foundation model on synthetic infectious disease surveillance data"
 date: today
 format:
   html:
