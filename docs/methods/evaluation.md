@@ -1,10 +1,9 @@
 # Evaluation
 
-Scoring, and the evaluations.
+How we score forecasts, and how each evaluation is set up.
 { .page-subtitle }
 
-## What is scored
-
+This page is for readers who want to check or reproduce a score on the site or in the paper.
 Forecasts from real releases are scored on the count each later release reports, and on each week's count once its reporting is close to complete ([Real releases](#real-releases)).
 
 ## Scores
@@ -26,7 +25,8 @@ So scores compare fairly although the number of draws differs across models and 
 | German nowcast benchmark | Quantiles at seven levels, scored by WIS | `packages/nowcastgermany/config/germany.toml` |
 
 Every model shares the backtest's seed, so its draws use common random numbers.
-Each page states the counts it scores.
+
+### Bias, relative CRPS and coverage
 
 $$
 \text{Bias} = 1 - \big(P(X \le y) + P(X \le y - 1)\big),
@@ -37,13 +37,13 @@ $$
 Positive bias is overprediction.
 Relative CRPS is a ratio of means against a baseline $b$ over the forecasts both made, and below 1 beats it.
 Relative CRPS on the log scale is the same ratio of mean CRPS on the log scale.
-The baseline is `randomwalknowcast`, set by `[scores] baseline` in `docs/site.toml`.
-Of the Chronos-2 models the site shows only `foundation` (`[models]` in `docs/site.toml`); the others are still fitted, scored and in the paper.
-The interactive summaries and the checks chart have a Relative to picker that makes any model the baseline, and the overall score tables a baseline filter.
-In the summaries a new baseline changes which forecasts are matched, so $n$ and the means change too.
-A model with every one of the baseline's forecasts has the baseline's $n$, so those rows are read side by side.
-A model with fewer is marked partial, with its $n$ of the baseline's, and comes after them, as its scores are on fewer forecasts.
 Coverage is whether $y$ falls in the central 50% and 90% sample intervals.
+
+- The baseline is `randomwalknowcast`, set by `[scores] baseline` in `docs/site.toml`.
+- Of the Chronos-2 models the site shows only `foundation` (`[models]` in `docs/site.toml`). The paper has the others.
+- The interactive summaries and the checks chart have a Relative to picker that makes any model the baseline. The overall score tables have a baseline filter.
+- A new baseline changes which forecasts are matched, so $n$ and the means change too.
+- A model with fewer forecasts than the baseline is marked partial, with its $n$, and listed after the others.
 
 ### Energy score
 
@@ -86,7 +86,7 @@ The random walk models forecast from the releases up to the origin only.
 The renewal models' stored forecasts from the origin are scored with them.
 So are hub teams' forecasts for a round, at the latest release serving it.
 A model that cannot forecast from an origin is listed with no forecasts there.
-Two targets are scored.
+Two targets are scored: reported counts and complete weeks.
 
 **Reported.** The count each later release $o'$ shows for every forecast week it reports.
 `randomwalk` is scored on its samples as they are, with no delay.
@@ -197,10 +197,20 @@ A round is pending until a later real release exists.
 The German COVID-19 hospitalisation nowcasting hub[^wolffram] collected nowcasts of the 7-day hospitalisation incidence by Meldedatum, the date a case was reported positive, for Germany, its 16 states and six age groups.
 `randomwalk` and `randomwalknowcast` run on its data unchanged, as follows.
 
-1. Each day's data version is a release whose cut-off is that day, and the Meldedatum is the onset date. A release's count of a day is the count reported by then in the hub's reporting triangle, with the changes after 80 days put at 81 days, as epinowcast's `germany_covid19_hosp` does. A day's last count is carried to every later release.
-2. Germany is the country. The states are its provinces in one task and Germany's age groups its provinces in another. Germany's nowcast is the sum of the states.
-3. The hub's targets are the 7-day sums ending on every day from the nowcast date to 28 days before it. Each nowcast date is forecast once, so every sum comes from one forecast with one context end. Models of daily steps read each day's 7-day sum from their own rolling-sum row (reporting-triangle layout) or sum their daily draws (complete layout). Dates are real: the nowcast date is the cut-off, whatever its weekday. Models of weekly steps forecast the sums that end on a Saturday.
-4. `randomwalk` and `randomwalknowcast` pair their draws inside their forecast, as on BDBV ([Correlated trajectories](#correlated-trajectories)). Each state's and age group's nowcast is unchanged, and Germany's, the sum of the paired states, widens.
+1. **Releases.** Each day's data version is a release cut off that day, and the Meldedatum is the onset date.
+   A release's count of a day is the count reported by then in the hub's reporting triangle.
+   Changes after 80 days are put at 81 days, as epinowcast's `germany_covid19_hosp` does.
+   A day's last count is carried to every later release.
+2. **Places.** Germany is the country.
+   The states are its provinces in one task, and Germany's age groups its provinces in another.
+   Germany's nowcast is the sum of the states.
+3. **Targets.** The hub's targets are the 7-day sums ending on every day from the nowcast date to 28 days before it.
+   Each nowcast date is forecast once, so every sum comes from one forecast.
+   Models of daily steps read each 7-day sum from their rolling-sum row (reporting-triangle layout) or sum their daily draws (complete layout).
+   The nowcast date is the cut-off, whatever its weekday.
+   Models of weekly steps forecast the sums that end on a Saturday.
+4. **Pairing.** `randomwalk` and `randomwalknowcast` pair their draws inside their forecast, as on BDBV ([Correlated trajectories](#correlated-trajectories)).
+   Each state's and age group's nowcast is unchanged, and Germany's, the sum of the paired states, widens.
 
 The nowcast dates are the paper's, every day from 2021-11-22 to 2022-04-29.
 They are split at their midpoint.
@@ -216,6 +226,7 @@ With quantiles $q_\tau$ at the $2K + 1$ levels $\tau$,
 $$
 \text{WIS}(F, y) = \frac{1}{K + 1/2} \sum_{\tau} \left(\mathbb{1}\{y < q_\tau\} - \tau\right)\left(q_\tau - y\right), \qquad K = 3.
 $$
+
 Each 7-day sum's truth is its count in the data 40 days after it ends, the paper's 40-day truth.
 Our models see only reports made within 40 days of each reference date, so they forecast the count the truth holds.
 The backtest scores its complete weeks the same way, on the first release the truth delay after each week ([Real releases](#real-releases)).
