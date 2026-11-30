@@ -23,7 +23,11 @@ from nowcasteval.labels import model_label
 
 from paperfigs.checkpoints import drop_checkpoints, drop_real_data
 from paperfigs.factors import factor_label
-from paperfigs.joint import relative_joint_scores
+from paperfigs.joint import (
+    pairwise_joint,
+    place_energy,
+    relative_joint_scores,
+)
 from paperfigs.nowcasts import (
     PLACE_RULE,
     other_places,
@@ -32,11 +36,11 @@ from paperfigs.nowcasts import (
     pick_places,
     place_models,
 )
+from paperfigs.overlay import nowcast_overlay
 from paperfigs.periods import add_period
 from paperfigs.plots import (
     DAILY,
     HUB_TARGETS,
-    nowcast_panels,
     rows_of_target,
     si_place_dots,
     si_scores_by_factor,
@@ -44,10 +48,18 @@ from paperfigs.plots import (
     si_wis_over_time,
 )
 from paperfigs.rows import (
+    CHUNKS,
+    DEVELOPMENT,
+    OURS,
     VARIANTS,
     hub_figure,
+    hub_models,
+    joint_figure,
+    label_chunks,
     location_level,
     ours_figure,
+    round_cover,
+    shown_chunks,
 )
 from paperfigs.scores import (
     STUDY_BASELINES,
@@ -56,6 +68,7 @@ from paperfigs.scores import (
     summarise_scores,
 )
 from paperfigs.style import model_order, theme
+from paperfigs.truth import attach_truth
 from paperpipe.meta import DUMMY_LABEL
 
 __all__ = [
@@ -74,11 +87,21 @@ __all__ = [
     "write_figures",
 ]
 
+
+def _chunk_figures(study: str) -> tuple[str, ...]:
+    """Return the SI figures of a study's chunks, in the main layout."""
+    return (
+        "si-results-development",
+        *(f"si-decomposition-{chunk}" for chunk in CHUNKS[study]),
+        "si-variants",
+    )
+
+
 FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
     "synthetic": {
         "main": ("nowcasts", "results"),
         "si": (
-            "si-variants",
+            *_chunk_figures("synthetic"),
             "si-nowcasts",
             "si-factors",
             "si-factors-log",
@@ -88,37 +111,50 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
     "germany": {
         "main": ("nowcasts", "results", "hub"),
         "si": (
-            "si-variants",
+            *_chunk_figures("germany"),
             "si-nowcasts",
             "si-places",
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
             "si-results-daily",
+            "si-hub-development",
             "si-hub-pairwise",
         ),
     },
     "ebola": {
         "main": ("nowcasts", "results", "hub"),
         "si": (
-            "si-variants",
+            *_chunk_figures("ebola"),
             "si-nowcasts",
             "si-places",
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
             "si-results-crps",
+            "si-hub-development",
+            "si-hub-crps",
+            "si-hub-energy",
         ),
     },
 }
 """Figure names of each study, for the main text and the SI.
 
-`results` shows our models and `si-variants` their variants, in the same
-layout (`paperfigs.rows.ours_figure`); a case study's `hub` shows every hub
-model with the random walk nowcast and the fine-tuned model
+`results` shows our models, one row each and one panel per metric
+(`paperfigs.rows.ours_figure`), and a case study's `hub` every hub model
+with the random walk nowcast and the fine-tuned model
 (`paperfigs.rows.hub_figure`), scored as that hub did
-(`paperfigs.rows.HUB_METHODS`). Germany's `si-hub-pairwise` checks it by
-pairwise relative skill, as the German hub's appendix did."""
+(`paperfigs.rows.HUB_METHODS`). Both show the study's held-out chunks in
+a paper run and its development chunks in a development build
+(`paperfigs.rows.shown_chunks`). In the SI, in the same layout:
+`si-results-development` and a case study's `si-hub-development` show
+the development chunks in every run; `si-decomposition-<chunk>` shows one
+chunk with the relative WIS stacked from its parts; `si-variants` shows
+the variants of our models; Germany's `si-hub-pairwise` checks the hub
+figure by pairwise relative skill, as the German hub's appendix did; and
+the Ebola study's `si-hub-crps` and `si-hub-energy` score the models'
+sample trajectories by the fair CRPS and, jointly over places, by the
+fair energy score (`paperfigs.rows.joint_figure`)."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -202,7 +238,7 @@ def _figures(
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
     variant_scores: pd.DataFrame | None = None,
-    note: str = "",
+    prospective: pd.Timestamp | None = None,
 ) -> dict[str, Figure]:
     # The main text and the other SI figures score the hub's target.
     hub = HUB_TARGETS.get(study)
@@ -210,7 +246,6 @@ def _figures(
         scores if variant_scores is None else variant_scores, hub
     )
     crps = None if crps_scores is None else rows_of_target(crps_scores, hub)
-    daily_fc = rows_of_target(forecasts, DAILY)
     daily_sc = rows_of_target(scores, DAILY)
     forecasts = rows_of_target(forecasts, hub)
     scores = rows_of_target(scores, hub)
@@ -230,91 +265,77 @@ def _figures(
         else shown_fc
     )
     origins = pick_origins(pool, int(nowcasts["origins"]), seed)
-    # Every row figure: the study, its split and whether the run is the
-    # paper run, whose rows without a split are the held-out part.
+    # Every row figure: the study, the first origin of its second chunk
+    # (the German test period, the Ebola rounds the fine-tuned model was
+    # submitted to) and whether the run is the paper run.
     parts: dict[str, Any] = {
         "study": study,
-        "split": split,
+        "split": prospective if study == "ebola" else split,
         "held_out_run": held_out_run,
-        "note": note,
     }
     factors = _factors(locations) if study == "synthetic" else None
-    # The SI's fair-CRPS view of the draws, with every model.
-    extra = {}
-    if "si-results-crps" in figure_names(study, "si"):
-        every = model_order(drop_checkpoints(scores)["model"].unique())
-        extra["si-results-crps"] = (
-            ours_figure(
-                None,
-                None,
-                drop_checkpoints(crps),
-                models=every,
-                nowcast=False,
-                factors=factors,
-                **parts,
-            )
-            if crps is not None and not crps.empty
-            else _pending("Fair-CRPS scores are pending.")
+    main = drop_checkpoints(scores)
+    none = main.iloc[:0]
+    # The same layout in the SI: the development chunks, each chunk with
+    # the relative WIS stacked from its parts, and our models' variants.
+    extra = {
+        f"si-decomposition-{chunk}": ours_figure(
+            main, chunks=[chunk], style="bars", **parts
         )
+        for chunk in CHUNKS[study]
+    }
+    extra["si-results-development"] = ours_figure(
+        main, chunks=DEVELOPMENT[study], **parts
+    )
     extra["si-variants"] = ours_figure(
-        None,
-        None,
-        drop_checkpoints(variants),
-        models=VARIANTS,
-        nowcast=False,
-        factors=factors,
-        **parts,
+        drop_checkpoints(variants), models=VARIANTS, **parts
     )
-    reference = REFERENCE if REFERENCE in set(scores["model"]) else baseline
-    rel = (
-        relative_scores(drop_checkpoints(scores), baseline=reference)
-        .set_index("model")["rel_score"]
-        .to_dict()
-    )
-
+    if "si-results-crps" in figure_names(study, "si"):
+        # The SI's fair views of the draws: every model of ours by the
+        # fair CRPS, and the hub's figure by the fair CRPS and, jointly
+        # over places, by the fair energy score.
+        every = model_order(main["model"].unique())
+        scored = none if crps is None else drop_checkpoints(crps)
+        extra["si-results-crps"] = ours_figure(scored, models=every, **parts)
+        extra["si-hub-crps"] = hub_figure(scored, **parts)
+        extra["si-hub-energy"] = _energy_figure(
+            drop_checkpoints(forecasts),
+            truth,
+            parts,
+            run=crps is not None and not crps.empty,
+        )
     # Without a shown model's forecasts there is no origin to draw, and
     # the nowcast panels say what they wait on.
     waiting = f"Waiting on forecasts of {', '.join(nowcasts['models'][study])}."
 
-    def ours(location: str) -> Figure:
-        # Our models, with their nowcasts at the shown origins of one place
-        # against the truth, one facet per model, where there are any.
-        return ours_figure(
-            drop_checkpoints(forecasts),
-            observations,
-            drop_checkpoints(scores),
-            models=models,
-            location=location,
-            origins=origins,
-            truth=truth,
-            nowcast=bool(origins),
-            factors=factors,
-            **parts,
-        )
+    # Every model overlaid on one series a panel, in the row order of the
+    # results figure: a panel per origin of one place, or per place.
+    shown = [m for m in OURS if m in models] or list(models)
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
             return _pending(waiting)
-        rows = [(o, location, stratum, f"origin {o:%Y-%m-%d}") for o in origins]
-        return nowcast_panels(forecasts, observations, truth, models, rows, rel)
+        rows = [(o, location, stratum, f"{o:%-d %b %Y}") for o in origins]
+        return nowcast_overlay(
+            forecasts, observations, truth, shown, rows, sharey=True
+        )
 
     def by_place(places: list[tuple[str, str, str]]) -> Figure:
         if not origins:
             return _pending(waiting)
         rows = _place_rows(truth, places, origins, nowcasts)
-        return nowcast_panels(forecasts, observations, truth, models, rows, rel)
+        return nowcast_overlay(forecasts, observations, truth, shown, rows)
 
     if study == "synthetic":
         # Outbreaks are many, so scores break down by scenario factor.
         # The fine-tune's checkpoints are left out.
         assert factors is not None
-        main = drop_checkpoints(scores)
         panels_ = pick_outbreaks(
             locations, nowcasts["factors"], int(nowcasts["outbreaks"]), seed
         )
         return extra | {
             "nowcasts": by_origin(panels_[0][0]),
-            "results": ours(panels_[0][0]),
+            "results": ours_figure(main, **parts),
             "si-nowcasts": by_place(panels_),
             "si-factors": si_scores_by_factor(main, factors, baseline),
             "si-factors-log": si_scores_by_factor(
@@ -323,30 +344,23 @@ def _figures(
             "si-wis-over-time": si_wis_over_time(main),
         }
     national = _national(study, forecasts, nowcasts)
-    daily = {}
-    if study == "germany":
-        daily["si-hub-pairwise"] = hub_figure(
-            drop_checkpoints(scores), method="pairwise", **parts
+    daily = {
+        "si-hub-development": hub_figure(
+            main, chunks=DEVELOPMENT[study], **parts
         )
-        daily["si-results-daily"] = (
-            ours_figure(
-                None,
-                None,
-                daily_sc,
-                models=model_order(daily_sc["model"].unique()),
-                nowcast=False,
-                **parts,
-            )
-            if not daily_fc.empty
-            else _pending("Daily-target rows are pending.")
+    }
+    if study == "germany":
+        daily["si-hub-pairwise"] = hub_figure(main, method="pairwise", **parts)
+        daily["si-results-daily"] = ours_figure(
+            daily_sc, models=model_order(daily_sc["model"].unique()), **parts
         )
     return (
         extra
         | daily
         | {
             "nowcasts": by_origin(national),
-            "results": ours(national),
-            "hub": hub_figure(drop_checkpoints(scores), **parts),
+            "results": ours_figure(main, **parts),
+            "hub": hub_figure(main, **parts),
             "si-nowcasts": by_place(other_places(forecasts, national)),
             "si-places": si_place_dots(scores, models, baseline),
             "si-location-horizon": si_scores_by_location_horizon(
@@ -376,7 +390,7 @@ def write_figures(
     baseline: str,
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
-    note: str = "",
+    prospective: pd.Timestamp | None = None,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
@@ -405,11 +419,11 @@ def write_figures(
         `score_forecasts(..., samples="crps")` of the forecasts, for the
         `si-results-crps` of a study in `FAIR_STUDIES`.
     held_out_run : bool
-        Whether the run is the paper run, whose rows without a split are
-        the held-out part of each figure.
-    note : str
-        A line at the foot of the results and hub figures, such as the
-        fine-tuned model's checkpoint (`paperpipe.config.checkpoint_note`).
+        Whether the run is the paper run, whose results figures show the
+        held-out chunks.
+    prospective : pandas.Timestamp, optional
+        The first Ebola round the fine-tuned model was submitted to, which
+        splits the Ebola rounds into development and test.
 
     Returns
     -------
@@ -439,7 +453,7 @@ def write_figures(
             crps_scores,
             held_out_run,
             variant_scores,
-            note,
+            prospective,
         )
         for part, folder in dirs.items():
             folder.mkdir(parents=True, exist_ok=True)
@@ -451,6 +465,37 @@ def write_figures(
                 plt.close(figs[name])
                 written.append(path)
     return written
+
+
+def _energy_figure(
+    forecasts: pd.DataFrame,
+    truth: pd.DataFrame,
+    parts: Mapping[str, Any],
+    run: bool,
+) -> Figure:
+    """Return the hub's figure by the fair energy score over places.
+
+    Of the hub's models and ours of the figure against the hub that give
+    sample trajectories, each pair scored on the places both forecast
+    (`paperfigs.joint.place_energy`), by chunk. Empty unless `run`.
+    """
+    study = parts["study"]
+    if not run:
+        return joint_figure({}, study=study)
+    fc = forecasts.loc[forecasts["sample_id"].notna()]
+    fc = fc.loc[fc["model"].isin(hub_models(list(fc["model"].unique())))]
+    fc = label_chunks(
+        attach_truth(fc, truth), study, parts["split"], parts["held_out_run"]
+    )
+    shown = shown_chunks(study, parts["held_out_run"])
+    fc = fc.loc[fc["chunk"].isin(shown)]
+    pairs = place_energy(fc)
+    chunk = label_chunks(pairs, study, parts["split"], parts["held_out_run"])[
+        "chunk"
+    ]
+    skill = {c: pairwise_joint(pairs.loc[chunk == c], REFERENCE) for c in shown}
+    skill["all"] = pairwise_joint(pairs, REFERENCE, by_horizon=False)
+    return joint_figure(skill, round_cover(fc), study=study, chunks=shown)
 
 
 def _pending(note: str) -> Figure:
