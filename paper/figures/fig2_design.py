@@ -565,6 +565,16 @@ def build() -> str:
             ex = LEAF_X + LEAF_W if right else B_X
             if model == RN:
                 ex = B_X + 4.5
+            # A stripe in the model's colour where its links leave.
+            if model != RN:
+                g.rect(
+                    ex - 3 if right else ex,
+                    y + 2,
+                    3,
+                    h - 4,
+                    fill=COLOURS[model],
+                    rx=1,
+                )
             for key in mine:
                 py, lx = ports[key], lanes[key]
                 turn = r if right else -r
