@@ -40674,7 +40674,7 @@ otherwise keeps its own.</p>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--real-training"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">Path</span><span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--held-out-seeds"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--outbreaks"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">ft</span><span class="o">.</span><span class="n">PREFIXES</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
-    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--holdout"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">150</span><span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--holdout"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">80</span><span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--learning-rate"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="n">LEARNING_RATE</span><span class="p">)</span>
     <span class="c1"># Sources to train on: weekly, daily, and 3-day blocks summed from the</span>
     <span class="c1"># daily triangle; one of them trains an adapter for it alone.</span>
@@ -41038,7 +41038,7 @@ slot if saved before, else an empty one, else the oldest, so the
 <p><code>key</code> holds everything the cut depends on: the outbreaks, seeds,
 settings and code. Blocks saved under the same key are loaded, so a
 restart or the next segment skips the cut (about 20 minutes on the
-CPU for 90 outbreaks); otherwise <code>cut()</code>'s are saved with the key.</p>
+CPU for the held-out set); otherwise <code>cut()</code>'s are saved with the key.</p>
 
 
             <details class="mkdocstrings-source">
@@ -41073,7 +41073,7 @@ CPU for 90 outbreaks); otherwise <code>cut()</code>'s are saved with the key.</p
 <span class="sd">    `key` holds everything the cut depends on: the outbreaks, seeds,</span>
 <span class="sd">    settings and code. Blocks saved under the same key are loaded, so a</span>
 <span class="sd">    restart or the next segment skips the cut (about 20 minutes on the</span>
-<span class="sd">    CPU for 90 outbreaks); otherwise `cut()`'s are saved with the key.</span>
+<span class="sd">    CPU for the held-out set); otherwise `cut()`'s are saved with the key.</span>
 <span class="sd">    """</span>
     <span class="n">key</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">key</span><span class="p">))</span>
     <span class="n">path</span><span class="p">,</span> <span class="n">saved</span> <span class="o">=</span> <span class="n">out</span> <span class="o">/</span> <span class="n">HELD_OUT_BLOCKS</span><span class="p">,</span> <span class="n">out</span> <span class="o">/</span> <span class="n">HELD_OUT_KEY</span>
