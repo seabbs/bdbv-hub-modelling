@@ -67,7 +67,7 @@ from paperfigs.scores import (
     relative_scores,
     summarise_scores,
 )
-from paperfigs.style import model_order, theme
+from paperfigs.style import model_order, save_figure, theme
 from paperfigs.truth import attach_truth
 from paperpipe.meta import DUMMY_LABEL
 
@@ -461,7 +461,7 @@ def write_figures(
                 path = folder / f"{study}-{name}.png"
                 if dummy:
                     _mark_dummy(figs[name])
-                figs[name].savefig(path, dpi=200)
+                save_figure(figs[name], path)
                 plt.close(figs[name])
                 written.append(path)
     return written

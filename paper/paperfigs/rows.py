@@ -82,7 +82,7 @@ from paperfigs.scores import (
     shared_forecasts,
     summarise_scores,
 )
-from paperfigs.style import INK, MODEL_ORDER, model_style
+from paperfigs.style import INK, MODEL_ORDER, TYPE, WIDTH_IN, model_style
 
 __all__ = [
     "BOTH",
@@ -180,16 +180,24 @@ BOTH: Final = ("ebola",)
 two markers on each row: the Ebola rounds are few, and those before the
 fine-tuned model's first submission are most of them."""
 
-_WIDTH_IN: Final = 7.2
-"""Figure width in inches, a full text width."""
+_WIDTH_IN: Final = WIDTH_IN
+"""Figure width in inches."""
 
-_ROW_IN: Final = 0.29
+_ROW_IN: Final = 0.36
 """Height of one model row, in inches."""
 
 _GAP_IN: Final = 0.17
 """Space between panels, in inches."""
 
-_SIZE: Final = {"name": 8.0, "tick": 7.0, "head": 7.5, "letter": 9.0}
+_KEY_IN: Final = 0.2
+"""Room right of a panel for the key of its within-row scale, in inches."""
+
+_SIZE: Final = {
+    "name": TYPE["text"],
+    "tick": TYPE["text"],
+    "head": TYPE["text"],
+    "letter": TYPE["letter"],
+}
 """Type sizes in points: model names, tick labels, panel labels, letters."""
 
 _SWING: Final = 0.4
@@ -413,6 +421,7 @@ class _Panel:
     width: float
     draw: Callable[[Axes], None]
     slanted: bool = False
+    keyed: bool = False
 
 
 def _text_in(text: str, size: float, weight: str = "normal") -> float:
@@ -567,7 +576,7 @@ def _stack(
             xytext=(2.5, 0),
             textcoords="offset points",
             va="center",
-            fontsize=_SIZE["tick"] - 0.5,
+            fontsize=_SIZE["tick"],
             color=INK["text"],
             bbox={"fc": "white", "ec": "none", "pad": 0.6},
             zorder=5,
@@ -649,7 +658,7 @@ def _spark(
                 textcoords="offset points",
                 va="center",
                 ha="left",
-                fontsize=_SIZE["tick"] - 1.0,
+                fontsize=_SIZE["tick"],
                 color=INK["muted"],
                 annotation_clip=False,
             )
@@ -758,17 +767,18 @@ def _grid_figure(
     )
     slanted = any(p.slanted for p in panels)
     left = 0.04 + name_in + 0.1
-    right = 0.26
     top = 0.42
     bottom = (0.6 if slanted else 0.36) + (0.2 if handles else 0.0)
     body = max(n, 1) * _ROW_IN
     height = top + body + bottom
     fig = plt.figure(figsize=(_WIDTH_IN, height))
-    room = _WIDTH_IN - left - right - _GAP_IN * (len(panels) - 1)
+    after = [_GAP_IN + (_KEY_IN if p.keyed else 0.0) for p in panels]
+    right = 0.08 + (_KEY_IN if panels[-1].keyed else 0.0)
+    room = _WIDTH_IN - left - right - sum(after[:-1])
     # Each panel is at least as wide as its label, less the gap beside
     # it; what is left is shared by the panels' weights.
     least = [
-        max(_text_in(p.label, _SIZE["head"]) + 0.14 - 0.6 * _GAP_IN, 0.3)
+        max(_text_in(p.label, _SIZE["head"]) + 0.17 - 0.6 * _GAP_IN, 0.3)
         for p in panels
     ]
     weights = [p.width for p in panels]
@@ -786,7 +796,7 @@ def _grid_figure(
         ax = fig.add_axes(
             (x / _WIDTH_IN, bottom / height, w / _WIDTH_IN, body / height)
         )
-        x += w + _GAP_IN
+        x += w + after[k]
         ax.set_gid("rows" if k == 0 else panel.key)
         ax.grid(False)
         if panel.key != "n":
@@ -815,7 +825,7 @@ def _grid_figure(
             letter,
             (0, 1),
             xycoords="axes fraction",
-            xytext=(-1, 24),
+            xytext=(-1, 24.6),
             textcoords="offset points",
             va="top",
             ha="left",
@@ -828,7 +838,7 @@ def _grid_figure(
             panel.label,
             (0, 1),
             xycoords="axes fraction",
-            xytext=(9, 23.5),
+            xytext=(11.5, 23.5),
             textcoords="offset points",
             va="top",
             ha="left",
@@ -838,6 +848,7 @@ def _grid_figure(
             annotation_clip=False,
             gid="panel-label",
         )
+    _clear_ticks(fig)
     if handles:
         fig.legend(
             handles=list(handles),
@@ -850,6 +861,38 @@ def _grid_figure(
             borderaxespad=0.2,
         )
     return fig
+
+
+def _clear_ticks(fig: Figure) -> None:
+    """Hide x tick labels that would touch one already kept.
+
+    Each panel keeps its reference value's label first (1, or 0 on a
+    signed axis), then the others from the outside in.
+    """
+    fig.canvas.draw()
+    for ax in fig.axes:
+        labels = [
+            t
+            for t in ax.get_xticklabels()
+            if t.get_text() and t.get_rotation() == 0
+        ]
+        boxes = {id(t): t.get_window_extent() for t in labels}
+        first = [t for t in labels if t.get_text() in ("1", "0")]
+        rest = [t for t in labels if t not in first]
+        outside_in = [
+            rest[i // 2] if i % 2 == 0 else rest[-1 - i // 2]
+            for i in range(len(rest))
+        ]
+        kept: list = []
+        for t in [*first, *outside_in]:
+            b = boxes[id(t)]
+            if any(
+                b.x0 < boxes[id(k)].x1 + 1 and boxes[id(k)].x0 < b.x1 + 1
+                for k in kept
+            ):
+                t.set_visible(False)
+            else:
+                kept.append(t)
 
 
 def _horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:
@@ -955,7 +998,9 @@ def _by_panels(
         _spark(ax, htables, order, line=True)
         ax.set_xlabel(f"Horizon ({unit})", fontsize=_SIZE["tick"], labelpad=2)
 
-    out.append(_Panel("hz", f"Relative {name}\nby horizon", 1.15, horizon))
+    out.append(
+        _Panel("hz", f"Relative {name}\nby horizon", 1.0, horizon, keyed=True)
+    )
     with_l = [_levels(p, study) for p in parts]
     lcats = _cats(with_l, "level") if with_l else []
     if len(lcats) > 1:
@@ -974,6 +1019,7 @@ def _by_panels(
                 0.3 + 0.2 * len(lcats),
                 level,
                 slanted=True,
+                keyed=True,
             )
         )
     return out
@@ -1085,7 +1131,7 @@ def ours_figure(
     def bias(ax: Axes) -> None:
         _dots(ax, [s["bias"] for s in summaries], order, at=0.0)
 
-    wide = 1.45 if style == "bars" else 1.0
+    wide = 1.45 if style == "bars" else 1.2
     panels = [
         _Panel("rel", f"Relative\n{name}", wide, relative("value")),
         _Panel(
@@ -1205,7 +1251,7 @@ def hub_figure(
             _Panel(
                 "rounds",
                 "Rounds\nforecast",
-                min(0.5 + 0.09 * cover.shape[1], 1.6),
+                min(0.9 + 0.09 * cover.shape[1], 1.8),
                 rounds,
             )
         )
@@ -1284,7 +1330,13 @@ def joint_figure(
 
     panels = [
         _Panel("rel", "Relative\nenergy score", 1.3, relative),
-        _Panel("hz", "Relative energy\nscore by horizon", 1.3, horizon),
+        _Panel(
+            "hz",
+            "Relative energy\nscore by horizon",
+            1.3,
+            horizon,
+            keyed=True,
+        ),
     ]
     if cover is not None and not cover.empty:
 
