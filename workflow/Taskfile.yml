@@ -187,7 +187,7 @@ tasks:
 
   publish-hf:
     dir: ..
-    desc: "Publish checkpoint CK (for example CK=n4800) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN and [huggingface] repo); a checkpoint not saved yet is never trained"
+    desc: "Publish checkpoint CK (for example CK=n6400) of RUN (finetuned by default) to the Hugging Face Hub: a dry run writing <ROOT>/runs/<RUN>/train/<CK>/huggingface/ only, unless UPLOAD=true (needs HF_TOKEN and [huggingface] repo); a checkpoint not saved yet is never trained"
     requires:
       vars: [CK]
     vars:

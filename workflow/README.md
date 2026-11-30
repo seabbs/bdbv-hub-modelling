@@ -29,7 +29,7 @@ High level, one Taskfile task per target:
 | `task workflow:push ROUNDS="19 18"` | `push` | a helping host's batches, pushed to the rounds host | the rounds host |
 | `task workflow:finetune` | `finetune` | every checkpoint prefix of each run in `train_runs` | no |
 | `task workflow:publish` | `publish` | verify and stage each checkpoint locally | no |
-| `task workflow:publish-hf CK=n4800` | `publish_hf` | one checkpoint's Hugging Face Hub folder, uploaded only with `UPLOAD=true` (`RUN`, `finetuned` by default) | the Hub, with `UPLOAD=true` |
+| `task workflow:publish-hf CK=n6400` | `publish_hf` | one checkpoint's Hugging Face Hub folder, uploaded only with `UPLOAD=true` (`RUN`, `finetuned` by default) | the Hub, with `UPLOAD=true` |
 | `task workflow:score` | `score` | score each released checkpoint | no |
 | `task workflow:land` | `land` | commit the score tables to `evidence/` and push | git push |
 | `task paper` | `development` or `paper`, then `render` | the paper (section 7) | no |

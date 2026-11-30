@@ -32,7 +32,7 @@ def test_every_study_figure_made_is_read() -> None:
         for name in names
     }
     # The fine-tuning size figure is made only while main's text reads it
-    # (TRANSITIONAL, #1296).
+    # (TRANSITIONAL).
     made -= {("si", "synthetic", "si-finetune-size")}
     assert made <= read, sorted(made - read)
 
@@ -40,7 +40,7 @@ def test_every_study_figure_made_is_read() -> None:
 def test_the_joint_tables_the_paper_reads_are_the_joint_studies() -> None:
     read = set(re.findall(r"build/tables/main/(\w+)-joint\.md", TEXT))
     # A subset while the synthetic joint table is transitional; equality
-    # again once #1296 removes it.
+    # again once the transitional outputs go.
     assert read <= set(JOINT_STUDIES)
 
 
@@ -48,7 +48,7 @@ def test_transitional_outputs_are_only_those_main_s_text_reads() -> None:
     # The synthetic runner forecasts the final checkpoint only, and the
     # design scores trajectories jointly for the Ebola hub only; the
     # fine-tuning size figure and the synthetic joint table stay only
-    # while main's paper text reads them (#1296).
+    # while main's paper text reads them.
     assert "ebola" in JOINT_STUDIES
     assert set(JOINT_STUDIES) - {"ebola"} <= {"synthetic"}
     assert "si-finetune-size" in FIGURES["synthetic"]["si"]

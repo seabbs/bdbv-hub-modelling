@@ -1,4 +1,4 @@
-"""Each checkpoint's WIS on its run's validation simulations (#1292).
+"""Each checkpoint's WIS on its run's validation simulations.
 
 A fine-tuning run's checkpoints are scored on the run's held-out
 (validation) simulations as the paper scores its studies: the synthetic

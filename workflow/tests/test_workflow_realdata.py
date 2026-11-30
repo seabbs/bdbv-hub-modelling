@@ -84,7 +84,7 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
     assert jobs["run_table"] == 1
     assert jobs["german_report"] == 1
     # The reported checkpoint, its lowest held-out loss, is chosen once
-    # every checkpoint is saved; it is released once chosen (#1292).
+    # every checkpoint is saved; it is released once chosen.
     assert jobs["select_checkpoint"] == 1
     # No simulations of its own: any are the fine-tuned run's, whose
     # final checkpoint sets its steps

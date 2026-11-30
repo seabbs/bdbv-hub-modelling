@@ -187,7 +187,7 @@ def test_fine_tuned_rows_wait_for_a_checkpoint_of_the_final_run() -> None:
 
 def test_a_paper_run_needs_the_reported_checkpoint() -> None:
     # A paper run never leaves the fine-tuned models out because the
-    # final run's checkpoint is not yet selected (#1292).
+    # final run's checkpoint is not yet selected.
     from paperpipe.config import check_finetuned
 
     waiting = {"final_run": "runs/finetuned", "finetuned_record": None}

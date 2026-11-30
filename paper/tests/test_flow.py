@@ -73,7 +73,7 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     config["germany"]["config"] = str(germany)
     root = tmp_path / "root"
     # An older saved checkpoint is never what the paper loads: each run's
-    # reported checkpoint is the one its selection record names (#1292).
+    # reported checkpoint is the one its selection record names.
     older = root / "runs" / "finetuned" / "train" / "n800"
     (older / "finetuned-ckpt").mkdir(parents=True)
     (older / "settings.json").write_text('{"hash": "abc123"}')
@@ -543,7 +543,7 @@ def test_each_paper_run_has_a_progress_figure_from_its_own_tables() -> None:
     for run in runs:
         files = flow.progress_files(run)
         # Simulated runs' checkpoints are also scored on their validation
-        # simulations (#1292); the real-data run has none.
+        # simulations; the real-data run has none.
         validation = {"validation"} if run != "realdata" else set()
         assert set(files) == {
             "loss",

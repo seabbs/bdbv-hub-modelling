@@ -152,7 +152,7 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
 
 def test_over_reporting_rates_are_a_few_percent_and_bounded(grid):
     # Errors are Poisson(rate x count), withdrawn later: a rate above 0.5
-    # would withdraw more than half the final count (#1293). Bremen-like
+    # would withdraw more than half the final count. Bremen-like
     # over-reporting comes from the bursts instead.
     rate = draws.draw_setting(grid, "revise_over", draws.generator(2), 50_000)
     assert 0.005 < np.median(rate) < 0.03

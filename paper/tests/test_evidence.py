@@ -493,7 +493,7 @@ def test_the_pairing_change_waits_on_its_rows(tmp_path) -> None:
     pairing = out["evidence"]["pairing"]["randomwalknowcast"]
     assert pairing["national_crps"] == "(not yet available)"
     assert set(out["evidence"]["pairing"]) == {"randomwalknowcast"}
-    # `randomwalk` only as a transitional not-yet key (#1296).
+    # `randomwalk` only as a transitional not-yet key.
     assert set(out["evidence"]["rho"]) == {"randomwalknowcast", "randomwalk"}
     assert (
         out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
@@ -541,7 +541,7 @@ def test_rho_p_is_quoted_once_its_rows_exist(tmp_path) -> None:
         paths, tmp_path / "si", tmp_path / "fig", tmp_path / "e.yml"
     )
     assert out["evidence"]["rho"]["randomwalknowcast"]["rho_p"] == 0.6
-    # `randomwalk` is never computed, only a transitional key (#1296).
+    # `randomwalk` is never computed, only a transitional key.
     assert (
         out["evidence"]["rho"]["randomwalk"]["rho_p"] == "(not yet available)"
     )
@@ -775,7 +775,7 @@ def test_each_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
 
 
 def test_each_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:
-    # Once selected (#1292), each run is compared at its own reported
+    # Once selected, each run is compared at its own reported
     # checkpoint, its lowest held-out loss, not the last shared one.
     from paperpipe.evidence import ablation_numbers
 

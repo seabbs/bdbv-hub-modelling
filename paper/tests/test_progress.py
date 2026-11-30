@@ -159,7 +159,7 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
 
 
 def test_the_reported_checkpoint_is_marked() -> None:
-    # The checkpoint the run reports, its lowest held-out loss (#1292).
+    # The checkpoint the run reports, its lowest held-out loss.
     fig = progress_figure(
         _loss(), _horizons(), _seven_day(), None, run="finetuned", reported=100
     )
@@ -217,7 +217,7 @@ def _validation() -> pd.DataFrame:
 
 
 def test_the_validation_wis_is_drawn_by_checkpoint() -> None:
-    # Each checkpoint's WIS on the validation simulations (#1292), by
+    # Each checkpoint's WIS on the validation simulations, by
     # part of the horizons, relative to zero-shot.
     fig = progress_figure(
         _loss(), _horizons(), _seven_day(), None, validation=_validation()

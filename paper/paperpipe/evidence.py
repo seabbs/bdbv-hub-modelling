@@ -685,7 +685,7 @@ walk submitted to the Ebola hub (`randomwalk` is not submitted)."""
 TRANSITIONAL_RHO: Final = {
     "randomwalk": {"rho_p": NOT_YET, "fallback": NOT_YET}
 }
-"""TRANSITIONAL (#1296): rho keys main's paper text still reads; no study
+"""TRANSITIONAL: rho keys main's paper text still reads; no study
 makes them, so they read as not yet available."""
 
 QUOTED: Final = {
@@ -935,7 +935,7 @@ def ablation_numbers(
     `rel`), as a signed percentage, with the ablation's simulations as
     `<name>_simulations` and which checkpoints they are as
     `<name>_checkpoint`. Once runs are `selected` (each run's reported
-    checkpoint, by its simulations; #1292), each run is taken at its own
+    checkpoint, by its simulations), each run is taken at its own
     reported checkpoint (`REPORTED`), and an ablation whose run or the
     live run is not yet selected reads `NOT_YET`. With no selections at
     all, while the runs train, both are taken at the most simulations

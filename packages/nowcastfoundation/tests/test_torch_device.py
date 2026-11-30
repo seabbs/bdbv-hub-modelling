@@ -19,7 +19,7 @@ def test_the_device_is_configured_never_picked(monkeypatch):
 
 
 def test_a_cuda_device_without_its_driver_stops_before_training():
-    # The trainer names the missing driver library at once (#1084), not
+    # The trainer names the missing driver library at once, not
     # after loading its blocks; a probe stands in for torch.cuda.
     with pytest.raises(RuntimeError, match=r"libcuda\.so\.1"):
         chronos2.check_cuda("cuda", lambda: False)

@@ -688,7 +688,7 @@ def test_each_location_level_can_be_picked_or_cleared_at_once(tmp_path):
 
 
 def test_the_horizon_control_names_its_parts_as_the_paper():
-    # The nowcast and forecast choices carry labels.HORIZON_PARTS (#1292).
+    # The nowcast and forecast choices carry labels.HORIZON_PARTS.
     from nowcasteval import labels
 
     got = page.range_choices({"all": (None, None), "nowcast": (None, 0)})
@@ -700,7 +700,7 @@ def test_the_horizon_control_names_its_parts_as_the_paper():
 
 def test_the_tables_give_the_validation_wis_with_a_horizon_switch(tmp_path):
     # Each checkpoint's WIS on the validation simulations
-    # (reports/validation-scores.csv), by part of the horizons (#1292).
+    # (reports/validation-scores.csv), by part of the horizons.
     from nowcasteval import labels
 
     machine = _machine(tmp_path)

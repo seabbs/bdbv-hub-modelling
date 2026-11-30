@@ -116,7 +116,7 @@ def test_placement_takes_the_group_worker_or_the_first_that_fits():
 
 
 def test_the_train_worker_keeps_the_trainer_s_cores():
-    # #1129: as `side_cores` under COMPUTE=single, the jobs beside the
+    # As `side_cores` under COMPUTE=single, the jobs beside the
     # trainer share the train worker's cores less the trainer's, and the
     # trainer's own threads are not kept twice.
     budget = {"cores": 16, "mem_mb": 64000, "gpu": 1, "trainer_cores": 4}
@@ -135,7 +135,7 @@ def test_the_train_worker_keeps_the_trainer_s_cores():
     assert compute.fits(trainer, budget, [side])
     # With the trainer running: the side jobs still have their 12.
     assert compute.fits(side, budget, [trainer])
-    # A record placed before #1129 has no `side_cores` and claims none.
+    # An older record has no `side_cores` and claims none.
     assert compute.fits(side, budget, [{"cores": 2, "mem_mb": 0, "gpu": 0}])
     # A worker with nothing kept is as before.
     plain = {k: v for k, v in budget.items() if k != "trainer_cores"}

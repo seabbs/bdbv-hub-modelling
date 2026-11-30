@@ -1,4 +1,4 @@
-"""The local dry run of the fine-tuned Chronos-2 track (#241)."""
+"""The local dry run of the fine-tuned Chronos-2 track."""
 
 import subprocess
 from pathlib import Path

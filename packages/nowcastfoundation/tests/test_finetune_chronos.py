@@ -189,7 +189,7 @@ def test_an_empty_batch_is_done_with_no_simulations(tmp_path):
 
 
 def test_training_never_stops_early():
-    # Every run trains to its full budget (#1292): no stopping rule or
+    # Every run trains to its full budget: no stopping rule or
     # option is left.
     from nowcastfoundation.finetune import stream
 

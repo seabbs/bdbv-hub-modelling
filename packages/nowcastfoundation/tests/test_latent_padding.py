@@ -94,7 +94,7 @@ def test_padded_r_keeps_its_days(relation: str) -> None:
 
     place = np.array([0, 0, 1, 2])
     # A whole latent run, so to RTOL: XLA may round the longer array's
-    # ops differently in the last bit on another platform (#1070).
+    # ops differently in the last bit on another platform.
     np.testing.assert_allclose(
         run(place_rt(n).sample, n + PAD, place=place)[:n],
         run(place_rt(None).sample, n, place=place),

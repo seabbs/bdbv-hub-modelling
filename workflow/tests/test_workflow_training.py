@@ -183,7 +183,7 @@ def test_the_main_run_promotes_its_reported_checkpoint_once_chosen(
     tmp_path: Path,
 ) -> None:
     # Newest while it trains; its lowest held-out loss once selected
-    # (nowcastfoundation.selection, #1292).
+    # (nowcastfoundation.selection).
     import json
 
     from nowcastfoundation import selection
@@ -227,7 +227,7 @@ def test_validation_scores_read_the_validation_round_never_the_test_seeds(
     tmp_path: Path,
 ) -> None:
     # Each checkpoint's WIS is on the run's validation simulations; the
-    # test round and the paper's held-out seeds are never scored (#1292).
+    # test round and the paper's held-out seeds are never scored.
     import yaml
 
     t = _training(tmp_path)

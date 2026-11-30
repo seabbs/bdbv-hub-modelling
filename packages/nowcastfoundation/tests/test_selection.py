@@ -1,4 +1,4 @@
-"""The reported checkpoint: the lowest held-out loss of a run's (#1292)."""
+"""The reported checkpoint: the lowest held-out loss of a run's checkpoints."""
 
 import json
 import subprocess

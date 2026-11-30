@@ -77,7 +77,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-factors",
             "si-factors-log",
             "si-wis-over-time",
-            # TRANSITIONAL (#1296): main's paper text still reads it.
+            # TRANSITIONAL: main's paper text still reads it.
             "si-finetune-size",
             "si-results-crps",
         ),
@@ -109,7 +109,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 
 JOINT_STUDIES: Final = ("synthetic", "ebola")
 """Studies whose sample trajectories are also scored jointly: the Ebola
-hub, whose submissions are trajectories, and (TRANSITIONAL, #1296) the
+hub, whose submissions are trajectories, and (TRANSITIONAL) the
 synthetic study, whose joint table main's paper text still reads."""
 
 MAIN_TABLES: Final = ("scores",)

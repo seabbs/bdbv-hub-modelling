@@ -270,8 +270,8 @@ def test_every_workflow_task_is_in_the_readme():
     ],
 )
 def test_the_manual_release_steps_are_dry_runs_by_default(task, has, lacks):
-    # Publishing to the Hugging Face Hub (#969) and the fine-tuned
-    # Chronos-2 hub track (#241) are run by hand: the Hub upload only
+    # Publishing to the Hugging Face Hub and the fine-tuned
+    # Chronos-2 hub track are run by hand: the Hub upload only
     # with UPLOAD=true, and the track always a dry run.
     out = subprocess.run(
         ["task", "--dry", *task],

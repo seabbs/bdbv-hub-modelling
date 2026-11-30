@@ -195,7 +195,7 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
     tmp_path: Path,
 ) -> None:
     # `foundation_real` joins the German test period from the real-data
-    # run's reported checkpoint (its selection, #1292), an input of the
+    # run's reported checkpoint (its selection), an input of the
     # rule, as the `_ft` models load the final run's.
     real = tmp_path / "runs" / "realdata"
     (real / "train").mkdir(parents=True)
@@ -398,7 +398,7 @@ def test_the_workflow_pins_and_records_the_fine_tuned_checkpoint(
     runner = [line for line in log.splitlines() if "run_synthetic.py" in line]
     assert runner
     assert not {w for line in runner for w in line.split()} & set(FINETUNED)
-    # With one, they load its reported checkpoint (its selection, #1292),
+    # With one, they load its reported checkpoint (its selection),
     # whose release record is the runner's and the summary's input.
     run = tmp_path / "run"
     run.mkdir()

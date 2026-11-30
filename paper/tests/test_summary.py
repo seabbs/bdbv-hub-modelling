@@ -176,7 +176,7 @@ def test_summary_gives_the_training_checkpoints_from_the_config(
         "first_rate": "98%",
         "penultimate": "3,200",
         "penultimate_rate": "33%",
-        # Until the run's checkpoint is selected (#1292).
+        # Until the run's checkpoint is selected.
         "reported": "pending",
         "reported_loss": "pending",
     }

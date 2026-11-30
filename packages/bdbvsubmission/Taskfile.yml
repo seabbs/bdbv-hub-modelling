@@ -44,7 +44,7 @@ tasks:
 
   foundation-dry:
     dir: ../..
-    desc: "Dry run of the fine-tuned Chronos-2 hub track (#241) on the open round, as the submit workflow's chronos job runs it, without setting submit = true: the checkpoint pinned (HASH, else finetune.toml's), the plausibility gate and the hub validation; never pushes (output/foundation-dry/)"
+    desc: "Dry run of the fine-tuned Chronos-2 hub track on the open round, as the submit workflow's chronos job runs it, without setting submit = true: the checkpoint pinned (HASH, else finetune.toml's), the plausibility gate and the hub validation; never pushes (output/foundation-dry/)"
     cmds:
       - >-
         HASH={{.HASH}} REFERENCE_DATE={{.REFERENCE_DATE}}

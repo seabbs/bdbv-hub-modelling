@@ -1609,7 +1609,7 @@ def test_a_job_asks_for_its_last_peak(tmp_path):
 
 def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
     # WIS on the run's validation round as the paper scores its studies,
-    # by checkpoint and zero-shot, never on the test seeds (#1292).
+    # by checkpoint and zero-shot, never on the test seeds.
     for n in (250, 500):
         where = tmp_path / "runs" / "finetuned" / "train" / f"n{n}"
         (where / "finetuned-ckpt").mkdir(parents=True)

@@ -108,7 +108,7 @@ def test_revisions_keep_each_reference_days_total() -> None:
 
 def test_revisions_keep_the_report_days() -> None:
     # Reports on Mondays and Thursdays only: the corrections are released
-    # on them too, or on the triangle's last day (#1293).
+    # on them too, or on the triangle's last day.
     design = {
         **DESIGN,
         **_report(report_days="fixed_days"),

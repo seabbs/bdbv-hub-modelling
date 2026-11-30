@@ -66,8 +66,7 @@ def test_the_qc_lists_every_structure_factor():
 
 def test_withdrawals_do_not_count_as_negative_delays(tmp_path):
     # Each day 100 cases on the day and 10 at 3 days, 60 withdrawn at 40
-    # days: the delays are the reported cases', the withdrawals apart
-    # (#1293).
+    # days: the delays are the reported cases', the withdrawals apart.
     from nowcastfoundation.finetune.qc import summaries
 
     rows = []

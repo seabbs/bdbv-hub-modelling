@@ -1,4 +1,4 @@
-"""Each checkpoint's WIS on the validation simulations (#1292)."""
+"""Each checkpoint's WIS on the validation simulations."""
 
 from __future__ import annotations
 

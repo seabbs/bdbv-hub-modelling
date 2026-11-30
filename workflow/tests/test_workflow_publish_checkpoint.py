@@ -110,7 +110,7 @@ def test_the_main_run_s_checkpoint_is_promoted_locally(
 
 
 def _selected(run, n):
-    """Record run `run`'s reported checkpoint as n<n> (#1292)."""
+    """Record run `run`'s reported checkpoint as n<n>."""
     (run / "train").mkdir(parents=True, exist_ok=True)
     (run / "train" / "selected.json").write_text(
         json.dumps({"n": n, "checkpoint": f"n{n}", "held_out_loss": 0.1})

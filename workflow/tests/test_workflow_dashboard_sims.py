@@ -636,7 +636,7 @@ def _withdrawn_rows():
 
 def test_withdrawals_do_not_count_as_negative_delays():
     # Delay summaries are of the reported cases: a withdrawal is not a
-    # case reported at a negative delay (#1293).
+    # case reported at a negative delay.
     rows = _withdrawn_rows()
     stats, _, _ = sims._summary(rows)
     assert stats["delay"] == round(30 / 110, 4)
