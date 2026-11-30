@@ -396,25 +396,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ## Results
 
 ::: {.callout-note title="Plan"}
-Each section has a figure panel.
-Every panel shows the same four models, named Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle) in every figure and table.
-The case studies' score panels also show the hub's baseline, which their scores are relative to.
-Zero-shot (complete data) has no delay information.
-Every other comparison, and the hub teams beyond the hub's baseline, is in the Supporting Information.
-Our submitted renewal model appears in the Ebola panels as one of the hub submissions, as the hub teams' models do, and the Supporting Information compares the renewal variants with each other (Supporting Information, *Renewal model variants*).
-Each panel shows:
-
-- nowcasts over time at the national level (one simulation for held-out simulations), several origins overlaid, each over its horizons against the truth (ribbons) [@Wolffram2023];
-- scores relative to the baseline (the random walk nowcast for synthetic data, the hub's baseline for each case study), with natural- and log-scale WIS stacked by its decomposition (fair CRPS of samples in the Supporting Information);
-- bias;
-- 50% and 90% coverage;
-- score variation by location and horizon.
-- for Germany, a dotted line marking the split between the development and scored parts, with scores split by part, each part a row on the score axis.
-
-The plots in primarycensored-paper are a model for these.
-Each section has two paragraphs, one on visual performance and one summarising scores.
-
-Key references: the Methods references, with [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx] for the natural- and log-scale panels.
+- **Model names.**
+  - Every figure and table names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
 :::
 
 ::: {.callout-note title="Plan"}
