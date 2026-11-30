@@ -913,7 +913,7 @@ def _bars_count(ax: Axes, counts: pd.Series, models: Sequence[str]) -> None:
     top = np.nanmax(v, initial=1.0)
     ax.set_xlim(0, top * 1.6)
     ax.set_xticks([])
-    ax.set_xlabel("With the reference")
+    ax.set_xlabel("Forecasts")
 
 
 def _hub_scores(
@@ -993,7 +993,11 @@ def hub_figure(
                 f"{PART_TITLES[study][p].split(',')[0]}: scored on the "
                 f"{kept.groupby('model').size().max():,} forecasts all "
                 f"{one['model'].nunique()} models made"
-                + (f"; {short} models missed some." if short else ".")
+                + (
+                    f"; {short} model{'s' if short > 1 else ''} missed some."
+                    if short
+                    else "."
+                )
             )
         else:
             rows[p] = one
@@ -1012,7 +1016,7 @@ def hub_figure(
     letters = iter("ABCDEF")
     titles = {
         "rel": f"Relative {name}",
-        "n": "Shared forecasts",
+        "n": "Shared",
         "wis": f"Mean {name}",
         "cov": "Coverage",
         "hz": "By horizon",
@@ -1028,11 +1032,12 @@ def hub_figure(
         _part_title(sub, study, part, 0)
         hz, hz_label = _horizon_bins(one, study)
         n_hz = max(len(pd.unique(hz)), 1)
+        pairwise = method == "pairwise"
         widths = {
-            "rel": 1.0,
-            "n": 0.6,
-            "wis": 1.0,
-            "cov": 0.75,
+            "rel": 1.25 if pairwise else 1.0,
+            "n": 0.65,
+            "wis": 0.9 if pairwise else 1.0,
+            "cov": 0.85 if pairwise else 0.75,
             "hz": 0.3 * n_hz + 0.2,
             "where": 1.0,
         }
@@ -1069,7 +1074,7 @@ def hub_figure(
             axd["where"],
             _wide(lrel, "level", "value").reindex(columns=lcats),
             order,
-            "Location level",
+            "",
             rotate=True,
         )
         for key, ax in axd.items():

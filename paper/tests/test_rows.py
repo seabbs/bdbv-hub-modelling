@@ -295,7 +295,7 @@ def test_german_hub_figure_ranks_by_relative_wis_on_common_forecasts(
         model_label(m) for m in rel["rel_score"].sort_values().index
     ]
     titles = {ax.get_title() for ax in fig.axes}
-    assert "Shared forecasts" not in titles
+    assert "Shared" not in titles
     plt.close(fig)
 
 
@@ -306,7 +306,7 @@ def test_pairwise_hub_figure_shows_shared_forecasts(ebola, germany) -> None:
     ):
         fig = hub_figure(scores, study=study, method=method)
         titles = {ax.get_title() for ax in fig.axes}
-        assert "Shared forecasts" in titles
+        assert "Shared" in titles
         plt.close(fig)
 
 
