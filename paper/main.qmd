@@ -281,7 +281,7 @@ The three renewal models pool the health zones, add the reproduction number esti
 The schematics in the inputs show complete counts, the nowcast's drawn days from the random walk nowcast, and the target with its lags reported so far.
 The nowcast is the random walk nowcast's median given to Chronos-2 as complete counts.
 The fine-tuned model trains on 6,400 simulations.
-Bars split the held-out simulations into a validation set of 90 simulations, which chooses the checkpoint, and a test set of 800, and the German data into development and test periods.
+Bars split the held-out simulations into a validation set of {{< meta results.training.validation >}} simulations, which chooses the checkpoint, and a test set of 800, and the German data into development and test periods.
 The Ebola study has no development period and is held out from its first scored round on 27 June 2026.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
@@ -291,7 +291,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Evaluation on held-out synthetic data
 
 ::: {.callout-note title="Plan"}
-- Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the 90 validation simulations chose the reported checkpoint and compared models.
+- Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models.
 - The 800 test simulations scored the final model (Supporting Information, *Grid settings and checks*).
 - We report scores relative to the random walk nowcast.
 - We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx].

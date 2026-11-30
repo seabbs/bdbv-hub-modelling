@@ -276,7 +276,7 @@ The simulated outbreaks' ranges against published values for several diseases, t
 
 For the trainer's validation loss, we cut the validation simulations into blocks as in training, with the same layouts and non-summing parents (@tbl-block-layouts), using a fixed seed.
 We keep two rounds of simulations out of training, separate from the training rounds.
-The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first 90 of its simulations by seed.
+The validation set is the round on which the trainer monitors its loss and chooses the reported checkpoint, on the first {{< meta results.training.validation >}} of its simulations by seed.
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
