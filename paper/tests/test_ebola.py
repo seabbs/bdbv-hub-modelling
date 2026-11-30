@@ -50,7 +50,7 @@ def _release(folder, ref, models, vintage="2026-10-25"):
                 gzip.compress(rows.to_csv(index=False).encode()),
             )
             z.writestr(f"hub/{vintage}/{model}-quantiles.csv.gz", b"")
-    return out
+    return out / "hub.zip"
 
 
 def _ledger(path, rows):
@@ -64,9 +64,13 @@ def _ledger(path, rows):
 def releases(tmp_path):
     """Round releases of two rounds and the ledger of what each sent."""
     folder = tmp_path / "releases"
-    _release(folder, "2026-10-31", {"renewal": 5, "randomwalknowcast": 7})
-    # A round whose release has no `hub.zip` yet gives nothing.
-    (folder / "round-2026-11-07").mkdir()
+    archives = {
+        "round-2026-10-31": _release(
+            folder, "2026-10-31", {"renewal": 5, "randomwalknowcast": 7}
+        ),
+        # A round whose release has no `hub.zip` yet gives nothing.
+        "round-2026-11-07": folder / "round-2026-11-07" / "hub.zip",
+    }
     ledger = _ledger(
         tmp_path / "submissions.csv",
         [
@@ -79,7 +83,7 @@ def releases(tmp_path):
             ["2026-10-31", "seabbs-renewal", "failed", "renewal"],
         ],
     )
-    return folder, ledger
+    return archives, ledger
 
 
 def test_round_releases_give_the_unsubmitted_models_of_each_round(releases):

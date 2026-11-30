@@ -190,24 +190,18 @@ def _submitted(ledger: str | Path) -> set[tuple[str, pd.Timestamp]]:
 
 
 def release_samples(
-    releases: str | Path | Mapping[str, Path], ledger: str | Path
+    releases: Mapping[str, Path], ledger: str | Path
 ) -> pd.DataFrame:
     """Read our unsubmitted models' forecasts from the round releases.
 
     `releases` maps each round's tag, `round-<reference date>`, to that
-    round's `hub.zip` (`paperpipe.rounds.round_archives`), or is a folder
-    with a folder per tag holding it. The archive's
+    round's `hub.zip` (`paperpipe.rounds.round_archives`). The archive's
     `hub/**/<model>-samples.csv.gz` are every model's forecasts in the
     hub's format. Each round keeps its own rows. A model the ledger's
     table (`ledger`) says went to the hub that round is left out, as its
     forecast is the hub's copy (`hub_samples`). A round with no `hub.zip`
     gives nothing.
     """
-    if not isinstance(releases, Mapping):
-        releases = {
-            f.name: f / "hub.zip"
-            for f in sorted(Path(releases).glob("round-*"))
-        }
     sent = _submitted(ledger)
     frames = []
     for tag, archive in sorted(releases.items()):
@@ -236,7 +230,7 @@ def release_samples(
 
 
 def write_release_samples(
-    releases: str | Path | Mapping[str, Path],
+    releases: Mapping[str, Path],
     ledger: str | Path,
     out: str | Path,
 ) -> int:
