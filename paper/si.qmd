@@ -238,7 +238,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
   - Some cases are filed under a nearby reference day and moved later.
   - Corrections come on the system's next report day and can fall after the maximum reporting delay.
-  - The target is still the final count, and lag series can then fall from one lag to the next.
+  - The target is still the final count, and a lagged series can then fall from one delay to the next.
 
 - **Release cadence.**
   - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.

@@ -252,7 +252,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Blocks can be daily, 3-day or weekly.
   - Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums (@fig-pipeline B).
   - In 15% of blocks the releases start late, so the first release fills in earlier reference dates, as the Ebola hub's first release did.
-    This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lag values for earlier dates.
+    This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lagged values for earlier dates.
   - 5% of blocks have no delay information, so the model only sees counts up to the last complete date (as when only the latest release is available).
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.
   - In a third each of the blocks with places, the national count equals the sum of the places, exceeds it, or is reported later.
@@ -510,7 +510,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     - short bursts of over-reporting corrected within days, reporting delays that change over time by stratum and are shared, related or independent between strata, delays driven by counts by reference date, and noise by stratum, by time and by stratum and time.
   - We also changed how we fine-tune Chronos-2, adding:
     - blocks that mix daily counts with weekly totals or 7-day rolling sums, as the German hub's targets are 7-day sums and the Ebola hub's are weekly counts;
-    - attention biases, so the model can tell which lag series belong to which place.
+    - attention biases, so the model can tell which lagged series belong to which place.
 
 - **The Ebola hub.**
   - We have modelled the Ebola outbreak since it was first reported, in separate work on its size [@BVDOutbreakSize].
