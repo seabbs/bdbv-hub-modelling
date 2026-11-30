@@ -296,14 +296,14 @@ def _round_summaries(summaries: Path, sims: Path | None) -> pd.DataFrame:
     round_ = _round_of(summaries.parent)
     if sims is None:
         return frame if round_ is None else frame.assign(round=round_)
+    files = sorted(sims.glob("settings-*.csv"))
+    if not files:
+        raise FileNotFoundError(f"no settings-*.csv in {sims}")
     settings = pd.concat(
-        [
-            pd.read_csv(f, low_memory=False)
-            for f in sorted(sims.glob("settings-*.csv"))
-        ],
-        ignore_index=True,
+        [pd.read_csv(f, low_memory=False) for f in files], ignore_index=True
     )
-    return with_settings(frame, settings, _round_of(sims) or round_)
+    found = _round_of(sims)
+    return with_settings(frame, settings, round_ if found is None else found)
 
 
 def _realism(a: argparse.Namespace) -> None:

@@ -659,14 +659,25 @@ def with_settings(
     pandas.DataFrame
         The summaries in their order, with the `SIM_SETTINGS` they lack
         (`strata` as `layout`) and `round`.
+
+    Raises
+    ------
+    ValueError
+        If the settings repeat an outbreak or lack one the summaries have.
     """
+    doubled = settings["outbreak"][settings["outbreak"].duplicated()]
+    if len(doubled):
+        raise ValueError(f"settings repeat outbreaks {sorted(set(doubled))}")
+    missing = set(summaries["outbreak"]) - set(settings["outbreak"])
+    if missing:
+        raise ValueError(f"no settings for outbreaks {sorted(missing)}")
     kept = settings[
         ["outbreak", *(c for c in SIM_SETTINGS if c in settings)]
     ].rename(columns={"strata": "layout"})
     kept = kept.drop(
         columns=[c for c in kept if c != "outbreak" and c in summaries]
-    ).drop_duplicates("outbreak")
-    out = summaries.merge(kept, on="outbreak", how="left")
+    )
+    out = summaries.merge(kept, on="outbreak", how="left", validate="m:1")
     out["round"] = round_
     return out
 
@@ -712,6 +723,9 @@ def sims_numbers(sims: pd.DataFrame) -> dict:
             out[name] = dict.fromkeys(("q5", "q50", "q95"), NOT_YET)
             continue
         values = pd.to_numeric(sims[name], errors="coerce").dropna()
+        if values.empty:
+            out[name] = dict.fromkeys(("q5", "q50", "q95"), NOT_YET)
+            continue
         out[name] = {
             f"q{round(100 * q)}": float(f"{values.quantile(q):.3g}")
             for q in REALISM_QUANTILES
