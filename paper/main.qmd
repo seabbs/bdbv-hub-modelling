@@ -162,6 +162,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Outputs.**
   - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
   - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (@fig-pipeline E).
+    The interpolated quantile function is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
 :::
 
 ### Model inputs
