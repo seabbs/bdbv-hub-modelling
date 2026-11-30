@@ -77,7 +77,7 @@ def test_layers_are_centred_and_reproducible() -> None:
 def test_padded_frames_keep_the_triangle_s_noise() -> None:
     # A simulation's days are padded to a bucket (`outbreak.BUCKET`): the
     # padded run is the run without padding over the triangle's days, so
-    # every layer's draws are weeks first (#1070).
+    # every layer's draws are weeks first.
     sds = {"time_sd": 0.2, "strata_sd": 0.3, "strata_time_sd": 0.2}
     own = _frame()
     padded = ReferenceFrame(
