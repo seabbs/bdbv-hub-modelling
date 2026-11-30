@@ -69,10 +69,10 @@ synthetic:
   simulations_per_seed: 20
   # Draws per forecast of each model on the held-out simulations.
   samples: 1000
-  # Outbreaks of each run, the first by id, also forecast under each
+  # Outbreaks of each run, spread over its seeds, also forecast under each
   # further data aggregation by the main text's models, at the same
   # origins (`paperdata.synthetic_runner.AGGREGATIONS`).
-  aggregation_outbreaks: 20
+  aggregation_outbreaks: 8
   # Example simulations for the SI figure (`paperfigs.sim_examples`),
   # from the workflow's validation round (`rounds_dir`), each `<seed>-<n>`
   # with its label.

@@ -81,7 +81,7 @@ def main() -> None:
         choices=list(AGGREGATIONS),
         default=list(AGGREGATIONS),
     )
-    parser.add_argument("--aggregation-outbreaks", type=int, default=20)
+    parser.add_argument("--aggregation-outbreaks", type=int, default=8)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.device == "cpu":
