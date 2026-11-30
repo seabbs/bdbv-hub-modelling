@@ -14,6 +14,7 @@ from paperfigs.rows import (
     OURS,
     hub_figure,
     hub_models,
+    hub_rows,
     label_parts,
     location_level,
     ours_figure,
@@ -173,10 +174,9 @@ def test_hub_figure_ranks_by_pairwise_skill(ebola) -> None:
     _, _, scores = ebola
     fig = hub_figure(scores, study="ebola", held_out_run=True)
     ticks = _ticks(_row_axes(fig)[0])
-    models = hub_models(scores["model"].unique())
-    pair = pairwise_scores(
-        scores.loc[scores["model"].isin(models)], baseline=REFERENCE
-    ).set_index("model")["pair_score"]
+    pair = pairwise_scores(hub_rows(scores), baseline=REFERENCE).set_index(
+        "model"
+    )["pair_score"]
     assert pair[REFERENCE] == pytest.approx(1.0)
     assert ticks == [model_label(m) for m in pair.sort_values().index]
     plt.close(fig)
@@ -207,5 +207,9 @@ def test_synthetic_figure_breaks_down_by_scenario_factor() -> None:
     )
     titles = " ".join(ax.get_title() for ax in fig.axes)
     assert "scenario factor" in titles
-    assert "Validation" in " ".join(t.get_text() for t in fig.texts) + titles
+    texts = " ".join(t.get_text() for t in fig.findobj(mpl.text.Text))
+    assert "Validation simulations" in texts
+    grid = next(ax for ax in fig.axes if ax.get_title() == "By scenario factor")
+    cells = [t.get_text() for t in grid.texts]
+    assert sum(c.replace(".", "").isdigit() for c in cells) >= len(OURS)
     plt.close(fig)
