@@ -539,3 +539,30 @@ def test_the_forecasts_step_passes_the_ledger_and_the_start() -> None:
     )
     assert _sources(a).submission_ledger == Path("s.csv")
     assert a.finetuned_from == "2026-12-05"
+
+
+def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
+    hub, tmp_path
+) -> None:
+    # No split (a development run): the fine-tuned model's backtest of
+    # round 11-07 (release 11-03) must share the round's date with the
+    # walk's issued forecast, or the two are never compared.
+    backtest = tmp_path / "q.csv"
+    frame = pd.read_csv(_backtest_at(backtest, ["2026-10-20", "2026-11-03"]))
+    frame.assign(model="foundation").to_csv(backtest, index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=backtest,
+        round_releases=_round_releases(
+            tmp_path / "r.csv.gz", {"randomwalknowcast": 9.0}
+        ),
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real")
+    got = fc.groupby("model")["origin_date"].apply(set).to_dict()
+    # Rounds before the first issued round keep each release's date.
+    assert got["foundation"] == {
+        pd.Timestamp("2026-10-20"),
+        pd.Timestamp("2026-11-07"),
+    }
+    assert got["randomwalknowcast"] == {pd.Timestamp("2026-11-07")}
