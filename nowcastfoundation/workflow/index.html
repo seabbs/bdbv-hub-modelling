@@ -481,11 +481,39 @@
 
 
 <h1 id="how-it-is-used-in-the-workflow">How it is used in the workflow<a class="headerlink" href="#how-it-is-used-in-the-workflow" title="Permanent link">&para;</a></h1>
-<p>The <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md">workflow</a> runs this package in four steps.
-Simulate (<code>workflow/rules/simulate.smk</code>) runs <code>python -m nowcastfoundation.simulator</code> for each batch of simulated outbreaks.
-Fine-tune (<code>workflow/rules/finetune.smk</code>) trains Chronos-2 on them with the streaming trainer in <code>nowcastfoundation.finetune.stream</code>.
-Publish (<code>workflow/rules/publish.smk</code>) checks each checkpoint and releases it on GitHub, and on the Hugging Face Hub through <code>nowcastfoundation.hubpublish</code>.
-Evaluate (<code>workflow/rules/evaluate.smk</code>) scores each checkpoint on held-out simulations.</p>
+<p>The <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md">workflow</a> runs this package in four steps.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Rules</th>
+<th>Uses</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Simulate</td>
+<td><code>workflow/rules/simulate.smk</code></td>
+<td><code>python -m nowcastfoundation.simulator</code> for each batch of simulated outbreaks</td>
+</tr>
+<tr>
+<td>Fine-tune</td>
+<td><code>workflow/rules/finetune.smk</code></td>
+<td>the streaming trainer, <code>nowcastfoundation.finetune.stream</code></td>
+</tr>
+<tr>
+<td>Evaluate</td>
+<td><code>workflow/rules/evaluate.smk</code></td>
+<td>held-out losses of each checkpoint on held-out simulations</td>
+</tr>
+<tr>
+<td>Publish</td>
+<td><code>workflow/rules/publish.smk</code></td>
+<td>checks each checkpoint and stages it locally. <code>nowcastfoundation.hubpublish</code> writes its Hugging Face Hub folder on request</td>
+</tr>
+</tbody>
+</table>
+<p>Uploading a checkpoint is a separate manual task, <code>task workflow:release-checkpoint</code>.</p>
 <p>The hub models <code>foundation_zeroshot</code> and <code>foundation</code> are registered in <code>nowcastfoundation.forecaster</code>.
 <code>bdbvhub</code> fits them in the Fit store workflow (<code>.github/workflows/fit-store.yml</code>) and submits <code>seabbs-foundation</code> when <code>hub.toml</code> says so.
 <code>packages/nowcastfoundation/config/finetune.toml</code> says which checkpoint they load.
