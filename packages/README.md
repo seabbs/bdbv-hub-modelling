@@ -1,9 +1,9 @@
 # packages
 
 The workspace's Python packages, each installable on its own.
-Generic packages know no outbreak; the study packages hold the BDBV and German case studies.
+The generic packages know nothing about a particular outbreak. The study packages hold the BDBV and German case studies.
+The workflow, the paper, the docs site and the CI workflows all call them.
 
-In this project the workflow (`workflow/`), the paper (`paper/`), the docs site (`docs/`) and the CI workflows (`.github/workflows/`) all call these packages.
 `bdbvsubmission` is the exception: it has its own environment and reaches the others only through the `bdbvhub` command.
 
 Each package imports only those below it (the import-linter contract in `pyproject.toml`, checked in CI):
@@ -14,7 +14,6 @@ Each package imports only those below it (the import-linter contract in `pyproje
 4. `nowcasteval`, then `nowcastutils`: evaluation and the shared pieces.
 
 Install all of them with `uv sync` at the repository root, or one with `uv sync --package <name>`.
-Each folder has its README (install, an example, its tasks and its citation), its tests and its Taskfile.
 
 <!-- packages table -->
 <table>
