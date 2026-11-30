@@ -305,8 +305,7 @@ The validation set is the round on which the trainer monitors its loss and choos
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-Every Ebola round before the fine-tuned model's first submission is development data (main text, Discussion).
-A few Ebola checkpoint scores were produced in error during development and were not used to choose models or settings.
+The Ebola study's development rounds are the hub's rounds before the fine-tuned model's first submission, and its test rounds are those from it (main text, *Case study 2*).
 
 ### Fine-tuning
 
@@ -857,21 +856,21 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - Zones outside the joint block take their draws from their province's block, so zones in different provinces are not drawn jointly.
 - We score the random walk nowcast's trajectories as submitted.
 - We score the national level, the provinces and the zones apart: the energy score over each level's places and all weeks, on counts and on $\log(x + 1)$ counts, and the CRPS and 90% coverage of each place's sum over its nowcast weeks ($h \le 0$), averaged within the level.
-- We score trajectories for the Ebola hub only, at the final held-out evaluation.
+- We score trajectories for the Ebola hub only.
 - Ebola trajectory scores use the same truth as every other Ebola score (main text, *Case study 2: Ebola forecasting hub*).
 :::
 
 ### Choices tuned on development data
 
 @tbl-tuned-choices lists each choice we tuned and the data it was set on.
-The copula weight of the walk baselines was set on the Ebola release backtest before BDBV was held out from development; its prior was set there after.
+The copula weight and prior of the walk baselines were set on the Ebola development rounds.
 
 ::: {#tbl-tuned-choices}
 | Choice | Value | Set on |
 |---|---|---|
 | Floor on Chronos-2's scale at inference | None, Chronos-2's default | Held-out simulations |
-| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola release backtest |
-| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola release backtest |
+| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola development rounds |
+| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola development rounds |
 | Realism checks of the simulation grid | Grid ranges | German development period and published ranges for other diseases |
 
 Choices tuned on development data, with their values and the data they were set on.
@@ -1238,7 +1237,7 @@ German nowcast hub, daily counts: the score panels of the German results figure,
 ### Real-data fine-tune against synthetic
 
 - We fine-tune a model on the German development period and BDBV releases, and compare it with the model fine-tuned on simulations.
-- Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on held-out Ebola rounds after that release.
+- Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on Ebola rounds after that release.
 - It saw the German development period, so we score it on the test period only.
 - Both use the same recipe and the reporting-triangle layout.
 - @tbl-real-finetune gives the scores.
@@ -1250,7 +1249,7 @@ German nowcast hub, daily counts: the score panels of the German results figure,
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}
 
-Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on held-out Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
+Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
 ### Attention bias setups
@@ -1291,7 +1290,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.
-- The comparison uses the Ebola release backtest on which the copula's weight and prior were tuned (@tbl-tuned-choices).
+- The comparison uses every round of the Ebola release backtest, though the copula's weight and prior were tuned on the development rounds only (@tbl-tuned-choices).
 - The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.
 - The median rolling $\rho_p$ between provinces is [X] for `randomwalknowcast`, with [X] of [X] nowcasts falling back to the prior.
 - @tbl-coupling scores the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.

@@ -574,7 +574,6 @@ rule real_finetune:
     # The real-data comparison of both case studies as one table.
     input:
         germany=f"{R}/{{mode}}/tables/si/germany-real-finetune.csv",
-        # Development runs have no Ebola study, so Germany only.
         ebola=FLOW.ebola_real_finetune,
     output:
         f"{R}/{{mode}}/tables/si/real-finetune.md",
@@ -742,8 +741,8 @@ rule sim_summary:
 # The scores of randomwalknowcast, the walk submitted to the Ebola hub,
 # with no pairing and with the rolling rho_p on the Ebola release
 # backtest (`bdbvhub pairing-sensitivity`), summarised for the SI's
-# copula figure, with each origin's rho_p. The Ebola study is held out,
-# so only a paper run asks for them (`FLOW.ebola_evidence`).
+# copula figure, with each origin's rho_p. Only a paper run asks for
+# them (`FLOW.ebola_evidence`).
 rule pairing_ebola:
     input:
         f"{EBOLA['data']}/target.csv",

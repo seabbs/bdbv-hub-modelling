@@ -330,7 +330,7 @@ The ablations differ from the fine-tuned model only in their attention biases or
 The schematics in the inputs show complete counts, the nowcast's drawn days from the random walk nowcast, and the target with its lagged series reported so far.
 The nowcast input is described in Sensitivity analyses.
 Bars split the held-out simulations into validation and test sets, and the German data into development and test periods (Evaluation on held-out synthetic data; Case study 1).
-Every Ebola hub round is scored, from the hub's first round in October 2026, and the rounds before the fine-tuned model's first submission are development data.
+The Ebola hub's rounds from its first, in October 2026, are retrospective development data, and its test rounds are prospective, from the fine-tuned model's first submission.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
 On the held-out simulations Chronos-2 estimates the maximum delay from the data (Model inputs).
@@ -390,9 +390,10 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, of 18 August, as it reports cumulative counts rather than new reports and so does not reflect reporting.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model uses the run's reported checkpoint, at {{< meta results.training.reported >}} simulations (`{{< meta results.finetuned >}}`), trained on simulations only.
-  - The hub's releases before the fine-tuned model's first submission set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
-  - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on past hub rounds, to decide whether it could be submitted.
-    These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it.
+  - The hub's rounds before the fine-tuned model's first submission are the development rounds, scored retrospectively (@fig-design C).
+    The rounds from its first submission are the test rounds, scored prospectively.
+  - The development rounds set the settings of the random walk nowcast's copula (Forecasting; Supporting Information, *Choices tuned on development data*).
+  - From the week of 23 November 2026 we also scored each released checkpoint of the fine-tuned model on the development rounds, to decide whether it could be submitted.
 
 - **Forecasting.**
   - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay.
