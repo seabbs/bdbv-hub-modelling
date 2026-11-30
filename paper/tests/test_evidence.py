@@ -584,7 +584,7 @@ def test_a_development_run_refuses_ebola_evidence(tmp_path) -> None:
 
     rows = tmp_path / "si-copula.csv"
     _si_copula().to_csv(rows, index=False)
-    with pytest.raises(ValueError, match="held out"):
+    with pytest.raises(ValueError, match="paper run"):
         main(
             [
                 "evidence",
