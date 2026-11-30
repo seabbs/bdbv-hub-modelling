@@ -143,3 +143,34 @@ def test_every_study_has_the_si_breakdown_figure():
 
     for study in ("synthetic", "germany", "ebola"):
         assert "si-breakdown" in figure_names(study, "si")
+
+
+def test_the_summary_step_writes_each_studys_breakdown(germany, tmp_path):
+    import yaml
+
+    from paperpipe.__main__ import main
+
+    main_dir, si_dir = tmp_path / "main", tmp_path / "si"
+    from paperpipe.outputs import score_tables
+
+    locations = pd.DataFrame({"location": ["DE"], "delay_days": [40]})
+    score_tables("germany", germany, locations, main_dir, si_dir)
+    meta = tmp_path / "germany-meta.json"
+    meta.write_text('{"study": "germany", "source": "dummy", "note": ""}')
+    out = tmp_path / "results.yml"
+    main(
+        [
+            "summary",
+            "--mode",
+            "development",
+            "--meta",
+            str(meta),
+            "--scores",
+            str(main_dir / "germany-scores.csv"),
+            "--out",
+            str(out),
+        ]
+    )
+    got = yaml.safe_load(out.read_text())["results"]["germany"]["breakdown"]
+    assert got["7day"]["states"]["randomwalknowcast"] == 1.0
+    assert "foundation" in got["daily"]["age_groups"]

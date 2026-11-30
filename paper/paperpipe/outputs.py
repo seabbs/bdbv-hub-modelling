@@ -45,6 +45,7 @@ from paperfigs.plots import (
     si_scores_by_location_horizon,
     si_wis_over_time,
 )
+from paperfigs.schema import DEFAULT_TARGETS
 from paperfigs.scores import (
     STUDY_BASELINES,
     pairwise_scores,
@@ -77,6 +78,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-factors",
             "si-factors-log",
             "si-wis-over-time",
+            "si-breakdown",
             # TRANSITIONAL: main's paper text still reads it.
             "si-finetune-size",
             "si-results-crps",
@@ -90,6 +92,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
+            "si-breakdown",
             "si-results-daily",
         ),
     },
@@ -101,6 +104,7 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-location-horizon",
             "si-location-horizon-log",
             "si-wis-over-time",
+            "si-breakdown",
             "si-results-crps",
         ),
     },
@@ -192,15 +196,25 @@ def _figures(
     crps_scores: pd.DataFrame | None = None,
     daily_baseline: str | None = None,
 ) -> dict[str, Figure]:
-    # The main text and the other SI figures score the hub's target.
+    from paperfigs.breakdowns import breakdown_figure
+    from paperpipe.breakdowns import breakdown_table
+
+    # Every target and level, against the random walk nowcast.
+    breakdown = breakdown_figure(
+        breakdown_table(drop_checkpoints(scores), split=split), study
+    )
+    # The main text and the other SI figures score the hub's target; the
+    # synthetic study's scores pool its aggregations, and its nowcasts
+    # show its default one (`DEFAULT_TARGETS`).
     hub = HUB_TARGETS.get(study)
+    shown_target = hub or DEFAULT_TARGETS[study]
     crps = None if crps_scores is None else rows_of_target(crps_scores, hub)
     daily_fc = rows_of_target(forecasts, DAILY)
     daily_sc = rows_of_target(scores, DAILY)
-    forecasts = rows_of_target(forecasts, hub)
+    forecasts = rows_of_target(forecasts, shown_target)
     scores = rows_of_target(scores, hub)
-    observations = rows_of_target(observations, hub)
-    truth = rows_of_target(truth, hub)
+    observations = rows_of_target(observations, shown_target)
+    truth = rows_of_target(truth, shown_target)
     seed = int(nowcasts["seed"])
     models = place_models(
         forecasts["model"].unique(), nowcasts["models"][study]
@@ -217,7 +231,7 @@ def _figures(
     origins = pick_origins(pool, int(nowcasts["origins"]), seed)
     shown = {"baseline": baseline, "nowcast": False}
     # The SI's fair-CRPS view of the draws, with every model.
-    extra = {}
+    extra = {"si-breakdown": breakdown}
     if "si-results-crps" in figure_names(study, "si"):
         extra["si-results-crps"] = (
             results_panel(

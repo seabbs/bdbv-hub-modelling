@@ -22,6 +22,7 @@ import yaml
 from nowcastfoundation.forecaster import checkpoint_spec
 
 from paperfigs.periods import PERIODS
+from paperpipe.breakdowns import breakdown_summary
 from paperpipe.meta import DUMMY_LABEL, baseline_of
 from paperpipe.outputs import REFERENCE
 
@@ -65,7 +66,10 @@ or a checkpoint until it is published."""
 
 
 def study_summary(
-    meta: Mapping[str, Any], scores: pd.DataFrame, mode: str | None = None
+    meta: Mapping[str, Any],
+    scores: pd.DataFrame,
+    mode: str | None = None,
+    breakdown: pd.DataFrame | None = None,
 ) -> dict:
     """Return the quoted numbers of one study.
 
@@ -77,6 +81,9 @@ def study_summary(
         The study's main-text score table (`paperpipe.outputs`).
     mode : str, optional
         The run's mode, which names the synthetic study's part.
+    breakdown : pandas.DataFrame, optional
+        The study's scores by target and level
+        (`paperpipe.breakdowns.breakdown_table`).
 
     Returns
     -------
@@ -90,8 +97,10 @@ def study_summary(
         and `models`, each of `QUOTED_MODELS` relative to
         `randomwalknowcast`, or `pending` while it has no scores;
         `vs_baseline`, each of `BASELINE_MODELS` relative to the study's
-        baseline; and `rank`, each of `RANKED_MODELS` by pairwise skill
-        (`_ranks`).
+        baseline; `rank`, each of `RANKED_MODELS` by pairwise skill
+        (`_ranks`); and `breakdown`, each of `BASELINE_MODELS` relative to
+        `randomwalknowcast` by target and level, overall as `all`
+        (`paperpipe.breakdowns.breakdown_summary`), empty without one.
     """
     baseline = baseline_of(meta)
     dev, scored = SCOPES.get(meta["study"], ("", ""))
@@ -130,6 +139,9 @@ def study_summary(
         "models": _against_reference(scores, baseline),
         "vs_baseline": _quoted(scores, "rel_score", BASELINE_MODELS),
         "rank": _ranks(scores),
+        "breakdown": {}
+        if breakdown is None or breakdown.empty
+        else breakdown_summary(breakdown, BASELINE_MODELS),
         "status": (
             ""
             if len(scores)
