@@ -59,6 +59,7 @@ __all__ = [
     "HUB_BASELINE",
     "TARGET",
     "as_issued",
+    "as_table",
     "backtest_samples",
     "choose_sources",
     "hub_samples",
@@ -270,7 +271,14 @@ def load(
         pairs = list(zip(part["model"], part["origin_date"], strict=True))
         kept.append(part[[p not in seen for p in pairs]])
         seen |= set(pairs)
-    table = pd.concat([k for k in kept if not k.empty], ignore_index=True)
+    return as_table(
+        pd.concat([k for k in kept if not k.empty], ignore_index=True)
+    )
+
+
+def as_table(samples: pd.DataFrame) -> pd.DataFrame:
+    """Return sample rows in the paper's schema, with `truth` left empty."""
+    table = samples.copy()
     table["truth"] = np.nan
     table["horizon"] = (
         (table["target_date"] - table["origin_date"]).dt.days // 7
@@ -281,7 +289,7 @@ def load(
 
 
 def as_issued(
-    hub: pd.DataFrame, releases: pd.DataFrame, ledger: str | Path
+    hub: pd.DataFrame, releases: pd.DataFrame, ledger: str | Path | None
 ) -> pd.DataFrame:
     """Return our models' forecasts as each round issued them.
 
@@ -291,8 +299,9 @@ def as_issued(
         Every team's samples from the hub (`hub_samples`).
     releases : pandas.DataFrame
         Our models' samples from the round releases (`release_samples`).
-    ledger : str or pathlib.Path
-        The submission ledger's table (`submitted`).
+    ledger : str or pathlib.Path, optional
+        The submission ledger's table (`submitted`); with none, no hub
+        copy is ours.
 
     Returns
     -------
@@ -304,7 +313,12 @@ def as_issued(
         releases' rows are `release`, less any model and round the hub
         gives. Hub teams' rows are left out.
     """
-    sent = submitted(ledger).sort_values("own", ascending=False)
+    if ledger is None:
+        sent = pd.DataFrame(columns=["origin_date", "hub_id", "model", "own"])
+        sent["origin_date"] = pd.to_datetime(sent["origin_date"])
+    else:
+        sent = submitted(ledger)
+    sent = sent.sort_values("own", ascending=False, kind="stable")
     sent = sent.drop_duplicates(["origin_date", "model"])
     named = hub.merge(
         sent.rename(columns={"model": "_model"}),
