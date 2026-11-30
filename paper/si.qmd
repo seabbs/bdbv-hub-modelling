@@ -130,7 +130,7 @@ The rule is the same for the zero-shot and fine-tuned models.
 A user can instead fix $D$ for their setting, and both case studies do so.
 
 - For the German hub we set $D$ to 40 days, the delay at which the hub takes its truth, as our models see only reports made within 40 days of each reference date [@Wolffram2023].
-- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days.
+- For the Ebola hub we set $D$ to 42 days, based on our experience modelling the outbreak. The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate $D$. The random walk nowcast uses the same 42 days. Our submitted models use it too, so the models we ran afterwards compare with the hub's submissions as the hub scores them.
 
 ### Synthetic data generation
 
@@ -1105,7 +1105,7 @@ Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned o
 ::: {#fig-germany-si-results-daily}
 ![](build/figures/si/germany-si-results-daily.png)
 
-German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to zero-shot Chronos-2 on the reporting-triangle layout, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, daily counts: the score panels of the German results figure, on daily counts relative to `randomwalknowcast`, without the hub teams or the nowcast panel. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ### Real-data fine-tune against synthetic
