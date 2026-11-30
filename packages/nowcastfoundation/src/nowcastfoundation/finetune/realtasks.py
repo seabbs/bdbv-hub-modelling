@@ -242,23 +242,19 @@ def _padded_times(
 
 
 def split_cuts(
-    cuts: Iterable[str], validation_dates: int, purge_days: int
+    cuts: Iterable[str], validation_dates: int
 ) -> tuple[list[str], list[str]]:
     """Return the training and the validation nowcast dates.
 
-    The last `validation_dates` dates validate. The dates up to
-    `purge_days` days before the first of them train, and those between
-    neither train nor validate, so that no validation target is a
-    training target (`check_purged`). Every date trains when
+    The last `validation_dates` dates validate and every earlier date
+    trains. A training block's targets on the validation targets' days
+    are masked (`mask_targets`). Every date trains when
     `validation_dates` is 0.
     """
     ordered = sorted(cuts)
     if validation_dates <= 0:
         return ordered, []
-    validation = ordered[-validation_dates:]
-    gap = dt.timedelta(days=purge_days)
-    last = (dt.date.fromisoformat(validation[0]) - gap).isoformat()
-    return [c for c in ordered if c <= last], validation
+    return ordered[:-validation_dates], ordered[-validation_dates:]
 
 
 def target_days(block: dict[str, Any]) -> tuple[str, str]:
@@ -275,27 +271,104 @@ def target_days(block: dict[str, Any]) -> tuple[str, str]:
     return first.isoformat(), max(days)
 
 
-def check_purged(
+def validation_span(
+    validation: Sequence[dict[str, Any]],
+) -> tuple[str, str] | None:
+    """Return the first and last day the validation targets depend on.
+
+    From the first day a validation target's window reaches back to, to
+    the last validation target (`target_days`). None without validation
+    blocks.
+    """
+    if not validation:
+        return None
+    days = [target_days(b) for b in validation]
+    return min(d[0] for d in days), max(d[1] for d in days)
+
+
+def _window_back(block: dict[str, Any]) -> int:
+    """Return the days before a target its window adds: 6 for 7-day sums."""
+    window = re.search(r"rolling(\d+)", block["source"])
+    return int(window.group(1)) - 1 if window else 0
+
+
+def _row_backs(block: dict[str, Any]) -> list[int]:
+    """Return each target row's window, in days before its day.
+
+    The count rows, then with a `+rolling<k>` source as many rows of
+    k-day sums (`forecaster.layout_block`).
+    """
+    n = int(block["n_targets"])
+    back = _window_back(block)
+    if not back:
+        return [0] * n
+    return [0] * (n // 2) + [back] * (n - n // 2)
+
+
+def mask_targets(
+    block: dict[str, Any], span: tuple[str, str] | None
+) -> dict[str, Any]:
+    """Return a training block with its targets reaching `span` masked.
+
+    A target cell, a target row on a day from the context on, is set
+    missing when any day its value depends on, its day and for a k-day
+    sum the k - 1 days before, is in `span`: the days the validation
+    targets depend on (`validation_span`). Missing, not zero: the loss
+    leaves it out. Inputs, the context and the covariate rows, are kept.
+    The block given is unchanged; the copy's `masked_targets` counts the
+    cells newly masked.
+    """
+    context = block["context"].copy()
+    before = int(np.isnan(context).sum())
+    if span is not None:
+        lo, hi = (dt.date.fromisoformat(d) for d in span)
+        for j, day in enumerate(block["times"]):
+            if j < ft.CONTEXT or not day:
+                continue
+            d = dt.date.fromisoformat(day)
+            for row, back in enumerate(_row_backs(block)):
+                if d >= lo and d - dt.timedelta(days=back) <= hi:
+                    context[row, j] = np.nan
+    return block | {
+        "context": context,
+        "future_covariates": context[:, ft.CONTEXT :],
+        "masked_targets": int(np.isnan(context).sum()) - before,
+    }
+
+
+def check_masked(
     train: Sequence[dict[str, Any]], validation: Sequence[dict[str, Any]]
 ) -> None:
-    """Check that no validation target depends on a training target.
+    """Check that no training target left in the loss is a validation one.
 
-    Every training block's last target is before the first day any
-    validation target depends on (`target_days`). Training inputs, the
-    reports up to each block's cut, are then before it too.
+    Every training target cell still observed depends on no day a
+    validation target depends on (`validation_span`): neither its day
+    nor, for a k-day sum, the k - 1 days before it.
 
     Raises
     ------
     ValueError
-        Naming the training cut whose targets reach the validation's.
+        Naming the training cuts with such a target.
     """
-    if not train or not validation:
+    span = validation_span(validation)
+    if not train or span is None:
         return
-    first = min(target_days(b)[0] for b in validation)
-    late = [b["cut"] for b in train if target_days(b)[1] >= first]
+    late = set()
+    for b in train:
+        rows = int(b["n_targets"])
+        n_daily = rows // 2 if _window_back(b) else rows
+        days = b["times"]
+        for row in range(rows):
+            back = 0 if row < n_daily else _window_back(b)
+            for j in np.flatnonzero(~np.isnan(b["context"][row])):
+                if j < ft.CONTEXT or not days[j]:
+                    continue
+                first = dt.date.fromisoformat(days[j]) - dt.timedelta(days=back)
+                if first.isoformat() <= span[1] and days[j] >= span[0]:
+                    late.add(b["cut"])
     if late:
         raise ValueError(
-            f"training cuts {sorted(set(late))} have targets on or after "
-            f"{first}, the first day a validation target depends on: "
-            "widen the purge gap"
+            f"training cuts {sorted(late)} have unmasked targets that depend "
+            f"on {span[0]} to {span[1]}, the days validation targets "
+            "depend on: mask them (`mask_targets`)"
         )

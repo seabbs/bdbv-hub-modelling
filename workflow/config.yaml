@@ -197,8 +197,8 @@ runs:
   # run's final steps, only while that checkpoint is missing), at most 20
   # passes, with checkpoints at 1/8, 1/4, 1/2 and all of them. It reports
   # the one with the lowest loss on its validation dates, the last
-  # German nowcast dates after a purge gap (finetune.toml
-  # `validation_dates`, `purge_days`; select_checkpoint), staged locally
+  # German nowcast dates (finetune.toml `validation_dates`, earlier
+  # dates' targets on their days masked; select_checkpoint), staged locally
   # as realdata-ft-<hash>, and
   # released by hand as checkpoint-realdata
   # (`task workflow:release-checkpoint RUN=realdata`),

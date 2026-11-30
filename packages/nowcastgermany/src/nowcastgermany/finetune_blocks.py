@@ -237,14 +237,11 @@ class RealdataWindow:
         Days a count must have had by `as_of` to be truth.
     validation_dates : int
         The latest nowcast dates, held out to choose the checkpoint.
-    purge_days : int
-        Days from the last training date to the first validation date.
     """
 
     as_of: str
     truth_delay: int
     validation_dates: int
-    purge_days: int
 
     @property
     def truth_until(self) -> str:
@@ -264,10 +261,10 @@ class RealdataWindow:
     def split(self, cuts: list[str]) -> tuple[list[str], list[str]]:
         """Return the training and validation dates of `cuts`.
 
-        The last `validation_dates` validate, and those up to
-        `purge_days` before them train (`realtasks.split_cuts`).
+        The last `validation_dates` validate and every earlier date
+        trains (`realtasks.split_cuts`).
         """
-        return rt.split_cuts(cuts, self.validation_dates, self.purge_days)
+        return rt.split_cuts(cuts, self.validation_dates)
 
 
 def realdata_window(path: Path | str = FINETUNE_CONFIG) -> RealdataWindow:
@@ -280,7 +277,6 @@ def realdata_window(path: Path | str = FINETUNE_CONFIG) -> RealdataWindow:
         as_of=str(raw["as_of"]),
         truth_delay=int(raw["truth_delay"]),
         validation_dates=int(raw["validation_dates"]),
-        purge_days=int(raw["purge_days"]),
     )
 
 

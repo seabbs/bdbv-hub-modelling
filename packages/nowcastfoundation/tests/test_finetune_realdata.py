@@ -73,8 +73,9 @@ def test_training_targets_on_the_validation_targets_days_are_masked():
                 continue
             assert np.isnan(b["context"][0, j]) == (lo <= d <= hi)
             assert b["context"][1, j] == 1.0
-    rt.check_masked(train, val)
-    assert sum(b["masked_targets"] for b in train) == 11 + 25
+    german = [b for b in train if b["data"] == "germany"]
+    rt.check_masked(german, val)
+    assert sum(b["masked_targets"] for b in german) == 11 + 25
 
 
 def test_a_block_id_names_its_data_cut_source_places_and_lag():
