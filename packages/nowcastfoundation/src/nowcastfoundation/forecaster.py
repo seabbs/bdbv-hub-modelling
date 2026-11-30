@@ -2034,9 +2034,22 @@ class FoundationModel:
         ValueError
             If the release holds another checkpoint or adapter.
         """
+        return self._forecast_both(task)
+
+    def _forecast_both(
+        self, task: ForecastTask, levels: np.ndarray | None = None
+    ) -> tuple[pd.DataFrame, pd.DataFrame]:
+        """Return `forecast_both`'s trajectories, or one path per level.
+
+        With `levels`, path `k` is each target's quantile at `levels[k]`
+        (`quantiles`): the sampler must give Chronos-2's native quantiles
+        (`native_sampler`), and a baselinenowcast model's targets to the
+        cut-off are the sample quantiles of all `task.n_samples` of its
+        nowcast draws, whose median is also Chronos-2's context.
+        """
         run = self.for_task(task)
         if run is not self:
-            out = run.forecast_both(task)
+            out = run._forecast_both(task, levels)
             self.copula_fit = run.copula_fit
             return out
         rows, places, weeks = self._rows(task)
@@ -2053,6 +2066,17 @@ class FoundationModel:
             )
             seven = seven_day_nowcast(task, places, tri)
             start = tri.times.index(str(task.cutoff)[:10]) + 1
+            if levels is not None:
+                # Quantiles, not draws: each target to the cut-off is the
+                # sample quantile of every draw, not one draw per level.
+                nowcast = np.quantile(nowcast, levels, axis=0)
+                seven = (
+                    seven[0],
+                    {
+                        w: np.quantile(v, levels, axis=0)
+                        for w, v in seven[1].items()
+                    },
+                )
         elif self.layout == "complete":
             walk = _walk_start(task)
             if walk not in tri.times:
@@ -2067,6 +2091,9 @@ class FoundationModel:
                 f"{self.name} needs two steps of context, and the task for "
                 f"{task.vintage} has {max(start, 0)}."
             )
+        if levels is not None:
+            # One path per level from here on.
+            task = replace(task, n_samples=len(levels))
         horizon = len(tri.times) - start
         seed = int(task.rng(self.stream or self.name).integers(0, 2**31 - 1))
         period = _with_context(self._period(tri), seven, places, places)
@@ -2454,7 +2481,11 @@ class FoundationModel:
         step after the draws, the floor at zero, is monotone, so
         trajectory `k` is the quantile at level `k`.
         A week of the daily source read from each place's aggregate row is
-        one step of that row, so it has a native quantile too.
+        one step of that row, so it has a native quantile too. A
+        baselinenowcast model's weeks to the cut-off are no Chronos-2
+        step: they are the sample quantiles of all `task.n_samples` of
+        the walk's 7-day draws, as `randomwalknowcast`'s are, and
+        Chronos-2's context is the median of those draws.
 
         Parameters
         ----------
@@ -2472,7 +2503,7 @@ class FoundationModel:
         run = replace(
             self, sample=native_sampler(at, self.checkpoint, self.known)
         )
-        out = run.forecast(replace(task, n_samples=len(at)))
+        out, _ = run._forecast_both(task, at)
         out["quantile"] = at[out["sample"].to_numpy() - 1]
         return out[["location", "target_end_date", "quantile", "value"]]
 
@@ -2484,7 +2515,9 @@ class FoundationModel:
         The daily source's count rows: each day is one step, so it has a
         native quantile, from the same prediction (`known`) as the 7-day
         sums (the aggregate rows where the block has them, else the summed
-        draws).
+        draws). A baselinenowcast model's days to the cut-off are the
+        sample quantiles of all `task.n_samples` of baselinenowcast's
+        draws.
 
         Parameters
         ----------
@@ -2505,7 +2538,7 @@ class FoundationModel:
         run = replace(
             self, sample=native_sampler(at, self.checkpoint, self.known)
         )
-        _, out = run.forecast_both(replace(task, n_samples=len(at)))
+        _, out = run._forecast_both(task, at)
         out["quantile"] = at[out["sample"].to_numpy() - 1]
         return out[["location", "date", "quantile", "value"]]
 

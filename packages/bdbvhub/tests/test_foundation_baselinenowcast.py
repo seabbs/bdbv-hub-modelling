@@ -244,10 +244,14 @@ def test_hub_week_targets_take_the_walk_weekly_nowcast():
 LEVELS = (0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975)
 
 
+SEEN: list = []
+
+
 def _fake_native(levels, *_args, **_kwargs):
     # Chronos-2's native quantiles without Chronos-2: path k is level k
     # everywhere, so they are monotone in the level.
     def sample(groups, horizon, _n, _seed):
+        SEEN.extend(groups)
         return [
             np.broadcast_to(
                 np.asarray(levels, float)[:, None, None],
@@ -344,3 +348,21 @@ def test_own_daily_nowcast_quantiles_are_baselinenowcast_quantiles(
         want = np.quantile(draws[:, i, t], LEVELS)
         got = cell.sort_values("quantile")["value"].to_numpy()
         np.testing.assert_allclose(got, np.maximum(want, 0.0), rtol=1e-9)
+
+
+def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
+    # Chronos-2's context in the quantile pass is the one the draws see,
+    # the median of all the task's nowcast draws, not of one per level, so
+    # prefetched quantiles (`prefetch`, keyed by the context) are reused.
+    from nowcastfoundation.forecaster import group_key
+
+    model, _, _ = own_quantiles
+    store: list = []
+    dataclasses.replace(model, sample=_capture(store)).forecast_both(many)
+    assert SEEN
+    assert len(SEEN) % len(store) == 0
+    for got, want in zip(SEEN[-len(store) :], store, strict=True):
+        np.testing.assert_allclose(
+            np.atleast_2d(got["target"]), np.atleast_2d(want["target"])
+        )
+        assert group_key(got, 7) == group_key(want, 7)
