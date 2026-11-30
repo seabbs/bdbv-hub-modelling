@@ -359,6 +359,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - By then nearly all of a week's cases are reported, so the truth changes little afterwards while every round can still be scored.
   - $T$ is part of the scoring rule, not a choice tuned on the data.
   - We scored Chronos-2 and the random walk nowcast on 1,000 draws with common random numbers, and hub submissions on their 100 submitted trajectories.
+  - We also scored samples with the fair CRPS and the fair energy score, so forecasts with different numbers of samples compare fairly [@Ferro2014; @Zamo2018; @zanetta_scoringrules_2024] (Supporting Information, *Scoring*).
   - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against the hub teams, which the fair CRPS checks (Supporting Information, *Ebola hub submissions*).
   - We scored the national sum and the provinces by the CRPS and 90% coverage, and the joint forecast by the energy score [@Gneiting2008], which is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
 - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
