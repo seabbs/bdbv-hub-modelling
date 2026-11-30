@@ -36,6 +36,13 @@ week at least `Settings.start_share` reported with at least
 `Settings.start_count` cases (`_start_weeks`). Each sample's completed
 cut-off week, its nowcast plus that draw, is the base the walk goes on
 from for the weeks after the cut-off.
+With blocks of one day, the daily counts, each day is nowcast and the
+days after the cut-off are seven walks in weeks, one per weekday
+(`walk.weekday_walks`): a day walks from each sample's nowcast of the
+latest day of its weekday to the cut-off, one step a week, with the
+weekly spread of the same-weekday changes in reported counts
+(`_weekday_sigma`). The weekday pattern is that of these seven anchors,
+and an unstable nowcast of the cut-off day moves only its own weekday.
 
 The spread of the walk is the standard deviation of the weekly changes of
 $\log(1 + y)$ in reported counts, over the weeks ending at the start of
@@ -97,6 +104,7 @@ from nowcastbaselines.walk import (
     random_walks,
     same_weekday_variance,
     weekday_means,
+    weekday_walks,
 )
 from nowcastutils.base import (
     SAMPLE_COLUMNS,
@@ -348,6 +356,27 @@ def _nowcast_steps(day: Origin, rolling: bool = False) -> DailySteps:
     snap = day.snap
     end = np.full(y.shape[0], snap.cut_week(day.o))
     return _daily_steps(y, as_date(snap.week_ends[0]).weekday(), end, day)
+
+
+def _weekday_sigma(origin: Origin) -> np.ndarray:
+    """Return each place's spread of a week's step of one weekday, `[L]`.
+
+    `origin` is the fit of blocks of one day. The spread is that of the
+    weekly walk (`walk.walk_variance`) on the changes over 7 days of the
+    daily reported counts, over the `walk_weeks` weeks to the place's
+    latest complete day (`Origin.start`), pooled to parents as the walk
+    in days' (`_daily_steps`). It leaves out the recent days, whose
+    nowcast rests on few reports.
+    """
+    snap = origin.snap
+    steps = _daily_steps(
+        np.asarray(origin.reported, float),
+        as_date(snap.week_ends[0]).weekday(),
+        np.asarray(origin.start),
+        origin,
+    )
+    out: np.ndarray = np.sqrt(7.0) * steps.sigma
+    return out
 
 
 def _complete_start(origin: Origin) -> np.ndarray:
@@ -975,8 +1004,10 @@ class RandomWalkNowcast(RandomWalk):
 
         The delay is fitted once, on the hub weeks' snapshots, and shared
         by every block (`_shared_delay`); the observation model, the walk
-        and the copula are fitted on the blocks. With `weekdays`, blocks
-        of one day walk in days (`_nowcast_steps`).
+        and the copula are fitted on the blocks. Blocks of one day walk
+        weekly from each weekday's latest day to the cut-off
+        (`trajectories`); with `weekdays`, quiet places walk in days
+        (`_nowcast_steps`).
         """
         origin = self._block_origin(task, period, end, True)
         if weekdays:
@@ -1148,10 +1179,10 @@ class RandomWalkNowcast(RandomWalk):
         """Return quantiles of each target date's count, by place.
 
         The draws are of blocks of one day, with the observation model
-        fitted on daily counts, and the walk steps a day, into each
-        weekday with its mean and the spread of `_nowcast_steps`. The
-        country is
-        the sum of the provinces by sample (`add_national`).
+        fitted on daily counts. After the cut-off each weekday walks a
+        week at a time from the sample's nowcast of its latest day to
+        the cut-off (`walk.weekday_walks`). The country is the sum of
+        the provinces by sample (`add_national`).
 
         Parameters
         ----------
@@ -1207,7 +1238,9 @@ class RandomWalkNowcast(RandomWalk):
         -------
         tuple
             Samples `[S, L, H]` for every hub week from the first data
-            week to the last target, and those weeks.
+            week to the last target, and those weeks. With blocks of one
+            day the blocks are days, and those after the cut-off are each
+            weekday's latest day to the cut-off walked in weeks.
         """
         snap = origin.snap
         assert origin.size is not None
@@ -1273,15 +1306,26 @@ class RandomWalkNowcast(RandomWalk):
         # after it, from which the walk goes on.
         done = nowcast[:, rows, cw].T + np.where(miss > 0, part, 0.0)
         h = n_all - cw - 1
-        _, ahead = _walk(
-            jax.random.split(key_ahead, n_loc),
-            done,
-            origin.sigma,
-            max(h, 1),
-            origin.steps,
-            np.full(n_loc, (day0 + cw + 1) % 7),
-        )
-        ahead = np.asarray(ahead, np.float64)[:, :, :h]
+        if snap.period == 1:
+            # Days walk a week at a time from their weekday's latest day
+            # to the cut-off, so the weekday pattern is the anchors'.
+            last = nowcast[:, :, max(cw - 6, 0) : cw + 1].transpose(1, 0, 2)
+            anchors = np.concatenate(
+                [np.repeat(last[:, :, :1], 7 - last.shape[2], 2), last], 2
+            )
+            ahead = weekday_walks(
+                key_ahead, anchors, _weekday_sigma(origin), max(h, 1)
+            )[:, :, :h]
+        else:
+            _, walked = _walk(
+                jax.random.split(key_ahead, n_loc),
+                done,
+                origin.sigma,
+                max(h, 1),
+                origin.steps,
+                np.full(n_loc, (day0 + cw + 1) % 7),
+            )
+            ahead = np.asarray(walked, np.float64)[:, :, :h]
         values = np.zeros((n, n_loc, n_all))
         for loc in range(n_loc):
             s = int(w0[loc])

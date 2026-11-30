@@ -2,9 +2,9 @@
 
 The 7-day sums after the cut-off walk on from each sample's sum ending
 on the cut-off in daily steps, the target's own resolution. The daily
-counts walk in daily steps too, each step with its weekday's mean, so
-their median repeats the week from the cut-off, and include the country
-as the sum of the states. `randomwalk` returns the sums to its start as
+counts walk in weeks, each weekday from its latest day to the cut-off,
+so their median repeats the week from the cut-off, and include the
+country as the sum of the states. `randomwalk` returns the sums to its start as
 reported and walks on in daily steps.
 """
 
@@ -116,9 +116,9 @@ def _median_interval(
 def test_daily_medians_repeat_the_week_from_the_cut_off(
     task: ForecastTask,
 ) -> None:
-    # The walk's steps into each weekday have that weekday's mean, which
-    # sum to 0 over the week: the median follows the weekday pattern and
-    # repeats every 7 days, within the medians' Monte Carlo error.
+    # Each weekday walks weekly from its own anchor with no drift: the
+    # median follows the anchors' weekday pattern and repeats every 7
+    # days, within the medians' Monte Carlo error.
     n = 2000
     big = dataclasses.replace(task, n_samples=n)
     half = round(1.96 * 0.5 / np.sqrt(n), 4)

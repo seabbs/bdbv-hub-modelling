@@ -37,6 +37,11 @@ weekly pattern and has no drift. $\sigma^2$ is the variance of the
 changes over 7 days, net of their Poisson noise, over 7
 (`same_weekday_variance`), in which a recurring weekday effect cancels.
 A walk in weeks has one step type, $\mu = 0$.
+
+A forecast of days by weekday (`weekday_walks`) is seven walks in weeks,
+one for each weekday, each from that weekday's latest day before the
+forecast. The weekday pattern is the start values', and the spread grows
+with the weeks ahead.
 """
 
 from __future__ import annotations
@@ -61,6 +66,7 @@ __all__ = [
     "walk_noise",
     "walk_variance",
     "weekday_means",
+    "weekday_walks",
 ]
 
 
@@ -312,3 +318,46 @@ def _padded_walks(
         return lam, jnp.where(real, jnp.take(drawn, at, mode="clip"), 0.0)
 
     return jax.vmap(one)(keys, x0, sigma, mean)
+
+
+def weekday_walks(
+    key: Array,
+    anchors: np.ndarray,
+    sigma: np.ndarray,
+    h: int,
+) -> np.ndarray:
+    r"""Walk each weekday in weeks from its own anchor, `h` days ahead.
+
+    Day $c + j$ after the last anchor day $c$ is the anchor of its
+    weekday, day $c - 6 + (j - 1) \bmod 7$, walked
+    $\lfloor (j - 1) / 7 \rfloor + 1$ weeks with `random_walks`. Each
+    weekday of each place draws from its own key, so one anchor changes
+    only its weekday's days.
+
+    Parameters
+    ----------
+    key : jax.Array
+        Random key.
+    anchors : numpy.ndarray
+        Each place's and sample's counts on the 7 days to $c$, oldest
+        first, `[L, S, 7]`.
+    sigma : numpy.ndarray
+        Each place's spread of a week's step, `[L]`.
+    h : int
+        Days ahead.
+
+    Returns
+    -------
+    numpy.ndarray
+        Counts `[L, S, h]`.
+    """
+    a = np.asarray(anchors, np.float32)
+    n_loc, n = a.shape[:2]
+    weeks = -(-h // 7)
+    x0 = a.transpose(2, 0, 1).reshape(7 * n_loc, n)
+    spread = np.tile(np.asarray(sigma, np.float32), 7)
+    _, y = random_walks(jax.random.split(key, 7 * n_loc), x0, spread, weeks)
+    y = np.asarray(y, np.float64).reshape(7, n_loc, n, weeks)
+    j = np.arange(h)
+    out: np.ndarray = y[j % 7, :, :, j // 7].transpose(1, 2, 0)
+    return out
