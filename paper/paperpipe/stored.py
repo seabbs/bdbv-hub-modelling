@@ -133,10 +133,13 @@ def sets(config: Mapping[str, Any], results: str) -> dict[str, dict[str, str]]:
     # a build with no run keeps their rows and names it (`overlay`).
     checkpoint = {}
     if record := config.get("finetuned_record"):
+        # A checkpoint not staged (a development build's newest saved
+        # one) has its settings alone.
         segment = Path(record).parent
+        names = dict.fromkeys((Path(record).name, "settings.json"))
         checkpoint = {
             f"checkpoint/{segment.name}/{name}": str(segment / name)
-            for name in ("published.json", "settings.json")
+            for name in names
         }
 
     def file_of(name: str) -> str | None:
@@ -286,7 +289,7 @@ def overlay(folders: Mapping[str, Path]) -> dict[str, Any]:
         if (folder / "progress").is_dir():
             config["stored"]["progress"] = str(folder / "progress")
         # The checkpoint the stored `_ft` forecasts loaded, as a pin.
-        for record in sorted(folder.glob("checkpoint/n*/published.json")):
+        for record in sorted(folder.glob("checkpoint/n*/settings.json")):
             config["finetuned_pin"] = str(record.parent)
         for name, (block, key) in STORED.items():
             path = folder / name

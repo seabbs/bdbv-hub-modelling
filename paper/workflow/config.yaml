@@ -15,13 +15,14 @@ studies: [synthetic, germany, ebola]
 # model loads its reported checkpoint, the lowest held-out loss
 # (train/selected.json, the workflow's select_checkpoint), whose release
 # record (published.json, rule publish_checkpoint) is an input of each
-# rule that runs one, so a new reported checkpoint reruns them. Null, or
-# no selection yet, leaves the fine-tuned forecasts pending (a paper run
-# fails instead).
+# rule that runs one, so a new reported checkpoint reruns them. With no
+# selection yet, a development run loads the run's newest saved
+# checkpoint (the highest n<N> with its settings.json) and a paper run
+# fails. Null leaves the fine-tuned forecasts pending.
 final_run: $ROOT/runs/finetuned
 # A development override: a staged checkpoint copy (`n<N>` with its
 # published.json, workflow/scripts/publish_checkpoint.py) that the `_ft`
-# models load in place of the final run's selection, set on the command
+# models load in place of the final run's checkpoint, set on the command
 # line for a local render (`--config finetuned_pin=...`) or by Pages from
 # the stored `finetune` set. A paper render refuses it.
 finetuned_pin: null
