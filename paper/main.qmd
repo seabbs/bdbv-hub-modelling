@@ -442,7 +442,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Attention bias and delay ablations.**
   - Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases, with only the same-place attention bias, and with only the parent and child attention biases (@fig-design A).
   - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (@fig-design A).
-  - We compared the other three attention bias setups with the fine-tuned model by validation loss and by German development scores, and the model without delay information by German development scores only, as its validation loss is on complete counts and so not like for like.
+  - We scored the ablations on the held-out test data at the paper run, in the same way as the fine-tuned model.
+  - Validation loss and German development scores only guided development.
+    The model without delay information was compared by German development scores only, as its validation loss is on complete counts and so not like for like.
 
 - **Ebola hub comparisons.**
   - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing, and scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling, with each cell's draws shuffled on its own and sorted into one rank per trajectory, by level.
@@ -607,7 +609,8 @@ On the Ebola {{< meta results.ebola.scope >}}, zero-shot and fine-tuned Chronos-
 
 Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
 
-Against the fine-tuned model, the German development score at each run's reported checkpoint changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
+On the held-out test data, the ablations scored [X] relative to the fine-tuned model.
+During development, the German development score at each run's reported checkpoint changed against the fine-tuned model by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
 
 On the Ebola hub, the median rolling $\rho_p$ between provinces was [X] for the random walk nowcast, and pairing changed its national CRPS by [X] against no pairing (Supporting Information, *Impact of correlated trajectories*).
 Nationally, shuffling each cell's draws on its own or sorting them into one rank per trajectory changed the fine-tuned model's energy score on log counts by [X] and [X] against its trajectories as drawn (Supporting Information, *Impact of correlated trajectories*).
@@ -624,7 +627,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - On the German nowcast hub it scored [X] relative to the hub's baseline, ranking [X] of [X] models.
   - On the Ebola hub it scored [X] from its first submission, prospectively, ranking [X] of [X] submissions.
   - Fine-tuning on real data instead scored [X] against fine-tuning on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
-  - German development scores changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
+  - On the held-out test data, the ablations scored [X] relative to the fine-tuned model.
+    During development, German development scores changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
   - Given the random walk nowcast's median as complete counts, the fine-tuned model scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
   - Correlated trajectories changed the random walk nowcast's national CRPS by [X] (Supporting Information, *Impact of correlated trajectories*).
   - The random walk nowcast, baselinenowcast extended to forecast and adapted to sparse data, scored [X] against the other Ebola hub submissions [@Johnson2025] (Supporting Information, *Baselines*).
