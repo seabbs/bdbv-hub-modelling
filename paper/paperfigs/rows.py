@@ -206,6 +206,9 @@ _SWING: Final = 0.4
 _LIMITS: Final = (1.5, 2.0, 3.0, 4.0, 6.0, 10.0, 20.0, 50.0, 100.0)
 """Ratios a within-row scale may run to, the smallest that holds the data."""
 
+_STEPS: Final = (0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0)
+"""Round distances from a reference value a tick may sit at."""
+
 _FRACTIONS: Final = {1.5: "2/3"}
 """How the foot of a within-row scale is written where not `1/<limit>`."""
 
@@ -450,6 +453,15 @@ def _markers(colour: str, k: int) -> dict:
     }
 
 
+def _dodge(k: int, n: int) -> float:
+    """Return chunk `k` of `n`'s offset from its row's line, in rows.
+
+    Two chunks sit just above and below the line, so markers of close
+    values do not hide each other.
+    """
+    return 0.0 if n < 2 else (k - (n - 1) / 2) * 0.3
+
+
 def _rule(ax: Axes, x: float) -> None:
     """Draw a dashed line at a reference value."""
     ax.axvline(x, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1)
@@ -474,19 +486,20 @@ def _dots(
     for i, m in enumerate(order):
         colour = _colour(m, order)
         row = table[:, i]
-        seen = row[np.isfinite(row)]
-        if len(seen) > 1:
+        ys = [i + _dodge(k, len(row)) for k in range(len(row))]
+        ok = np.isfinite(row)
+        if ok.sum() > 1:
             ax.plot(
-                [seen.min(), seen.max()],
-                [i, i],
+                row[ok],
+                np.asarray(ys)[ok],
                 color=colour,
-                lw=0.9,
-                alpha=0.7,
+                lw=0.6,
+                alpha=0.6,
                 zorder=2,
             )
         for k, x in enumerate(row):
             if np.isfinite(x):
-                ax.plot(x, i, **_markers(colour, k))
+                ax.plot(x, ys[k], **_markers(colour, k))
     if at is not None:
         _rule(ax, at)
     seen = table[np.isfinite(table)]
@@ -521,7 +534,19 @@ def _dots(
     if within is not None:
         lo, hi = max(lo, within[0]), min(hi, within[1])
     ax.set_xlim(lo, hi)
-    _few_ticks(ax)
+    if at is None:
+        _few_ticks(ax)
+        return
+    # The reference value is always a labelled tick, with a round step
+    # either side where the scores reach that far.
+    far = max(hi - at, at - lo)
+    inside = [x for x in _STEPS if x <= 0.95 * far]
+    step = inside[-1] if inside else _STEPS[0]
+    ticks = [t for t in (at - step, at, at + step) if lo <= t <= hi]
+    ax.xaxis.set_major_locator(FixedLocator(ticks))
+    ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda v, _: f"{v:.3g}".replace("-", _MINUS))
+    )
 
 
 def _thin(ticks: Sequence[float], keep: float) -> list[float]:
@@ -605,15 +630,22 @@ def _spark(
     order: Sequence[str],
     *,
     line: bool,
+    limit: float | None = None,
+    key: bool = True,
 ) -> None:
     """Each model's relative score across categories, inside its row.
 
     A value sits above its row's line when over 1 and below when under,
     on a log scale shared by every row (`_limit`), keyed once beside the
     first row. With `line` the categories are ordered (horizons) and
-    joined; otherwise each is a stem from the row's line.
+    joined; otherwise each is a stem from the row's line. Each row's line
+    is dashed: it is where the relative score is 1. `limit` is the ratio
+    the scale runs to (default: the smallest of `_LIMITS` holding the
+    values), and the scale is keyed beside the first row with `key`.
     """
-    limit = _limit(tables)
+    limit = limit or _limit(tables)
+    for i in range(len(order)):
+        ax.axhline(i, color=INK["muted"], ls=(0, (3, 2)), lw=0.6, zorder=1)
     cats = list(tables[0].columns) if tables else []
     xs = np.arange(len(cats), dtype=float)
     numeric = line and all(
@@ -646,10 +678,10 @@ def _spark(
                 ax.vlines(x, i, y, color=colour, lw=0.9, zorder=2)
             if not (line and dense):
                 ax.plot(x, y, **(_markers(colour, k) | {"ms": 3.0, "mew": 0.8}))
-    if len(order) and len(cats):
-        key = [(-_SWING, f"{limit:g}"), (0.0, "1")]
-        key.append((_SWING, _FRACTIONS.get(limit, f"1/{limit:g}")))
-        for dy, text in key:
+    if key and len(order) and len(cats):
+        marks = [(-_SWING, f"{limit:g}"), (0.0, "1")]
+        marks.append((_SWING, _FRACTIONS.get(limit, f"1/{limit:g}")))
+        for dy, text in marks:
             ax.annotate(
                 text,
                 (1.0, dy),
@@ -659,7 +691,7 @@ def _spark(
                 va="center",
                 ha="left",
                 fontsize=_SIZE["tick"],
-                color=INK["muted"],
+                color=INK["text"],
                 annotation_clip=False,
             )
     if not len(cats):
@@ -887,7 +919,7 @@ def _clear_ticks(fig: Figure) -> None:
         for t in [*first, *outside_in]:
             b = boxes[id(t)]
             if any(
-                b.x0 < boxes[id(k)].x1 + 1 and boxes[id(k)].x0 < b.x1 + 1
+                b.x0 < boxes[id(k)].x1 + 3 and boxes[id(k)].x0 < b.x1 + 3
                 for k in kept
             ):
                 t.set_visible(False)
@@ -994,23 +1026,33 @@ def _by_panels(
         for p in with_h
     ]
 
+    with_l = [_levels(p, study) for p in parts]
+    lcats = _cats(with_l, "level") if with_l else []
+    levels = len(lcats) > 1
+    ltables = [
+        _wide(_relative(p, method, ["level"]), "level", "value", lcats)
+        for p in (with_l if levels else [])
+    ]
+    # One within-row scale for both panels, keyed beside the last.
+    limit = _limit([*htables, *ltables])
+
     def horizon(ax: Axes) -> None:
-        _spark(ax, htables, order, line=True)
+        _spark(ax, htables, order, line=True, limit=limit, key=not levels)
         ax.set_xlabel(f"Horizon ({unit})", fontsize=_SIZE["tick"], labelpad=2)
 
     out.append(
-        _Panel("hz", f"Relative {name}\nby horizon", 1.0, horizon, keyed=True)
+        _Panel(
+            "hz",
+            f"Relative {name}\nby horizon",
+            1.0,
+            horizon,
+            keyed=not levels,
+        )
     )
-    with_l = [_levels(p, study) for p in parts]
-    lcats = _cats(with_l, "level") if with_l else []
-    if len(lcats) > 1:
-        ltables = [
-            _wide(_relative(p, method, ["level"]), "level", "value", lcats)
-            for p in with_l
-        ]
+    if levels:
 
         def level(ax: Axes) -> None:
-            _spark(ax, ltables, order, line=False)
+            _spark(ax, ltables, order, line=False, limit=limit)
 
         out.append(
             _Panel(
@@ -1138,7 +1180,7 @@ def ours_figure(
             "log", f"Relative {name}\n(log scale)", wide, relative("value_log")
         ),
         *_coverage_panels(parts, order, study),
-        _Panel("bias", "Bias", 0.72, bias),
+        _Panel("bias", "Bias", 0.9, bias),
         *_by_panels(parts, order, study, "ratio", name),
     ]
     stacked = style == "bars" and bool(rel) and "rel_dispersion" in rel[0]

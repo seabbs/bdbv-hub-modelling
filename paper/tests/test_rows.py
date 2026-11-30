@@ -275,8 +275,14 @@ def test_each_chunk_is_a_marker_the_first_filled_the_second_open(ebola) -> None:
     assert len(marks) == 2 * len(OURS)
     by_row: dict[float, list[bool]] = {}
     for ln in marks:
-        by_row.setdefault(float(ln.get_ydata()[0]), []).append(_filled(ln))
-    assert all(v == [True, False] for v in by_row.values())
+        y = float(ln.get_ydata()[0])
+        by_row.setdefault(round(y), []).append((y, _filled(ln)))
+    # The first chunk sits just above its row's line and the second just
+    # below, so close values do not hide each other.
+    assert all(
+        [f for _, f in sorted(v)] == [True, False] for v in by_row.values()
+    )
+    assert all(abs(y - row) < 0.5 for row, v in by_row.items() for y, _ in v)
     plt.close(fig)
 
 
@@ -584,6 +590,27 @@ def test_figures_fit_the_journals_page_and_type(germany, kind) -> None:
     sizes = {t.get_fontsize() for t in _texts(fig)}
     assert min(sizes) >= 8
     assert max(sizes) <= 12
+    plt.close(fig)
+
+
+def test_reference_values_are_labelled_ticks(germany) -> None:
+    with theme():
+        fig = ours_figure(germany, study="germany")
+    fig.canvas.draw()
+    for gid, at in (("rows", "1"), ("log", "1"), ("bias", "0")):
+        shown = [
+            t.get_text()
+            for t in _axis(fig, gid).get_xticklabels()
+            if t.get_visible()
+        ]
+        assert at in shown
+    for col in ("coverage_50", "coverage_95"):
+        shown = [
+            t.get_text()
+            for t in _axis(fig, col).get_xticklabels()
+            if t.get_visible()
+        ]
+        assert f"0.{col.split('_')[1]}".rstrip("0") in shown
     plt.close(fig)
 
 
