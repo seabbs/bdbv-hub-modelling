@@ -302,7 +302,8 @@ def main() -> None:
     scaler = chronos2.grad_scaler(device, precision)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_blocks(every, args.validation_dates, args.purge_days)
-    rt.check_purged([b for b in train if b.get("data") == "germany"], held)
+    german = [b for b in train if b.get("data", "germany") == "germany"]
+    rt.check_purged(german, held)
     ids = [block_id(b) for b in train]
     (out / BLOCKS_FILE).write_text("\n".join(ids) + "\n")
     sizes = np.array([int(b["context"].shape[0]) for b in train])
