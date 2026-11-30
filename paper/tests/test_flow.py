@@ -341,12 +341,11 @@ def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
     assert flow.study_files("ebola")["crps_scores"].endswith(
         "scores-crps/ebola.csv.gz"
     )
-    paper = flow.outputs(_w("paper", "germany"))
-    fair = [p for p in paper if "-joint" in p or "results-crps" in p]
-    assert fair
-    assert all("/ebola-" in p for p in fair)
-    dev = flow.outputs(_w("development", "germany"))
-    assert not [p for p in dev if "-joint" in p or "results-crps" in p]
+    for mode in ("development", "paper"):
+        out = flow.outputs(_w(mode, "germany"))
+        fair = [p for p in out if "-joint" in p or "results-crps" in p]
+        assert fair
+        assert all("/ebola-" in p for p in fair)
 
 
 # The workflow's fine-tuning checkpoints, as the summary is told them.
