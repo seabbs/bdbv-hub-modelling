@@ -198,6 +198,15 @@ def test_a_paper_run_needs_the_reported_checkpoint() -> None:
         {**waiting, "finetuned_record": "n9/published.json"}, "paper"
     )
     check_finetuned({"final_run": None, "finetuned_record": None}, "paper")
+    # A development pin (`finetuned_pin`) never reaches a paper table.
+    pinned = {
+        "final_run": "runs/finetuned",
+        "finetuned_pin": "stage/n4800",
+        "finetuned_record": "stage/n4800/published.json",
+    }
+    check_finetuned(pinned, "development")
+    with pytest.raises(ValueError, match="development"):
+        check_finetuned(pinned, "paper")
 
 
 def test_the_heldout_set_is_the_runs_test_round() -> None:

@@ -627,3 +627,48 @@ def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
     assert flow.progress_files("finetuned")["selection"] == (
         f"{tmp_path}/finetuned/train/selected.json"
     )
+
+
+def test_a_development_pin_loads_a_staged_checkpoint(tmp_path: Path) -> None:
+    # `finetuned_pin` names a staged checkpoint folder (`n<N>` with its
+    # `published.json`), which the `_ft` models load in place of the
+    # run's selection, as a development render's local override.
+    germany = tmp_path / "germany.toml"
+    split = CONFIG["heldout"]["germany_from"]
+    germany.write_text(f'[nowcast]\nsplit_date = "{split}"\n')
+    (tmp_path / "packages" / "nowcastfoundation" / "config").mkdir(parents=True)
+    (
+        tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
+    ).write_text('[realdata_bdbv]\nrelease = "2026-08-01"\n')
+    pin = tmp_path / "stage" / "n4800"
+
+    def load(**changes: object) -> PaperFlow:
+        config = copy.deepcopy(CONFIG)
+        config["germany"]["config"] = str(germany)
+        config["finetuned_pin"] = "$STAGE/n4800"
+        config.update(changes)
+        return PaperFlow.load(
+            config,
+            {},
+            tmp_path,
+            lambda f: f.replace("$ROOT", str(tmp_path)).replace(
+                "$STAGE", str(tmp_path / "stage")
+            ),
+        )
+
+    # No selection: the pin, not pending.
+    flow = load()
+    assert flow.config["finetuned_selected"] == 4800
+    assert flow.finetuned_inputs() == [f"{pin}/published.json"]
+    assert flow.finetuned_env() == f"BDBV_CHRONOS_FT={pin}"
+    assert flow.germany_units()[-1] == (
+        f"{tmp_path}/runs/finetuned/scores/{GERMANY_UNIT}/n4800"
+    )
+    # Over a selection too.
+    _select(tmp_path / "runs" / "finetuned", 100)
+    assert load().config["finetuned_selected"] == 4800
+    # Never in a paper render, nor a folder not named for its prefix.
+    with pytest.raises(ValueError, match="development"):
+        load(render="paper")
+    with pytest.raises(ValueError, match="n<N>"):
+        load(finetuned_pin=str(tmp_path / "stage" / "latest"))
