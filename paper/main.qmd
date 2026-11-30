@@ -337,7 +337,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - These past rounds therefore informed that decision, and only rounds after the fine-tuned model's first submission are prospective for it.
 - **Forecasting.**
   - The hub's releases are few, weekly and begin with a backfill, so too few onset dates have settled to estimate the maximum delay.
-  - We therefore set the maximum delay to 42 days for the fine-tuned and zero-shot models and the random walk nowcast alike, as in our submitted models, so they compare with the submitted models as the hub scores them (Supporting Information, *Lag count*).
+  - We therefore set the maximum delay to 42 days for every model, as in our submissions, so all are compared as the hub scores them (Supporting Information, *Lag count*).
   - Each block holds the country, its provinces and their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums.
   - The fine-tuned model makes two forecasts at each nowcast date, as all zones together exceed the block size that fits in GPU memory (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
   - One is a single block of the country, all provinces and the active health zones.
