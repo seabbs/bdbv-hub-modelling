@@ -182,6 +182,8 @@ def key_breakdown(table: pd.DataFrame, study: str) -> pd.DataFrame:
     `model`, then each category with scores, in `LEVEL_ORDER` or
     `TARGET_ORDER`; the latest period only.
     """
+    if table.empty:
+        return pd.DataFrame(columns=["model"])
     rows = _latest(table)
     order: tuple[str, ...]
     if study in POOLED_STUDIES:

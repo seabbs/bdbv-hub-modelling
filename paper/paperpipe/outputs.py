@@ -250,11 +250,10 @@ def _figures(
     variant_scores: pd.DataFrame | None = None,
     prospective: pd.Timestamp | None = None,
 ) -> dict[str, Figure]:
-    from paperfigs.breakdowns import breakdown_figure
     from paperpipe.breakdowns import breakdown_table
 
     # Every target and level, against the random walk nowcast.
-    breakdown = breakdown_figure(
+    breakdown = breakdown_or_pending(
         breakdown_table(drop_checkpoints(scores), split=split), study
     )
     # The main text and the other SI figures score the hub's target, and
@@ -522,6 +521,15 @@ def _energy_figure(
     return joint_figure(skill, round_cover(fc), study=study, chunks=shown)
 
 
+def breakdown_or_pending(table: pd.DataFrame, study: str) -> Figure:
+    """Return a study's breakdown figure, or what it waits on."""
+    from paperfigs.breakdowns import breakdown_figure
+
+    if table.empty:
+        return _pending("Waiting on the random walk nowcast's scores.")
+    return breakdown_figure(table, study)
+
+
 def _pending(note: str) -> Figure:
     """Return a small figure that says what it waits on."""
     fig, ax = plt.subplots(figsize=(6, 1.2))
@@ -541,6 +549,8 @@ model, such as a hub's point-forecast baseline."""
 
 def _table(scores: pd.DataFrame, by: list[str], baseline: str) -> pd.DataFrame:
     keys = ["study", "model", *by]
+    if scores.empty or baseline not in set(scores["model"]):
+        return pd.DataFrame(columns=keys)
     rel = relative_scores(scores, by=by, baseline=baseline).drop(columns="n")
     pair = pairwise_scores(scores, by=by, baseline=baseline)
     out = (
