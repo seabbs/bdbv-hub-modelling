@@ -385,6 +385,8 @@ def code_files(simulator: tuple[str, ...]) -> dict[str, str]:
         *simulator,
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
         "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
+        # The truth at T every block's targets take.
+        "packages/nowcastutils/src/nowcastutils/truth.py",
     )
     return {path: path for path in files}
 
