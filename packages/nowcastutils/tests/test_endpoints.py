@@ -302,6 +302,26 @@ def test_a_dry_run_changes_nothing(
     assert "dry run" in capsys.readouterr().out
 
 
+def test_a_dry_run_without_force_previews_a_replacement(
+    fake_releases, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:  # type: ignore[no-untyped-def]
+    # A preview is not a request to replace: it says what would be
+    # replaced and that FORCE=1 is needed, and succeeds.
+    gh = fake_releases({"thing": {"a.csv": "old"}})
+    plan = endpoints.release(
+        "thing",
+        [_file(tmp_path, "a.csv", "new")],
+        repo=REPO,
+        dry_run=True,
+        run=gh,
+    )
+    assert plan == ["replace thing/a.csv"]
+    assert gh.releases["thing"] == {"a.csv": "old"}
+    out = capsys.readouterr()
+    assert "dry run: would replace thing/a.csv" in out.out
+    assert "FORCE=1" in out.err
+
+
 def test_the_command_line_releases_a_staged_folder(
     fake_releases, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:  # type: ignore[no-untyped-def]
