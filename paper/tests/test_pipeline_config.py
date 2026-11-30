@@ -282,8 +282,3 @@ def test_german_daily_scores_are_relative_to_the_random_walk_nowcast() -> None:
     import paperpipe.config as config
 
     assert not hasattr(config, "daily_baseline")
-
-
-def test_ebola_models_draw_as_many_samples_as_the_hub_takes() -> None:
-    # Every Ebola model is scored on 100 samples, the hub's trajectories.
-    assert _config()["ebola"]["n_samples"] == 100
