@@ -206,7 +206,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - Chronos-2 has many weights that are learned from a large pretraining dataset. Updating all of these weights would be very computationally expensive. In contrast, LoRA trains a small update to about 1% of the model's weights rather than retraining them all (Figure 1C; Supporting Information, *LoRA*).
 - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
 - During training the loss is Chronos-2's quantile loss over the nowcast steps and one week ahead (Supporting Information, *Loss*). This means the fine-tuning focuses on improving the nowcasting task, so the model learns the reporting process simulated in layers 2 to 5 of the synthetic data generation and tries to leave the longer-range forecasting performance of the pretrained model intact.
-- The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting]. Every run trains to this full budget, and the weights settle as the rate reaches zero.
+- The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
 - We cut up to 32 training blocks of different sizes from each simulated outbreak.
 - We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data. This may allow the model to learn how to handle different reporting scenarios. The variations include:
   - Blocks can be daily, 3-day or weekly, reflecting the different time steps found in real surveillance data.
