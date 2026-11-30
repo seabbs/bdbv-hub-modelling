@@ -208,7 +208,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
 - Some cases are filed under a nearby reference day and moved later.
 - Corrections come on the system's next report day and can fall after the maximum reporting delay.
-- The target is still the count as reported $T$ days after the reference date (Training blocks), and lag series can then fall from one lag to the next.
+- The target is still the count as reported $T$ days after the reference date (*Loss*), and lag series can then fall from one lag to the next.
 - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
 - Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."
 - Table (planned): "Layer 4, sampling distributions of the reporting system settings, each with its reason."
@@ -306,13 +306,24 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 
 #### Loss
 
+- The target of row $n$ at reference date $t$ is its truth at $T$, the count in the latest release on or before $t + T$:
+$$
+y_{n,t} = C_n\!\left(t, r_t\right), \qquad r_t = \max\left\{r \in \mathcal{R} : r \le t + T\right\},
+$$
+where $C_n(t, r)$ is row $n$'s count of reference date $t$ in release $r$ and $\mathcal{R}$ is the set of releases.
+- A cell whose $t + T$ is after the last release, $t + T > \max \mathcal{R}$, has no truth.
+- For a simulation, $\mathcal{R}$ is every day up to its last report, so $y_{n,t}$ is the count reported by $t + T$.
+- $T$ is the simulation's retrospective 98% reporting delay, the fewest days from reference to report date by which 98% of its cases are reported, over reference dates at least its longest delay before its last report.
+- A step that sums several days, such as a weekly total or a 7-day sum, is the sum of its days in the release $r_t$ of its last day $t$.
+- Validation blocks take their targets in the same way, and the held-out simulations are scored against the same rule over their weekly releases (Methods, *Evaluation on held-out synthetic data*).
+- The real-data blocks take their study's $T$ (*Fine-tuning on real data*).
 - Chronos-2 scales each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
 - The model gives a quantile $\hat q_{n,t,k}$ at each of 21 levels $\tau_k \in \{0.01, 0.05, 0.10, \dots, 0.95, 0.99\}$.
 - The loss is the quantile (pinball) loss [@Koenker1978], averaged over the $H$ steps and the $N$ rows of a batch and summed over levels:
 $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{21} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
 $$
-where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target or a lag series' known future value.
+where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a target with no truth at $T$ or a lag series' known future value, so the loss is over the unmasked cells.
 - The loss covers the nowcast steps and one week ahead, so fine-tuning does not change long-range forecasting, and we score every horizon to 4 weeks.
 
 #### Learning rates
@@ -384,10 +395,7 @@ The layouts of the training blocks and their shares.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
 :::
 
-- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step each step's count as reported $T$ days after it ends.
-- $T$ is the simulation's retrospective 98% reporting delay, the truth delay the held-out simulations are scored with.
-- A step that sums several days, such as a weekly total or a 7-day sum, takes its days as reported $T$ days after its last.
-- Validation blocks take their targets in the same way.
+- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the truth at $T$ (*Loss*).
 - The blocks with more than one series have as targets every level of their system.
 - Blocks whose places do not nest have no intermediate level, so their targets are the national total and the leaves.
 
