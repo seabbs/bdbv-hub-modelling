@@ -42,8 +42,8 @@ def round_archives(
     """Return each round release's `asset`, by tag.
 
     The tags are those staged under the local root and those released.
-    The local copy wins (`nowcastutils.endpoints.resolve`). A round
-    without the asset is left out.
+    The local copy wins (`nowcastutils.endpoints.resolve`, which takes
+    `root` and `mode`). A round without the asset is left out.
     """
     local = endpoints.local_root(root)
     tags = {p.name for p in local.glob(f"{PREFIX}*") if p.is_dir()}
