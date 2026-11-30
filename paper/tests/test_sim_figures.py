@@ -282,3 +282,34 @@ def test_german_marks_are_lines_of_one_style_per_series() -> None:
     styles = {tuple(sorted(s.items())) for s in GERMANY.values()}
     assert len(styles) == 3
     Line2D([], [], **next(iter(GERMANY.values())))
+
+
+def test_every_summary_panel_row_has_a_german_statistic() -> None:
+    # The German development half is summarised by the workflow's
+    # `series_stats`, so each main-figure row must be one of its keys.
+    import importlib.util
+    from pathlib import Path
+
+    from paperfigs.sim_figures import SUMMARY_PANELS
+
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "workflow"
+        / "scripts"
+        / "grid_summaries.py"
+    )
+    spec = importlib.util.spec_from_file_location("grid_summaries", script)
+    gs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gs)
+    days = pd.date_range("2022-01-01", periods=60)
+    counts = pd.DataFrame(
+        {
+            "reference_date": np.repeat(days, 3),
+            "report_date": np.repeat(days, 3)
+            + pd.to_timedelta(np.tile([0, 3, 90], 60), unit="D"),
+            "count": np.tile([5, 3, 1], 60),
+        }
+    )
+    german = set(gs.series_stats(counts))
+    rows = {col for _, cols, _, _ in SUMMARY_PANELS for col, _ in cols}
+    assert rows <= german, rows - german
