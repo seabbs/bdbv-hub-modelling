@@ -581,7 +581,7 @@ It [outperformed / performed comparably to] the hub's models, ranking [X] of [X]
 - **Rounds shown.**
   - We show every hub round, with the fine-tuned model's first submission marked, and give scores before and after it apart, as for the German periods.
   - Rounds before the first submission are retrospective for the fine-tuned model, and rounds after it are prospective.
-  - Scoring starts at the round of [date], the first release with at least two usable releases before it, so the random walk nowcast can estimate its delay.
+  - Scoring starts at the round of [date], the first release with at least two usable releases up to it, so the random walk nowcast can estimate its delay.
 
 - **Hub submissions shown.**
   - Our submitted renewal model is scored as one of the hub submissions.
