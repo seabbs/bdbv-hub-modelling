@@ -16,11 +16,14 @@ The panels are:
   block, the lag series reported so far entering as known-future inputs,
   a key to the aggregate row's two kinds, and a map of the places, each
   in its own colour as in C;
-- C, a training block cut from a simulated release history
-  (`nowcastfoundation.finetune.training_block`) and the LoRA adapters,
-  and below them the attention biases (`nowcastfoundation.series_bias`)
-  on a map of the places and in the group-attention grid;
-- D, forecasting with the fine-tuned model
+- C, the attention biases (`nowcastfoundation.series_bias`) on a map of
+  the places and in the group-attention grid, and each relation's bias
+  added to the query by key scores before the softmax;
+- D, a training block cut from a simulated release history
+  (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
+  with the LoRA adapters (`finetune.stream.lora_config`), and one
+  adapted weight, h = W x + (alpha / r) B A x;
+- E, forecasting with the fine-tuned model
   (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
   quantiles for each place and step, the coupling that joins the cells
   (`nowcastutils.trajectories.couple`, picked by `choose_coupling`), and
@@ -62,7 +65,7 @@ TRUTH_SOFT = "#d4eee3"
 SLOTS = ("#6f42c1", "#c0397a")
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
-# One colour per place, the same in panels B and C, apart from the
+# One colour per place, the same in panels B, C and E, apart from the
 # relation colours.
 PLACE = {"C": "#d1495b", "A": "#1596a8", "B": "#e3a21a"}
 
@@ -128,6 +131,39 @@ class Svg:
             f'fill="{fill}" text-anchor="{anchor}" '
             f'font-weight="{weight}" xml:space="preserve"{style}>'
             f"{spans}</text>"
+        )
+
+    def math(
+        self,
+        x: float,
+        y: float,
+        parts: list[tuple[str, str]],
+        size: float = BODY,
+        fill: str = FG,
+        anchor: str = "start",
+    ) -> None:
+        """Write a formula from parts, each text and its kind.
+
+        The kind is `i` (italic), `r` (upright), `sub` or `sup`; only the
+        first part is placed, and each later one shifts the baseline from
+        the last.
+        """
+        spans, shift = [], 0.0
+        for s, kind in parts:
+            small = kind in ("sub", "sup")
+            to = {"sub": 0.3, "sup": -0.4}.get(kind, 0.0) * size
+            style = ' font-style="italic"' if kind == "i" else ""
+            spans.append(
+                f'<tspan dy="{to - shift:.2f}" '
+                f'font-size="{size * 0.7 if small else size}"{style}>'
+                f"{_escape(s)}</tspan>"
+            )
+            shift = to
+        self.add(
+            f'<text x="{x:.2f}" y="{y:.2f}" font-size="{size}" '
+            f'fill="{fill}" text-anchor="{anchor}" xml:space="preserve">'
+            + "".join(spans)
+            + "</text>"
         )
 
     def line(
@@ -555,7 +591,7 @@ def panel_b(g: Svg, oy: float) -> float:
     return bottom + 14
 
 
-# The attention-bias relations (panel C, lower part), each with its colour.
+# The attention-bias relations (panel C), each with its colour.
 RELATIONS = (
     ("same", "same place", SLOTS[0]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
@@ -609,16 +645,52 @@ def _toward(
     return (a[0] + r * dx / n, a[1] + r * dy / n)
 
 
-def attention_biases(g: Svg, oy: float) -> float:
-    """Draw the attention biases: a map of the places and the grid."""
-    g.text(
-        0,
-        oy + 8,
-        "Attention biases in group attention",
-        size=HEAD,
-        weight="bold",
-    )
-    top = oy + 16
+def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
+    """Draw a small query by key score matrix, grey cells of mixed shade."""
+    shades = (CELL, "#c3cad8", PANEL, "#ccd2de", "#e3e7ee")
+    for a in range(len(rows)):
+        for b in range(len(rows)):
+            g.rect(
+                x + b * cs,
+                y + a * cs,
+                cs,
+                cs,
+                fill=shades[(a * 7 + b * 3 + a * b) % len(shades)],
+                stroke="white",
+                sw=0.3,
+                rx=0,
+            )
+
+
+def _biases(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
+    """Draw a small bias matrix coloured by relation, as the grid."""
+    colour = {key: c_ for key, _, c_ in RELATIONS}
+    for a, row in enumerate(rows):
+        for b, col in enumerate(rows):
+            g.rect(
+                x + b * cs,
+                y + a * cs,
+                cs,
+                cs,
+                fill=colour[_relation(row, col)],
+                stroke="white",
+                sw=0.3,
+                rx=0,
+            )
+
+
+def panel_c(g: Svg, oy: float) -> float:
+    """Draw panel C, the attention biases in group attention.
+
+    A map of the places, the grid of relations between series at one
+    step, and what the biases change: each relation's learned bias is
+    added to the query by key scores before the softmax
+    (`nowcastfoundation.series_bias`). Chronos-2's attention scores are
+    not scaled by the head size, so there is no square root in the
+    formula.
+    """
+    g.label(0, oy + 9, "C", "Attention biases in group attention")
+    top = oy + 20
     # The map: country C over places A and B, with the up and down
     # relations between them as arrows in the grid's colours.
     r = 9.0
@@ -640,7 +712,7 @@ def attention_biases(g: Svg, oy: float) -> float:
     n = len(series)
     rows = [(p, k) for p in places for k in range(n)]
     cs = 9.0
-    gx, gy = 170.0, top + 30
+    gx, gy = 150.0, top + 30
     span = len(rows) * cs
     colour = {key: c_ for key, _, c_ in RELATIONS}
     for a, row in enumerate(rows):
@@ -689,17 +761,196 @@ def attention_biases(g: Svg, oy: float) -> float:
                 f"{name}</text>"
             )
     # The relations, one a line, beside the grid.
-    lx = gx + span + 24
+    lx = gx + span + 14
     for k, (_, name, c_) in enumerate(RELATIONS):
         y = gy + 8 + k * 13
         g.rect(lx, y - 7, 9, 7.5, fill=c_, rx=1)
         g.text(lx + 13, y, name, size=SMALL)
+    # What the biases change: the query by key scores plus the bias of
+    # each pair's relation, then the softmax over the keys.
+    ms = 3.2
+    mw = len(rows) * ms
+    xc = WIDTH - 52
+    sx, bx_ = xc - mw - 7, xc + 7
+    my = gy - 12
+    _scores(g, sx, my, rows, ms)
+    _biases(g, bx_, my, rows, ms)
+    g.text(xc, my + mw / 2 + 3, "+", size=HEAD, anchor="middle")
+    g.math(
+        sx + mw / 2,
+        my - 4,
+        [("Q", "i"), ("K", "i"), ("T", "sup")],
+        size=SMALL,
+        anchor="middle",
+    )
+    g.math(
+        bx_ + mw / 2,
+        my - 4,
+        [("b", "i"), ("rel", "sub")],
+        size=SMALL,
+        anchor="middle",
+    )
+    ay = my + mw + 3
+    g.line(xc, ay, xc, ay + 10, arrow="ah")
+    fy = ay + 13
+    g.rect(xc - 46, fy, 92, 14, fill=PANEL, stroke=LINE, sw=0.6, rx=2)
+    g.math(
+        xc,
+        fy + 9.6,
+        [
+            ("softmax(", "r"),
+            ("Q", "i"),
+            ("K", "i"),
+            ("T", "sup"),
+            (" + ", "r"),
+            ("b", "i"),
+            ("rel", "sub"),
+            (") ", "r"),
+            ("V", "i"),
+        ],
+        size=SMALL,
+        anchor="middle",
+    )
+    g.text(
+        xc,
+        fy + 24,
+        ["one bias per relation,", "layer and head"],
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
     return max(gy + span, top + 72 + r)
 
 
-def panel_c(g: Svg, oy: float) -> float:
-    """Draw panel C, training blocks, the LoRA adapters and the biases."""
-    g.label(0, oy + 9, "C", "Training blocks and LoRA fine-tuning")
+def _stack(g: Svg, x: float, y: float, w: float) -> float:
+    """Draw Chronos-2's layers, marking those with adapters; return bottom.
+
+    Each of the 12 encoder layers has time attention, group attention
+    and a feed-forward block (`Chronos2EncoderBlock`). LoRA adapts the
+    query, key, value and output weights of both attentions and the
+    output layer (`finetune.stream.LORA_TARGETS`); the attention biases
+    (C) sit in group attention and train beside the adapters.
+    """
+    h, gap, tab = 10.5, 2.5, 7.0
+    names = (
+        ("time attention", True, False),
+        ("group attention", True, True),
+        ("feed-forward", False, False),
+    )
+    g.rect(
+        x - 3,
+        y - 3,
+        w + 6,
+        3 * h + 2 * gap + 6,
+        fill="none",
+        stroke=LINE,
+        sw=0.7,
+        dash="3 2",
+        rx=3,
+    )
+    yy = y
+    rows = [*names, None, ("output layer", True, False)]
+    for item in rows:
+        if item is None:
+            g.text(
+                x + w + 6,
+                y + 1.5 * h + gap + 2.5,
+                "\u00d7 12",
+                size=SMALL,
+                fill=MUTED,
+            )
+            yy += 6
+            continue
+        name, adapted, biased = item
+        body = w - tab - (5.0 if biased else 0.0) if adapted else w
+        g.rect(x, yy, w, h, fill=CELL, rx=1.5)
+        if adapted:
+            g.rect(
+                x + body,
+                yy,
+                tab,
+                h,
+                fill=ACCENT_SOFT,
+                stroke=ACCENT,
+                sw=0.8,
+                rx=1.5,
+            )
+        if biased:
+            for k, key in enumerate(("same", "up", "down")):
+                c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
+                g.rect(
+                    x + body + tab + 0.6,
+                    yy + 0.4 + k * h / 3,
+                    4.2,
+                    h / 3 - 0.8,
+                    fill=c_,
+                    rx=0.5,
+                )
+        g.text(x + body / 2, yy + h - 3, name, size=SMALL - 1, anchor="middle")
+        yy += h + gap
+    return yy - gap
+
+
+def _lora(g: Svg, x: float, y: float, d: float) -> float:
+    """Draw h = W x + (alpha / r) B A x with matrices of their shapes.
+
+    W, `d` by `k` (square here, as the attention weights), is frozen; B,
+    `d` by `r`, and A, `r` by `k`, are trained, with rank `r` drawn far
+    thinner than `d`. Returns the right edge.
+    """
+    vw, rw = 4.5, 6.0
+    mid = y + d / 2
+    sym = y + d + 9
+
+    def vec(x0: float, name: str) -> float:
+        g.rect(x0, y, vw, d, fill="white", stroke=MUTED, sw=0.6, rx=1)
+        g.math(x0 + vw / 2, sym, [(name, "i")], size=BODY, anchor="middle")
+        return x0 + vw
+
+    def op(x0: float, s: str) -> float:
+        g.text(x0 + 4, mid + 2.5, s, size=BODY, anchor="middle")
+        return x0 + 8
+
+    def dims(cx: float, a: str, b: str) -> None:
+        g.math(
+            cx,
+            sym + 8,
+            [(a, "i"), (" \u00d7 ", "r"), (b, "i")],
+            size=SMALL - 1,
+            anchor="middle",
+            fill=MUTED,
+        )
+
+    xx = vec(x, "h") + 2
+    xx = op(xx, "=") + 2
+    g.rect(xx, y, d, d, fill=CELL, rx=1.5)
+    g.math(xx + d / 2, sym, [("W", "i")], size=BODY, anchor="middle")
+    dims(xx + d / 2, "d", "k")
+    xx = vec(xx + d + 1.5, "x") + 2
+    xx = op(xx, "+") + 1
+    g.math(
+        xx + 9,
+        mid + 2.5,
+        [("(", "r"), ("\u03b1", "i"), ("/", "r"), ("r", "i"), (")", "r")],
+        size=BODY,
+        anchor="middle",
+    )
+    xx += 20
+    g.rect(xx, y, rw, d, fill=ACCENT_SOFT, stroke=ACCENT, sw=0.8, rx=1)
+    g.math(xx + rw / 2, sym, [("B", "i")], size=BODY, anchor="middle")
+    dims(xx + rw / 2 - 2, "d", "r")
+    xx += rw + 1.5
+    g.rect(
+        xx, mid - rw / 2, d, rw, fill=ACCENT_SOFT, stroke=ACCENT, sw=0.8, rx=1
+    )
+    g.math(xx + d / 2, sym, [("A", "i")], size=BODY, anchor="middle")
+    dims(xx + d / 2, "r", "k")
+    return vec(xx + d + 1.5, "x")
+
+
+def panel_d(g: Svg, oy: float) -> float:
+    """Draw panel D, training blocks and the LoRA adapters."""
+    g.label(0, oy + 9, "D", "Training blocks and LoRA fine-tuning")
     top = oy + 22
     # The training block, cut at a random cut-off, laid out as in B.
     cw, rh = 12.0, 8.0
@@ -768,90 +1019,27 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(cutx + 2, bottom + 12, "cut-off", size=SMALL, anchor="start")
     left_bottom = bottom + 14
 
-    # LoRA: the frozen model with small trained adapters.
-    mw, aw = 104.0, 24.0
-    mx = WIDTH - mw - aw - 30
-    y0 = top
-    g.rect(mx, y0, mw, 13, fill=CELL, rx=2)
-    g.text(
-        mx + mw / 2, y0 + 9.3, "input embedding", size=SMALL, anchor="middle"
-    )
-    g.rect(
-        mx - 4,
-        y0 + 17,
-        mw + aw + 12,
-        41,
-        fill="none",
-        stroke=LINE,
-        sw=0.7,
-        dash="3 2",
-        rx=3,
-    )
-    g.rect(mx, y0 + 21, mw, 17, fill=CELL, rx=2)
-    g.text(
-        mx + mw / 2,
-        y0 + 28.6,
-        "time and group attention",
+    # LoRA: Chronos-2's layers, frozen in grey with the trained adapters
+    # in blue, and one adapted weight as matrices.
+    sx, sw_ = 226.0, 68.0
+    sy = top + 2
+    stack_bottom = _stack(g, sx, sy, sw_)
+    g.line(bx + cols * cw + 10, by + 18, sx - 7, by + 18, arrow="ah")
+    d = 28.0
+    lx = WIDTH - 70 - 2 * d
+    right = _lora(g, lx, sy, d)
+    g.math(
+        (lx + right) / 2,
+        sy + d + 30,
+        [("r", "i"), (" = 8,  ", "r"), ("\u03b1", "i"), (" = 16", "r")],
         size=SMALL,
         anchor="middle",
+        fill=MUTED,
     )
-    g.text(
-        mx + mw / 2,
-        y0 + 35.6,
-        "+ attention biases",
-        size=SMALL,
-        anchor="middle",
-        fill=ACCENT,
-        weight="bold",
-    )
-    g.rect(mx, y0 + 41, mw, 13, fill=CELL, rx=2)
-    g.text(mx + mw / 2, y0 + 50.3, "feed-forward", size=SMALL, anchor="middle")
-    g.text(mx + mw + aw + 11, y0 + 40, "\u00d7 12", size=SMALL, fill=MUTED)
-    g.rect(mx, y0 + 62, mw, 13, fill=CELL, rx=2)
-    g.text(mx + mw / 2, y0 + 71.3, "output layer", size=SMALL, anchor="middle")
-    for yy, hh in ((y0 + 21, 17), (y0 + 62, 13)):
-        g.rect(
-            mx + mw + 4,
-            yy,
-            aw,
-            hh,
-            fill=ACCENT_SOFT,
-            stroke=ACCENT,
-            sw=0.9,
-            rx=2,
-        )
-        g.text(
-            mx + mw + 4 + aw / 2,
-            yy + hh / 2 + 2.5,
-            "B\u00b7A",
-            size=SMALL,
-            anchor="middle",
-            fill=ACCENT,
-            weight="bold",
-        )
-    lgy = y0 + 88
-    g.rect(mx, lgy - 6.5, 9, 7.5, fill=CELL, rx=1)
-    g.text(mx + 12, lgy, "frozen", size=SMALL)
-    g.rect(
-        mx + 50,
-        lgy - 6.5,
-        9,
-        7.5,
-        fill=ACCENT_SOFT,
-        stroke=ACCENT,
-        sw=0.8,
-        rx=1,
-    )
-    g.text(mx + 62, lgy, "trained", size=SMALL)
-    # The arrow from the blocks to the model.
-    g.line(bx + cols * cw + 14, y0 + 38, mx - 10, y0 + 38, arrow="ah")
-    y = max(left_bottom, lgy + 2) + 8
-    # The attention biases, set apart below a rule.
-    g.line(0, y, WIDTH, y, stroke=LINE, sw=0.5)
-    return attention_biases(g, y + 4)
+    return max(left_bottom, stack_bottom, sy + d + 32) + 2
 
 
-# Panel D's sketch: three places (rows) and seven steps drawn, three
+# Panel E's sketch: three places (rows) and seven steps drawn, three
 # trajectories, and the normal scores of their levels. Each trajectory
 # has a level per place and step; the rows move together and each row
 # changes slowly across steps, as a coupling joins them.
@@ -885,7 +1073,7 @@ def _phi(z: float) -> float:
 def _grid(
     g: Svg, x: float, y: float, cw: float, rh: float
 ) -> list[tuple[float, float, float]]:
-    """Draw panel D's place by step cells; return each row's x, top, height.
+    """Draw panel E's place by step cells; return each row's x, top, height.
 
     Each row is marked in its place's colour, as in B and C.
     """
@@ -899,8 +1087,8 @@ def _grid(
     return rows
 
 
-def panel_d(g: Svg, oy: float) -> float:
-    """Draw panel D, forecasting with the fine-tuned model.
+def panel_e(g: Svg, oy: float) -> float:
+    """Draw panel E, forecasting with the fine-tuned model.
 
     Chronos-2 gives each place and step its quantiles; a coupling
     (`nowcastutils.trajectories.couple`) draws levels that join the
@@ -908,7 +1096,7 @@ def panel_d(g: Svg, oy: float) -> float:
     picked by the energy score (`choose_coupling`); each trajectory reads
     every cell's quantiles at its level.
     """
-    g.label(0, oy + 9, "D", "Forecasting with the fine-tuned model")
+    g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
     top = oy + 18
     h = 84.0
     gap = 14.0
@@ -1071,7 +1259,8 @@ def build() -> str:
     y = panel_a(g, 0.0)
     y = panel_b(g, y + 12)
     y = panel_c(g, y + 8)
-    y = panel_d(g, y + 10)
+    y = panel_d(g, y + 8)
+    y = panel_e(g, y + 10)
     return g.render(round(y))
 
 
