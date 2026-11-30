@@ -71,7 +71,6 @@ The learned biases added to Chronos-2's group-attention scores.
 :::
 
 
-- Our change adds a learned nudge to those weights for each pair of rows, by their relation (same place, child to parent, parent to child), so the model can tell which lags belong to which count.
 - Each row $i$ belongs to a place $P(i)$, and each place $p$ has a parent $\pi(p)$ in the block, or none.
 - We add a learned bias for each relation $r$ to the scores:
 $$
@@ -263,7 +262,6 @@ We test the simulator so that a stratum never has more cases than its population
 - We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
 :::
 
-The grid has one known limitation.
 Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
 
 ![The simulated outbreaks of the grid's training rounds (grey histograms) against the German development period, nationally, by state and by age: outbreak size, weekly peak, growth, the share of stratum-weeks with no cases, dispersion, the reporting delay and the share reported within 0, 7, 14 and 28 days.](build/figures/si/sim-realism.png){#fig-sim-realism}
@@ -295,7 +293,7 @@ A few Ebola checkpoint scores were produced in error during development and were
 
 #### LoRA
 
-- Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights, which leaves the base model unchanged at the start.
+- Instead of retraining all the weights, LoRA trains a small low-rank update to some of them, about 1% of the weights.
 - LoRA replaces a weight matrix $W \in \mathbb{R}^{d_\text{out} \times d_\text{in}}$ with
 $$
 W' = W + \frac{\alpha}{r} B A,
@@ -373,7 +371,6 @@ The layouts of the training blocks and their shares.
 - Outbreaks with a single stratum give only blocks of the country.
 - The other blocks hold the whole system, which is the country, every group total, every age group total across places and every leaf.
 - Where a block holds the country and its places, a third each have a country equal to the sum of its places, above it (with cases not assigned to a place), or later than it (its own stream).
-- The options combine, so a block can be, for example, daily with a weekly row and non-summing.
 - Non-summing parents apply only where a block holds both the country and its places.
 - @tbl-block-combinations gives the realised share of each combination.
 
@@ -386,8 +383,6 @@ The layouts of the training blocks and their shares.
 - A simulation can give several views.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
 :::
-
-Each training block is built as follows.
 
 - A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the outbreak's final counts.
 - The blocks with more than one series have as targets every level of their system.
@@ -684,7 +679,6 @@ BVDOutbreakSize fits a larger joint model to more data streams than the hub publ
 - $\kappa = 1.5$ inflates the release's SDs, a power prior with tempering $1 / \kappa^2 \approx 0.44$ [@Ibrahim2000].
   It reflects that the external estimates are built partly on the same case data as ours.
   We set it by judgement, not by tuning on scores.
-- So the external estimates move our Rt where our data are weak but do not override them.
 - The term adds no parameters, and $\kappa = \infty$ or no qualifying release gives `renewal`.
 - Every renewal model also takes BVDOutbreakSize's generation interval, incubation period priors, deviation half-life prior and sum-to-zero basis.
 
