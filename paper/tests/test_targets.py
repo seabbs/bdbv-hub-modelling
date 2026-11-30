@@ -93,10 +93,17 @@ def test_relative_scores_pair_forecasts_within_a_target():
     assert pooled.loc["a", "n"] == 1
 
 
-def test_german_data_give_the_daily_counts_beside_the_7_day_sums():
+def test_german_data_give_the_daily_counts_beside_the_7_day_sums(
+    monkeypatch,
+):
     from pathlib import Path
 
+    from nowcastgermany.data import read_triangle
+
     from paperdata import germany
+
+    # The fixture is the triangle as read, not the hub's raw file.
+    monkeypatch.setattr(germany, "hub_triangle", read_triangle)
 
     fixture = (
         Path(__file__).resolve().parents[2]
