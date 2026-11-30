@@ -115,7 +115,7 @@ model's own quantiles for Germany."""
 
 
 def drop_bdbv(frame: pd.DataFrame) -> pd.DataFrame:
-    """Drop BDBV (Ebola) score rows, as the Ebola study is held out.
+    """Drop BDBV (Ebola) score rows, which the Ebola study scores itself.
 
     Rows whose `study` is `ebola` or `bdbv`, whose `set` names BDBV (the
     `compare_*` layout), or the scale-floor test's BDBV rows (those with
@@ -798,8 +798,8 @@ EBOLA_EVIDENCE: Final = {
     "renewal_variants": "the renewal variants' Ebola scores",
 }
 """Each Ebola input and what it waits on until set: the paper run's own
-analyses of the held-out Ebola study (rules pairing_ebola and the
-like), which a development run never reads. Their rows are BDBV rows, so
+analyses of the Ebola study (rules pairing_ebola and the like), which
+a development run never reads. Their rows are BDBV rows, so
 `drop_bdbv` leaves them be."""
 
 

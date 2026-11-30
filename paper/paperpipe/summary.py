@@ -284,9 +284,8 @@ def write_summary(
     on, quoted by the SI.
     `finetuned` is the fine-tuned checkpoint the `_ft` models loaded, or
     `pending` while the final run has published none.
-    A study the run leaves out, as the held-out Ebola study in a
-    development run, has no entry: the text quotes its numbers only in
-    the sections it hides then.
+    A study the run leaves out has no entry: the text quotes its numbers
+    only in the sections it hides then.
     """
     pin = finetuned or PENDING
     chosen = selections or {}
