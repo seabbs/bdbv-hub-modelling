@@ -70,7 +70,10 @@ def extra_table(
 def observations(
     triangle: str | Path, first: pd.Timestamp, last: pd.Timestamp
 ) -> pd.DataFrame:
-    """Return the 7-day sums as the data of each day gave them.
+    """Return the 7-day sums and daily counts as each day's data gave them.
+
+    Each row's `target` is `7day` or `daily`, the hub's two views
+    (`nowcastgermany.evaluation.TARGETS`).
 
     Parameters
     ----------
@@ -85,14 +88,22 @@ def observations(
         Observations in the paper's schema, for sums up to eight weeks
         before each data date.
     """
-    dates = pd.date_range(first, last, freq="D").strftime("%Y-%m-%d")
-    sums = asof_sums(hub_triangle(triangle), list(dates))
+    dates = list(pd.date_range(first, last, freq="D").strftime("%Y-%m-%d"))
+    tri = hub_triangle(triangle)
+    sums = pd.concat(
+        [
+            asof_sums(tri, dates, days=days).assign(target=target)
+            for target, days in (("7day", 7), ("daily", 1))
+        ],
+        ignore_index=True,
+    )
     ages = ~sums["location"].isin({GERMANY, *STATES})
     return pd.DataFrame(
         {
             "study": "germany",
             "location": sums["location"].where(~ages, GERMANY),
             "stratum": sums["location"].where(ages, "all"),
+            "target": sums["target"],
             "target_date": pd.to_datetime(sums["target_end_date"]),
             "as_of_date": pd.to_datetime(sums["origin"]),
             "value": sums["total"].astype(float),

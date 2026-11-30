@@ -478,8 +478,12 @@ def hub_forecasts(
     )
 
 
-def hub_target(triangle: pd.DataFrame, ends: Sequence[str]) -> pd.DataFrame:
+def hub_target(
+    triangle: pd.DataFrame, ends: Sequence[str], days: int = 7
+) -> pd.DataFrame:
     """Return 7-day sums as each report date gives them, as a target table.
+
+    With `days=1`, each day's count as each report date gives it.
 
     Parameters
     ----------
@@ -487,6 +491,8 @@ def hub_target(triangle: pd.DataFrame, ends: Sequence[str]) -> pd.DataFrame:
         Counts by Meldedatum and report date (`read_triangle`).
     ends : sequence of str
         Last days of the 7-day sums.
+    days : int
+        Days each sum spans: 7 for the hub's target, 1 for daily counts.
 
     Returns
     -------
@@ -501,10 +507,10 @@ def hub_target(triangle: pd.DataFrame, ends: Sequence[str]) -> pd.DataFrame:
     keep = places.isin(set(PLACE_NAMES)) & (
         (triangle["age_group"] == ALL_AGES) | (triangle["location"] == GERMANY)
     )
-    first = (as_date(min(ends)) - dt.timedelta(days=6)).isoformat()
+    first = (as_date(min(ends)) - dt.timedelta(days=days - 1)).isoformat()
     rows = triangle.loc[keep & (triangle["reference_date"] >= first)]
     reports = sorted(set(rows["report_date"]) | set(ends))
-    days = pd.date_range(first, max(ends), freq="D").date.astype(str)
+    every = pd.date_range(first, max(ends), freq="D").date.astype(str)
     frames = []
     for place, own in rows.groupby(places.loc[rows.index]):
         # Count of each Meldedatum (row) by each report date (column).
@@ -515,11 +521,11 @@ def hub_target(triangle: pd.DataFrame, ends: Sequence[str]) -> pd.DataFrame:
                 values="confirm",
                 aggfunc="last",
             )
-            .reindex(index=days, columns=reports)
+            .reindex(index=every, columns=reports)
             .ffill(axis=1)
             .fillna(0.0)
         )
-        sums = counts.rolling(7).sum()
+        sums = counts.rolling(days).sum()
         for end in ends:
             total = sums.loc[end]
             total = total.loc[total.index >= end]

@@ -139,6 +139,9 @@ for _mode in MODES:
             # The fine-tuned models run once there is a final run.
             models=FLOW.synthetic_models_arg(),
             samples=config["synthetic"]["samples"],
+            # The first outbreaks also forecast under each further data
+            # aggregation, by the main text's models.
+            outbreaks=config["synthetic"]["aggregation_outbreaks"],
             device=FORECAST.device,
             threads=FORECAST.threads,
             env=FORECAST.env,
@@ -147,6 +150,7 @@ for _mode in MODES:
             "exec >{log} 2>&1; {params.ft} {params.env} "
             "{params.python} paper/scripts/run_synthetic.py {params.sims} "
             "{output} --seeds {params.seeds} --samples {params.samples} "
+            "--aggregation-outbreaks {params.outbreaks} "
             "--device {params.device} --threads {params.threads} {params.models}"
 
 
@@ -206,8 +210,8 @@ if FLOW.host_outputs:
     rule germany_development:
         # Our development forecasts are the fine-tuning workflow's German
         # units (`FLOW.germany_units()`: the reference and the final
-        # checkpoint's), stacked and scored, never forecast again here,
-        # then the hub teams'. `release_paper_germany`
+        # checkpoint's), their 7-day sums and daily counts, stacked and
+        # scored, never forecast again here, then the hub teams'. `release_paper_germany`
         # publishes them, for Pages and Site results alike.
         input:
             TRIANGLE,
@@ -234,7 +238,7 @@ if FLOW.host_outputs:
             "exec >{log} 2>&1; "
             "{params.germany} units {params.units} "
             "--config {params.germany_root_config} --out {params.out} "
-            "{params.record} && "
+            "{params.record} --targets 7day daily && "
             "{params.germany} teams {params.args} --out {params.out} && "
             "{params.germany} paper --config {params.germany_root_config} "
             "--results {params.out}"
@@ -269,7 +273,7 @@ rule germany_heldout:
     shell:
         "exec >{log} 2>&1; {params.ft} {params.real} {params.env} "
         "{params.germany} backtest {params.args} --held-out "
-        "--out {params.out} && "
+        "--targets 7day daily --out {params.out} && "
         "{params.germany} teams {params.args} --held-out --out {params.out} && "
         "{params.germany} paper --config {params.germany_root_config} "
         "--results {params.out}/held-out"
@@ -298,8 +302,9 @@ rule ebola_hub:
 if FLOW.round_releases():
 
     # Our models each round did not submit, from the round's release
-    # (`paperpipe round-releases`); the submitted ones are the hub's copy.
-    # The ledger's table of what each round sent is kept beside them.
+    # (`paperpipe round-releases`), the local copy first and the release
+    # as fallback (`paperpipe.rounds`); the submitted ones are the hub's
+    # copy. The ledger's table of what each round sent is kept beside them.
     rule round_releases:
         output:
             releases=FLOW.round_releases(),
@@ -315,21 +320,13 @@ if FLOW.round_releases():
             repo=EBOLA["round_releases"]["repo"],
             ledger=EBOLA["round_releases"]["ledger"],
             asset=EBOLA["round_releases"]["asset"],
-            tmp=f"{R}/evidence/round-releases.tmp",
         shell:
             "exec >{log} 2>&1; "
-            "rm -rf {params.tmp} && mkdir -p {params.tmp} && "
             "git fetch -q origin {params.ledger} && "
             "git show FETCH_HEAD:submissions.csv > {output.ledger} && "
-            "tags=$(gh release list -R {params.repo} -L 1000 --json tagName "
-            "--jq '.[].tagName | select(startswith(\"round-\"))') && "
-            "for tag in $tags; do "
-            "gh release download $tag -R {params.repo} -p {params.asset} "
-            '-D {params.tmp}/$tag || echo "$tag has no {params.asset}"; '
-            "done && "
             "{params.python} -m paperpipe round-releases "
-            "--releases {params.tmp} --ledger {output.ledger} "
-            "--out {output.releases} && rm -rf {params.tmp}"
+            "--repo {params.repo} --asset {params.asset} "
+            "--ledger {output.ledger} --out {output.releases}"
 
 
 # The paper's own release backtest of the walks and the Chronos-2 models,
@@ -946,18 +943,13 @@ rule summary:
 # its inputs. Nothing is uploaded: `task workflow:release-paper-inputs`
 # releases a staged set to its release paper-<set> on purpose. The target
 # is `paper_inputs`.
-STORED_SETS = {
-    name: files
-    for name, files in stored.sets(
-        {**FLOW.config, "evidence": FLOW.evidence}, R
-    ).items()
-    if {
-        "synthetic": SYNTHETIC["simulations"]["development"],
-        "finetune": config.get("final_run"),
-        "simulations": FLOW.rounds_dir,
-        "germany": GERMANY["real"] and FLOW.host_outputs,
-    }[name]
-}
+STORED_SETS = stored.staged_sets(
+    {**FLOW.config, "evidence": FLOW.evidence},
+    R,
+    synthetic=SYNTHETIC["simulations"]["development"],
+    simulations=FLOW.rounds_dir,
+    germany=GERMANY["real"] and FLOW.host_outputs,
+)
 
 
 for _set, _files in STORED_SETS.items():

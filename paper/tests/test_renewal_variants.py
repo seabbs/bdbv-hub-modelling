@@ -63,11 +63,21 @@ def _round(tmp_path):
 
 
 def _round_scores(tmp_path):
-    """Score the round's forecasts as the paper's Ebola table reads them."""
+    """Score the round's forecasts as the paper's Ebola study reads them.
+
+    Our models as issued (`ebola.as_issued`), with the hub's forecasts,
+    our submission under its hub id among them.
+    """
     releases, hub, ledger = _round(tmp_path)
     path = tmp_path / "round-releases.csv.gz"
     ebola.write_release_samples(releases, ledger, path)
-    table = ebola.load(hub, releases=path).assign(truth=0.0)
+    issued = ebola.as_issued(
+        ebola.hub_samples(hub), ebola.round_samples(path), ledger
+    )
+    table = pd.concat(
+        [ebola.as_table(issued.drop(columns="source")), ebola.load(hub)],
+        ignore_index=True,
+    ).assign(truth=0.0)
     return score_forecasts(validate_forecasts(table)), ledger
 
 

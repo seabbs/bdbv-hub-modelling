@@ -14,11 +14,11 @@ import nowcastutils.truth as shared
 import numpy as np
 import pandas as pd
 
-from paperfigs.schema import DEFAULT_STRATUM
+from paperfigs.schema import with_keys
 
 __all__ = ["attach_truth", "rolling_truth"]
 
-_KEYS = ["study", "location", "stratum", "target_date"]
+_KEYS = ["study", "location", "stratum", "target", "target_date"]
 
 
 def rolling_truth(
@@ -48,7 +48,8 @@ def rolling_truth(
     Returns
     -------
     pandas.DataFrame
-        `study`, `location`, `stratum`, `target_date` and `truth`, with
+        `study`, `location`, `stratum`, `target`, `target_date` and
+        `truth`, with
         `truth` missing where the location has no release on or after
         `target_date + D`.
 
@@ -57,9 +58,7 @@ def rolling_truth(
     ValueError
         If a delay is negative, or a per-location delay misses a location.
     """
-    obs = observations.copy()
-    if "stratum" not in obs.columns:
-        obs["stratum"] = DEFAULT_STRATUM
+    obs = with_keys(observations.copy())
     if isinstance(delay_days, pd.Series):
         missing = sorted(set(obs["location"]) - set(delay_days.index))
         if missing:
@@ -107,8 +106,6 @@ def attach_truth(forecasts: pd.DataFrame, truth: pd.DataFrame) -> pd.DataFrame:
         The forecasts with `truth` from `truth`, missing where it has no
         row, and columns in their original order.
     """
-    fc = forecasts.drop(columns="truth")
-    if "stratum" not in fc.columns:
-        fc = fc.assign(stratum=DEFAULT_STRATUM)
+    fc = with_keys(forecasts.drop(columns="truth"))
     out = fc.merge(truth, on=_KEYS, how="left")
     return out.loc[:, list(forecasts.columns)]

@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 import pandas as pd
@@ -302,9 +303,18 @@ def check_finetuned(config: Mapping[str, Any], mode: str) -> None:
 
     With a final run but no reported checkpoint yet (no
     `finetuned_record`, as before the workflow's `select_checkpoint`), a
-    development run leaves them pending; a paper run fails.
+    development run loads the run's newest saved checkpoint
+    (`paperpipe.flow`); a paper run fails, as it does with that or a
+    development pin (`finetuned_pin`).
     """
-    waiting = config.get("final_run") and not config.get("finetuned_record")
+    if mode == "paper" and config.get("finetuned_pin"):
+        raise ValueError(
+            "A paper run never loads a development pin (`finetuned_pin`)."
+        )
+    record = config.get("finetuned_record")
+    # A development build's newest saved checkpoint is not the selection.
+    unselected = record and Path(record).name != "published.json"
+    waiting = config.get("final_run") and (not record or unselected)
     if mode == "paper" and waiting:
         raise ValueError(
             f"The paper run needs {config['final_run']}'s reported "

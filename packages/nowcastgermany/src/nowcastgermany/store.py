@@ -49,17 +49,23 @@ UNITS_NOTE: Final = "germany-units.json"
 _DTYPE: Final = {"origin": str, "truth_vintage": str, "target_end_date": str}
 
 
-def read_unit(root: Path | str) -> pd.DataFrame:
+def read_unit(
+    root: Path | str, targets: Sequence[str] = ("7day",)
+) -> pd.DataFrame:
     """Stack a German unit's date files as the page scores them.
 
     The 7-day sums at the hub's nowcast horizons (0 days back or
-    earlier), without the `target` column.
+    earlier), without the `target` column. With further `targets`, such
+    as the paper's daily counts (`evaluation.TARGETS`), their rows too,
+    with the `target` column.
 
     Parameters
     ----------
     root : pathlib.Path or str
         The unit's folder, with `<date>.csv.gz` (`<SCORE_CACHE>/
         germany-days/reference` or `<run>/scores/germany-days/n<N>`).
+    targets : sequence of str
+        The views kept.
 
     Returns
     -------
@@ -79,7 +85,9 @@ def read_unit(root: Path | str) -> pd.DataFrame:
         [pd.read_csv(f, dtype=_DTYPE) for f in files], ignore_index=True
     )
     if "target" in rows:
-        rows = rows.loc[rows["target"] == "7day"].drop(columns="target")
+        rows = rows.loc[rows["target"].isin(set(targets))]
+        if tuple(targets) == ("7day",):
+            rows = rows.drop(columns="target")
     return rows.loc[rows["horizon"] <= 0].reset_index(drop=True)
 
 
@@ -125,6 +133,7 @@ def development_rows(
         raise ValueError(f"No forecasts of {', '.join(models)}.")
     keys = [
         "model",
+        *(["target"] if "target" in rows else []),
         "origin",
         "location",
         "target_end_date",
@@ -135,7 +144,10 @@ def development_rows(
 
 
 def units_forecasts(
-    units: Iterable[Path | str], split_date: str, models: Sequence[str]
+    units: Iterable[Path | str],
+    split_date: str,
+    models: Sequence[str],
+    targets: Sequence[str] = ("7day",),
 ) -> pd.DataFrame:
     """Stack the units' development forecasts of the config's models.
 
@@ -147,13 +159,15 @@ def units_forecasts(
         The first held-out nowcast date.
     models : sequence of str
         The models kept.
+    targets : sequence of str
+        The views kept (`read_unit`).
 
     Returns
     -------
     pandas.DataFrame
         `nowcastgermany backtest`'s forecast columns.
     """
-    rows = pd.concat([read_unit(u) for u in units], ignore_index=True)
+    rows = pd.concat([read_unit(u, targets) for u in units], ignore_index=True)
     return development_rows(rows, split_date, models)
 
 
@@ -163,16 +177,19 @@ def checkpoint_of(record: Path | str | None) -> str | None:
     Parameters
     ----------
     record : pathlib.Path or str or None
-        The checkpoint's `published.json` (rule publish_checkpoint).
+        The checkpoint's `published.json` (rule publish_checkpoint), or
+        the `settings.json` of one not released, as a development
+        build's newest saved checkpoint.
 
     Returns
     -------
     str or None
-        Its tag, or None with no record.
+        Its tag, or None with no record or no release.
     """
     if not record:
         return None
-    return str(json.loads(Path(record).read_text())["tag"])
+    tag = json.loads(Path(record).read_text()).get("tag")
+    return str(tag) if tag else None
 
 
 def load_units(

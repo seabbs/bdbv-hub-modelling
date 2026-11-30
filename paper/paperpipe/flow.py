@@ -9,6 +9,7 @@ functions: `w` holds the rule's wildcards, `mode` and `study`.
 
 from __future__ import annotations
 
+import re
 import shlex
 import sys
 import tomllib
@@ -90,6 +91,59 @@ def _selected(config: Mapping[str, Any], key: str = "final_run") -> int | None:
         return None
     record = read_selection(Path(config[key]) / "train")
     return int(record["n"]) if record else None
+
+
+def _newest_saved(config: Mapping[str, Any]) -> int | None:
+    """Return the final run's newest saved checkpoint, None with none.
+
+    The highest prefix whose folder holds its `settings.json`, which the
+    trainer writes once the checkpoint is saved, so one still being
+    written is skipped. What a development build loads before the run's
+    selection.
+    """
+    if not config.get("final_run"):
+        return None
+    train = Path(config["final_run"]) / "train"
+    saved = [
+        int(segment.name[1:])
+        for segment in train.glob("n*")
+        if re.fullmatch(r"n\d+", segment.name)
+        and (segment / "settings.json").is_file()
+    ]
+    return max(saved, default=None)
+
+
+def _record(segment: Path) -> str:
+    """Return a checkpoint folder's record: its release record if staged.
+
+    Else its `settings.json`, as a checkpoint the run has not staged.
+    """
+    staged = segment / "published.json"
+    settings = segment / "settings.json"
+    return str(
+        settings if settings.is_file() and not staged.is_file() else staged
+    )
+
+
+def _pin(config: Mapping[str, Any], expand: Any) -> Path:
+    """Return the staged checkpoint folder `finetuned_pin` names.
+
+    A development override: a staged copy of a checkpoint (`n<N>`, with
+    its `published.json`, `workflow/scripts/publish_checkpoint.py`) that
+    the `_ft` models load before the final run's selection, as a local
+    render or Pages build sets it. Never in a paper render.
+    """
+    if config.get("render") == "paper":
+        raise ValueError(
+            "`finetuned_pin` is for development renders only; the paper "
+            "loads the final run's reported checkpoint."
+        )
+    pin = Path(expand(str(config["finetuned_pin"])))
+    if not re.fullmatch(r"n\d+", pin.name):
+        raise ValueError(
+            f"`finetuned_pin` must be a checkpoint folder n<N>, not {pin}."
+        )
+    return pin
 
 
 @dataclass(frozen=True)
@@ -176,7 +230,8 @@ class PaperFlow:
         # The `_ft` models load the final run's reported checkpoint, its
         # lowest held-out loss, a rule input, so each new one reruns
         # their forecasts. Until the run's selection is recorded they
-        # are pending, never its last prefix in its place.
+        # are pending in a paper build. A development build loads the
+        # run's newest saved checkpoint in the meantime.
         config["finetuned_selected"] = _selected(config)
         config["finetuned_record"] = (
             f"{config['final_run']}/train/n{config['finetuned_selected']}"
@@ -184,6 +239,21 @@ class PaperFlow:
             if config["finetuned_selected"] is not None
             else None
         )
+        newest = _newest_saved(config)
+        if (
+            config["finetuned_selected"] is None
+            and config.get("render") != "paper"
+            and newest is not None
+        ):
+            config["finetuned_selected"] = newest
+            config["finetuned_record"] = _record(
+                Path(config["final_run"]) / "train" / f"n{newest}"
+            )
+        # A development pin (`finetuned_pin`) replaces either.
+        if config.get("finetuned_pin"):
+            pin = _pin(config, expand)
+            config["finetuned_selected"] = int(pin.name[1:])
+            config["finetuned_record"] = _record(pin)
         # `foundation_real` loads the real-data run's reported checkpoint.
         config["realdata_selected"] = _selected(config, "realdata_run")
         config["realdata_record"] = (
@@ -767,6 +837,12 @@ class PaperFlow:
             releases = self.round_releases()
             if releases:
                 args.append(f"--round-releases {releases}")
+                args.append(f"--submission-ledger {self.submission_ledger()}")
+            # The fine-tuned model's issued forecasts count from its first
+            # hub submission; unset, it stays on the release backtest.
+            start = run_settings(self.config, w.mode).ebola_from
+            if start is not None:
+                args.append(f"--finetuned-from {start:%Y-%m-%d}")
             return " ".join(args)
         return ""
 
@@ -797,7 +873,9 @@ class PaperFlow:
             target = f"{ebola['data']}/target.csv"
             draws = [self.ebola_draws] if ebola.get("n_samples") else []
             releases = self.round_releases()
-            released = [releases] if releases else []
+            released = (
+                [releases, str(self.submission_ledger())] if releases else []
+            )
             return [
                 hub,
                 target,
@@ -966,9 +1044,11 @@ class PaperFlow:
             f" --{name}-selection {path}"
             for name, path in self._summary_selections().items()
         )
+        outbreaks = self.config["synthetic"]["aggregation_outbreaks"]
         return (
             f"{ft} --realdata-after {self.realdata_after} "
-            f"--validation {validation} --prefixes {prefixes}{chosen}"
+            f"--aggregation-outbreaks {outbreaks} --validation {validation} "
+            f"--prefixes {prefixes}{chosen}"
         )
 
     def held_out_placeholders(self, w: Wildcards) -> str:

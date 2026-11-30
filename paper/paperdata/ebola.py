@@ -20,6 +20,19 @@ Two sources give samples of the rounds.
   `round_samples` reads them back. `submitted` gives the ledger's
   table: which model went out under each hub id each round.
 
+Our models' forecasts are scored as issued where a round issued them,
+by one rule (`as_issued`, `choose_sources`):
+
+- A round's submitted models are the hub's copy, named by the model the
+  ledger says went out under each hub id; its unsubmitted models are
+  that round's release.
+- Rounds before the first issued round, and models no round issues, are
+  the release backtest's.
+- The fine-tuned model (`FINETUNED`) is the backtest's until its start
+  (`finetuned_from`), its issued forecasts from then.
+
+`source_table` says which source gave each model and round.
+
 `load` gives every hub forecast's samples, one row per sample, in the
 paper's schema with `truth` left for the workflow to attach.
 `backtest_samples` reads our models' samples from the release backtest.
@@ -31,6 +44,7 @@ backtest against the count it was scored against.
 from __future__ import annotations
 
 import zipfile
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
@@ -42,9 +56,13 @@ from nowcasteval.nowcast import resolve_truth_delay
 
 __all__ = [
     "COLUMNS",
+    "FINETUNED",
     "HUB_BASELINE",
     "TARGET",
+    "as_issued",
+    "as_table",
     "backtest_samples",
+    "choose_sources",
     "hub_samples",
     "load",
     "release_observations",
@@ -52,6 +70,7 @@ __all__ = [
     "round_close",
     "round_of",
     "round_samples",
+    "source_table",
     "submitted",
     "truth_delay",
     "write_release_samples",
@@ -75,6 +94,9 @@ COLUMNS: Final = (
 """The columns of the long table every study shares."""
 
 HUB_BASELINE: Final = "BDBVHub-baseline"
+
+FINETUNED: Final = "foundation"
+"""The fine-tuned model, as the round releases name it."""
 """The hub's own baseline: an additive random walk from horizon -3."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
@@ -95,6 +117,11 @@ def round_of(release: pd.Timestamp) -> pd.Timestamp:
     """
     day = pd.Timestamp(release).normalize() + pd.Timedelta(days=4)
     return day + pd.Timedelta(days=(5 - day.weekday()) % 7)
+
+
+def _rounds(dates: pd.Series) -> pd.Series:
+    """Return the round each release date feeds (`round_of`)."""
+    return dates.map({d: round_of(d) for d in dates.unique()})
 
 
 def _samples(frame: pd.DataFrame) -> pd.DataFrame:
@@ -139,15 +166,19 @@ def submitted(ledger: str | Path) -> pd.DataFrame:
     """Return what the ledger's table says each round sent to the hub.
 
     One row per round and hub id that submitted: `origin_date` (the
-    round), `hub_id` and `model`, the model that went out under it.
+    round), `hub_id`, `model`, the model that went out under it, and
+    `own`, whether that model was the hub id's first choice
+    (`chain_start`; true where the ledger does not say).
     """
     table = pd.read_csv(ledger, dtype=str, keep_default_na=False)
     table = table.loc[table["status"] == "submitted"]
+    start = table.get("chain_start", table["model"])
     return pd.DataFrame(
         {
             "origin_date": pd.to_datetime(table["reference_date"]),
             "hub_id": table["hub_id"],
             "model": table["model"],
+            "own": (start == table["model"]) | (start == ""),
         }
     ).reset_index(drop=True)
 
@@ -158,22 +189,30 @@ def _submitted(ledger: str | Path) -> set[tuple[str, pd.Timestamp]]:
     return set(zip(sent["model"], sent["origin_date"], strict=True))
 
 
-def release_samples(releases: str | Path, ledger: str | Path) -> pd.DataFrame:
+def release_samples(
+    releases: str | Path | Mapping[str, Path], ledger: str | Path
+) -> pd.DataFrame:
     """Read our unsubmitted models' forecasts from the round releases.
 
-    `releases` holds a folder `round-<reference date>` per round with
-    that round's `hub.zip`, whose `hub/**/<model>-samples.csv.gz` are
-    every model's forecasts in the hub's format. Each round keeps its own
-    rows. A model the ledger's table (`ledger`) says went to the hub that
-    round is left out, as its forecast is the hub's copy
-    (`hub_samples`). A round with no `hub.zip` gives nothing.
+    `releases` maps each round's tag, `round-<reference date>`, to that
+    round's `hub.zip` (`paperpipe.rounds.round_archives`), or is a folder
+    with a folder per tag holding it. The archive's
+    `hub/**/<model>-samples.csv.gz` are every model's forecasts in the
+    hub's format. Each round keeps its own rows. A model the ledger's
+    table (`ledger`) says went to the hub that round is left out, as its
+    forecast is the hub's copy (`hub_samples`). A round with no `hub.zip`
+    gives nothing.
     """
+    if not isinstance(releases, Mapping):
+        releases = {
+            f.name: f / "hub.zip"
+            for f in sorted(Path(releases).glob("round-*"))
+        }
     sent = _submitted(ledger)
     frames = []
-    for folder in sorted(Path(releases).glob("round-*")):
-        ref = pd.Timestamp(folder.name.removeprefix("round-"))
-        archive = folder / "hub.zip"
-        if not archive.exists():
+    for tag, archive in sorted(releases.items()):
+        ref = pd.Timestamp(tag.removeprefix("round-"))
+        if not Path(archive).exists():
             continue
         with zipfile.ZipFile(archive) as z:
             for name in sorted(z.namelist()):
@@ -197,7 +236,9 @@ def release_samples(releases: str | Path, ledger: str | Path) -> pd.DataFrame:
 
 
 def write_release_samples(
-    releases: str | Path, ledger: str | Path, out: str | Path
+    releases: str | Path | Mapping[str, Path],
+    ledger: str | Path,
+    out: str | Path,
 ) -> int:
     """Write `release_samples` to `out`, for `round_samples` to read.
 
@@ -218,30 +259,30 @@ def round_samples(path: str | Path) -> pd.DataFrame:
 def load(
     hub: str | Path,
     releases: str | Path | None = None,
-    taken: set[tuple[str, pd.Timestamp]] | None = None,
 ) -> pd.DataFrame:
     """Return every forecast's samples, with `truth` left empty.
 
     `hub` is a clone of the hub and `releases` our unsubmitted models'
     forecasts from the round releases (`round_samples`). A model and
-    round in both is taken from the hub. A model and round in `taken`
-    (already read from elsewhere, the release backtest) is left out of
-    the releases, so no round's samples are read twice.
+    round in both is taken from the hub.
     """
     parts = [hub_samples(hub)]
     if releases is not None:
-        rel = round_samples(releases)
-        if taken:
-            pairs = zip(rel["model"], rel["origin_date"], strict=True)
-            rel = rel.loc[[p not in taken for p in pairs]]
-        parts.append(rel)
+        parts.append(round_samples(releases))
     seen: set[tuple[str, pd.Timestamp]] = set()
     kept = []
     for part in parts:
         pairs = list(zip(part["model"], part["origin_date"], strict=True))
         kept.append(part[[p not in seen for p in pairs]])
         seen |= set(pairs)
-    table = pd.concat([k for k in kept if not k.empty], ignore_index=True)
+    return as_table(
+        pd.concat([k for k in kept if not k.empty], ignore_index=True)
+    )
+
+
+def as_table(samples: pd.DataFrame) -> pd.DataFrame:
+    """Return sample rows in the paper's schema, with `truth` left empty."""
+    table = samples.copy()
     table["truth"] = np.nan
     table["horizon"] = (
         (table["target_date"] - table["origin_date"]).dt.days // 7
@@ -249,6 +290,129 @@ def load(
     table["study"] = "ebola"
     table["quantile_level"] = np.nan
     return table[list(COLUMNS)].reset_index(drop=True)
+
+
+def as_issued(
+    hub: pd.DataFrame, releases: pd.DataFrame, ledger: str | Path | None
+) -> pd.DataFrame:
+    """Return our models' forecasts as each round issued them.
+
+    Parameters
+    ----------
+    hub : pandas.DataFrame
+        Every team's samples from the hub (`hub_samples`).
+    releases : pandas.DataFrame
+        Our models' samples from the round releases (`release_samples`).
+    ledger : str or pathlib.Path, optional
+        The submission ledger's table (`submitted`); with none, no hub
+        copy is ours.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The sample columns and `source`. A hub id's rows of a round the
+        ledger says it submitted take the name of the model that went
+        out, `source` `hub`; where two hub ids sent one model in a round
+        (a fallback), the one whose first choice it was is kept. The
+        releases' rows are `release`, less any model and round the hub
+        gives. Hub teams' rows are left out.
+    """
+    if ledger is None:
+        sent = pd.DataFrame(columns=["origin_date", "hub_id", "model", "own"])
+        sent["origin_date"] = pd.to_datetime(sent["origin_date"])
+    else:
+        sent = submitted(ledger)
+    sent = sent.sort_values("own", ascending=False, kind="stable")
+    sent = sent.drop_duplicates(["origin_date", "model"])
+    named = hub.merge(
+        sent.rename(columns={"model": "_model"}),
+        left_on=["model", "origin_date"],
+        right_on=["hub_id", "origin_date"],
+    )
+    named = named.assign(model=named["_model"], source="hub")
+    named = named[[*SAMPLE_COLUMNS, "source"]]
+    taken = set(zip(named["model"], named["origin_date"], strict=True))
+    pairs = zip(releases["model"], releases["origin_date"], strict=True)
+    rel = releases.loc[[p not in taken for p in pairs]]
+    rel = rel[SAMPLE_COLUMNS].assign(source="release")
+    parts = [p for p in (named, rel) if not p.empty]
+    if not parts:
+        return pd.DataFrame(columns=[*SAMPLE_COLUMNS, "source"])
+    return pd.concat(parts, ignore_index=True)
+
+
+def choose_sources(
+    backtest: pd.DataFrame,
+    issued: pd.DataFrame,
+    finetuned_from: pd.Timestamp | None,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Keep each model and round from one source: issued or the backtest.
+
+    Parameters
+    ----------
+    backtest : pandas.DataFrame
+        Release-backtest forecasts, each dated by its release, which
+        feeds a round (`round_of`).
+    issued : pandas.DataFrame
+        Our models' forecasts as issued (`as_issued`), dated by round.
+    finetuned_from : pandas.Timestamp, optional
+        The first round whose issued forecast of the fine-tuned model
+        (`FINETUNED`) counts. None keeps it on the backtest throughout.
+
+    Returns
+    -------
+    tuple of pandas.DataFrame
+        The backtest and issued rows kept. From the first issued round
+        on, a model some round issues is taken from the issued forecasts
+        only, so a round with no release leaves its unsubmitted models
+        out; earlier rounds, and models no round issues, keep the
+        backtest. The fine-tuned model's issued rows before
+        `finetuned_from` are dropped, and its backtest is kept there.
+    """
+    late = (
+        issued["origin_date"] >= finetuned_from
+        if finetuned_from is not None
+        else pd.Series(False, index=issued.index)
+    )
+    issued = issued.loc[(issued["model"] != FINETUNED) | late]
+    issued = issued.reset_index(drop=True)
+    if issued.empty or backtest.empty:
+        return backtest, issued
+    first = issued["origin_date"].min()
+    models = set(issued["model"])
+    rounds = _rounds(backtest["origin_date"])
+    drop = (rounds >= first) & backtest["model"].isin(models)
+    if FINETUNED in models:
+        # Its backtest stays before its start.
+        assert finetuned_from is not None
+        start = max(first, finetuned_from)
+        own = backtest["model"] == FINETUNED
+        drop = (drop & ~own) | (own & (rounds >= start))
+    return backtest.loc[~drop].reset_index(drop=True), issued
+
+
+def source_table(backtest: pd.DataFrame, issued: pd.DataFrame) -> pd.DataFrame:
+    """Return which source gave each model and round.
+
+    One row per `round` and `model`: `source` (`backtest`, `hub` or
+    `release`), from what `choose_sources` kept.
+    """
+    old = pd.DataFrame(
+        {
+            "round": _rounds(backtest["origin_date"]),
+            "model": backtest["model"],
+            "source": "backtest",
+        }
+    )
+    new = pd.DataFrame(
+        {
+            "round": issued["origin_date"],
+            "model": issued["model"],
+            "source": issued["source"],
+        }
+    )
+    table = pd.concat([old, new], ignore_index=True).drop_duplicates()
+    return table.sort_values(["round", "model"]).reset_index(drop=True)
 
 
 def release_observations(data: str | Path) -> pd.DataFrame:

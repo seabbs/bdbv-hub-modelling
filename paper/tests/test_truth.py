@@ -185,7 +185,10 @@ def test_the_scoring_truth_is_unchanged_by_the_shared_rule(
 ) -> None:
     for seed in range(3):
         obs = _random_obs(seed)
-        got = rolling_truth(obs, delay, first_after=first_after)
+        # One target, so the frozen rule's keys less `target`.
+        got = rolling_truth(obs, delay, first_after=first_after).drop(
+            columns="target"
+        )
         want = _old_rolling_truth(obs, delay, first_after=first_after)
         pd.testing.assert_frame_equal(got, want)
 
@@ -209,7 +212,7 @@ def test_the_scoring_truth_takes_the_shared_rule(monkeypatch) -> None:
 def test_whole_counts_keep_their_type_when_nothing_is_masked() -> None:
     obs = _obs().assign(value=[3, 5, 2])
     # By 4 days on each date has a release, and the last is on time.
-    got = rolling_truth(obs, delay_days=4)
+    got = rolling_truth(obs, delay_days=4).drop(columns="target")
     want = _old_rolling_truth(obs, delay_days=4)
     assert got["truth"].notna().all()
     pd.testing.assert_frame_equal(got, want)

@@ -18,15 +18,20 @@ functions return dummy data from `paperfigs.dummy`:
 
 - Germany reads the benchmark's paper tables and reporting triangle
   (`paperdata.germany`).
-- Ebola reads the release backtest's samples from past releases and the
-  releases from main's data, with D and the truth as the backtest sets
-  them (`paperdata.ebola`). Once the hub's baseline has a forecast with
-  known truth, the hub's forecasts join from a clone of the hub
-  (`hub_scorable`). Scores stay relative to `randomwalknowcast`.
+- Ebola reads the releases from main's data, with D and the truth as
+  the release backtest sets them, and our models' forecasts as each
+  round issued them (the hub's copy if submitted, the round's release if
+  not), with the release backtest for earlier rounds and the fine-tuned
+  model until its start (`paperdata.ebola`). Once the hub's baseline has
+  a forecast with known truth, the hub's forecasts join from a clone of
+  the hub (`hub_scorable`). Scores stay relative to `randomwalknowcast`.
 - The synthetic study reads the synthetic runner's forecasts of the
   simulated outbreaks and its observations and factors beside them
   (`paperdata.synthetic`). Its dummy data are one dummy study,
   for the run's first seed, so a dummy run stays small.
+
+Dummy data give every target of `paperfigs.dummy.DUMMY_TARGETS`, so the
+breakdowns by target are drawn in a development run.
 
 `missing` says why a study cannot use its real data. A development run
 may then use dummy data; a paper run fails.
@@ -94,6 +99,9 @@ class Sources:
     round_releases : pathlib.Path, optional
         Our unsubmitted models' forecasts from the round releases
         (`ebola.round_samples`).
+    submission_ledger : pathlib.Path, optional
+        The ledger's table of which model went out under each hub id
+        each round (`ebola.submitted`).
     """
 
     synthetic_forecasts: Path | None = None
@@ -107,6 +115,7 @@ class Sources:
     ebola_draws: Path | None = None
     ebola_draws_models: tuple[str, ...] = ()
     round_releases: Path | None = None
+    submission_ledger: Path | None = None
 
 
 log = logging.getLogger(__name__)
@@ -266,15 +275,17 @@ def _by_round(
 ) -> pd.DataFrame:
     """Keep release-backtest forecasts by the round each release feeds.
 
-    Releases of rounds before `before` are kept as they are. From
-    `split`, each round keeps the last release before it closed, dated
-    by the round, as the forecast the model would have made for it.
+    Only releases of rounds before `before` are kept. Before `split`,
+    each release is kept as it is. From `split`, each round keeps the
+    last release before it closed, dated by the round, as the forecast
+    the model would have made for it.
     """
     if backtest.empty:
         return backtest
     rounds = backtest["origin_date"].map(ebola.round_of)
     if before is not None:
-        return backtest.loc[rounds < before].reset_index(drop=True)
+        backtest = backtest.loc[rounds < before].reset_index(drop=True)
+        rounds = rounds.loc[rounds < before].reset_index(drop=True)
     if split is None:
         return backtest
     early = backtest.loc[rounds < split]
@@ -295,22 +306,25 @@ def _ebola_forecasts(
     with_hub: bool,
     before: pd.Timestamp | None = None,
     split: pd.Timestamp | None = None,
+    finetuned_from: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
-    """Return the release backtest's samples and the prospective rounds'.
+    """Return our models' forecasts of each round and the hub's.
 
-    The backtest's table holds our models' forecasts from every past
-    release, the stored fits' among them; `ebola_extra` adds further
-    models' samples in its layout. The prospective rounds' forecasts (the
-    hub's, our submissions among them, and our unsubmitted models' from
-    each round's release, by round) join once the
-    hub's baseline can be scored, and from `split` on in any case, as
-    they are the scored part. Release-backtest forecasts are kept by the
-    round their release feeds (`_by_round`), and rounds before `before`.
-    A model and round the backtest gives is not read again from the
-    round releases (an unsubmitted model, as `foundation`, is in both),
-    so the backtest's forecast is the one kept: every round's forecast of
-    a model is then made as the backtest makes it, not by whichever
-    checkpoint or fit the round's release used.
+    The release backtest's table holds our models' forecasts from every
+    past release, the stored fits' among them; `ebola_extra` adds further
+    models' samples in its layout. Where a round issued a model's
+    forecast, that is the one scored: the hub's copy of what the round
+    submitted, named by the model the ledger says went out, and the
+    round's release for the rest. The backtest gives the rounds before
+    the first issued round, the models no round issues, and the
+    fine-tuned model before `finetuned_from` (`ebola.choose_sources`).
+    Release-backtest forecasts are then kept by the round their release
+    feeds (`_by_round`), each round's last release dated by the round
+    from `split` or the first issued round, whichever is earlier, and
+    rounds before `before`. The hub's forecasts,
+    our submissions under their hub ids among them, join once the hub's
+    baseline can be scored, and from `split` on in any case, as they are
+    the scored part.
     """
     assert sources.ebola_backtest is not None
     main = ebola.backtest_samples(sources.ebola_backtest)
@@ -323,21 +337,34 @@ def _ebola_forecasts(
             draws.loc[draws["model"].isin(own)],
         ]
     parts += [ebola.backtest_samples(p) for p in sources.ebola_extra]
-    parts = [_by_round(p, before, split) for p in parts]
-    if (with_hub or split is not None) and sources.hub is not None:
-        backtest = pd.concat(parts, ignore_index=True)
-        rounds = ebola.load(
-            sources.hub,
-            releases=sources.round_releases,
-            taken=set(
-                zip(backtest["model"], backtest["origin_date"], strict=True)
-            ),
-        )
-        rounds = _before(rounds, "origin_date", before)
+    backtest = pd.concat(parts, ignore_index=True)
+    if sources.hub is None:
+        return _by_round(backtest, before, split)
+    hub = ebola.hub_samples(sources.hub)
+    released = (
+        ebola.round_samples(sources.round_releases)
+        if sources.round_releases is not None
+        else hub.iloc[:0]
+    )
+    issued = ebola.as_issued(hub, released, sources.submission_ledger)
+    backtest, issued = ebola.choose_sources(backtest, issued, finetuned_from)
+    log.info(
+        "Ebola sources by round:\n%s",
+        ebola.source_table(backtest, issued).to_string(index=False),
+    )
+    # Issued forecasts are dated by round, so the backtest is too from
+    # the first issued round, or they would share no forecast.
+    starts = [d for d in (split, issued["origin_date"].min()) if pd.notna(d)]
+    out = [_by_round(backtest, before, min(starts) if starts else None)]
+    if not issued.empty:
+        issued = ebola.as_table(issued.drop(columns="source"))
+        out.append(_before(issued, "origin_date", before))
+    if with_hub or split is not None:
+        rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]
-        parts.append(rounds)
-    return pd.concat(parts, ignore_index=True)
+        out.append(rounds)
+    return pd.concat(out, ignore_index=True)
 
 
 def _germany_data(
@@ -408,7 +435,7 @@ def load_data(
     if study == "synthetic":
         obs, locs = [], []
         for seed in seeds[:1]:
-            _, one = dummy_study(study, seed=seed, n_samples=1)
+            _, one = dummy_study(study, seed=seed, n_samples=1, targets=True)
             factors = dummy_factors(one, seed=seed)
             obs.append(_relabel(one, seed))
             locs.append(_relabel(factors, seed))
@@ -426,7 +453,7 @@ def load_data(
         assert sources.ebola_data is not None
         obs = ebola.release_observations(sources.ebola_data)
         return obs, _locations(obs, _ebola_delay(sources, delay_days))
-    _, obs = dummy_study(study, n_samples=1)
+    _, obs = dummy_study(study, n_samples=1, targets=True)
     if study == "germany":
         assert delay_days is not None
         obs = _development_releases(obs, before, delay_days)
@@ -443,6 +470,7 @@ def run_forecasts(
     source: str = "dummy",
     with_hub: bool = False,
     split: pd.Timestamp | None = None,
+    finetuned_from: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """Return every model's forecasts for a study, in the schema.
 
@@ -467,6 +495,9 @@ def run_forecasts(
     split : pandas.Timestamp, optional
         For Ebola, the first scored round: the release backtest is kept
         before it and the prospective rounds from it.
+    finetuned_from : pandas.Timestamp, optional
+        For Ebola, the first round whose issued forecast of the
+        fine-tuned model counts; None keeps it on the release backtest.
 
     Returns
     -------
@@ -477,7 +508,12 @@ def run_forecasts(
         return _synthetic_forecasts(sources, seeds)
     if study == "synthetic":
         parts = [
-            _relabel(dummy_study(study, seed=s, n_samples=n_samples)[0], s)
+            _relabel(
+                dummy_study(study, seed=s, n_samples=n_samples, targets=True)[
+                    0
+                ],
+                s,
+            )
             for s in seeds[:1]
         ]
         return pd.concat(parts, ignore_index=True)
@@ -485,9 +521,13 @@ def run_forecasts(
         return _germany_forecasts(sources, before)
     if study == "ebola" and source == "real":
         return _ebola_forecasts(
-            sources, with_hub=with_hub, before=before, split=split
+            sources,
+            with_hub=with_hub,
+            before=before,
+            split=split,
+            finetuned_from=finetuned_from,
         )
-    fc, _ = dummy_study(study, n_samples=n_samples)
+    fc, _ = dummy_study(study, n_samples=n_samples, targets=True)
     if study == "germany":
         fc = _before(fc, "origin_date", before)
     return fc

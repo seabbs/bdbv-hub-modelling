@@ -11,7 +11,7 @@ nothing about the real models.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 import numpy as np
@@ -20,14 +20,17 @@ from scipy.stats import norm
 
 from paperfigs.schema import (
     DEFAULT_STRATUM,
+    DEFAULT_TARGETS,
     FORECAST_COLUMNS,
     OBSERVATION_COLUMNS,
     validate_forecasts,
     validate_observations,
+    with_keys,
 )
 
 __all__ = [
     "DUMMY_CELLS",
+    "DUMMY_TARGETS",
     "QUANTILE_LEVELS",
     "STUDY_SETUP",
     "StudySetup",
@@ -197,7 +200,8 @@ STUDY_SETUP: Final[dict[str, StudySetup]] = {
         strata=("00-04", "05-14", "15-34", "35-59", "60-79", "80+"),
     ),
     "ebola": StudySetup(
-        locations=tuple(f"loc{i:02d}" for i in range(1, 7)),
+        # The country, two provinces and three of their health zones.
+        locations=("CD", "CD-KS", "CD-EQ", "CD-KS-01", "CD-KS-02", "CD-EQ-01"),
         # Weeks end on Saturdays, as the hub's target_end_date.
         start="2025-08-02",
         n_steps=32,
@@ -225,6 +229,30 @@ STUDY_SETUP: Final[dict[str, StudySetup]] = {
     ),
 }
 """Dummy setup for each study."""
+
+_OURS: Final = (
+    "randomwalknowcast",
+    "foundation_zeroshot_complete",
+    "foundation_zeroshot",
+    "foundation",
+)
+"""The models the dummy studies give for every target, as the synthetic
+runner runs its further aggregations with the main text's models only."""
+
+DUMMY_TARGETS: Final[dict[str, dict[str, float]]] = {
+    "synthetic": {
+        "weekly": 1.0,
+        "weekly_counts": 1.0,
+        "weekly_daily_releases": 1.0,
+        "7day": 1.0,
+        "daily": 1 / 7,
+    },
+    "germany": {"7day": 1.0, "daily": 1 / 7},
+    "ebola": {"weekly": 1.0},
+}
+"""Each study's targets with `dummy_study(..., targets=True)`, the first
+its default (`DEFAULT_TARGETS`), each with its counts' scale. Further
+targets have `_OURS` only, as the hub teams give no daily counts."""
 
 
 def _completeness(delay: np.ndarray, mean_delay: float) -> np.ndarray:
@@ -361,7 +389,7 @@ def _forecasts(
 
 
 def dummy_study(
-    study: str, seed: int = 1, n_samples: int = 100
+    study: str, seed: int = 1, n_samples: int = 100, targets: bool = False
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Make dummy forecasts and observations for one study.
 
@@ -373,26 +401,43 @@ def dummy_study(
         Random seed.
     n_samples : int
         Samples per forecast, for studies scored on samples.
+    targets : bool
+        Whether to give every target of `DUMMY_TARGETS`, not only the
+        study's default.
 
     Returns
     -------
     tuple of pandas.DataFrame
         Forecasts and observations, both validated against the schema.
     """
-    setup = STUDY_SETUP[study]
-    rng = np.random.default_rng(seed)
+    base = STUDY_SETUP[study]
+    wanted = DUMMY_TARGETS[study] if targets else {DEFAULT_TARGETS[study]: 1.0}
     dates = pd.date_range(
-        setup.start, periods=setup.n_steps, freq=f"{setup.step_days}D"
+        base.start, periods=base.n_steps, freq=f"{base.step_days}D"
     )
-    origins = setup.first_origin + setup.origin_every * np.arange(
-        setup.n_origins
-    )
-    final = _final_counts(setup, rng)
-    obs = _observations(setup, study, dates, final, origins, rng)
-    fc = _forecasts(setup, study, dates, final, origins, rng, n_samples)
+    origins = base.first_origin + base.origin_every * np.arange(base.n_origins)
+    fcs, observed = [], []
+    for k, (target, scale) in enumerate(wanted.items()):
+        # The first target is drawn as without `targets`; each further one
+        # from its own stream, scaled, with our models only.
+        rng = np.random.default_rng(seed + 1000 * k)
+        setup = base
+        if k:
+            setup = replace(
+                base,
+                scale=(base.scale[0] * scale, base.scale[1] * scale),
+                models={m: v for m, v in base.models.items() if m in _OURS},
+            )
+        final = _final_counts(setup, rng)
+        obs = _observations(setup, study, dates, final, origins, rng)
+        fc = _forecasts(setup, study, dates, final, origins, rng, n_samples)
+        fcs.append(fc.assign(target=target))
+        observed.append(obs.assign(target=target))
+    fc = pd.concat(fcs, ignore_index=True)
+    obs = pd.concat(observed, ignore_index=True)
     return (
-        validate_forecasts(fc.loc[:, list(FORECAST_COLUMNS)]),
-        validate_observations(obs.loc[:, list(OBSERVATION_COLUMNS)]),
+        validate_forecasts(with_keys(fc).loc[:, list(FORECAST_COLUMNS)]),
+        validate_observations(with_keys(obs).loc[:, list(OBSERVATION_COLUMNS)]),
     )
 
 

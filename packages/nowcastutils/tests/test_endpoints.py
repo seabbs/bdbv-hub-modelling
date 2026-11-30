@@ -385,6 +385,27 @@ def test_notes_are_edited_only_when_given(
     assert edit[edit.index("--notes") + 1] == ""
 
 
+def test_a_given_title_replaces_an_existing_release_s(
+    fake_releases, tmp_path: Path
+) -> None:  # type: ignore[no-untyped-def]
+    # A development release names its checkpoint in the title, which
+    # changes each time it is replaced.
+    gh = fake_releases({"thing": {"a.csv": "1"}})
+    endpoints.release(
+        "thing",
+        [_file(tmp_path, "b.csv")],
+        repo=REPO,
+        title="n6400",
+        notes="n",
+        run=gh,
+    )
+    edit = next(c for c in gh.calls if c[2] == "edit")
+    assert edit[edit.index("--title") + 1] == "n6400"
+    gh.calls.clear()
+    endpoints.release("thing", [_file(tmp_path, "c.csv")], repo=REPO, run=gh)
+    assert not [c for c in gh.calls if c[2] == "edit"]
+
+
 def test_a_failed_notes_edit_fails_the_release(
     fake_releases, tmp_path: Path
 ) -> None:  # type: ignore[no-untyped-def]
