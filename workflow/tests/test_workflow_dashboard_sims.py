@@ -495,6 +495,9 @@ def _page_dom(server, root, reference):
         [
             chrome,
             "--headless",
+            # Ubuntu 23.10 on (the CI runners) bars the user namespaces
+            # Chromium's sandbox needs, so a sandboxed one prints nothing.
+            "--no-sandbox",
             "--disable-gpu",
             "--enable-logging=stderr",
             "--v=0",
@@ -505,6 +508,9 @@ def _page_dom(server, root, reference):
         capture_output=True,
         text=True,
         timeout=120,
+    )
+    assert got.stdout.strip(), (
+        f"{chrome} exited {got.returncode} with no page:\n{got.stderr}"
     )
     dom = re.sub(r"<script>.*?</script>", "", got.stdout, flags=re.S)
     return dom, got.stderr
