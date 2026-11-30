@@ -302,23 +302,18 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Case study 1: German nowcast hub
 
 ::: {.callout-note title="Plan"}
-- We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by state and by age group (@fig-design C).
-- We compared with the hub's models, relative to the hub's baseline, and evaluated as the hub did.
-- We scored as for held-out simulations, against the data as reported 40 days later, with 95% rather than 90% coverage as the hub's quantiles have no 5% or 95% level [@Wolffram2023].
-- Our models saw only reports made within 40 days of each reference date, so they forecast the count the truth holds.
-- We therefore set the maximum delay to 40 days for the zero-shot and fine-tuned models alike, rather than estimating it.
-- Each block holds Germany with either its 16 states or its age groups, each with daily counts, daily lagged series and a series of 7-day rolling sums.
-- The hub's target is 7-day sums ending on each day from the nowcast date to 28 days before it.
-- We scored the hub's targets, and also our models' forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
-- Each nowcast date is forecast once, so every 7-day sum comes from one forecast.
-- Chronos-2 forecasts the 7-day rolling sums directly, so we read each 7-day sum from them rather than summing daily draws.
-- We scored each model on its own quantiles at the hub's seven levels.
+- We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models.
+- Each block holds Germany with either its states or its age groups.
+- We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).
+- The hub's target is the 7-day sum ending on each day from the nowcast date to 28 days before it.
+- We scored this target and forecasts up to 4 weeks after the nowcast date (Supporting Information, *German nowcast hub*).
+- We also scored the daily counts of our models and the random walk nowcast, which the hub teams do not forecast (Supporting Information, *Daily nowcasts*).
+- We scored as for held-out simulations, with $T$ set to 40 days as the hub did, and 95% rather than 90% coverage as the hub's quantiles have no 5% or 95% level [@Wolffram2023].
+- Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
+- We scored each model at the hub's quantile levels of 2.5%, 10%, 25%, 50%, 75%, 90% and 97.5%.
+- Chronos-2's 21 quantiles do not include 2.5% or 97.5% (Foundation model), so we interpolated them linearly to the hub's levels, with no sampling.
+- The random walk nowcast gives samples, so we scored it on the quantiles of 1,000 draws with common random numbers.
 - As @Wolffram2023 did, we replaced one team's erroneous values by its nowcast of the day before, and filled another's missing 10% quantiles from a normal through its 2.5% and 25% quantiles.
-- Chronos-2 gives quantiles directly, which we interpolated linearly to the hub's levels, with no sampling.
-- We scored the random walk nowcast, which gives samples, on the quantiles of 1,000 draws with common random numbers.
-- One fine-tuned Chronos-2 model forecasts daily, 3-day and weekly data.
-- We also scored our models' daily counts directly from the daily series, relative to zero-shot Chronos-2 on the reporting triangle, as the hub teams give no daily forecasts (Supporting Information, *Daily nowcasts*).
-- We developed the setup on nowcast dates before 10 February 2022, the development period, and scored those from then on, the test period.
 - Key references: [@Wolffram2023; @hospitalization_nowcast_hub_2025; @Johnson2025; @amaralPostprocessingWeightedCombination2025].
 :::
 
