@@ -36,6 +36,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
+from weakref import WeakKeyDictionary
 
 import matplotlib as mpl
 
@@ -217,6 +218,9 @@ _FRACTIONS: Final = {1.5: "2/3"}
 """How the foot of a within-row scale is written where not `1/<limit>`."""
 
 _MINUS: Final = "\N{MINUS SIGN}"
+
+_REFERENCE_AT: Final = WeakKeyDictionary()
+"""Each panel's reference value, whose tick label `_clear_ticks` keeps."""
 
 
 def label_chunks(
@@ -506,6 +510,7 @@ def _dots(
                 ax.plot(x, ys[k], **_markers(colour, k))
     if at is not None:
         _rule(ax, at)
+        _REFERENCE_AT[ax] = at
     seen = table[np.isfinite(table)]
     if at is not None:
         seen = np.append(seen, at)
@@ -929,8 +934,8 @@ def _grid_figure(
 def _clear_ticks(fig: Figure) -> None:
     """Hide x tick labels that would touch one already kept.
 
-    Each panel keeps its reference value's label first (1, or 0 on a
-    signed axis), then the others from the outside in.
+    Each panel keeps its reference value's label first (the value its
+    dashed line marks, else 1 or 0), then the others from the outside in.
     """
     fig.canvas.draw()
     for ax in fig.axes:
@@ -940,7 +945,16 @@ def _clear_ticks(fig: Figure) -> None:
             if t.get_text() and t.get_rotation() == 0
         ]
         boxes = {id(t): t.get_window_extent() for t in labels}
-        first = [t for t in labels if t.get_text() in ("1", "0")]
+        at = _REFERENCE_AT.get(ax)
+        first = [
+            t
+            for t in labels
+            if (
+                np.isclose(t.get_position()[0], at)
+                if at is not None
+                else t.get_text() in ("1", "0")
+            )
+        ]
         rest = [t for t in labels if t not in first]
         outside_in = [
             rest[i // 2] if i % 2 == 0 else rest[-1 - i // 2]
