@@ -363,7 +363,6 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 ::: {.callout-note title="Plan"}
 
-- We did sensitivity analyses to explore the impact of design choices on model performance.
 - **Foundation model with a nowcasting input**
   - We tested whether the foundation model accounting for delays in its forecast improves performance, in comparison to inputting a nowcast into the foundation model as complete counts (@fig-design C). 
   - We gave the median of the random walk nowcast's draws to Chronos-2 as complete counts. 
