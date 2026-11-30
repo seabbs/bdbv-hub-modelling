@@ -112,6 +112,7 @@ def _sources(a: argparse.Namespace) -> Sources:
         ebola_draws=a.ebola_draws,
         ebola_draws_models=tuple(a.ebola_draws_models),
         round_releases=a.round_releases,
+        submission_ledger=a.submission_ledger,
     )
 
 
@@ -157,6 +158,7 @@ def _forecasts(a: argparse.Namespace) -> None:
         source=read_meta(a.meta)["source"],
         with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
+        finetuned_from=_date(a.finetuned_from),
     )
     _write(fc, a.out)
 
@@ -393,6 +395,8 @@ def _limits(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ebola-draws", type=Path, default=None)
     p.add_argument("--ebola-draws-models", nargs="*", default=[])
     p.add_argument("--round-releases", type=Path, default=None)
+    p.add_argument("--submission-ledger", type=Path, default=None)
+    p.add_argument("--finetuned-from", default=None)
 
 
 def _outputs(p: argparse.ArgumentParser) -> None:

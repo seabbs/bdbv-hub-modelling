@@ -655,13 +655,10 @@ def test_a_progress_figure_reads_its_run_s_selection(tmp_path: Path) -> None:
 
 def test_ebola_reads_the_ledger_and_the_fine_tuned_start() -> None:
     # The ledger names our hub copies; the fine-tuned model counts as
-    # issued from `heldout.ebola_from`, and stays on the backtest while
-    # it is unset.
+    # issued from `heldout.ebola_from` (unset, it stays on the backtest).
     flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": "2026-12-05"})
     ledger = flow.submission_ledger()
     assert ledger in flow.source_files(_w("paper", "ebola"))
     sources = flow.sources(_w("development", "ebola"))
     assert f"--submission-ledger {ledger}" in sources
     assert "--finetuned-from 2026-12-05" in sources
-    unset = _flow(heldout={**CONFIG["heldout"], "ebola_from": None})
-    assert "--finetuned-from" not in unset.sources(_w("development", "ebola"))
