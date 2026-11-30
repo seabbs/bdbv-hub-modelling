@@ -330,10 +330,11 @@ def release(
     An asset the release already holds is replaced only with `force`;
     without it nothing is uploaded and `ReleaseExistsError` is raised. What
     would be created, added or replaced is printed first. With `dry_run`
-    only `gh release view` runs. With `exact` the release is to hold
-    `files` only: an asset not among them is deleted, which also needs
-    `force`. The notes of an existing release are replaced only when
-    `notes` is given.
+    only `gh release view` runs, and a replacement without `force` is
+    previewed with the warning rather than refused. With `exact` the
+    release is to hold `files` only: an asset not among them is deleted,
+    which also needs `force`. The notes of an existing release are
+    replaced only when `notes` is given.
 
     Returns
     -------
@@ -343,7 +344,7 @@ def release(
     Raises
     ------
     ReleaseExistsError
-        If an asset exists and `force` is false.
+        If an asset exists and neither `force` nor `dry_run` is set.
     RuntimeError
         If `gh` fails, including a `gh release view` that fails other
         than with "release not found".
@@ -371,7 +372,8 @@ def release(
             "replacing them. Run again with FORCE=1 (--force) to replace."
         )
         print(message, file=sys.stderr)
-        raise ReleaseExistsError(message)
+        if not dry_run:
+            raise ReleaseExistsError(message)
     if dry_run:
         return plan
     if not exists:
