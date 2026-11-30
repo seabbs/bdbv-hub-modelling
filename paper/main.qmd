@@ -293,7 +293,6 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - We set each tuned choice on development data, apart from every scored set (Supporting Information, *Choices tuned on development data*).
 - We report scores relative to the random walk nowcast.
 - We scored quantiles with the weighted interval score (WIS) on the natural and log scales, split into dispersion, overprediction and underprediction, with bias and 50% and 90% coverage [@bracherEvaluatingEpidemicForecasts2021; @Bosse2023-sx].
-- We also scored samples with the fair CRPS and the fair energy score, so forecasts with different numbers of samples compare fairly [@Ferro2014; @Zamo2018; @zanetta_scoringrules_2024] (Supporting Information, *Scoring*).
 - We scored with scoringrules, checked against scoringutils [@zanetta_scoringrules_2024; @bosse2022scoringutils].
 - We scored against the data as reported $T$ days later, with $T$ each simulation's 98% reporting delay.
 - We forecast each held-out outbreak from its weekly releases at four origins, and scored its weekly counts.
