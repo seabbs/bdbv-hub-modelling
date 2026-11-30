@@ -415,14 +415,16 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     We scored every hub round, on the hub's own targets only, from 4 weeks before to 3 weeks after the reference date.
   - Every model, ours and the hub teams', forecasts some targets and places only.
     We therefore compared models by pairwise relative skill on the forecasts each pair shares, as scoringutils does, and report the country, provinces and zones apart [@bosse2022scoringutils].
-  - Scores of our submitted models are prospective, on the forecasts they submitted before each round closed.
-    Scores of every other model of ours are retrospective, each forecasting a round from the last release before the round closed.
+  - From 7 November 2026, the first round whose forecasts we saved as a release, we scored our models on their forecasts as issued.
+    A submitted model's forecast is its hub submission, and an unsubmitted model's is its forecast in that round's release.
+  - We scored our other forecasts retrospectively, each forecasting a round from the last release before the round closed.
+    These are every model's forecasts of earlier rounds, the Chronos-2 models we did not run in the rounds, and the fine-tuned model before its first submission.
   - We started forecasting at the first release with at least two usable releases up to it, so the random walk nowcast can estimate its delay.
   - We scored each week against its count in the first release at least $T$ days after the week ends, with $T$ the 98% point of the hub data's national reporting delay, which here differs from the maximum delay.
     By then nearly all of a week's cases are reported, so the truth changes little afterwards while every round can still be scored.
     $T$ is part of the scoring rule, not a choice tuned on the data.
-  - We scored Chronos-2 and the random walk nowcast on 1,000 draws with common random numbers, and hub submissions on their 100 submitted trajectories, taking the hub teams' quantiles from their samples.
-  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against the hub teams, which the fair CRPS checks [@Ferro2014; @Zamo2018] (Supporting Information, *Ebola hub submissions*).
+  - We scored retrospective forecasts on 1,000 draws with common random numbers, and issued forecasts, ours and the hub teams', on their 100 trajectories, taking the hub teams' quantiles from their samples.
+  - Quantiles from 100 draws are noisier than those from 1,000, so WIS is biased against forecasts scored on 100 draws, the hub teams' and our issued ones, which the fair CRPS checks [@Ferro2014; @Zamo2018] (Supporting Information, *Ebola hub submissions*).
   - We scored the national sum and the provinces by the CRPS and 90% coverage, and the joint forecast by the energy score [@Gneiting2008], which is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
 :::
@@ -606,7 +608,7 @@ It [outperformed / performed comparably to] the hub's models, ranking [X] of [X]
 ::: {#fig-ebola}
 ![](build/figures/main/ebola-results.png)
 
-Ebola forecasting hub, our models: forecasts of every hub round, each from the last release before the round closed, one row per model ranked by score. (A) National nowcasts over time, several origins overlaid, against the truth, one panel per model; (B, C) WIS relative to {{< meta results.ebola.baseline >}} on the natural and log scales, as stacked dispersion, overprediction and underprediction, on the forecasts each model shares with it; (D) 50% and 90% coverage; (E) bias; (F) relative WIS by horizon; (G) by location level, the hub's own horizons only. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models: forecasts of every hub round, as issued or from the last release before the round closed (Methods, *Case study 2*), one row per model ranked by score. (A) National nowcasts over time, several origins overlaid, against the truth, one panel per model; (B, C) WIS relative to {{< meta results.ebola.baseline >}} on the natural and log scales, as stacked dispersion, overprediction and underprediction, on the forecasts each model shares with it; (D) 50% and 90% coverage; (E) bias; (F) relative WIS by horizon; (G) by location level, the hub's own horizons only. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-hub}

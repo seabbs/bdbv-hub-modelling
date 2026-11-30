@@ -837,6 +837,12 @@ class PaperFlow:
             releases = self.round_releases()
             if releases:
                 args.append(f"--round-releases {releases}")
+                args.append(f"--submission-ledger {self.submission_ledger()}")
+            # The fine-tuned model's issued forecasts count from its first
+            # hub submission; unset, it stays on the release backtest.
+            start = run_settings(self.config, w.mode).ebola_from
+            if start is not None:
+                args.append(f"--finetuned-from {start:%Y-%m-%d}")
             return " ".join(args)
         return ""
 
@@ -867,7 +873,9 @@ class PaperFlow:
             target = f"{ebola['data']}/target.csv"
             draws = [self.ebola_draws] if ebola.get("n_samples") else []
             releases = self.round_releases()
-            released = [releases] if releases else []
+            released = (
+                [releases, str(self.submission_ledger())] if releases else []
+            )
             return [
                 hub,
                 target,
