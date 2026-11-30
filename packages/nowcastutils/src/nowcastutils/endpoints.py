@@ -267,7 +267,7 @@ def release(
     *,
     repo: str,
     title: str | None = None,
-    notes: str = "",
+    notes: str | None = None,
     prerelease: bool = False,
     force: bool = False,
     dry_run: bool = False,
@@ -281,7 +281,8 @@ def release(
     would be created, added or replaced is printed first. With `dry_run`
     only `gh release view` runs. With `exact` the release is to hold
     `files` only: an asset not among them is deleted, which also needs
-    `force`.
+    `force`. The notes of an existing release are replaced only when
+    `notes` is given.
 
     Returns
     -------
@@ -330,7 +331,7 @@ def release(
     if not exists:
         command = [
             "create", tag, "--latest=false",
-            "--title", title or tag, "--notes", notes,
+            "--title", title or tag, "--notes", notes or "",
             *(["--prerelease"] if prerelease else []),
             *map(str, paths),
         ]  # fmt: skip
@@ -345,8 +346,10 @@ def release(
         gone = gh_release(run, repo, "delete-asset", tag, name, "-y")
         if gone.returncode != 0:
             raise RuntimeError(f"could not delete {tag}/{name}: {gone.stderr}")
-    if exists and notes:
-        gh_release(run, repo, "edit", tag, "--notes", notes)
+    if exists and notes is not None:
+        edit = gh_release(run, repo, "edit", tag, "--notes", notes)
+        if edit.returncode != 0:
+            raise RuntimeError(f"could not edit {tag}: {edit.stderr}")
     return plan
 
 
@@ -360,7 +363,7 @@ def parser() -> argparse.ArgumentParser:
     up.add_argument("--repo", required=True)
     up.add_argument("--root", default=None)
     up.add_argument("--title", default=None)
-    up.add_argument("--notes", default="")
+    up.add_argument("--notes", default=None)
     up.add_argument("--prerelease", action="store_true")
     up.add_argument("--force", action="store_true")
     up.add_argument("--dry-run", action="store_true")
@@ -370,11 +373,19 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str]) -> int:
     """Run the command line; return the exit code."""
     args = parser().parse_args(argv)
+    staged = local_dir(args.tag, args.root)
     files = list(args.files) or sorted(
         p
-        for p in local_dir(args.tag, args.root).iterdir()
+        for p in (staged.iterdir() if staged.is_dir() else [])
         if p.is_file() and not p.name.startswith(".")
     )
+    if not files:
+        print(
+            f"nothing to release to {args.tag}: no files given and none "
+            f"staged in {staged}",
+            file=sys.stderr,
+        )
+        return 2
     try:
         release(
             args.tag,
@@ -385,6 +396,8 @@ def main(argv: Sequence[str]) -> int:
             prerelease=args.prerelease,
             force=args.force,
             dry_run=args.dry_run,
+            # Looked up now, not when `release` was defined, so a stand-in
+            # for `subprocess.run` reaches the command line too.
             run=subprocess.run,
         )
     except ReleaseExistsError:
