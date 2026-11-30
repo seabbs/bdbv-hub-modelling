@@ -97,7 +97,7 @@ SUMMARY_PANELS: Final[
         "Share reported by delay",
         (
             ("day0_share", "Day 0"),
-            ("reported_7d", "By day 7"),
+            ("after_80_share", "After day 80"),
         ),
         "Share of the final count",
         False,
@@ -401,7 +401,9 @@ def _example_panels(
     ax_rel.xaxis.set_major_formatter(
         mdates.ConciseDateFormatter(ax_rel.xaxis.get_major_locator())
     )
-    ax_rel.legend(loc="upper left", fontsize=7, handlelength=2.2)
+    ax_rel.legend(
+        loc="lower left", fontsize=7, handlelength=2.2, framealpha=0.95
+    )
 
 
 def summary_figure(
