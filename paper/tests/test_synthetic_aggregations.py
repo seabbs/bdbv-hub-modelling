@@ -335,3 +335,27 @@ def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
     got = one.merge(three, on=keys, suffixes=("", "_3")).dropna()
     assert len(got) > 0
     np.testing.assert_allclose(got["sum3"], got["value_3"])
+
+
+@pytest.mark.parametrize("aggregation", THREE_DAY)
+def test_the_online_coupling_has_earlier_three_day_blocks(aggregation):
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    counts = _counts(("P01", "P02"))
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 5, aggregation=aggregation
+    )[0]
+    collected: list = []
+    chronos = FoundationModel(
+        "foundation_zeroshot", FROM_DATA, "ragged", collect=collected
+    )
+    model = synthetic.aggregation_model(chronos, aggregation)
+    with pytest.raises(forecaster._CollectedError):
+        model.forecast(task)
+    # The task's block, then the blocks at earlier releases.
+    assert len(collected) > 1
+    # A count row per place, and a 3-day row each with daily counts.
+    per = 1 if aggregation == "3day_steps" else 2
+    for g, _ in collected:
+        assert g["target"].shape[0] == per * len(g["places"])
