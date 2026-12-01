@@ -8,11 +8,17 @@ This page is for anyone checking or changing the weekly submission.
 It submits only the hub models opted in ([Opting in](opting-in.md)), and pushes nothing while `DRY_RUN` is on.
 To try it locally, run `task submission:dry`.
 
+## Weekly routine
+
+1. Sunday or Monday: read the round's report and decide go or no-go.
+2. Tuesday: release the round's fine-tuned checkpoint with `task workflow:release-hub-checkpoint ROUND=<date>`, then run the submission.
+
 ## Jobs
 
 | job | what it does |
 | --- | --- |
 | `detect` | Stops unless the open round has new hub data, or if its PR is already open or merged. A change to the model code on main since the round's PR reruns it and updates the PR, as does a manual dispatch. |
+| `foundation-release` | With the foundation model opted in, checks that the round's checkpoint release exists and holds every file. A gap fails this job and skips `chronos` in a live run, and only warns in a dry run. |
 | `freeze` | Freezes the page of every round once each hub model's pull request is merged or closed. |
 | `release` | Makes a GitHub release `round-<reference date>` of every round whose window has closed and whose hub pull requests are all merged or closed, at the commit it was submitted from. The Pages build then adds every model's results to it. Zenodo archives each release with a DOI. |
 | `prepare` | Pins the data, builds `randomwalk` and `randomwalknowcast`, and decides which hub models run. |
@@ -65,6 +71,7 @@ Each round's `seabbs-foundation` submission loads the checkpoint in the release 
 - By default it holds the main fine-tuning run's newest saved checkpoint. `CK=n<N>` or a settings hash chooses another, and `RUN=` another run.
 - The release holds the adapter, its `settings.json`, `manifest.json` (run, checkpoint, settings hash, adapter SHA-256 and code commit) and `sha256sums.txt`.
 - A round's release is never replaced unless `REPLACE=1`. `DRY_RUN=1` previews it. Nothing releases it automatically.
+- The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
 - The `chronos` job pins the round's release for every step (`bdbvhub finetuned-checkpoint --round`). If it is missing the job fails, and no other checkpoint is submitted.
 - The PR body and the ledger record the release and the adapter's SHA-256.
 - Records of past rounds name older releases (`chronos-ft-<hash>`, `chronos-slots-<hash>` or `checkpoint-<run>`), which still resolve (`nowcastfoundation.forecaster.recorded_checkpoint`).

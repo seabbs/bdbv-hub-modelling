@@ -442,7 +442,7 @@ def test_foundation_release_with_every_asset_is_ok() -> None:
     assert check.status == "ok"
     assert TAG in check.detail
     assert runner.gh_calls()[0][:4] == RELEASE
-    assert ["-R", REPO] == runner.gh_calls()[0][4:6]
+    assert runner.gh_calls()[0][4:6] == ["-R", REPO]
 
 
 def test_missing_foundation_release_names_the_command() -> None:

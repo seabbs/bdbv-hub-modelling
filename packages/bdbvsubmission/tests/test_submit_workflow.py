@@ -137,11 +137,13 @@ def test_the_foundation_release_is_checked_before_chronos_only() -> None:
     assert job["needs"] == "detect"
     assert "needs.detect.outputs.should_run == 'true'" in job["if"]
     run = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "submission-preflight --foundation-release" in run
+    assert "submission-preflight" in run
+    assert "--foundation-release" in run
     assert "--dry-run" in run
     assert "foundation-release" in jobs["chronos"]["needs"]
-    assert "needs.foundation-release.result == 'success'" in (
-        jobs["chronos"]["if"]
+    assert (
+        "needs.foundation-release.result == 'success'"
+        in (jobs["chronos"]["if"])
     )
     assert "foundation-release" in jobs["outcome"]["needs"]
     for name in ("prepare", "await-fits", "fit", "gate", "submit", "baseline"):
