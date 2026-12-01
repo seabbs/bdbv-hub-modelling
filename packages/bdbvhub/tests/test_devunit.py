@@ -276,3 +276,153 @@ def test_the_first_release_of_the_test_part_feeds_its_first_round(first):
     day = pd.Timestamp(first_release(first))
     assert round_of(f"{day:%Y-%m-%d}") == first
     assert round_of(f"{day - pd.Timedelta(days=1):%Y-%m-%d}") < first
+
+
+def _target(tmp_path):
+    """A tidy target with one release that gives every week's truth."""
+    weeks = pd.date_range("2026-09-05", "2026-10-24", freq="W-SAT")
+    rows = [
+        {
+            "kind": "real",
+            "vintage": "2026-12-12",
+            "location": loc,
+            "location_name": loc,
+            "target_end_date": f"{w:%Y-%m-%d}",
+            "observed": 4,
+            "imputed": 0,
+            "total": 4,
+            "cutoff": "2026-12-12",
+        }
+        for loc in ("CD", "CD-IT")
+        for w in weeks
+    ]
+    data = tmp_path / "data"
+    data.mkdir()
+    pd.DataFrame(rows).to_csv(data / "target.csv", index=False)
+    return data
+
+
+def _folder(tmp_path, name, models):
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    samples = _samples(models=models)
+    runs = (
+        samples[["origin", "model"]]
+        .drop_duplicates()
+        .assign(status="forecast", reason="")
+    )
+    out = tmp_path / name
+    ReleaseForecasts(
+        runs=runs,
+        samples=samples,
+        delays=pd.DataFrame(columns=["model", "origin"]),
+        fits=pd.DataFrame(columns=["model", "origin"]),
+    ).write(out)
+    return out
+
+
+def test_unit_reads_the_folders_and_writes_the_releases(tmp_path):
+    from bdbvhub.devunit import unit
+
+    data = _target(tmp_path)
+    ref = _folder(tmp_path, "ref", ("randomwalknowcast", "foundation_zeroshot"))
+    out = tmp_path / "cache" / "ebola-hub" / "reference"
+    written = unit([ref], data, out, before="2026-11-07")
+    assert [p.name for p in written] == ["2026-10-24.csv.gz"]
+    rows = pd.read_csv(written[0])
+    assert set(rows["model"]) == {"randomwalknowcast", "foundation_zeroshot"}
+    # Weeks up to 2026-10-24 end 49 days or more before the release.
+    assert (
+        rows.loc[rows["target_end_date"] <= "2026-10-24", "truth"].eq(4).all()
+    )
+
+
+def test_skill_stacks_each_checkpoint_under_its_label(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from bdbvhub import devunit, ftcheck
+    from nowcasteval import nowcast
+
+    ref = _folder(tmp_path, "ref", ("randomwalknowcast",))
+    ckpt = _folder(tmp_path, "ck", ("foundation",))
+    tasks = [SimpleNamespace(vintage=v) for v in ("2026-10-24", "2026-11-01")]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda data, config: (tasks, None, None, None)
+    )
+    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda conf, t: 42)
+    seen = {}
+
+    def score(tasks_, daily, target, run, truth_delay):
+        seen["tasks"] = [t.vintage for t in tasks_]
+        seen["models"] = set(run.samples["model"])
+        rows = [
+            {
+                "model": m,
+                "origin": "2026-10-24",
+                "target": "complete",
+                "truth_vintage": "2026-12-12",
+                "location": "CD",
+                "target_end_date": "2026-10-10",
+                "crps": c,
+                "log_crps": c,
+            }
+            for m, c in (("randomwalknowcast", 2.0), ("n100", 1.0))
+        ]
+        return SimpleNamespace(scores=pd.DataFrame(rows))
+
+    monkeypatch.setattr(nowcast, "score_releases", score)
+    got = devunit.skill([ref], {"n100": ckpt}, "data", before="2026-11-07")
+    assert seen["tasks"] == ["2026-10-24"]
+    assert seen["models"] == {"randomwalknowcast", "n100"}
+    got = got.set_index(["level", "model"])
+    assert got.loc[("all", "randomwalknowcast"), "rel_crps"] == 1
+    assert got.loc[("all", "n100"), "rel_crps"] == pytest.approx(0.5)
+
+
+def test_skill_with_nothing_scored_is_empty(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from bdbvhub import devunit, ftcheck
+    from nowcasteval import nowcast
+
+    ref = _folder(tmp_path, "ref", ("randomwalknowcast",))
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda data, config: ([], None, None, None)
+    )
+    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda conf, t: 42)
+    monkeypatch.setattr(
+        nowcast,
+        "score_releases",
+        lambda *a, **k: SimpleNamespace(scores=pd.DataFrame()),
+    )
+    got = devunit.skill([ref], {}, "data")
+    assert got.empty
+    assert "rel_crps" in got.columns
+
+
+def test_the_check_forecasts_no_release_of_the_test_part(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from bdbvhub import ftcheck
+
+    tasks = [
+        SimpleNamespace(vintage=v, kind="other")
+        for v in ("2026-10-24", "2026-11-01")
+    ]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda data, config: (tasks, None, None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda name, ck: object())
+    made = []
+    monkeypatch.setattr(
+        ftcheck,
+        "_release_part",
+        lambda where, task, target, model: made.append(task.vintage) or where,
+    )
+    monkeypatch.setattr(
+        ftcheck.ReleaseForecasts,
+        "read",
+        classmethod(lambda cls, parts: SimpleNamespace(write=lambda out: None)),
+    )
+    ftcheck.forecast("m", "data", tmp_path / "out", before="2026-11-07")
+    assert made == ["2026-10-24"]
