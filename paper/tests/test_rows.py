@@ -32,6 +32,7 @@ from paperfigs.rows import (
     OURS,
     VARIANTS,
     _colour,
+    group_rows,
     hub_figure,
     hub_models,
     hub_rows,
@@ -101,13 +102,17 @@ def test_each_study_has_two_time_chunks() -> None:
     assert CHUNKS == {
         "synthetic": ("validation", "test"),
         "germany": ("development", "test"),
-        "ebola": ("development", "test"),
+        "ebola": ("retrospective", "prospective"),
     }
     # The first chunk is each study's development part and the second
-    # its held-out part: the Ebola rounds so far are development.
+    # its held-out part, but no Ebola round is held out.
     for study, (first, second) in CHUNKS.items():
-        assert DEVELOPMENT[study] == (first,)
-        assert HELD_OUT[study] == (second,)
+        if study == "ebola":
+            assert DEVELOPMENT[study] == (first, second)
+            assert HELD_OUT[study] == ()
+        else:
+            assert DEVELOPMENT[study] == (first,)
+            assert HELD_OUT[study] == (second,)
 
 
 def test_chunks_split_at_the_date_or_follow_the_run() -> None:
@@ -123,12 +128,12 @@ def test_chunks_split_at_the_date_or_follow_the_run() -> None:
     assert set(label_chunks(df, "synthetic", held_out_run=True)["chunk"]) == {
         "test"
     }
-    # Every Ebola round is development until the fine-tuned model is
-    # submitted.
-    assert set(label_chunks(df, "ebola")["chunk"]) == {"development"}
+    # The Ebola rounds are retrospective before the fine-tuned model's
+    # first submission and prospective from it.
+    assert set(label_chunks(df, "ebola")["chunk"]) == {"retrospective"}
     assert list(label_chunks(df, "ebola", SPLIT)["chunk"]) == [
-        "development",
-        "test",
+        "retrospective",
+        "prospective",
     ]
 
 
@@ -210,7 +215,7 @@ def test_our_models_are_five_rows_in_a_fixed_order() -> None:
 def test_our_figure_names_each_model_once_in_the_fixed_order(study) -> None:
     fc, _ = dummy_study(study, seed=1, n_samples=20)
     fig = ours_figure(score_forecasts(fc), study=study, held_out_run=True)
-    assert _names(fig) == [model_label(m) for m in OURS]
+    assert _names(fig) == [model_label(m, study) for m in OURS]
     named = [ax for ax in fig.axes if any(_ticks(ax))]
     assert [ax.get_gid() for ax in named] == ["rows"]
     plt.close(fig)
@@ -310,15 +315,16 @@ def test_each_chunk_is_a_marker_the_first_filled_the_second_open(ebola) -> None:
 
 
 def test_a_figure_without_scores_keeps_its_rows_and_panels_empty(ebola) -> None:
-    # The Ebola study has no test rounds until the fine-tuned model is
-    # submitted, so its test figure is an empty grid, never a made-up one.
-    fig = ours_figure(ebola, study="ebola", chunks=["test"])
-    assert _names(fig) == [model_label(m) for m in OURS]
+    # The Ebola study has no prospective rounds with truth until weeks
+    # after the fine-tuned model's first submission, so their figure is an
+    # empty grid, never a made-up one.
+    fig = ours_figure(ebola, study="ebola", chunks=["prospective"])
+    assert _names(fig) == [model_label(m, "ebola") for m in OURS]
     assert len(fig.axes) >= 6
     assert not any(_markers(ax) or ax.patches for ax in fig.axes)
     plt.close(fig)
-    fig = hub_figure(ebola, study="ebola", chunks=["test"])
-    assert set(_names(fig)) == {model_label(m) for m in HUB_OURS}
+    fig = hub_figure(ebola, study="ebola", chunks=["prospective"])
+    assert set(_names(fig)) == {model_label(m, "ebola") for m in HUB_OURS}
     assert not any(_markers(ax) or ax.patches for ax in fig.axes)
     plt.close(fig)
 
@@ -371,8 +377,9 @@ def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     assert _colour("Epiforecasts", order) != NEUTRAL
     assert _colour("MeanEnsemble", order) != NEUTRAL
     assert _colour("MedianEnsemble", order) == NEUTRAL
-    assert hub_models(["renewalbvd", "renewal", "team"]) == [
-        "renewalbvd",
+    # What we submitted is a row; the renewal variants as issued are not.
+    assert hub_models(["renewal_submitted", "renewal", "team"]) == [
+        "renewal_submitted",
         "team",
     ]
     assert not {"foundation_zeroshot", "foundation_zeroshot_complete"} & set(
@@ -436,7 +443,9 @@ def test_ebola_hub_figure_ranks_by_pairwise_skill(ebola) -> None:
         "model"
     )["pair_score"]
     assert pair[REFERENCE] == pytest.approx(1.0)
-    assert _names(fig) == [model_label(m) for m in pair.sort_values().index]
+    # Ranked within the real-time rows and the retrospective rows.
+    ranked, _ = group_rows(list(pair.sort_values().index), "ebola")
+    assert _names(fig) == [model_label(m, "ebola") for m in ranked]
     # Two markers a row: the rounds before and from the first submission.
     assert len(_markers(_axis(fig, "rows"))) == 2 * len(pair)
     plt.close(fig)
@@ -610,16 +619,19 @@ def test_pairwise_joint_skill_is_relative_to_the_reference(
 def test_joint_figure_ranks_the_trajectory_models(trajectories) -> None:
     pairs = place_energy(trajectories)
     skill = {
-        "development": pairwise_joint(pairs, REFERENCE),
+        "retrospective": pairwise_joint(pairs, REFERENCE),
         "all": pairwise_joint(pairs, REFERENCE, by_horizon=False),
     }
-    fig = joint_figure(skill, round_cover(trajectories), chunks=["development"])
+    fig = joint_figure(
+        skill, round_cover(trajectories), chunks=["retrospective"]
+    )
     order = skill["all"].set_index("model")["value"].sort_values().index
-    assert _names(fig) == [model_label(m) for m in order]
+    ranked, _ = group_rows(list(order), "ebola")
+    assert _names(fig) == [model_label(m, "ebola") for m in ranked]
     assert [ax.get_gid() for ax in fig.axes] == ["rows", "hz", "rounds", "n"]
     plt.close(fig)
     empty = joint_figure({})
-    assert set(_names(empty)) == {model_label(m) for m in HUB_OURS}
+    assert set(_names(empty)) == {model_label(m, "ebola") for m in HUB_OURS}
     plt.close(empty)
 
 

@@ -2,12 +2,11 @@
 
 Two figures, each showing both of a study's chunks
 (`paperfigs.rows.CHUNKS`: validation and test simulations, the German
-development and test periods, the Ebola development and test rounds),
-the held-out chunk given the same room as the development one. In a
-development build the held-out chunk has nothing, so it is drawn from
-the development chunk's data in greys on a grey face (`_stand_ins`), a
-stand-in that shows the room the test part will take. The paper run
-never draws a stand-in.
+development and test periods, the Ebola retrospective and prospective
+rounds), the second given the same room as the first. In a development
+build a second chunk with nothing yet is drawn from the first chunk's
+data in greys on a grey face (`_stand_ins`), a stand-in that shows the
+room it will take. The paper run never draws a stand-in.
 
 Both start with the same forecast panels (`_forecast_block`): one row
 per series of `pick_shown` and one column per chunk, every model
@@ -23,7 +22,10 @@ Below, both give one row of four score panels sharing the model names
 scale and on log(1 + x) counts (log axes about 1), coverage of the
 study's two intervals and the forecast bias, a group of rows per chunk
 and a bar per group within each model's row, keyed above the panels.
-No number is written on a bar.
+No number is written on a bar. In a study of
+`paperfigs.rows.ROW_GROUPS` (Ebola) each chunk's rows are grouped by
+forecast type, real time first, each group named above its rows, and the
+forecast panels mark each submitted model's first round (`_starts`).
 
 - `ours_results`: our models, keyed once in the figure's legend, scores
   pooled over levels. A model's bars are every horizon, the nowcast
@@ -77,9 +79,9 @@ from paperfigs.rows import (
     _MINUS,
     CHUNKS,
     DEVELOPMENT,
-    HELD_OUT,
     HUB_METHODS,
     HUB_OURS,
+    LATER,
     OURS,
     REFERENCE,
     _cats,
@@ -90,6 +92,7 @@ from paperfigs.rows import (
     _levels,
     _relative,
     _text_in,
+    group_rows,
     hub_models,
     hub_rows,
     label_chunks,
@@ -486,18 +489,20 @@ def _greyed(colour) -> tuple[float, float, float]:
 def _stand_ins(
     study: str, have: Sequence[str], held_out_run: bool
 ) -> dict[str, str]:
-    """Return each held-out chunk drawn from the development chunk's data.
+    """Return each later chunk with nothing, drawn from the first's data.
 
-    A development build has nothing for a study's held-out chunk, so its
-    panels are drawn in their final layout from the development chunk,
-    greyed, to show the room they take. The paper run never draws one.
+    In a development build a study's second chunk may have nothing yet
+    (the held-out part, or the prospective Ebola rounds before they have
+    truth), so its panels are drawn in their final layout from the first
+    chunk, greyed, to show the room they take. The paper run never draws
+    one.
     """
     if held_out_run:
         return {}
     source = next((c for c in DEVELOPMENT[study] if c in have), None)
     if source is None:
         return {}
-    return {c: source for c in HELD_OUT[study] if c not in have}
+    return {c: source for c in LATER[study] if c not in have}
 
 
 def _bands(one: pd.DataFrame, widths: Sequence[float]) -> pd.DataFrame:
@@ -854,6 +859,7 @@ def _forecast_block(
     banded: Sequence[str] | None = None,
     stand_ins: Mapping[str, str],
     scale: str,
+    starts: Mapping[str, pd.Timestamp] | None = None,
 ) -> float:
     """Draw the forecast panels and return where they end, in inches.
 
@@ -863,7 +869,9 @@ def _forecast_block(
     panel's y axis holds the truth and every drawn model's narrowest
     interval in full and no more, so wider intervals are cut at its edge.
     A case study's column shares its dates; a synthetic row runs in weeks
-    from its first cut-off, over its cut-offs alone.
+    from its first cut-off, over its cut-offs alone. A tick at the top of
+    a case study's panel, in a model's colour, marks its first round in
+    `starts` where it falls in the panel's dates.
     """
     chunks = CHUNKS[study]
     widths = sorted(STUDY_COVERAGE[study])
@@ -962,6 +970,7 @@ def _forecast_block(
             for ax in axes:
                 ax.set_xlim(low, high)
                 _date_ticks(ax, width)
+                _mark_starts(ax, starts or {}, styles, chunk in stand_ins)
     height = fig.get_figheight()
     fig.text(
         0.09 / WIDTH_IN,
@@ -975,6 +984,56 @@ def _forecast_block(
         gid="unit",
     )
     return top + (_X_LABEL if relative else _DATE_FOOT)
+
+
+def _mark_starts(
+    ax: Axes,
+    starts: Mapping[str, pd.Timestamp],
+    styles: Mapping[str, tuple[str, str]],
+    grey: bool,
+) -> None:
+    """Tick the top of a date axis at each model's first round."""
+    low, high = ax.get_xlim()
+    for model, day in starts.items():
+        x = mdates.date2num(pd.Timestamp(day))
+        if model not in styles or not low <= x <= high:
+            continue
+        colour = styles[model][0]
+        ax.axvline(
+            x,
+            ymin=0.86,
+            ymax=1.0,
+            color=_greyed(colour) if grey else colour,
+            lw=1.6,
+            zorder=6,
+            gid=f"start:{model}",
+        )
+
+
+def _starts(forecasts: pd.DataFrame, models: Sequence[str]) -> dict:
+    """Return each submitted model's first round (`<model>_submitted`)."""
+    sent = forecasts.loc[
+        forecasts["model"].isin(models)
+        & forecasts["model"].astype(str).str.endswith("_submitted")
+    ]
+    return sent.groupby("model", observed=True)["origin_date"].min().to_dict()
+
+
+def _layout(sections: Sequence[str] | None, n: int) -> tuple[list, list, int]:
+    """Return each row's place, each group's name and place, and the span.
+
+    A group's name takes a row of its own above the group's rows.
+    """
+    rows, heads, k, last = [], [], 0, None
+    for i in range(max(n, 1)):
+        group = sections[i] if sections and i < len(sections) else None
+        if group is not None and group != last:
+            heads.append((k, group))
+            k += 1
+            last = group
+        rows.append(k)
+        k += 1
+    return rows, heads, k
 
 
 _LEFT: Final = 0.62
@@ -1259,6 +1318,7 @@ def _score_block(
     pitch: float,
     x0: float,
     x1: float,
+    sections: Sequence[str] | None = None,
 ) -> dict[str, tuple[float, float]]:
     """Draw the score panels and return each chunk's rows, in inches.
 
@@ -1274,29 +1334,33 @@ def _score_block(
     each chunk's and group's `_table`. A chunk in `stand_ins` draws its
     source chunk's scores in greys on a grey band. `empty` names, by
     chunk, the models whose row is a grey band and why (`heldout` or
-    `pending`). Nothing is written on a bar: the axes carry the values.
+    `pending`). `sections` gives each row's group
+    (`paperfigs.rows.group_rows`), named in a row of its own above the
+    group. Nothing is written on a bar: the axes carry the values.
     """
     if len(groups) > len(_GROUP_SHADES):
         raise ValueError(f"A row holds at most {len(_GROUP_SHADES)} bars.")
     chunks = CHUNKS[study]
     n = max(len(order), 1)
     k = len(groups)
-    names = [model_label(m) for m in order]
+    names = [model_label(m, study) for m in order]
     weight = "bold" if bold else "normal"
+    place, heads, span = _layout(sections, len(order))
     name_in = max(
         [
             _text_in(s, _TEXT, weight if m in marked else "normal")
             for s, m in zip(names, order, strict=True)
         ]
+        + [_text_in(h, _TEXT, "bold") for _, h in heads]
         or [0.5]
     )
     left = x0 + name_in + 0.1
     gap = 0.14
     width = (x1 - left - gap * (len(SCORE_PANELS) - 1)) / len(SCORE_PANELS)
-    total = len(chunks) * n + _GROUP_GAP * (len(chunks) - 1)
+    total = len(chunks) * span + _GROUP_GAP * (len(chunks) - 1)
     height = total * pitch
-    start = {c: i * (n + _GROUP_GAP) for i, c in enumerate(chunks)}
-    centres = [start[c] + i for c in chunks for i in range(n)]
+    start = {c: i * (span + _GROUP_GAP) for i, c in enumerate(chunks)}
+    centres = [start[c] + place[i] for c in chunks for i in range(n)]
     bar = 0.8 / k
     nominal = sorted(STUDY_COVERAGE[study])
     _group_key(fig, left, top + 0.02, [g.capitalize() for g in groups])
@@ -1322,16 +1386,32 @@ def _score_block(
             if grey:
                 ax.axhspan(
                     start[chunk] - 0.5,
-                    start[chunk] + n - 0.5,
+                    start[chunk] + span - 0.5,
                     color=_EMPTY,
                     lw=0,
                     zorder=0,
                     gid="placeholder",
                 )
             gone = empty.get(chunk, {})
+            if p == 0:
+                for k_head, head in heads:
+                    ax.annotate(
+                        head,
+                        (0, start[chunk] + k_head),
+                        xycoords=ax.get_yaxis_transform(),
+                        xytext=(-5, 0),
+                        textcoords="offset points",
+                        ha="right",
+                        va="center",
+                        fontsize=_TEXT,
+                        fontweight="bold",
+                        color=INK["muted" if grey else "text"],
+                        annotation_clip=False,
+                        gid=f"group:{chunk}:{head}",
+                    )
             for i, m in enumerate(order):
-                row = start[chunk] + i
-                if i:
+                row = start[chunk] + place[i]
+                if i and place[i] == place[i - 1] + 1:
                     ax.axhline(row - 0.5, color=INK["grid"], lw=0.4, zorder=0.5)
                 if m in gone:
                     ax.axhspan(
@@ -1411,7 +1491,7 @@ def _score_block(
                 tick.set_color(INK["muted"] if out else own)
                 tick.set_fontweight(weight if m in marked else "normal")
     return {
-        c: (y + start[c] * pitch, y + (start[c] + n) * pitch) for c in chunks
+        c: (y + start[c] * pitch, y + (start[c] + span) * pitch) for c in chunks
     }
 
 
@@ -1441,7 +1521,10 @@ def _mark_off_axis(ax: Axes, low: float, high: float) -> None:
 
 
 def _block_height(study: str, n: int, pitch: float) -> float:
-    """Return the height of `_score_block`'s rows, in inches."""
+    """Return the height of `_score_block`'s rows, in inches.
+
+    `n` is a chunk's rows with its groups' names (`_layout`).
+    """
     chunks = CHUNKS[study]
     rows = len(chunks) * max(n, 1) + _GROUP_GAP * (len(chunks) - 1)
     return rows * pitch
@@ -1589,7 +1672,7 @@ def ours_results(
         The figure.
     """
     chunks = CHUNKS[study]
-    order = list(models)
+    order, sections = group_rows(models, study)
     sc = _chunked(
         scores.loc[scores["model"].isin([REFERENCE, *order])],
         study,
@@ -1631,7 +1714,7 @@ def ours_results(
     block_foot = _block_foot(labels)
     head, h_head, h_foot = 0.1, 0.24, 0.38
     foot = _legend_rows(n + 5, 4)
-    rows = _block_height(study, n, 1.0)
+    rows = _block_height(study, _layout(sections, n)[2], 1.0)
     fixed = (
         head
         + _forecast_fixed(study, n_rows)
@@ -1662,6 +1745,7 @@ def ours_results(
         banded=_BANDED.get(study),
         stand_ins=stand_ins,
         scale=count_scale,
+        starts=_starts(forecasts, order),
     )
     _score_block(
         fig,
@@ -1681,6 +1765,7 @@ def ours_results(
         pitch=pitch,
         x0=0.06,
         x1=WIDTH_IN - _RIGHT,
+        sections=sections,
     )
     y += _BLOCK_HEAD + rows * pitch + block_foot + h_head
     # Relative WIS by horizon: on each scale, a panel per chunk.
@@ -1733,7 +1818,7 @@ def ours_results(
             color=colours[m],
             ls=_DASHES[styles[m][1]],
             lw=1.6,
-            label=model_label(m),
+            label=model_label(m, study),
         )
         for m in order
     ]
@@ -1743,6 +1828,11 @@ def ours_results(
 
 # --------------------------------------------------------------------------
 # Against the hub
+
+
+def _dash(model: str) -> str:
+    """Return a drawn model's dash: its own if it has one, else solid."""
+    return model_style(model, [model])[1] if _is_ours(model) else "solid"
 
 
 def _hub_colours(order: Sequence[str], drawn: Sequence[str]) -> dict[str, str]:
@@ -1894,8 +1984,11 @@ def hub_results(
         order = row_order(rank, models)
         name = metric_of(pooled).upper()
     else:
-        order = list(dict.fromkeys([*HUB_OURS, *expected]))[::-1]
+        order = list(expected or HUB_OURS)[::-1]
         name = "WIS"
+    # In a study of `ROW_GROUPS`, the real-time rows over the
+    # retrospective ones, each group ranked on the same cells.
+    order, sections = group_rows(order, study)
     # Only models with a row are drawn, so each is named by its row.
     drawn = [m for m in drawn if m in order]
     marked = [m for m in dict.fromkeys([*HUB_OURS, *drawn]) if m in order]
@@ -1937,7 +2030,7 @@ def hub_results(
     labels = _score_labels(study, name, how)
     n_rows = max([len(shown.get(c, ())) for c in chunks] + [1]) if strip else 0
     foot = _legend_rows(5 if strip else 0, 5)
-    rows = _block_height(study, n, 1.0)
+    rows = _block_height(study, _layout(sections, n)[2], 1.0)
     fixed = (
         (head + _forecast_fixed(study, n_rows) if strip else 0.0)
         + _BLOCK_HEAD
@@ -1964,10 +2057,11 @@ def hub_results(
             truth,
             study=study,
             models=drawn,
-            styles={m: (colours[m], "solid") for m in drawn},
+            styles={m: (colours[m], _dash(m)) for m in drawn},
             panel_h=panel_h,
             stand_ins=stand_ins,
             scale=count_scale,
+            starts=_starts(forecasts, drawn),
         )
     side = _SIDE_IN
     spans = _score_block(
@@ -1988,6 +2082,7 @@ def hub_results(
         pitch=pitch,
         x0=0.06,
         x1=WIDTH_IN - _RIGHT - side - 0.56,
+        sections=sections,
     )
     # The relative score by horizon at the national level, beside each
     # chunk's rows: the natural scale over the log counts.
