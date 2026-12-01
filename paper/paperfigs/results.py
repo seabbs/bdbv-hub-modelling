@@ -65,7 +65,7 @@ from matplotlib.ticker import (
 from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
 from paperfigs.overlay import forecast_quantiles
-from paperfigs.plots import STUDY_HORIZON_BIN, _part_style, _tint
+from paperfigs.plots import _part_style, _tint
 from paperfigs.rows import (
     _LEVEL_ORDER,
     _MINUS,
@@ -669,7 +669,6 @@ def _overlay(
             first = min(first, min(origins) - back)
         lo_date = first if lo_date is None else min(lo_date, first)
         hi_date = last if hi_date is None else max(hi_date, last)
-        # The latest release on or before the origin.
         before = observations.loc[observations["as_of_date"] <= origin]
         seen = before.loc[before["as_of_date"] == before["as_of_date"].max()]
         seen = seen.loc[seen["target_date"].between(first, origin)]
@@ -1110,11 +1109,8 @@ def _horizon_panel(
     ax.set_xlabel(f"Horizon ({unit})", fontsize=_TEXT, labelpad=1)
     parts = horizon_part(scores, study)
     if len(set(parts)) > 1:
-        # Where the forecast horizons start: before the first forecast
-        # horizon, or before the week it falls in.
-        start = int(scores.loc[parts == "forecast", "horizon"].min())
-        binned = STUDY_HORIZON_BIN.get(study)
-        edge = start // binned - 0.5 if binned else start - 0.5
+        # Before the first forecast horizon as drawn (binned or not).
+        edge = float(hz.loc[parts == "forecast"].min()) - 0.5
         ax.axvline(edge, color=INK["axis"], lw=0.6, zorder=1, gid="split")
 
 
