@@ -1,54 +1,6 @@
 # The Ebola hub's development rounds in fine-tuning (bdbvhub.devunit);
 # see workflow/README.md, "Ebola development rounds".
 
-import shlex
-
-
-EBOLA = config["ebola_dev"]
-EBOLA_UNIT = EBOLA["unit"]
-EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
-"""Below every German unit and the references."""
-EBOLA_MEMORY = 16384
-"""A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
-
-
-def ebola_before():
-    """`--before <round>` while the Ebola test part is set, else nothing."""
-    first = (config.get("heldout") or {}).get("ebola_from")
-    return f"--before {first}" if first else ""
-
-
-def ebola_reference_folders():
-    """The reference models' BDBV check forecast folders."""
-    key = ft_check_key()
-    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in EBOLA["models"]]
-
-
-def ebola_model(segment):
-    """The fine-tuned model of a segment's layout (as the German units')."""
-    settings = json.loads(Path(segment, "settings.json").read_text())
-    layout = str(settings.get("layout", "ragged"))
-    return "foundation" if layout == "ragged" else f"foundation_{layout}"
-
-
-def ebola_dev_outputs(wc=None):
-    """Every Ebola unit and skill table `finetune` asks for: the
-    reference's and each checkpoint's in reach of each trained run."""
-    out = [
-        f"{CACHE}/{EBOLA_UNIT}/reference.done",
-        f"{CACHE}/ebola-skill/reference.csv",
-    ]
-    for run in TRAINING.trained_runs():
-        if TRAINING.runs[run].real:
-            continue
-        scores = run_scores_dir(run)
-        for n in TRAINING.trainable(run):
-            out += [
-                f"{scores}/{EBOLA_UNIT}/n{n}.done",
-                f"{scores}/ebola-skill/n{n}.csv",
-            ]
-    return out
-
 
 rule ebola_reference:
     input:
@@ -63,7 +15,7 @@ rule ebola_reference:
         TOOLS_ENV
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
-        out=f"{CACHE}/{EBOLA_UNIT}/reference",
+        out=lambda wc, output: Path(output[0]).with_suffix(""),
         folders=lambda wc: " ".join(ebola_reference_folders()),
         before=lambda wc: ebola_before(),
     shell:
