@@ -649,6 +649,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="report: the repository root, holding docs/.",
     )
     ftc.add_argument(
+        "--shard",
+        default=None,
+        help="forecast: K/S, only every S-th release from the K-th, by "
+        "date, into the folder's release folders; a forecast without it "
+        "then reuses them.",
+    )
+    ftc.add_argument(
         "--before",
         default=None,
         help="forecast, unit, skill: the Ebola test part's first round "
@@ -1970,6 +1977,13 @@ def _ft_check(args: argparse.Namespace) -> int:
         if not args.model:
             print("ERROR: forecast needs --model.", file=sys.stderr)
             return 1
+        shard = None
+        if args.shard:
+            k, _, n = args.shard.partition("/")
+            if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
+                print(f"ERROR: --shard {args.shard}: not K/S.", file=sys.stderr)
+                return 1
+            shard = (int(k), int(n))
         ftcheck.forecast(
             args.model,
             args.data,
@@ -1977,6 +1991,7 @@ def _ft_check(args: argparse.Namespace) -> int:
             args.checkpoint,
             args.config,
             before=args.before,
+            shard=shard,
         )
         print(f"Forecasts of {args.model} written to {args.out}.")
         return 0
