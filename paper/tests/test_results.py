@@ -836,3 +836,20 @@ def test_the_legend_fits_the_width_of_the_page(case) -> None:
     assert box.x0 >= 0
     assert box.x1 <= fig.bbox.x1
     plt.close(fig)
+
+
+def test_the_hub_figures_draw_an_ensemble_and_only_ours_in_their_rows() -> None:
+    from pathlib import Path
+
+    import yaml
+
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "workflow/config.yaml").read_text()
+    )
+    drawn = config["nowcasts"]["hub_drawn"]
+    assert set(drawn) == {"germany", "ebola"}
+    for models in drawn.values():
+        ensemble, *ours = models
+        assert ensemble not in HUB_OURS
+        # A model of ours that is drawn has a row to be named by.
+        assert set(ours) <= set(HUB_OURS)

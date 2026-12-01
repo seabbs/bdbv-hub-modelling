@@ -196,11 +196,8 @@ nowcasts:
   place_rule: [largest, median, small, rising, falling]
   factors: [trajectory, delay_form, observation, strata]
   national: {germany: DE, ebola: CD}
-  # Models whose forecasts the figures against the hubs draw against the
-  # truth: the hub's ensemble and ours. The German hub's mean ensemble
-  # is its own; the Ebola hub publishes none, so the paper pools its
-  # teams' trajectories (`paperpipe.ensemble`). A model without scores
-  # has no row and is not drawn.
+  # Models the hub figures draw against the truth: the hub's ensemble
+  # and ours (`paperfigs.rows.HUB_OURS`).
   hub_drawn:
     germany: [MeanEnsemble, randomwalknowcast, foundation]
     ebola: [hub_ensemble, randomwalknowcast, renewalbvd, foundation]

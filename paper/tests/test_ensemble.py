@@ -52,6 +52,18 @@ def test_a_forecast_one_team_made_is_not_pooled() -> None:
     teams = pd.concat([_team("a", 3, 0.0), _team("b", 3, 100.0, dates=("d1",))])
     pool = pool_trajectories(teams)
     assert set(pool["target_date"]) == {"d1"}
-    alone = pool_trajectories(teams, min_members=1)
-    assert set(alone["target_date"]) == {"d1", "d2"}
     assert pool_trajectories(teams.iloc[:0]).empty
+
+
+def test_trajectories_stay_whole_when_teams_number_their_draws_apart() -> None:
+    # One team numbers its draws from 11, and the two share no id.
+    late = _team("b", 3, 100.0)
+    late = late.assign(sample_id=late["sample_id"] + 10)
+    pool = pool_trajectories(pd.concat([_team("a", 3, 0.0), late]))
+    for _, cell in pool.groupby("target_date"):
+        assert cell["sample_id"].is_unique
+        assert len(cell) == 6
+    wide = pool.pivot_table(
+        index="sample_id", columns="target_date", values="value"
+    )
+    assert (wide["d1"] == wide["d2"]).all()
