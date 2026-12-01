@@ -158,8 +158,7 @@ def test_the_release_holds_the_adapter_settings_and_manifest(
     create = next(c for c in fake.calls if c[2] == "create")
     title = create[create.index("--title") + 1]
     assert title == (
-        "Fine-tuned foundation model for the 2026-12-05 round "
-        "(main run, n3200)"
+        "Fine-tuned foundation model for the 2026-12-05 round (main run, n3200)"
     )
 
 
@@ -306,6 +305,7 @@ def test_a_round_s_record_resolves_by_its_round_release(
     assert fc.recorded_checkpoint(TAG).tag == TAG
 
 
-def test_an_unknown_recorded_release_is_refused(releases: Path) -> None:
+@pytest.mark.usefixtures("releases")
+def test_an_unknown_recorded_release_is_refused() -> None:
     with pytest.raises(ValueError, match="not a checkpoint release"):
         fc.recorded_checkpoint("round-2026-12-05")

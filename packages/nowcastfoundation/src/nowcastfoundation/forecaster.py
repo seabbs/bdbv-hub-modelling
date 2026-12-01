@@ -28,6 +28,7 @@ and the fit store stores it as failed.
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import hashlib
 import http.client
@@ -85,6 +86,7 @@ __all__ = [
     "FINETUNED_ENV",
     "FINETUNED_PREFIX",
     "FINETUNED_URL",
+    "HUB_RELEASE_PREFIX",
     "LAG_GUARD",
     "LAG_QUANTILE",
     "LAYOUTS",
@@ -111,6 +113,7 @@ __all__ = [
     "finetuned_checkpoint",
     "finetuned_label",
     "group_key",
+    "hub_release_tag",
     "hub_triangle",
     "lag_count",
     "latest_spec",
@@ -123,9 +126,11 @@ __all__ = [
     "realdata_checkpoint",
     "realdata_pinned",
     "realdata_spec",
+    "recorded_checkpoint",
     "register_realdata_models",
     "release_tag",
     "resolve_checkpoint",
+    "round_checkpoint",
     "step_days",
 ]
 
@@ -238,6 +243,11 @@ which holds the run's final checkpoint and is replaced in place when the
 run is released again (`finetune.stream.release_run`). `MAIN_TAG` names
 the main run's, and a spec may name one (`resolve_checkpoint`)."""
 
+HUB_RELEASE_PREFIX: Final = "foundation-hub-submission-"
+"""Tag prefix of each hub round's release of the checkpoint its
+foundation submission loads, `foundation-hub-submission-<reference
+date>` (`hub_release_tag`, `nowcastfoundation.hub_release`)."""
+
 FINETUNED_SOURCES: Final = ("huggingface", "github", "local")
 """Where the fine-tuned models' checkpoint is read from (`source` in
 `FINETUNED_CONFIG`, `finetuned_checkpoint`): a Hugging Face Hub repository
@@ -252,6 +262,31 @@ def release_tag(spec: str) -> str:
     if spec.startswith(SLOTS_PREFIX):
         return f"{SLOTS_RELEASE_PREFIX}-{spec.removeprefix(SLOTS_PREFIX)}"
     return f"{FINETUNED_PREFIX}-{spec}"
+
+
+def hub_release_tag(round_date: str | dt.date) -> str:
+    """Return the release of a hub round's fine-tuned checkpoint.
+
+    `foundation-hub-submission-<reference date>`, the round's reference
+    date a Saturday as the hub's are.
+
+    Raises
+    ------
+    ValueError
+        If `round_date` is not an ISO date on the hub's weekday.
+    """
+    try:
+        day = dt.date.fromisoformat(str(round_date))
+    except ValueError as err:
+        raise ValueError(
+            f"{round_date!r} is not a hub reference date (YYYY-MM-DD)."
+        ) from err
+    if day.weekday() != HUB_WEEKDAY:
+        raise ValueError(
+            f"{day} is not a hub reference date: those are "
+            f"{calendar.day_name[HUB_WEEKDAY]}s."
+        )
+    return f"{HUB_RELEASE_PREFIX}{day.isoformat()}"
 
 
 @dataclass(frozen=True)
@@ -513,13 +548,17 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     the output source says (`nowcastutils.endpoints`); else the release's
     `SUMS_FILE` gives the SHA-256 of its adapter files. The release is
     the checkpoint's own (`release_tag`), the run's that the main record
-    names, or a run's release given as the spec, `checkpoint-<run>`,
-    whose settings give the hash. Each process resolves once.
+    names, or a release given as the spec, a run's `checkpoint-<run>` or
+    a hub round's `foundation-hub-submission-<date>` (`hub_release_tag`),
+    whose settings give the hash. A hub round's release is always read
+    from the release itself, so the checkpoint records it. Each process
+    resolves once.
 
     Parameters
     ----------
     spec : str
-        `"latest"`, a settings hash or `checkpoint-<run>`.
+        `"latest"`, a settings hash, `checkpoint-<run>` or
+        `foundation-hub-submission-<date>`.
     prefix : str
         The release's tag prefix. `"latest"` needs `FINETUNED_PREFIX`.
 
@@ -532,7 +571,8 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     ConnectionError
         If GitHub cannot be reached. No cached checkpoint is used instead.
     LookupError
-        If no checkpoint of the main run is promoted (`main_release`).
+        If no checkpoint of the main run is promoted (`main_release`), or
+        a hub round's release is missing.
     FileNotFoundError
         If the release has no `SUMS_FILE`, or in `local` mode the
         checkpoint is not staged.
@@ -548,7 +588,8 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         checkpoint = str(record["spec"])
         if record["tag"] != release_tag(checkpoint):
             release = str(record["tag"])
-    if spec.startswith(RUN_RELEASE_PREFIX):
+    hub = spec.startswith(HUB_RELEASE_PREFIX)
+    if hub or spec.startswith(RUN_RELEASE_PREFIX):
         if endpoints.source() == "local":
             raise FileNotFoundError(
                 f"{spec} is a release, and the output source is local only "
@@ -559,6 +600,15 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         try:
             settings = json.loads(_get(url))
         except (OSError, http.client.HTTPException) as err:
+            if _missing(err) and hub:
+                round_date = spec.removeprefix(HUB_RELEASE_PREFIX)
+                raise LookupError(
+                    f"No fine-tuned checkpoint is released for the "
+                    f"{round_date} round: the release {spec} is missing "
+                    f"({url}). Release one with `task "
+                    f"workflow:release-hub-checkpoint ROUND={round_date}`; "
+                    "no other checkpoint is taken in its place."
+                ) from err
             if _missing(err):
                 raise FileNotFoundError(
                     f"The release {spec} has no settings.json ({url})."
@@ -574,7 +624,7 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         if prefix == FINETUNED_PREFIX
         else f"{prefix}-{checkpoint}"
     )
-    staged = _staged(own, prefix)
+    staged = None if hub else _staged(own, prefix)
     if staged is not None:
         return staged
     tag = release or own
@@ -599,6 +649,74 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         prefix,
         release=release,
     )
+
+
+def round_checkpoint(round_date: str | dt.date) -> Checkpoint:
+    """Return the checkpoint a hub round's foundation submission loads.
+
+    The one in the round's own release, `hub_release_tag(round_date)`,
+    which `nowcastfoundation.hub_release` publishes by hand each round.
+    No other checkpoint is taken when it is missing.
+
+    Parameters
+    ----------
+    round_date : str or datetime.date
+        The round's reference date.
+
+    Returns
+    -------
+    Checkpoint
+        With `tag` the round's release.
+
+    Raises
+    ------
+    ValueError
+        If `round_date` is not a hub reference date.
+    LookupError
+        If the round's release is missing.
+    ConnectionError
+        If GitHub cannot be reached.
+    """
+    return resolve_checkpoint(hub_release_tag(round_date))
+
+
+def recorded_checkpoint(tag: str) -> Checkpoint:
+    """Return the checkpoint of the release a round's record names.
+
+    A round's record (`checkpoint.json` in its PR body and ledger) names
+    the release its submission loaded: a hub round's
+    `foundation-hub-submission-<date>`, or, for past rounds, a run's
+    `checkpoint-<run>` or the checkpoint's own `chronos-ft-<hash>`,
+    `chronos-slots-<hash>` or `realdata-ft-<hash>`.
+
+    Parameters
+    ----------
+    tag : str
+        The recorded release.
+
+    Returns
+    -------
+    Checkpoint
+        With `tag` the recorded release.
+
+    Raises
+    ------
+    ValueError
+        If `tag` is not a checkpoint release.
+    """
+    if tag.startswith((HUB_RELEASE_PREFIX, RUN_RELEASE_PREFIX)):
+        return resolve_checkpoint(tag)
+    for prefix, spec in (
+        (f"{SLOTS_RELEASE_PREFIX}-", SLOTS_PREFIX),
+        (f"{FINETUNED_PREFIX}-", ""),
+    ):
+        if tag.startswith(prefix):
+            return resolve_checkpoint(spec + tag.removeprefix(prefix))
+    if tag.startswith(f"{REALDATA_PREFIX}-"):
+        return resolve_checkpoint(
+            tag.removeprefix(f"{REALDATA_PREFIX}-"), REALDATA_PREFIX
+        )
+    raise ValueError(f"{tag!r} is not a checkpoint release.")
 
 
 def _adapter_sums(text: str, where: str) -> tuple[tuple[str, str], ...]:

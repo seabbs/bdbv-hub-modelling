@@ -505,14 +505,15 @@ def test_cli_prints_the_checkpoint_a_run_resolves(
 
 
 def test_cli_prints_a_round_s_checkpoint_release(
-    capsys: pytest.CaptureFixture[str],
-    _fake_checkpoint_releases: Path,
-    fake_checkpoint: str,
+    capsys: pytest.CaptureFixture[str], fake_checkpoint: str
 ) -> None:
     # The round's own release, which the submission pins.
     import shutil
+    from urllib.parse import urlparse
 
-    root = _fake_checkpoint_releases
+    from nowcastfoundation import forecaster as foundation
+
+    root = Path(urlparse(foundation.FINETUNED_URL).path)
     tag = "foundation-hub-submission-2026-11-28"
     if not (root / tag).exists():
         shutil.copytree(root / f"chronos-ft-{fake_checkpoint}", root / tag)
