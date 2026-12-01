@@ -63,10 +63,21 @@ def test_the_source_is_pinned_with_its_checksum():
     assert cfg.truth_delay == raw["truth_delay"]
     assert cfg.max_delay == raw["max_delay"]
     assert cfg.cut_every == raw["cut_every"]
-    with pytest.raises(ValueError, match="sha256"):
-        sl.check_sha256(b"not the line list", cfg.sha256)
+
+
+def test_a_file_whose_checksum_differs_is_refused():
     x = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
     sl.check_sha256(b"x", x)
+    with pytest.raises(ValueError, match="sha256"):
+        sl.check_sha256(b"not the line list", x)
+
+
+def test_a_contents_reply_without_the_file_body_is_an_error():
+    # The GitHub contents API leaves `content` empty for files over 1 MB.
+    body = {"encoding": "base64", "content": "eA=="}
+    assert sl.contents_bytes(body) == b"x"
+    with pytest.raises(ValueError, match="1 MB"):
+        sl.contents_bytes({"encoding": "none", "content": ""})
 
 
 def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
@@ -250,7 +261,9 @@ def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
     cfg = sl.realdata_sierra_leone()
     _, truth_until = sl.window(lines, 20)
     cuts = sl.cut_dates(lines, truth_until, 14)
-    blocks = sl.realdata_blocks(lines, 20, 20, cuts, block_limit=1000)
+    blocks = sl.realdata_blocks(
+        lines, 20, cfg.max_delay, cuts, block_limit=1000
+    )
     assert blocks
     assert {b["cut"] for b in blocks} <= set(cuts)
     groups = {
@@ -271,11 +284,44 @@ def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
         assert b["truth_end"] <= truth_until
         late = [i for i, t in enumerate(b["times"]) if t > truth_until]
         assert np.isnan(b["context"][: b["n_targets"], late]).all()
-    assert cfg.max_delay >= 20
 
 
-def test_the_real_data_trainer_takes_the_sierra_leone_blocks():
-    # Its blocks are hashed into a checkpoint's settings and counted by
-    # dataset, all trained on as the BDBV blocks are.
+def test_the_real_data_trainer_trains_and_counts_the_sierra_leone_blocks():
+    # Every Sierra Leone block trains, as the BDBV blocks do, and the
+    # checkpoint's settings count them and hash the cutter.
     assert "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py" in fr.CODE
-    assert "sierra_leone" in fr.DATASETS
+    blocks = [
+        {"data": d, "cut": c}
+        for d, c in [
+            ("germany", "2021-11-01"),
+            ("germany", "2021-11-15"),
+            ("sierra_leone", "2014-07-01"),
+            ("sierra_leone", "2015-07-01"),
+        ]
+    ]
+    blocks = [b | _padded(b["cut"]) for b in blocks]
+    train, held = fr.split_blocks(blocks, validation_dates=1)
+    assert [b["cut"] for b in held] == ["2021-11-15"]
+    assert fr.block_counts(train) == {
+        "germany": 1,
+        "bdbv": 0,
+        "sierra_leone": 2,
+    }
+
+
+def _padded(cut: str) -> dict:
+    # A padded block of one daily target row, its targets the 28 days
+    # after its cut.
+    from nowcastfoundation.finetune import chronos as ft
+
+    day = dt.date.fromisoformat(cut)
+    days = [(day + dt.timedelta(days=i)).isoformat() for i in range(1, 29)]
+    times = [""] * ft.CONTEXT + days
+    context = np.ones((1, len(times)), dtype=np.float32)
+    return {
+        "source": "daily",
+        "times": times,
+        "context": context,
+        "future_covariates": context[:, ft.CONTEXT :],
+        "n_targets": 1,
+    }
