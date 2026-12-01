@@ -51,6 +51,7 @@ from paperfigs.style import (
     theme,
 )
 from paperfigs.truth import attach_truth, rolling_truth
+from paperpipe.outputs import DEVELOPMENT_FILES
 
 SPLIT = pd.Timestamp("2022-02-10")
 FIRST_SUBMITTED = pd.Timestamp("2025-12-06")
@@ -604,12 +605,7 @@ def test_figures_step_splits_ebola_at_heldout_ebola_from(
     assert seen["prospective"] == prospective
 
 
-DEVELOPMENT_OPTIONS = (
-    "development_forecasts",
-    "development_observations",
-    "development_truth",
-    "development_scores",
-)
+DEVELOPMENT_OPTIONS = tuple(f"development_{n}" for n in DEVELOPMENT_FILES)
 
 
 def test_figures_step_reads_the_development_build_s_files(monkeypatch) -> None:
@@ -706,6 +702,83 @@ def test_figures_by_chunk_show_the_validation_rows_the_rest_do_not(
     assert list(own["location"]) == ["test"]
     # A development build, and a study without loaded chunks, keeps all.
     assert outputs.own_rows(frame("x"), "synthetic").equals(frame("x"))
+    # Until the test simulations are scored the figures wait on them.
+    seen.clear()
+    outputs.write_figures(
+        "synthetic",
+        frame("test"),
+        frame("test"),
+        frame("test").iloc[:0],
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=frame("test"),
+        nowcasts={},
+        baseline=REFERENCE,
+        held_out_run=True,
+        development={n: frame("validation") for n in DEVELOPMENT_FILES},
+    )
+    assert "args" not in seen
+
+
+def _synthetic_run(seed: int) -> tuple[dict, pd.DataFrame]:
+    """Return a dummy synthetic run's frames and its locations."""
+    from paperfigs.scores import score_forecasts
+    from paperfigs.truth import attach_truth, rolling_truth
+    from paperpipe.studies import load_data, run_forecasts
+
+    obs, locations = load_data("synthetic", seeds=[seed])
+    fc = run_forecasts("synthetic", seeds=[seed], n_samples=5)
+    delays = locations.set_index("location")["delay_days"]
+    truth = rolling_truth(obs, delays)
+    frames = {
+        "forecasts": fc,
+        "observations": obs,
+        "truth": truth,
+        "scores": score_forecasts(attach_truth(fc, truth)),
+    }
+    return frames, locations
+
+
+def test_only_the_figures_by_chunk_draw_the_validation_simulations(
+    monkeypatch, tmp_path
+) -> None:
+    import paperpipe.outputs as outputs
+
+    dev, _ = _synthetic_run(1)
+    own, locations = _synthetic_run(2)
+    chunks = {}
+
+    def spy(name, real):
+        def call(df, *args, **kwargs):
+            got = df["chunk"] if "chunk" in df else pd.Series(["test"])
+            chunks.setdefault(name, set()).update(got)
+            return real(df, *args, **kwargs)
+
+        monkeypatch.setattr(outputs, name, call)
+
+    for name in ("ours_figure", "si_wis_over_time", "si_scores_by_factor"):
+        spy(name, getattr(outputs, name))
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "workflow" / "config.yaml").read_text()
+    )
+    outputs.write_figures(
+        "synthetic",
+        own["forecasts"],
+        own["observations"],
+        own["scores"],
+        locations,
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=own["truth"],
+        nowcasts=config["nowcasts"],
+        baseline=REFERENCE,
+        held_out_run=True,
+        development=dev,
+    )
+    assert chunks["ours_figure"] == {"validation", "test"}
+    assert chunks["si_wis_over_time"] == {"test"}
+    assert chunks["si_scores_by_factor"] == {"test"}
 
 
 def test_theme_uses_an_installed_journal_face() -> None:
