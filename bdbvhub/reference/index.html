@@ -7826,9 +7826,9 @@ across the zones, so its zones must sum to them.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The target end dates of the <code>wk R_t</code> task open to this reference
-date, from the week before it to the reference week (the target
-takes no horizon after 0); empty if the round has none.</p>
+                <p>Every target end date of the <code>wk R_t</code> task open to this reference
+date, up to and including the reference week (no week after it);
+empty if the round has none.</p>
               </div>
             </td>
           </tr>
@@ -7885,9 +7885,9 @@ takes no horizon after 0); empty if the round has none.</p>
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    tuple of str</span>
-<span class="sd">        The target end dates of the `wk R_t` task open to this reference</span>
-<span class="sd">        date, from the week before it to the reference week (the target</span>
-<span class="sd">        takes no horizon after 0); empty if the round has none.</span>
+<span class="sd">        Every target end date of the `wk R_t` task open to this reference</span>
+<span class="sd">        date, up to and including the reference week (no week after it);</span>
+<span class="sd">        empty if the round has none.</span>
 <span class="sd">    """</span>
     <span class="n">config</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">tasks_json</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">())</span>
     <span class="n">ref</span> <span class="o">=</span> <span class="n">as_date</span><span class="p">(</span><span class="n">reference_date</span><span class="p">)</span>
@@ -7900,7 +7900,7 @@ takes no horizon after 0); empty if the round has none.</p>
             <span class="k">if</span> <span class="n">RT_TARGET</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">targets</span> <span class="ow">or</span> <span class="n">reference_date</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">refs</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="k">for</span> <span class="n">end</span> <span class="ow">in</span> <span class="n">_options</span><span class="p">(</span><span class="n">ids</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"target_end_date"</span><span class="p">,</span> <span class="p">{})):</span>
-                <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="p">(</span><span class="n">ref</span> <span class="o">-</span> <span class="n">as_date</span><span class="p">(</span><span class="n">end</span><span class="p">))</span><span class="o">.</span><span class="n">days</span> <span class="o">&lt;=</span> <span class="mi">7</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">as_date</span><span class="p">(</span><span class="n">end</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">ref</span><span class="p">:</span>
                     <span class="n">out</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">end</span><span class="p">)</span>
     <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">out</span><span class="p">))</span>
 </code></pre></div></td></tr></table></div>
@@ -7979,8 +7979,8 @@ takes no horizon after 0); empty if the round has none.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The weeks the round takes (<code>rt_end_dates</code>); other weeks are left
-out.</p>
+                <p>The weeks the round takes (<code>rt_end_dates</code>); other weeks, and
+weeks the fit has no Rt for, are left out.</p>
               </div>
             </td>
             <td>
@@ -8099,8 +8099,8 @@ their sample ids stay integers.</p>
 <span class="sd">    reference_date : str</span>
 <span class="sd">        The round.</span>
 <span class="sd">    end_dates : tuple of str</span>
-<span class="sd">        The weeks the round takes (`rt_end_dates`); other weeks are left</span>
-<span class="sd">        out.</span>
+<span class="sd">        The weeks the round takes (`rt_end_dates`); other weeks, and</span>
+<span class="sd">        weeks the fit has no Rt for, are left out.</span>
 <span class="sd">    forecast_date : str or datetime.date, optional</span>
 <span class="sd">        As in `to_hub_table`.</span>
 
