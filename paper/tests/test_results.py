@@ -417,3 +417,13 @@ def test_the_summary_says_how_many_dates_have_truth(tmp_path) -> None:
     table = pd.read_csv(main / "ebola-scores.csv")
     assert study_summary(meta, table, dates=scored)["truth_dates"] == n
     assert study_summary(meta, table)["truth_dates"] == "pending"
+
+
+def test_pick_shown_prefers_simulations_every_model_forecast() -> None:
+    fc, _ = dummy_study("synthetic", seed=2, n_samples=5)
+    fc = fc.loc[fc["model"].isin(["randomwalknowcast", "foundation"])]
+    sims = sorted(fc["location"].unique())
+    # Only two simulations have both models' forecasts.
+    partial = fc["location"].isin(sims[2:]) & (fc["model"] == "foundation")
+    shown = pick_shown(fc.loc[~partial], study="synthetic", seed=3, n_series=2)
+    assert {row.location for row in shown["validation"]} == set(sims[:2])

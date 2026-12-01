@@ -81,7 +81,14 @@ from paperfigs.scores import (
     metric_of,
     summarise_scores,
 )
-from paperfigs.style import INK, TYPE, WIDTH_IN
+from paperfigs.style import (
+    _DASHES,
+    INK,
+    TYPE,
+    WIDTH_IN,
+    model_style,
+    point_style,
+)
 
 __all__ = [
     "HEIGHT_IN",
@@ -228,19 +235,31 @@ def pick_shown(
         if study == "synthetic":
             pool = places.loc[places["level"] == "national"]
             pool = pool if len(pool) else places
+            # Simulations every model forecast come first, at the
+            # cut-offs they share, in an order drawn with the seed.
             rng = np.random.default_rng(seed)
-            take = rng.permutation(len(pool))[:n_series]
-            picked = pool.iloc[np.sort(take)]
+            n_models = rows["model"].nunique()
+            full, part = [], []
+            for i in rng.permutation(len(pool)):
+                loc = pool["location"].iloc[i]
+                one = rows.loc[rows["location"] == loc]
+                made = one.groupby("origin_date")["model"].nunique()
+                shared = one.loc[
+                    one["origin_date"].isin(made.index[made == n_models])
+                ]
+                if len(shared):
+                    full.append((i, shared))
+                else:
+                    part.append((i, one))
+            picked = sorted((full + part)[:n_series], key=lambda p: p[0])
             out[chunk] = [
                 Shown(
-                    str(loc),
-                    str(st),
+                    str(pool["location"].iloc[i]),
+                    str(pool["stratum"].iloc[i]),
                     f"Simulation {k + 1}",
-                    _spaced(rows.loc[rows["location"] == loc], n_origins),
+                    _spaced(one, n_origins),
                 )
-                for k, (loc, st) in enumerate(
-                    zip(picked["location"], picked["stratum"], strict=True)
-                )
+                for k, (i, one) in enumerate(picked)
             ]
             continue
         size = rows.groupby(["location", "stratum"], observed=True)[
@@ -640,6 +659,17 @@ def _coverage_bars(
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
 
 
+def _marks(model: str, order: Sequence[str], shown: bool) -> dict:
+    """Return a model's colour and marker: its dash sets the marker.
+
+    Solid models are filled circles, dashed hollow circles and dotted
+    hollow squares (`paperfigs.style.point_style`), so models that share
+    a colour are told apart.
+    """
+    style = point_style(model, order)
+    return style if shown else {"color": style["color"]}
+
+
 def _score_row(
     axes: Mapping[str, Axes],
     scores: pd.DataFrame,
@@ -668,12 +698,13 @@ def _score_row(
         ax.plot(
             one["hz"],
             one["value"],
-            color=_colour(m, order),
             lw=1.1,
-            marker="o" if len(one) <= 9 else None,
             ms=2.6,
+            mew=0.8,
             zorder=3 if m != REFERENCE else 2,
             gid=f"line:{m}",
+            **_marks(m, order, len(one) <= 9),
+            ls=_DASHES[model_style(m, order)[1]],
         )
         seen += list(one["value"])
     _frame(ax)
@@ -689,12 +720,12 @@ def _score_row(
         ax.plot(
             x,
             one.to_numpy(dtype=float),
-            color=_colour(m, order),
             ls="none",
-            marker="o",
             ms=3.2,
+            mew=0.8,
             zorder=3,
             gid=f"dots:{m}",
+            **_marks(m, order, True),
         )
         seen += list(one.dropna())
     # The two panels share one relative scale, labelled on the first.
@@ -704,7 +735,7 @@ def _score_row(
     ax.tick_params(axis="y", labelleft=False)
     ax.set_xlim(-0.6, len(cats) - 0.4)
     ax.xaxis.set_major_locator(FixedLocator(list(range(len(cats)))))
-    ax.set_xticklabels([c.capitalize().replace(" ", "\n") for c in cats])
+    ax.set_xticklabels([c.capitalize().replace(" ", "\n", 1) for c in cats])
     ax.tick_params(axis="x", length=0)
 
 
@@ -920,13 +951,12 @@ def ours_results(
                     annotation_clip=False,
                     gid="series",
                 )
-                if relative:
-                    for ax in drawn:
-                        ax.set_xlabel(
-                            "Days from the last forecast date",
-                            fontsize=_TEXT,
-                            labelpad=1,
-                        )
+                if relative and r == len(rows) - 1:
+                    drawn[len(drawn) // 2].set_xlabel(
+                        "Days from the last forecast date shown",
+                        fontsize=_TEXT,
+                        labelpad=1,
+                    )
             y += h + (ticks_h if relative and r < len(rows) - 1 else 0.0)
         _chunk_tag(fig, tag, height - y, height - top_of, chunk.capitalize())
         y += (ticks_h if rows else 0.0) + (block_gap if c == 0 else 0.0)
