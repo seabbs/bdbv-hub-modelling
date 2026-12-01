@@ -256,10 +256,7 @@ score:
   workers: 2
   # The jobs each held-out pass (step 0, a checkpoint) is scored in, each
   # on a forecasting job's threads (`forecast.threads`), then joined
-  # (EVAL_SHARDS in the local config overrides it). A pass is about
-  # 46,000 CPU-seconds on archie and a shard's setup (model and blocks)
-  # under a minute, so eight shards of about 1.6 hours each spend under
-  # 1% of their time on setup.
+  # (EVAL_SHARDS in the local config overrides it).
   eval_shards: 8
   # The German units' device: cpu, cuda or mps, or null for the
   # checkpoint scoring device (compute.scoring_forecast), a whole GPU

@@ -7,10 +7,8 @@
 # batches (`Scoring.evaluation_priority`). It never pauses training, and
 # no release or check waits for it. Each held-out pass (step 0, a
 # checkpoint) runs as `score.eval_shards` jobs on a forecasting job's
-# threads (`EVALUATION_THREADS`), each scoring its share of the pass's
-# batches (nowcastfoundation.finetune.evaluate.shard_entries), so the
-# shards start on whatever cores free up; one cheap job joins them into
-# the pass's result (`gather_shards`), the same up to float rounding.
+# threads, so they start on whatever cores free up, and one cheap job
+# joins them (nowcastfoundation.finetune.evaluate.gather_shards).
 # Files and readers: workflow/flowlib/evaluations.py.
 
 

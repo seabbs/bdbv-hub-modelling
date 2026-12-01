@@ -176,12 +176,9 @@ def shard_groups(
     shard: int,
     shards: int,
 ) -> list[list[int]]:
-    """Return shard `shard` of `shards`'s batches of a held-out pass.
+    """Return shard `shard`'s batches: one pass's, dealt out in turn.
 
-    The batches one process runs (`plan`), costliest first
-    (`block_cost`), as `split_pass` gives them out, dealt to the shards
-    in turn, so each shard has a like share of the work and the entries
-    are those of one pass.
+    Costliest first, as `split_pass` gives them out.
     """
     from chronos.chronos2.dataset import DatasetMode
 
@@ -203,14 +200,10 @@ def shard_entries(
     shard: int,
     shards: int,
 ) -> dict[str, Any]:
-    """Return one shard's share of `evaluate`'s held-out pass.
+    """Return one shard's `held_out_pass` entries, by held-out block.
 
-    `base` is base Chronos-2 on `device`, with the series bias attached
-    if the adapter holds one. `entries` maps each held-out block of the
-    shard's batches (`shard_groups`) to its `held_out_pass` entry;
-    `seconds` is the pass's time. Shard 0 also holds the precision
-    check (`precision_check`) when `kinds` need every block.
-    `gather_shards` joins the shards.
+    `base` has the adapter's series bias attached, if any. Shard 0 also
+    carries the precision check when `kinds` need every block.
     """
     from chronos.chronos2.dataset import DatasetMode
 
@@ -240,16 +233,21 @@ def gather_shards(
     kinds: Sequence[str],
     shards: Sequence[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Return the losses `kinds` ask for from a pass's shards.
-
-    As `evaluate` returns them from one pass: the shards' entries
-    (`shard_entries`) joined, and shard 0's precision check.
+    """Return the losses `kinds` ask for, as `evaluate` does, from shards.
 
     Raises
     ------
     ValueError
-        If a block the kinds need is in no shard.
+        If the shards are not one set (one count, each index once) or a
+        block the kinds need is in none.
     """
+    counts = {one.get("shards") for one in shards}
+    indices = sorted(one.get("shard") for one in shards)
+    if len(counts) != 1 or indices != list(range(next(iter(counts)) or 0)):
+        raise ValueError(
+            f"shards are not one set: counts {sorted(counts, key=str)},"
+            f" indices {indices}"
+        )
     val = list(blocks)
     scored: dict[int, dict[str, Any]] = {}
     for one in shards:

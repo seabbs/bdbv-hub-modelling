@@ -306,37 +306,23 @@ class Scoring:
         return WORKER_MB * workers + COORDINATOR_MB
 
     def base_shards(self, wc: Any) -> list[str]:
-        """Return step 0's shard files, none once step 0 is scored.
-
-        A scored pass is final: its shards are not made again.
-        """
+        """Return step 0's shard files (`eval_shards` of them)."""
         evals = Path(self.training.train_dir(wc.run)) / "evals"
-        if (evals / "step-0000000.json").exists():
-            return []
         return [
             str(evals / "step-0000000-shards" / f"{k}.pkl")
             for k in range(self.eval_shards)
         ]
 
     def checkpoint_shards(self, wc: Any) -> list[str]:
-        """Return checkpoint n's shard files, none once it is scored."""
-        from nowcastfoundation.sidecar import SIDECAR
-
+        """Return checkpoint n's shard files (`eval_shards` of them)."""
         where = Path(self.training.train_dir(wc.run)) / f"n{wc.n}"
-        if (where / SIDECAR).exists():
-            return []
         return [
             str(where / "held-out-shards" / f"{k}.pkl")
             for k in range(self.eval_shards)
         ]
 
     def evaluation_memory_floor(self) -> int:
-        """Return a held-out shard's least memory: one process's.
-
-        `EVALUATION_WORKER_MB` and `EVALUATION_COORDINATOR_MB`: base
-        Chronos-2 with the adapter merged, the held-out blocks and one
-        batch's activations.
-        """
+        """Return a held-out shard's least memory: one process's."""
         return EVALUATION_WORKER_MB + EVALUATION_COORDINATOR_MB
 
     def unit_priority(
