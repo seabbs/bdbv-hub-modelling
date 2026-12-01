@@ -162,3 +162,16 @@ def test_quoted_keys_are_sorted_by_the_study_hiding_them() -> None:
         None: {"results.a", "evidence.c"},
         "ebola": {"results.ebola.b"},
     }
+
+
+def test_the_pdf_builds_swap_figures_for_their_vector_copies() -> None:
+    import yaml
+
+    paper = Path(__file__).parents[1]
+    assert (paper / "vector-figures.lua").is_file()
+    for name in ("main.qmd", "si.qmd"):
+        head = (paper / name).read_text().split("---")[1]
+        formats = yaml.safe_load(head)["format"]
+        assert formats["pdf"]["filters"] == ["vector-figures.lua"]
+        # The HTML keeps the 300 dpi PNGs.
+        assert "filters" not in formats["html"]

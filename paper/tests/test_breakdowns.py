@@ -309,6 +309,9 @@ def test_figures_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
     )
     names = [*figure_names("germany", "main"), *figure_names("germany", "si")]
     assert len(written) == len(names)
+    # Each has a vector copy beside it, for the paper's PDF.
+    assert all(path.suffix == ".png" for path in written)
+    assert all(path.with_suffix(".pdf").stat().st_size for path in written)
 
 
 def test_the_summary_of_a_pending_score_table_is_pending():

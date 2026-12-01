@@ -494,6 +494,9 @@ def write_figures(
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
+    Each figure is also written as a vector `<study>-<name>.pdf` beside
+    its PNG, which is not among the returned paths.
+
     Parameters
     ----------
     study : str
@@ -566,6 +569,9 @@ def write_figures(
                 if dummy:
                     _mark_dummy(figs[name])
                 save_figure(figs[name], path)
+                # A vector copy, which the paper's PDF uses in its place
+                # (`vector-figures.lua`).
+                save_figure(figs[name], path.with_suffix(".pdf"))
                 plt.close(figs[name])
                 written.append(path)
     return written
