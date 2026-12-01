@@ -450,7 +450,8 @@ rule hub_rounds:
 # every released checkpoint (`ft_check_released`). Not part of `all`.
 
 
-rule ft_check_forecast:
+rule ft_check_forecast_shard:
+    # Shard `shard` of a check model's releases (`ebola_dev.shards`).
     # Each folder carries the code key (`ft_check_folders`): the models'
     # code, the release tasks, the backtest config and the active-zone
     # rule, so other code makes its own folder and none is reused.
@@ -459,25 +460,65 @@ rule ft_check_forecast:
         # A fine-tuned checkpoint's release, which the forecast fetches.
         released=ft_check_record,
     output:
-        touch(f"{FTC_DIR}/forecasts/{{fmodel}}@{{key}}.done"),
+        touch(f"{FTC_DIR}/forecasts/shards/{{fmodel}}@{{key}}-{{shard}}.done"),
     log:
-        f"{FTC_DIR}/logs/{{fmodel}}@{{key}}.log",
+        f"{FTC_DIR}/logs/{{fmodel}}@{{key}}-shard-{{shard}}.log",
     benchmark:
-        f"{FTC_DIR}/benchmarks/{{fmodel}}@{{key}}.tsv"
+        f"{FTC_DIR}/benchmarks/shards/{{fmodel}}@{{key}}-{{shard}}.tsv"
     wildcard_constraints:
         key=r"[0-9a-f]{12}",
+        shard=r"\d+",
     priority: ft_check_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
         # Its model's peak under this code, else under another code key,
-        # else the most any check forecast used.
+        # else the most any check forecast shard used.
         mem_mb=memory.from_benchmark(
-            f"{FTC_DIR}/benchmarks/{{fmodel}}@{{key}}.tsv",
+            f"{FTC_DIR}/benchmarks/shards/{{fmodel}}@{{key}}-{{shard}}.tsv",
             2048,
-            like=(("key",), ("fmodel", "key")),
+            like=(("key", "shard"), ("fmodel", "key", "shard")),
         ),
+        gpu=FORECAST.gpu,
+    params:
+        env=unit_env,
+        data=lambda wc, input: Path(input.data[0]).parent,
+        out=lambda wc: f"{FTC_DIR}/forecasts/{wc.fmodel}@{wc.key}",
+        model=lambda wc: (
+            FTC["finetuned"] if wc.fmodel.startswith("ft-") else wc.fmodel
+        ),
+        checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
+        shards=EBOLA_SHARDS,
+    shell:
+        "env {params.env} BDBV_DATA_DIR={params.data} "
+        "uv run --group chronos bdbvhub ft-check forecast "
+        "--model {params.model} --checkpoint '{params.checkpoint}' "
+        "--data {params.data} --out {params.out} "
+        "--shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+
+
+rule ft_check_forecast:
+    # The check model's forecasts after its shards, which it joins.
+    input:
+        data=rules.hub_data.output,
+        released=ft_check_record,
+        shards=lambda wc: [
+            f"{FTC_DIR}/forecasts/shards/{wc.fmodel}@{wc.key}-{k}.done"
+            for k in range(EBOLA_SHARDS)
+        ],
+    output:
+        touch(f"{FTC_DIR}/forecasts/{{fmodel}}@{{key}}.done"),
+    log:
+        f"{FTC_DIR}/logs/{{fmodel}}@{{key}}.log",
+    wildcard_constraints:
+        key=r"[0-9a-f]{12}",
+    priority: ft_check_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: JOIN_MEMORY * attempt,
         gpu=FORECAST.gpu,
     params:
         env=unit_env,

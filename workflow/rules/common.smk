@@ -319,6 +319,11 @@ EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
 """Below every German unit and the references."""
 EBOLA_MEMORY = 16384
 """A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
+EBOLA_SHARDS = EBOLA["shards"]
+"""The jobs a forecast's releases are split over (one or two releases
+each), then joined by the forecast itself."""
+JOIN_MEMORY = 4096
+"""A forecast run after its shards only reads their releases."""
 
 
 def ebola_before():

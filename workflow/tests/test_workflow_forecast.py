@@ -173,7 +173,8 @@ def test_jobs_ask_for_the_memory_their_benchmarks_show():
     assert "mem_mb" not in CONFIG["score"]
     for name in (
         "train_segment",
-        "ft_check_forecast",
+        "ft_check_forecast_shard",
+        "ebola_run_forecast_shard",
         "seven_day_check",
         "evaluate_checkpoint",
         "evaluate_base",

@@ -299,6 +299,9 @@ ebola_dev:
   reference: randomwalknowcast
   models:
     [randomwalknowcast, foundation_zeroshot, foundation_zeroshot_complete]
+  # The jobs each model's forecasts of the development releases are made
+  # in, by release, then joined by the forecast itself, which reuses them.
+  shards: 6
 
 
 dashboard:
