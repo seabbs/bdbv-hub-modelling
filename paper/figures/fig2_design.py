@@ -20,10 +20,10 @@ The panels are:
   models, framed together;
 - C, how the models are used: each model of panels A and B is drawn
   once, so its links in its colour run down the gutter between them,
-  through what it is given (complete counts, a nowcast as complete
-  counts or the reporting triangle), to the studies it is run in
-  (held-out simulations, the German nowcast hub and the Ebola
-  forecasting hub). Bars split the held-out simulations into
+  through what it is given (complete counts, the baseline nowcast's
+  median as complete counts or the reporting triangle), to the studies
+  it is run in (held-out simulations, the German nowcast hub and the
+  Ebola forecasting hub). Bars split the held-out simulations into
   validation and test sets, with their sizes, the German data into
   development and test periods, and the Ebola rounds into the
   retrospective development rounds and the prospective test rounds from
@@ -148,7 +148,8 @@ def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
 
 # Cell styles of the small blocks, as Figure 1's: a complete count, a
 # day to forecast, a count reported so far, no release at that lag, not
-# yet reported, and a nowcast day, drawn from the random walk nowcast.
+# yet reported, and a nowcast day, the median of the baseline nowcast
+# that starts the random walk nowcast.
 _RW_SOFT = "#fbdccd"
 CELL_STYLES = {
     "final": (CELL, "white", None),
@@ -247,6 +248,28 @@ def link(
     )
 
 
+def elbow(
+    g: Svg,
+    x1: float,
+    y1: float,
+    vx: float,
+    x2: float,
+    y2: float,
+    r: float = 6.0,
+) -> None:
+    """Draw a link from (x1, y1) down or up at `vx`, then right to x2.
+
+    Corners are rounded with radius `r`; a link that starts at `vx`
+    starts vertical.
+    """
+    s = 1 if y2 > y1 else -1
+    d = f"M{x1:.2f},{y1:.2f} "
+    if vx > x1:
+        d += f"Q{vx:.2f},{y1:.2f} {vx:.2f},{y1 + s * r:.2f} "
+    d += f"V{y2 - s * r:.2f} Q{vx:.2f},{y2:.2f} {vx + r:.2f},{y2:.2f} H{x2:.2f}"
+    g.path(d, stroke=MUTED, sw=0.8)
+
+
 def node(
     g: Svg,
     x: float,
@@ -328,8 +351,8 @@ RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
 
 # Panel C: what each model is given, a name, a note and a small block of
 # seven days with the latest data on day 6, as in Figure 1B: the latest
-# counts taken as complete; the complete days then the random walk
-# nowcast's drawn days, from the last complete day (day 3) to the latest
+# counts taken as complete; the complete days then the median of the
+# baseline nowcast, from the last complete day (day 3) to the latest
 # data, given as complete counts; and the target with its lag series,
 # reported so far up to the ragged edge.
 _COLS, _LATEST, _LAST = 7, 6, 3
@@ -341,8 +364,8 @@ INPUTS = (
         [["final" if c <= _LATEST else "future" for c in range(1, _COLS + 1)]],
     ),
     (
-        "Nowcast",
-        ["random walk draws", "as complete counts"],
+        "Baseline nowcast",
+        ["median as", "complete counts"],
         [
             [
                 "final"
@@ -433,7 +456,7 @@ def stack(
 
     Each link is (sort key, width, id); returns each id's centre.
     """
-    gap = 0.5
+    gap = 1.2
     total = sum(w for _, w, _ in links) + gap * (len(links) - 1)
     pos = start + (length - total) / 2
     out = {}
@@ -446,12 +469,12 @@ def stack(
 # Columns of the top row: panel A's root, its fine-tuned node and its
 # models; the gutter the models' links run down; panel B.
 ROOT_W = 52.0
-SPLIT_X = 92.0
+SPLIT_X = 80.0
 MID_X, MID_W = 102.0, 72.0
 LEAF_X, LEAF_W = 186.0, 130.0
 FRAME_PAD = 4.0
-GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 350.0)
-B_X = 356.0
+GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 354.0)
+B_X = 360.0
 
 
 def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
@@ -474,9 +497,9 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     ys = [fy] + [ay + k * (lh + lgap) for k in range(4)]
     mid_h = 32.0
     mid_y = (fy + ys[-1] + lh) / 2 - mid_h / 2
-    # Root, centred between the fine-tuned node and real data.
+    # Root, level with the fine-tuned node.
     ch = 34.0
-    cy = ((mid_y + mid_h / 2) + (ry + rh / 2)) / 2
+    cy = mid_y + mid_h / 2
     g.rect(0, cy - ch / 2, ROOT_W, ch, fill=PANEL, stroke=LINE, sw=0.7, rx=3)
     g.text(
         ROOT_W / 2,
@@ -494,12 +517,13 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         fill=MUTED,
         anchor="middle",
     )
-    # Zero-shot, no fine-tuning.
-    link(g, ROOT_W, cy - 8, LEAF_X, zy + zh / 2, stroke=MUTED)
+    # Zero-shot, no fine-tuning, over the fine-tuned node.
+    zx = ROOT_W / 2
+    elbow(g, zx, cy - ch / 2, zx, LEAF_X, zy + zh / 2)
     node(g, LEAF_X, zy, LEAF_W, zh, "Zero-shot")
     edges[ZS] = (zy, zh)
-    # LoRA trunk to a split by data.
-    g.line(ROOT_W, cy, SPLIT_X, cy, stroke=MUTED, sw=0.8)
+    # LoRA trunk, real data branching off before the fine-tuned node.
+    g.line(ROOT_W, cy, MID_X, cy, stroke=MUTED, sw=0.8)
     g.text(
         (ROOT_W + SPLIT_X) / 2,
         cy + 9,
@@ -509,8 +533,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         anchor="middle",
     )
     g.add(f'<circle cx="{SPLIT_X:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
-    link(g, SPLIT_X, cy, MID_X, mid_y + mid_h / 2, stroke=MUTED)
-    link(g, SPLIT_X, cy, LEAF_X, ry + rh / 2, stroke=MUTED)
+    elbow(g, SPLIT_X, cy, SPLIT_X + 6, LEAF_X, ry + rh / 2)
     # The ablations' frame.
     g.rect(
         LEAF_X - FRAME_PAD,

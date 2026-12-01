@@ -328,7 +328,7 @@ The fine-tuned model has all attention biases.
 The ablations differ from the fine-tuned model only in their attention biases or delay information (Sensitivity analyses).
 (B) Our two baselines, the random walk nowcast and the three renewal models (Baselines).
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
-The schematics in the inputs show complete counts, the nowcast's drawn days from the random walk nowcast, and the target with its lagged series reported so far.
+The schematics in the inputs show complete counts, the median of the baseline nowcast that starts the random walk nowcast, and the target with its lagged series reported so far.
 The nowcast input is described in Sensitivity analyses.
 Bars split the held-out simulations into validation and test sets, and the German data into development and test periods (Evaluation on held-out synthetic data; Case study 1).
 The Ebola hub's rounds from its first, in October 2026, are retrospective development data, and its test rounds are prospective, from the fine-tuned model's first submission.
