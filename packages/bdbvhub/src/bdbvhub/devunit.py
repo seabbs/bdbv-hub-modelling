@@ -99,6 +99,10 @@ def development_tasks(
     return [t for t in tasks if t.vintage in keep]
 
 
+def _level(location: pd.Series) -> pd.Series:
+    return location.str.count("-").map(LEVELS)
+
+
 def hub_weeks(
     frame: pd.DataFrame,
     before: str | None = None,
@@ -106,11 +110,14 @@ def hub_weeks(
 ) -> pd.DataFrame:
     """Return the rows of development releases on the hub's horizons.
 
-    `frame` has `origin` (a release) and `target_end_date`; a row is kept
-    when its week is `horizons` weeks from its release's round.
+    `frame` has `origin` (a release), `location` and `target_end_date`; a
+    row is kept when its place is the country or a province (`LEVELS`,
+    not a health zone) and its week is `horizons` weeks from its
+    release's round.
     """
     f = frame.astype({"origin": str, "target_end_date": str})
     f = f.loc[f["origin"].isin(development(f["origin"].unique(), before))]
+    f = f.loc[_level(f["location"]).notna()]
     rounds = {o: pd.Timestamp(round_of(o)) for o in f["origin"].unique()}
     week = pd.to_datetime(f["target_end_date"])
     ahead = (week - f["origin"].map(rounds)).dt.days // 7
@@ -175,10 +182,6 @@ def write_unit(
     ]
     context.to_csv(out.parent / TRUTH_FILE, index=False, compression="gzip")
     return sorted(keep)
-
-
-def _level(location: pd.Series) -> pd.Series:
-    return location.str.count("-").map(LEVELS)
 
 
 def skill_rows(
