@@ -287,6 +287,9 @@ rule finetune:
         run_scores,
         # Each released checkpoint's BDBV check page.
         ft_check_released,
+        # The Ebola development rounds: the references' units and skill
+        # and each checkpoint's (rules/ebola.smk).
+        lambda wc: ebola_dev_outputs(wc),
 
 
 rule dashboard:

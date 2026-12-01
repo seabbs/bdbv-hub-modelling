@@ -128,6 +128,7 @@ def forecast(
     out: Path | str,
     checkpoint: str | None = None,
     config: Path | str = BACKTEST_CONFIG,
+    before: str | None = None,
 ) -> ReleaseForecasts:
     """Forecast every release with one model and write its folder.
 
@@ -148,6 +149,9 @@ def forecast(
         See `check_model`.
     config : pathlib.Path or str
         The backtest config (`release_tasks`).
+    before : str, optional
+        The Ebola test part's first round: releases feeding it or a later
+        round are not forecast (`bdbvhub.devunit.development`).
 
     Returns
     -------
@@ -155,6 +159,10 @@ def forecast(
         The forecasts.
     """
     tasks, target, _, _ = release_tasks(data, config)
+    if before is not None:
+        from bdbvhub.devunit import development_tasks
+
+        tasks = development_tasks(tasks, before)
     model = check_model(name, checkpoint)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)

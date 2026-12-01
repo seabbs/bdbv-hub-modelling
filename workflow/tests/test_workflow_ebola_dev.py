@@ -1,0 +1,219 @@
+"""The fine-tuning workflow scores and shows the Ebola development rounds.
+
+The test part, from the round `heldout.ebola_from` names, is never
+forecast, scored or shown.
+"""
+
+import copy
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+import yaml
+from flowlib.dashboard import context, page
+
+ROOT = Path(__file__).parents[2]
+CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+PAPER = yaml.safe_load(
+    (ROOT / "paper" / "workflow" / "config.yaml").read_text()
+)
+TEST_FROM = "2026-12-05"
+
+
+def _both(heldout=None):
+    config = copy.deepcopy({**CONFIG, **PAPER})
+    if heldout:
+        config["heldout"] = {**config["heldout"], "ebola_from": heldout}
+    return config
+
+
+def _blocks(tmp_path, config, name):
+    from test_workflow_dryrun import score_jobs
+
+    blocks = score_jobs(tmp_path, config, target="finetune")
+    return [b for b in blocks if b.startswith(f"rule {name}:")]
+
+
+def _ft():
+    pytest.importorskip("snakemake")
+    from test_workflow_dryrun import FT
+
+    return copy.deepcopy(FT)
+
+
+def test_finetune_scores_the_ebola_development_rounds(tmp_path):
+    from test_workflow_dryrun import _checkpoint, dry
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    jobs = dry(tmp_path, "finetune", config=config)
+    # The walk and zero-shot on both inputs, forecast once for every run.
+    assert jobs["ft_check_forecast"] == 3
+    assert jobs["ebola_reference"] == 1
+    assert jobs["ebola_reference_skill"] == 1
+    # Each checkpoint in reach, n250 saved and n500 to train.
+    assert jobs["ebola_run_forecast"] == 2
+    assert jobs["ebola_run_unit"] == 2
+    assert jobs["ebola_run_skill"] == 2
+
+
+def test_the_reference_is_the_walk_and_both_zero_shots(tmp_path):
+    config = _ft()
+    (unit,) = _blocks(tmp_path, config, "ebola_reference")
+    cache = tmp_path / "scores"
+    assert f"--out {cache}/ebola-hub/reference " in unit
+    for model in (
+        "randomwalknowcast",
+        "foundation_zeroshot",
+        "foundation_zeroshot_complete",
+    ):
+        assert f"/hub/ft-check/forecasts/{model}@" in unit
+    assert "--before" not in unit
+
+
+def test_a_checkpoint_forecasts_from_its_own_segment(tmp_path):
+    from test_workflow_dryrun import _checkpoint
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    blocks = _blocks(tmp_path, config, "ebola_run_forecast")
+    (fc,) = [b for b in blocks if "n250" in b]
+    run = tmp_path / "runs" / "finetuned"
+    assert f"--model foundation --checkpoint {run}/train/n250 " in fc
+    assert f"--out {run}/scores/ebola-forecasts/n250 " in fc
+    # Beside the trainer on the CPU, as the German units.
+    assert "DEVICE=cpu" in fc
+    (unit,) = [
+        b for b in _blocks(tmp_path, config, "ebola_run_unit") if "n250" in b
+    ]
+    assert f"--out {run}/scores/ebola-hub/n250 " in unit
+    (skill,) = [
+        b for b in _blocks(tmp_path, config, "ebola_run_skill") if "n250" in b
+    ]
+    assert f"{run}/scores/ebola-skill/n250.csv" in skill
+    assert f"--label n250={run}/scores/ebola-forecasts/n250 " in skill
+
+
+def test_a_complete_layout_checkpoint_runs_the_complete_model(tmp_path):
+    from test_workflow_dryrun import _checkpoint
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    settings = tmp_path / "runs" / "finetuned" / "train" / "n250"
+    (settings / "settings.json").write_text(json.dumps({"layout": "complete"}))
+    blocks = _blocks(tmp_path, config, "ebola_run_forecast")
+    (fc,) = [b for b in blocks if "n250" in b]
+    assert "--model foundation_complete " in fc
+
+
+def test_the_test_part_is_never_forecast_or_scored(tmp_path):
+    from test_workflow_dryrun import _checkpoint
+
+    config = {**_ft(), "heldout": {"ebola_from": TEST_FROM}}
+    _checkpoint(tmp_path, 250)
+    for rule in (
+        "ebola_reference",
+        "ebola_reference_skill",
+        "ebola_run_forecast",
+        "ebola_run_unit",
+        "ebola_run_skill",
+    ):
+        blocks = _blocks(tmp_path, config, rule)
+        assert blocks, rule
+        for b in blocks:
+            assert f"--before {TEST_FROM}" in b, rule
+
+
+def test_the_dashboard_shows_ebola_beside_germany(tmp_path):
+    ctx = context.build(
+        _both(), {"ROOT": str(tmp_path), "SCORE_CACHE": str(tmp_path)}
+    )
+    keys = [d["key"] for d in ctx.datasets]
+    assert keys[:2] == ["germany", "ebola"]
+    ebola = ctx.datasets[1]
+    assert ebola["unit"] == "ebola-hub"
+    assert [g["name"] for g in ebola["groups"]] == ["national", "provinces"]
+    assert "ebola" not in ctx.hidden_studies
+    assert "ebola" in ctx.view["studies"]
+    # No mailbox line is hidden for naming Ebola.
+    assert not ctx.mail_hide
+    # Every round is development while the test part is unset.
+    assert "ebola" not in ctx.held_out_from
+    assert ctx.held_out_from["germany"] == "2022-02-10"
+
+
+def test_the_dashboard_reads_no_release_of_the_ebola_test_part(tmp_path):
+    from bdbvhub.devunit import round_of
+
+    ctx = context.build(
+        _both(TEST_FROM),
+        {"ROOT": str(tmp_path), "SCORE_CACHE": str(tmp_path)},
+    )
+    first = date.fromisoformat(ctx.held_out_from["ebola"])
+    # The first release feeding the test part's first round.
+    assert round_of(f"{first}") == TEST_FROM
+    assert round_of(f"{first - timedelta(days=1)}") < TEST_FROM
+
+
+def _skill(path, rows):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = "level,model,rel_crps,rel_log_crps,crps,log_crps,n\n"
+    path.write_text(head + "".join(",".join(map(str, r)) + "\n" for r in rows))
+
+
+def test_the_tables_show_each_checkpoint_s_ebola_skill(tmp_path):
+    from dashboard_helpers import saved_run
+
+    cache = tmp_path / "scores"
+    _skill(
+        cache / "ebola-skill" / "reference.csv",
+        [
+            ("all", "randomwalknowcast", 1, 1, 2, 0.1, 10),
+            ("all", "foundation_zeroshot", 0.8, 0.9, 1.6, 0.09, 10),
+            ("national", "randomwalknowcast", 1, 1, 9, 0.1, 2),
+        ],
+    )
+    run = saved_run(tmp_path / "runs" / "finetuned", "finetuned", ("abc",))
+    _skill(
+        tmp_path / "runs" / "finetuned" / "scores" / "ebola-skill" / "n1.csv",
+        [
+            ("all", "randomwalknowcast", 1, 1, 2, 0.1, 10),
+            ("all", "n1", 0.7, 0.85, 1.4, 0.08, 10),
+        ],
+    )
+    html = page.ebola_table([run], cache)
+    assert "Ebola development" in html
+    assert "random walk" in html.lower() or "randomwalknowcast" in html
+    assert "0.70" in html
+    assert "0.80" in html
+    # The reference models' rows come once, from the reference's table,
+    # and each checkpoint's own row from its table.
+    assert html.count("<td>reference<td>") == 3
+    assert html.count("<td>n1<td>") == 1
+
+
+def test_no_ebola_table_before_any_skill_is_written(tmp_path):
+    from dashboard_helpers import saved_run
+
+    run = saved_run(tmp_path / "runs" / "finetuned", "finetuned", ("abc",))
+    assert page.ebola_table([run], tmp_path / "scores") == ""
+
+
+def test_a_checkpoint_with_no_shared_forecast_shows_a_dash(tmp_path):
+    # pairwise_skill gives no skill without shared forecasts: a blank
+    # field in the CSV, which must not stop the page.
+    from dashboard_helpers import saved_run
+
+    cache = tmp_path / "scores"
+    _skill(
+        cache / "ebola-skill" / "reference.csv",
+        [("all", "randomwalknowcast", 1, 1, 2, 0.1, 10)],
+    )
+    run = saved_run(tmp_path / "runs" / "finetuned", "finetuned", ("abc",))
+    _skill(
+        tmp_path / "runs" / "finetuned" / "scores" / "ebola-skill" / "n1.csv",
+        [("all", "n1", "", "", 1.4, 0.08, 1)],
+    )
+    html = page.ebola_table([run], cache)
+    assert "<td>n1<td>-<td>-<td>1.400" in html
