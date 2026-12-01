@@ -27,7 +27,9 @@ Our models' forecasts are scored as each round issued them
 - Rounds before the first issued round, and models no round issues, are
   the release backtest's.
 - The fine-tuned model (`FINETUNED`) is the backtest's until its start
-  (`finetuned_from`), its issued forecasts from then.
+  (`finetuned_from`), its issued forecasts from then. What a round
+  issued under its name before the start is kept as `RELEASED`, the
+  foundation model as that round released it.
 
 `source_table` says which source gave each model and round.
 
@@ -56,6 +58,7 @@ __all__ = [
     "COLUMNS",
     "FINETUNED",
     "HUB_BASELINE",
+    "RELEASED",
     "TARGET",
     "as_issued",
     "as_table",
@@ -98,6 +101,10 @@ HUB_BASELINE: Final = "BDBVHub-baseline"
 
 FINETUNED: Final = "foundation"
 """The fine-tuned model, as the round releases name it."""
+
+RELEASED: Final = "foundation_released"
+"""The foundation model a round issued before the fine-tuned model's
+start: an earlier checkpoint, shown as what was released that round."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
 SAMPLE_COLUMNS: Final = [*KEYS, "sample_id", "value"]
@@ -334,14 +341,16 @@ def choose_sources(
 
     The rule is in the module docstring. A model some round issues is
     issued only from the first issued round, so a round with no release
-    leaves its unsubmitted models out.
+    leaves its unsubmitted models out. The fine-tuned model's issued
+    forecasts before its start are renamed `RELEASED`.
     """
     late = (
         issued["origin_date"] >= finetuned_from
         if finetuned_from is not None
         else pd.Series(False, index=issued.index)
     )
-    issued = issued.loc[(issued["model"] != FINETUNED) | late]
+    early = (issued["model"] == FINETUNED) & ~late
+    issued = issued.assign(model=issued["model"].where(~early, RELEASED))
     issued = issued.reset_index(drop=True)
     if issued.empty or backtest.empty:
         return backtest, issued
