@@ -62,7 +62,6 @@ Teams without the capacity to set up specialist models could also use them direc
 
 ## Introduction
 
-::: {.callout-note title="Plan"}
 - **The gap.**
   - Infectious disease forecasting is being increasingly used to provide situational awareness for public health.
   - Both in infectious disease forecasting, and more widely, modern machine learning methods including neural networks are becoming increasingly popular.
@@ -126,13 +125,11 @@ Teams without the capacity to set up specialist models could also use them direc
   - These included: assessing the impact of using a baseline nowcast as input to the foundation model, fine-tuning on real data, and removing the attention biases and delay information.
   - We aim to demonstrate the potential of foundation time series models fine-tuned on domain-specific synthetic data to improve infectious disease nowcasting and forecasting, and to provide a case study for incorporating domain knowledge into foundation models more generally.
   - Key references: [@Ansari2025; @Johnson2025].
-:::
 
 ## Methods
 
 ### Foundation model
 
-::: {.callout-note title="Plan"}
 - **Choice of model.**
   - We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
   - We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
@@ -162,11 +159,9 @@ Teams without the capacity to set up specialist models could also use them direc
   - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
   - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (@fig-pipeline E).
     The interpolated quantile function is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
-:::
 
 ### Model inputs
 
-::: {.callout-note title="Plan"}
 - **The reporting triangle.**
   - Surveillance data for nowcasting are a reporting triangle: counts are reported by reference date, such as the date of symptom onset, and by reporting delay, where the most recent dates are incomplete because counts that have longer delays have not been reported yet [@hohle; @Wolffram2023].
   - We call the last date whose counts we treat as complete the last complete date.
@@ -190,11 +185,9 @@ Teams without the capacity to set up specialist models could also use them direc
   - To estimate it, we find for each past reference date the first delay at which its reported count reaches 98% of its latest count.
     The maximum delay is then the smallest value that is at least one more than the 98th percentile of these delays, over dates seen for at least 1.5 times that value.
   - If no reference date has been seen for long enough, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
-:::
 
 ### Attention biases
 
-::: {.callout-note title="Plan"}
 - **What group attention lacks.**
   - Group attention has no explicit mechanism to represent which lagged series belong to which place's count series, or which places are related, such as a region and the places within it, as they are all in one block (Foundation model).
   - Chronos-2 may learn some of these relations from the data.
@@ -204,11 +197,9 @@ Teams without the capacity to set up specialist models could also use them direc
   - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
   - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
-:::
 
 ### Synthetic data generation
 
-::: {.callout-note title="Plan"}
 - **Simulator and grid.**
   - We simulated surveillance data with our port of the epinowcast model to Python on top of PyRenew and numpyro [@abbottepinowcast; @pyrenew; @Phan2019].
   - The simulation grid is the set of settings each simulation draws from, such as reproduction numbers, reporting delays and reporting patterns, with their sampling distributions.
@@ -227,11 +218,9 @@ Teams without the capacity to set up specialist models could also use them direc
   - In layer 5 we set the places and age groups, how they nest and interact, how settings vary between them, and whether totals are exact sums of their parts.
   - Layer 1 is the epidemic setting, and layers 2 to 5 are what fine-tuning teaches.
   - Key references: [@Ansari2024; @Dooley2023; @Muller2022; @Hollmann2025].
-:::
 
 ### Fine-tuning
 
-::: {.callout-note title="Plan"}
 - **LoRA fine-tuning.**
   - @fig-pipeline shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
   - We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA recipe (Introduction), using PEFT (@fig-design A).
@@ -277,7 +266,6 @@ Teams without the capacity to set up specialist models could also use them direc
   - Real data never choose this checkpoint.
 
 TODO: replace the Supporting Information's dashboard screenshot with a static render of the finished run from the workflow.
-:::
 
 ![The fine-tuning pipeline.
 (A) The five layers of the simulations: infections, observation, reporting delays, the reporting system, and places and strata (Supporting Information, *Synthetic data generation*).
@@ -300,7 +288,6 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 
 ### Baselines
 
-::: {.callout-note title="Plan"}
 - **Foundation model baselines.**
   - We compared the fine-tuned model with zero-shot Chronos-2 in two ways (@fig-design C).
   - Zero-shot Chronos-2 on the reporting triangle gets the same inputs as the fine-tuned model, so only the weights differ.
@@ -318,7 +305,6 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
   - One variant also uses the reproduction number estimates of BVDOutbreakSize, down-weighted [@BVDOutbreakSize], and another fits each zone on its own.
   - They fit the hub's known and imputed onset dates separately, as the hub imputes missing onset dates [@lison2024].
   - Key references: [@abbottepinowcast; @pyrenew].
-:::
 
 ![The study design.
 (A) What we fine-tune Chronos-2 on.
@@ -339,7 +325,6 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 ### Evaluation on held-out synthetic data
 
-::: {.callout-note title="Plan"}
 - **Data splits.**
   - Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models (@fig-design C).
   - The 800 test simulations scored the final model (Supporting Information, *Grid settings and checks*).
@@ -365,11 +350,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
   - The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
   - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.
-:::
 
 ### Case study 1: German nowcast hub
 
-::: {.callout-note title="Plan"}
 - **Data.**
   - We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models.
   - Each block holds Germany with either its states or its age groups.
@@ -393,11 +376,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - The random walk nowcast gives samples, so we scored it on the quantiles of 1,000 draws with common random numbers.
   - As @Wolffram2023 did, we replaced one team's erroneous values by its nowcast of the day before, and filled another's missing 10% quantiles from a normal through its 2.5% and 25% quantiles.
   - Key references: [@Johnson2025; @amaralPostprocessingWeightedCombination2025].
-:::
 
 ### Case study 2: Ebola forecasting hub
 
-::: {.callout-note title="Plan"}
 - **Data and submissions.**
   - We used the Ebola forecasting hub's confirmed cases by symptom onset, by country, province and health zone, with every weekly release.
     Each release gives daily counts by onset date, observed and imputed, as well as the hub's weekly targets.
@@ -438,11 +419,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - To score the samples themselves rather than their quantiles, we also scored the national sum and the provinces by the fair CRPS, which corrects for the number of samples, with 90% coverage [@Ferro2014; @Zamo2018], and the joint forecast by the energy score [@Gneiting2008] (SI *Scoring*; *Ebola hub submissions*).
     The energy score is proper for joint forecasts [@gneitingStrictlyProperScoring2007] and has been used for epidemic trajectories from forecast hubs [@Bay2026], but discriminates poorly between dependence structures [@Pinson2013].
   - Key references: [@bdbv_modeling_hub_2026; @MacNeil2010; @Viboud2018; @funkAssessingPerformanceRealtime2019].
-:::
 
 ### Sensitivity analyses
 
-::: {.callout-note title="Plan"}
 - **Common setup.**
   - Unless stated otherwise, we ran each sensitivity analysis on the held-out synthetic data and both case studies, and scored it as in each, relative to the random walk nowcast.
   - Each analysis's name in brackets is its name in the figures and tables.
@@ -478,11 +457,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **Renewal model variants.**
   - For the Ebola hub only, we compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places (With BVDOutbreakSize against without; Pooled against each zone alone), on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).
-:::
 
 ### Implementation
 
-::: {.callout-note title="Plan"}
 - **Software packages.**
   - We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
   - `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
@@ -495,18 +472,14 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Workflow and monitoring.**
   - A Snakemake workflow runs the evaluation from the raw data to every figure and table, and we release the simulations and fine-tuned checkpoints.
   - We built dashboards to monitor the simulations and fine-tuning as they ran, and used them throughout development (Supporting Information, *Monitoring fine-tuning*).
-:::
 
 ## Results
 
-::: {.callout-note title="Plan"}
 - **Model names.**
   - Every figure and table names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
-:::
 
 ### Simulated outbreaks and the development process
 
-::: {.callout-note title="Plan"}
 - **Simulated outbreaks.**
   - @fig-sims shows one training simulation and the distributions of key summaries across the training simulations, against the German development period.
   - The Supporting Information shows the summaries of each layer and more example simulations (Supporting Information, *Simulated outbreaks*).
@@ -546,7 +519,6 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Its weekly releases start with a backfill, which led us to add training blocks whose releases start late.
   - We first submitted the fine-tuned model on [date], after scoring released checkpoints on past Ebola rounds (Methods, *Case study 2*).
   - Key references: [@BVDOutbreakSize].
-:::
 
 ::: {#fig-sims}
 ![](build/figures/main/sim-summary.png)
@@ -560,10 +532,8 @@ Simulated outbreaks against the German development period.
 
 ### Performance on held-out synthetic data
 
-::: {.callout-note title="Plan"}
 - The first paragraph describes the nowcasts: whether the fine-tuned model's intervals [cover / miss] the final counts as recent counts fill in, and whether zero-shot Chronos-2 [follows the incomplete recent counts down].
 - The second paragraph gives the scores in the abstract's order: the fine-tuned model against zero-shot Chronos-2 on the reporting triangle and on complete data, then against the random walk nowcast, then by horizon and simulation setting (Supporting Information, *Held-out synthetic data*; *Checkpoint curve*).
-:::
 
 ::: {#fig-synthetic}
 ![](build/figures/main/synthetic-results.png)
@@ -584,11 +554,9 @@ Held-out synthetic data: WIS relative to the random walk nowcast for each data a
 
 ### Performance on the German COVID-19 hospitalisation nowcast hub
 
-::: {.callout-note title="Plan"}
 - The first paragraph describes the national nowcasts against the truth, on the development and test periods.
 - The second paragraph gives the test period's scores in the abstract's order: the fine-tuned model against zero-shot Chronos-2 on both inputs and the hub's models, relative to the random walk nowcast, then by location, age group and horizon (Supporting Information, *German nowcast hub*).
 - Key references: [@Wolffram2023; @amaralPostprocessingWeightedCombination2025].
-:::
 
 ::: {#fig-germany}
 ![](build/figures/main/germany-results.png)
@@ -617,7 +585,6 @@ German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, o
 
 ### Performance on the Ebola forecasting hub
 
-::: {.callout-note title="Plan"}
 - **Rounds shown.**
   - We show every hub round, with the fine-tuned model's first submission marked, and give scores before and after it apart, as for the German periods.
   - Rounds before the first submission are retrospective for the fine-tuned model, and rounds after it are prospective.
@@ -631,7 +598,6 @@ German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, o
 
 - The first paragraph describes the national nowcasts against the truth.
 - The second paragraph gives the scores in the abstract's order: the fine-tuned model against zero-shot Chronos-2 on both inputs, the other hub submissions and our renewal model, relative to the random walk nowcast, then by location and horizon (Supporting Information, *Ebola hub submissions*).
-:::
 
 ::::: {.content-visible when-meta="results.ebola.shown"}
 
@@ -683,7 +649,6 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
 
 ## Discussion
 
-::: {.callout-note title="Plan"}
 - **Summary.**
   - We aimed to combine the forecasting of a foundation time series model with the delay handling of nowcasting methods, without specialist configuration.
   - Fine-tuned on simulations alone, Chronos-2 [beat / matched / fell short of] this aim.
@@ -771,7 +736,6 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Fine-tuned foundation models, ours and the same approach on newer foundation models, should serve as baselines for model developers and for forecast and nowcast hubs.
     They are cheap to run, general across pathogens and improve as the base models improve, but this needs open checkpoints, the simulation grid and the workflow that fine-tunes and scores them.
   - More case studies are needed before routine use.
-:::
 
 ## Funding {.appendix}
 
