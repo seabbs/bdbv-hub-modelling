@@ -494,6 +494,8 @@ def write_figures(
     """
     dirs = {"main": main_dir, "si": si_dir}
     written = []
+    # The figures wait on the run's own scores of the baseline.
+    waiting = scores.empty or baseline not in set(scores["model"])
     if development is not None:
         own = dict(
             zip(
@@ -525,7 +527,7 @@ def write_figures(
     with theme():
         figs = (
             _waiting_figures(study)
-            if scores.empty or baseline not in set(scores["model"])
+            if waiting
             else _figures(
                 study,
                 forecasts,
