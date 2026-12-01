@@ -576,3 +576,9 @@ def test_a_gather_of_shards_from_different_sets_fails(indices):
     shards = [{"entries": {}, "shard": k, "shards": n} for k, n in indices]
     with pytest.raises(ValueError, match="not one set"):
         fe.gather_shards(blocks(4), ["checkpoint"], shards)
+
+
+def test_a_gather_of_a_shard_without_its_index_fails():
+    shards = [{"entries": {}, "shards": 1}]
+    with pytest.raises(ValueError, match="not one set"):
+        fe.gather_shards(blocks(4), ["checkpoint"], shards)
