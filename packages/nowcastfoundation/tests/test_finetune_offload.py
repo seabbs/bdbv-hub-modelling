@@ -564,5 +564,15 @@ def test_a_sharded_evaluation_gathers_to_what_one_pass_gives(tmp_path, kinds):
 
 def test_a_gather_missing_a_block_fails():
     val = blocks(4)
+    one = {"entries": {}, "shard": 0, "shards": 1}
     with pytest.raises(ValueError, match="no shard scored"):
-        fe.gather_shards(val, ["checkpoint"], [{"entries": {}}])
+        fe.gather_shards(val, ["checkpoint"], [one])
+
+
+@pytest.mark.parametrize(
+    "indices", [[(0, 2), (0, 2)], [(0, 2), (1, 3)], [(0, 3), (1, 3)]]
+)
+def test_a_gather_of_shards_from_different_sets_fails(indices):
+    shards = [{"entries": {}, "shard": k, "shards": n} for k, n in indices]
+    with pytest.raises(ValueError, match="not one set"):
+        fe.gather_shards(blocks(4), ["checkpoint"], shards)

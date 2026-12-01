@@ -13,19 +13,19 @@ blocks and `validation-base` base Chronos-2's of the same blocks
 (`evaluations.VALIDATION_FILE`, `VALIDATION_BASE`), with the trainer's own
 losses
 (nowcastfoundation.finetune.evaluate); the files are as
-`flowlib.evaluations` says. On the CPU, `base` and `checkpoint` split
-their one pass over `EVALUATE_WORKERS` worker processes
-(`fe.evaluate_workers`), the rule's threads shared out between them.
+`flowlib.evaluations` says.
 
     python workflow/scripts/evaluate_offloaded.py base TRAIN/n<N> \
         --shard K --shards S --out SHARD [--cache DIR]
     python workflow/scripts/evaluate_offloaded.py base TRAIN/n<N> \
         --gather SHARD ... [--cache DIR]
 
-and the same for `checkpoint` split the pass into `S` jobs: each scores
-shard `K`'s batches (`fe.shard_entries`) into its own file, and
-`--gather` joins them into the result one pass writes
-(`fe.gather_shards`).
+and the same for `checkpoint`, are how the rules run them: `S` jobs
+each score shard `K`'s batches (`fe.shard_entries`) into its own file,
+and `--gather` joins them into the result one pass writes
+(`fe.gather_shards`). Without `--shard` or `--gather`, `base` and
+`checkpoint` score the whole pass in one job, for use by hand, over
+`EVALUATE_WORKERS` worker processes on the CPU (`fe.evaluate_workers`).
 """
 
 from __future__ import annotations
@@ -217,6 +217,23 @@ def base_shard(
     fs.log(f"{snap.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
 
 
+def _gathered(
+    train: Path, n: int | None, kinds: list[str], paths: Sequence[Path]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return a pass's losses from its shard files, and its time.
+
+    The time is the shards' `seconds` summed, and their count.
+    """
+    blocks = fe.load_blocks(train / fs.HELD_OUT_BLOCKS, n)
+    shards = read_shards(paths)
+    losses = fe.gather_shards(blocks, kinds, shards)
+    took = {
+        "seconds": sum(s.get("seconds", 0.0) for s in shards),
+        "shards": len(shards),
+    }
+    return losses, took
+
+
 def base_gather(
     where: Path, device: str, paths: Sequence[Path], cache: Path | None = None
 ) -> None:
@@ -231,11 +248,9 @@ def base_gather(
         fs.log(f"{result}: step 0 from {kept}")
         return
     request = json.loads((snap / "request.json").read_text())
-    blocks = fe.load_blocks(
-        train / fs.HELD_OUT_BLOCKS, request.get("n_validation")
+    losses, took = _gathered(
+        train, request.get("n_validation"), request["kinds"], paths
     )
-    shards = read_shards(paths)
-    losses = fe.gather_shards(blocks, request["kinds"], shards)
     fe.write_json(
         result,
         {
@@ -243,8 +258,7 @@ def base_gather(
             **losses,
             "kinds": list(request["kinds"]),
             "device": device,
-            "seconds": sum(s.get("seconds", 0.0) for s in shards),
-            "shards": len(shards),
+            **took,
         },
     )
     if kept is not None:
@@ -293,20 +307,12 @@ def checkpoint_gather(where: Path, device: str, paths: Sequence[Path]) -> None:
             "nor a locally evaluated checkpoint's held_out_loss_start"
         )
     settings = json.loads((where / "settings.json").read_text())
-    blocks = fe.load_blocks(
-        where.parent / fs.HELD_OUT_BLOCKS, settings.get("n_validation")
+    losses, took = _gathered(
+        where.parent, settings.get("n_validation"), ["checkpoint"], paths
     )
-    shards = read_shards(paths)
-    losses = fe.gather_shards(blocks, ["checkpoint"], shards)
     fe.write_json(
         where / sidecar.SIDECAR,
-        {
-            "held_out_loss_start": start,
-            **losses,
-            "device": device,
-            "seconds": sum(s.get("seconds", 0.0) for s in shards),
-            "shards": len(shards),
-        },
+        {"held_out_loss_start": start, **losses, "device": device, **took},
     )
     fs.log(f"{where.name}: held-out loss {losses['held_out_loss']:.4f}")
 
