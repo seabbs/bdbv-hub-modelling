@@ -15,7 +15,8 @@ paper's reference values (`paper/data/reference-values.csv`):
    over time, by weekday, between strata and with the release cadence,
    each stratum's delays week by week (how they move together, follow
    the counts and burst, and the delay's noise by part),
-   against the German development half's and the BDBV releases'
+   against the German development half's, the BDBV releases' and the
+   Sierra Leone Ebola line list's onset to test delays
    (`delays`, written by the `delay_reference` rule);
 4. flags: attack rates above 1, redrawn draws and why, and the sim-realism
    audit's odd combinations.
@@ -26,7 +27,7 @@ paper's reference values (`paper/data/reference-values.csv`):
         <reference-values.csv> <outbreaks.csv> [...]
     uv run python workflow/scripts/sim_report.py delays \
         <COVID-19_hospitalizations.csv> <split_date> <daily.csv> \
-        <max_delay> <out.json>
+        <max_delay> <out.json> [<sierra_leone_linelist.csv>]
     uv run python workflow/scripts/sim_report.py render <out.html> <title> \
         <reference-values.csv> <germany.csv> <delays.json> \
         <name>=<sims_dir>:<outbreaks.csv> [...]
@@ -50,6 +51,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from bdbvhub.sierra_leone_blocks import read_linelist
 from nowcastgermany.data import hub_changes
 from nowcastutils.releases import cumulative_first_release
 
@@ -67,6 +69,7 @@ DE_COLOUR = "#c2410c"
 SIM_COLOUR = "#2a78d6"
 REF_COLOUR = "#1baf7a"
 BDBV_COLOUR = "#7c3aed"
+SL_COLOUR = "#0f766e"
 
 # --- Germany ---------------------------------------------------------------
 
@@ -184,6 +187,27 @@ def bdbv_delay_rows(daily: pd.DataFrame, max_delay: int) -> pd.DataFrame:
     ).reset_index(drop=True)
 
 
+def sierra_leone_delay_rows(linelist: Path) -> pd.DataFrame:
+    """Return the Sierra Leone line list's cases by district.
+
+    Fang et al.'s line list (`bdbvhub.sierra_leone_blocks.read_linelist`):
+    each district, onset date and sample test date's cases, as
+    `stratum`, `ref` (onset date), `rep` (test date) and `count`. The
+    country is the districts' total, not a stratum.
+    """
+    lines = read_linelist(linelist)
+    keys = ["district", "onset_date", "report_date"]
+    n = lines.groupby(keys).size().rename("count").reset_index()
+    return pd.DataFrame(
+        {
+            "stratum": n["district"],
+            "ref": pd.to_datetime(n["onset_date"]),
+            "rep": pd.to_datetime(n["report_date"]),
+            "count": n["count"],
+        }
+    )
+
+
 def _entry(short: str, label: str, rows: pd.DataFrame) -> dict:
     s = ds.structure(rows)
     return {
@@ -196,18 +220,25 @@ def _entry(short: str, label: str, rows: pd.DataFrame) -> dict:
 
 
 def delay_reference(
-    triangle: Path, split: str, daily: Path, max_delay: int
+    triangle: Path,
+    split: str,
+    daily: Path,
+    max_delay: int,
+    linelist: Path | None = None,
 ) -> dict:
-    """Return the German and BDBV delay structures to compare with.
+    """Return the German, BDBV and Sierra Leone delays to compare with.
 
     Germany: the hub's triangle in the development half, the states as
     the national series' children (`germany_delay_rows`). BDBV: the
     hub's usable releases (a cumulative first release left out, with
     the backtests' `max_delay`), the provinces as the country's children
-    (`bdbv_delay_rows`). Each as `flowlib.delay_structure` gives it.
+    (`bdbv_delay_rows`). Sierra Leone, given its `linelist`: onset to
+    sample test, the districts as the country's children
+    (`sierra_leone_delay_rows`). Each as `flowlib.delay_structure` gives
+    it.
     """
     wide = pd.read_csv(triangle)
-    return {
+    out = {
         "germany": _entry(
             "Germany",
             "Germany (development half, states)",
@@ -219,6 +250,13 @@ def delay_reference(
             bdbv_delay_rows(pd.read_csv(daily), max_delay),
         ),
     }
+    if linelist is not None:
+        out["sierra_leone"] = _entry(
+            "SL",
+            "Sierra Leone Ebola (onset to test, districts)",
+            sierra_leone_delay_rows(linelist),
+        )
+    return out
 
 
 # --- Reading the rounds ----------------------------------------------------
@@ -1277,11 +1315,12 @@ SCALARS = [
 REF_STYLES = {
     "germany": (DE_COLOUR, "-"),
     "bdbv": (BDBV_COLOUR, "--"),
+    "sierra_leone": (SL_COLOUR, ":"),
 }
 
 
 def curves_figure(structs: list[dict], reference: dict):
-    """Return the delay curves against Germany's and BDBV's.
+    """Return the delay curves against the reference data sets'.
 
     The simulations' median, 50% and 90%, one panel each on an even grid.
     """
@@ -1343,7 +1382,7 @@ def curves_figure(structs: list[dict], reference: dict):
 
 
 def scalars_figure(structs: list[dict], reference: dict):
-    """Return the delay numbers' histograms with Germany's and BDBV's."""
+    """Return the delay numbers' histograms with the reference data sets'."""
     rows = -(-len(SCALARS) // 4)
     fig, axes = plt.subplots(rows, 4, figsize=(14, 2.6 * rows))
     axes = axes.ravel()
@@ -1371,7 +1410,7 @@ def scalars_figure(structs: list[dict], reference: dict):
                 continue
             ax.axvline(ref, color=colour, ls=ls, lw=1.6)
             pct = 100 * (v < ref).mean() if len(v) else np.nan
-            short = "DE" if name == "germany" else "BDBV"
+            short = entry.get("short", name)
             notes.append(f"{short} {ref:.3g} (p{pct:.0f})")
         ax.set_title(title + ("\n" + ", ".join(notes) if notes else ""))
         _style(ax)
@@ -1435,7 +1474,7 @@ def strata_figure(reference: dict):
 
 
 def delay_section(dirs: dict, reference: dict) -> str:
-    """Return the structure of the delays against Germany's and BDBV's."""
+    """Return the structure of the delays against the reference data sets'."""
     structs = sim_structures(dirs)
     labels = ", ".join(
         f"{e['label']} ({e['structure']['first']} to "
@@ -1584,7 +1623,8 @@ def render(
 ) -> None:
     """Write the report of the rounds in `sources` to `out`.
 
-    `delays` is the German and BDBV delay structure (`delay_reference`).
+    `delays` is the reference data sets' delay structure
+    (`delay_reference`).
     """
     d, failures, dirs = read_sources(sources)
     reference = json.loads(Path(delays).read_text())
@@ -1648,7 +1688,11 @@ def main(argv: list[str]) -> None:
         print(f"diseases -> {argv[1]}")
     elif argv[0] == "delays":
         got = delay_reference(
-            Path(argv[1]), argv[2], Path(argv[3]), int(argv[4])
+            Path(argv[1]),
+            argv[2],
+            Path(argv[3]),
+            int(argv[4]),
+            Path(argv[6]) if len(argv) > 6 else None,
         )
         Path(argv[5]).parent.mkdir(parents=True, exist_ok=True)
         Path(argv[5]).write_text(json.dumps(got))

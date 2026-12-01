@@ -447,7 +447,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     We took the sample test date as the report date and rebuilt each day's release from it.
     We cut a nowcast date every 7 days, with its districts and their chiefdoms, its age groups and its sexes as places, and each day's count 40 days after onset as the target.
   - We trained over as many passes through the real data as give the same number of training steps as the simulated fine-tune at its last checkpoint, with a maximum of 20, and the learning rate falling linearly to zero.
-  - We held out the last 7 German nowcast dates, 27 November to 3 December 2021, for validation, and no Ebola releases, as the Ebola data are few.
+  - We held out the last 7 German nowcast dates, 27 November to 3 December 2021, for validation, and no Ebola hub releases, as they are few, or Sierra Leone nowcast dates.
     Their loss chose the reported checkpoint as for every run.
   - Training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
   - The German test period, from 10 February 2022, was not trained on.
@@ -502,7 +502,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Development checks.**
   - For each version we fine-tuned on its training simulations, and checked the nowcasts and scores on its validation simulations and on the German development period, using our simulation and fine-tuning dashboards (Methods, Implementation; Supporting Information, *Checkpoint curve*).
   - We compared the summary statistics of each version's simulations with the German development period and with published ranges for other diseases.
-  - We plan to also compare the simulations with the Sierra Leone Ebola line list [@Fang2016], its growth and decline, its onset to test delays and its structure by district, chiefdom, age and sex.
+  - In the simulation reports and dashboard we also compared the structure of the simulated reporting delays with that of the German development period, the Ebola hub's releases and the onset to sample test delays by district in the Sierra Leone line list [@Fang2016].
   - The checks on the simulations themselves are in the Supporting Information (*Grid settings and checks*).
 
 - **An example from the German development period.**

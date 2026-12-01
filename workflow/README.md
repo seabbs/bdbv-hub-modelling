@@ -431,7 +431,7 @@ Hub reports are not part of `all`.
 - `grid_figures`: each summary's ECDF and the shares of patterns and phases, for the rounds in `rounds`.
 - `sim_report`, `sim_report_run`, `sim_reports`: a round's HTML report, one report of every round in `rounds`, and all of them.
 - `sim_diseases`: the training rounds' ranges against published values by disease (`report/sim-diseases.csv`, an SI table).
-- `delay_reference`: the reporting delays in the German development half and the BDBV hub's releases (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
+- `delay_reference`: the reporting delays in the German development half, the BDBV hub's releases and the Sierra Leone Ebola line list, onset to sample test by district (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
 - `german_report`: a run's checkpoints against zero-shot and randomwalknowcast on the German development half (`<ROOT>/runs/<run>/reports/german/`).
 - `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
@@ -491,7 +491,7 @@ The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `ro
 It summarises each simulation from its first observation draw, with its grid settings, size, delays and weekly counts.
 A batch is summarised once and cached in `<DASHBOARD_ROOT>/dashboard/sims/`.
 The index refreshes every `dashboard.refresh_every` seconds.
-Its delay section compares the simulations with the German and BDBV delays from `delay_reference`.
+Its delay section compares the simulations with the German, BDBV and Sierra Leone delays from `delay_reference`.
 Clicking a level, bin or row filters the page, and a deep dive shows one simulation in detail.
 
 Settings:

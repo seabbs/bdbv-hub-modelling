@@ -464,7 +464,7 @@ The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease 
 Each case has its symptom onset date, the date its sample was tested, its district and chiefdom, and its age and sex.
 The sample test date was the report date, so each day's release held the cases tested by then.
 Nowcast dates were every 7 days from the first test whose four weeks ahead had their truth, each day's count as reported 40 days after it.
-Each date gave three tasks with Sierra Leone as the country: its 14 districts with their chiefdoms as zones, as the joint block of the country, the districts and the active chiefdoms and one block per district; its age groups (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown); and its sexes (female, male and unknown).
+Each date gave three tasks with Sierra Leone as the country: its 14 districts with their chiefdoms as zones, as the joint block of the country, the districts and the active chiefdoms and a block for each district with chiefdoms outside it; its age groups (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown); and its sexes (female, male and unknown).
 Each was laid out as the Ebola forecasts are, at lags 0 to $D = 40$ days with the same scaling, and every block was trained on.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
