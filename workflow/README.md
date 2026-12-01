@@ -294,8 +294,9 @@ Each segment resumes from the state saved with the one before, so the segments t
 Every run trains to its full budget, then reports the checkpoint with the lowest held-out loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
-With a GPU per run, every run trains at once.
-With fewer, runs take turns: those in `train_runs` first, then the rest in the order of `runs`.
+Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
+With several GPUs, as many runs train at once as there are GPUs.
+With one GPU, one run trains at a time.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 

@@ -96,7 +96,8 @@ rule train_segment:
     wildcard_constraints:
         run=SIM_RUN,
     # The trainer, the run's critical path, goes before every other job;
-    # runs take the GPUs in turn (`Training.trainer_priority`).
+    # runs take the GPUs in turn, each to its last checkpoint
+    # (`Training.trainer_priority`, `Training.run_before`).
     priority: TRAINING.trainer_priority
     conda:
         TOOLS_ENV

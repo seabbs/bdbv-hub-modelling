@@ -329,3 +329,13 @@ def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
     done.parent.mkdir(parents=True)
     done.write_text("{}")
     assert t.segment_inputs(SimpleNamespace(run="b", n="100")) == {}
+
+
+def test_on_a_cluster_no_run_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = _three_runs(tmp_path)
+    t.local = {**t.local, "COMPUTE": "slurm"}
+    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
+    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
+    assert "before" not in got
