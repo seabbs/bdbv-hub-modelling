@@ -230,6 +230,30 @@ def test_the_random_walk_forecasts_a_single_place_as_the_country() -> None:
     assert chronos.locations == ()
 
 
+@pytest.mark.parametrize("name", ["randomwalknowcast", "randomwalk"])
+def test_the_random_walks_forecast_every_level_of_places_by_age(
+    name: str,
+) -> None:
+    counts = synthetic.hub_codes(_counts(("P01-A1", "P01-A2", "P02-A1")))
+    out = synthetic.evaluate(
+        counts, [get_model(name)], n_origins=1, n_samples=20
+    )
+    places = (NATIONAL, "CD-01", "CD-02", "CD-01-A1", "CD-01-A2", "CD-02-A1")
+    assert set(out["location"]) == {
+        synthetic.series_label("9-0001", p) for p in places
+    }
+    # National is the sum of the places' samples.
+    v = out.set_index(["origin_date", "target_date", "sample_id", "location"])[
+        "value"
+    ]
+
+    def at(place: str) -> pd.Series:
+        label = synthetic.series_label("9-0001", place)
+        return v.xs(label, level="location")
+
+    np.testing.assert_allclose(at(NATIONAL), at("CD-01") + at("CD-02"))
+
+
 def test_observations_are_every_weekly_release_then_final() -> None:
     counts = _counts(("P01", "P02"))
     cutoffs, _ = synthetic.origin_cutoffs(counts, "9-0001", 2)
