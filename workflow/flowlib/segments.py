@@ -115,6 +115,32 @@ def _done(state: Path) -> int:
     return int(json.loads((state / "state.json").read_text())["done"])
 
 
+def resume_kind(
+    run: Path | str, prev: Path | str | None, prev_n: int | None
+) -> str:
+    """Return what `resume_state` would do, changing nothing.
+
+    "base" (first segment), "kept" (the run's own state has reached
+    `prev_n`) or "copied" (the state kept with that prefix replaces it).
+
+    Raises
+    ------
+    ValueError
+        If there is no state at or past the prefix before.
+    """
+    run = Path(run)
+    if prev_n is None:
+        return "base"
+    if (run / "state.json").exists() and _done(run) >= prev_n:
+        return "kept"
+    if prev is None or not (Path(prev) / "state.json").exists():
+        raise ValueError(
+            f"no state at or past n{prev_n} to resume from: neither {run} "
+            f"nor {prev}"
+        )
+    return "copied"
+
+
 def resume_state(
     run: Path | str, prev: Path | str | None, prev_n: int | None
 ) -> str:
@@ -136,16 +162,9 @@ def resume_state(
     ValueError
         If there is no state at or past the prefix before.
     """
-    run = Path(run)
-    if prev_n is None:
-        return "base"
-    if (run / "state.json").exists() and _done(run) >= prev_n:
-        return "kept"
-    if prev is None or not (Path(prev) / "state.json").exists():
-        raise ValueError(
-            f"no state at or past n{prev_n} to resume from: neither {run} "
-            f"nor {prev}"
-        )
+    kind = resume_kind(run, prev, prev_n)
+    if kind != "copied":
+        return kind
     shutil.rmtree(run, ignore_errors=True)
     shutil.copytree(prev, run)
     return "copied"
