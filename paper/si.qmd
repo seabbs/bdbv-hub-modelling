@@ -812,6 +812,7 @@ Its expectation does not depend on $m$, whereas the usual sample form, with $2m^
 The fair energy score is the same form for a vector of counts, with the Euclidean norm $\lVert \cdot \rVert$ in place of $|\cdot|$.
 We compute both with scoringrules' `fair` estimator, `crps_ensemble` and `es_ensemble`, the CRPS on counts and on $\log(x + 1)$ counts, and the energy score on counts and on $\log(x + 1)$ counts.
 Models may give different numbers of samples, so the fair form compares them on the same footing.
+The hub ensemble of the Ebola study pools the trajectories of the hub's models (its teams and its baseline, without our submissions) for each round, place and week that at least two of them forecast, taking the same number from each so that each has the same weight, and is scored as any other model's samples.
 Chronos-2 gives quantiles, so its fair scores are of the trajectories its coupling draws from them.
 We score the German hub's seven quantile levels, and 23 levels, from 1% to 99%, for the synthetic study and for forecasts given as samples.
 Relative WIS compares each model with the baseline on the forecasts both made, while bias and coverage use every forecast a model made.
