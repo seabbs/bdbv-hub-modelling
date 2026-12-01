@@ -53,7 +53,7 @@ from matplotlib.ticker import (
 )
 from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
-from paperfigs.plots import _RATIO_TICKS, _part_style, _tint
+from paperfigs.plots import _part_style, _tint
 from paperfigs.rows import (
     _LEVEL_ORDER,
     _MINUS,
@@ -125,6 +125,9 @@ _PATHS: Final = 10
 _CLIP: Final = 2.2
 """How far above the truth and the data a forecast panel's y axis may run
 to hold the intervals."""
+
+_RATIOS: Final = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100)
+"""The ticks of every log axis of relative scores."""
 
 _BACK: Final = pd.Timedelta(weeks=8)
 """How long before its cut-off a synthetic forecast panel starts."""
@@ -506,7 +509,7 @@ def _ratio_y(ax: Axes, values: Sequence[float]) -> None:
     span = np.log(hi / lo)
     ticks = [1.0]
     # Round ratios from the outside in, each clear of those kept.
-    for t in sorted(_RATIO_TICKS, key=lambda t: -abs(np.log(t))):
+    for t in sorted(_RATIOS, key=lambda t: -abs(np.log(t))):
         apart = all(abs(np.log(t / k)) >= 0.22 * span for k in ticks)
         if lo <= t <= hi and apart and len(ticks) < 4:
             ticks.append(float(t))
@@ -1156,6 +1159,18 @@ def _dodged(
                 ax.plot(late["target_date"], late["value"], **_LATEST)
 
 
+def _drop_bare_ticks(fig: Figure) -> None:
+    """Remove x ticks whose labels `_clear_ticks` hid."""
+    for ax in fig.axes:
+        ticks = ax.xaxis.get_major_ticks()
+        kept = [t.get_loc() for t in ticks if t.label1.get_visible()]
+        if 0 < len(kept) < len(ticks):
+            ax.xaxis.set_major_locator(FixedLocator(kept))
+            # Ticks are reused by position, with their labels' state.
+            for t in ticks:
+                t.label1.set_visible(True)
+
+
 def _hub_parts(
     scores: pd.DataFrame,
     study: str,
@@ -1482,8 +1497,10 @@ def hub_results(
     _letter(ax, next(letters), f"Relative {name}", dy=17)
     if order:
         dots(ax, tables, at=1.0, log=True)
+    ratio_axes = [ax]
     for lv in cats:
         ax = rows_axis(f"level:{lv}", unit, lv.capitalize())
+        ratio_axes.append(ax)
         values = [
             _relative(p.loc[p["level"] == lv], how).set_index("model")["value"]
             if (p.loc[p["level"] == lv, "model"] == REFERENCE).any()
@@ -1491,6 +1508,24 @@ def hub_results(
             for p in with_levels
         ]
         dots(ax, values, at=1.0, log=True)
+    if scored:
+        # One log scale for the overall and level panels, on round ratios.
+        limits = [a.get_xlim() for a in ratio_axes if a.get_xscale() == "log"]
+        low = min(lo for lo, _ in limits)
+        high = max(hi for _, hi in limits)
+        # Reach the next round ratio where it is close, so it is a tick.
+        low = min([low, *[0.93 * t for t in _RATIOS if low / 1.6 < t < low]])
+        high = max(
+            [high, *[1.07 * t for t in _RATIOS if high < t < high * 1.6]]
+        )
+        for a in ratio_axes:
+            a.set_xscale("log")
+            a.set_xlim(low, high)
+            a.xaxis.set_major_locator(
+                FixedLocator([t for t in _RATIOS if low <= t <= high])
+            )
+            a.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+            a.xaxis.set_minor_locator(NullLocator())
     summaries = [summarise_scores(p).set_index("model") for p in scored]
     for k, w in enumerate(widths[:: len(widths) - 1 or 1][:2]):
         col = coverage_column(w)
@@ -1503,6 +1538,10 @@ def hub_results(
             at=w,
             within=(0.0, 1.0),
         )
+        # The whole scale, with the nominal level its one inner tick.
+        ax.set_xlim(-0.04, 1.04)
+        ax.xaxis.set_major_locator(FixedLocator([0.0, w]))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     # The relative score by horizon, a panel per chunk.
     hz_x = WIDTH_IN - right - hz_w
     hz_gap_y = 0.3
@@ -1560,6 +1599,7 @@ def hub_results(
         if chunk == last:
             ax.set_xlabel(f"Horizon ({unit_name})", fontsize=_TEXT, labelpad=1)
     _clear_ticks(fig)
+    _drop_bare_ticks(fig)
     grey = INK["text"]
     handles: list = [
         Line2D(
@@ -1573,6 +1613,7 @@ def hub_results(
             label=chunk.capitalize(),
         )
         for k, chunk in enumerate(chunks)
+        if chunk in present
     ]
     if strip:
         handles += [
@@ -1591,6 +1632,10 @@ def hub_results(
             ),
         ]
         if any(ln.get_gid() == "latest" for ax in fig.axes for ln in ax.lines):
-            handles.insert(3, Line2D([], [], **_LATEST, label="Latest data"))
-    _legend_below(fig, handles, ncol=len(handles))
+            after = [h.get_label() for h in handles].index("Truth") + 1
+            handles.insert(
+                after, Line2D([], [], **_LATEST, label="Latest data")
+            )
+    if handles:
+        _legend_below(fig, handles, ncol=len(handles))
     return fig
