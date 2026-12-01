@@ -16,12 +16,23 @@ losses
 `flowlib.evaluations` says. On the CPU, `base` and `checkpoint` split
 their one pass over `EVALUATE_WORKERS` worker processes
 (`fe.evaluate_workers`), the rule's threads shared out between them.
+
+    python workflow/scripts/evaluate_offloaded.py base TRAIN/n<N> \
+        --shard K --shards S --out SHARD [--cache DIR]
+    python workflow/scripts/evaluate_offloaded.py base TRAIN/n<N> \
+        --gather SHARD ... [--cache DIR]
+
+and the same for `checkpoint` split the pass into `S` jobs: each scores
+shard `K`'s batches (`fe.shard_entries`) into its own file, and
+`--gather` joins them into the result one pass writes
+(`fe.gather_shards`).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import pickle
 import sys
 import time
 from collections.abc import Sequence
@@ -146,6 +157,160 @@ def checkpoint(where: Path, device: str) -> None:
     fs.log(f"{where.name}: held-out loss {got['held_out_loss']:.4f}")
 
 
+def write_shard(out: Path, shard: dict[str, Any]) -> None:
+    """Write a shard's entries to `out`, moved into place."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + ".tmp")
+    tmp.write_bytes(pickle.dumps(shard))
+    tmp.replace(out)
+
+
+def read_shards(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    """Return the shards `write_shard` wrote."""
+    return [pickle.loads(Path(p).read_bytes()) for p in paths]
+
+
+def _step_zero(where: Path) -> tuple[Path, Path, Path | None]:
+    """Return a run's step 0 snapshot, its result and the cache's copy."""
+    train = where.parent
+    snap = train / "evals" / "step-0000000"
+    return train, snap, snap.with_name(snap.name + ".json")
+
+
+def base_shard(
+    where: Path,
+    device: str,
+    shard: int,
+    shards: int,
+    out: Path,
+    cache: Path | None = None,
+) -> None:
+    """Score shard `shard` of `shards` of step 0's pass into `out`.
+
+    Nothing to score once step 0 has a result, here or in `cache`: the
+    shard is then empty and `base_gather` takes the result.
+    """
+    train, snap, result = _step_zero(where)
+    kept = cache / f"{base_key(train, device)}.json" if cache else None
+    if result.exists() or (kept is not None and kept.is_file()):
+        write_shard(out, {"entries": {}, "shard": shard, "shards": shards})
+        fs.log(f"{snap.name}: scored already, shard {shard} is empty")
+        return
+    request = json.loads((snap / "request.json").read_text())
+    blocks = fe.load_blocks(
+        train / fs.HELD_OUT_BLOCKS, request.get("n_validation")
+    )
+    base = fe.load_base(device)
+    series_bias.attach_for(base, snap / "adapter")
+    with logging_batches(f"{snap.name} shard {shard}/{shards}"):
+        got = fe.shard_entries(
+            snap / "adapter",
+            base,
+            blocks,
+            request["kinds"],
+            request.get("batch_size", 256),
+            device,
+            shard,
+            shards,
+        )
+    write_shard(out, got)
+    fs.log(f"{snap.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
+
+
+def base_gather(
+    where: Path, device: str, paths: Sequence[Path], cache: Path | None = None
+) -> None:
+    """Write step 0's result from its shards, as `base_step` writes it."""
+    train, snap, result = _step_zero(where)
+    if result.exists():
+        fs.log(f"{result}: step 0 is scored")
+        return
+    kept = cache / f"{base_key(train, device)}.json" if cache else None
+    if kept is not None and kept.is_file():
+        fe.write_json(result, json.loads(kept.read_text()))
+        fs.log(f"{result}: step 0 from {kept}")
+        return
+    request = json.loads((snap / "request.json").read_text())
+    blocks = fe.load_blocks(
+        train / fs.HELD_OUT_BLOCKS, request.get("n_validation")
+    )
+    shards = read_shards(paths)
+    losses = fe.gather_shards(blocks, request["kinds"], shards)
+    fe.write_json(
+        result,
+        {
+            **{k: request[k] for k in ("step", "n_outbreaks") if k in request},
+            **losses,
+            "kinds": list(request["kinds"]),
+            "device": device,
+            "seconds": sum(s.get("seconds", 0.0) for s in shards),
+            "shards": len(shards),
+        },
+    )
+    if kept is not None:
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        fe.write_json(kept, json.loads(result.read_text()))
+    fs.log(f"{snap.name}: held-out loss {losses['held_out_loss']:.4f}")
+
+
+def checkpoint_shard(
+    where: Path, device: str, shard: int, shards: int, out: Path
+) -> None:
+    """Score shard `shard` of `shards` of a checkpoint's pass into `out`."""
+    settings = json.loads((where / "settings.json").read_text())
+    blocks = fe.load_blocks(
+        where.parent / fs.HELD_OUT_BLOCKS, settings.get("n_validation")
+    )
+    adapter = where / "finetuned-ckpt"
+    base = fe.load_base(device)
+    series_bias.attach_for(base, adapter)
+    with logging_batches(f"{where.name} shard {shard}/{shards}"):
+        got = fe.shard_entries(
+            adapter,
+            base,
+            blocks,
+            ["checkpoint"],
+            settings.get("batch_size", 256),
+            device,
+            shard,
+            shards,
+        )
+    write_shard(out, got)
+    fs.log(f"{where.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
+
+
+def checkpoint_gather(where: Path, device: str, paths: Sequence[Path]) -> None:
+    """Write a checkpoint's held-out sidecar from its shards.
+
+    As `fe.write_checkpoint_sidecar` writes it from one pass.
+    """
+    from nowcastfoundation import sidecar
+
+    start = sidecar.start_loss(where.parent)
+    if start is None:
+        raise SystemExit(
+            f"{where}: no base Chronos-2 loss: neither evals/step-0000000.json "
+            "nor a locally evaluated checkpoint's held_out_loss_start"
+        )
+    settings = json.loads((where / "settings.json").read_text())
+    blocks = fe.load_blocks(
+        where.parent / fs.HELD_OUT_BLOCKS, settings.get("n_validation")
+    )
+    shards = read_shards(paths)
+    losses = fe.gather_shards(blocks, ["checkpoint"], shards)
+    fe.write_json(
+        where / sidecar.SIDECAR,
+        {
+            "held_out_loss_start": start,
+            **losses,
+            "device": device,
+            "seconds": sum(s.get("seconds", 0.0) for s in shards),
+            "shards": len(shards),
+        },
+    )
+    fs.log(f"{where.name}: held-out loss {losses['held_out_loss']:.4f}")
+
+
 SEVEN_DAY = "seven-day.json"
 """A checkpoint's 7-day check (`seven_day`), beside its settings."""
 
@@ -239,10 +404,31 @@ def main(argv: Sequence[str] | None = None) -> None:
         type=Path,
         help="where step 0's results are kept across runs (`base`)",
     )
+    p.add_argument("--shard", type=int, help="this job's shard (from 0)")
+    p.add_argument("--shards", type=int, help="the pass's shards")
+    p.add_argument("--out", type=Path, help="the shard's file")
+    p.add_argument(
+        "--gather", type=Path, nargs="+", help="the shards' files to join"
+    )
     args = p.parse_args(argv)
+    sharded = args.shard is not None or args.gather is not None
+    if sharded and args.what not in ("base", "checkpoint"):
+        p.error("only base and checkpoint are sharded")
+    if args.shard is not None and (args.shards is None or args.out is None):
+        p.error("--shard needs --shards and --out")
     apply_threads()
     device = torch_device(args.device)
-    if args.what == "base":
+    if args.what == "base" and args.gather is not None:
+        base_gather(args.where, device, args.gather, args.cache)
+    elif args.what == "base" and args.shard is not None:
+        base_shard(
+            args.where, device, args.shard, args.shards, args.out, args.cache
+        )
+    elif args.what == "checkpoint" and args.gather is not None:
+        checkpoint_gather(args.where, device, args.gather)
+    elif args.what == "checkpoint" and args.shard is not None:
+        checkpoint_shard(args.where, device, args.shard, args.shards, args.out)
+    elif args.what == "base":
         base_step(args.where, device, args.cache)
     elif args.what == "seven-day":
         seven_day(args.where, device)

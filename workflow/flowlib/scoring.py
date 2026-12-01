@@ -203,14 +203,14 @@ COORDINATOR_MB = 1024
 """The memory (MB) a German unit's coordinator holds beside its workers."""
 
 EVALUATION_WORKER_MB = 3072
-"""The least memory (MB) of each worker process of a held-out pass split
-over the CPU (`nowcastfoundation.finetune.evaluate.split_pass`): base
-Chronos-2 with the adapter merged, the held-out blocks and one batch's
-activations. Its benchmark's peak takes over once it has one."""
+"""The least memory (MB) of a held-out shard's model and batches: base
+Chronos-2 with the adapter merged and one batch's activations
+(`nowcastfoundation.finetune.evaluate.shard_entries`). Its benchmark's
+peak takes over once it has one."""
 
 EVALUATION_COORDINATOR_MB = 2048
-"""The memory (MB) a split held-out pass's coordinator holds beside its
-workers: its own model and the held-out blocks."""
+"""The memory (MB) a held-out shard holds beside its model: the held-out
+blocks and its entries."""
 
 
 class Scoring:
@@ -253,10 +253,14 @@ class Scoring:
         self.score_workers = int(
             local.get("SCORE_WORKERS") or self.sc["workers"]
         )
-        # The held-out evaluation takes the cores the trainer leaves, less
-        # a German unit's, so one still runs beside it.
-        self.evaluate_threads = machine.scoring_threads(
-            local, max(self.unit_threads, self.score_workers)
+        # Each held-out evaluation job (a pass's shard, the 7-day check,
+        # the validation forecasts) takes a forecasting job's threads, so
+        # it starts on the cores any one job frees.
+        self.evaluation_threads = self.unit_threads
+        # The shards a held-out pass is scored in: the machine's
+        # `EVAL_SHARDS`, else the config's `score.eval_shards`.
+        self.eval_shards = int(
+            local.get("EVAL_SHARDS") or self.sc["eval_shards"]
         )
         # A checkpoint's scoring takes a GPU no run trains on, if any.
         gpus = self._gpus()
@@ -301,26 +305,39 @@ class Scoring:
         workers = 1 if self.germany_forecast.gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
 
-    def evaluation_workers(self, threads: int) -> int:
-        """Return the worker processes a held-out pass with `threads` uses.
+    def base_shards(self, wc: Any) -> list[str]:
+        """Return step 0's shard files, none once step 0 is scored.
 
-        On the CPU, one for each forecasting job's threads
-        (`forecast.threads`) the rule's `threads` hold, so each worker
-        runs at a few threads' rate, where the pass scales best; one off
-        the CPU (`nowcastfoundation.finetune.evaluate.evaluate_workers`).
+        A scored pass is final: its shards are not made again.
         """
-        if self.checkpoint_forecast.device != "cpu":
-            return 1
-        return max(1, threads // self.unit_threads)
+        evals = Path(self.training.train_dir(wc.run)) / "evals"
+        if (evals / "step-0000000.json").exists():
+            return []
+        return [
+            str(evals / "step-0000000-shards" / f"{k}.pkl")
+            for k in range(self.eval_shards)
+        ]
+
+    def checkpoint_shards(self, wc: Any) -> list[str]:
+        """Return checkpoint n's shard files, none once it is scored."""
+        from nowcastfoundation.sidecar import SIDECAR
+
+        where = Path(self.training.train_dir(wc.run)) / f"n{wc.n}"
+        if (where / SIDECAR).exists():
+            return []
+        return [
+            str(where / "held-out-shards" / f"{k}.pkl")
+            for k in range(self.eval_shards)
+        ]
 
     def evaluation_memory_floor(self) -> int:
-        """Return a held-out pass's least memory, its workers' and its own.
+        """Return a held-out shard's least memory: one process's.
 
-        `EVALUATION_WORKER_MB` a worker (`evaluation_workers` of
-        `evaluate_threads`) and `EVALUATION_COORDINATOR_MB`.
+        `EVALUATION_WORKER_MB` and `EVALUATION_COORDINATOR_MB`: base
+        Chronos-2 with the adapter merged, the held-out blocks and one
+        batch's activations.
         """
-        workers = self.evaluation_workers(self.evaluate_threads)
-        return EVALUATION_WORKER_MB * workers + EVALUATION_COORDINATOR_MB
+        return EVALUATION_WORKER_MB + EVALUATION_COORDINATOR_MB
 
     def unit_priority(
         self, base: float, reference: float

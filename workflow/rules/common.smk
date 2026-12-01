@@ -180,10 +180,11 @@ CACHE = SCORING.cache
 UNIT_THREADS = SCORING.unit_threads
 SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
-EVALUATE_THREADS = SCORING.evaluate_threads
+EVALUATION_THREADS = SCORING.evaluation_threads
 EVALUATION_MEMORY = SCORING.evaluation_memory_floor()
-# A held-out pass's workers, from its job's threads.
-evaluation_workers = lambda wc, threads: SCORING.evaluation_workers(threads)
+EVAL_SHARDS = SCORING.eval_shards
+base_shards = SCORING.base_shards
+checkpoint_shards = SCORING.checkpoint_shards
 FORECAST = SCORING.forecast
 CHECKPOINT_FORECAST = SCORING.checkpoint_forecast
 GERMANY_FORECAST = SCORING.germany_forecast
