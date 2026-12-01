@@ -1461,7 +1461,7 @@ def test_sim_reports_render_each_round_and_the_rounds_together(tmp_path):
     assert (
         f"sim_report.py delays {triangle} 2022-02-10"
         f" {tmp_path}/hub/data/daily.csv 42 {delays}"
-        " data/sierra-leone-ebola/ebola_sierra_leone_2014_2016.csv"
+        " data/sierra-leone-ebola/sierra_leone_ebola_data.csv"
     ) in text
     assert f"{rounds}/report/germany-dev.csv {delays} r4=" in text
     assert "bdbvhub data" in text

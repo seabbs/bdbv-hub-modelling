@@ -27,7 +27,7 @@ paper's reference values (`paper/data/reference-values.csv`):
         <reference-values.csv> <outbreaks.csv> [...]
     uv run python workflow/scripts/sim_report.py delays \
         <COVID-19_hospitalizations.csv> <split_date> <daily.csv> \
-        <max_delay> <out.json> [<sierra_leone_linelist.csv>]
+        <max_delay> <out.json> [<sierra_leone_ebola_data.csv>]
     uv run python workflow/scripts/sim_report.py render <out.html> <title> \
         <reference-values.csv> <germany.csv> <delays.json> \
         <name>=<sims_dir>:<outbreaks.csv> [...]

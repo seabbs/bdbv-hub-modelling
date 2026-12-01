@@ -316,20 +316,20 @@ def test_the_delay_reference_has_germany_and_bdbv(tmp_path):
 
 
 def _linelist(tmp_path: Path) -> Path:
-    # The Sierra Leone line list as published: two districts, each case
+    # The Sierra Leone line list as committed: two districts, each case
     # tested 2 days after onset in Bo and 4 in Kenema.
     days = pd.date_range("2014-06-01", periods=60)
     rows = [
-        f"{i},*****,30,F,{d:%-d-%b-%y},"
-        f"{d + pd.Timedelta(days=lag):%-d-%b-%y},{district},Chief"
+        f"{i},30,Female,{d:%Y-%m-%d},"
+        f"{d + pd.Timedelta(days=lag):%Y-%m-%d},{district},Chief"
         for i, (d, (district, lag)) in enumerate(
             (d, p) for d in days for p in (("Bo", 2), ("Kenema", 4))
         )
     ]
     path = tmp_path / "linelist.csv"
     path.write_text(
-        "\ufeffID,Name,Age,Sex,Date of symptom onset ,Date of sample tested,"
-        "District,Chiefdom\n" + "\n".join(rows) + "\n",
+        "id,age,sex,date_of_symptom_onset,date_of_sample_tested,district,"
+        "chiefdom\n" + "\n".join(rows) + "\n",
         encoding="utf-8",
     )
     return path

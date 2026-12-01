@@ -75,23 +75,6 @@ rule realdata_blocks_bdbv:
         "--block-limit {params.block_limit} > {log} 2>&1"
 
 
-rule sierra_leone_linelist:
-    output:
-        SIERRA_LEONE_LINELIST,
-    log:
-        f"{LOCAL['ROOT']}/sierra-leone/fetch.log",
-    # Fang et al.'s line list at its pinned commit, checked against its
-    # SHA-256.
-    localrule: True
-    conda:
-        TOOLS_ENV
-    params:
-        out=lambda wc, output: Path(output[0]).parent,
-    shell:
-        "uv run python -m bdbvhub.sierra_leone_blocks fetch {params.out} "
-        "> {log} 2>&1"
-
-
 rule realdata_blocks_sierra_leone:
     input:
         SIERRA_LEONE_LINELIST,
