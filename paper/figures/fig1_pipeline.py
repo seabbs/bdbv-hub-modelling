@@ -1093,8 +1093,8 @@ def panel_e(g: Svg, oy: float) -> float:
     Chronos-2 gives each place and step its quantiles; a coupling
     (`nowcastutils.trajectories.couple`) draws levels that join the
     cells, the Gaussian copula, the Schaake shuffle or comonotone draws,
-    picked by the energy score (`choose_coupling`), as the caption says;
-    each trajectory reads every cell's quantiles at its level.
+    picked by the energy score (`choose_coupling`); each trajectory reads
+    every cell's quantiles at its level.
     """
     g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
     top = oy + 18
