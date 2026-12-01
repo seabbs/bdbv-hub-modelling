@@ -433,7 +433,7 @@ def stack(
 
     Each link is (sort key, width, id); returns each id's centre.
     """
-    gap = 0.5
+    gap = 1.2
     total = sum(w for _, w, _ in links) + gap * (len(links) - 1)
     pos = start + (length - total) / 2
     out = {}
@@ -446,12 +446,12 @@ def stack(
 # Columns of the top row: panel A's root, its fine-tuned node and its
 # models; the gutter the models' links run down; panel B.
 ROOT_W = 52.0
-SPLIT_X = 92.0
+SPLIT_X = 80.0
 MID_X, MID_W = 102.0, 72.0
 LEAF_X, LEAF_W = 186.0, 130.0
 FRAME_PAD = 4.0
-GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 350.0)
-B_X = 356.0
+GUTTER = (LEAF_X + LEAF_W + FRAME_PAD + 2, 354.0)
+B_X = 360.0
 
 
 def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
@@ -474,9 +474,9 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     ys = [fy] + [ay + k * (lh + lgap) for k in range(4)]
     mid_h = 32.0
     mid_y = (fy + ys[-1] + lh) / 2 - mid_h / 2
-    # Root, centred between the fine-tuned node and real data.
+    # Root, level with the fine-tuned node.
     ch = 34.0
-    cy = ((mid_y + mid_h / 2) + (ry + rh / 2)) / 2
+    cy = mid_y + mid_h / 2
     g.rect(0, cy - ch / 2, ROOT_W, ch, fill=PANEL, stroke=LINE, sw=0.7, rx=3)
     g.text(
         ROOT_W / 2,
@@ -494,12 +494,20 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         fill=MUTED,
         anchor="middle",
     )
-    # Zero-shot, no fine-tuning.
-    link(g, ROOT_W, cy - 8, LEAF_X, zy + zh / 2, stroke=MUTED)
+    # Zero-shot, no fine-tuning: up from the root's top, over the
+    # fine-tuned node.
+    r, zx, zc = 6.0, ROOT_W / 2, zy + zh / 2
+    g.path(
+        f"M{zx:.2f},{cy - ch / 2:.2f} V{zc + r:.2f} "
+        f"Q{zx:.2f},{zc:.2f} {zx + r:.2f},{zc:.2f} H{LEAF_X:.2f}",
+        stroke=MUTED,
+        sw=0.8,
+    )
     node(g, LEAF_X, zy, LEAF_W, zh, "Zero-shot")
     edges[ZS] = (zy, zh)
-    # LoRA trunk to a split by data.
-    g.line(ROOT_W, cy, SPLIT_X, cy, stroke=MUTED, sw=0.8)
+    # LoRA trunk to the fine-tuned node, split by data: real data
+    # branches down before the fine-tuned node and runs under it.
+    g.line(ROOT_W, cy, MID_X, cy, stroke=MUTED, sw=0.8)
     g.text(
         (ROOT_W + SPLIT_X) / 2,
         cy + 9,
@@ -509,8 +517,14 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         anchor="middle",
     )
     g.add(f'<circle cx="{SPLIT_X:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
-    link(g, SPLIT_X, cy, MID_X, mid_y + mid_h / 2, stroke=MUTED)
-    link(g, SPLIT_X, cy, LEAF_X, ry + rh / 2, stroke=MUTED)
+    dx, rc = SPLIT_X + r, ry + rh / 2
+    g.path(
+        f"M{SPLIT_X:.2f},{cy:.2f} Q{dx:.2f},{cy:.2f} {dx:.2f},{cy + r:.2f} "
+        f"V{rc - r:.2f} Q{dx:.2f},{rc:.2f} {dx + r:.2f},{rc:.2f} "
+        f"H{LEAF_X:.2f}",
+        stroke=MUTED,
+        sw=0.8,
+    )
     # The ablations' frame.
     g.rect(
         LEAF_X - FRAME_PAD,
