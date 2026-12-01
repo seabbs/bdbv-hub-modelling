@@ -1186,6 +1186,94 @@ def validation_table(run_list: Sequence[Run]) -> str:
     return "".join(out)
 
 
+EBOLA_SKILL = "ebola-skill"
+"""The Ebola skill tables' folder: the reference's in the scoring cache,
+each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
+
+EBOLA_LEVELS = {"all": "All places", "national": "National",
+                "provinces": "Provinces"}  # fmt: skip
+"""The Ebola table's level switch."""
+
+
+def _skill_rows(path: Path) -> list[dict[str, str]]:
+    try:
+        with path.open() as f:
+            return list(csv.DictReader(f))
+    except FileNotFoundError:
+        return []
+
+
+def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
+    """Return each checkpoint's pairwise relative skill on Ebola.
+
+    On the hub's development rounds, against the random walk nowcast, on
+    the forecasts each shares with it and zero-shot Chronos-2: the
+    reference models' rows from the scoring cache, then each run's
+    checkpoints', one table per level (`EBOLA_LEVELS`), which a switch
+    shows; empty when no table is written yet.
+    """
+    found = [
+        ("", "", row)
+        for row in _skill_rows(Path(cache) / EBOLA_SKILL / "reference.csv")
+    ]
+    for r in run_list:
+        if r.folder is None:
+            continue
+        folder = Path(r.folder) / "scores" / EBOLA_SKILL
+        for path in sorted(
+            folder.glob("n*.csv"), key=lambda p: int(p.stem[1:] or 0)
+        ):
+            found += [
+                (r.label, path.stem, row)
+                for row in _skill_rows(path)
+                if row["model"] == path.stem
+            ]
+    if not found:
+        return ""
+    options = "".join(
+        f'<option value="{k}">{html.escape(v)}</option>'
+        for k, v in EBOLA_LEVELS.items()
+    )
+    out = [
+        "<h3>Ebola development</h3><p class=mut>Pairwise relative CRPS "
+        "and log CRPS on the hub's development rounds, scaled to the "
+        "random walk nowcast, on the forecasts each model shares with "
+        "the others (weeks -4 to +3 from each release's round, each "
+        "week against its first release 42 days after it ends).</p>"
+        '<label>Level <select onchange="document.querySelectorAll('
+        "'.ebl').forEach(function(t){t.hidden=t.dataset.level!=="
+        'this.value},this)">'
+        f"{options}</select></label>"
+    ]
+    for level in EBOLA_LEVELS:
+        rows = [
+            (run, ck, row) for run, ck, row in found if row["level"] == level
+        ]
+        body = "".join(
+            "<tr>"
+            + "".join(
+                f"<td>{c}"
+                for c in (
+                    html.escape(run or "reference"),
+                    html.escape(ck or paperstyle.model_label(row["model"])),
+                    _fmt(float(row["rel_crps"]), 2),
+                    _fmt(float(row["rel_log_crps"]), 2),
+                    _fmt(float(row["crps"]), 3),
+                    html.escape(row["n"]),
+                )
+            )
+            + "</tr>"
+            for run, ck, row in rows
+        )
+        hidden = "" if level == "all" else " hidden"
+        out.append(
+            f'<table class=ebl data-level="{level}"{hidden}><tr><th>run'
+            "<th>model<th>CRPS / walk<th>log CRPS / walk<th>CRPS"
+            f"<th>forecasts</tr>{body}</table>"
+        )
+    return "".join(out)
+
+
 def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
     """Return the checkpoint tables and any configured tables (CSV files)."""
     sources = sorted(
@@ -1207,6 +1295,7 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
     ]
     out.append("</div>")
     out.append(validation_table(ctx.runs))
+    out.append(ebola_table(ctx.runs, ctx.source.cache))
     return "".join(out)
 
 

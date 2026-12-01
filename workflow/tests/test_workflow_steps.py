@@ -12,6 +12,7 @@ STEPS = (
     "publish",
     "score",
     "report",
+    "ebola",
     "realdata",
     "paper",
     "monitor",

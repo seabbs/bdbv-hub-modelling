@@ -333,7 +333,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).
 - `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the held-out simulations. It never stops training.
-- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`) and BDBV check pages (`ft_check_page`).
+- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`), the Ebola development rounds (`rules/ebola.smk`) and BDBV check pages (`ft_check_page`).
 
 </details>
 
@@ -443,6 +443,19 @@ Hub reports are not part of `all`.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
+
+### Ebola development rounds (`rules/ebola.smk`)
+
+`finetune` scores the Ebola hub's development rounds as it scores the German development half (`bdbvhub.devunit`).
+Every hub round so far is development.
+The test part, from the round `heldout.ebola_from` names in paper/workflow/config.yaml, is never forecast, scored or shown (`--before`).
+
+- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-2 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
+  Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
+- `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
+- `ebola_run_forecast`: a run's saved checkpoint n<N> on every development release, from its own segment folder in the layout it trained on, on the CPU (`<run>/scores/ebola-forecasts/n<N>/`).
+- `ebola_run_unit`: its quantile files for the dashboard (`<run>/scores/ebola-hub/n<N>/`).
+- `ebola_run_skill`: its pairwise relative skill with the reference models on the forecasts they share (`<run>/scores/ebola-skill/n<N>.csv`), shown in the dashboard's tables.
 
 </details>
 

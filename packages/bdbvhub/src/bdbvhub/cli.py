@@ -619,7 +619,13 @@ def build_parser() -> argparse.ArgumentParser:
         "every release with one model, or score the models and write the "
         "page.",
     )
-    ftc.add_argument("action", choices=["forecast", "report"])
+    ftc.add_argument(
+        "action",
+        choices=["forecast", "report", "unit", "skill"],
+        help="unit: the dashboard's Ebola development unit of the model "
+        "folders (bdbvhub.devunit); skill: their pairwise relative "
+        "skill with the checkpoints' (--label NAME=FOLDER) as a CSV.",
+    )
     ftc.add_argument("--data", default=data_dir)
     ftc.add_argument("--model", help="forecast: the registered model.")
     ftc.add_argument(
@@ -643,7 +649,21 @@ def build_parser() -> argparse.ArgumentParser:
         help="report: the repository root, holding docs/.",
     )
     ftc.add_argument(
-        "parts", nargs="*", help="report: the models' forecast folders."
+        "--before",
+        default=None,
+        help="forecast, unit, skill: the Ebola test part's first round "
+        "(heldout.ebola_from); its releases and later are left out.",
+    )
+    ftc.add_argument(
+        "--label",
+        action="append",
+        default=[],
+        help="skill: a checkpoint's NAME=FOLDER, repeatable.",
+    )
+    ftc.add_argument(
+        "parts",
+        nargs="*",
+        help="report, unit, skill: the models' forecast folders.",
     )
 
     rep = sub.add_parser("report", help="Make the docs figures and tables.")
@@ -1951,9 +1971,36 @@ def _ft_check(args: argparse.Namespace) -> int:
             print("ERROR: forecast needs --model.", file=sys.stderr)
             return 1
         ftcheck.forecast(
-            args.model, args.data, args.out, args.checkpoint, args.config
+            args.model,
+            args.data,
+            args.out,
+            args.checkpoint,
+            args.config,
+            before=args.before,
         )
         print(f"Forecasts of {args.model} written to {args.out}.")
+        return 0
+    if args.action in ("unit", "skill"):
+        from bdbvhub import devunit
+
+        if args.action == "unit":
+            files = devunit.unit(
+                args.parts, args.data, args.out, args.before, args.config
+            )
+            print(f"Wrote {len(files)} releases to {args.out}.")
+            return 0
+        labels = dict(lb.split("=", 1) for lb in args.label)
+        table = devunit.skill(
+            args.parts,
+            labels,
+            args.data,
+            args.reference,
+            args.before,
+            args.config,
+        )
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        table.round(4).to_csv(args.out, index=False)
+        print(f"Wrote {args.out}.")
         return 0
     from bdbvhub.reporting import ftcheck_report
 
