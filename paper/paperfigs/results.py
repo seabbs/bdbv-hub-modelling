@@ -1194,18 +1194,6 @@ def _dodged(
                 ax.plot(late["target_date"], late["value"], **_LATEST)
 
 
-def _drop_bare_ticks(fig: Figure) -> None:
-    """Remove x ticks whose labels `_clear_ticks` hid."""
-    for ax in fig.axes:
-        ticks = ax.xaxis.get_major_ticks()
-        kept = [t.get_loc() for t in ticks if t.label1.get_visible()]
-        if 0 < len(kept) < len(ticks):
-            ax.xaxis.set_major_locator(FixedLocator(kept))
-            # Ticks are reused by position, with their labels' state.
-            for t in ticks:
-                t.label1.set_visible(True)
-
-
 def _hub_parts(
     scores: pd.DataFrame,
     study: str,
@@ -1368,9 +1356,7 @@ def hub_results(
         )
 
     letters = iter("ABCDEFGH")
-    if strip:
-        assert forecasts is not None
-        assert truth is not None
+    if strip and forecasts is not None and truth is not None:
         fc = _chunked(
             forecasts.loc[forecasts["model"].isin(drawn)],
             study,
@@ -1583,7 +1569,6 @@ def hub_results(
     # An empty chunk's panel is a third of the height of one with scores.
     hz_share = [0.33 if parts[c].empty else 1.0 for c in chunks]
     hz_unit = (body - hz_gap_y * (len(chunks) - 1)) / sum(hz_share)
-    unit_name = "weeks" if study == "ebola" else "days"
     hz_top = top
     for c, chunk in enumerate(chunks):
         hz_h = hz_share[c] * hz_unit
@@ -1633,8 +1618,7 @@ def hub_results(
         last = [k for k in chunks if not parts[k].empty][-1]
         if chunk == last:
             ax.set_xlabel(f"Horizon ({unit_name})", fontsize=_TEXT, labelpad=1)
-    _clear_ticks(fig)
-    _drop_bare_ticks(fig)
+    _clear_ticks(fig, drop=True)
     grey = INK["text"]
     handles: list = [
         Line2D(

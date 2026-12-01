@@ -441,16 +441,17 @@ def _hub_results(
 ) -> Figure:
     """Return a case study's figure against the hub.
 
-    Germany by WIS, as its hub scored. A study in `FAIR_STUDIES` by the
-    fair CRPS of the draws, empty without them, with the forecasts of the
-    models the config's `nowcasts.hub_drawn` names (the hub's ensemble
-    and ours), in the first chunk's shown places: each
-    chunk's latest round they share (`paperfigs.results.pick_rounds`).
+    Germany is scored by WIS, as its hub did. A study in `FAIR_STUDIES`
+    is scored by the fair CRPS of the draws, and its scores are empty
+    without them. It draws the forecasts of the models named by
+    `nowcasts.hub_drawn` (the hub's ensemble and ours; none without an
+    entry) in the first chunk's shown places, at each chunk's latest
+    round they share (`paperfigs.results.pick_rounds`).
     """
     if study not in FAIR_STUDIES:
         return hub_results(scores, **parts)
     fair = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
-    drawn = list(nowcasts["hub_drawn"][study])
+    drawn = list(nowcasts.get("hub_drawn", {}).get(study, []))
     every = drop_checkpoints(forecasts)
     places = next((rows for rows in series.values() if rows), [])
     rounds = pick_rounds(
@@ -658,12 +659,14 @@ def _table(scores: pd.DataFrame, by: list[str], baseline: str) -> pd.DataFrame:
 
 
 def _scored(scores: pd.DataFrame, baseline: str) -> pd.DataFrame:
-    """Return the number of dates and the range of horizons with scores.
+    """Return the baseline's number of dates and range of horizons scored.
 
-    Empty without the baseline's scores, as the study's other tables are.
+    The baseline is the reference of every relative score. Empty without
+    its scores, as the study's other tables are.
     """
     columns = ["target_dates", "origin_dates", "horizon_min", "horizon_max"]
-    if scores.empty or baseline not in set(scores["model"]):
+    scores = scores.loc[scores["model"] == baseline]
+    if scores.empty:
         return pd.DataFrame(columns=columns)
     values = [
         scores["target_date"].nunique(),

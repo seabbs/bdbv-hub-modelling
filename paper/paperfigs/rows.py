@@ -926,11 +926,12 @@ def _grid_figure(
     return fig
 
 
-def _clear_ticks(fig: Figure) -> None:
+def _clear_ticks(fig: Figure, drop: bool = False) -> None:
     """Hide x tick labels that would touch one already kept.
 
     Each panel keeps its reference value's label first (the value its
     dashed line marks, else 1 or 0), then the others from the outside in.
+    With `drop`, a label that would touch is removed with its tick.
     """
     fig.canvas.draw()
     for ax in fig.axes:
@@ -952,15 +953,22 @@ def _clear_ticks(fig: Figure) -> None:
             for i in range(len(rest))
         ]
         kept: list = []
+        crowded: list = []
         for t in [*first, *outside_in]:
             b = boxes[id(t)]
             if any(
                 b.x0 < boxes[id(k)].x1 + 3 and boxes[id(k)].x0 < b.x1 + 3
                 for k in kept
             ):
-                t.set_visible(False)
+                crowded.append(t)
             else:
                 kept.append(t)
+        if drop and crowded:
+            at = sorted(t.get_position()[0] for t in kept)
+            ax.xaxis.set_major_locator(FixedLocator(at))
+        else:
+            for t in crowded:
+                t.set_visible(False)
 
 
 def _horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:

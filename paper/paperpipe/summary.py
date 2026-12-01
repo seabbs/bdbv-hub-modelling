@@ -67,7 +67,7 @@ or a checkpoint until it is published."""
 
 
 def _horizon_range(dates: pd.DataFrame | None) -> str:
-    """Return the scored horizons as text, such as `−4 to −3`."""
+    """Return the scored horizons as text, with minus signs."""
     if dates is None or dates.empty or "horizon_min" not in dates.columns:
         return PENDING
     low, high = (
