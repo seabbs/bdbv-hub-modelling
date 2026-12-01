@@ -249,7 +249,7 @@ def test_the_random_walks_forecast_every_level_of_places_by_age(
 
     def at(place: str) -> pd.Series:
         label = synthetic.series_label("9-0001", place)
-        return v.xs(label, level="location")
+        return v.xs(label, level="location").sort_index()
 
     np.testing.assert_allclose(at(NATIONAL), at("CD-01") + at("CD-02"))
 
