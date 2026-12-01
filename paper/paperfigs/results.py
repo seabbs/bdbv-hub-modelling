@@ -1081,7 +1081,9 @@ def _cover_axis(ax: Axes, widths: Sequence[float]) -> None:
     for w in widths:
         ax.axvline(w, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=4)
     ax.set_xlim(0, 1)
-    ax.xaxis.set_major_locator(FixedLocator([0, *widths]))
+    # Nominal levels close together (0.5 and 0.95) would run their labels
+    # into each other in a narrow column, so the dashed lines mark them.
+    ax.xaxis.set_major_locator(FixedLocator([0, 0.5, 1]))
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     # Keep the last label clear of the next column's first.
     ax.get_xticklabels()[-1].set_horizontalalignment("right")
