@@ -80,9 +80,8 @@ class Training:
 
         `TRAIN_PRIORITY` plus a fraction below one, highest for the
         first of `train_runs`, then the rest of them in order, then the
-        other runs in the config's order. Each run's trainer takes one
-        `gpu` slot, so with a GPU per run every run trains at once, and
-        with fewer they queue in this order.
+        other runs in the config's order: the order runs free to start
+        take a GPU (`run_before` says which are).
         """
         trained = self.trained_runs()
         order = trained + [r for r in self.runs if r not in trained]
@@ -342,7 +341,7 @@ class Training:
     def segment_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a segment's batches, seed list and previous checkpoint.
 
-        Its own run's alone: no run waits on another.
+        Plus the last checkpoint of the run it waits on (`run_before`).
         """
         run, n = wc.run, int(wc.n)
         there, train = self.runs[run], self.train_dir(run)
@@ -361,7 +360,26 @@ class Training:
             out["real"] = runs.real_training_blocks(there)
         if there.prev[n] is not None:
             out["prev"] = f"{train}/n{there.prev[n]}/settings.json"
+        if before := self.run_before(run):
+            last = max(self.runs[before].ft["prefixes"])
+            out["before"] = f"{self.train_dir(before)}/n{last}/settings.json"
         return out
+
+    def run_before(self, run: str) -> str | None:
+        """Return the run whose last checkpoint a run's segments wait on.
+
+        The one `compute.trainer_gpus` places before it in
+        `trained_runs`, so each GPU trains one run to its end. None under
+        a cluster profile, which gives each trainer its own GPU, and for
+        runs on real data alone, which `real_inputs` orders.
+        """
+        if (self.local.get("COMPUTE") or "single") not in compute.MODES:
+            return None
+        order = [r for r in self.trained_runs() if not self.runs[r].real]
+        if run not in order:
+            return None
+        rank = order.index(run) - compute.trainer_gpus(self.local)
+        return order[rank] if rank >= 0 else None
 
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
         """Return a batch's files in local rounds, if the run reads them."""
