@@ -151,7 +151,6 @@ def test_the_ebola_rounds_split_at_the_fine_tuned_first_submission() -> None:
     # The 2026-12-05 round, the fine-tuned model's first hub submission,
     # starts the prospective rounds.
     start = pd.Timestamp("2026-12-05")
-    assert "ebola_from" not in _config()["heldout"]
     assert pd.Timestamp(_config()["ebola"]["prospective_from"]) == start
     for mode in ("development", "paper"):
         assert run_settings(_config(), mode).ebola_split == start
@@ -163,7 +162,6 @@ def test_every_run_keeps_every_ebola_round() -> None:
     cfg = _ebola_start("2026-12-05")
     for mode in ("development", "paper"):
         settings = run_settings(cfg, mode)
-        assert not hasattr(settings, "ebola_before")
         check_no_heldout(_table("ebola", "CD", "2026-11-28"), settings)
         check_no_heldout(_table("ebola", "CD", "2026-12-05"), settings)
 

@@ -258,7 +258,7 @@ def model_label(model: str, study: str | None = None) -> str:
         return STUDY_LABELS[str(study)][model]
     name, sep, size = model.rpartition(_CHECKPOINT)
     if sep and size.isdigit():
-        return f"{model_label(name)}, {int(size):,} outbreaks"
+        return f"{model_label(name, study)}, {int(size):,} outbreaks"
     base = MODEL_LABELS.get(model.removesuffix(_REAL), "")
     if model.endswith(_REAL) and " (" in base:
         return f"Fine-tuned on real data ({base.split(' (', 1)[1]}"

@@ -386,3 +386,25 @@ def test_our_hub_submissions_are_their_own_rows(tmp_path):
     assert pd.Timestamp("2026-10-31") not in set(got["origin_date"])
     # Without a ledger, every file of our hub ids is a submission.
     assert len(ebola.submitted_samples(hub, None)) == 8
+
+
+def test_no_submissions_of_ours_give_no_rows(tmp_path):
+    team = _hub_rows("team-a", "2026-11-07", 1)
+    assert ebola.submitted_samples(team, None).empty
+    # A ledger with no round of our hub files keeps none of them.
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [("2026-10-31", "seabbs-rwnowcast", "randomwalknowcast", "")],
+    )
+    ours = _hub_rows("seabbs-rwnowcast", "2026-11-07", 3)
+    assert ebola.submitted_samples(ours, ledger).empty
+
+
+def test_the_ledger_s_dates_match_the_hub_s_whatever_their_type(tmp_path):
+    # The ledger's dates are read as text and the hub's as timestamps.
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [("2026-11-07", "seabbs-rwnowcast", "randomwalknowcast", "")],
+    )
+    ours = _hub_rows("seabbs-rwnowcast", "2026-11-07", 3)
+    assert len(ebola.submitted_samples(ours, ledger)) == len(ours)

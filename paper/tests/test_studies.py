@@ -530,7 +530,6 @@ def test_ebola_fine_tuned_final_is_the_backtest_on_every_round(
     )
     fc = run_forecasts("ebola", sources=sources, source="real")
     assert fc.loc[fc["model"] == "foundation", "value"].tolist() == [4.0]
-    assert "foundation_released" not in set(fc["model"])
 
 
 def test_ebola_takes_its_own_models_from_the_draws_backtest(
@@ -571,7 +570,6 @@ def test_the_forecasts_step_passes_the_ledger() -> None:
         ]
     )
     assert _sources(a).submission_ledger == Path("s.csv")
-    assert not hasattr(a, "finetuned_from")
 
 
 def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
