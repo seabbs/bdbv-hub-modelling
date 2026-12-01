@@ -215,3 +215,59 @@ def test_the_update_settings_are_known():
 def test_the_taskfile_runs_the_update():
     text = (ROOT / "workflow" / "Taskfile.yml").read_text()
     assert "workflow/scripts/update_run.py" in text
+
+
+def test_the_safe_point_needs_no_trainer_and_every_checkpoint_recorded():
+    assert updaterun.safe_point(trainers=[], unrecorded=[])
+    assert not updaterun.safe_point(trainers=[123], unrecorded=[])
+    assert not updaterun.safe_point(trainers=[], unrecorded=["/r/n4800/s"])
+
+
+def test_the_run_has_stopped_once_safe_with_nothing_left_running():
+    assert updaterun.stopped(True, coordinators=[], snakemakes=[])
+    assert not updaterun.stopped(False, coordinators=[], snakemakes=[])
+    assert not updaterun.stopped(True, coordinators=[1], snakemakes=[])
+    assert not updaterun.stopped(True, coordinators=[], snakemakes=[2])
+
+
+@pytest.fixture
+def script(monkeypatch, root, tmp_path):
+    """The update script with git and the dry runs replaced by fixtures."""
+    sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
+    import update_run
+
+    monkeypatch.setattr(update_run, "ROOT", tmp_path / "wt")
+    monkeypatch.setattr(update_run, "git", lambda *_, **__: "")
+    monkeypatch.setattr(
+        update_run, "candidate", lambda *_: (tmp_path, "c" * 40)
+    )
+    monkeypatch.setattr(update_run, "code_refusals", lambda *_: [])
+    monkeypatch.setattr(update_run, "package_changes", lambda *_: [])
+    monkeypatch.setattr(update_run, "kind_at", lambda _where: kept)
+
+    def use(candidate_fixture):
+        def dry_run(where, _log):
+            name = "current.txt" if where != tmp_path else candidate_fixture
+            text = (FIXTURES / name).read_text().replace("{ROOT}", str(root))
+            return 0, text
+
+        monkeypatch.setattr(update_run, "dry_run", dry_run)
+        return update_run
+
+    return use
+
+
+def test_check_passes_a_candidate_with_only_a_reference_rerun(script, root):
+    update_run = script("candidate-ok.txt")
+    assert update_run.check({"ROOT": str(root)}, "") is not None
+
+
+def test_check_refuses_a_candidate_that_retrains_a_checkpoint(
+    script, root, capsys
+):
+    update_run = script("candidate-rerun.txt")
+    assert update_run.check({"ROOT": str(root)}, "") is None
+    assert (
+        "REFUSED: finished training job planned again"
+        in capsys.readouterr().out
+    )
