@@ -36,6 +36,7 @@ REPORTS = {
     "hub_rounds_report",
     "hub_rounds",
     "rt_check",
+    "ft_check_forecast_shard",
     "ft_check_forecast",
     "ft_check",
     "ft_check_page",
