@@ -456,7 +456,9 @@ The test part, from the round `heldout.ebola_from` names in paper/workflow/confi
   Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
 - `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
 - `ebola_run_forecast`: a run's saved checkpoint n<N> on every development release, from its own segment folder in the layout it trained on, on the CPU (`<run>/scores/ebola-forecasts/n<N>/`).
-- Each forecast, the references' and each checkpoint's, runs as `ebola_dev.shards` jobs by release (`ft_check_forecast_shard`, `ebola_run_forecast_shard`), each forecasting its share of the releases into the folder's `releases/`; the forecast itself then reuses them and writes the folder.
+  It keeps only the hub's places and weeks (`--hub-only`), all its unit and skill read.
+- Each forecast, the references' and each checkpoint's, runs as `ebola_dev.shards` jobs by release (`ft_check_forecast_shard`, `ebola_run_forecast_shard`), each forecasting its share of the releases into the folder's `releases/`; the forecast itself then reuses them and writes `blocks.csv`.
+  The release folders are the folder's only copy of its forecasts (`bdbvhub.ftcheck.read` stacks them).
 - `ebola_run_unit`: its quantile files for the dashboard (`<run>/scores/ebola-hub/n<N>/`).
 - `ebola_run_skill`: its pairwise relative skill with the reference models on the forecasts they share (`<run>/scores/ebola-skill/n<N>.csv`), shown in the dashboard's tables.
 

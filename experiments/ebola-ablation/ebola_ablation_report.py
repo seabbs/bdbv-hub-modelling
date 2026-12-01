@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import gzip
 import html
 import itertools
 import json
@@ -185,6 +184,18 @@ def load(folder: Path) -> Scores:
     return Scores(overall, weeks, medians)
 
 
+def _runs(folder: Path, reference: str) -> list[Path]:
+    """Return the reference's `release-runs.csv.gz` files, none if unrun.
+
+    One a release (`bdbvhub.ftcheck.RELEASES`), or one of every release
+    in folders written before.
+    """
+    where = folder / "forecasts" / reference
+    files = sorted(where.glob("releases/[!.]*/release-runs.csv.gz"))
+    stacked = where / "release-runs.csv.gz"
+    return files or ([stacked] if stacked.exists() else [])
+
+
 def release_history(folder: Path, reference: str) -> tuple[list[int], int]:
     """Return the releases at each scored origin and the longest gap.
 
@@ -195,10 +206,7 @@ def release_history(folder: Path, reference: str) -> tuple[list[int], int]:
     """
     daily = pd.read_csv(folder / "data" / "daily.csv", usecols=["cutoff"])
     cuts = sorted(pd.to_datetime(daily["cutoff"].unique()))
-    with gzip.open(
-        folder / "forecasts" / reference / "release-runs.csv.gz", "rt"
-    ) as f:
-        runs = pd.read_csv(f)
+    runs = pd.concat([pd.read_csv(f) for f in _runs(folder, reference)])
     origins = sorted(
         pd.to_datetime(runs.loc[runs["status"] == "forecast", "origin"])
     )
@@ -392,7 +400,7 @@ def _release_counts(
     most = 0
     for f in folders:
         side = f.parent.name
-        if not (f / "forecasts" / reference / "release-runs.csv.gz").exists():
+        if not _runs(f, reference):
             continue
         if side == "sim" and f.name not in ("daily", "few", "fresh", "gap"):
             continue
@@ -418,8 +426,7 @@ def _release_counts(
         bdbv = [
             max(release_history(f, reference)[0])
             for f in folders
-            if f.parent.name == "bdbv"
-            and (f / "forecasts" / reference / "release-runs.csv.gz").exists()
+            if f.parent.name == "bdbv" and _runs(f, reference)
         ]
         at_most = sorted({2, *bdbv, *([most] if most else [])})
         t = training_releases(pd.read_csv(releases), at_most)
