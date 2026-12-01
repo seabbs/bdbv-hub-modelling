@@ -275,7 +275,6 @@ def _figures(
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
     variant_scores: pd.DataFrame | None = None,
-    prospective: pd.Timestamp | None = None,
 ) -> dict[str, Figure]:
     from paperpipe.breakdowns import breakdown_table
 
@@ -328,11 +327,11 @@ def _figures(
     )
     origins = pick_origins(pool, int(nowcasts["origins"]), seed)
     # Every row figure: the study, the first origin of its second chunk
-    # (the German test period, the Ebola rounds the fine-tuned model was
-    # submitted to) and whether the run is the paper run.
+    # (the German test period, the prospective Ebola rounds) and whether
+    # the run is the paper run.
     parts: dict[str, Any] = {
         "study": study,
-        "split": prospective if study == "ebola" else split,
+        "split": split,
         "held_out_run": held_out_run,
     }
     factors = _factors(locations) if study == "synthetic" else None
@@ -539,7 +538,6 @@ def write_figures(
     baseline: str,
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
-    prospective: pd.Timestamp | None = None,
     development: Mapping[str, pd.DataFrame] | None = None,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
@@ -558,7 +556,8 @@ def write_figures(
     main_dir, si_dir : pathlib.Path
         Folders for the main-text and SI figures.
     split : pandas.Timestamp, optional
-        First held-out origin date, marked on the figures.
+        First origin date of the study's second chunk, the German test
+        period or the prospective Ebola rounds, marked on the figures.
     dummy : bool
         Whether the study ran on dummy data, which labels every figure.
     truth : pandas.DataFrame
@@ -574,9 +573,6 @@ def write_figures(
     held_out_run : bool
         Whether the run is the paper run, whose results figures show the
         held-out chunks.
-    prospective : pandas.Timestamp, optional
-        The first Ebola round the fine-tuned model was submitted to, which
-        splits the Ebola rounds into development and test.
     development : mapping, optional
         The development build's `forecasts`, `observations`, `truth` and
         `scores`, for a paper run of the synthetic study, which has no
@@ -638,7 +634,6 @@ def write_figures(
                 crps_scores,
                 held_out_run,
                 variant_scores,
-                prospective,
             )
         )
         for part, folder in dirs.items():

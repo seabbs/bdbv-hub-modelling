@@ -1,5 +1,5 @@
-# The Ebola hub's development rounds in fine-tuning (bdbvhub.devunit);
-# see workflow/README.md, "Ebola development rounds".
+# The Ebola hub's rounds in fine-tuning (bdbvhub.devunit);
+# see workflow/README.md, "Ebola hub rounds".
 
 
 rule ebola_reference:
@@ -17,10 +17,9 @@ rule ebola_reference:
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc, output: Path(output[0]).with_suffix(""),
         folders=lambda wc: " ".join(ebola_reference_folders()),
-        before=lambda wc: ebola_before(),
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check unit "
-        "--data {params.data} --out {params.out} {params.before} "
+        "--data {params.data} --out {params.out} "
         "{params.folders} > {log} 2>&1"
 
 
@@ -39,11 +38,10 @@ rule ebola_reference_skill:
         data=lambda wc, input: Path(input.data[0]).parent,
         folders=lambda wc: " ".join(ebola_reference_folders()),
         reference=EBOLA["reference"],
-        before=lambda wc: ebola_before(),
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
         "--data {params.data} --out {output} "
-        "--reference {params.reference} {params.before} "
+        "--reference {params.reference} "
         "{params.folders} > {log} 2>&1"
 
 
@@ -80,13 +78,12 @@ rule ebola_run_forecast_shard:
         segment=lambda wc, input: Path(input.settings).parent,
         model=lambda wc, input: ebola_model(Path(input.settings).parent),
         out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
-        before=lambda wc: ebola_before(),
         shards=EBOLA_SHARDS,
     shell:
         "env {params.env} BDBV_DATA_DIR={params.data} "
         "uv run --group chronos bdbvhub ft-check forecast "
         "--model {params.model} --checkpoint {params.segment} "
-        "--data {params.data} --out {params.out} {params.before} "
+        "--data {params.data} --out {params.out} "
         "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1"
 
 
@@ -119,12 +116,11 @@ rule ebola_run_forecast:
         segment=lambda wc, input: Path(input.settings).parent,
         model=lambda wc, input: ebola_model(Path(input.settings).parent),
         out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
-        before=lambda wc: ebola_before(),
     shell:
         "env {params.env} BDBV_DATA_DIR={params.data} "
         "uv run --group chronos bdbvhub ft-check forecast "
         "--model {params.model} --checkpoint {params.segment} "
-        "--data {params.data} --out {params.out} {params.before} "
+        "--data {params.data} --out {params.out} "
         "--hub-only > {log} 2>&1"
 
 
@@ -145,10 +141,9 @@ rule ebola_run_unit:
         data=lambda wc, input: Path(input.data[0]).parent,
         folder=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
         out=lambda wc: f"{run_scores_dir(wc.run)}/{EBOLA_UNIT}/n{wc.n}",
-        before=lambda wc: ebola_before(),
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check unit "
-        "--data {params.data} --out {params.out} {params.before} "
+        "--data {params.data} --out {params.out} "
         "{params.folder} > {log} 2>&1"
 
 
@@ -175,9 +170,8 @@ rule ebola_run_skill:
         ),
         folders=lambda wc: " ".join(ebola_reference_folders()),
         reference=EBOLA["reference"],
-        before=lambda wc: ebola_before(),
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
         "--data {params.data} --out {output} "
-        "--reference {params.reference} {params.before} "
+        "--reference {params.reference} "
         "--label {params.label} {params.folders} > {log} 2>&1"

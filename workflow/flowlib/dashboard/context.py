@@ -98,27 +98,16 @@ def active_runs(known: Sequence[str], root: Path) -> list[str]:
     return sorted(found, key=last, reverse=True)
 
 
-def held_out_from(
-    config: Mapping[str, Any], held: Mapping[str, Any]
-) -> dict[str, str]:
+def held_out_from(held: Mapping[str, Any]) -> dict[str, str]:
     """Return each dataset's first held-out nowcast date.
 
-    The German half's from its config's split date (`held_out.from`);
-    Ebola's, while the paper's `heldout.ebola_from` names the test part's
-    first round, the first release feeding that round
-    (`bdbvhub.devunit.first_release`). Every Ebola round is development
-    until then.
+    The German half's, from its config's split date (`held_out.from`).
+    No Ebola round is held out.
     """
-    out = {
+    return {
         k: nowcasts.held_out_from(v)
         for k, v in (held.get("from") or {}).items()
     }
-    test = (config.get("heldout") or {}).get("ebola_from")
-    if test:
-        from bdbvhub.devunit import first_release
-
-        out["ebola"] = first_release(str(test))
-    return out
 
 
 def build(
@@ -166,7 +155,7 @@ def build(
         mail_filter=dash.get("mail_filter", ""),
         mail_hide=held.get("mail", ""),
         hidden_studies=hidden_studies,
-        held_out_from=held_out_from(config, held),
+        held_out_from=held_out_from(held),
         once=once,
         view={
             "studies": studies,

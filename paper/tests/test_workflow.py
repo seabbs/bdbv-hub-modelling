@@ -196,9 +196,7 @@ def test_dry_run_with_real_data_runs_the_benchmark(tmp_path: Path) -> None:
     for rule in ("germany_fetch", "germany_development", "ebola_hub"):
         assert f"rule {rule}" in log
     assert "rule germany_heldout" not in log
-    paper = _snakemake(
-        "paper", "-n", "--configfile", base, str(cfg)
-    )
+    paper = _snakemake("paper", "-n", "--configfile", base, str(cfg))
     for rule in ("germany_heldout", "ebola_hub"):
         assert f"rule {rule}" in paper.stdout + paper.stderr
 
@@ -233,9 +231,7 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
         )
     )
     base = str(PAPER / "workflow" / "config.yaml")
-    res = _snakemake(
-        "paper", "-n", "-p", "--configfile", base, str(cfg)
-    )
+    res = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
     held = [
@@ -358,9 +354,7 @@ def test_the_paper_runs_its_ebola_models_at_its_own_draws(
         )
     )
     base = str(PAPER / "workflow" / "config.yaml")
-    res = _snakemake(
-        "paper", "-n", "-p", "--configfile", base, str(cfg)
-    )
+    res = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
     assert "rule ebola_backtest_draws" in log
