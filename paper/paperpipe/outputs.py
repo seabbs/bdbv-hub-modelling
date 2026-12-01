@@ -33,6 +33,7 @@ from paperfigs.joint import (
 from paperfigs.nowcasts import (
     PLACE_RULE,
     other_places,
+    ours_first,
     pick_origins,
     pick_outbreaks,
     pick_places,
@@ -377,10 +378,7 @@ def _figures(
 
     # Every model overlaid on one series a panel, in the row order of the
     # results figure: a panel per origin of one place, or per place.
-    shown = [
-        *[m for m in OURS if m in models],
-        *[m for m in models if m not in OURS],
-    ]
+    shown = ours_first(models, OURS)
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
@@ -408,13 +406,8 @@ def _figures(
         n_origins=int(nowcasts["origins"]),
         names=PLACE_NAMES.get(study),
     )
-    # Every model the study lists has a row: one without scores yet is
-    # marked pending rather than left out.
-    listed = list(nowcasts["models"][study])
-    rows = [
-        *[m for m in OURS if m in listed],
-        *[m for m in listed if m not in OURS],
-    ]
+    # Rows for every listed model; one without scores is marked pending.
+    rows = ours_first(list(nowcasts["models"][study]), OURS)
     results = ours_results(
         chunked,
         chunked_fc,
@@ -525,7 +518,7 @@ def _hub_results(
         shown=shown,
         drawn=drawn,
         observations=observations,
-        expected=[m for m in HUB_OURS if m in listed],
+        expected=place_models(listed, HUB_OURS),
         **parts,
     )
 

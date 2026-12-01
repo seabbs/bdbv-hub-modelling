@@ -480,7 +480,7 @@ def _greyed(colour) -> tuple[float, float, float]:
     """Return a colour's grey, lightened: how a stand-in panel draws it."""
     rgb = np.asarray(mpl.colors.to_rgb(colour))
     grey = float(rgb @ np.array([0.299, 0.587, 0.114]))
-    return (0.55 * grey + 0.45,) * 3
+    return _tint((grey, grey, grey), 0.55)
 
 
 def _stand_ins(
@@ -1219,7 +1219,9 @@ def _group_key(
     height = fig.get_figheight()
     handles = [
         Patch(fc=_tint(INK["text"], share), ec="none", label=label)
-        for share, label in zip(_GROUP_SHADES, labels, strict=False)
+        for share, label in zip(
+            _GROUP_SHADES[: len(labels)], labels, strict=True
+        )
     ]
     key = fig.legend(
         handles=handles,
@@ -1274,6 +1276,8 @@ def _score_block(
     chunk, the models whose row is a grey band and why (`heldout` or
     `pending`). Nothing is written on a bar: the axes carry the values.
     """
+    if len(groups) > len(_GROUP_SHADES):
+        raise ValueError(f"A row holds at most {len(_GROUP_SHADES)} bars.")
     chunks = CHUNKS[study]
     n = max(len(order), 1)
     k = len(groups)

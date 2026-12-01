@@ -12,7 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
+from nowcasteval.labels import (
+    MODEL_STYLES,
+    NEUTRAL,
+    WIS_PART_STACK,
+    model_label,
+)
 
 from paperfigs.dummy import dummy_study
 from paperfigs.joint import pairwise_joint, place_energy
@@ -23,8 +28,10 @@ from paperfigs.rows import (
     HELD_OUT,
     HUB_METHODS,
     HUB_OURS,
+    HUB_SHARED,
     OURS,
     VARIANTS,
+    _colour,
     hub_figure,
     hub_models,
     hub_rows,
@@ -352,12 +359,18 @@ def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     # Chronos-2 given the random walk nowcast, and the renewal model
     # where the study has it (the Ebola hub).
     assert {REFERENCE, "foundation"} <= set(models)
-    assert set(HUB_OURS) == {
-        REFERENCE,
-        "foundation",
-        "renewalbvd",
-        "foundation_zeroshot_baselinenowcast",
-    }
+    assert "foundation_zeroshot_baselinenowcast" in hub_models(
+        ["foundation_zeroshot_baselinenowcast", "team"]
+    )
+    # The hubs' own named models are hub models, with a name and a style.
+    for model in HUB_SHARED:
+        assert hub_models([model]) == [model]
+        assert model_label(model) != model
+        assert model in MODEL_STYLES
+    order = ["Epiforecasts", "MedianEnsemble", "MeanEnsemble", "team"]
+    assert _colour("Epiforecasts", order) != NEUTRAL
+    assert _colour("MeanEnsemble", order) != NEUTRAL
+    assert _colour("MedianEnsemble", order) == NEUTRAL
     assert hub_models(["renewalbvd", "renewal", "team"]) == [
         "renewalbvd",
         "team",

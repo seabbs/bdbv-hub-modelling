@@ -23,6 +23,7 @@ from paperfigs.schema import DEFAULT_STRATUM
 __all__ = [
     "PLACE_RULE",
     "other_places",
+    "ours_first",
     "pick_origins",
     "pick_outbreaks",
     "pick_places",
@@ -37,6 +38,11 @@ def place_models(models: Sequence[str], wanted: Sequence[str]) -> list[str]:
     """Return the wanted models that have forecasts, in `wanted`'s order."""
     have = set(models)
     return [m for m in wanted if m in have]
+
+
+def ours_first(models: Sequence[str], ours: Sequence[str]) -> list[str]:
+    """Return `models` with those of `ours` first, in `ours`'s order."""
+    return [*place_models(models, ours), *[m for m in models if m not in ours]]
 
 
 def pick_origins(
