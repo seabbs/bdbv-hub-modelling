@@ -220,7 +220,8 @@ jobs:
   # With the foundation model opted in, its round's checkpoint release
   # must exist before the chronos job runs. Checked as soon as the round
   # is known, apart from the other tracks: a gap fails this job and skips
-  # chronos in a live run, and only warns in a dry run.
+  # chronos in a live run, and only warns in a dry run. chronos still
+  # resolves the release itself; this job fails before its setup does.
   foundation-release:
     name: Check the round's foundation release
     needs: detect

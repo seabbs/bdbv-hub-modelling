@@ -52,6 +52,7 @@ FOUNDATION = "foundation"
 """The foundation model's table in the hub config, `[models.foundation]`."""
 RELEASE_PREFIX = "foundation-hub-submission"
 RELEASE_ASSETS = (
+    "adapter_config.json",
     "adapter_model.safetensors",
     "settings.json",
     "manifest.json",
@@ -640,6 +641,29 @@ def render(checks: Sequence[Check]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def run_foundation_release(
+    repo: str, round_date: str, *, foundation: bool, dry_run: bool
+) -> int:
+    """Print the foundation release check; exit 1 if it is missing.
+
+    In GitHub Actions a gap is also annotated, as an error in a live run
+    and a warning in a dry run.
+    """
+    if not foundation:
+        print("foundation model not opted in: no release to check")
+        return 0
+    check = check_foundation_release(
+        subprocess_runner, repo, round_date, dry_run=dry_run
+    )
+    line = f"{check.detail}. {check.fix}" if check.fix else check.detail
+    if check.status != "ok" and os.environ.get("GITHUB_ACTIONS") == "true":
+        level = "error" if check.status == "missing" else "warning"
+        print(f"::{level}::{line}")
+    else:
+        print(f"{LABEL[check.status]} {check.name}: {line}")
+    return 1 if check.status == "missing" else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Print the report; exit 1 if anything is missing."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -697,7 +721,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     round_date = args.round or current_window(now).reference_date.isoformat()
     foundation = foundation_opted_in(args.hub_config)
     if args.foundation_release:
-        return foundation_release(
+        return run_foundation_release(
             args.repo, round_date, foundation=foundation, dry_run=args.dry_run
         )
     settings = Settings(
@@ -717,31 +741,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     checks = run_checks(subprocess_runner, settings)
     sys.stdout.write(render(checks))
     return 1 if any(c.status == "missing" for c in checks) else 0
-
-
-def foundation_release(
-    repo: str, round_date: str, *, foundation: bool, dry_run: bool
-) -> int:
-    """Print the foundation release check; exit 1 if it is missing.
-
-    In GitHub Actions a gap is also annotated, as an error in a live run
-    and a warning in a dry run.
-    """
-    if not foundation:
-        print("foundation model not opted in: no release to check")
-        return 0
-    check = check_foundation_release(
-        subprocess_runner, repo, round_date, dry_run=dry_run
-    )
-    print(f"{LABEL[check.status]} {check.name}: {check.detail}")
-    if check.status == "ok":
-        return 0
-    if check.fix:
-        print(check.fix)
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        level = "error" if check.status == "missing" else "warning"
-        print(f"::{level}::{check.detail}. {check.fix}")
-    return 1 if check.status == "missing" else 0
 
 
 if __name__ == "__main__":
