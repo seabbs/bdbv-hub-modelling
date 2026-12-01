@@ -389,6 +389,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model is the reported checkpoint (Fine-tuning), at {{< meta results.training.reported >}} simulations, trained on simulations only.
     We report one fine-tuned model, as in the other studies: this checkpoint on the development rounds, and the model as we submitted it each round on the test rounds.
+    Each round's submission used a checkpoint released for that round, by default the newest saved checkpoint of the main fine-tuning run.
   - The hub's rounds before the fine-tuned model's first submission, on 1 December 2026, are the development rounds, scored retrospectively (@fig-design C).
     The rounds from its first submission are the test rounds, scored prospectively.
   - The development rounds set the settings of the random walk nowcast's copula (Baselines; Supporting Information, *Choices tuned on development data*).

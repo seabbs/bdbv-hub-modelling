@@ -17,7 +17,10 @@ source = "github"
 # `<hash>`) pins that release instead. Either way the adapter is checked
 # against the release's sha256sums.txt. The Fit store and the submission
 # resolve it once per run (`bdbvhub finetuned-checkpoint`,
-# BDBV_CHRONOS_FT), so all their jobs load one checkpoint.
+# BDBV_CHRONOS_FT), so all their jobs load one checkpoint. A hub
+# submission instead pins its round's release,
+# foundation-hub-submission-<reference date> (`task
+# workflow:release-hub-checkpoint`).
 hash = "latest"
 
 # A training segment folder, `<run>/train/n<N>`, for `source = "local"`.

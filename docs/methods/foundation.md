@@ -145,6 +145,7 @@ The first release, `chronos-ft-2c2b22a03107`, was trained from earlier code, so 
 - `chronos-main` names the main run's reported checkpoint, or its newest staged one while it trains (rule `promote_main`). The main run is `live_run` in `paper/workflow/config.yaml`.
 - `task workflow:release-chronos-main` uploads the record. Ablation runs never change it.
 - With no `chronos-main` record, the lookup fails rather than take another run's checkpoint.
+- A hub submission loads its round's own release, `foundation-hub-submission-<reference date>`, not `chronos-main` ([Submission workflow](../submission/workflow.md#fine-tuned-checkpoint)).
 - A checkpoint staged on this machine is read first, then its release (`BDBV_OUTPUT_SOURCE`: `local`, `release` or `local-then-release`, the default).
 - `source` in `finetune.toml` says where to read it from: `github` (the release), `huggingface` (a Hugging Face Hub repository at a pinned revision with the same files) or `local` (a training segment folder). A Hub copy keys the same stored fits as its release.
 

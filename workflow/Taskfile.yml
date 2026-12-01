@@ -251,9 +251,8 @@ tasks:
       vars: [ROUND]
     cmds:
       - >-
-        uv run python workflow/scripts/release_hub_checkpoint.py --round {{.ROUND}}
-        {{if .RUN}}--run {{.RUN}}{{end}}
-        {{if .CK}}--checkpoint {{.CK}}{{end}}
+        uv run python workflow/scripts/release_hub_checkpoint.py
+        --round {{.ROUND}}{{if .RUN}} --run {{.RUN}}{{end}}{{if .CK}} --checkpoint {{.CK}}{{end}}
         {{if eq (.REPLACE | default "0") "1"}}--replace{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
