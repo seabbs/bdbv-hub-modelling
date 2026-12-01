@@ -461,7 +461,9 @@ def test_hub_coverage_is_interval_bars_against_the_nominal_levels() -> None:
     fig = _hub("germany")
     ax = _axis(fig, "coverage:development:overall")
     assert ax.get_xlim() == (0, 1)
-    assert list(ax.get_xticks()) == [0.0, 0.5, 0.95]
+    # Ticks at 0, 0.5 and 1 stay apart in a narrow column; the
+    # nominal levels are the dashed lines.
+    assert list(ax.get_xticks()) == [0.0, 0.5, 1.0]
     nominal = sorted(
         float(ln.get_xdata()[0])
         for ln in ax.lines
