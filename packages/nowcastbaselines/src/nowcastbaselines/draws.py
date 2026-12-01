@@ -5,11 +5,11 @@ The walks and the nowcast draws pad their arrays to a few sizes
 (`nowcastutils.shapes.bucket`), so JAX compiles a program once for many
 dates. JAX draws a normal, uniform or gamma element from its flat index
 alone, so the first elements of a longer flat array are those of the
-shorter one. Its exact Poisson sampler is not: its rejection loop runs
-until every element is accepted and keeps the latest accepted draw, so
-an element's draw depends on how long the others take. `poisson` is
-that sampler (`jax.random.poisson`'s `method="exact"`) with the padding
-accepted from the start, so it gives the unpadded array's draws.
+shorter one. Its exact Poisson sampler keeps each element's first
+accepted draw, so it does too. `poisson` is that sampler
+(`jax.random.poisson`'s `method="exact"`) with the padding accepted from
+the start, so its rejection loop runs over the unpadded elements alone
+and it gives the unpadded array's draws.
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ def poisson(key: Array, lam: Array, real: Array) -> Array:
         where `real`, and 0 elsewhere.
     """
     lam = lam.astype(np.float32)
-    knuth = jnp.isnan(lam) | (lam < 10)
-    lam_knuth = lax.select(knuth, lam, jnp.zeros_like(lam))
+    knuth = ~jnp.isfinite(lam) | (lam < 10)
+    lam_knuth = lax.select(lam < 10, lam, jnp.zeros_like(lam))
     lam_rejection = lax.select(knuth, jnp.full_like(lam, 1e5), lam)
     result = lax.select(
         knuth,
@@ -104,7 +104,7 @@ def _rejection(key: Array, lam: Array, real: Array) -> Array:
         reject = (k < 0) | ((u_shifted < 0.013) & (v > u_shifted))
         accept2 = s <= t
         accept = accept1 | (~reject & accept2)
-        k_out = lax.select(accept, k, k_out)
+        k_out = lax.select(accept & ~accepted, k, k_out)
         accepted |= accept
         return i + 1, k_out, accepted, key
 
