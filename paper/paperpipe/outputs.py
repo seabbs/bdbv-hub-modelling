@@ -59,7 +59,6 @@ from paperfigs.results import (
 from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
-    HELD_OUT,
     HUB_OURS,
     OURS,
     VARIANTS,
@@ -158,8 +157,8 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 
 `results` is `paperfigs.results.ours_results` and a case study's `hub`
 `paperfigs.results.hub_results`; both show both of the study's chunks
-(`paperfigs.rows.CHUNKS`), the held-out one a greyed stand-in drawn
-from the development chunk in a development build and never in the
+(`paperfigs.rows.CHUNKS`), the second, while it has nothing, a greyed
+stand-in drawn from the first in a development build and never in the
 paper run. The SI
 figures are named for what they show and drawn by `_figures`."""
 
@@ -253,13 +252,13 @@ def own_rows(
     """Return the rows of the run's own chunks.
 
     A paper run's own chunks are the held-out ones and a development
-    build's the others (`paperfigs.rows.CHUNKS`). Rows without a `chunk`
+    build's the others, and both for a study none of whose chunks is
+    held out (`paperfigs.rows.shown_chunks`). Rows without a `chunk`
     column are all the run's own.
     """
     if "chunk" not in df.columns:
         return df
-    own = (HELD_OUT if held_out_run else DEVELOPMENT)[study]
-    return df.loc[df["chunk"].isin(own)]
+    return df.loc[df["chunk"].isin(shown_chunks(study, held_out_run))]
 
 
 def _figures(

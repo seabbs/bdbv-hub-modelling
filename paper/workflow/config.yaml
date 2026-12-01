@@ -212,12 +212,14 @@ nowcasts:
       - randomwalknowcast
       - foundation
       - foundation_zeroshot_baselinenowcast
+    # Ebola: what we submitted each round, with the final fine-tuned
+    # model over the fine-tuned model as submitted.
     ebola:
       - hub_ensemble
-      - randomwalknowcast
-      - renewalbvd
+      - randomwalknowcast_submitted
+      - renewal_submitted
+      - foundation_submitted
       - foundation
-      - foundation_zeroshot_baselinenowcast
   models:
     # The main nowcast and score figures of every study show the same five
     # models: the random walk nowcast, zero-shot Chronos-2 on complete
@@ -231,13 +233,15 @@ nowcasts:
       - foundation_zeroshot_baselinenowcast
       - foundation
     germany: *main_models
-    # The Ebola rounds add the renewal model issued to the hub each
-    # round. One fine-tuned model is shown, as in the other studies: the
-    # fine-tuned checkpoint on the development rounds, and the model as
-    # submitted each round in the test part.
+    # The Ebola rounds add what we submitted to the hub in real time:
+    # the random walk nowcast and the renewal model from the 7 Nov 2026
+    # round and the fine-tuned model from the 5 Dec 2026 round. The
+    # fine-tuned model is also the final checkpoint on every round.
     ebola:
+      - randomwalknowcast_submitted
+      - renewal_submitted
+      - foundation_submitted
       - randomwalknowcast
-      - renewalbvd
       - foundation_zeroshot_complete
       - foundation_zeroshot
       - foundation_zeroshot_baselinenowcast

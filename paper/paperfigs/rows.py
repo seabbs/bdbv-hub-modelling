@@ -14,8 +14,13 @@ Each study has time chunks (`CHUNKS`). A figure shows one or more of
 them, each a marker on the model's row: the first filled and the second
 open, joined by a thin line. The main text shows the held-out chunks
 (`HELD_OUT`) in a paper run and the development chunks in a development
-build (`shown_chunks`). A figure without scores keeps its rows and
-panels, empty.
+build (`shown_chunks`); no Ebola round is held out, so both its chunks
+are shown in either. A figure without scores keeps its rows and panels,
+empty.
+
+The Ebola rows are of two forecast types (`row_group`): real time, what
+we submitted to the hub and the hub's own models, and retrospective, our
+final models forecasting each round from its data afterwards.
 
 - `ours_figure`: the random walk nowcast and our Chronos-2 models,
   relative to the random walk nowcast (`OURS` in the main text; the
@@ -96,6 +101,7 @@ __all__ = [
     "OURS",
     "REFERENCE",
     "VARIANTS",
+    "group_rows",
     "hub_figure",
     "hub_models",
     "hub_rows",
@@ -104,6 +110,7 @@ __all__ = [
     "location_level",
     "ours_figure",
     "round_cover",
+    "row_group",
     "row_order",
     "shown_chunks",
 ]
@@ -135,14 +142,17 @@ random walk nowcast, and fine-tuned on real data. Those a study has no
 scores for are left out."""
 
 HUB_OURS: Final = (
+    "randomwalknowcast_submitted",
+    "renewal_submitted",
+    "foundation_submitted",
     "randomwalknowcast",
-    "renewalbvd",
     "foundation",
     "foundation_zeroshot_baselinenowcast",
 )
-"""Our models in the figure against the hub: the random walk nowcast, the
-renewal model submitted to the Ebola hub, the fine-tuned model and
-zero-shot Chronos-2 on the random walk nowcast as complete counts."""
+"""Our models in the figure against the hub: what we submitted to the
+Ebola hub (the random walk nowcast, the renewal model and the fine-tuned
+model), the random walk nowcast, the fine-tuned model and zero-shot
+Chronos-2 on the random walk nowcast as complete counts."""
 
 HUB_METHODS: Final[dict[str, str]] = {
     "germany": "common",
@@ -182,17 +192,28 @@ NATIONALS: Final = ("DE", "CD")
 CHUNKS: Final[dict[str, tuple[str, str]]] = {
     "synthetic": ("validation", "test"),
     "germany": ("development", "test"),
-    "ebola": ("development", "test"),
+    "ebola": ("retrospective", "prospective"),
 }
 """Each study's time chunks, in time order: the synthetic study's
 validation and test simulations, the German development and test
-periods, and the Ebola rounds before (development, retrospective) and
-from (test, prospective) the fine-tuned model's first submission."""
+periods, and the Ebola rounds before (retrospective) and from
+(prospective) the fine-tuned model's first submission."""
 
-HELD_OUT: Final[dict[str, tuple[str, ...]]] = {
+SEEN: Final = ("ebola",)
+"""Studies none of whose chunks is held out: every Ebola round is in
+every run."""
+
+LATER: Final[dict[str, tuple[str, ...]]] = {
     study: chunks[1:] for study, chunks in CHUNKS.items()
 }
-"""The chunks only the paper run scores: each study's second."""
+"""Each study's second chunk, which may have nothing yet."""
+
+HELD_OUT: Final[dict[str, tuple[str, ...]]] = {
+    study: () if study in SEEN else chunks[1:]
+    for study, chunks in CHUNKS.items()
+}
+"""The chunks only the paper run scores: each study's second, but for
+the studies in `SEEN`."""
 
 DEVELOPMENT: Final[dict[str, tuple[str, ...]]] = {
     study: tuple(c for c in chunks if c not in HELD_OUT[study])
@@ -200,10 +221,16 @@ DEVELOPMENT: Final[dict[str, tuple[str, ...]]] = {
 }
 """The chunks a development build scores: each study's first."""
 
-BOTH: Final = ("ebola",)
+BOTH: Final = SEEN
 """Studies whose main-text figures show both chunks in a paper run, as
-two markers on each row: the Ebola rounds are few, and those before the
-fine-tuned model's first submission are most of them."""
+two markers on each row: the studies in `SEEN`."""
+
+ROW_GROUPS: Final[dict[str, tuple[str, str]]] = {
+    "ebola": ("Real time (submitted)", "Retrospective"),
+}
+"""A study's groups of rows by forecast type, in row order: forecasts
+made in real time (our hub submissions and the hub's models) and our
+final models' forecasts of each round made afterwards."""
 
 _WIDTH_IN: Final = WIDTH_IN
 """Figure width in inches."""
@@ -258,8 +285,9 @@ def label_chunks(
         A key of `CHUNKS`.
     split : pandas.Timestamp, optional
         The first origin date of the study's second chunk: the first
-        German test date, or the first Ebola round the fine-tuned model
-        was submitted to. Without one every row is in the first chunk.
+        German test date, or the first prospective Ebola round, the
+        fine-tuned model's first submission. Without one every row is in
+        the first chunk.
         The synthetic study has no date split.
     held_out_run : bool
         Whether the run is the paper run, whose synthetic simulations
@@ -290,6 +318,36 @@ def shown_chunks(study: str, held_out_run: bool) -> tuple[str, ...]:
     if not held_out_run:
         return DEVELOPMENT[study]
     return CHUNKS[study] if study in BOTH else HELD_OUT[study]
+
+
+def row_group(model: str, study: str) -> str | None:
+    """Return a model's group of rows by forecast type, or None.
+
+    In a study of `ROW_GROUPS`: real time for our hub submissions
+    (`<model>_submitted`) and the hub's models, retrospective for our
+    other models. None in the other studies.
+    """
+    groups = ROW_GROUPS.get(study)
+    if groups is None:
+        return None
+    real = model.endswith("_submitted") or not _is_ours(model)
+    return groups[0] if real else groups[1]
+
+
+def group_rows(
+    order: Sequence[str], study: str
+) -> tuple[list[str], list[str] | None]:
+    """Return the rows grouped by forecast type and each row's group.
+
+    In a study of `ROW_GROUPS` the rows keep their order within each
+    group, real time first; elsewhere they are as given, with no group.
+    """
+    if study not in ROW_GROUPS:
+        return list(order), None
+    rank = {g: i for i, g in enumerate(ROW_GROUPS[study])}
+    groups = {m: str(row_group(m, study)) for m in order}
+    out = sorted(order, key=lambda m: rank[groups[m]])
+    return out, [groups[m] for m in out]
 
 
 def row_order(score: pd.Series, models: Sequence[str]) -> list[str]:
@@ -837,15 +895,16 @@ def _grid_figure(
     *,
     bold: Sequence[str] = (),
     handles: Sequence[Patch] = (),
+    study: str | None = None,
 ) -> Figure:
     """Lay the panels out in one row over the shared model rows.
 
-    The first panel names the models on its y axis. Each panel has a
-    letter and a short label above it. `handles` are drawn as a legend
-    below the grid (never of models).
+    The first panel names the models on its y axis, as `study` names
+    them. Each panel has a letter and a short label above it. `handles`
+    are drawn as a legend below the grid (never of models).
     """
     n = len(order)
-    names = [model_label(m) for m in order]
+    names = [model_label(m, study) for m in order]
     name_in = max(
         (
             _text_in(s, _SIZE["name"], "bold" if m in bold else "normal")
@@ -1253,7 +1312,10 @@ def ours_figure(
     ]
     stacked = style == "bars" and bool(rel) and "rel_dispersion" in rel[0]
     return _grid_figure(
-        order, panels, handles=_part_handles() if stacked else ()
+        order,
+        panels,
+        handles=_part_handles() if stacked else (),
+        study=study,
     )
 
 
@@ -1313,7 +1375,7 @@ def hub_figure(
         pooled = pd.concat(parts, ignore_index=True)
         models = hub_models(list(pooled["model"].unique()))
         rank = _relative(pooled, how).set_index("model")["value"]
-        order = row_order(rank, models)
+        order, _ = group_rows(row_order(rank, models), study)
         name = metric_of(pooled).upper()
     else:
         order, name = list(HUB_OURS)[::-1], "WIS"
@@ -1375,6 +1437,7 @@ def hub_figure(
         panels,
         bold=HUB_OURS,
         handles=_part_handles() if stacked else (),
+        study=study,
     )
 
 
@@ -1418,9 +1481,12 @@ def joint_figure(
             list(HUB_OURS)[::-1],
             [_Panel("rel", "Relative\nenergy score", 1.0, lambda _: None)],
             bold=HUB_OURS,
+            study=study,
         )
     overall = pooled.loc[pooled["horizon"].isna()].set_index("model")
-    order = row_order(overall["value"], hub_models(list(overall.index)))
+    order, _ = group_rows(
+        row_order(overall["value"], hub_models(list(overall.index))), study
+    )
     main = [
         t.loc[t["horizon"].isna()].set_index("model")["value"] for t in tables
     ]
@@ -1458,4 +1524,4 @@ def joint_figure(
             _Panel("rounds", "Rounds\nforecast", 1.3, rounds, slanted=True)
         )
     panels.append(_Panel("n", "Shared\nforecasts", 0.6, count))
-    return _grid_figure(order, panels, bold=HUB_OURS)
+    return _grid_figure(order, panels, bold=HUB_OURS, study=study)
