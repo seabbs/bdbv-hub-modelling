@@ -4717,14 +4717,7 @@ bdbvhub &lt;command&gt; --help
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/cli.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2057</span>
-<span class="normal">2058</span>
-<span class="normal">2059</span>
-<span class="normal">2060</span>
-<span class="normal">2061</span>
-<span class="normal">2062</span>
-<span class="normal">2063</span>
-<span class="normal">2064</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2064</span>
 <span class="normal">2065</span>
 <span class="normal">2066</span>
 <span class="normal">2067</span>
@@ -4869,7 +4862,25 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">2206</span>
 <span class="normal">2207</span>
 <span class="normal">2208</span>
-<span class="normal">2209</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">2209</span>
+<span class="normal">2210</span>
+<span class="normal">2211</span>
+<span class="normal">2212</span>
+<span class="normal">2213</span>
+<span class="normal">2214</span>
+<span class="normal">2215</span>
+<span class="normal">2216</span>
+<span class="normal">2217</span>
+<span class="normal">2218</span>
+<span class="normal">2219</span>
+<span class="normal">2220</span>
+<span class="normal">2221</span>
+<span class="normal">2222</span>
+<span class="normal">2223</span>
+<span class="normal">2224</span>
+<span class="normal">2225</span>
+<span class="normal">2226</span>
+<span class="normal">2227</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Run the command line interface.</span>
 
 <span class="sd">    Parameters</span>
@@ -4991,8 +5002,19 @@ bdbvhub &lt;command&gt; --help
     <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">"bvd"</span><span class="p">:</span>  <span class="c1"># pragma: no cover - network</span>
         <span class="k">return</span> <span class="n">_bvd</span><span class="p">(</span><span class="n">args</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">"finetuned-checkpoint"</span><span class="p">:</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">finetuned_checkpoint</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">finetuned_checkpoint</span><span class="p">,</span>
+            <span class="n">round_checkpoint</span><span class="p">,</span>
+        <span class="p">)</span>
 
+        <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">round</span><span class="p">:</span>
+            <span class="c1"># The round's own release, never another checkpoint.</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="n">round_checkpoint</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">round</span><span class="p">)</span><span class="o">.</span><span class="n">tag</span><span class="p">)</span>
+            <span class="k">except</span> <span class="p">(</span><span class="ne">LookupError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">)</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+                <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"error: </span><span class="si">{</span><span class="n">err</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">sys</span><span class="o">.</span><span class="n">stderr</span><span class="p">)</span>
+                <span class="k">return</span> <span class="mi">1</span>
+            <span class="k">return</span> <span class="mi">0</span>
         <span class="nb">print</span><span class="p">(</span><span class="n">finetuned_checkpoint</span><span class="p">()</span><span class="o">.</span><span class="n">hash</span><span class="p">)</span>
         <span class="k">return</span> <span class="mi">0</span>
     <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">command</span> <span class="o">==</span> <span class="s2">"hub-id"</span><span class="p">:</span>
@@ -5607,7 +5629,14 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">690</span>
 <span class="normal">691</span>
 <span class="normal">692</span>
-<span class="normal">693</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
+<span class="normal">693</span>
+<span class="normal">694</span>
+<span class="normal">695</span>
+<span class="normal">696</span>
+<span class="normal">697</span>
+<span class="normal">698</span>
+<span class="normal">699</span>
+<span class="normal">700</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build the argument parser.</span>
 
 <span class="sd">    Returns</span>
@@ -5986,10 +6015,17 @@ bdbvhub &lt;command&gt; --help
         <span class="n">help</span><span class="o">=</span><span class="s2">"Defaults to every real backtest vintage."</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">sub</span><span class="o">.</span><span class="n">add_parser</span><span class="p">(</span>
+    <span class="n">ftc</span> <span class="o">=</span> <span class="n">sub</span><span class="o">.</span><span class="n">add_parser</span><span class="p">(</span>
         <span class="s2">"finetuned-checkpoint"</span><span class="p">,</span>
         <span class="n">help</span><span class="o">=</span><span class="s2">"Print the fine-tuned checkpoint's settings hash, for "</span>
-        <span class="s2">"BDBV_CHRONOS_FT."</span><span class="p">,</span>
+        <span class="s2">"BDBV_CHRONOS_FT. With --round, print that hub round's release "</span>
+        <span class="s2">"foundation-hub-submission-&lt;date&gt; instead, failing if it is "</span>
+        <span class="s2">"missing."</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--round"</span><span class="p">,</span>
+        <span class="n">default</span><span class="o">=</span><span class="s2">""</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"A hub round's reference date (YYYY-MM-DD)."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">hid</span> <span class="o">=</span> <span class="n">sub</span><span class="o">.</span><span class="n">add_parser</span><span class="p">(</span>
         <span class="s2">"hub-id"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Print the hub model id that submissions use."</span>
