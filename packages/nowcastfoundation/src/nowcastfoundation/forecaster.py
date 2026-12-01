@@ -34,6 +34,7 @@ import hashlib
 import http.client
 import json
 import logging
+import math
 import os
 import shutil
 import tempfile
@@ -141,7 +142,6 @@ SOURCES: Final = ("weekly", "daily", "3day")
 blocks bin them (`finetune.BINNED`, `finetune.aggregate_triangle`)."""
 
 log = logging.getLogger(__name__)
-"""Progress of a forecast, a few lines each, for a submission's live log."""
 
 FROM_DATA: Final = "data"
 """The source of a model that reads its cadence from each task
@@ -1507,8 +1507,7 @@ def _native(
 
     At Chronos-2's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
-    `known` are read from it; the rest are predicted together, with
-    `report` told of each pass (`_predict`).
+    `known` are read from it; the rest are predicted together.
     """
     keys = [group_key(g, horizon, levels) for g in groups]
     at = np.asarray(
@@ -1533,7 +1532,7 @@ def _passes_logged(what: str) -> Callable[[int, int], None]:
     start = time.monotonic()
 
     def report(k: int, n: int) -> None:
-        if n > 1 and (k % -(-n // 5) == 0 or k == n):
+        if n > 1 and (k % math.ceil(n / 5) == 0 or k == n):
             log.info(
                 "%s: pass %d of %d done, %.0f s",
                 what,
