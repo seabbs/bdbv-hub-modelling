@@ -108,6 +108,8 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
     assert jobs["realdata_blocks_germany"] == 1
     assert jobs["realdata_blocks_bdbv"] == 1
     assert jobs["realdata_blocks_sierra_leone"] == 1
+    # The Sierra Leone line list is in the repository, not fetched.
+    assert "sierra_leone_linelist" not in jobs
     assert jobs["train_real"] == len(prefixes)
     # Scored on the German development half as every run's checkpoints.
     assert jobs["score_run_germany"] == len(prefixes)
@@ -132,6 +134,10 @@ def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
     assert "--realdata" in blocks
     # Every real dataset's blocks: German, BDBV and Sierra Leone.
     assert all("real/sierra-leone.pkl" in s for s in shells)
+    cut = _jobs_of(out, "realdata_blocks_sierra_leone")[0]["shell"]
+    assert (
+        "blocks data/sierra-leone-ebola/ebola_sierra_leone_2014_2016.csv" in cut
+    )
     _, found = _found()
     assert runs.real_blocks(found["realdata"]).keys() == {
         "germany",
