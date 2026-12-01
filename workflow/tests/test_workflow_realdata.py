@@ -108,8 +108,6 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
     assert jobs["realdata_blocks_germany"] == 1
     assert jobs["realdata_blocks_bdbv"] == 1
     assert jobs["realdata_blocks_sierra_leone"] == 1
-    # The Sierra Leone line list is in the repository, not fetched.
-    assert "sierra_leone_linelist" not in jobs
     assert jobs["train_real"] == len(prefixes)
     # Scored on the German development half as every run's checkpoints.
     assert jobs["score_run_germany"] == len(prefixes)

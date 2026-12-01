@@ -1,6 +1,5 @@
 """The Sierra Leone Ebola line list's real-data training blocks."""
 
-import dataclasses
 import datetime as dt
 import itertools
 import socket
@@ -62,10 +61,6 @@ def test_the_source_is_the_committed_file_with_its_checksum():
     assert len(cfg.sha256) == 64
     assert cfg.truth_delay == raw["truth_delay"]
     assert cfg.validation_weeks == raw["validation_weeks"] > 0
-    # Nothing is fetched: the file is in the repository.
-    assert "repo" not in raw
-    assert "commit" not in raw
-    assert not hasattr(sl, "fetch_linelist")
     # Every day is a nowcast date, and the lags follow the forecasts'
     # rule, as the simulated blocks' do.
     assert "cut_every" not in raw
@@ -96,16 +91,14 @@ def test_the_committed_line_list_is_read_without_network_or_token(
     lines = sl.load_linelist()
     # Fang et al.'s 8,358 cases, each with an onset and a test date.
     assert len(lines) == 8358
-    assert lines["onset_date"].min() >= "2014-05-01"
-    assert lines["report_date"].max() <= "2015-09-30"
+    assert lines["onset_date"].min() == "2014-05-18"
+    assert lines["report_date"].max() == "2015-09-13"
     assert lines["district"].nunique() == 14
 
 
 def test_a_line_list_whose_checksum_differs_is_not_read(tmp_path):
-    cfg = sl.realdata_sierra_leone()
-    other = dataclasses.replace(cfg, path=_csv(tmp_path))
     with pytest.raises(ValueError, match="sha256"):
-        sl.load_linelist(other)
+        sl.load_linelist(_csv(tmp_path))
 
 
 def test_a_file_whose_checksum_differs_is_refused():

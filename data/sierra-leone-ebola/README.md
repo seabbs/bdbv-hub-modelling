@@ -74,7 +74,7 @@ Check the PNAS terms before reuse beyond this project.
 ## Checksum
 
 SHA-256 `c3e91b3ca90245fc55da04524976ac2b66fda1995ff476b173d23cdff159f249`, recorded as `sha256` in `[realdata_sierra_leone]` of `packages/nowcastfoundation/config/finetune.toml`.
-`bdbvhub.sierra_leone_blocks` checks the file against it before reading.
+`bdbvhub.sierra_leone_blocks` and `workflow/scripts/sim_report.py delays` check the file against it before reading.
 
 ## Use
 
