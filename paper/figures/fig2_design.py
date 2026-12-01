@@ -20,10 +20,10 @@ The panels are:
   models, framed together;
 - C, how the models are used: each model of panels A and B is drawn
   once, so its links in its colour run down the gutter between them,
-  through what it is given (complete counts, a nowcast as complete
-  counts or the reporting triangle), to the studies it is run in
-  (held-out simulations, the German nowcast hub and the Ebola
-  forecasting hub). Bars split the held-out simulations into
+  through what it is given (complete counts, the baseline nowcast's
+  median as complete counts or the reporting triangle), to the studies
+  it is run in (held-out simulations, the German nowcast hub and the
+  Ebola forecasting hub). Bars split the held-out simulations into
   validation and test sets, with their sizes, the German data into
   development and test periods, and the Ebola rounds into the
   retrospective development rounds and the prospective test rounds from
@@ -148,7 +148,8 @@ def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
 
 # Cell styles of the small blocks, as Figure 1's: a complete count, a
 # day to forecast, a count reported so far, no release at that lag, not
-# yet reported, and a nowcast day, drawn from the random walk nowcast.
+# yet reported, and a nowcast day, the median of the baseline nowcast
+# that starts the random walk nowcast.
 _RW_SOFT = "#fbdccd"
 CELL_STYLES = {
     "final": (CELL, "white", None),
@@ -350,8 +351,8 @@ RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
 
 # Panel C: what each model is given, a name, a note and a small block of
 # seven days with the latest data on day 6, as in Figure 1B: the latest
-# counts taken as complete; the complete days then the random walk
-# nowcast's drawn days, from the last complete day (day 3) to the latest
+# counts taken as complete; the complete days then the median of the
+# baseline nowcast, from the last complete day (day 3) to the latest
 # data, given as complete counts; and the target with its lag series,
 # reported so far up to the ragged edge.
 _COLS, _LATEST, _LAST = 7, 6, 3
@@ -363,8 +364,8 @@ INPUTS = (
         [["final" if c <= _LATEST else "future" for c in range(1, _COLS + 1)]],
     ),
     (
-        "Nowcast",
-        ["random walk draws", "as complete counts"],
+        "Baseline nowcast",
+        ["median as", "complete counts"],
         [
             [
                 "final"
