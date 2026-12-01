@@ -329,59 +329,60 @@ def _backtest():
     return pd.concat(parts, ignore_index=True)
 
 
-def test_issued_rounds_replace_the_backtest_and_earlier_rounds_keep_it():
-    backtest, issued = ebola.choose_sources(_backtest(), _issued(), None)
-    table = ebola.source_table(backtest, issued).set_index(["round", "model"])
+def test_the_backtest_gives_its_models_every_round():
+    # Our models' retrospective forecasts are the release backtest's on
+    # every round: an issued copy of a backtest model never replaces it.
+    renewal = _hub_rows("renewal", "2026-11-07", 6).assign(source="release")
+    issued = pd.concat([_issued(), renewal], ignore_index=True)
+    backtest, kept = ebola.choose_sources(_backtest(), issued)
+    pd.testing.assert_frame_equal(backtest, _backtest())
+    # Models the backtest lacks, the renewal variants, stay as issued.
+    assert set(kept["model"]) == {"renewal"}
+    table = ebola.source_table(backtest, kept).set_index(["round", "model"])
     src = table["source"]
-    first = pd.Timestamp("2026-10-31")
-    r07, r14 = pd.Timestamp("2026-11-07"), pd.Timestamp("2026-11-14")
-    # Before the first issued round, every model is retrospective.
+    r07 = pd.Timestamp("2026-11-07")
     for m in ("randomwalknowcast", "randomwalk", "foundation"):
-        assert src[(first, m)] == "backtest"
-    assert src[(r07, "randomwalknowcast")] == "hub"
-    assert src[(r07, "randomwalk")] == "release"
-    # A round with no release leaves an unsubmitted model out, not to the
-    # backtest.
-    assert src[(r14, "randomwalknowcast")] == "hub"
-    assert (r14, "randomwalk") not in src.index
-    # Models no round issues stay on the backtest.
-    assert src[(r14, "foundation_zeroshot")] == "backtest"
-
-
-def test_the_fine_tuned_model_stays_retrospective_until_its_start():
-    backtest, issued = ebola.choose_sources(_backtest(), _issued(), None)
-    src = ebola.source_table(backtest, issued).set_index(["round", "model"])
-    assert src.loc[(pd.Timestamp("2026-11-07"), "foundation"), "source"] == (
-        "backtest"
-    )
-    assert "foundation" not in set(issued["model"])
-    # What the round issued under its name is the model as released.
-    released = issued.loc[issued["model"] == ebola.RELEASED]
-    assert set(released["origin_date"]) == {pd.Timestamp("2026-11-07")}
-    assert set(released["value"]) == {7}
-
-
-def test_the_fine_tuned_model_counts_as_issued_from_its_start():
-    start = pd.Timestamp("2026-11-07")
-    backtest, issued = ebola.choose_sources(_backtest(), _issued(), start)
-    src = ebola.source_table(backtest, issued).set_index(["round", "model"])
-    assert src.loc[(start, "foundation"), "source"] == "release"
-    assert ebola.RELEASED not in set(issued["model"])
-    # Before the start, the backtest; from it, no backtest round either.
-    assert src.loc[(pd.Timestamp("2026-10-31"), "foundation"), "source"] == (
-        "backtest"
-    )
-    assert (pd.Timestamp("2026-11-14"), "foundation") not in src.index
+        assert src[(r07, m)] == "backtest"
+    assert src[(r07, "renewal")] == "release"
 
 
 def test_no_model_and_round_comes_from_both_the_backtest_and_issued():
-    for start in (None, pd.Timestamp("2026-11-07")):
-        backtest, issued = ebola.choose_sources(_backtest(), _issued(), start)
-        rounds = backtest["origin_date"].map(ebola.round_of)
-        old = set(zip(backtest["model"], rounds, strict=True))
-        new = set(zip(issued["model"], issued["origin_date"], strict=True))
-        assert not old & new
-        # Every issued row is kept once.
-        assert not issued.duplicated(
-            ["model", "location", "origin_date", "target_date", "sample_id"]
-        ).any()
+    backtest, issued = ebola.choose_sources(_backtest(), _issued())
+    rounds = backtest["origin_date"].map(ebola.round_of)
+    old = set(zip(backtest["model"], rounds, strict=True))
+    new = set(zip(issued["model"], issued["origin_date"], strict=True))
+    assert not old & new
+
+
+def test_our_hub_submissions_are_their_own_rows(tmp_path):
+    # What each of our hub ids sent, in the rounds the ledger records,
+    # named as submitted, whatever model went out under it.
+    hub = pd.concat(
+        [
+            _hub_rows("seabbs-foundation", "2026-12-05", 7),
+            _hub_rows("seabbs-renewal", "2026-11-07", 2),
+            _hub_rows("seabbs-rwnowcast", "2026-11-07", 3),
+            _hub_rows("seabbs-rwnowcast", "2026-10-31", 9),
+            _hub_rows("team-a", "2026-11-07", 1),
+        ],
+        ignore_index=True,
+    )
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [
+            ("2026-12-05", "seabbs-foundation", "foundation", "foundation"),
+            ("2026-11-07", "seabbs-renewal", "randomwalknowcast", "renewal"),
+            ("2026-11-07", "seabbs-rwnowcast", "randomwalknowcast", ""),
+        ],
+    )
+    got = ebola.submitted_samples(hub, ledger)
+    by = got.groupby("model")["value"].agg(set).to_dict()
+    assert by == {
+        "foundation_submitted": {7.0},
+        "renewal_submitted": {2.0},
+        "randomwalknowcast_submitted": {3.0},
+    }
+    # A round the ledger does not record is left out.
+    assert pd.Timestamp("2026-10-31") not in set(got["origin_date"])
+    # Without a ledger, every file of our hub ids is a submission.
+    assert len(ebola.submitted_samples(hub, None)) == 8
