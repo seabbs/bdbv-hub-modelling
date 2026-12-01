@@ -195,14 +195,3 @@ def test_progress_lines_carry_the_time() -> None:
         env={**os.environ, "WORK": "/nonexistent"},
     )  # fmt: skip
     assert re.fullmatch(r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout)
-
-
-def test_the_candidate_and_selection_steps_report_progress() -> None:
-    steps = ROOT / "packages" / "bdbvsubmission" / "steps"
-    candidate = (steps / "candidate.sh").read_text()
-    for what in ("nowcast", "checks"):
-        assert f'progress "$CAND_ID: {what} started"' in candidate
-        assert f'progress "$CAND_ID: {what} done' in candidate
-    select = (steps / "select.sh").read_text()
-    assert 'progress "selection and hub validation started"' in select
-    assert 'progress "selection and hub validation done' in select

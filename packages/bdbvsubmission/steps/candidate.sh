@@ -100,8 +100,12 @@ else
   note "Fit took $(( SECONDS - start )) s."
 fi
 
-progress "$CAND_ID: nowcast started"
 nowcast_start=$SECONDS
+if $unfitted || $fit_ok; then
+  progress "$CAND_ID: nowcast started"
+else
+  progress "$CAND_ID: nowcast skipped, no fit"
+fi
 if $unfitted; then
   cli nowcast --model "$model" --vintage "$AS_OF" \
     --reference-date "$REFERENCE_DATE" \
@@ -112,7 +116,9 @@ elif $fit_ok; then
     --out "$out/submission" \
     || echo "::warning::nowcast for $CAND_ID failed"
 fi
-progress "$CAND_ID: nowcast done, $(( SECONDS - nowcast_start )) s"
+if $unfitted || $fit_ok; then
+  progress "$CAND_ID: nowcast done, $(( SECONDS - nowcast_start )) s"
+fi
 sub=$(find "$out/submission" -name '*.csv' 2> /dev/null | sort | head -n 1)
 
 progress "$CAND_ID: checks started"

@@ -390,7 +390,6 @@ def _predict(
     batches; a pass that runs out of memory is split in two. With the
     series bias each pass carries its groups' rows' places and parents,
     kept apart (`series_bias.batch_rows`), as in held-out losses.
-    `report`, if given, is called with `(k, n)` after pass `k` of `n`.
     """
     import torch
 

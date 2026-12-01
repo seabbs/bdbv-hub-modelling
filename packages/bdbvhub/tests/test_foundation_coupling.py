@@ -305,7 +305,46 @@ def test_a_forecast_logs_its_progress_and_draws_the_same(
     assert re.search(rf"\d+ places, {n_views} views, \d+ series", text)
     assert re.search(r"copula: forecasting \d+ earlier releases", text)
     assert re.search(r"copula: earlier releases forecast in \d", text)
-    assert re.search(r"copula: (gaussian|schaake) chosen by energy", text)
+    assert re.search(
+        r"copula: \w+ chosen by (energy|fallback) over \d+ releases", text
+    )
+    # The forward passes' progress, a few of them.
+    assert re.search(r"copula: pass \d+ of \d+ done", text)
+    assert re.search(r"Chronos-2: pass \d+ of \d+ done", text)
     assert re.search(r"draws done in \d+\.\d s", text)
-    # A few lines a forecast, none per series.
+    # A few lines a forecast, none per series or view.
     assert len(lines) <= 20
+
+
+def test_the_pass_report_logs_about_five_passes(
+    caplog: pytest.LogCaptureFixture,
+):
+    report = foundation._passes_logged("x")
+    with caplog.at_level(logging.INFO, logger=foundation.__name__):
+        for k in range(1, 13):
+            report(k, 12)
+        report(1, 1)
+    done = [
+        int(m.group(1))
+        for r in caplog.records
+        if (m := re.match(r"x: pass (\d+) of 12 done", r.getMessage()))
+    ]
+    assert done == [3, 6, 9, 12]
+    assert len(caplog.records) == 4
+
+
+def test_predict_reports_each_pass(monkeypatch: pytest.MonkeyPatch):
+    from nowcastfoundation.backends import chronos2
+
+    monkeypatch.setattr(chronos2, "pass_budget", lambda _device: (2, None))
+    groups = [{"target": np.full((2, 20), float(i + 1))} for i in range(3)]
+    seen: list[tuple[int, int]] = []
+    out = foundation._predict(
+        _Pipeline(),
+        groups,
+        3,
+        np.asarray(_Pipeline.quantiles),
+        lambda k, n: seen.append((k, n)),
+    )
+    assert len(out) == 3
+    assert seen == [(1, 3), (2, 3), (3, 3)]

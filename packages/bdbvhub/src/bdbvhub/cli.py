@@ -131,7 +131,6 @@ from nowcastutils.hierarchy import is_zone
 __all__ = ["build_parser", "chunk", "host_devices", "main", "paper_backtest"]
 
 log = logging.getLogger(__name__)
-"""A command's progress, for a submission's live log."""
 
 _ABBR_HELP = (
     "Hub model abbreviation. Defaults to `randomwalk` for random walk and "
@@ -1403,12 +1402,13 @@ def _hub_forecast(
         loaded = get_model(str(model))
         checkpoint = getattr(loaded, "checkpoint", None)
         if checkpoint is not None:
-            adapter = dict(checkpoint.sha256).get("adapter_model.safetensors")
+            from nowcastfoundation.forecaster import ADAPTER_FILES
+
             log.info(
                 "%s: checkpoint %s, adapter SHA-256 %s",
                 model,
                 checkpoint.tag,
-                (adapter or "unknown")[:12],
+                dict(checkpoint.sha256)[ADAPTER_FILES[1]][:12],
             )
         samples = loaded.forecast(task)
         log.info("%s: forecast done in %.1f s", model, time.monotonic() - start)
