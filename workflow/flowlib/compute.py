@@ -36,10 +36,8 @@ The coordinator's rsync must be GNU rsync 3.1 or later
 
 Freed cores go to the waiting job of highest priority, in one order:
 
-1. the trainers (`TRAIN_PRIORITY`, each run a fraction above it in
-   turn, `Training.trainer_priority`; a run trains to its last
-   checkpoint before the run after it starts, `Training.run_before`),
-   so a GPU never waits, then the
+1. the trainers (`TRAIN_PRIORITY`, `Training.trainer_priority`; runs
+   in turn, `Training.run_before`), so a GPU never waits, then the
    quick hand-offs that unblock other work (`HANDOFF_PRIORITY`): the
    copies of the batches it reads into the run, and a checkpoint's
    verification and release, which its BDBV check needs;
@@ -580,6 +578,26 @@ def state_dir(checkout: str | Path | None = None) -> Path:
     if os.environ.get("REMOTE_STATE"):
         return Path(os.environ["REMOTE_STATE"])
     return Path(checkout or localconfig.ROOT) / "output" / "compute"
+
+
+def trainer_gpus(
+    cfg: Mapping[str, str], checkout: str | Path = localconfig.ROOT
+) -> int:
+    """Return the GPUs the trainers share: as many runs train at once.
+
+    Under `ssh`, the pool's (`budgets.json` in `state_dir`): the `train`
+    group's worker's if `WORKER_GROUPS` places it, else every worker's.
+    Otherwise, or before the pool is known, this machine's
+    (`machine.gpu_slots`).
+    """
+    known = state_dir(checkout) / "budgets.json"
+    if mode(cfg, checkout) == "ssh" and known.is_file():
+        budgets = json.loads(known.read_text())
+        train = groups(cfg, list(budgets)).get("train")
+        if train in budgets:
+            return max(1, int(budgets[train]["gpu"]))
+        return max(1, sum(int(b["gpu"]) for b in budgets.values()))
+    return machine.gpu_slots(cfg)
 
 
 def args(

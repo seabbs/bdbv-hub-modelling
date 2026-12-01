@@ -1,3 +1,4 @@
+import dataclasses
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -273,11 +274,13 @@ def test_a_seed_file_with_validation_or_test_seeds_fails(
             bad.training_seeds("x")
 
 
-def _three_runs(tmp_path: Path, gpus: str = "") -> training.Training:
+def _three_runs(
+    tmp_path: Path, gpus: str = "", order: tuple[str, ...] = ("a", "b", "c")
+) -> training.Training:
     cfg = runs.load_config()
     run = {"prefixes": [100, 200], "outbreaks": 200}
     cfg["runs"] = {name: dict(run) for name in ("a", "b", "c")}
-    cfg["train_runs"] = ["a", "b", "c"]
+    cfg["train_runs"] = list(order)
     local = {
         "ROOT": str(tmp_path),
         "HOST_NAME": "box",
@@ -295,32 +298,50 @@ def _final(t: training.Training, run: str) -> str:
     return f"{t.train_dir(run)}/n200/settings.json"
 
 
+def _before(t: training.Training, run: str, n: str = "100") -> str | None:
+    return t.segment_inputs(SimpleNamespace(run=run, n=n)).get("before")
+
+
+@pytest.fixture
+def no_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        training.Training, "segment_seeds", lambda _self, _run, _n: []
+    )
+
+
+@pytest.mark.usefixtures("no_batches")
 def test_with_one_gpu_a_run_trains_after_the_run_before_it_finishes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     t = _three_runs(tmp_path)
-    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
-    # The first run waits on no other run.
-    assert "before" not in t.segment_inputs(SimpleNamespace(run="a", n="100"))
-    # Every unsaved segment of a later run waits on the final checkpoint
-    # of the run before it, so the GPU trains one run to its end first.
-    for n in ("100", "200"):
-        got = t.segment_inputs(SimpleNamespace(run="b", n=n))
-        assert got["before"] == _final(t, "a")
-    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
-    assert got["before"] == _final(t, "b")
+    assert _before(t, "a") is None
+    assert _before(t, "b", "100") == _before(t, "b", "200") == _final(t, "a")
+    assert _before(t, "c") == _final(t, "b")
 
 
-def test_with_two_gpus_two_runs_train_at_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("no_batches")
+def test_runs_wait_in_train_runs_order(tmp_path: Path) -> None:
+    t = _three_runs(tmp_path, order=("c", "a", "b"))
+    assert _before(t, "c") is None
+    assert _before(t, "a") == _final(t, "c")
+    assert _before(t, "b") == _final(t, "a")
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_with_two_gpus_two_runs_train_at_once(tmp_path: Path) -> None:
     t = _three_runs(tmp_path, gpus="0,1")
-    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
-    for run in ("a", "b"):
-        got = t.segment_inputs(SimpleNamespace(run=run, n="100"))
-        assert "before" not in got
-    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
-    assert got["before"] == _final(t, "a")
+    assert _before(t, "a") is None
+    assert _before(t, "b") is None
+    assert _before(t, "c") == _final(t, "a")
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_a_run_on_real_data_alone_is_not_in_the_order(tmp_path: Path) -> None:
+    t = _three_runs(tmp_path)
+    b = t.runs["b"]
+    t.runs["b"] = dataclasses.replace(b, ft={**b.ft, "data": "real"})
+    assert _before(t, "b") is None
+    assert _before(t, "c") == _final(t, "a")
 
 
 def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
@@ -331,11 +352,38 @@ def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
     assert t.segment_inputs(SimpleNamespace(run="b", n="100")) == {}
 
 
-def test_on_a_cluster_no_run_waits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.usefixtures("no_batches")
+def test_on_a_cluster_no_run_waits(tmp_path: Path) -> None:
     t = _three_runs(tmp_path)
     t.local = {**t.local, "COMPUTE": "slurm"}
-    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
-    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
-    assert "before" not in got
+    assert _before(t, "c") is None
+
+
+@pytest.mark.usefixtures("no_batches")
+@pytest.mark.parametrize(
+    ("groups", "waits_on"), [("", None), ("train=g1", "a")]
+)
+def test_over_ssh_runs_share_the_pool_s_gpus(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    groups: str,
+    waits_on: str | None,
+) -> None:
+    import json
+
+    state = tmp_path / "state"
+    state.mkdir()
+    budget = {"cores": 8, "mem_mb": 1000}
+    (state / "budgets.json").write_text(
+        json.dumps({"g1": {**budget, "gpu": 1}, "g2": {**budget, "gpu": 1}})
+    )
+    monkeypatch.setenv("REMOTE_STATE", str(state))
+    t = _three_runs(tmp_path)
+    t.local = {
+        **t.local,
+        "COMPUTE": "ssh",
+        "WORKERS": "g1=h1:/r:/c g2=h2:/r:/c",
+        "WORKER_GROUPS": groups,
+    }
+    # Both workers' GPUs, or only the train group's worker's one.
+    assert _before(t, "b") == (_final(t, waits_on) if waits_on else None)
