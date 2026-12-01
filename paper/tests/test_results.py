@@ -427,3 +427,156 @@ def test_pick_shown_prefers_simulations_every_model_forecast() -> None:
     partial = fc["location"].isin(sims[2:]) & (fc["model"] == "foundation")
     shown = pick_shown(fc.loc[~partial], study="synthetic", seed=3, n_series=2)
     assert {row.location for row in shown["validation"]} == set(sims[:2])
+
+
+# --------------------------------------------------------------------------
+# One cut-off per synthetic panel
+
+
+def test_pick_shown_gives_a_synthetic_row_one_cut_off() -> None:
+    fc, _ = dummy_study("synthetic", seed=2, n_samples=5)
+    shown = pick_shown(fc, study="synthetic", seed=1)
+    rows = [row for part in shown.values() for row in part]
+    assert rows
+    assert all(len(row.origins) == 1 for row in rows)
+    labels = [row.label for part in shown.values() for row in part]
+    assert len(set(labels)) == len(labels)
+
+
+def test_pick_shown_fills_rows_from_simulations_every_model_forecast() -> None:
+    fc, _ = dummy_study("synthetic", seed=2, n_samples=5)
+    fc = fc.loc[fc["model"].isin(["randomwalknowcast", "foundation"])]
+    fc = fc.loc[fc["location"].isin(["sim01", "sim02"])]
+    # Only one simulation has both models' forecasts.
+    partial = (fc["location"] == "sim02") & (fc["model"] == "foundation")
+    shown = pick_shown(fc.loc[~partial], study="synthetic", seed=3)
+    rows = [row for part in shown.values() for row in part]
+    assert len(rows) == 3
+    assert {row.location for row in rows} == {"sim01"}
+    assert len({row.origins for row in rows}) == 3
+
+
+def test_synthetic_panels_run_from_eight_weeks_before_the_cut_off(
+    case,
+) -> None:
+    study = case[0]
+    if study != "synthetic":
+        pytest.skip("the case studies are drawn on dates")
+    fig = _ours(case)
+    panels = [_axis(fig, g) for g in _gids(fig, "forecast:")]
+    panels = [ax for ax in panels if ax.lines]
+    assert panels
+    limits = {tuple(round(v, 6) for v in ax.get_xlim()) for ax in panels}
+    assert len(limits) == 1
+    low, high = limits.pop()
+    assert -9 < low <= -8
+    assert 3 <= high < 4
+    for ax in panels:
+        truth = next(ln for ln in ax.lines if ln.get_gid() == "truth")
+        assert min(truth.get_xdata()) <= -7
+        # Each panel has one cut-off.
+        assert [ln.get_gid() for ln in ax.lines].count("origin") == 1
+    words = [t.get_text() for t in _texts(fig)]
+    assert "Weeks from the cut-off" in words
+    plt.close(fig)
+
+
+def test_forecast_axes_follow_intervals_not_single_trajectories() -> None:
+    study = "ebola"
+    fc, obs = dummy_study(study, seed=2, n_samples=40)
+    truth = rolling_truth(obs, delay_days=DELAY[study])
+    # One trajectory of every forecast runs far above the rest.
+    spike = fc["sample_id"] == fc["sample_id"].max()
+    fc = fc.assign(value=fc["value"].where(~spike, fc["value"] * 1e3))
+    shown = pick_shown(fc, study=study, national="CD", seed=1)
+    with theme():
+        fig = ours_results(
+            score_forecasts(fc), fc, obs, truth, shown, study=study
+        )
+    ax = _axis(fig, "forecast:development:0:randomwalknowcast")
+    paths = [ln for ln in ax.lines if str(ln.get_gid()).startswith("path:")]
+    origins = [ln.get_gid() for ln in ax.lines].count("origin")
+    assert len(paths) == 10 * origins
+    upper = max(
+        float(p.vertices[:, 1].max())
+        for c in ax.collections
+        if str(c.get_gid()).startswith("interval:")
+        for p in c.get_paths()
+    )
+    assert ax.get_ylim()[1] <= 1.1 * upper
+    plt.close(fig)
+
+
+# --------------------------------------------------------------------------
+# The hub figure's key and axes
+
+
+def test_hub_key_names_only_the_chunks_drawn(ebola_crps) -> None:
+    with theme():
+        fig = hub_results(ebola_crps["scores"], study="ebola")
+    key = [t.get_text() for t in fig.legends[0].get_texts()]
+    assert "Development" in key
+    assert "Test" not in key
+    plt.close(fig)
+
+
+@pytest.mark.parametrize("study", ["germany", "ebola"])
+def test_hub_ticks_are_labelled_round_ratios_and_nominal_levels(study) -> None:
+    data = _study(study)
+    with theme():
+        fig = hub_results(data["scores"], study=study, split=SPLITS[study])
+    fig.canvas.draw()
+    ratios = [_axis(fig, g) for g in ["rows", *_gids(fig, "level:")]]
+    assert len({tuple(ax.get_xlim()) for ax in ratios}) == 1
+    for ax in ratios:
+        assert ax.get_xscale() == "log"
+        low, high = ax.get_xlim()
+        ticks = [t for t in ax.get_xticks() if low <= t <= high]
+        assert 1.0 in ticks
+        assert set(ticks) <= {
+            0.01,
+            0.02,
+            0.05,
+            0.1,
+            0.2,
+            0.5,
+            1,
+            2,
+            5,
+            10,
+            20,
+            50,
+            100,
+        }
+        assert not ax.xaxis.get_minorticklocs().size
+    for gid in _gids(fig, "coverage_"):
+        ax = _axis(fig, gid)
+        nominal = float(gid.split("_")[1]) / 100
+        assert list(ax.get_xticks()) == [0.0, nominal]
+        assert ax.get_xlim()[0] <= 0.0
+        assert ax.get_xlim()[1] >= 1.0
+    for ax in [*ratios, *[_axis(fig, g) for g in _gids(fig, "coverage_")]]:
+        low, high = ax.get_xlim()
+        for tick in ax.xaxis.get_major_ticks():
+            if low <= tick.get_loc() <= high:
+                assert tick.label1.get_visible()
+                assert tick.label1.get_text()
+    plt.close(fig)
+
+
+def test_the_summary_says_which_horizons_are_scored(tmp_path) -> None:
+    from paperpipe.outputs import score_tables
+    from paperpipe.summary import study_summary
+
+    data = _study("ebola")
+    scores = data["scores"].loc[data["scores"]["horizon"].isin([-3, -2])]
+    places = data["forecasts"]["location"].unique()
+    locations = pd.DataFrame({"location": places, "delay_days": 42})
+    main = tmp_path / "main"
+    score_tables("ebola", scores, locations, main, tmp_path / "si")
+    scored = pd.read_csv(main / "ebola-scored.csv")
+    meta = {"study": "ebola", "source": "dummy"}
+    table = pd.read_csv(main / "ebola-scores.csv")
+    summary = study_summary(meta, table, dates=scored)
+    assert summary["scored_horizons"] == "\N{MINUS SIGN}3 to \N{MINUS SIGN}2"
+    assert study_summary(meta, table)["scored_horizons"] == "pending"
