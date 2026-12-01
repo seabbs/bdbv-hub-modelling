@@ -217,6 +217,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
 
+  # With the foundation model opted in, its round's checkpoint release
+  # must exist before the chronos job runs. Checked as soon as the round
+  # is known, apart from the other tracks: a gap fails this job and skips
+  # chronos in a live run, and only warns in a dry run. chronos still
+  # resolves the release itself; this job fails before its setup does.
+  foundation-release:
+    name: Check the round's foundation release
+    needs: detect
+    if: needs.detect.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Check foundation-hub-submission-<reference date>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFERENCE_DATE: ${{ needs.detect.outputs.reference_date }}
+          DRY_RUN: ${{ needs.detect.outputs.dry_run }}
+        run: |
+          args=(--foundation-release --round "$REFERENCE_DATE"
+            --repo "$GITHUB_REPOSITORY")
+          [ "$DRY_RUN" = false ] || args+=(--dry-run)
+          uv run --project "$CI_DIR" submission-preflight "${args[@]}"
+
   # The walks' forecasts at each origin are in the fit store, like the
   # fitted candidates' fits. Fit store stores them first, in minutes, so
   # this waits at most an hour for a new release's.
@@ -606,9 +631,10 @@ jobs:
   # table sets `submit = true`.
   chronos:
     name: Submit fine-tuned Chronos-2
-    needs: [detect, prepare]
+    needs: [detect, prepare, foundation-release]
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&
+      needs.foundation-release.result == 'success' &&
       needs.prepare.outputs.chronos == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -843,7 +869,8 @@ jobs:
   outcome:
     name: Submission outcome
     needs:
-      [detect, prepare, await-fits, fit, gate, submit, baseline, chronos, record]
+      [detect, foundation-release, prepare, await-fits, fit, gate, submit,
+      baseline, chronos, record]
     if: ${{ always() && needs.detect.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
