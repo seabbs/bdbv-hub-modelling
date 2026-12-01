@@ -1396,6 +1396,27 @@ def test_grid_figures_summarise_each_round_then_compare_them(tmp_path):
     assert "rule batch_record" not in "".join(blocks)
 
 
+def test_variability_check_compares_each_round_with_germany(tmp_path):
+    """Each round's series variability beside the German development half."""
+    blocks = score_jobs(
+        tmp_path, {"rounds": [4, 5]}, target="variability_check"
+    )
+    text = " ".join("".join(blocks).replace("\\\n", " ").split())
+    rounds = tmp_path / "rounds"
+    for r in (4, 5):
+        assert (
+            f"series_variability.py sims {rounds}/r{r}/sims "
+            f"{rounds}/r{r}/summaries/variability.csv"
+        ) in text
+    assert "series_variability.py germany" in text
+    assert (
+        f"series_variability.py compare {rounds}/report/variability.csv "
+        f"germany={rounds}/report/germany-variability.csv "
+        f"r4={rounds}/r4/summaries/variability.csv"
+    ) in text
+    assert "rule round_manifest" not in "".join(blocks)
+
+
 def test_a_fetched_batch_is_a_copy_not_a_link_to_its_source(tmp_path):
     # Snakemake touches a job's outputs one after another; through a hard
     # link that moves its inputs' times too, and a clock tick between the

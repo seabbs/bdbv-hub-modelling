@@ -20,6 +20,9 @@ STEPS = (
 REPORTS = {
     "round_summaries",
     "grid_figures",
+    "round_variability",
+    "germany_variability",
+    "variability_check",
     "germany_triangle",
     "germany_dev_stats",
     "delay_reference",
