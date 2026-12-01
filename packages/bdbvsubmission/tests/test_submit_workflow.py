@@ -194,9 +194,7 @@ def test_progress_lines_carry_the_time() -> None:
         capture_output=True, text=True, check=True,
         env={**os.environ, "WORK": "/nonexistent"},
     )  # fmt: skip
-    assert re.fullmatch(
-        r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout
-    )
+    assert re.fullmatch(r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout)
 
 
 def test_the_candidate_and_selection_steps_report_progress() -> None:

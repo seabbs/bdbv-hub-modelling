@@ -82,6 +82,8 @@ permissions:
 env:
   # Chronos-2 runs on the device named here, never a detected one.
   DEVICE: cpu
+  # Python's output reaches the live job log as it is written.
+  PYTHONUNBUFFERED: '1'
   CI_DIR: packages/bdbvsubmission
   WORK: output/ci
   # The model is `[submission] model` in packages/bdbvhub/config/hub.toml and the hub id

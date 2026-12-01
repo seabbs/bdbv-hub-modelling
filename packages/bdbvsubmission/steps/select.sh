@@ -25,7 +25,9 @@ if [ "${VALIDATE:-true}" = "true" ]; then
   args+=(--validate-cmd "$CI_DIR/steps/validate_hub.sh {submission}")
 fi
 status=0
+progress "selection and hub validation started"
 sci python -m bdbvsubmission.select_candidate "${args[@]}" || status=$?
+progress "selection and hub validation done (exit $status)"
 # Each validated candidate's hub-validation.log, printed and kept in the
 # gate artefact (gate/validation/<id>.log), so a validation failure says
 # which check failed.

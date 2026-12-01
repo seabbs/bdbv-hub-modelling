@@ -100,6 +100,8 @@ else
   note "Fit took $(( SECONDS - start )) s."
 fi
 
+progress "$CAND_ID: nowcast started"
+nowcast_start=$SECONDS
 if $unfitted; then
   cli nowcast --model "$model" --vintage "$AS_OF" \
     --reference-date "$REFERENCE_DATE" \
@@ -110,8 +112,10 @@ elif $fit_ok; then
     --out "$out/submission" \
     || echo "::warning::nowcast for $CAND_ID failed"
 fi
+progress "$CAND_ID: nowcast done, $(( SECONDS - nowcast_start )) s"
 sub=$(find "$out/submission" -name '*.csv' 2> /dev/null | sort | head -n 1)
 
+progress "$CAND_ID: checks started"
 if ! $unfitted; then
   cp "$fit/diagnostics.json" "$out/" 2> /dev/null || true
   sci summarise-fit --id "$CAND_ID" --diagnostics "$out/diagnostics.json" \
@@ -159,6 +163,7 @@ if [ "${REQUIRE_ZONES:-false}" = "true" ]; then
   checks+=(--require-zones)
 fi
 sci check-forecast "${checks[@]}"
+progress "$CAND_ID: checks done"
 
 if [ -n "$sub" ]; then
   cli plot-submission --submission "$sub" --vintage "$AS_OF" \

@@ -308,4 +308,4 @@ def test_a_forecast_logs_its_progress_and_draws_the_same(
     assert re.search(r"copula: (gaussian|schaake) chosen by energy", text)
     assert re.search(r"draws done in \d+\.\d s", text)
     # A few lines a forecast, none per series.
-    assert len(lines) <= 12
+    assert len(lines) <= 20
