@@ -292,7 +292,8 @@ The validation set is the round on which the trainer monitors its loss and choos
 The test set is a further round simulated with fresh seeds, and no model is scored on it until the final model is fixed.
 The test set is the paper's held-out synthetic data.
 
-The Ebola study's development rounds are the hub's rounds before the fine-tuned model's first submission, and its test rounds are those from it (main text, *Case study 2*).
+The Ebola study's retrospective rounds are the hub's rounds before the fine-tuned model's first submission, on 5 December 2026, and its prospective rounds are those from it (main text, *Case study 2*).
+No Ebola round is held out.
 
 ### Fine-tuning
 
@@ -850,14 +851,14 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 ### Choices tuned on development data
 
 @tbl-tuned-choices lists each choice we tuned and the data it was set on.
-The copula weight and prior of the walk baselines were set on the Ebola development rounds.
+The copula weight and prior of the walk baselines were set on the Ebola retrospective rounds.
 
 ::: {#tbl-tuned-choices}
 | Choice | Value | Set on |
 |---|---|---|
 | Floor on Chronos-2's scale at inference | None, Chronos-2's default | Held-out simulations |
-| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola development rounds |
-| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola development rounds |
+| Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola retrospective rounds |
+| Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola retrospective rounds |
 | Realism checks of the simulation grid | Grid ranges | German development period and published ranges for other diseases |
 
 Choices tuned on development data, with their values and the data they were set on.
@@ -1178,26 +1179,28 @@ Ebola: national nowcasts, one panel per origin with every model overlaid. Black 
 ::: {#fig-ebola-si-results-development}
 ![](build/figures/si/ebola-si-results-development.png)
 
-Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, one row per model.
+Ebola forecasting hub, our models on the retrospective rounds, before the fine-tuned model's first submission on 5 December 2026 (filled markers), and the prospective rounds, from it (open markers), one row per model.
+Our real-time rows, what we submitted, are named "(submitted)", and the other rows are our final models' retrospective forecasts.
 (A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
-::: {#fig-ebola-si-decomposition-development}
-![](build/figures/si/ebola-si-decomposition-development.png)
+::: {#fig-ebola-si-decomposition-retrospective}
+![](build/figures/si/ebola-si-decomposition-retrospective.png)
 
-Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the retrospective rounds, before the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
-::: {#fig-ebola-si-decomposition-test}
-![](build/figures/si/ebola-si-decomposition-test.png)
+::: {#fig-ebola-si-decomposition-prospective}
+![](build/figures/si/ebola-si-decomposition-prospective.png)
 
-Ebola forecasting hub, our models on the rounds from the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the prospective rounds, from the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-hub-development}
 ![](build/figures/si/ebola-si-hub-development.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the rounds before the fine-tuned model's first submission, by WIS.
+Ebola forecasting hub, every hub submission with ours (bold), on the retrospective rounds (filled markers) and the prospective rounds (open markers), by WIS.
+One row per model, ranked by (A) within the real-time rows, the hub's teams and our submissions, and below them within our final models' retrospective rows.
 (A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares, on a log scale; (B, C) 50% and 90% coverage; (D) pairwise relative WIS by horizon and (E) by location level (national, provinces and zones), drawn as in @fig-ebola-si-results-development; (F) the rounds each model forecast, shaded by the share of the round's places it forecast; (G) the forecasts it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1266,7 +1269,7 @@ Ebola: the layout of @fig-ebola-si-results-development for every model of ours t
 ::: {#fig-ebola-si-hub-energy}
 ![](build/figures/si/ebola-si-hub-energy.png)
 
-Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A), with filled markers for the rounds before the fine-tuned model's first submission and open markers for the rounds from it.
+Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A) within the real-time rows and, below them, within our final models' retrospective rows, with filled markers for the retrospective rounds, before the fine-tuned model's first submission, and open markers for the prospective rounds, from it.
 (A) Pairwise relative energy score against the random walk nowcast, on a log scale; (B) the same by horizon; (C) the rounds each model forecast, shaded by the share of the round's places it forecast; (D) the round and target weeks it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1400,7 +1403,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.
-- The comparison uses every round of the Ebola release backtest, though the copula's weight and prior were tuned on the development rounds only (@tbl-tuned-choices).
+- The comparison uses every round of the Ebola release backtest, though the copula's weight and prior were tuned on the retrospective rounds only (@tbl-tuned-choices).
 - The per-province CRPS and coverage are unchanged by construction, so only the national sum and the energy score move.
 - The median rolling $\rho_p$ between provinces is [X] for `randomwalknowcast`, with [X] of [X] nowcasts falling back to the prior.
 - @tbl-coupling scores the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn, with each cell's draws shuffled on its own (independent) and sorted (comonotone), by level.
