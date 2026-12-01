@@ -13,7 +13,6 @@ from bdbvhub import sierra_leone_blocks as sl
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune.stream import BLOCK_KEYS
 from nowcastutils.base import NATIONAL
-from nowcastutils.hierarchy import province_of
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -62,7 +61,8 @@ def test_the_source_is_pinned_with_its_checksum():
     assert len(cfg.sha256) == 64
     assert cfg.truth_delay == raw["truth_delay"]
     assert cfg.max_delay == raw["max_delay"]
-    assert cfg.cut_every == raw["cut_every"]
+    # Every day is a nowcast date, as for the German data.
+    assert "cut_every" not in raw
 
 
 def test_a_file_whose_checksum_differs_is_refused():
@@ -123,56 +123,33 @@ def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
     )
 
 
-def test_the_place_hierarchy_is_country_districts_and_chiefdoms():
-    lines = _linelist()
-    tri = sl.triangle(lines, "places")
-    places = set(tri["location"])
-    assert NATIONAL in places
-    assert {"CD-Bo", "CD-WesternUrban"} <= places
-    chiefdoms = {p for p in places if p.count("-") == 2}
-    # Each chiefdom is a zone of its district, numbered in name order.
-    assert chiefdoms == {"CD-Bo-01", "CD-Bo-02", "CD-WesternUrban-01"}
-    assert {province_of(c) for c in chiefdoms} == {"CD-Bo", "CD-WesternUrban"}
-    # Each level sums to the one above on every onset and report day.
-    keys = ["reference_date", "report_date"]
-    total = tri.loc[tri["location"] == NATIONAL].set_index(keys)["count"]
-    districts = (
-        tri.loc[tri["location"].isin({"CD-Bo", "CD-WesternUrban"})]
-        .groupby(keys)["count"]
-        .sum()
-    )
-    pd.testing.assert_series_equal(
-        total.sort_index(), districts.sort_index(), check_names=False
-    )
-    bo = tri.loc[tri["location"] == "CD-Bo"].set_index(keys)["count"]
-    zones = (
-        tri.loc[tri["location"].isin({"CD-Bo-01", "CD-Bo-02"})]
-        .groupby(keys)["count"]
-        .sum()
-    )
-    pd.testing.assert_series_equal(
-        bo.sort_index(), zones.sort_index(), check_names=False
-    )
-    assert total.sum() == len(lines)
-
-
-@pytest.mark.parametrize("by", ["ages", "sexes"])
-def test_age_and_sex_strata_sum_to_the_country(by):
-    # Unknown age or sex is a stratum of its own, so the strata sum to
-    # the country.
+@pytest.mark.parametrize("by", ["districts", "chiefdoms", "ages", "sexes"])
+def test_each_stratification_is_flat_and_sums_to_the_country(by):
+    # As the German tasks' states and age groups: the country and one
+    # flat set of strata, an unknown age or sex a stratum of its own, so
+    # the strata sum to the country on every onset and test day.
     lines = _linelist()
     tri = sl.triangle(lines, by)
     strata = sorted(set(tri["location"]) - {NATIONAL})
-    want = len(sl.AGE_BANDS) + 1 if by == "ages" else len(sl.SEXES) + 1
-    assert len(strata) == want
+    want = {
+        "districts": ["CD-Bo", "CD-WesternUrban"],
+        "chiefdoms": ["CD-Bo01", "CD-Bo02", "CD-WesternUrban01"],
+        "ages": [f"CD-A{i}" for i in range(len(sl.AGE_BANDS) + 1)],
+        "sexes": [f"CD-S{i}" for i in range(len(sl.SEXES) + 1)],
+    }[by]
+    assert strata == want
     assert all(s.count("-") == 1 for s in strata)
-    sums = tri.groupby(tri["location"] == NATIONAL)["count"].sum()
-    assert sums[True] == sums[False] == len(lines)
+    keys = ["reference_date", "report_date"]
+    top = tri["location"] == NATIONAL
+    total = tri.loc[top].set_index(keys)["count"].sort_index()
+    parts = tri.loc[~top].groupby(keys)["count"].sum().sort_index()
+    pd.testing.assert_series_equal(total, parts, check_names=False)
+    assert total.sum() == len(lines)
 
 
 def test_the_triangle_counts_cases_by_onset_and_test_date(tmp_path):
     lines = sl.read_linelist(_csv(tmp_path))
-    tri = sl.triangle(lines, "places")
+    tri = sl.triangle(lines, "districts")
     national = tri.loc[tri["location"] == NATIONAL]
     got = sorted(
         zip(
@@ -191,7 +168,7 @@ def test_the_triangle_counts_cases_by_onset_and_test_date(tmp_path):
 
 def test_each_day_s_release_holds_the_cases_tested_by_then():
     lines = _linelist()
-    tri = sl.triangle(lines, "places")
+    tri = sl.triangle(lines, "districts")
     rel = sl.releases(tri, "2014-07-31")
     assert set(rel.columns) >= {
         "vintage",
@@ -223,36 +200,39 @@ def test_each_day_s_release_holds_the_cases_tested_by_then():
         )
 
 
-def test_the_tasks_of_a_cut_are_the_three_groupings():
+def test_the_tasks_of_a_cut_are_one_per_stratification():
     lines = _linelist()
     cfg = sl.realdata_sierra_leone()
     tasks = sl.cut_tasks(lines, "2014-07-15", cfg.max_delay)
-    assert [t.vintage for t in tasks] == ["2014-07-15"] * 3
-    places, ages, sexes = tasks
-    assert places.locations == ("CD-Bo", "CD-WesternUrban")
-    assert places.zone_codes == ("CD-Bo-01", "CD-Bo-02", "CD-WesternUrban-01")
-    assert places.zone_daily_history is not None
-    assert all(len(t.locations) > 1 for t in (ages, sexes))
+    assert [t.vintage for t in tasks] == ["2014-07-15"] * 4
+    districts, chiefdoms, ages, sexes = tasks
+    assert districts.locations == ("CD-Bo", "CD-WesternUrban")
+    assert chiefdoms.locations == ("CD-Bo01", "CD-Bo02", "CD-WesternUrban01")
+    assert len(ages.locations) > 1
+    assert len(sexes.locations) > 1
     for t in tasks:
+        # No zones: each task is the country and its strata.
+        assert t.zone_codes == ()
+        assert t.zone_daily_history is None
         assert t.max_delay == cfg.max_delay
         assert t.daily_history["vintage"].max() <= "2014-07-15"
-        assert NATIONAL in set(t.daily_history["location"])
+        assert set(t.daily_history["location"]) == {NATIONAL, *t.locations}
 
 
-def test_the_cuts_end_four_weeks_before_the_truth_date():
+def test_every_day_is_a_nowcast_date_to_four_weeks_before_the_truth():
     lines = _linelist()
     cfg = sl.realdata_sierra_leone()
     as_of, truth_until = sl.window(lines, cfg.truth_delay)
     assert as_of == max(lines["report_date"])
-    cuts = sl.cut_dates(lines, truth_until, cfg.cut_every)
+    cuts = sl.cut_dates(lines, truth_until)
     assert cuts[0] == min(lines["report_date"])
     last = dt.date.fromisoformat(cuts[-1]) + dt.timedelta(weeks=4)
-    assert last.isoformat() <= truth_until
+    assert last.isoformat() == truth_until
     gaps = {
         (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
         for a, b in itertools.pairwise(cuts)
     }
-    assert gaps == {cfg.cut_every}
+    assert gaps == {1}
 
 
 @pytest.mark.slow
@@ -260,7 +240,7 @@ def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
     lines = _linelist(days=150)
     cfg = sl.realdata_sierra_leone()
     _, truth_until = sl.window(lines, 20)
-    cuts = sl.cut_dates(lines, truth_until, 14)
+    cuts = sl.cut_dates(lines, truth_until)[::14]
     blocks = sl.realdata_blocks(
         lines, 20, cfg.max_delay, cuts, block_limit=1000
     )
@@ -269,18 +249,19 @@ def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
     groups = {
         frozenset(p for p in b["places"] if p != NATIONAL) for b in blocks
     }
-    assert any("CD-Bo-01" in g for g in groups)
-    assert any("CD-A0" in g for g in groups)
-    assert any("CD-S0" in g for g in groups)
+    for strata in sl.GROUPINGS:
+        want = set(sl.triangle(lines, strata)["location"]) - {NATIONAL}
+        assert any(g <= want for g in groups), strata
+    # No block mixes two stratifications.
+    sets = [
+        set(sl.triangle(lines, by)["location"]) - {NATIONAL}
+        for by in sl.GROUPINGS
+    ]
+    assert all(sum(bool(g & s) for s in sets) <= 1 for g in groups)
     for b in blocks:
         assert set(BLOCK_KEYS) <= set(b)
         assert (b["data"], b["mix"]) == ("sierra_leone", "sierra_leone")
-        # The joint block of the country, or a district's own block of
-        # itself and its chiefdoms, as BDBV's provinces.
-        top = b["places"][0]
-        assert top == NATIONAL or all(
-            province_of(p) == top for p in b["places"][1:]
-        )
+        assert all(p.count("-") <= 1 for p in b["places"])
         assert b["truth_end"] <= truth_until
         late = [i for i, t in enumerate(b["times"]) if t > truth_until]
         assert np.isnan(b["context"][: b["n_targets"], late]).all()
