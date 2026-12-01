@@ -1830,6 +1830,9 @@ def _metadata(args: argparse.Namespace) -> int:
         methods=text["methods"],
         methods_long=methods_long,
         data_inputs=text["data_inputs"],
+        overrides={"citation": text["citation"]}
+        if "citation" in text
+        else None,
     )
     path = write_model_metadata(record, args.out)
     print(f"Wrote {path}.")

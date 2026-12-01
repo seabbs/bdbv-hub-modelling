@@ -410,7 +410,7 @@ def test_chronos_track_metadata_is_the_committed_file(
         assert main(["metadata", *args]) == 0
         text = (out / "seabbs-foundation.yml").read_text()
         assert "model_abbr: foundation" in text
-        assert "chronos-ft-" in text
+        assert "chronos-ft-" not in text
 
 
 @pytest.mark.slow
@@ -465,7 +465,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
 
 
 @pytest.mark.usefixtures("in_root")
-def test_chronos_metadata_names_the_release(
+def test_the_foundation_metadata_is_the_committed_record(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     write_release,
@@ -485,7 +485,8 @@ def test_chronos_metadata_names_the_release(
     args = ["--model", "foundation", "--out", str(out)]
     assert main(["metadata", *args]) == 0
     text = (out / "seabbs-foundation.yml").read_text()
-    assert "release chronos-ft-2c2b22a03107 of" in text
+    # The record names no checkpoint: each round's is in its release.
+    assert "chronos-ft-" not in text
     assert "<" not in text
     committed = (
         ROOT
