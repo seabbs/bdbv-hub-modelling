@@ -50,6 +50,7 @@ from paperfigs.plots import (
 from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
+    HELD_OUT,
     OURS,
     VARIANTS,
     hub_figure,
@@ -81,6 +82,7 @@ __all__ = [
     "STUDY_SI_TABLES",
     "figure_names",
     "joint_table",
+    "own_rows",
     "real_finetune_combined",
     "real_finetune_table",
     "score_tables",
@@ -235,6 +237,21 @@ def _place_rows(
     return [(origin, loc, st, title) for loc, st, title in picked]
 
 
+def own_rows(
+    df: pd.DataFrame, study: str, held_out_run: bool = False
+) -> pd.DataFrame:
+    """Return the rows of the run's own chunks.
+
+    A paper run's own chunks are the held-out ones and a development
+    build's the others (`paperfigs.rows.CHUNKS`). Rows without a `chunk`
+    column are all the run's own.
+    """
+    if "chunk" not in df.columns:
+        return df
+    own = (HELD_OUT if held_out_run else DEVELOPMENT)[study]
+    return df.loc[df["chunk"].isin(own)]
+
+
 def _figures(
     study: str,
     forecasts: pd.DataFrame,
@@ -252,6 +269,13 @@ def _figures(
 ) -> dict[str, Figure]:
     from paperpipe.breakdowns import breakdown_table
 
+    # The figures drawn by chunk show every chunk loaded; the rest show
+    # the run's own rows, as the tables do.
+    loaded = scores
+    forecasts, observations, scores, truth = (
+        own_rows(df, study, held_out_run)
+        for df in (forecasts, observations, scores, truth)
+    )
     # Every target and level, against the random walk nowcast.
     breakdown = breakdown_or_pending(
         breakdown_table(drop_checkpoints(scores), split=split), study
@@ -261,7 +285,7 @@ def _figures(
     hub = HUB_TARGETS.get(study)
     shown_target = hub or DEFAULT_TARGETS[study]
     variants = rows_of_target(
-        scores if variant_scores is None else variant_scores, shown_target
+        loaded if variant_scores is None else variant_scores, shown_target
     )
     crps = (
         None
@@ -297,18 +321,19 @@ def _figures(
     }
     factors = _factors(locations) if study == "synthetic" else None
     main = drop_checkpoints(scores)
+    chunked = drop_checkpoints(rows_of_target(loaded, shown_target))
     none = main.iloc[:0]
     # The same layout in the SI: the development chunks, each chunk with
     # the relative WIS stacked from its parts, and our models' variants.
     extra = {
         f"si-decomposition-{chunk}": ours_figure(
-            main, chunks=[chunk], style="bars", **parts
+            chunked, chunks=[chunk], style="bars", **parts
         )
         for chunk in CHUNKS[study]
     }
     extra["si-breakdown"] = breakdown
     extra["si-results-development"] = ours_figure(
-        main, chunks=DEVELOPMENT[study], **parts
+        chunked, chunks=DEVELOPMENT[study], **parts
     )
     extra["si-variants"] = ours_figure(
         drop_checkpoints(variants), models=VARIANTS, **parts
@@ -358,7 +383,7 @@ def _figures(
         )
         return extra | {
             "nowcasts": by_origin(panels_[0][0]),
-            "results": ours_figure(main, **parts),
+            "results": ours_figure(chunked, **parts),
             "si-nowcasts": by_place(panels_),
             "si-factors": si_scores_by_factor(main, factors, baseline),
             "si-factors-log": si_scores_by_factor(
@@ -369,11 +394,13 @@ def _figures(
     national = _national(study, forecasts, nowcasts)
     daily = {
         "si-hub-development": hub_figure(
-            main, chunks=DEVELOPMENT[study], **parts
+            chunked, chunks=DEVELOPMENT[study], **parts
         )
     }
     if study == "germany":
-        daily["si-hub-pairwise"] = hub_figure(main, method="pairwise", **parts)
+        daily["si-hub-pairwise"] = hub_figure(
+            chunked, method="pairwise", **parts
+        )
         daily["si-results-daily"] = ours_figure(
             daily_sc, models=model_order(daily_sc["model"].unique()), **parts
         )
@@ -382,8 +409,8 @@ def _figures(
         | daily
         | {
             "nowcasts": by_origin(national),
-            "results": ours_figure(main, **parts),
-            "hub": hub_figure(main, **parts),
+            "results": ours_figure(chunked, **parts),
+            "hub": hub_figure(chunked, **parts),
             "si-nowcasts": by_place(other_places(forecasts, national)),
             "si-places": si_place_dots(scores, models, baseline),
             "si-location-horizon": si_scores_by_location_horizon(
@@ -414,6 +441,7 @@ def write_figures(
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
     prospective: pd.Timestamp | None = None,
+    development: Mapping[str, pd.DataFrame] | None = None,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
@@ -447,6 +475,12 @@ def write_figures(
     prospective : pandas.Timestamp, optional
         The first Ebola round the fine-tuned model was submitted to, which
         splits the Ebola rounds into development and test.
+    development : mapping, optional
+        The development build's `forecasts`, `observations`, `truth` and
+        `scores`, for a paper run of the synthetic study, which has no
+        date split: its validation simulations. They join the run's own
+        rows, each labelled with its chunk, in the figures drawn by
+        chunk; the other figures show the run's own rows (`own_rows`).
 
     Returns
     -------
@@ -455,6 +489,26 @@ def write_figures(
     """
     dirs = {"main": main_dir, "si": si_dir}
     written = []
+    if development is not None:
+        own = {
+            "forecasts": forecasts,
+            "observations": observations,
+            "truth": truth,
+            "scores": scores,
+        }
+        stacked = {
+            name: pd.concat(
+                [
+                    label_chunks(development[name], study),
+                    label_chunks(frame, study, split, held_out_run),
+                ],
+                ignore_index=True,
+            )
+            if name in development
+            else frame
+            for name, frame in own.items()
+        }
+        forecasts, observations, truth, scores = stacked.values()
     # The real-data models appear in their own SI table and with the
     # variants only.
     variant_scores = scores

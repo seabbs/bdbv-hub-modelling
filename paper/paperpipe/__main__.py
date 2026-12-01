@@ -190,6 +190,19 @@ def _scores(a: argparse.Namespace) -> None:
 
 def _figures(a: argparse.Namespace) -> None:
     config = json.loads(a.config)
+    # The development build's files, which a paper run's synthetic
+    # figures also show as the validation simulations.
+    read = {
+        "forecasts": validate_forecasts,
+        "observations": validate_observations,
+        "truth": lambda x: x,
+        "scores": lambda x: x,
+    }
+    development = {
+        name: check(_read(path))
+        for name, check in read.items()
+        if (path := getattr(a, f"development_{name}")) is not None
+    }
     write_figures(
         a.study,
         validate_forecasts(_read(a.forecasts)),
@@ -206,6 +219,7 @@ def _figures(a: argparse.Namespace) -> None:
         baseline=baseline_of(read_meta(a.meta)),
         held_out_run=a.mode == "paper",
         prospective=_date(config["heldout"].get("ebola_from")),
+        development=development or None,
     )
 
 
@@ -506,6 +520,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", required=True, help="Workflow config as JSON.")
     p.add_argument("--forecasts", type=Path, required=True)
     p.add_argument("--observations", type=Path, required=True)
+    for name in ("forecasts", "observations", "truth", "scores"):
+        p.add_argument(f"--development-{name}", type=Path, default=None)
     p.set_defaults(run=_figures)
 
     p = sub.add_parser("score-tables")

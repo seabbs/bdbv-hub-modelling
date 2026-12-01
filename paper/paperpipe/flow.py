@@ -61,6 +61,11 @@ DESIGN_TABLES: Final = (
 """The SI tables of the synthetic design (`papertables.synthetic_grid`)."""
 
 
+DEVELOPMENT_FILES: Final = ("forecasts", "observations", "truth", "scores")
+"""A study's files a paper run's figures also read from the development
+build (`PaperFlow.development_files`)."""
+
+
 class Wildcards(Protocol):
     """The wildcards of a paper rule."""
 
@@ -942,6 +947,27 @@ class PaperFlow:
         if study in FAIR_STUDIES:
             files["crps_scores"] = f"{r}/{{mode}}/scores-crps/{study}.csv.gz"
         return files
+
+    def development_files(self, mode: str, study: str) -> dict[str, str]:
+        """Return the development build's files a run's figures also read.
+
+        The synthetic study has no date split: its validation simulations
+        are the development build's, which a paper run's figures show
+        beside the test ones. Empty for any other run or study.
+        """
+        if mode != "paper" or study != "synthetic":
+            return {}
+        files = self.study_files(study)
+        return {
+            f"development_{name}": files[name].format(mode="development")
+            for name in DEVELOPMENT_FILES
+        }
+
+    def development_args(self, files: Mapping[str, str]) -> str:
+        """Return the `paperpipe figures` options of `development_files`."""
+        return self.options(
+            {n: f for n, f in files.items() if n.startswith("development_")}
+        )
 
     # A run's outputs -----------------------------------------------------
 
