@@ -16,7 +16,6 @@ from paperfigs.dummy import dummy_study
 from paperfigs.results import (
     HEIGHT_IN,
     PARTS,
-    SCORE_PANELS,
     Shown,
     horizon_part,
     hub_results,
@@ -36,6 +35,22 @@ SPLITS = {
 }
 DELAY = {"synthetic": 28, "germany": 40, "ebola": 42}
 NATIONAL = {"germany": "DE", "ebola": "CD"}
+BANDED = {"ebola": ("foundation", REFERENCE)}
+"""The models whose intervals a study's forecast panels shade, where not
+every model's."""
+HUB_PARTS = {"germany": ("overall",)}
+"""The parts of the horizons a hub figure gives, where not every part."""
+
+
+def _ahead(scores: pd.DataFrame, models) -> pd.DataFrame:
+    """Add forecasts a week past the nowcast date for `models`."""
+    late = scores.loc[
+        scores["model"].isin(list(models)) & (scores["horizon"] == -7)
+    ]
+    late = late.assign(
+        horizon=7, target_date=late["target_date"] + pd.Timedelta(days=14)
+    )
+    return pd.concat([scores, late], ignore_index=True)
 
 
 def _study(study: str) -> dict:
@@ -142,8 +157,10 @@ def test_pick_shown_gives_each_chunk_its_series(case) -> None:
 
 
 def test_ours_draws_every_model_in_one_panel_per_series(case) -> None:
-    _, _, shown = case
+    study, _, shown = case
     fig = _ours(case)
+    # Ebola rounds overlap: only two models' intervals are shaded there.
+    banded = BANDED.get(study, OURS)
     for chunk, rows in shown.items():
         for r, row in enumerate(rows):
             ax = _axis(fig, f"forecast:{chunk}:{r}")
@@ -153,7 +170,8 @@ def test_ours_draws_every_model_in_one_panel_per_series(case) -> None:
             assert gids.count("origin") == len(row.origins)
             for model in OURS:
                 assert gids.count(f"median:{model}") == len(row.origins)
-                assert any(g.startswith(f"interval:{model}:") for g in gids)
+                shaded = any(g.startswith(f"interval:{model}:") for g in gids)
+                assert shaded == (model in banded)
             # Medians and intervals only: no sample trajectories.
             assert not any(g.startswith("path:") for g in gids)
     plt.close(fig)
@@ -214,27 +232,79 @@ def test_ours_gives_each_score_overall_and_by_part(case) -> None:
     study, data, _ = case
     fig = _ours(case)
     chunk = CHUNKS[study][0]
-    rel = _axis(fig, f"score:{chunk}:rel")
-    cover = _axis(fig, f"score:{chunk}:coverage")
-    names = [t.get_text() for t in rel.get_yticklabels()]
-    assert names == ["Overall", "Nowcast", "Forecast"]
-    assert not any(t.get_text() for t in cover.get_yticklabels())
-    scored = set(horizon_part(data["scores"], study))
-    for ax in (rel, cover):
-        grey = {
-            str(a.get_gid()).split(":")[1]
-            for a in ax.patches
-            if str(a.get_gid()).startswith("empty:")
-        }
-        # A part without scores keeps its place, grey.
-        assert grey == {"nowcast", "forecast"} - scored
-    hz = _axis(fig, f"score:{chunk}:horizon")
+    scored = {"overall", *horizon_part(data["scores"], study)}
+    words = [t.get_text() for t in _texts(fig)]
+    for part in PARTS:
+        # Named once over the scores and once over the coverage.
+        assert words.count(part.capitalize()) == 2
+        for metric in ("score", "coverage"):
+            gid = f"{metric}:{chunk}:{part}"
+            if (metric, part) == ("score", "overall"):
+                gid = f"rows:{chunk}"
+            ax = _axis(fig, gid)
+            # A part without scores keeps its place, empty.
+            assert bool(ax.patches) == (part in scored)
+    hz = _axis(fig, f"horizon:{chunk}")
     marks = [ln for ln in hz.lines if ln.get_gid() == "split"]
-    assert len(marks) == (len(scored) == 2)
+    assert len(marks) == (len(scored) == 3)
     plt.close(fig)
 
 
-def test_ours_cuts_a_bar_far_beyond_the_best_models() -> None:
+def test_ours_names_the_model_on_each_row_of_scores(case) -> None:
+    study, _, _ = case
+    fig = _ours(case)
+    for chunk in CHUNKS[study]:
+        ax = _axis(fig, f"rows:{chunk}")
+        names = [t.get_text() for t in ax.get_yticklabels()]
+        assert sorted(names) == sorted(model_label(m) for m in OURS)
+        # Its bars are in the colour of its name.
+        colour = {
+            t.get_text(): mpl.colors.to_hex(t.get_color())
+            for t in ax.get_yticklabels()
+        }
+        edges = {
+            names[round(p.get_y() + p.get_height() / 2)]: mpl.colors.to_hex(
+                p.get_edgecolor()
+            )
+            for p in ax.patches
+        }
+        assert edges == colour
+        assert len(set(colour.values())) == len(OURS)
+        # The relative WIS is written beside each bar.
+        beside = {
+            names[round(t.xy[1])]: t.get_text()
+            for t in ax.texts
+            if t.get_gid() in ("relative", "off-scale")
+        }
+        assert beside[model_label(REFERENCE)] == "1.00"
+        assert set(beside) == set(names)
+    plt.close(fig)
+
+
+def test_ours_scores_german_horizons_past_the_nowcast_date() -> None:
+    study = "germany"
+    data = _study(study)
+    shown = pick_shown(
+        data["forecasts"], study=study, split=SPLITS[study], national="DE"
+    )
+    with theme():
+        fig = ours_results(
+            _ahead(data["scores"], OURS),
+            data["forecasts"],
+            data["observations"],
+            data["truth"],
+            shown,
+            study=study,
+            split=SPLITS[study],
+        )
+    for metric in ("score", "coverage"):
+        assert _axis(fig, f"{metric}:development:forecast").patches
+    hz = _axis(fig, "horizon:development")
+    assert [ln for ln in hz.lines if ln.get_gid() == "split"]
+    plt.close(fig)
+
+
+def test_ours_cuts_a_bar_far_beyond_the_other_models() -> None:
     study = "germany"
     data = _study(study)
     sc = data["scores"]
@@ -254,11 +324,10 @@ def test_ours_cuts_a_bar_far_beyond_the_best_models() -> None:
             study=study,
             split=SPLITS[study],
         )
-    ax = _axis(fig, "score:development:rel")
-    cut = [t for t in ax.texts if t.get_gid() == "off-scale"]
-    # Overall and nowcast: the poor model's value is written at the edge.
-    assert len(cut) == 2
-    assert all(float(t.get_text()) > ax.get_xlim()[1] for t in cut)
+    ax = _axis(fig, "rows:development")
+    # The poor model's value is written at the edge of the scale.
+    (cut,) = [t for t in ax.texts if t.get_gid() == "off-scale"]
+    assert float(cut.get_text()) > ax.get_xlim()[1]
     plt.close(fig)
 
 
@@ -266,17 +335,18 @@ def test_ours_has_the_comparison_panels_for_both_chunks(case) -> None:
     study, _, _ = case
     fig = _ours(case)
     for chunk in CHUNKS[study]:
-        for key in SCORE_PANELS:
-            assert f"score:{chunk}:{key}" in _gids(fig, "score:")
+        assert f"rows:{chunk}" in _gids(fig, "rows:")
+        for part in PARTS[1:]:
+            assert f"score:{chunk}:{part}" in _gids(fig, "score:")
+        for part in PARTS:
+            assert f"coverage:{chunk}:{part}" in _gids(fig, "coverage:")
+        assert f"horizon:{chunk}" in _gids(fig, "horizon:")
     _assert_plos(fig)
     plt.close(fig)
 
 
-def test_ours_names_each_model_once_and_has_no_titles(case) -> None:
+def test_ours_keys_each_model_once_and_has_no_titles(case) -> None:
     fig = _ours(case)
-    words = [t.get_text().replace("\n", " ") for t in _texts(fig)]
-    for model in OURS:
-        assert words.count(model_label(model)) == 1
     # In the figure's one legend.
     assert len(fig.legends) == 1
     key = [t.get_text() for t in fig.legends[0].get_texts()]
@@ -308,12 +378,8 @@ def test_ours_marks_both_chunks_and_leaves_an_empty_one_blank(case) -> None:
             study=study,
             split=SPLITS[study],
         )
-    empty = [
-        _axis(fig, g)
-        for g in [*_gids(fig, f"forecast:{second}"), *_gids(fig, "score:")]
-        if f":{second}" in g
-    ]
-    assert empty
+    empty = [_axis(fig, g) for g in _gids(fig, "") if f":{second}" in g]
+    assert len(empty) > 2 * len(PARTS)
     for ax in empty:
         assert not ax.lines
         assert not ax.patches
@@ -336,15 +402,16 @@ def test_hub_names_every_model_in_each_chunks_rows(study) -> None:
     data = _study(study)
     fig = _hub(study, data)
     models = hub_models(list(data["scores"]["model"].unique()))
+    parts = HUB_PARTS.get(study, PARTS)
     orders = []
     for chunk in CHUNKS[study]:
         ax = _axis(fig, f"rows:{chunk}")
         names = [t.get_text() for t in ax.get_yticklabels()]
         assert sorted(names) == sorted(model_label(m) for m in models)
         orders.append(names)
-        for part in PARTS[1:]:
+        for part in parts[1:]:
             assert f"score:{chunk}:{part}" in _gids(fig, "score:")
-        for part in PARTS:
+        for part in parts:
             assert f"coverage:{chunk}:{part}" in _gids(fig, "coverage:")
     # The chunks' rows are in one order.
     assert orders[0] == orders[1]
@@ -352,7 +419,7 @@ def test_hub_names_every_model_in_each_chunks_rows(study) -> None:
     for chunk in CHUNKS[study]:
         assert chunk.capitalize() in words
     for part in PARTS:
-        assert words.count(part.capitalize()) == 2
+        assert words.count(part.capitalize()) == 2 * (part in parts)
     _assert_plos(fig)
     plt.close(fig)
 
@@ -397,15 +464,29 @@ def test_hub_coverage_is_interval_bars_against_the_nominal_levels() -> None:
     plt.close(fig)
 
 
-def test_hub_marks_a_part_no_model_targets() -> None:
-    # The German hub's horizons stop at the nowcast date.
-    fig = _hub("germany")
+def _beside(ax) -> dict[str, str]:
+    names = [t.get_text() for t in ax.get_yticklabels()]
+    return {
+        names[round(t.xy[1])]: t.get_text()
+        for t in ax.texts
+        if t.get_gid() in ("relative", "off-scale")
+    }
+
+
+def test_the_german_hub_figure_scores_the_hubs_horizons_alone() -> None:
+    # The German hub's models only nowcast: one column, no empty panels.
+    study = "germany"
+    data = _study(study)
+    fig = _hub(study, data)
     for metric in ("score", "coverage"):
-        ax = _axis(fig, f"{metric}:development:forecast")
-        assert not ax.patches
-        assert not ax.lines
-        wide = _axis(fig, f"{metric}:development:nowcast").get_position()
-        assert ax.get_position().width < 0.8 * wide.width
+        for part in PARTS[1:]:
+            assert f"{metric}:development:{part}" not in _gids(fig, metric)
+    scored = _beside(_axis(fig, "rows:development"))
+    plt.close(fig)
+    # Our forecasts past the nowcast date are not scored against the hub.
+    ahead = _ahead(data["scores"], HUB_OURS)
+    fig = _hub(study, data | {"scores": ahead})
+    assert _beside(_axis(fig, "rows:development")) == scored
     plt.close(fig)
     # The Ebola hub forecasts ahead.
     fig = _hub("ebola")
