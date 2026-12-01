@@ -330,12 +330,18 @@ def test_bars_stack_one_chunks_relative_wis_from_its_parts(germany) -> None:
         )
 
 
-def test_hub_models_are_every_hub_team_with_two_of_ours(germany) -> None:
+def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     models = hub_models(germany["model"].unique())
     teams = {"hub_team_a", "hub_team_b", "hub_team_c"}
     assert teams | {"KIT-frozen_baseline", "hub_ensemble"} <= set(models)
-    assert set(HUB_OURS) <= set(models)
-    assert REFERENCE in HUB_OURS
+    # The random walk nowcast and the fine-tuned model, and the renewal
+    # model where the study has it (the Ebola hub).
+    assert {REFERENCE, "foundation"} <= set(models)
+    assert set(HUB_OURS) == {REFERENCE, "foundation", "renewalbvd"}
+    assert hub_models(["renewalbvd", "renewal", "team"]) == [
+        "renewalbvd",
+        "team",
+    ]
     assert not {"foundation_zeroshot", "foundation_zeroshot_complete"} & set(
         models
     )
