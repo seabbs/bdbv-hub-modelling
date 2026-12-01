@@ -4695,24 +4695,7 @@ bdbvhub &lt;command&gt; --help
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/cli.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2033</span>
-<span class="normal">2034</span>
-<span class="normal">2035</span>
-<span class="normal">2036</span>
-<span class="normal">2037</span>
-<span class="normal">2038</span>
-<span class="normal">2039</span>
-<span class="normal">2040</span>
-<span class="normal">2041</span>
-<span class="normal">2042</span>
-<span class="normal">2043</span>
-<span class="normal">2044</span>
-<span class="normal">2045</span>
-<span class="normal">2046</span>
-<span class="normal">2047</span>
-<span class="normal">2048</span>
-<span class="normal">2049</span>
-<span class="normal">2050</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2050</span>
 <span class="normal">2051</span>
 <span class="normal">2052</span>
 <span class="normal">2053</span>
@@ -4847,7 +4830,24 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">2182</span>
 <span class="normal">2183</span>
 <span class="normal">2184</span>
-<span class="normal">2185</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">2185</span>
+<span class="normal">2186</span>
+<span class="normal">2187</span>
+<span class="normal">2188</span>
+<span class="normal">2189</span>
+<span class="normal">2190</span>
+<span class="normal">2191</span>
+<span class="normal">2192</span>
+<span class="normal">2193</span>
+<span class="normal">2194</span>
+<span class="normal">2195</span>
+<span class="normal">2196</span>
+<span class="normal">2197</span>
+<span class="normal">2198</span>
+<span class="normal">2199</span>
+<span class="normal">2200</span>
+<span class="normal">2201</span>
+<span class="normal">2202</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Run the command line interface.</span>
 
 <span class="sd">    Parameters</span>
@@ -5571,7 +5571,15 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">676</span>
 <span class="normal">677</span>
 <span class="normal">678</span>
-<span class="normal">679</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
+<span class="normal">679</span>
+<span class="normal">680</span>
+<span class="normal">681</span>
+<span class="normal">682</span>
+<span class="normal">683</span>
+<span class="normal">684</span>
+<span class="normal">685</span>
+<span class="normal">686</span>
+<span class="normal">687</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build the argument parser.</span>
 
 <span class="sd">    Returns</span>
@@ -6066,6 +6074,14 @@ bdbvhub &lt;command&gt; --help
         <span class="s2">"--root"</span><span class="p">,</span>
         <span class="n">default</span><span class="o">=</span><span class="s2">"."</span><span class="p">,</span>
         <span class="n">help</span><span class="o">=</span><span class="s2">"report: the repository root, holding docs/."</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--shard"</span><span class="p">,</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="nb">type</span><span class="o">=</span><span class="n">_shard</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: K/S, only every S-th release from the K-th, by "</span>
+        <span class="s2">"date, into the folder's release folders; a forecast without it "</span>
+        <span class="s2">"then reuses them."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--before"</span><span class="p">,</span>
@@ -26304,7 +26320,7 @@ in place of <code>packages/nowcastfoundation/config/finetune.toml</code>'s.</p>
 
 
 <a href="#bdbvhub.ftcheck.forecast" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">forecast</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span> <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">forecast</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span> <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">shard</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -26429,6 +26445,24 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
                   <code>None</code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>shard</code>
+            </td>
+            <td>
+                  <code>tuple of int</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>(k, n)</code>: forecast only every <code>n</code>th release from the <code>k</code>th, by
+date, into the release folders; the folder's whole forecasts are
+written by a run without a shard, which reuses them.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -26448,7 +26482,7 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The forecasts.</p>
+                <p>The forecasts (the shard's alone with <code>shard</code>).</p>
               </div>
             </td>
           </tr>
@@ -26517,13 +26551,27 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
 <span class="normal">181</span>
 <span class="normal">182</span>
 <span class="normal">183</span>
-<span class="normal">184</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
+<span class="normal">184</span>
+<span class="normal">185</span>
+<span class="normal">186</span>
+<span class="normal">187</span>
+<span class="normal">188</span>
+<span class="normal">189</span>
+<span class="normal">190</span>
+<span class="normal">191</span>
+<span class="normal">192</span>
+<span class="normal">193</span>
+<span class="normal">194</span>
+<span class="normal">195</span>
+<span class="normal">196</span>
+<span class="normal">197</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span>
     <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">shard</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forecast every release with one model and write its folder.</span>
 
@@ -26547,20 +26595,32 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
 <span class="sd">    before : str, optional</span>
 <span class="sd">        The Ebola test part's first round: releases feeding it or a later</span>
 <span class="sd">        round are not forecast (`bdbvhub.devunit.development`).</span>
+<span class="sd">    shard : tuple of int, optional</span>
+<span class="sd">        `(k, n)`: forecast only every `n`th release from the `k`th, by</span>
+<span class="sd">        date, into the release folders; the folder's whole forecasts are</span>
+<span class="sd">        written by a run without a shard, which reuses them.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    ReleaseForecasts</span>
-<span class="sd">        The forecasts.</span>
+<span class="sd">        The forecasts (the shard's alone with `shard`).</span>
 <span class="sd">    """</span>
     <span class="n">tasks</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">release_tasks</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">before</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">bdbvhub.devunit</span><span class="w"> </span><span class="kn">import</span> <span class="n">development_tasks</span>
 
         <span class="n">tasks</span> <span class="o">=</span> <span class="n">development_tasks</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">before</span><span class="p">)</span>
+    <span class="n">tasks</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">t</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">shard</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">tasks</span> <span class="o">=</span> <span class="n">tasks</span><span class="p">[</span><span class="n">shard</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="p">::</span> <span class="n">shard</span><span class="p">[</span><span class="mi">1</span><span class="p">]]</span>
     <span class="n">model</span> <span class="o">=</span> <span class="n">check_model</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">)</span>
     <span class="n">out</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
     <span class="n">out</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">shard</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">)</span>
+             <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span><span class="p">]</span>
+        <span class="p">)</span>  <span class="c1"># fmt: skip</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">FoundationModel</span><span class="p">):</span>
         <span class="n">sizes</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">model</span><span class="o">.</span><span class="n">block_sizes</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">origin</span><span class="o">=</span><span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">)</span>
@@ -26572,7 +26632,7 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
         <span class="p">)</span>
     <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span>
         <span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">t</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span>
     <span class="p">]</span>
     <span class="n">run</span> <span class="o">=</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
     <span class="n">run</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
