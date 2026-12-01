@@ -274,3 +274,21 @@ def test_the_shards_come_from_the_config_or_the_machine(tmp_path):
     assert s.eval_shards == s.sc["eval_shards"] >= 1
     s = _scoring(tmp_path, labels=[], local_extra={"EVAL_SHARDS": "3"})
     assert s.eval_shards == 3
+
+
+def test_a_pass_s_shards_are_asked_for_until_it_is_scored(tmp_path):
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path, labels=[], local_extra={"EVAL_SHARDS": "3"})
+    train = Path(s.training.train_dir("x"))
+    wc = SimpleNamespace(run="x", n="100")
+    assert len(s.base_shards(wc)) == 3
+    assert s.checkpoint_shards(wc) == [
+        str(train / "n100" / "held-out-shards" / f"{k}.pkl") for k in range(3)
+    ]
+    (train / "evals").mkdir(parents=True)
+    (train / "evals" / "step-0000000.json").write_text("{}")
+    (train / "n100").mkdir()
+    (train / "n100" / "held-out.json").write_text("{}")
+    assert s.base_shards(wc) == []
+    assert s.checkpoint_shards(wc) == []

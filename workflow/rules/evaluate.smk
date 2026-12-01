@@ -2,22 +2,21 @@
 # score step 0 and each checkpoint, in the `evaluate` group
 # (WORKER_GROUPS places it). With the 7-day check and the validation
 # forecasts, each runs on the checkpoint scoring device
-# (`compute.scoring_forecast`): the CPU with the cores the trainer leaves
-# while a run trains, a whole GPU once none does, right after the
-# hand-offs and the next segment's batches (`Scoring.evaluation_priority`).
-# It never pauses training, and no release or check waits for it. On the
-# CPU, step 0's and a checkpoint's one pass split their batches over
-# worker processes, one for each `forecast.threads` of the rule's threads
-# (`Scoring.evaluation_workers`, EVALUATE_WORKERS), with the same results
-# however many run; their memory floor is each worker's and the
-# coordinator's (`Scoring.evaluation_memory_floor`).
+# (`compute.scoring_forecast`): the CPU while a run trains, a whole GPU
+# once none does, right after the hand-offs and the next segment's
+# batches (`Scoring.evaluation_priority`). It never pauses training, and
+# no release or check waits for it. Each held-out pass (step 0, a
+# checkpoint) runs as `score.eval_shards` jobs on a forecasting job's
+# threads (`EVALUATION_THREADS`), each scoring its share of the pass's
+# batches (nowcastfoundation.finetune.evaluate.shard_entries), so the
+# shards start on whatever cores free up; one cheap job joins them into
+# the pass's result (`gather_shards`), the same up to float rounding.
 # Files and readers: workflow/flowlib/evaluations.py.
 
 
-rule evaluate_base:
-    # Step 0 (base Chronos-2) on every held-out block: the start loss
-    # each checkpoint's sidecar needs. Kept in the score cache by model,
-    # held-out set, evaluator and precision, so it is scored once.
+rule evaluate_base_shard:
+    # Shard `shard` of step 0's pass (base Chronos-2 on every held-out
+    # block): the start loss each checkpoint's sidecar needs.
     input:
         settings=lambda wc: (
             f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
@@ -27,18 +26,20 @@ rule evaluate_base:
         code=SCORING.evaluator_key_input,
         held_out=held_out_key,
     output:
-        f"{TRAIN}/evals/step-0000000.json",
+        f"{TRAIN}/evals/step-0000000-shards/{{shard}}.pkl",
     log:
-        f"{TRAIN}/logs/evaluate-base.log",
+        f"{TRAIN}/logs/evaluate-base-shard-{{shard}}.log",
     benchmark:
-        f"{TRAIN}/benchmarks/evaluate_base.tsv"
+        f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{TRAIN}/benchmarks/evaluate_base.tsv",
+            f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv",
             EVALUATION_MEMORY,
             like=("run",),
         ),
@@ -53,43 +54,69 @@ rule evaluate_base:
             f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}",
         ],
         cache=f"{CACHE}/held-out-base",
-        workers=evaluation_workers,
+        shards=EVAL_SHARDS,
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        "EVALUATE_WORKERS={params.workers} "
         f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
+        "--shard {wildcards.shard} --shards {params.shards} --out {output} "
         "--cache {params.cache} > {log} 2>&1"
 
 
-rule evaluate_checkpoint:
+rule evaluate_base:
+    # Step 0's shards joined. Kept in the score cache by model, held-out
+    # set, evaluator and precision, so it is scored once.
+    input:
+        settings=lambda wc: (
+            f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
+        ),
+        code=SCORING.evaluator_key_input,
+        held_out=held_out_key,
+        shards=base_shards,
+    output:
+        f"{TRAIN}/evals/step-0000000.json",
+    log:
+        f"{TRAIN}/logs/evaluate-base.log",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=EVALUATION_MEMORY,
+    params:
+        where=lambda wc, input: Path(input.settings).parent,
+        device=CHECKPOINT_FORECAST.device,
+        cache=f"{CACHE}/held-out-base",
+    shell:
+        f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
+        "--gather {input.shards} --cache {params.cache} > {log} 2>&1"
+
+
+rule evaluate_checkpoint_shard:
+    # Shard `shard` of checkpoint n<N>'s held-out pass.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
-        # Step 0 (base Chronos-2) only, for the start loss: not the
-        # segments' step evaluations, which queue behind the trainer.
-        base=f"{TRAIN}/evals/step-0000000.json",
-        # Earlier checkpoints' settings: `evaluations.start_loss` reads their
-        # held_out_loss_start when the run evaluated them in the trainer.
-        earlier=earlier_settings,
         # Its code and held-out set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
         held_out=held_out_key,
     output:
-        f"{TRAIN}/n{{n}}/{SIDECAR}",
+        f"{TRAIN}/n{{n}}/held-out-shards/{{shard}}.pkl",
     log:
-        f"{TRAIN}/logs/evaluate-checkpoint-n{{n}}.log",
+        f"{TRAIN}/logs/evaluate-checkpoint-n{{n}}-shard-{{shard}}.log",
     benchmark:
-        f"{TRAIN}/benchmarks/evaluate_checkpoint/n{{n}}.tsv"
+        f"{TRAIN}/benchmarks/evaluate_checkpoint_shard/n{{n}}-{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{TRAIN}/benchmarks/evaluate_checkpoint/n{{n}}.tsv",
+            f"{TRAIN}/benchmarks/evaluate_checkpoint_shard/n{{n}}-{{shard}}.tsv",
             EVALUATION_MEMORY,
-            like=("n",),
+            like=("n", "shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -98,12 +125,43 @@ rule evaluate_checkpoint:
         device=CHECKPOINT_FORECAST.device,
         hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
         copy_in=evaluate_inputs_from,
-        workers=evaluation_workers,
+        shards=EVAL_SHARDS,
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        "EVALUATE_WORKERS={params.workers} "
         f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
+        "--shard {wildcards.shard} --shards {params.shards} --out {output} "
         "> {log} 2>&1"
+
+
+rule evaluate_checkpoint:
+    # Checkpoint n<N>'s shards joined into its held-out sidecar.
+    input:
+        settings=f"{TRAIN}/n{{n}}/settings.json",
+        # Step 0 (base Chronos-2) only, for the start loss: not the
+        # segments' step evaluations, which queue behind the trainer.
+        base=f"{TRAIN}/evals/step-0000000.json",
+        # Earlier checkpoints' settings: `evaluations.start_loss` reads their
+        # held_out_loss_start when the run evaluated them in the trainer.
+        earlier=earlier_settings,
+        code=SCORING.evaluator_key_input,
+        held_out=held_out_key,
+        shards=checkpoint_shards,
+    output:
+        f"{TRAIN}/n{{n}}/{SIDECAR}",
+    log:
+        f"{TRAIN}/logs/evaluate-checkpoint-n{{n}}.log",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=EVALUATION_MEMORY,
+    params:
+        where=lambda wc, input: Path(input.settings).parent,
+        device=CHECKPOINT_FORECAST.device,
+    shell:
+        f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
+        "--gather {input.shards} > {log} 2>&1"
 
 
 rule seven_day_check:
@@ -128,7 +186,7 @@ rule seven_day_check:
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv", 3072, like=("n",)
@@ -168,7 +226,7 @@ rule validation_forecasts:
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv", 3072, like=("n",)
@@ -206,7 +264,7 @@ rule validation_forecasts_base:
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts_base.tsv", 3072, like=("run",)
@@ -284,7 +342,7 @@ rule validation_synthetic_base:
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -317,7 +375,7 @@ rule validation_synthetic:
     priority: evaluation_priority
     conda:
         TOOLS_ENV
-    threads: EVALUATE_THREADS
+    threads: EVALUATION_THREADS
     resources:
         gpu=CHECKPOINT_FORECAST.gpu,
     params:

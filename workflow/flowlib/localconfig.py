@@ -159,6 +159,7 @@ def _unquote(value: str) -> str:
 OPTIONAL = (
     "BLOCK_LIMIT",
     "CHRONOS_BATCH",
+    "EVAL_SHARDS",
     "FORECAST_DEVICE",
     "FORECAST_THREADS",
     "HF_HOME",

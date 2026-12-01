@@ -316,8 +316,9 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
   - One forward pass gives every loss and the coverage (`finetune.evaluate.held_out_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
-  - They run on the forecasting device with the cores the trainer leaves while a run trains, and on a whole GPU once no run trains (`compute.scoring_forecast`).
-  - On the CPU they split batches over worker processes (`EVALUATE_WORKERS`). Results match one process up to float rounding (about 1e-8).
+  - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
+  - Shards start on whatever cores free up, so the evaluation goes on beside the German and BDBV scoring.
+  - The shards run on the forecasting device: the CPU while a run trains, a whole GPU once no run trains (`compute.scoring_forecast`).
   - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
