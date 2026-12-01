@@ -119,7 +119,7 @@ def test_german_units_run_on_their_own_device():
         assert "CHECKPOINT_FORECAST" not in text, name
     # The BDBV check stays on the forecasting device: its blocks do not
     # fit an 8 GB GPU.
-    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast")
+    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast_shard")
 
 
 EVALUATION_RULES = (

@@ -651,6 +651,7 @@ def build_parser() -> argparse.ArgumentParser:
     ftc.add_argument(
         "--shard",
         default=None,
+        type=_shard,
         help="forecast: K/S, only every S-th release from the K-th, by "
         "date, into the folder's release folders; a forecast without it "
         "then reuses them.",
@@ -1969,6 +1970,14 @@ def _data_root() -> Path:
     return Path(os.environ.get("BDBV_DATA_DIR") or "data")
 
 
+def _shard(text: str) -> tuple[int, int]:
+    """Return `--shard K/S` as `(K, S)`, with `0 <= K < S`."""
+    k, _, n = text.partition("/")
+    if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
+        raise argparse.ArgumentTypeError(f"{text}: not K/S with 0 <= K < S")
+    return int(k), int(n)
+
+
 def _ft_check(args: argparse.Namespace) -> int:
     from bdbvhub import ftcheck
     from nowcastfoundation.forecaster import finetuned_label
@@ -1977,13 +1986,6 @@ def _ft_check(args: argparse.Namespace) -> int:
         if not args.model:
             print("ERROR: forecast needs --model.", file=sys.stderr)
             return 1
-        shard = None
-        if args.shard:
-            k, _, n = args.shard.partition("/")
-            if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
-                print(f"ERROR: --shard {args.shard}: not K/S.", file=sys.stderr)
-                return 1
-            shard = (int(k), int(n))
         ftcheck.forecast(
             args.model,
             args.data,
@@ -1991,7 +1993,7 @@ def _ft_check(args: argparse.Namespace) -> int:
             args.checkpoint,
             args.config,
             before=args.before,
-            shard=shard,
+            shard=args.shard,
         )
         print(f"Forecasts of {args.model} written to {args.out}.")
         return 0

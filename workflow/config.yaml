@@ -290,6 +290,9 @@ ft_check:
   models: [randomwalknowcast, foundation_zeroshot]
   finetuned: foundation
   checkpoint: ""
+  # The jobs each model's forecasts of the releases are made in, by
+  # release, then joined by the forecast itself, which reuses them.
+  shards: 6
 
 ebola_dev:
   # The Ebola development rounds (workflow/README.md, rules/ebola.smk):
