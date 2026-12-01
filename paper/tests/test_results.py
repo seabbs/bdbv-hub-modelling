@@ -35,11 +35,6 @@ SPLITS = {
 }
 DELAY = {"synthetic": 28, "germany": 40, "ebola": 42}
 NATIONAL = {"germany": "DE", "ebola": "CD"}
-BANDED = {"ebola": ("foundation", REFERENCE)}
-"""The models whose intervals a study's forecast panels shade, where not
-every model's."""
-HUB_PARTS = {"germany": ("overall",)}
-"""The parts of the horizons a hub figure gives, where not every part."""
 
 
 def _ahead(scores: pd.DataFrame, models) -> pd.DataFrame:
@@ -160,7 +155,7 @@ def test_ours_draws_every_model_in_one_panel_per_series(case) -> None:
     study, _, shown = case
     fig = _ours(case)
     # Ebola rounds overlap: only two models' intervals are shaded there.
-    banded = BANDED.get(study, OURS)
+    banded = ("foundation", REFERENCE) if study == "ebola" else OURS
     for chunk, rows in shown.items():
         for r, row in enumerate(rows):
             ax = _axis(fig, f"forecast:{chunk}:{r}")
@@ -381,8 +376,19 @@ def test_ours_marks_both_chunks_and_leaves_an_empty_one_blank(case) -> None:
             study=study,
             split=SPLITS[study],
         )
-    empty = [_axis(fig, g) for g in _gids(fig, "") if f":{second}" in g]
-    assert len(empty) > 2 * len(PARTS)
+    gids = sorted(g for g in _gids(fig, "") if f":{second}" in g)
+    assert gids == sorted(
+        [
+            *[f"forecast:{second}:{r}" for r in range(len(shown[first]))],
+            f"horizon:{second}",
+            *[
+                f"{m}:{second}:{p}"
+                for m in ("score", "coverage")
+                for p in PARTS
+            ],
+        ]
+    )
+    empty = [_axis(fig, g) for g in gids]
     for ax in empty:
         assert not ax.lines
         assert not ax.patches
@@ -405,7 +411,8 @@ def test_hub_names_every_model_in_each_chunks_rows(study) -> None:
     data = _study(study)
     fig = _hub(study, data)
     models = hub_models(list(data["scores"]["model"].unique()))
-    parts = HUB_PARTS.get(study, PARTS)
+    # The German hub's models only nowcast: one Overall column.
+    parts = PARTS[:1] if study == "germany" else PARTS
     orders = []
     for chunk in CHUNKS[study]:
         ax = _axis(fig, f"rows:{chunk}")
@@ -476,6 +483,17 @@ def _beside(ax) -> dict[str, str]:
     }
 
 
+def _drawn(fig) -> tuple:
+    """The numbers beside the development bars, and every bar's extent."""
+    rows = _axis(fig, "rows:development")
+    cover = _axis(fig, "coverage:development:overall")
+    bars = [
+        [tuple(round(v, 9) for v in p.get_bbox().extents) for p in ax.patches]
+        for ax in (rows, cover)
+    ]
+    return _beside(rows), bars
+
+
 def test_the_german_hub_figure_scores_the_hubs_horizons_alone() -> None:
     # The German hub's models only nowcast: one column, no empty panels.
     study = "germany"
@@ -484,12 +502,12 @@ def test_the_german_hub_figure_scores_the_hubs_horizons_alone() -> None:
     for metric in ("score", "coverage"):
         for part in PARTS[1:]:
             assert f"{metric}:development:{part}" not in _gids(fig, metric)
-    scored = _beside(_axis(fig, "rows:development"))
+    scored = _drawn(fig)
     plt.close(fig)
     # Our forecasts past the nowcast date are not scored against the hub.
     ahead = _ahead(data["scores"], HUB_OURS)
     fig = _hub(study, data | {"scores": ahead})
-    assert _beside(_axis(fig, "rows:development")) == scored
+    assert _drawn(fig) == scored
     plt.close(fig)
     # The Ebola hub forecasts ahead.
     fig = _hub("ebola")

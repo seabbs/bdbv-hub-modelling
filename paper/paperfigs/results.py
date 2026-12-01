@@ -594,6 +594,23 @@ def _letter(ax: Axes, letter: str, label: str = "", dy: float = 14) -> None:
         )
 
 
+def _corner_label(ax: Axes, text: str, ink: str, gid: str) -> None:
+    """Write a short label above a panel's left corner, in an `INK`."""
+    ax.annotate(
+        text,
+        (0, 1),
+        xycoords="axes fraction",
+        xytext=(0, 3),
+        textcoords="offset points",
+        ha="left",
+        va="bottom",
+        fontsize=_TEXT,
+        color=INK[ink],
+        annotation_clip=False,
+        gid=gid,
+    )
+
+
 def _count_axis(ax: Axes) -> None:
     ax.yaxis.set_major_locator(MaxNLocator(nbins=3, min_n_ticks=2))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}"))
@@ -694,9 +711,8 @@ def _overlay(
                 continue
             colour, dash = styles[model]
             x = x_of(pd.Series(q.index))
-            for w, alpha in shades.items():
-                if banded is not None and model not in banded:
-                    break
+            shaded = banded is None or model in banded
+            for w, alpha in shades.items() if shaded else ():
                 lo, hi = q[f"lo_{w:g}"], q[f"hi_{w:g}"]
                 if lo.notna().all() and hi.notna().all():
                     band = ax.fill_between(
@@ -876,19 +892,7 @@ def _forecast_block(
                 if not last:
                     ax.tick_params(axis="x", labelbottom=False)
             if not same or chunk == full[0]:
-                ax.annotate(
-                    row.label,
-                    (0, 1),
-                    xycoords="axes fraction",
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                    ha="left",
-                    va="bottom",
-                    fontsize=_TEXT,
-                    color=INK["text"],
-                    annotation_clip=False,
-                    gid="series",
-                )
+                _corner_label(ax, row.label, "text", "series")
             if same and chunk != full[0]:
                 ax.tick_params(axis="y", labelleft=False)
             tops.append(high)
@@ -1136,6 +1140,9 @@ _ROW_TICKS: Final = 0.24
 _ROWS_BLANK: Final = 0.4
 """Height of the strip of a chunk without scores, in inches."""
 
+_D_BLANK: Final = 1.0
+"""Width of the panel by horizon of a chunk without scores, in inches."""
+
 _ROWS_GAP: Final = 0.16
 """Room between the chunks' groups of rows, in inches."""
 
@@ -1158,7 +1165,7 @@ def _row_groups(
     bold: bool,
     by_part: Mapping[str, Mapping[str, pd.DataFrame]],
     tables: Mapping[tuple[str, str], pd.DataFrame | None],
-    held: Mapping[str, Sequence[str]],
+    held: Mapping[str, Sequence[str]] | None = None,
     parts: Sequence[str],
     heads: Mapping[str, str],
     at: float | None,
@@ -1173,10 +1180,12 @@ def _row_groups(
     as a bar (`tables`, `_score_bars`), then the coverage of the study's
     two intervals for each (`by_part`). A chunk not in `by_part` is a
     grey strip, a part without scores in any chunk a narrow grey
-    column, and the row of a model in `held` a grey band.
+    column, and the row of a model in `held` (none by default) a grey
+    band.
     """
     chunks = CHUNKS[study]
     scored = [c for c in chunks if c in by_part]
+    held = held or {}
     height = fig.get_figheight()
     n = max(len(order), 1)
     names = [model_label(m) for m in order]
@@ -1228,19 +1237,7 @@ def _row_groups(
             if c == 0:
                 if p == parts[0]:
                     _letter(ax, letter_of[metric], heads[metric], dy=29)
-                ax.annotate(
-                    p.capitalize(),
-                    (0, 1),
-                    xycoords="axes fraction",
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                    ha="left",
-                    va="bottom",
-                    fontsize=_TEXT,
-                    color=INK["text"],
-                    annotation_clip=False,
-                    gid="part",
-                )
+                _corner_label(ax, p.capitalize(), "text", "part")
             if chunk not in scored or p not in live:
                 _blank(ax)
                 continue
@@ -1255,11 +1252,11 @@ def _row_groups(
             if first:
                 ax.set_gid(f"rows:{chunk}")
                 for tick, m in zip(ax.get_yticklabels(), order, strict=True):
-                    out = m in held[chunk]
+                    out = m in held.get(chunk, ())
                     own = colours[m] if m in marked else INK["ink"]
                     tick.set_color(INK["muted"] if out else own)
                     tick.set_fontweight(weight if m in marked else "normal")
-            for m in held[chunk]:
+            for m in held.get(chunk, ()):
                 i = list(order).index(m)
                 ax.axhspan(
                     i - 0.5,
@@ -1429,7 +1426,6 @@ def ours_results(
         bold=False,
         by_part=by_part,
         tables=tables,
-        held={c: [] for c in scored},
         parts=PARTS,
         heads={"score": f"Relative {name}", "coverage": "Coverage"},
         at=1.0,
@@ -1451,19 +1447,7 @@ def ours_results(
         x += w + gap
         if c == 0:
             _letter(ax, "D", f"Relative {name} by horizon", dy=29)
-        ax.annotate(
-            chunk.capitalize(),
-            (0, 1),
-            xycoords="axes fraction",
-            xytext=(0, 3),
-            textcoords="offset points",
-            ha="left",
-            va="bottom",
-            fontsize=_TEXT,
-            color=INK["ink"],
-            annotation_clip=False,
-            gid="chunk",
-        )
+        _corner_label(ax, chunk.capitalize(), "ink", "chunk")
         if chunk in scored:
             _horizon_panel(ax, parts[chunk], order, study)
         else:
@@ -1481,10 +1465,6 @@ def ours_results(
     ]
     _legend_below(fig, [*handles, *_key(fig, widths, stacked)], ncol=4)
     return fig
-
-
-_D_BLANK: Final = 1.0
-"""Width of the panel by horizon of a chunk without scores, in inches."""
 
 
 # --------------------------------------------------------------------------
@@ -1589,7 +1569,7 @@ def _score_bars(
 
 
 def _bar_table(
-    scores: pd.DataFrame, how: str, absolute: bool = True
+    scores: pd.DataFrame, how: str, *, absolute: bool = True
 ) -> pd.DataFrame | None:
     """Return each model's bar and the number beside it, for one panel.
 
