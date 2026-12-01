@@ -51,7 +51,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from bdbvhub.sierra_leone_blocks import read_linelist
+from bdbvhub.sierra_leone_blocks import (
+    check_sha256,
+    read_linelist,
+    realdata_sierra_leone,
+)
 from nowcastgermany.data import hub_changes
 from nowcastutils.releases import cumulative_first_release
 
@@ -1687,6 +1691,10 @@ def main(argv: list[str]) -> None:
         diseases(d, refs).to_csv(argv[1], index=False)
         print(f"diseases -> {argv[1]}")
     elif argv[0] == "delays":
+        if len(argv) > 6:
+            # The committed line list, as the fine-tune checks it.
+            sha256 = realdata_sierra_leone().sha256
+            check_sha256(Path(argv[6]).read_bytes(), sha256)
         got = delay_reference(
             Path(argv[1]),
             argv[2],

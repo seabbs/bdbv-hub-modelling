@@ -25,7 +25,7 @@ import pickle
 import re
 import tomllib
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -163,23 +163,19 @@ def read_linelist(path: Path | str) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-def load_linelist(cfg: RealdataSierraLeone | None = None) -> pd.DataFrame:
-    """Read the committed line list after checking its SHA-256.
+def load_linelist(
+    path: Path | str | None = None, sha256: str | None = None
+) -> pd.DataFrame:
+    """Read the line list after checking its SHA-256.
 
-    Parameters
-    ----------
-    cfg : RealdataSierraLeone, optional
-        The line list and its checksum; `[realdata_sierra_leone]` if
-        not given.
-
-    Returns
-    -------
-    pandas.DataFrame
-        The cases as `read_linelist` gives them.
+    Both default to `[realdata_sierra_leone]`'s: the committed file.
     """
-    cfg = cfg or realdata_sierra_leone()
-    check_sha256(cfg.path.read_bytes(), cfg.sha256)
-    return read_linelist(cfg.path)
+    if path is None or sha256 is None:
+        cfg = realdata_sierra_leone()
+        path = cfg.path if path is None else path
+        sha256 = cfg.sha256 if sha256 is None else sha256
+    check_sha256(Path(path).read_bytes(), sha256)
+    return read_linelist(path)
 
 
 def _code(name: str) -> str:
@@ -505,7 +501,7 @@ def make_blocks(
     workers: int = 4,
 ) -> int:
     """Cut the Sierra Leone blocks and pickle them, in date order."""
-    lines = load_linelist(replace(cfg, path=linelist))
+    lines = load_linelist(linelist, cfg.sha256)
     as_of, truth_until = window(lines, cfg.truth_delay)
     dates = cuts(lines, truth_until)
     blocks = realdata_blocks(

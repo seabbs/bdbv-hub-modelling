@@ -90,10 +90,10 @@ truth_until = "2026-10-01"
 # chiefdom, age and sex, committed at `path` (from the repository root)
 # with its licence and checked against `sha256`. The test date is the
 # report date. Its strata are laid out as the simulation grid's systems
-# and cut as the simulated blocks are, at every day with daily releases and every seventh
-# day with weekly releases, each block's layout drawn at the grid's
-# shares and its lags by the forecasts' rule; each step's target is its
-# count `truth_delay` days later. The blocks of the last
+# and cut as the simulated blocks are, at every day with daily releases
+# and every seventh day with weekly releases, each block's layout drawn
+# at the grid's shares and its lags by the forecasts' rule; each step's
+# target is its count `truth_delay` days later. The blocks of the last
 # `validation_weeks` weeks of nowcast dates validate with the German
 # validation dates; earlier blocks whose targets reach them are dropped.
 [realdata_sierra_leone]
