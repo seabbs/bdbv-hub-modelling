@@ -56,6 +56,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
 | `task workflow:release-chronos-main` | Upload the `chronos-main` record. |
+| `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
@@ -245,6 +246,7 @@ Everything else is released with one task per endpoint:
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, held-out losses and `sha256sums.txt` |
 | `task workflow:release-chronos-main` | `chronos-main` | the local record, only from a commit on `promote_branches` (`paper/workflow/config.yaml`) and once the run's release holds the checkpoint |
+| `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
 
