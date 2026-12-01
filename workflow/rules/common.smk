@@ -327,7 +327,7 @@ EBOLA_MEMORY = 16384
 EBOLA_SHARDS = EBOLA["shards"]
 """The jobs a forecast's releases are split over (one or two releases
 each), then joined by the forecast itself."""
-JOIN_MEMORY = 4096
+EBOLA_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
 
 

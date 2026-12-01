@@ -518,7 +518,7 @@ rule ft_check_forecast:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: JOIN_MEMORY * attempt,
+        mem_mb=lambda wc, attempt: EBOLA_JOIN_MEMORY * attempt,
         gpu=FORECAST.gpu,
     params:
         env=unit_env,
