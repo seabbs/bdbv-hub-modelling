@@ -6,6 +6,7 @@ forecast, scored or shown.
 
 import copy
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -217,3 +218,32 @@ def test_a_checkpoint_with_no_shared_forecast_shows_a_dash(tmp_path):
     )
     html = page.ebola_table([run], cache)
     assert "<td>n1<td>-<td>-<td>1.400" in html
+
+
+def test_a_checkpoint_s_releases_are_forecast_in_shards_then_joined(tmp_path):
+    from test_workflow_dryrun import _checkpoint
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    shards = [
+        b
+        for b in _blocks(tmp_path, config, "ebola_run_forecast_shard")
+        if "n250" in b
+    ]
+    n = CONFIG["ebola_dev"]["shards"]
+    assert len(shards) == n
+    run = tmp_path / "runs" / "finetuned"
+    for k in range(n):
+        assert any(f"--shard {k}/{n} " in b for b in shards)
+    for b in shards:
+        assert f"--out {run}/scores/ebola-forecasts/n250 " in b
+    (join,) = [
+        b
+        for b in _blocks(tmp_path, config, "ebola_run_forecast")
+        if "n250" in b
+    ]
+    assert "--shard" not in join
+    stamps = re.findall(r"shards/n250-(\d+)\.done", join)
+    assert sorted(map(int, set(stamps))) == list(range(n))
+    reference = _blocks(tmp_path, config, "ft_check_forecast_shard")
+    assert len(reference) == CONFIG["ft_check"]["shards"] * 3

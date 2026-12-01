@@ -290,6 +290,8 @@ def hf_args():
 
 # The BDBV foundation-model check (report.smk's ft_check rules).
 FTC = config["ft_check"]
+FTC_SHARDS = FTC["shards"]
+"""The jobs a check model's forecasts are split over, by release."""
 
 
 def ft_check_checkpoint():
@@ -324,6 +326,11 @@ EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
 """Below every German unit and the references."""
 EBOLA_MEMORY = 16384
 """A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
+EBOLA_SHARDS = EBOLA["shards"]
+"""The jobs a forecast's releases are split over, then joined by the
+forecast itself."""
+FORECAST_JOIN_MEMORY = 4096
+"""A forecast run after its shards only reads their releases."""
 
 
 def ebola_before():
