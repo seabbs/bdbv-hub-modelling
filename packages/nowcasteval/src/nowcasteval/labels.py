@@ -70,6 +70,9 @@ MODEL_LABELS: Final[dict[str, str]] = {
     "KIT-frozen_baseline": "Hub baseline (KIT)",
     "BDBVHub-baseline": "Hub baseline",
     "hub_ensemble": "Hub ensemble",
+    "MeanEnsemble": "Hub ensemble (mean)",
+    "MedianEnsemble": "Hub ensemble (median)",
+    "Epiforecasts": "Epiforecasts (epinowcast)",
     "epinowcast": "epinowcast",
 }
 """Display name of each model id."""
@@ -122,7 +125,10 @@ MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "foundation_zeroshot_baselinenowcast": (_COMPLETE_PURPLE, "dotted"),
     "foundation_baselinenowcast": (_SLOT_BLUE, "dashed"),
     "epinowcast": (_BROWN, "solid"),
+    "Epiforecasts": (_BROWN, "solid"),
     "hub_ensemble": (_SLOT_YELLOW, "solid"),
+    "MeanEnsemble": (_SLOT_YELLOW, "solid"),
+    "MedianEnsemble": (_GREY, "solid"),
 }
 """Colour (hex, light theme) and dash of each model id, in display order:
 baselines, foundation models, others.

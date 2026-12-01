@@ -33,6 +33,7 @@ from paperfigs.joint import (
 from paperfigs.nowcasts import (
     PLACE_RULE,
     other_places,
+    ours_first,
     pick_origins,
     pick_outbreaks,
     pick_places,
@@ -59,6 +60,7 @@ from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
     HELD_OUT,
+    HUB_OURS,
     OURS,
     VARIANTS,
     hub_figure,
@@ -156,7 +158,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 
 `results` is `paperfigs.results.ours_results` and a case study's `hub`
 `paperfigs.results.hub_results`; both show both of the study's chunks
-(`paperfigs.rows.CHUNKS`), one empty until the run has it. The SI
+(`paperfigs.rows.CHUNKS`), the held-out one a greyed stand-in drawn
+from the development chunk in a development build and never in the
+paper run. The SI
 figures are named for what they show and drawn by `_figures`."""
 
 PLACE_NAMES: Final[dict[str, Mapping[str, str]]] = {"germany": STATES}
@@ -374,10 +378,7 @@ def _figures(
 
     # Every model overlaid on one series a panel, in the row order of the
     # results figure: a panel per origin of one place, or per place.
-    shown = [
-        *[m for m in OURS if m in models],
-        *[m for m in models if m not in OURS],
-    ]
+    shown = ours_first(models, OURS)
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
@@ -405,13 +406,15 @@ def _figures(
         n_origins=int(nowcasts["origins"]),
         names=PLACE_NAMES.get(study),
     )
+    # Rows for every listed model; one without scores is marked pending.
+    rows = ours_first(list(nowcasts["models"][study]), OURS)
     results = ours_results(
         chunked,
         chunked_fc,
         by_chunk["observations"],
         by_chunk["truth"],
         series,
-        models=shown or OURS,
+        models=rows or OURS,
         **parts,
     )
     if study == "synthetic":
@@ -489,7 +492,8 @@ def _hub_results(
     is scored by the fair CRPS of the draws, and its scores are empty
     without them. The forecast panels draw the models named by
     `nowcasts.hub_drawn` (the hub's ensemble and ours), at the dates
-    they share (`paperfigs.results.shared_origins`).
+    they share (`paperfigs.results.shared_origins`). A model of ours the
+    study lists has a row even without scores, marked pending.
     """
     if study in FAIR_STUDIES:
         scores = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
@@ -506,6 +510,7 @@ def _hub_results(
         n_origins=int(nowcasts["origins"]),
         names=PLACE_NAMES.get(study),
     )
+    listed = nowcasts.get("models", {}).get(study, [])
     return hub_results(
         scores,
         every,
@@ -513,6 +518,7 @@ def _hub_results(
         shown=shown,
         drawn=drawn,
         observations=observations,
+        expected=place_models(listed, HUB_OURS),
         **parts,
     )
 
