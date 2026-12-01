@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -176,3 +177,34 @@ def test_the_foundation_release_is_checked_before_chronos_only() -> None:
     assert "foundation-release" in jobs["outcome"]["needs"]
     for name in ("prepare", "await-fits", "fit", "gate", "submit", "baseline"):
         assert "foundation-release" not in str(jobs[name].get("needs")), name
+
+
+def test_the_track_jobs_stream_python_output_live() -> None:
+    # Python's prints reach the live log as they happen, not at exit.
+    workflow = ROOT / ".github" / "workflows" / "submit.yml"
+    assert yaml.safe_load(workflow.read_text())["env"]["PYTHONUNBUFFERED"] == (
+        "1"
+    )
+
+
+def test_progress_lines_carry_the_time() -> None:
+    lib = ROOT / "packages" / "bdbvsubmission" / "steps" / "lib.sh"
+    out = subprocess.run(
+        ["bash", "-c", f"source {lib}\nprogress nowcast started"],
+        capture_output=True, text=True, check=True,
+        env={**os.environ, "WORK": "/nonexistent"},
+    )  # fmt: skip
+    assert re.fullmatch(
+        r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout
+    )
+
+
+def test_the_candidate_and_selection_steps_report_progress() -> None:
+    steps = ROOT / "packages" / "bdbvsubmission" / "steps"
+    candidate = (steps / "candidate.sh").read_text()
+    for what in ("nowcast", "checks"):
+        assert f'progress "$CAND_ID: {what} started"' in candidate
+        assert f'progress "$CAND_ID: {what} done' in candidate
+    select = (steps / "select.sh").read_text()
+    assert 'progress "selection and hub validation started"' in select
+    assert 'progress "selection and hub validation done' in select
