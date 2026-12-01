@@ -658,18 +658,20 @@ def _table(scores: pd.DataFrame, by: list[str], baseline: str) -> pd.DataFrame:
 
 
 def _scored(scores: pd.DataFrame, baseline: str) -> pd.DataFrame:
-    """Return the number of target and origin dates with scores.
+    """Return the number of dates and the range of horizons with scores.
 
     Empty without the baseline's scores, as the study's other tables are.
     """
+    columns = ["target_dates", "origin_dates", "horizon_min", "horizon_max"]
     if scores.empty or baseline not in set(scores["model"]):
-        return pd.DataFrame(columns=["target_dates", "origin_dates"])
-    return pd.DataFrame(
-        {
-            "target_dates": [scores["target_date"].nunique()],
-            "origin_dates": [scores["origin_date"].nunique()],
-        }
-    )
+        return pd.DataFrame(columns=columns)
+    values = [
+        scores["target_date"].nunique(),
+        scores["origin_date"].nunique(),
+        int(scores["horizon"].min()),
+        int(scores["horizon"].max()),
+    ]
+    return pd.DataFrame([values], columns=columns)
 
 
 def panel_grid(locations: pd.DataFrame) -> pd.DataFrame:

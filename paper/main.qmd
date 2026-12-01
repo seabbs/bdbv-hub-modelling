@@ -569,8 +569,8 @@ Simulated outbreaks against the German development period.
 ![](build/figures/main/synthetic-results.png)
 
 Held-out synthetic data, our models: forecasts against the truth and scores, for the validation simulations and the test simulations.
-(A) Forecasts of three simulations of each part, one column per model, at up to three cut-offs (dotted vertical lines) far enough apart that their forecasts do not overlap: the median (line), the 50% and 90% intervals (shaded) and, for models that give samples, eight sample trajectories, with the truth (black) and the counts reported by each cut-off (grey).
-The x axis is in days from the last cut-off shown.
+(A) Example forecasts, one column per model and one row per simulation and cut-off (dotted vertical line), from eight weeks before the cut-off to the end of the forecast horizon: the median (line), the 50% and 90% intervals (shaded) and ten sample trajectories, with the truth (black) and the counts reported by the cut-off (grey).
+The simulations are drawn at random from those every model forecast, and the panels of a row share a y axis, set by the truth and the intervals.
 (B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
 (C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
 (D) Relative WIS by horizon and (E) by location level (national, places, age groups and places by age), on one log scale.
@@ -645,7 +645,8 @@ The scores nationally, by state and by age group, and for the daily counts, are 
 Ebola forecasting hub, our models: forecasts against the truth and scores, for the development rounds (before the fine-tuned model's first submission) and the test rounds (from it).
 Forecasts are as issued or from the last release before the round closed (Methods, *Case study 2*).
 The truth of each week is the first release at least 42 days after it ends, which leaves {{< meta results.ebola.truth_dates >}} weeks with truth.
-(A) Forecasts nationally and for the province and the health zone with the most cases, one column per model, at rounds (dotted vertical lines) far enough apart that their forecasts do not overlap: the median (line), the 50% and 90% intervals (shaded) and eight sample trajectories, with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by the round (grey).
+The scores in (B) to (E) cover the horizons with truth, {{< meta results.ebola.scored_horizons >}} weeks.
+(A) Forecasts nationally and for the province and the health zone with the most cases, one column per model, at rounds (dotted vertical lines) far enough apart that their forecasts do not overlap: the median (line), the 50% and 90% intervals (shaded) and ten sample trajectories, with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by the round (grey).
 (B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
 (C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
 (D) Relative WIS by horizon and (E) by location level (national, provinces and zones), on one log scale.
@@ -664,7 +665,7 @@ Below, one row per model, ranked by its overall relative CRPS, with filled marke
 (E) Coverage of the 50% and 90% intervals, with the nominal levels dashed.
 (F) Relative CRPS by horizon for each set of rounds, with the hub's models in grey.
 A set of rounds without forecasts or scores is grey.
-Truth is as in @fig-ebola. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Truth is as in @fig-ebola, and the scores cover horizons of {{< meta results.ebola.scored_horizons >}} weeks. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 {{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
