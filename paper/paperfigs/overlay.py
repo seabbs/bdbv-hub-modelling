@@ -11,7 +11,7 @@ label (its origin or place).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 import matplotlib as mpl
@@ -30,7 +30,12 @@ from nowcasteval.labels import model_label
 
 from paperfigs.style import _DASHES, INK, TYPE, WIDTH_IN, model_style
 
-__all__ = ["INTERVAL", "nowcast_overlay", "overlay_quantiles"]
+__all__ = [
+    "INTERVAL",
+    "forecast_quantiles",
+    "nowcast_overlay",
+    "overlay_quantiles",
+]
 
 INTERVAL: Final = (0.05, 0.95)
 """The central interval drawn around each median: 90%."""
@@ -50,28 +55,25 @@ _CLIP: Final = 2.0
 the nowcasts."""
 
 
-def overlay_quantiles(one: pd.DataFrame) -> pd.DataFrame:
-    """Return a forecast's median and `INTERVAL` bounds by target date.
+def forecast_quantiles(
+    one: pd.DataFrame, levels: Mapping[str, float]
+) -> pd.DataFrame:
+    """Return a forecast's quantiles at named levels by target date.
 
     Parameters
     ----------
     one : pandas.DataFrame
         One model's forecast of one series at one origin, as samples or
         quantiles.
+    levels : Mapping[str, float]
+        Column name to quantile level.
 
     Returns
     -------
     pandas.DataFrame
-        Indexed by target date, with columns `lower`, `median` and
-        `upper`; a quantile forecast without a bound leaves it missing.
+        Indexed by target date, a column per level; a quantile forecast
+        without a level leaves it missing.
     """
-    levels = dict(
-        zip(
-            ("lower", "median", "upper"),
-            (INTERVAL[0], 0.5, INTERVAL[1]),
-            strict=True,
-        )
-    )
     if one.empty:
         return pd.DataFrame(columns=list(levels))
     if one["sample_id"].notna().any():
@@ -84,8 +86,19 @@ def overlay_quantiles(one: pd.DataFrame) -> pd.DataFrame:
     ).sort_index()
     wide.columns = [round(float(c), 4) for c in wide.columns]
     return pd.DataFrame(
-        {name: wide.get(q, np.nan) for name, q in levels.items()},
+        {name: wide.get(round(q, 4), np.nan) for name, q in levels.items()},
         index=wide.index,
+    )
+
+
+def overlay_quantiles(one: pd.DataFrame) -> pd.DataFrame:
+    """Return a forecast's median and `INTERVAL` bounds by target date.
+
+    Columns `lower`, `median` and `upper` (see `forecast_quantiles`).
+    """
+    return forecast_quantiles(
+        one,
+        {"lower": INTERVAL[0], "median": 0.5, "upper": INTERVAL[1]},
     )
 
 

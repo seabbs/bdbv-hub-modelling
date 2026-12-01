@@ -1,13 +1,14 @@
 """Figures and score tables for the main text and the SI, per study.
 
-`FIGURES` names each study's figures. The `results` panel goes in the main
-text and the rest in the SI. The main figures show the models of the
-`nowcasts` config and score every study on quantiles by WIS; the SI's
-`si-results-crps` scores the Ebola study's draws by the fair CRPS, with
-every model, against the hub's submitted trajectories. `score_tables`
-writes the relative scores overall (main text) and by horizon and
-location (SI), split by half where the study has a held-out split, and
-for the synthetic study the grid of scenario factors.
+`FIGURES` names each study's figures. The `results` and `hub` figures go
+in the main text and the rest in the SI. The main figures show the models
+of the `nowcasts` config and score on quantiles by WIS, but for the Ebola
+`hub` figure, which scores the draws by the fair CRPS as the hub's teams
+submit trajectories; the SI's `si-results-crps` does the same for every
+model of ours. `score_tables` writes the relative scores overall and by
+horizon and location, split by half where the study has a held-out
+split, and for the synthetic study the grid of scenario factors. Every
+table is shown in the SI.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 from matplotlib.figure import Figure
 from nowcasteval.labels import model_label
+from nowcastgermany.data import STATES
 
 from paperfigs.checkpoints import drop_checkpoints, drop_real_data
 from paperfigs.factors import factor_label
@@ -46,6 +48,12 @@ from paperfigs.plots import (
     si_scores_by_factor,
     si_scores_by_location_horizon,
     si_wis_over_time,
+)
+from paperfigs.results import (
+    hub_results,
+    ours_results,
+    pick_shown,
+    shared_origins,
 )
 from paperfigs.rows import (
     CHUNKS,
@@ -137,28 +145,19 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
             "si-breakdown",
             "si-results-crps",
             "si-hub-development",
-            "si-hub-crps",
             "si-hub-energy",
         ),
     },
 }
 """Figure names of each study, for the main text and the SI.
 
-`results` shows our models, one row each and one panel per metric
-(`paperfigs.rows.ours_figure`), and a case study's `hub` every hub model
-with the random walk nowcast and the fine-tuned model
-(`paperfigs.rows.hub_figure`), scored as that hub did
-(`paperfigs.rows.HUB_METHODS`). Both show the study's held-out chunks in
-a paper run and its development chunks in a development build
-(`paperfigs.rows.shown_chunks`). In the SI, in the same layout:
-`si-results-development` and a case study's `si-hub-development` show
-the development chunks in every run; `si-decomposition-<chunk>` shows one
-chunk with the relative WIS stacked from its parts; `si-variants` shows
-the variants of our models; Germany's `si-hub-pairwise` checks the hub
-figure by pairwise relative skill, as the German hub's appendix did; and
-the Ebola study's `si-hub-crps` and `si-hub-energy` score the models'
-sample trajectories by the fair CRPS and, jointly over places, by the
-fair energy score (`paperfigs.rows.joint_figure`)."""
+`results` is `paperfigs.results.ours_results` and a case study's `hub`
+`paperfigs.results.hub_results`; both show both of the study's chunks
+(`paperfigs.rows.CHUNKS`), one empty until the run has it. The SI
+figures are named for what they show and drawn by `_figures`."""
+
+PLACE_NAMES: Final[dict[str, Mapping[str, str]]] = {"germany": STATES}
+"""Display names of the locations the forecast panels show, by study."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -168,10 +167,12 @@ JOINT_STUDIES: Final = ("ebola",)
 """Studies whose sample trajectories are also scored jointly, by the fair
 energy score: the Ebola hub, whose submissions are trajectories."""
 
-MAIN_TABLES: Final = ("scores", "breakdown")
-"""Main-text tables of every study: the overall scores and the key
-breakdown (`paperpipe.breakdowns.key_breakdown`); the synthetic study
-adds `grid`."""
+MAIN_TABLES: Final = ("scores", "breakdown", "scored")
+"""Tables of every study written to the main folder: the overall scores,
+the key breakdown (`paperpipe.breakdowns.key_breakdown`) and `scored`,
+the number of target dates and origin dates with scores, which the
+summary quotes; the synthetic study adds `grid`. The paper shows its
+tables in the SI."""
 
 SI_TABLES: Final = (
     "scores-by-horizon",
@@ -315,12 +316,11 @@ def _figures(
     )
     if "si-results-crps" in figure_names(study, "si"):
         # The SI's fair views of the draws: every model of ours by the
-        # fair CRPS, and the hub's figure by the fair CRPS and, jointly
-        # over places, by the fair energy score.
+        # fair CRPS, and the hub's figure jointly over places, by the
+        # fair energy score.
         every = model_order(main["model"].unique())
         scored = none if crps is None else drop_checkpoints(crps)
         extra["si-results-crps"] = ours_figure(scored, models=every, **parts)
-        extra["si-hub-crps"] = hub_figure(scored, **parts)
         extra["si-hub-energy"] = _energy_figure(
             drop_checkpoints(forecasts),
             truth,
@@ -333,7 +333,10 @@ def _figures(
 
     # Every model overlaid on one series a panel, in the row order of the
     # results figure: a panel per origin of one place, or per place.
-    shown = [m for m in OURS if m in models] or list(models)
+    shown = [
+        *[m for m in OURS if m in models],
+        *[m for m in models if m not in OURS],
+    ]
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
@@ -349,6 +352,27 @@ def _figures(
         rows = _place_rows(truth, places, origins, nowcasts)
         return nowcast_overlay(forecasts, observations, truth, shown, rows)
 
+    # The main results: each shown model's forecasts of a few series at a
+    # few dates of each chunk, over the comparison of our models.
+    series = pick_shown(
+        shared_origins(shown_fc),
+        study=study,
+        split=parts["split"],
+        held_out_run=held_out_run,
+        national=nowcasts.get("national", {}).get(study),
+        seed=seed,
+        n_origins=int(nowcasts["origins"]),
+        names=PLACE_NAMES.get(study),
+    )
+    results = ours_results(
+        main,
+        shown_fc,
+        observations,
+        truth,
+        series,
+        models=shown or OURS,
+        **parts,
+    )
     if study == "synthetic":
         # Outbreaks are many, so scores break down by scenario factor.
         # The fine-tune's checkpoints are left out.
@@ -358,7 +382,7 @@ def _figures(
         )
         return extra | {
             "nowcasts": by_origin(panels_[0][0]),
-            "results": ours_figure(main, **parts),
+            "results": results,
             "si-nowcasts": by_place(panels_),
             "si-factors": si_scores_by_factor(main, factors, baseline),
             "si-factors-log": si_scores_by_factor(
@@ -382,8 +406,17 @@ def _figures(
         | daily
         | {
             "nowcasts": by_origin(national),
-            "results": ours_figure(main, **parts),
-            "hub": hub_figure(main, **parts),
+            "results": results,
+            "hub": _hub_results(
+                study,
+                main,
+                crps,
+                forecasts,
+                observations,
+                truth,
+                nowcasts,
+                parts,
+            ),
             "si-nowcasts": by_place(other_places(forecasts, national)),
             "si-places": si_place_dots(scores, models, baseline),
             "si-location-horizon": si_scores_by_location_horizon(
@@ -394,6 +427,50 @@ def _figures(
             ),
             "si-wis-over-time": si_wis_over_time(scores, split=split),
         }
+    )
+
+
+def _hub_results(
+    study: str,
+    scores: pd.DataFrame,
+    crps: pd.DataFrame | None,
+    forecasts: pd.DataFrame,
+    observations: pd.DataFrame,
+    truth: pd.DataFrame,
+    nowcasts: Mapping,
+    parts: Mapping[str, Any],
+) -> Figure:
+    """Return a case study's figure against the hub.
+
+    Germany is scored by WIS, as its hub did. A study in `FAIR_STUDIES`
+    is scored by the fair CRPS of the draws, and its scores are empty
+    without them. The forecast panels draw the models named by
+    `nowcasts.hub_drawn` (the hub's ensemble and ours), at the dates
+    they share (`paperfigs.results.shared_origins`).
+    """
+    if study in FAIR_STUDIES:
+        scores = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
+    drawn = list(nowcasts.get("hub_drawn", {}).get(study, []))
+    every = drop_checkpoints(forecasts)
+    pool = every.loc[every["model"].isin(drawn)]
+    shown = pick_shown(
+        shared_origins(pool),
+        study=study,
+        split=parts["split"],
+        held_out_run=parts["held_out_run"],
+        national=nowcasts.get("national", {}).get(study),
+        seed=int(nowcasts["seed"]),
+        n_origins=int(nowcasts["origins"]),
+        names=PLACE_NAMES.get(study),
+    )
+    return hub_results(
+        scores,
+        every,
+        truth,
+        shown=shown,
+        drawn=drawn,
+        observations=observations,
+        **parts,
     )
 
 
@@ -416,6 +493,9 @@ def write_figures(
     prospective: pd.Timestamp | None = None,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
+
+    Each figure is also written as a vector `<study>-<name>.pdf` beside
+    its PNG, which is not among the returned paths.
 
     Parameters
     ----------
@@ -489,6 +569,9 @@ def write_figures(
                 if dummy:
                     _mark_dummy(figs[name])
                 save_figure(figs[name], path)
+                # A vector copy, which the paper's PDF uses in its place
+                # (`vector-figures.lua`).
+                save_figure(figs[name], path.with_suffix(".pdf"))
                 plt.close(figs[name])
                 written.append(path)
     return written
@@ -579,6 +662,25 @@ def _table(scores: pd.DataFrame, by: list[str], baseline: str) -> pd.DataFrame:
         )
         out = out.merge(ref, on=keys, how="left")
     return out
+
+
+def _scored(scores: pd.DataFrame, baseline: str) -> pd.DataFrame:
+    """Return the baseline's number of dates and range of horizons scored.
+
+    The baseline is the reference of every relative score. Empty without
+    its scores, as the study's other tables are.
+    """
+    columns = ["target_dates", "origin_dates", "horizon_min", "horizon_max"]
+    scores = scores.loc[scores["model"] == baseline]
+    if scores.empty:
+        return pd.DataFrame(columns=columns)
+    values = [
+        scores["target_date"].nunique(),
+        scores["origin_date"].nunique(),
+        int(scores["horizon"].min()),
+        int(scores["horizon"].max()),
+    ]
+    return pd.DataFrame([values], columns=columns)
 
 
 def panel_grid(locations: pd.DataFrame) -> pd.DataFrame:
@@ -779,6 +881,7 @@ def score_tables(
             scores, [*period, "location", "stratum"], baseline
         ),
         main_dir / f"{study}-breakdown.csv": key_breakdown(levels, study),
+        main_dir / f"{study}-scored.csv": _scored(scores, baseline),
         si_dir / f"{study}-scores-by-level.csv": levels,
     }
     if study == "synthetic":

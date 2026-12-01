@@ -51,6 +51,7 @@ import pandas as pd
 from paperdata import ebola, germany, synthetic
 from paperfigs.dummy import dummy_factors, dummy_study
 from paperpipe.config import last_release, seed_of, synthetic_location
+from paperpipe.ensemble import pool_trajectories
 
 __all__ = [
     "DUMMY_EBOLA_DELAY",
@@ -323,7 +324,8 @@ def _ebola_forecasts(
     from `split` or the first issued round, whichever is earlier, and
     rounds before `before`. The hub's forecasts, less our hub ids, join
     once the hub's baseline can be scored, and from `split` on in any
-    case, as they are the scored part.
+    case, as they are the scored part. With them joins their equally
+    weighted ensemble (`paperpipe.ensemble.pool_trajectories`).
     """
     assert sources.ebola_backtest is not None
     main = ebola.backtest_samples(sources.ebola_backtest)
@@ -366,7 +368,7 @@ def _ebola_forecasts(
         rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]
-        out.append(rounds)
+        out += [rounds, pool_trajectories(rounds)]
     return pd.concat(out, ignore_index=True)
 
 

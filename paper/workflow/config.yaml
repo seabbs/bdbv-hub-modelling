@@ -196,6 +196,11 @@ nowcasts:
   place_rule: [largest, median, small, rising, falling]
   factors: [trajectory, delay_form, observation, strata]
   national: {germany: DE, ebola: CD}
+  # Models the hub figures draw against the truth: the hub's ensemble
+  # and ours (`paperfigs.rows.HUB_OURS`).
+  hub_drawn:
+    germany: [MeanEnsemble, randomwalknowcast, foundation]
+    ebola: [hub_ensemble, randomwalknowcast, renewalbvd, foundation]
   models:
     # The main nowcast and score figures of every study show the same five
     # models: the random walk nowcast, zero-shot Chronos-2 on complete
@@ -209,7 +214,16 @@ nowcasts:
       - foundation_zeroshot_baselinenowcast
       - foundation
     germany: *main_models
-    ebola: *main_models
+    # The Ebola rounds add the models issued to the hub each round: the
+    # renewal model and the foundation model as each round released it.
+    ebola:
+      - randomwalknowcast
+      - renewalbvd
+      - foundation_zeroshot_complete
+      - foundation_zeroshot
+      - foundation_zeroshot_baselinenowcast
+      - foundation_released
+      - foundation
 
 # SI results kept as rows committed to evidence
 # branches (`paperpipe.evidence`). Each is `{ref: <commit>, path: <file>}`;
