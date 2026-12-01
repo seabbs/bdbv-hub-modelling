@@ -426,3 +426,16 @@ def test_the_check_forecasts_no_release_of_the_test_part(tmp_path, monkeypatch):
     )
     ftcheck.forecast("m", "data", tmp_path / "out", before="2026-11-07")
     assert made == ["2026-10-24"]
+
+
+def test_the_unit_keeps_only_the_hub_s_places():
+    # The check also forecasts health zones; the hub's targets are the
+    # country and its provinces.
+    from bdbvhub.devunit import unit_rows
+
+    samples = _samples()
+    zone = samples.loc[samples["location"] == "CD-IT"].assign(
+        location="CD-IT-01"
+    )
+    rows = unit_rows(pd.concat([samples, zone]), _truth())
+    assert set(rows["location"]) == {"CD", "CD-IT"}
