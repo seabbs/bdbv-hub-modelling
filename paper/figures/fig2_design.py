@@ -352,9 +352,8 @@ RENEWALS = ("Pooled zones", "With BVDOutbreakSize", "Each zone alone")
 # Panel C: what each model is given, a name, a note and a small block of
 # seven days with the latest data on day 6, as in Figure 1B: the latest
 # counts taken as complete; the complete days then the median of the
-# baseline nowcast's draws (the random walk nowcast's nowcast, before its
-# random walk forecast), from the last complete day (day 3) to the
-# latest data, given as complete counts; and the target with its lag series,
+# baseline nowcast, from the last complete day (day 3) to the latest
+# data, given as complete counts; and the target with its lag series,
 # reported so far up to the ragged edge.
 _COLS, _LATEST, _LAST = 7, 6, 3
 CC, NC, RT = range(3)
