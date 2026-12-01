@@ -34,7 +34,8 @@ A province above fitted zones and the country pool their fitted places in the sa
 Rt is given for the fitted zones, the provinces above them and the country.
 A zone is fitted if it had a case in the 9 weeks to the cut-off, the random walks' walk window ([Baseline models](baselines.md)).
 Places outside the fit have no Rt and add nothing to their province or the country.
-We submit every location in `rt.csv.gz`, for the week before the reference date and the reference week.
+We submit every location in `rt.csv.gz`, for every week the round's `wk R_t` task takes up to the reference week that the file covers.
+Weeks the fit has no Rt for are left out.
 Fits of zones on their own (`renewalsp`) pair draws by index, as their trajectories do.
 The quantiles are taken over every posterior draw, not the 100 trajectories, and weeks after the data take the forecast Rt.
 The fit directory holds them as `rt.csv.gz` (`location`, `target_end_date`, `output_type_id`, `value`).

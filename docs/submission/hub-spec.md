@@ -165,16 +165,17 @@ This passes under either reading and matches the joint meaning hubValidations gi
 
 ## 4a. Target `wk R_t` (quantiles)
 
-The round has a second, optional model task (hub tasks.json at b7e6842f5).
+The round has a second, optional model task (hub tasks.json at 2376dff99).
 
 - `target`: `optional: ["wk R_t"]`, the effective reproduction number in the epi week ending on `target_end_date`.
-- `target_end_date`: the reference week and the week before only (horizon 0 or negative).
+- `target_end_date`: every week from 2026-02-14 to 2026-12-19, for rounds 2026-10-31 to 2026-12-05 (43 weeks up to the 2026-12-05 reference week).
 - `output_type`: `quantile`, `is_required: false`, with `output_type_id` required at the 23 levels 0.01, 0.025, 0.05, 0.1 to 0.9 by 0.05, 0.95, 0.975 and 0.99; `value` a double of at least 0.
 - It shares the file with the count samples: one `reference_date` and `forecast_date`.
-- We give it from the renewal fit that is submitted (`rt.csv.gz` of the fit, `bdbvhub.submission.hub.rt_table`), for the weeks the round takes (`rt_end_dates`).
-- We submit every location in that file, the fitted zones, the provinces above them and the country, for the week before the reference date and the reference week ([Weekly Rt](../methods/model.md#weekly-rt)).
+- We give it from the renewal fit that is submitted (`rt.csv.gz` of the fit, `bdbvhub.submission.hub.rt_table`), for every week the task takes up to and including the reference week (`rt_end_dates`).
+- We submit every location in that file, the fitted zones, the provinces above them and the country, for each of those weeks that the file covers ([Weekly Rt](../methods/model.md#weekly-rt)).
+  Weeks the fit has no Rt for, such as those before its data start, are left out.
   Places outside the fit get no `wk R_t`.
-- The submission check `rt` fails quantiles the hub would reject (`packages/bdbvsubmission/src/bdbvsubmission/check_forecast.py`).
+- The submission check `rt` fails quantiles the hub would reject, weeks outside the task and weeks after the reference week (`packages/bdbvsubmission/src/bdbvsubmission/check_forecast.py`).
 
 ## 5. Submission window
 
