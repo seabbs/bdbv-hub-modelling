@@ -630,9 +630,11 @@ def render_model_metadata(
         "website_url",
         "repo_url",
         "team_funding",
+        "citation",
         "ensemble_of_hub_models",
     ):
-        record[key] = base[key]
+        if key in base:
+            record[key] = base[key]
     return record
 
 
