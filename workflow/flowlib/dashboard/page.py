@@ -1203,6 +1203,14 @@ def _skill_rows(path: Path) -> list[dict[str, str]]:
         return []
 
 
+def _num(v: str, n: int) -> str:
+    """Return a skill value to `n` places, or a dash where it is blank.
+
+    Blank is no forecast shared with the reference.
+    """
+    return _fmt(float(v), n) if v else "-"
+
+
 def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
     """Return each checkpoint's pairwise relative skill on Ebola.
 
@@ -1256,9 +1264,9 @@ def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
                 for c in (
                     html.escape(run or "reference"),
                     html.escape(ck or paperstyle.model_label(row["model"])),
-                    _fmt(float(row["rel_crps"]), 2),
-                    _fmt(float(row["rel_log_crps"]), 2),
-                    _fmt(float(row["crps"]), 3),
+                    _num(row["rel_crps"], 2),
+                    _num(row["rel_log_crps"], 2),
+                    _num(row["crps"], 3),
                     html.escape(row["n"]),
                 )
             )

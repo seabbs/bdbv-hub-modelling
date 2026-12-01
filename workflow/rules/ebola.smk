@@ -1,21 +1,5 @@
-# The Ebola hub's development rounds in fine-tuning (bdbvhub.devunit).
-#
-# Scored as the German development half: the reference models
-# (`ebola_dev.models`: the random walk nowcast and zero-shot Chronos-2 on
-# the reporting triangle and on complete counts), forecast once by the
-# BDBV check (`ft_check_forecast`, keyed by its code), and each saved
-# checkpoint of each run, from its own segment folder in the layout it
-# trained on (`ebola_run_forecast`). Each forecasts every release with a
-# later one; a unit writes them as the dashboard's quantile files, on the
-# hub's weeks -4 to +3 from each release's round against the 42-day
-# truth, in <SCORE_CACHE>/ebola-hub/reference/ and
-# <run>/scores/ebola-hub/n<N>/ (the dashboard's `ebola` dataset), and a
-# skill table each checkpoint's pairwise relative CRPS against the
-# reference models on the forecasts they share
-# (<run>/scores/ebola-skill/n<N>.csv, the dashboard's tables). The test
-# part, from the round `heldout.ebola_from` names, is never forecast or
-# scored (`--before`). `finetune` asks for all of it
-# (`ebola_dev_outputs`). Every job is on the CPU below the German units.
+# The Ebola hub's development rounds in fine-tuning (bdbvhub.devunit);
+# see workflow/README.md, "Ebola development rounds".
 
 import shlex
 
@@ -23,7 +7,7 @@ import shlex
 EBOLA = config["ebola_dev"]
 EBOLA_UNIT = EBOLA["unit"]
 EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
-"""Below every German unit and the references, above other batches."""
+"""Below every German unit and the references."""
 EBOLA_MEMORY = 16384
 """A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
 

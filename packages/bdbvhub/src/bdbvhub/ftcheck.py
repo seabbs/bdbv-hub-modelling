@@ -160,10 +160,9 @@ def forecast(
     """
     tasks, target, _, _ = release_tasks(data, config)
     if before is not None:
-        from bdbvhub.devunit import development
+        from bdbvhub.devunit import development_tasks
 
-        keep = set(development([t.vintage for t in tasks], before))
-        tasks = [t for t in tasks if t.vintage in keep]
+        tasks = development_tasks(tasks, before)
     model = check_model(name, checkpoint)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)

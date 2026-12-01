@@ -295,19 +295,10 @@ ft_check:
   checkpoint: ""
 
 ebola_dev:
-  # The Ebola hub's development rounds in fine-tuning (rules/ebola.smk,
-  # bdbvhub.devunit), scored as the German development half is: the
-  # `reference` models, forecast once by the BDBV check
-  # (`ft_check_forecast`), and each saved checkpoint of each run, from
-  # its own segment in the layout it trained on. Every release with a
-  # later one is forecast, on the hub's weeks -4 to +3 from its round,
-  # each week against its first release at least 42 days after it ends
-  # (packages/nowcastbdbv/config/backtest.toml). Every hub round so far
-  # is development: the test part, from the round `heldout.ebola_from`
-  # names (paper/workflow/config.yaml), is never forecast or scored.
-  # `unit` is the dashboard's forecast folders (`datasets` below) and
-  # each checkpoint's pairwise relative CRPS is in <run>/scores/ebola-skill/.
-  unit: ebola-hub
+  # The Ebola development rounds (workflow/README.md, rules/ebola.smk):
+  # the reference models, the one the skills are scaled to, and the
+  # dashboard's unit folder (its `ebola` dataset reads the same one).
+  unit: &ebola_unit ebola-hub
   reference: randomwalknowcast
   models:
     [randomwalknowcast, foundation_zeroshot, foundation_zeroshot_complete]
@@ -442,8 +433,7 @@ dashboard:
         - {name: ages, match: "^(\\d\\d-\\d\\d|80\\+)$"}
     - key: ebola
       label: Ebola (development rounds)
-      # The Ebola units' cache folder (`ebola_dev.unit`).
-      unit: ebola-hub
+      unit: *ebola_unit
       metric: WIS
       truth: >-
         black, each week's count in the first release at least 42 days

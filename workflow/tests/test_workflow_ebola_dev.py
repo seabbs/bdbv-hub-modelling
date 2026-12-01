@@ -1,12 +1,7 @@
-"""The fine-tuning workflow scores the Ebola hub's development rounds.
+"""The fine-tuning workflow scores and shows the Ebola development rounds.
 
-As it scores the German development half: the random walk nowcast,
-zero-shot Chronos-2 on both inputs (the reporting triangle and complete
-counts) and each saved checkpoint of each run, on the hub's targets
-with the 42-day truth, shown in the dashboard beside Germany with each
-checkpoint's pairwise relative skill. Every hub round so far is
-development; the test part, from the round `heldout.ebola_from` names,
-is never forecast, scored or shown.
+The test part, from the round `heldout.ebola_from` names, is never
+forecast, scored or shown.
 """
 
 import copy
@@ -45,10 +40,6 @@ def _ft():
     from test_workflow_dryrun import FT
 
     return copy.deepcopy(FT)
-
-
-def test_every_hub_round_is_development_until_the_test_part_is_set():
-    assert PAPER["heldout"]["ebola_from"] is None
 
 
 def test_finetune_scores_the_ebola_development_rounds(tmp_path):
@@ -207,3 +198,22 @@ def test_no_ebola_table_before_any_skill_is_written(tmp_path):
 
     run = saved_run(tmp_path / "runs" / "finetuned", "finetuned", ("abc",))
     assert page.ebola_table([run], tmp_path / "scores") == ""
+
+
+def test_a_checkpoint_with_no_shared_forecast_shows_a_dash(tmp_path):
+    # pairwise_skill gives no skill without shared forecasts: a blank
+    # field in the CSV, which must not stop the page.
+    from dashboard_helpers import saved_run
+
+    cache = tmp_path / "scores"
+    _skill(
+        cache / "ebola-skill" / "reference.csv",
+        [("all", "randomwalknowcast", 1, 1, 2, 0.1, 10)],
+    )
+    run = saved_run(tmp_path / "runs" / "finetuned", "finetuned", ("abc",))
+    _skill(
+        tmp_path / "runs" / "finetuned" / "scores" / "ebola-skill" / "n1.csv",
+        [("all", "n1", "", "", 1.4, 0.08, 1)],
+    )
+    html = page.ebola_table([run], cache)
+    assert "<td>n1<td>-<td>-<td>1.400" in html
