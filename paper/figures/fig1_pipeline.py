@@ -1093,8 +1093,8 @@ def panel_e(g: Svg, oy: float) -> float:
     Chronos-2 gives each place and step its quantiles; a coupling
     (`nowcastutils.trajectories.couple`) draws levels that join the
     cells, the Gaussian copula, the Schaake shuffle or comonotone draws,
-    picked by the energy score (`choose_coupling`); each trajectory reads
-    every cell's quantiles at its level.
+    picked by the energy score (`choose_coupling`), as the caption says;
+    each trajectory reads every cell's quantiles at its level.
     """
     g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
     top = oy + 18
@@ -1180,23 +1180,6 @@ def panel_e(g: Svg, oy: float) -> float:
                     f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1" '
                     f'fill="{colour}"/>'
                 )
-    ny = gy + 3 * (grh + 2) + 5
-    g.text(
-        x3 + w3 / 2,
-        ny,
-        "Gaussian · Schaake · comonotone",
-        size=SMALL - 1,
-        anchor="middle",
-        fill=MUTED,
-    )
-    g.text(
-        x3 + w3 / 2,
-        ny + 7.5,
-        "picked by energy score",
-        size=SMALL - 1,
-        anchor="middle",
-        fill=MUTED,
-    )
     # Stage 4: country C's trajectories, each its quantiles read at its
     # levels, through the nowcast up to the latest data and the forecast
     # after.
