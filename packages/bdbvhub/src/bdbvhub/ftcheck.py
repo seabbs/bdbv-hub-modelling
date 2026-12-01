@@ -129,6 +129,7 @@ def forecast(
     checkpoint: str | None = None,
     config: Path | str = BACKTEST_CONFIG,
     before: str | None = None,
+    shard: tuple[int, int] | None = None,
 ) -> ReleaseForecasts:
     """Forecast every release with one model and write its folder.
 
@@ -152,20 +153,32 @@ def forecast(
     before : str, optional
         The Ebola test part's first round: releases feeding it or a later
         round are not forecast (`bdbvhub.devunit.development`).
+    shard : tuple of int, optional
+        `(k, n)`: forecast only every `n`th release from the `k`th, by
+        date, into the release folders; the folder's whole forecasts are
+        written by a run without a shard, which reuses them.
 
     Returns
     -------
     ReleaseForecasts
-        The forecasts.
+        The forecasts (the shard's alone with `shard`).
     """
     tasks, target, _, _ = release_tasks(data, config)
     if before is not None:
         from bdbvhub.devunit import development_tasks
 
         tasks = development_tasks(tasks, before)
+    tasks = sorted(tasks, key=lambda t: t.vintage)
+    if shard is not None:
+        tasks = tasks[shard[0] :: shard[1]]
     model = check_model(name, checkpoint)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    if shard is not None:
+        return ReleaseForecasts.read(
+            [_release_part(out / RELEASES / t.vintage, t, target, model)
+             for t in tasks]
+        )  # fmt: skip
     if isinstance(model, FoundationModel):
         sizes = [
             model.block_sizes(t).assign(origin=t.vintage)
@@ -177,7 +190,7 @@ def forecast(
         )
     parts = [
         _release_part(out / RELEASES / t.vintage, t, target, model)
-        for t in sorted(tasks, key=lambda t: t.vintage)
+        for t in tasks
     ]
     run = ReleaseForecasts.read(parts)
     run.write(out)

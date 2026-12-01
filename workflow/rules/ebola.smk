@@ -47,32 +47,72 @@ rule ebola_reference_skill:
         "{params.folders} > {log} 2>&1"
 
 
-rule ebola_run_forecast:
-    # A run's own checkpoint n<N>, loaded from its segment folder with no
-    # release, on every development release.
+rule ebola_run_forecast_shard:
+    # Shard `shard` of a run's own checkpoint n<N>'s releases, loaded from
+    # its segment folder with no release (`ebola_dev.shards`).
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         data=rules.hub_data.output,
     output:
-        touch(f"{RUN}/scores/ebola-forecasts/n{{n}}.done"),
+        touch(f"{RUN}/scores/ebola-forecasts/shards/n{{n}}-{{shard}}.done"),
     log:
-        f"{RUN}/scores/log/ebola-forecast-n{{n}}.log",
+        f"{RUN}/scores/log/ebola-forecast-n{{n}}-shard-{{shard}}.log",
     benchmark:
-        f"{RUN}/scores/benchmarks/ebola_run_forecast/n{{n}}.tsv"
+        f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv"
     wildcard_constraints:
         run=SIM_RUN,
+        shard=r"\d+",
     priority: newest_first(EBOLA_PRIORITY)
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{RUN}/scores/benchmarks/ebola_run_forecast/n{{n}}.tsv",
+            f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv",
             EBOLA_MEMORY,
-            like=("n",),
+            like=(("n", "shard"), ("shard",)),
         ),
         gpu=GERMANY_FORECAST.gpu,
+    params:
+        env=germany_env,
+        data=lambda wc, input: Path(input.data[0]).parent,
+        segment=lambda wc, input: Path(input.settings).parent,
+        model=lambda wc, input: ebola_model(Path(input.settings).parent),
+        out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
+        before=lambda wc: ebola_before(),
+        shards=EBOLA_SHARDS,
+    shell:
+        "env {params.env} BDBV_DATA_DIR={params.data} "
+        "uv run --group chronos bdbvhub ft-check forecast "
+        "--model {params.model} --checkpoint {params.segment} "
+        "--data {params.data} --out {params.out} {params.before} "
+        "--shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+
+
+rule ebola_run_forecast:
+    # The checkpoint's forecasts after its shards: every release is
+    # forecast, so it only joins them.
+    input:
+        settings=f"{TRAIN}/n{{n}}/settings.json",
+        adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
+        data=rules.hub_data.output,
+        shards=lambda wc: [
+            f"{run_scores_dir(wc.run)}/ebola-forecasts/shards/n{wc.n}-{k}.done"
+            for k in range(EBOLA_SHARDS)
+        ],
+    output:
+        touch(f"{RUN}/scores/ebola-forecasts/n{{n}}.done"),
+    log:
+        f"{RUN}/scores/log/ebola-forecast-n{{n}}.log",
+    wildcard_constraints:
+        run=SIM_RUN,
+    priority: newest_first(EBOLA_PRIORITY)
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=lambda wc, attempt: JOIN_MEMORY * attempt,
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,
