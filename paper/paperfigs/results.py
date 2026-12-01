@@ -64,6 +64,7 @@ from matplotlib.ticker import (
 )
 from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
+from paperfigs.overlay import forecast_quantiles
 from paperfigs.plots import STUDY_HORIZON_BIN, _part_style, _tint
 from paperfigs.rows import (
     _LEVEL_ORDER,
@@ -480,28 +481,13 @@ def pick_shown(
 def _bands(one: pd.DataFrame, widths: Sequence[float]) -> pd.DataFrame:
     """Return a forecast's median and central intervals by target date.
 
-    Columns `median` and, for each width, `lo_<width>` and `hi_<width>`;
-    a quantile forecast without a level leaves its bound missing.
+    Columns `median` and, for each width, `lo_<width>` and `hi_<width>`.
     """
     levels = {"median": 0.5}
     for w in widths:
         levels[f"lo_{w:g}"] = round((1 - w) / 2, 4)
         levels[f"hi_{w:g}"] = round(1 - (1 - w) / 2, 4)
-    if one.empty:
-        return pd.DataFrame(columns=list(levels))
-    if one["sample_id"].notna().any():
-        g = one.groupby("target_date")["value"]
-        return pd.DataFrame(
-            {name: g.quantile(q) for name, q in levels.items()}
-        ).sort_index()
-    wide = one.pivot_table(
-        index="target_date", columns="quantile_level", values="value"
-    ).sort_index()
-    wide.columns = [round(float(c), 4) for c in wide.columns]
-    return pd.DataFrame(
-        {name: wide.get(q, np.nan) for name, q in levels.items()},
-        index=wide.index,
-    )
+    return forecast_quantiles(one, levels)
 
 
 def _of_series(df: pd.DataFrame, location: str, stratum: str) -> pd.DataFrame:
