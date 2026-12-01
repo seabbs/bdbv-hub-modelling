@@ -1,7 +1,9 @@
 """The Sierra Leone Ebola line list's real-data training blocks."""
 
+import dataclasses
 import datetime as dt
 import itertools
+import socket
 import tomllib
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from nowcastfoundation.finetune.stream import BLOCK_KEYS
 from nowcastutils.base import NATIONAL
 
 ROOT = Path(__file__).resolve().parents[3]
+LINELIST = "data/sierra-leone-ebola/ebola_sierra_leone_2014_2016.csv"
 
 # The published layout: a byte order mark, a trailing space in the onset
 # column's name, day-month-year dates and blank unknowns.
@@ -50,21 +53,60 @@ def test_the_line_list_is_read_as_published(tmp_path):
     assert list(got["sex"]) == ["F", "M", ""]
 
 
-def test_the_source_is_pinned_with_its_checksum():
+def test_the_source_is_the_committed_file_with_its_checksum():
     raw = tomllib.loads(
         (ROOT / "packages/nowcastfoundation/config/finetune.toml").read_text()
     )["realdata_sierra_leone"]
     cfg = sl.realdata_sierra_leone()
-    assert cfg.repo == raw["repo"] == "epinowcast/primarycensored-paper"
-    assert len(cfg.commit) == 40
-    assert cfg.path.endswith(".csv")
+    assert cfg.path == ROOT / raw["path"] == ROOT / LINELIST
     assert len(cfg.sha256) == 64
     assert cfg.truth_delay == raw["truth_delay"]
     assert cfg.validation_weeks == raw["validation_weeks"] > 0
+    # Nothing is fetched: the file is in the repository.
+    assert "repo" not in raw
+    assert "commit" not in raw
+    assert not hasattr(sl, "fetch_linelist")
     # Every day is a nowcast date, and the lags follow the forecasts'
     # rule, as the simulated blocks' do.
     assert "cut_every" not in raw
     assert "max_delay" not in raw
+
+
+def test_the_committed_line_list_matches_its_checksum():
+    cfg = sl.realdata_sierra_leone()
+    sl.check_sha256(cfg.path.read_bytes(), cfg.sha256)
+    # It sits with its licence and a README that cites the source.
+    folder = cfg.path.parent
+    assert (folder / "LICENSE").is_file()
+    readme = (folder / "README.md").read_text()
+    assert "10.1073/pnas.1518587113" in readme
+    assert cfg.sha256 in readme
+
+
+def test_the_committed_line_list_is_read_without_network_or_token(
+    monkeypatch,
+):
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    def no_network(*_args, **_kwargs):
+        raise AssertionError("the line list needs no network")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    lines = sl.load_linelist()
+    # Fang et al.'s 8,358 cases, less those without an onset date or
+    # tested before their onset.
+    assert 8000 < len(lines) <= 8358
+    assert lines["onset_date"].min() >= "2014-05-01"
+    assert lines["report_date"].max() <= "2015-09-30"
+    assert lines["district"].nunique() == 14
+
+
+def test_a_line_list_whose_checksum_differs_is_not_read(tmp_path):
+    cfg = sl.realdata_sierra_leone()
+    other = dataclasses.replace(cfg, path=_csv(tmp_path))
+    with pytest.raises(ValueError, match="sha256"):
+        sl.load_linelist(other)
 
 
 def test_a_file_whose_checksum_differs_is_refused():
@@ -72,14 +114,6 @@ def test_a_file_whose_checksum_differs_is_refused():
     sl.check_sha256(b"x", x)
     with pytest.raises(ValueError, match="sha256"):
         sl.check_sha256(b"not the line list", x)
-
-
-def test_a_contents_reply_without_the_file_body_is_an_error():
-    # The GitHub contents API leaves `content` empty for files over 1 MB.
-    body = {"encoding": "base64", "content": "eA=="}
-    assert sl.contents_bytes(body) == b"x"
-    with pytest.raises(ValueError, match="1 MB"):
-        sl.contents_bytes({"encoding": "none", "content": ""})
 
 
 def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
