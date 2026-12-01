@@ -434,9 +434,9 @@ def rt_end_dates(
     Returns
     -------
     tuple of str
-        The target end dates of the `wk R_t` task open to this reference
-        date, from the week before it to the reference week (the target
-        takes no horizon after 0); empty if the round has none.
+        Every target end date of the `wk R_t` task open to this reference
+        date, up to and including the reference week (no week after it);
+        empty if the round has none.
     """
     config = json.loads(Path(tasks_json).read_text())
     ref = as_date(reference_date)
@@ -449,7 +449,7 @@ def rt_end_dates(
             if RT_TARGET not in targets or reference_date not in refs:
                 continue
             for end in _options(ids.get("target_end_date", {})):
-                if 0 <= (ref - as_date(end)).days <= 7:
+                if as_date(end) <= ref:
                     out.add(end)
     return tuple(sorted(out))
 
@@ -476,8 +476,8 @@ def rt_table(
     reference_date : str
         The round.
     end_dates : tuple of str
-        The weeks the round takes (`rt_end_dates`); other weeks are left
-        out.
+        The weeks the round takes (`rt_end_dates`); other weeks, and
+        weeks the fit has no Rt for, are left out.
     forecast_date : str or datetime.date, optional
         As in `to_hub_table`.
 

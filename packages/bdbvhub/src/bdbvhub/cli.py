@@ -1495,9 +1495,9 @@ def _with_rt(
     """Add a fit's Rt quantiles as `wk R_t` rows, for the round's weeks.
 
     A renewal fit writes `nowcastrenewal.forecaster.RT_FILE`. The rows are
-    the weeks of the hub's `wk R_t` task for this round (`rt_end_dates`);
-    with no such file, no tasks.json or no such weeks, `table` is returned
-    as it is.
+    every week of the hub's `wk R_t` task for this round up to the
+    reference week (`rt_end_dates`) that the file covers; with no such
+    file, no tasks.json or no such weeks, `table` is returned as it is.
     """
     from nowcastrenewal.forecaster import RT_FILE
 
