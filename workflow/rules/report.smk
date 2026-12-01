@@ -106,6 +106,69 @@ rule germany_dev_stats:
         "{params.split} {output} > {log} 2>&1"
 
 
+rule round_variability:
+    # One row per series (stratum) of a round: how variable it is, and its
+    # windows beside it (workflow/scripts/series_variability.py).
+    input:
+        round_sims,
+    output:
+        series=f"{ROUNDS_DIR}/r{{round}}/summaries/variability.csv",
+        windows=f"{ROUNDS_DIR}/r{{round}}/summaries/variability.windows.csv",
+    log:
+        f"{ROUNDS_DIR}/r{{round}}/summaries/variability.log",
+    conda:
+        TOOLS_ENV
+    params:
+        sims=lambda wc, input: Path(input[0]).parent,
+    shell:
+        "uv run python workflow/scripts/series_variability.py sims "
+        "{params.sims} {output.series} > {log} 2>&1"
+
+
+rule germany_variability:
+    # The same for the German development half's country, states and age
+    # groups.
+    input:
+        rules.germany_triangle.output,
+    output:
+        series=f"{ROUNDS_DIR}/report/germany-variability.csv",
+        windows=f"{ROUNDS_DIR}/report/germany-variability.windows.csv",
+    log:
+        f"{ROUNDS_DIR}/report/germany-variability.log",
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        split=GERMANY_SPLIT,
+    shell:
+        "uv run python workflow/scripts/series_variability.py germany "
+        "{input} {params.split} {output.series} > {log} 2>&1"
+
+
+rule variability_check:
+    # The rounds in `rounds` beside the German development half: the
+    # spread of variability between series, ratios after smooth histories,
+    # noise, phases, completeness and delays.
+    input:
+        germany=rules.germany_variability.output.series,
+        rounds=expand(
+            f"{ROUNDS_DIR}/r{{round}}/summaries/variability.csv",
+            round=config["rounds"],
+        ),
+    output:
+        f"{ROUNDS_DIR}/report/variability.csv",
+    log:
+        f"{ROUNDS_DIR}/report/variability.log",
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        sources=lambda wc, input: round_sources(wc, input.rounds),
+    shell:
+        "uv run python workflow/scripts/series_variability.py compare "
+        "{output} germany={input.germany} {params.sources} > {log} 2>&1"
+
+
 rule sim_report:
     input:
         summaries=rules.round_summaries.output,

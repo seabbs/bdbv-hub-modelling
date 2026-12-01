@@ -428,6 +428,8 @@ Hub reports are not part of `all`.
 
 - `round_summaries`: one row per outbreak of a round (`r<N>/summaries/outbreaks.csv`).
 - `grid_figures`: each summary's ECDF and the shares of patterns and phases, for the rounds in `rounds`.
+- `round_variability`, `germany_variability`, `variability_check`: how variable each series of a round is, the same for the German development half, and the rounds in `rounds` beside it (`rounds/report/variability.csv`): the spread between series of the 14-day change, ratios after smooth histories, noise, phases, completeness and delays.
+  Any other long triangle joins through `series_variability.py triangle`.
 - `sim_report`, `sim_report_run`, `sim_reports`: a round's HTML report, one report of every round in `rounds`, and all of them.
 - `sim_diseases`: the training rounds' ranges against published values by disease (`report/sim-diseases.csv`, an SI table).
 - `delay_reference`: the reporting delays in the German development half and the BDBV hub's releases (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
