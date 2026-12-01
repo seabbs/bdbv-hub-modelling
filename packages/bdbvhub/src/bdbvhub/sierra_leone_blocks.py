@@ -1,32 +1,15 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Sierra Leone Ebola real-data training blocks, for the real-only checkpoint.
 
-The line list of Fang et al. (2016, PNAS, doi:10.1073/pnas.1518587113):
-8,358 confirmed Ebola virus disease cases in Sierra Leone from May 2014 to
-September 2015, each with its symptom onset date, the date its sample was
-tested, its district and chiefdom, and its age and sex. The copy read is
-the one the primarycensored paper uses, at the commit and checksum of the
-table `[realdata_sierra_leone]` of
-packages/nowcastfoundation/config/finetune.toml.
-
-The sample test date is the report date: a case is in day $r$'s release
-once its sample was tested by $r$. Every day's release is rebuilt from
-the one line list (`releases`), with the reporting triangle by onset and
-test date (`triangle`). Each nowcast date, every `cut_every` days, gives
-three tasks with Sierra Leone as the country (`cut_tasks`): its districts
-with their chiefdoms as zones, as the BDBV country, provinces and health
-zones; its age groups; and its sexes. An unknown age or sex is a stratum
-of its own, so each grouping sums to the country. The tasks are laid out
-as the fine-tuned model forecasts them (`finetune.realtasks.task_blocks`)
-at lags 0 to `max_delay` days. Each day's target is its count as reported
-`truth_delay` days later, to the last onset day with that truth in the
-data. Every block trains: none validates.
+The line list of Fang et al. (2016, PNAS, doi:10.1073/pnas.1518587113),
+at the commit and checksum of `[realdata_sierra_leone]` in
+packages/nowcastfoundation/config/finetune.toml. The sample test date is
+the report date, so every day's release is rebuilt from the one line list
+(`releases`), and each nowcast date gives one task per grouping
+(`cut_tasks`). Every block trains: none validates.
 
     python -m bdbvhub.sierra_leone_blocks fetch DEST
     python -m bdbvhub.sierra_leone_blocks blocks LINELIST OUT
-
-The workflow's rules sierra_leone_linelist and
-realdata_blocks_sierra_leone run them.
 """
 
 from __future__ import annotations
@@ -131,6 +114,22 @@ def check_sha256(data: bytes, expected: str) -> None:
         raise ValueError(f"the line list's sha256 is {got}, not {expected}")
 
 
+def contents_bytes(body: dict[str, Any]) -> bytes:
+    """Return the file a GitHub contents API reply holds.
+
+    Raises
+    ------
+    ValueError
+        If the reply has no base64 body, as for a file over 1 MB.
+    """
+    if body.get("encoding") != "base64" or not body.get("content"):
+        raise ValueError(
+            "the contents API gave no file body (files over 1 MB have "
+            "none): fetch the raw file instead"
+        )
+    return base64.b64decode(body["content"])
+
+
 def fetch_linelist(  # pragma: no cover - network
     cfg: RealdataSierraLeone, dest: Path | str
 ) -> Path:
@@ -147,7 +146,7 @@ def fetch_linelist(  # pragma: no cover - network
         f"?ref={cfg.commit}"
     )
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    data = base64.b64decode(json.loads(download(url, token))["content"])
+    data = contents_bytes(json.loads(download(url, token)))
     check_sha256(data, cfg.sha256)
     file = out / Path(cfg.path).name
     file.write_bytes(data)
@@ -421,6 +420,7 @@ def make_blocks(
     block_limit: int = rt.BLOCK_LIMIT,
 ) -> int:
     """Cut the Sierra Leone blocks and pickle them, in date order."""
+    # Checked again here for a line list placed by hand, not fetched.
     check_sha256(linelist.read_bytes(), cfg.sha256)
     lines = read_linelist(linelist)
     as_of, truth_until = window(lines, cfg.truth_delay)

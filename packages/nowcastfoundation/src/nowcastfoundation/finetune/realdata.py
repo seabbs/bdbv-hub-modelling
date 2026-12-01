@@ -149,6 +149,11 @@ def split_blocks(
     return train, validation
 
 
+def block_counts(blocks: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Return the blocks of each of `DATASETS`."""
+    return {d: sum(b.get("data") == d for b in blocks) for d in DATASETS}
+
+
 def choose_passes(steps_per_pass: int, target: int, most: int) -> int:
     """Return the passes whose steps come nearest `target`, 1 to `most`."""
     return int(min(most, max(1, round(target / max(1, steps_per_pass)))))
@@ -358,9 +363,7 @@ def main() -> None:
         "code_sha256": code_sha256(args.series_bias),
         "blocks_sha256": [ft._sha256(p) for p in args.blocks],
         "blocks_list_sha256": ft._sha256(out / BLOCKS_FILE),
-        "n_blocks": {
-            d: sum(b.get("data") == d for b in train) for d in DATASETS
-        },
+        "n_blocks": block_counts(train),
         "n_validation": len(held),
         "validation_dates": {"germany": args.validation_dates},
         "validation_span": {"germany": list(span) if span else None},
