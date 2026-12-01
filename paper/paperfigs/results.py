@@ -186,6 +186,76 @@ def _turns(sims: Sequence[tuple[int, list]]) -> list[tuple[int, object]]:
     return out
 
 
+_ONE_OF: Final = {
+    "places": "place",
+    "age groups": "age group",
+    "places by age": "place by age",
+}
+"""How a simulation's series below the national one is named in a row."""
+
+
+def _pick_simulations(
+    rows: pd.DataFrame, places: pd.DataFrame, seed: int, n_series: int
+) -> list[Shown]:
+    """Pick the synthetic rows: a simulation's series at one cut-off each.
+
+    A simulation is drawn at its highest series (the national one first,
+    then the largest of each lower level) that every model forecast at
+    some cut-off. Those simulations come first, the ones drawn at their
+    national series leading, at the cut-offs the models share and in an
+    order drawn with the seed; their further cut-offs fill the rows
+    before a simulation some model did not forecast.
+    """
+    n_models = rows["model"].nunique()
+    made = rows.groupby(["location", "origin_date"], observed=True)[
+        "model"
+    ].nunique()
+    size = rows.groupby("location", observed=True)["value"].mean()
+    series = places.assign(
+        sim=places["location"].str.split("_").str[0],
+        rank=[_LEVEL_ORDER.index(lv) for lv in places["level"]],
+        size=[-float(size.get(loc, 0.0)) for loc in places["location"]],
+    ).sort_values(["rank", "size"], kind="stable")
+    names = sorted(series["sim"].unique())
+    rng = np.random.default_rng(seed)
+    full, part = [], []
+    drawn = {}
+    for k in (int(k) for k in rng.permutation(len(names))):
+        mine = series.loc[series["sim"] == names[k]]
+        for row in mine.itertuples():
+            by_origin = made.loc[row.location]
+            shared = sorted(by_origin.index[by_origin == n_models])
+            if shared:
+                drawn[k] = row
+                full.append((k, shared))
+                break
+        else:
+            drawn[k] = next(mine.itertuples())
+            part.append((k, sorted(made.loc[drawn[k].location].index)))
+    # Simulations drawn at their national series lead.
+    full.sort(key=lambda sim: drawn[sim[0]].rank)
+    picked = [*_turns(full), *_turns(part)][:n_series]
+    order = list(dict.fromkeys(k for k, _ in picked))
+    picked.sort(key=lambda p: (order.index(p[0]), p[1]))
+    out = []
+    for k, origin in picked:
+        label = f"Simulation {order.index(k) + 1}"
+        if drawn[k].level in _ONE_OF:
+            label += f" ({_ONE_OF[drawn[k].level]})"
+        mine = [o for j, o in picked if j == k]
+        if len(mine) > 1:
+            label += f", cut-off {mine.index(origin) + 1}"
+        out.append(
+            Shown(
+                str(drawn[k].location),
+                str(drawn[k].stratum),
+                label,
+                (pd.Timestamp(origin),),
+            )
+        )
+    return out
+
+
 def _place_label(
     study: str, location: str, stratum: str, names: Mapping[str, str]
 ) -> str:
@@ -214,7 +284,8 @@ def pick_shown(
     of each lower level in turn (a state and an age group; a province and
     a zone), all at the same dates, spread evenly over the chunk and far
     enough apart that their forecasts do not overlap. The synthetic study
-    shows simulations drawn with `seed`, one cut-off per row (`_turns`).
+    shows simulations drawn with `seed`, one cut-off per row
+    (`_pick_simulations`).
 
     Parameters
     ----------
@@ -257,43 +328,7 @@ def pick_shown(
         ]
         places = places.assign(level=level)
         if study == "synthetic":
-            pool = places.loc[places["level"] == "national"]
-            pool = pool if len(pool) else places
-            # One cut-off per row. Simulations every model forecast come
-            # first, at the cut-offs they share, in an order drawn with
-            # the seed; their further cut-offs fill the rows before a
-            # simulation some model did not forecast.
-            rng = np.random.default_rng(seed)
-            n_models = rows["model"].nunique()
-            full, part = [], []
-            for i in rng.permutation(len(pool)):
-                loc = pool["location"].iloc[i]
-                one = rows.loc[rows["location"] == loc]
-                made = one.groupby("origin_date")["model"].nunique()
-                shared = sorted(made.index[made == n_models])
-                if shared:
-                    full.append((int(i), shared))
-                else:
-                    part.append((int(i), sorted(made.index)))
-            picked = sorted(
-                [*_turns(full), *_turns(part)][:n_series],
-                key=lambda p: (p[0], p[1]),
-            )
-            sims = sorted({i for i, _ in picked})
-            out[chunk] = []
-            for i, origin in picked:
-                label = f"Simulation {sims.index(i) + 1}"
-                mine = [o for k, o in picked if k == i]
-                if len(mine) > 1:
-                    label += f", cut-off {mine.index(origin) + 1}"
-                out[chunk].append(
-                    Shown(
-                        str(pool["location"].iloc[i]),
-                        str(pool["stratum"].iloc[i]),
-                        label,
-                        (pd.Timestamp(origin),),
-                    )
-                )
+            out[chunk] = _pick_simulations(rows, places, seed, n_series)
             continue
         size = rows.groupby(["location", "stratum"], observed=True)[
             "value"

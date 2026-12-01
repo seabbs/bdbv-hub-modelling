@@ -583,3 +583,23 @@ def test_the_summary_says_which_horizons_are_scored(tmp_path) -> None:
     summary = study_summary(meta, table, dates=scored)
     assert summary["scored_horizons"] == "\N{MINUS SIGN}3 to \N{MINUS SIGN}2"
     assert study_summary(meta, table)["scored_horizons"] == "pending"
+
+
+def test_pick_shown_draws_a_lower_series_every_model_forecast() -> None:
+    fc, _ = dummy_study("synthetic", seed=2, n_samples=5)
+    fc = fc.loc[fc["model"].isin(["randomwalknowcast", "foundation"])]
+    # One simulation with a national series and a place, where one model
+    # forecast only the place.
+    names = {"sim01": "s1_CD", "sim02": "s1_CD-01"}
+    fc = fc.loc[fc["location"].isin(list(names))]
+    fc = fc.assign(location=fc["location"].map(names))
+    gap = (fc["location"] == "s1_CD") & (fc["model"] == "foundation")
+    shown = pick_shown(fc.loc[~gap], study="synthetic", seed=1, n_series=1)
+    (row,) = [row for part in shown.values() for row in part]
+    assert row.location == "s1_CD-01"
+    assert row.label == "Simulation 1 (place)"
+    # With every model's national forecast, the national series is drawn.
+    shown = pick_shown(fc, study="synthetic", seed=1, n_series=1)
+    (row,) = [row for part in shown.values() for row in part]
+    assert row.location == "s1_CD"
+    assert row.label == "Simulation 1"
