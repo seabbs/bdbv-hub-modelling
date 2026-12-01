@@ -60,9 +60,11 @@ def test_the_source_is_pinned_with_its_checksum():
     assert cfg.path.endswith(".csv")
     assert len(cfg.sha256) == 64
     assert cfg.truth_delay == raw["truth_delay"]
-    assert cfg.max_delay == raw["max_delay"]
-    # Every day is a nowcast date, as for the German data.
+    assert cfg.validation_weeks == raw["validation_weeks"] > 0
+    # Every day is a nowcast date, and the lags follow the forecasts'
+    # rule, as the simulated blocks' do.
     assert "cut_every" not in raw
+    assert "max_delay" not in raw
 
 
 def test_a_file_whose_checksum_differs_is_refused():
@@ -123,153 +125,126 @@ def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
     )
 
 
-@pytest.mark.parametrize("by", ["districts", "chiefdoms", "ages", "sexes"])
-def test_each_stratification_is_flat_and_sums_to_the_country(by):
-    # As the German tasks' states and age groups: the country and one
-    # flat set of strata, an unknown age or sex a stratum of its own, so
-    # the strata sum to the country on every onset and test day.
+@pytest.mark.parametrize("system", sl.SYSTEMS)
+def test_each_system_is_laid_out_as_the_grid_lays_out_strata(system):
+    # Chiefdoms nest in districts as the grid's places nest in regions;
+    # districts by age as the grid's places by ages (`P-A<k>`); sexes are
+    # flat strata, as the grid's flat places. Each leaf's cases sum to
+    # the line list's.
     lines = _linelist()
-    tri = sl.triangle(lines, by)
-    strata = sorted(set(tri["location"]) - {NATIONAL})
+    tri = sl.counts(lines, system)
+    assert set(tri.columns) == {
+        "location",
+        "reference_date",
+        "report_date",
+        "count",
+    }
+    leaves = set(tri["location"])
     want = {
-        "districts": ["CD-Bo", "CD-WesternUrban"],
-        "chiefdoms": ["CD-Bo01", "CD-Bo02", "CD-WesternUrban01"],
-        "ages": [f"CD-A{i}" for i in range(len(sl.AGE_BANDS) + 1)],
-        "sexes": [f"CD-S{i}" for i in range(len(sl.SEXES) + 1)],
-    }[by]
-    assert strata == want
-    assert all(s.count("-") == 1 for s in strata)
-    keys = ["reference_date", "report_date"]
-    top = tri["location"] == NATIONAL
-    total = tri.loc[top].set_index(keys)["count"].sort_index()
-    parts = tri.loc[~top].groupby(keys)["count"].sum().sort_index()
-    pd.testing.assert_series_equal(total, parts, check_names=False)
-    assert total.sum() == len(lines)
+        "chiefdoms": {"Bo-01", "Bo-02", "WesternUrban-01"},
+        "ages": {
+            f"{d}-A{i}"
+            for d in ("Bo", "WesternUrban")
+            for i in range(len(sl.AGE_BANDS) + 1)
+        },
+        "sexes": {f"S{i}" for i in range(len(sl.SEXES) + 1)},
+    }[system]
+    assert leaves <= want
+    assert NATIONAL not in leaves
+    assert tri["count"].sum() == len(lines)
 
 
 def test_the_triangle_counts_cases_by_onset_and_test_date(tmp_path):
     lines = sl.read_linelist(_csv(tmp_path))
-    tri = sl.triangle(lines, "districts")
-    national = tri.loc[tri["location"] == NATIONAL]
+    tri = sl.counts(lines, "chiefdoms")
     got = sorted(
         zip(
-            national["reference_date"],
-            national["report_date"],
-            national["count"],
+            tri["location"],
+            tri["reference_date"],
+            tri["report_date"],
+            tri["count"],
             strict=True,
         )
     )
     assert got == [
-        ("2014-05-18", "2014-05-23", 1),
-        ("2014-05-20", "2014-05-20", 1),
-        ("2014-05-21", "2014-06-02", 1),
+        ("Kailahun-01", "2014-05-18", "2014-05-23", 1),
+        ("Kailahun-02", "2014-05-20", "2014-05-20", 1),
+        ("WesternUrban-01", "2014-05-21", "2014-06-02", 1),
     ]
 
 
-def test_each_day_s_release_holds_the_cases_tested_by_then():
-    lines = _linelist()
-    tri = sl.triangle(lines, "districts")
-    rel = sl.releases(tri, "2014-07-31")
-    assert set(rel.columns) >= {
-        "vintage",
-        "location",
-        "onset_date",
-        "observed",
-        "imputed",
-        "cutoff",
-    }
-    # Every day from the first test to the last day is a release.
-    days = sorted(rel["vintage"].unique())
-    first = dt.date.fromisoformat(days[0])
-    assert days[0] == min(lines["report_date"])
-    assert days[-1] == "2014-07-31"
-    assert len(days) == (dt.date(2014, 7, 31) - first).days + 1
-    assert (rel["cutoff"] == rel["vintage"]).all()
-    # A release's count is the cases with that onset tested by it.
-    for vintage in ("2014-07-01", "2014-07-31"):
-        own = rel.loc[
-            (rel["vintage"] == vintage) & (rel["location"] == NATIONAL)
-        ]
-        seen = lines.loc[lines["report_date"] <= vintage]
-        want = seen.groupby("onset_date").size()
-        got = own.set_index("onset_date")["observed"]
-        pd.testing.assert_series_equal(
-            got.sort_index().astype("int64"),
-            want.sort_index().astype("int64"),
-            check_names=False,
-        )
-
-
-def test_the_tasks_of_a_cut_are_one_per_stratification():
-    lines = _linelist()
-    cfg = sl.realdata_sierra_leone()
-    tasks = sl.cut_tasks(lines, "2014-07-15", cfg.max_delay)
-    assert [t.vintage for t in tasks] == ["2014-07-15"] * 4
-    districts, chiefdoms, ages, sexes = tasks
-    assert districts.locations == ("CD-Bo", "CD-WesternUrban")
-    assert chiefdoms.locations == ("CD-Bo01", "CD-Bo02", "CD-WesternUrban01")
-    assert len(ages.locations) > 1
-    assert len(sexes.locations) > 1
-    for t in tasks:
-        # No zones: each task is the country and its strata.
-        assert t.zone_codes == ()
-        assert t.zone_daily_history is None
-        assert t.max_delay == cfg.max_delay
-        assert t.daily_history["vintage"].max() <= "2014-07-15"
-        assert set(t.daily_history["location"]) == {NATIONAL, *t.locations}
-
-
-def test_every_day_is_a_nowcast_date_to_four_weeks_before_the_truth():
+def test_every_day_and_every_seventh_day_are_nowcast_dates():
     lines = _linelist()
     cfg = sl.realdata_sierra_leone()
     as_of, truth_until = sl.window(lines, cfg.truth_delay)
     assert as_of == max(lines["report_date"])
-    cuts = sl.cut_dates(lines, truth_until)
-    assert cuts[0] == min(lines["report_date"])
-    last = dt.date.fromisoformat(cuts[-1]) + dt.timedelta(weeks=4)
+    daily = sl.cut_dates(lines, truth_until)
+    assert daily[0] == min(lines["report_date"])
+    last = dt.date.fromisoformat(daily[-1]) + dt.timedelta(weeks=4)
     assert last.isoformat() == truth_until
     gaps = {
         (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
-        for a, b in itertools.pairwise(cuts)
+        for a, b in itertools.pairwise(daily)
     }
     assert gaps == {1}
+    cuts = sl.cuts(lines, truth_until)
+    assert [c for c, cadence in cuts if cadence == "daily"] == daily
+    weekly = [c for c, cadence in cuts if cadence == "weekly"]
+    assert weekly == daily[::-7][::-1]
+
+
+def test_the_last_weeks_validate_and_earlier_targets_stop_before_them():
+    lines = _linelist(days=150)
+    _, truth_until = sl.window(lines, 20)
+    dates = sl.cut_dates(lines, truth_until)
+    first = sl.validation_start(dates, 3)
+    assert first == dates[-21]
+    blocks = [
+        {"cut": c, "target_days": (c, c)} for c in dates
+    ]  # targets on their own day only
+    roles = sl.assign_roles(blocks, first)
+    held = [b["cut"] for b in roles if b["role"] == "validation"]
+    assert held == dates[-21:]
+    # A training block's targets end before the first day a validation
+    # target depends on.
+    span_first = min(b["target_days"][0] for b in roles if b["cut"] >= first)
+    for b in roles:
+        if b["role"] == "train":
+            assert b["target_days"][1] < span_first
+    # A block whose targets reach the validation span is dropped.
+    late = {"cut": dates[-22], "target_days": (dates[-22], dates[-1])}
+    assert sl.assign_roles([late, *blocks[-21:]], first)[0] is None
 
 
 @pytest.mark.slow
-def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
+def test_the_blocks_cover_the_cadences_layouts_and_systems():
     lines = _linelist(days=150)
-    cfg = sl.realdata_sierra_leone()
     _, truth_until = sl.window(lines, 20)
-    cuts = sl.cut_dates(lines, truth_until)[::14]
-    blocks = sl.realdata_blocks(
-        lines, 20, cfg.max_delay, cuts, block_limit=1000
-    )
+    every = sl.cuts(lines, truth_until)
+    some = every[::9]
+    blocks = sl.realdata_blocks(lines, 20, 2, some, block_limit=1000)
     assert blocks
-    assert {b["cut"] for b in blocks} <= set(cuts)
-    groups = {
-        frozenset(p for p in b["places"] if p != NATIONAL) for b in blocks
-    }
-    for strata in sl.GROUPINGS:
-        want = set(sl.triangle(lines, strata)["location"]) - {NATIONAL}
-        assert any(g <= want for g in groups), strata
-    # No block mixes two stratifications.
-    sets = [
-        set(sl.triangle(lines, by)["location"]) - {NATIONAL}
-        for by in sl.GROUPINGS
-    ]
-    assert all(sum(bool(g & s) for s in sets) <= 1 for g in groups)
+    assert {b["cadence"] for b in blocks} == {"daily", "weekly"}
+    assert {b["role"] for b in blocks} == {"train", "validation"}
+    sources = {b["source"] for b in blocks}
+    assert sources <= set(sl.LAYOUTS)
+    assert len(sources) > 2
+    places = {p for b in blocks for p in b["places"]}
+    assert {"Bo-01", "Bo-A0", "S0"} & places
+    assert {"Bo", "A0"} & places
     for b in blocks:
         assert set(BLOCK_KEYS) <= set(b)
         assert (b["data"], b["mix"]) == ("sierra_leone", "sierra_leone")
-        assert all(p.count("-") <= 1 for p in b["places"])
-        assert b["truth_end"] <= truth_until
-        late = [i for i, t in enumerate(b["times"]) if t > truth_until]
-        assert np.isnan(b["context"][: b["n_targets"], late]).all()
+        assert b["context"].shape[0] <= 1000
+        first, last = b["target_days"]
+        assert first <= b["cut"] < last
+        if b["cadence"] == "weekly":
+            assert b["source"] != "3day"
 
 
-def test_the_real_data_trainer_trains_and_counts_the_sierra_leone_blocks():
-    # Every Sierra Leone block trains, as the BDBV blocks do, and the
-    # checkpoint's settings count them and hash the cutter.
+def test_the_real_data_trainer_validates_on_the_held_sierra_leone_blocks():
+    # The cutter's validation blocks join the German ones; the rest
+    # train, counted by dataset, and the cutter is hashed.
     assert "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py" in fr.CODE
     blocks = [
         {"data": d, "cut": c}
@@ -277,12 +252,19 @@ def test_the_real_data_trainer_trains_and_counts_the_sierra_leone_blocks():
             ("germany", "2021-11-01"),
             ("germany", "2021-11-15"),
             ("sierra_leone", "2014-07-01"),
+            ("sierra_leone", "2014-08-01"),
             ("sierra_leone", "2015-07-01"),
         ]
     ]
     blocks = [b | _padded(b["cut"]) for b in blocks]
+    for b in blocks[2:]:
+        b["role"] = "validation" if b["cut"] == "2015-07-01" else "train"
+        del b["times"]
     train, held = fr.split_blocks(blocks, validation_dates=1)
-    assert [b["cut"] for b in held] == ["2021-11-15"]
+    assert [(b["data"], b["cut"]) for b in held] == [
+        ("germany", "2021-11-15"),
+        ("sierra_leone", "2015-07-01"),
+    ]
     assert fr.block_counts(train) == {
         "germany": 1,
         "bdbv": 0,

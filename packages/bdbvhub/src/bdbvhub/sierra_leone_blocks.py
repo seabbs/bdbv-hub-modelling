@@ -5,7 +5,9 @@ The line list of Fang et al. (2016, PNAS, doi:10.1073/pnas.1518587113),
 at the commit and checksum of `[realdata_sierra_leone]` in
 packages/nowcastfoundation/config/finetune.toml. The sample test date is
 the report date, so every day's release is rebuilt from the one line list
-(`releases`), and each nowcast date gives one task per grouping
+(`releases`). As for the German real data, every day is a nowcast date
+(`cut_dates`), each giving one task per stratification the data have,
+the country with its districts, chiefdoms, age groups or sexes
 (`cut_tasks`). Every block trains: none validates.
 
     python -m bdbvhub.sierra_leone_blocks fetch DEST
@@ -33,6 +35,7 @@ import pandas as pd
 from nowcastfoundation.finetune import AHEAD_WEEKS
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realtasks as rt
+from nowcastgermany.finetune_blocks import cut_dates as german_cut_dates
 from nowcastutils.base import NATIONAL, ForecastTask
 from nowcastutils.web import download
 
@@ -57,9 +60,9 @@ AGE_BANDS = (0, 15, 30, 45, 60)
 SEXES = ("F", "M")
 """The sexes, `CD-S0` and `CD-S1`; `CD-S2` is an unknown sex."""
 
-GROUPINGS = ("places", "ages", "sexes")
-"""Each nowcast date's tasks: the districts with their chiefdoms, the age
-groups and the sexes."""
+GROUPINGS = ("districts", "chiefdoms", "ages", "sexes")
+"""Each nowcast date's tasks: the country with one flat stratification,
+as the German tasks are the country with its states or its age groups."""
 
 _DAILY = ["vintage", "location", "onset_date", "observed", "imputed", "cutoff"]
 
@@ -78,8 +81,6 @@ class RealdataSierraLeone:
         $T$, the days after an onset day its truth count is read.
     max_delay : int
         $D$, the blocks' longest lag in days.
-    cut_every : int
-        Days between nowcast dates.
     """
 
     repo: str
@@ -88,7 +89,6 @@ class RealdataSierraLeone:
     sha256: str
     truth_delay: int
     max_delay: int
-    cut_every: int
 
 
 def realdata_sierra_leone(
@@ -103,7 +103,6 @@ def realdata_sierra_leone(
         sha256=str(raw["sha256"]),
         truth_delay=int(raw["truth_delay"]),
         max_delay=int(raw["max_delay"]),
-        cut_every=int(raw["cut_every"]),
     )
 
 
@@ -195,16 +194,18 @@ def _code(name: str) -> str:
 def strata(lines: pd.DataFrame, by: str) -> pd.Series:
     """Return each case's leaf place in grouping `by` (`GROUPINGS`).
 
-    A chiefdom for `places` (`CD-<district>-<NN>`, numbered from 01 in
-    name order within its district), `CD-A<i>` for `ages` and `CD-S<i>`
-    for `sexes`.
+    `CD-<district>` for `districts`, `CD-<district><NN>` for `chiefdoms`
+    (numbered from 01 in name order within the district), `CD-A<i>` for
+    `ages` and `CD-S<i>` for `sexes`.
     """
-    if by == "places":
+    if by == "districts":
+        return lines["district"].map(_code)
+    if by == "chiefdoms":
         names = lines[["district", "chiefdom"]].drop_duplicates()
         names = names.sort_values(["district", "chiefdom"])
         number = names.groupby("district").cumcount() + 1
         codes = {
-            (d, c): f"{_code(d)}-{n:02d}"
+            (d, c): f"{_code(d)}{n:02d}"
             for d, c, n in zip(
                 names["district"], names["chiefdom"], number, strict=True
             )
@@ -234,8 +235,8 @@ def strata(lines: pd.DataFrame, by: str) -> pd.Series:
 def triangle(lines: pd.DataFrame, by: str) -> pd.DataFrame:
     """Return the reporting triangle of grouping `by`, with the country.
 
-    Cases by place, onset day and test day: the country, and for
-    `places` each district and chiefdom, else each stratum.
+    Cases by place, onset day and test day: the country and each of
+    its strata in `by`.
 
     Returns
     -------
@@ -245,8 +246,6 @@ def triangle(lines: pd.DataFrame, by: str) -> pd.DataFrame:
     """
     leaf = strata(lines, by)
     levels = [pd.Series(NATIONAL, index=lines.index), leaf]
-    if by == "places":
-        levels.insert(1, lines["district"].map(_code))
     parts = [
         pd.DataFrame(
             {
@@ -301,20 +300,16 @@ def _task(history: pd.DataFrame, cut: str, max_delay: int) -> ForecastTask:
     """Return a grouping's task at nowcast date `cut`.
 
     Its daily releases to `cut` (`releases`), forecast to `AHEAD_WEEKS`
-    weeks after it. Its places with a parent in it are its zones, as the
-    chiefdoms of the districts; the rest are its locations. The blocks
-    read the daily releases only, so the weekly target is empty.
+    weeks after it, its strata its locations. The blocks read the daily
+    releases only, so the weekly target is empty.
     """
     own = history.loc[history["vintage"] <= cut]
-    places = sorted(set(own["location"]) - {NATIONAL})
-    zones = tuple(p for p in places if p.count("-") >= 2)
-    locations = tuple(p for p in places if p not in zones)
+    locations = tuple(sorted(set(own["location"]) - {NATIONAL}))
     day = dt.date.fromisoformat(cut)
     days = tuple(
         (day + dt.timedelta(days=h)).isoformat()
         for h in range(1, 7 * AHEAD_WEEKS + 1)
     )
-    top = own["location"].isin({NATIONAL, *locations})
     return ForecastTask(
         vintage=cut,
         reference_date=day,
@@ -325,11 +320,7 @@ def _task(history: pd.DataFrame, cut: str, max_delay: int) -> ForecastTask:
         locations=locations,
         target_end_dates=days,
         n_samples=1,
-        daily_history=own.loc[top].reset_index(drop=True),
-        zone_daily_history=(
-            own.loc[~top].reset_index(drop=True) if zones else None
-        ),
-        zone_codes=zones,
+        daily_history=own.reset_index(drop=True),
         max_delay=max_delay,
     )
 
@@ -355,18 +346,13 @@ def window(lines: pd.DataFrame, truth_delay: int) -> tuple[str, str]:
     return as_of, truth.isoformat()
 
 
-def cut_dates(lines: pd.DataFrame, truth_until: str, every: int) -> list[str]:
-    """Return the nowcast dates, every `every` days from the first test.
+def cut_dates(lines: pd.DataFrame, truth_until: str) -> list[str]:
+    """Return every day from the first test as a nowcast date.
 
-    To the last whose `AHEAD_WEEKS` weeks ahead end by `truth_until`.
+    To the last whose `AHEAD_WEEKS` weeks ahead end by `truth_until`, as
+    the German nowcast dates (`nowcastgermany.finetune_blocks.cut_dates`).
     """
-    first = dt.date.fromisoformat(str(lines["report_date"].min()))
-    last = dt.date.fromisoformat(truth_until) - dt.timedelta(weeks=AHEAD_WEEKS)
-    out = []
-    while first <= last:
-        out.append(first.isoformat())
-        first += dt.timedelta(days=every)
-    return out
+    return german_cut_dates(str(lines["report_date"].min()), truth_until)
 
 
 def realdata_blocks(
@@ -424,7 +410,7 @@ def make_blocks(
     check_sha256(linelist.read_bytes(), cfg.sha256)
     lines = read_linelist(linelist)
     as_of, truth_until = window(lines, cfg.truth_delay)
-    cuts = cut_dates(lines, truth_until, cfg.cut_every)
+    cuts = cut_dates(lines, truth_until)
     blocks = realdata_blocks(
         lines, cfg.truth_delay, cfg.max_delay, cuts, block_limit
     )
