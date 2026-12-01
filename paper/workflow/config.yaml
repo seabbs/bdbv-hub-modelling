@@ -171,6 +171,11 @@ ebola:
   # every model is scored on as many samples.
   n_samples: 100
   hub: data/raw/bdbv-hub
+  # The first prospective round, the fine-tuned model's first hub
+  # submission. Every run scores every round, the retrospective rounds
+  # before it and the prospective rounds from it apart. Nothing is held
+  # out: rounds are labelled, not hidden.
+  prospective_from: "2026-12-05"
   hub_repo: https://github.com/InsightNet-US/BDBV-Modeling-Hub.git
   # Our models a round did not submit, from that round's release
   # (`round-<reference date>`), whose asset holds every model's forecast
@@ -285,13 +290,6 @@ heldout:
   # The benchmark's dates run from 2021-11-22 to 2022-04-29.
   # The first 80 are the development half.
   germany_from: "2022-02-10"
-  # First Ebola test round: the fine-tuned model's first hub submission,
-  # from which its rounds are prospective. Unset until then, when every
-  # round so far is development data and a paper run refuses the study.
-  # Development runs score the rounds before it, and a paper run splits
-  # its scores at it. Each round keeps the last release before it
-  # closed.
-  ebola_from: null
 
 # Studies whose truth is the first release on or after D days, as the
 # release backtest takes it, rather than the last release before.

@@ -662,21 +662,15 @@ def test_figures_step_knows_the_run_and_the_first_submission() -> None:
     rule = rule[: rule.index("\n# ")]
     assert "--mode {wildcards.mode}" in rule
     config = yaml.safe_load((workflow / "config.yaml").read_text())
-    # One key for the Ebola split, null until the fine-tuned model is
-    # submitted to the hub.
-    assert "ebola_from" in config["heldout"]
-    assert "ebola_prospective_from" not in config["heldout"]
+    # One key for the Ebola split, the fine-tuned model's first hub
+    # submission, outside the held-out block.
+    assert config["ebola"]["prospective_from"] == "2026-12-05"
+    assert "ebola_from" not in config["heldout"]
 
 
-@pytest.mark.parametrize(
-    ("start", "prospective"),
-    [(None, None), ("2026-12-07", pd.Timestamp("2026-12-07"))],
-)
-def test_figures_step_splits_ebola_at_heldout_ebola_from(
-    monkeypatch, start, prospective
-) -> None:
-    # The Ebola figures mark rounds from `heldout.ebola_from` as the test
-    # part; while it is null there is no test part.
+def test_figures_step_splits_ebola_at_its_split(monkeypatch) -> None:
+    # The Ebola figures split the rounds at `--split`, the first
+    # prospective round, as the German figures split their periods.
     import json
     from types import SimpleNamespace
 
@@ -689,9 +683,8 @@ def test_figures_step_splits_ebola_at_heldout_ebola_from(
     monkeypatch.setattr(cli, "read_meta", lambda _: {"source": "hub"})
     monkeypatch.setattr(cli, "baseline_of", lambda _: "baseline")
     monkeypatch.setattr(cli, "write_figures", lambda *_, **k: seen.update(k))
-    config = {"nowcasts": [], "heldout": {"ebola_from": start}}
     args = SimpleNamespace(
-        config=json.dumps(config),
+        config=json.dumps({"nowcasts": []}),
         study="ebola",
         forecasts="f",
         observations="o",
@@ -699,15 +692,16 @@ def test_figures_step_splits_ebola_at_heldout_ebola_from(
         locations="l",
         main_dir="m",
         si_dir="si",
-        split=None,
+        split="2026-12-05",
         crps_scores=None,
         meta="x",
         truth="t",
-        mode="paper",
+        mode="development",
         **dict.fromkeys(DEVELOPMENT_OPTIONS),
     )
     cli._figures(args)
-    assert seen["prospective"] == prospective
+    assert seen["split"] == pd.Timestamp("2026-12-05")
+    assert "prospective" not in seen
 
 
 DEVELOPMENT_OPTIONS = tuple(f"development_{n}" for n in DEVELOPMENT_FILES)

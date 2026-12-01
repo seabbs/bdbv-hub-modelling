@@ -66,16 +66,8 @@ def _snakemake(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-# The Ebola test part's first round, set for paper runs, which refuse
-# Ebola until `heldout.ebola_from` is set. After the dummy rounds.
-EBOLA_START = "2026-12-07"
-
-
-def _start(tmp: Path) -> str:
-    """A config setting the Ebola study's test start, for paper runs."""
-    path = tmp / "ebola-start.yaml"
-    path.write_text(yaml.safe_dump({"heldout": {"ebola_from": EBOLA_START}}))
-    return str(path)
+# The first prospective Ebola round (`ebola.prospective_from`).
+EBOLA_START = "2026-12-05"
 
 
 @pytest.mark.parametrize("target", ["development", "paper"])
@@ -88,7 +80,6 @@ def test_dry_run(target: str, tmp_path: Path) -> None:
         "--configfile",
         str(PAPER / "workflow" / "config.yaml"),
         str(_offline(tmp_path)),
-        _start(tmp_path),
     )
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
@@ -206,7 +197,7 @@ def test_dry_run_with_real_data_runs_the_benchmark(tmp_path: Path) -> None:
         assert f"rule {rule}" in log
     assert "rule germany_heldout" not in log
     paper = _snakemake(
-        "paper", "-n", "--configfile", base, str(cfg), _start(tmp_path)
+        "paper", "-n", "--configfile", base, str(cfg)
     )
     for rule in ("germany_heldout", "ebola_hub"):
         assert f"rule {rule}" in paper.stdout + paper.stderr
@@ -243,7 +234,7 @@ def test_the_german_held_out_run_loads_the_real_data_checkpoint(
     )
     base = str(PAPER / "workflow" / "config.yaml")
     res = _snakemake(
-        "paper", "-n", "-p", "--configfile", base, str(cfg), _start(tmp_path)
+        "paper", "-n", "-p", "--configfile", base, str(cfg)
     )
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
@@ -264,40 +255,20 @@ def _ebola_lines(res: subprocess.CompletedProcess) -> list[str]:
     ]
 
 
-def test_development_scores_every_ebola_round_so_far(tmp_path: Path) -> None:
-    base = str(PAPER / "workflow" / "config.yaml")
-    offline = str(_offline(tmp_path))
-    dev = _snakemake("development", "-n", "-p", "--configfile", base, offline)
-    assert dev.returncode == 0, dev.stderr
-    assert _ebola_lines(dev)
-    for line in _ebola_lines(dev):
-        assert "--before" not in line, line
-        assert "--split" not in line, line
-    start = _start(tmp_path)
-    dev = _snakemake(
-        "development", "-n", "-p", "--configfile", base, offline, start
-    )
-    assert dev.returncode == 0, dev.stderr
-    forecasts = [ln for ln in _ebola_lines(dev) if "forecasts ebola" in ln]
-    assert forecasts
-    assert all(f"--before {EBOLA_START}" in ln for ln in forecasts)
-
-
-def test_the_paper_run_scores_the_ebola_test_part_from_its_start(
+def test_every_run_scores_every_ebola_round_split_at_the_start(
     tmp_path: Path,
 ) -> None:
+    # Nothing is held out of the Ebola study: both modes forecast every
+    # round and split the scores at `ebola.prospective_from`.
     base = str(PAPER / "workflow" / "config.yaml")
     offline = str(_offline(tmp_path))
-    unset = _snakemake("paper", "-n", "-p", "--configfile", base, offline)
-    assert unset.returncode != 0
-    assert "ebola_from" in unset.stdout + unset.stderr
-    paper = _snakemake(
-        "paper", "-n", "-p", "--configfile", base, offline, _start(tmp_path)
-    )
-    assert paper.returncode == 0, paper.stderr
-    assert _ebola_lines(paper)
-    for line in _ebola_lines(paper):
-        assert f"--split {EBOLA_START}" in line, line
+    for mode in ("development", "paper"):
+        res = _snakemake(mode, "-n", "-p", "--configfile", base, offline)
+        assert res.returncode == 0, res.stderr
+        assert _ebola_lines(res)
+        for line in _ebola_lines(res):
+            assert "--before" not in line, line
+            assert f"--split {EBOLA_START}" in line, line
 
 
 def test_benchmark_commands_run_from_the_repository_root(
@@ -317,7 +288,6 @@ def test_benchmark_commands_run_from_the_repository_root(
         "--configfile",
         base,
         str(cfg),
-        _start(tmp_path),
     )
     assert paper.returncode == 0, paper.stderr
     commands = [
@@ -389,7 +359,7 @@ def test_the_paper_runs_its_ebola_models_at_its_own_draws(
     )
     base = str(PAPER / "workflow" / "config.yaml")
     res = _snakemake(
-        "paper", "-n", "-p", "--configfile", base, str(cfg), _start(tmp_path)
+        "paper", "-n", "-p", "--configfile", base, str(cfg)
     )
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
