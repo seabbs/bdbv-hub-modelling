@@ -46,6 +46,31 @@ def test_checkpoints_real_data_and_hub_teams() -> None:
     assert model_label("OHTJHU-someteam") == "OHTJHU-someteam"
 
 
+SUBMITTED = {
+    "foundation_submitted": ("foundation", "Fine-tuned (submitted)"),
+    "renewal_submitted": ("renewalbvd", "Renewal model (submitted)"),
+    "randomwalknowcast_submitted": (
+        "randomwalknowcast",
+        "Random walk nowcast (submitted)",
+    ),
+}
+
+
+@pytest.mark.parametrize(("model", "of"), SUBMITTED.items())
+def test_a_submitted_row_shares_its_model_s_colour_dotted(model, of) -> None:
+    base, label = of
+    assert model_label(model) == label
+    assert MODEL_STYLES[model] == (MODEL_STYLES[base][0], "dotted")
+
+
+def test_the_ebola_fine_tuned_model_is_the_final_checkpoint() -> None:
+    # One id, the release backtest's fine-tuned model, named for the
+    # study it is shown in.
+    assert model_label("foundation", "ebola") == "Fine-tuned (final)"
+    assert model_label("foundation", "germany") == model_label("foundation")
+    assert model_label("randomwalknowcast", "ebola") == "Random walk nowcast"
+
+
 @pytest.mark.parametrize(
     "model", ["epinowcast_real", "randomwalk_real", "hub_ensemble_real"]
 )
