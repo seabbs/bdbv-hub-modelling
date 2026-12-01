@@ -101,7 +101,7 @@ def test_a_checkpoint_forecasts_from_its_own_segment(tmp_path):
         b for b in _blocks(tmp_path, config, "ebola_run_skill") if "n250" in b
     ]
     assert f"{run}/scores/ebola-skill/n250.csv" in skill
-    assert f"--label 'n250={run}/scores/ebola-forecasts/n250'" in skill
+    assert f"--label n250={run}/scores/ebola-forecasts/n250 " in skill
 
 
 def test_a_complete_layout_checkpoint_runs_the_complete_model(tmp_path):
@@ -194,9 +194,12 @@ def test_the_tables_show_each_checkpoint_s_ebola_skill(tmp_path):
     html = page.ebola_table([run], cache)
     assert "Ebola development" in html
     assert "random walk" in html.lower() or "randomwalknowcast" in html
-    assert "0.70" in html and "0.80" in html
-    # The walk's rows come once, from the reference.
-    assert html.count(">1.00<") == 1 or html.count("<td>1.00") == 1
+    assert "0.70" in html
+    assert "0.80" in html
+    # The reference models' rows come once, from the reference's table,
+    # and each checkpoint's own row from its table.
+    assert html.count("<td>reference<td>") == 3
+    assert html.count("<td>n1<td>") == 1
 
 
 def test_no_ebola_table_before_any_skill_is_written(tmp_path):

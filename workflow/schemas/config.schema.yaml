@@ -285,6 +285,19 @@ properties:
         items: {type: string}
       finetuned: {type: string}
       checkpoint: {type: string}
+  ebola_dev:
+    type: object
+    additionalProperties: false
+    required:
+      - unit
+      - reference
+      - models
+    properties:
+      unit: {type: string}
+      reference: {type: string}
+      models:
+        type: array
+        items: {type: string}
   dashboard:
     type: object
     additionalProperties: false

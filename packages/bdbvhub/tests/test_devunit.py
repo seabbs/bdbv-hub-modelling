@@ -267,3 +267,12 @@ def test_the_check_s_cli_writes_units_and_skill_with_a_test_cut():
         ["ft-check", "forecast", "--model", "m", "--out", "o"]
     )
     assert args.before is None
+
+
+@pytest.mark.parametrize("first", ["2026-12-05", "2026-11-28", "2027-01-02"])
+def test_the_first_release_of_the_test_part_feeds_its_first_round(first):
+    from bdbvhub.devunit import first_release, round_of
+
+    day = pd.Timestamp(first_release(first))
+    assert round_of(f"{day:%Y-%m-%d}") == first
+    assert round_of(f"{day - pd.Timedelta(days=1):%Y-%m-%d}") < first

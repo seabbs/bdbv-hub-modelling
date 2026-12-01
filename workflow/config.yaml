@@ -291,6 +291,24 @@ ft_check:
   finetuned: foundation
   checkpoint: ""
 
+ebola_dev:
+  # The Ebola hub's development rounds in fine-tuning (rules/ebola.smk,
+  # bdbvhub.devunit), scored as the German development half is: the
+  # `reference` models, forecast once by the BDBV check
+  # (`ft_check_forecast`), and each saved checkpoint of each run, from
+  # its own segment in the layout it trained on. Every release with a
+  # later one is forecast, on the hub's weeks -4 to +3 from its round,
+  # each week against its first release at least 42 days after it ends
+  # (packages/nowcastbdbv/config/backtest.toml). Every hub round so far
+  # is development: the test part, from the round `heldout.ebola_from`
+  # names (paper/workflow/config.yaml), is never forecast or scored.
+  # `unit` is the dashboard's forecast folders (`datasets` below) and
+  # each checkpoint's pairwise relative CRPS is in <run>/scores/ebola-skill/.
+  unit: ebola-hub
+  reference: randomwalknowcast
+  models:
+    [randomwalknowcast, foundation_zeroshot, foundation_zeroshot_complete]
+
 
 dashboard:
   # The fine-tuning and simulations dashboard (task workflow:dashboard;
@@ -347,6 +365,7 @@ dashboard:
   # levels, and the target, score, source and level shown first.
   studies:
     germany: Germany
+    ebola: Ebola (development rounds)
     held_out: held-out synthetic
   levels: [national, states, age, provinces]
   score_defaults: {target: 7day, metric: wis, source: daily, level: national}
@@ -354,17 +373,18 @@ dashboard:
   exclude: {hashes: []}
   # The checkpoint scores' rule shown.
   rule: own-quantile-wis_crps-1000-common
-  # Not shown: BDBV (Ebola), so no panel, selector, table or mailbox
-  # line shows its scores or nowcasts (its checkpoints' scores are on
-  # the BDBV check pages); nor the German held-out half and the grid's
-  # test round, which are held out of model development.
+  # Not shown: the German held-out half, the Ebola test part and the
+  # grid's test round, which are held out of model development. Every
+  # Ebola hub round so far is development and shown beside Germany.
   # Datasets and score studies by key; mailbox lines matching `mail`.
   held_out:
-    datasets: [bdbv]
-    studies: [ebola]
-    mail: "\\bebola\\b|\\bBDBV\\b(?![-_])"
+    datasets: []
+    studies: []
+    mail: ""
     # A dataset's held-out half, from its German config's split date: no
-    # nowcast date on or after it is read. The grid's test round
+    # nowcast date on or after it is read. Ebola's is the first release
+    # feeding the round `heldout.ebola_from` names, when set
+    # (flowlib.dashboard.context). The grid's test round
     # (`grid_rounds.test_round`) is never listed with the simulations.
     from: {germany: packages/nowcastgermany/config/germany.toml}
   # Mailbox lines shown (a regular expression).
@@ -417,6 +437,33 @@ dashboard:
         - {name: national, match: "^DE$"}
         - {name: states, match: "^DE-"}
         - {name: ages, match: "^(\\d\\d-\\d\\d|80\\+)$"}
+    - key: ebola
+      label: Ebola (development rounds)
+      # The Ebola units' cache folder (`ebola_dev.unit`).
+      unit: ebola-hub
+      metric: WIS
+      truth: >-
+        black, each week's count in the first release at least 42 days
+        after it ends (the truth scored); weeks no release has reached
+        yet have none
+      # Every model reads the hub's daily releases.
+      sources: [daily]
+      # Days from each release: the hub's weeks -4 to +3 from its round,
+      # which is 4 to 10 days after the release.
+      horizons:
+        days: [-28, 35]
+        ranges:
+          all: [null, null]
+          nowcast: [null, 0]
+          forecast: [1, null]
+        default: all
+      target:
+        weekly: >-
+          the hub's weekly confirmed cases, the 'wk inc confirmed cases'
+          target, by week ending Saturday
+      groups:
+        - {name: national, match: "^CD$"}
+        - {name: provinces, match: "^CD-"}
 
 rt_check:
   # The Rt sense check of a stored renewal fit (rule rt_check,

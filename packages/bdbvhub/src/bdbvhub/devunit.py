@@ -40,6 +40,7 @@ __all__ = [
     "TRUTH_FILE",
     "UNIT",
     "development",
+    "first_release",
     "relabel",
     "round_of",
     "skill",
@@ -88,6 +89,16 @@ COLUMNS: Final = [
 def round_of(release: str) -> str:
     """Return the hub round a release feeds, its reference date."""
     return f"{reference_date_for_vintage(str(release)):%Y-%m-%d}"
+
+
+def first_release(round_: str) -> str:
+    """Return the first release day that feeds round `round_` or later.
+
+    The round before closes on the Tuesday eleven days before `round_`'s
+    Saturday, so a release from the Wednesday after feeds `round_`.
+    """
+    day = pd.Timestamp(round_) - pd.Timedelta(days=10)
+    return f"{day:%Y-%m-%d}"
 
 
 def development(releases: Iterable[str], before: str | None) -> list[str]:
