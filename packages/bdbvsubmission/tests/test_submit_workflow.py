@@ -125,3 +125,24 @@ def test_every_hub_checkout_holds_the_hubs_custom_checks() -> None:
     assert sparse
     for name, paths in sparse:
         assert "src" in paths, (name, paths)
+
+
+def test_the_foundation_release_is_checked_before_chronos_only() -> None:
+    """A job checks the round's foundation release as soon as detect
+    finishes. Only chronos waits for it, so a missing release never
+    holds up the renewal or random walk tracks."""
+    workflow = ROOT / ".github" / "workflows" / "submit.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    job = jobs["foundation-release"]
+    assert job["needs"] == "detect"
+    assert "needs.detect.outputs.should_run == 'true'" in job["if"]
+    run = "\n".join(s.get("run", "") for s in job["steps"])
+    assert "submission-preflight --foundation-release" in run
+    assert "--dry-run" in run
+    assert "foundation-release" in jobs["chronos"]["needs"]
+    assert "needs.foundation-release.result == 'success'" in (
+        jobs["chronos"]["if"]
+    )
+    assert "foundation-release" in jobs["outcome"]["needs"]
+    for name in ("prepare", "await-fits", "fit", "gate", "submit", "baseline"):
+        assert "foundation-release" not in str(jobs[name].get("needs")), name
