@@ -119,7 +119,7 @@ def test_german_units_run_on_their_own_device():
         assert "CHECKPOINT_FORECAST" not in text, name
     # The BDBV check stays on the forecasting device: its blocks do not
     # fit an 8 GB GPU.
-    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast")
+    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast_shard")
 
 
 EVALUATION_RULES = (
@@ -182,7 +182,8 @@ def test_jobs_ask_for_the_memory_their_benchmarks_show():
     assert "mem_mb" not in CONFIG["score"]
     for name in (
         "train_segment",
-        "ft_check_forecast",
+        "ft_check_forecast_shard",
+        "ebola_run_forecast_shard",
         "seven_day_check",
         "evaluate_checkpoint_shard",
         "evaluate_base_shard",

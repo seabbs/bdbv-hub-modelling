@@ -12,11 +12,12 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from nowcasteval.labels import WIS_PART_STACK, model_label
+from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
 from paperfigs.dummy import dummy_study
 from paperfigs.joint import pairwise_joint, place_energy
 from paperfigs.rows import (
+    _SWING,
     CHUNKS,
     DEVELOPMENT,
     HELD_OUT,
@@ -45,6 +46,7 @@ from paperfigs.scores import (
 from paperfigs.style import (
     DPI,
     FONTS,
+    INK,
     WIDTH_IN,
     model_style,
     save_figure,
@@ -342,12 +344,18 @@ def test_bars_stack_one_chunks_relative_wis_from_its_parts(germany) -> None:
         )
 
 
-def test_hub_models_are_every_hub_team_with_two_of_ours(germany) -> None:
+def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     models = hub_models(germany["model"].unique())
     teams = {"hub_team_a", "hub_team_b", "hub_team_c"}
     assert teams | {"KIT-frozen_baseline", "hub_ensemble"} <= set(models)
-    assert set(HUB_OURS) <= set(models)
-    assert REFERENCE in HUB_OURS
+    # The random walk nowcast and the fine-tuned model, and the renewal
+    # model where the study has it (the Ebola hub).
+    assert {REFERENCE, "foundation"} <= set(models)
+    assert set(HUB_OURS) == {REFERENCE, "foundation", "renewalbvd"}
+    assert hub_models(["renewalbvd", "renewal", "team"]) == [
+        "renewalbvd",
+        "team",
+    ]
     assert not {"foundation_zeroshot", "foundation_zeroshot_complete"} & set(
         models
     )
@@ -435,6 +443,84 @@ def test_pairwise_hub_figures_show_what_each_score_rests_on(
         made = rows.loc[~gap].groupby("model")["origin_date"].nunique().sum()
         assert len(tiles) == made
         plt.close(fig)
+
+
+def test_the_hub_baseline_is_drawn_as_a_hub_model(ebola, germany) -> None:
+    # Only the random walk nowcast stands out as the reference; the hubs'
+    # baselines are drawn and named as their other models are.
+    for scores, study, base in (
+        (ebola, "ebola", "BDBVHub-baseline"),
+        (germany, "germany", "KIT-frozen_baseline"),
+    ):
+        fig = hub_figure(scores, study=study)
+        row = _names(fig).index(model_label(base))
+        tick = _axis(fig, "rows").get_yticklabels()[row]
+        assert mpl.colors.same_color(tick.get_color(), INK["ink"])
+        assert tick.get_fontweight() == "normal"
+        ref = _names(fig).index(model_label(REFERENCE))
+        assert _axis(fig, "rows").get_yticklabels()[ref].get_fontweight() == (
+            "bold"
+        )
+        dots = [
+            ln
+            for ln in _markers(_axis(fig, "rows"))
+            if ln.get_ydata()[0] == pytest.approx(row, abs=0.5)
+        ]
+        assert dots
+        assert all(
+            mpl.colors.same_color(ln.get_markeredgecolor(), NEUTRAL)
+            for ln in dots
+        )
+        plt.close(fig)
+
+
+def _key(ax) -> list[str]:
+    return [t.get_text() for t in ax.texts if t.get_gid() == "ratio-key"]
+
+
+def test_by_horizon_and_level_panels_each_have_a_ratio_axis(ebola) -> None:
+    # Each within-row panel carries its own scale: a ratio over 1, 1 and
+    # its inverse, on an axis line at the panel's right edge.
+    fig = hub_figure(ebola, study="ebola")
+    for gid in ("hz", "level"):
+        ax = _axis(fig, gid)
+        key = _key(ax)
+        assert len(key) == 3
+        assert key[1] == "1"
+        assert key[2] in ("2/3", f"1/{key[0]}")
+        axis = [ln for ln in ax.lines if ln.get_gid() == "ratio-axis"]
+        assert len(axis) == 1
+        assert list(axis[0].get_xdata()) == [1.0, 1.0]
+        assert list(axis[0].get_ydata()) == pytest.approx([-_SWING, _SWING])
+    plt.close(fig)
+
+
+def test_each_within_row_panel_scales_to_its_own_values() -> None:
+    from paperfigs.rows import _spark
+
+    order = ["a", "b"]
+    near = pd.DataFrame({1: [1.2, 0.9], 2: [1.1, 0.8]}, index=order)
+    far = pd.DataFrame({1: [15.0, 0.9], 2: [1.1, 0.1]}, index=order)
+    fig, (left, right) = plt.subplots(1, 2)
+    _spark(left, [near], order, line=True)
+    _spark(right, [far], order, line=False)
+    assert _key(left) == ["1.5", "1", "2/3"]
+    assert _key(right) == ["20", "1", "1/20"]
+    plt.close(fig)
+
+
+def test_the_rounds_panel_labels_every_round(ebola) -> None:
+    with theme():
+        fig = hub_figure(ebola, study="ebola", chunks=CHUNKS["ebola"])
+    fig.canvas.draw()
+    rounds = sorted(hub_rows(ebola)["origin_date"].unique())
+    shown = [
+        t.get_text()
+        for t in _axis(fig, "rounds").get_xticklabels()
+        if t.get_visible() and t.get_text()
+    ]
+    assert shown == [f"{pd.Timestamp(r):%-d %b}" for r in rounds]
+    plt.close(fig)
 
 
 def test_round_cover_is_the_share_of_a_rounds_places(ebola) -> None:
@@ -535,12 +621,12 @@ def test_studies_have_the_main_and_si_row_figures() -> None:
     ebola = figure_names("ebola", "si")
     assert "si-hub-development" in ebola
     assert "si-hub-pairwise" not in ebola
-    # The fair scores of trajectories are the Ebola study's only.
-    assert {"si-hub-crps", "si-hub-energy"} <= set(ebola)
+    # The joint score of trajectories is the Ebola study's only. Its main
+    # figure against the hub is on the fair CRPS, so the SI has no other.
+    assert "si-hub-energy" in ebola
+    assert "si-hub-crps" not in ebola
     for other in ("synthetic", "germany"):
-        assert not {"si-hub-crps", "si-hub-energy"} & set(
-            figure_names(other, "si")
-        )
+        assert "si-hub-energy" not in figure_names(other, "si")
 
 
 def test_figures_step_knows_the_run_and_the_first_submission() -> None:
@@ -750,14 +836,19 @@ def test_only_the_figures_by_chunk_draw_the_validation_simulations(
     chunks = {}
 
     def spy(name, real):
-        def call(df, *args, **kwargs):
-            got = df["chunk"] if "chunk" in df else pd.Series(["test"])
-            chunks.setdefault(name, set()).update(got)
-            return real(df, *args, **kwargs)
+        def call(*args, **kwargs):
+            # Every frame passed, by position: scores, then any forecasts,
+            # observations and truth.
+            for i, df in enumerate(args):
+                if isinstance(df, pd.DataFrame):
+                    got = df.get("chunk", ["test"])
+                    chunks.setdefault((name, i), set()).update(got)
+            return real(*args, **kwargs)
 
         monkeypatch.setattr(outputs, name, call)
 
-    for name in ("ours_figure", "si_wis_over_time", "si_scores_by_factor"):
+    spied = ("ours_results", "ours_figure", "si_wis_over_time")
+    for name in (*spied, "si_scores_by_factor"):
         spy(name, getattr(outputs, name))
     config = yaml.safe_load(
         (Path(__file__).parents[1] / "workflow" / "config.yaml").read_text()
@@ -776,9 +867,13 @@ def test_only_the_figures_by_chunk_draw_the_validation_simulations(
         held_out_run=True,
         development=dev,
     )
-    assert chunks["ours_figure"] == {"validation", "test"}
-    assert chunks["si_wis_over_time"] == {"test"}
-    assert chunks["si_scores_by_factor"] == {"test"}
+    both = {"validation", "test"}
+    # The results figure's scores, forecasts, observations and truth.
+    for i in range(4):
+        assert chunks[("ours_results", i)] == both
+    assert chunks[("ours_figure", 0)] == both
+    assert chunks[("si_wis_over_time", 0)] == {"test"}
+    assert chunks[("si_scores_by_factor", 0)] == {"test"}
 
 
 def test_theme_uses_an_installed_journal_face() -> None:
@@ -790,13 +885,15 @@ def test_theme_uses_an_installed_journal_face() -> None:
         assert mpl.rcParams["font.sans-serif"] == list(FONTS)
 
 
-def test_captions_not_figures_name_the_checkpoint_and_the_part() -> None:
+def test_captions_not_figures_name_the_checkpoint_and_the_parts() -> None:
     text = (Path(__file__).parents[1] / "main.qmd").read_text()
-    for study in CHUNKS:
+    for study, chunks in CHUNKS.items():
         start = text.index(f"build/figures/main/{study}-results.png")
         caption = text[start : text.index("\n:::", start)]
         assert "{{< meta results.finetuned >}}" in caption
-        assert f"{{{{< meta results.{study}.scope >}}}}" in caption
+        # The figure shows both parts, so its caption names both.
+        for chunk in chunks:
+            assert chunk in caption
 
 
 def _texts(fig) -> list:
@@ -874,3 +971,18 @@ def test_a_tiff_is_saved_as_the_journal_takes_it(germany, tmp_path) -> None:
         assert image.info["compression"] == "tiff_lzw"
         assert round(float(image.info["dpi"][0])) == DPI == 300
         assert image.size[0] == round(WIDTH_IN * DPI)
+
+
+def test_a_narrow_panel_keeps_its_reference_tick() -> None:
+    # Where tick labels crowd, the nominal level stays and its
+    # neighbours go, whatever the reference value is.
+    from paperfigs.rows import _clear_ticks, _dots
+
+    with theme():
+        fig = plt.figure(figsize=(2.0, 1.0))
+        ax = fig.add_axes((0.1, 0.3, 0.25, 0.6))
+        _dots(ax, [pd.Series({"a": 0.2, "b": 0.8})], ["a", "b"], at=0.5)
+        _clear_ticks(fig)
+    shown = [t.get_text() for t in ax.get_xticklabels() if t.get_visible()]
+    assert "0.5" in shown
+    plt.close(fig)

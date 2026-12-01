@@ -300,3 +300,67 @@ def test_a_check_forecast_resumes_from_the_releases_it_wrote(
     ]
     back = ReleaseForecasts.read([out])
     assert list(back.samples["origin"]) == list(got.samples["origin"])
+
+
+def test_a_check_forecast_s_shards_then_the_whole_write_what_one_does(
+    tmp_path, monkeypatch
+):
+    # Each shard forecasts its share of the releases into the release
+    # folders; the whole forecast after them forecasts nothing more.
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    vintages = ("2026-10-01", "2026-10-08", "2026-10-15", "2026-10-22")
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
+    done = []
+
+    def forecast_releases(some, _target, _models):
+        (task,) = some
+        done.append(task.vintage)
+        row = {"model": "m", "origin": task.vintage}
+        return ReleaseForecasts(
+            pd.DataFrame([{**row, "status": "forecast", "reason": ""}]),
+            pd.DataFrame([{**row, "value": 1.0}]),
+            pd.DataFrame(columns=["model", "origin"]),
+            pd.DataFrame(columns=["model", "origin"]),
+        )
+
+    monkeypatch.setattr(ftcheck, "forecast_releases", forecast_releases)
+    whole = ftcheck.forecast("m", tmp_path, tmp_path / "one")
+    done.clear()
+    out = tmp_path / "sharded"
+    for k in range(3):
+        ftcheck.forecast("m", tmp_path, out, shard=(k, 3))
+    assert sorted(done) == list(vintages)
+    done.clear()
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert done == []
+    pd.testing.assert_frame_equal(got.samples, whole.samples)
+    pd.testing.assert_frame_equal(got.runs, whole.runs)
+
+
+def test_the_cli_passes_a_check_forecast_s_shard(monkeypatch):
+    from bdbvhub import cli, ftcheck
+
+    seen = {}
+    monkeypatch.setattr(ftcheck, "forecast", lambda *_a, **k: seen.update(k))
+    shard = ["--shard", "1/4"]
+    cli.main(["ft-check", "forecast", "--model", "m", "--out", "o", *shard])
+    assert seen["shard"] == (1, 4)
+
+
+@pytest.mark.parametrize("given", ["1/", "x", "4/4"])
+def test_a_bad_check_forecast_shard_is_an_error(given):
+    from bdbvhub import cli
+
+    args = ["ft-check", "forecast", "--model", "m", "--out", "o"]
+    with pytest.raises(SystemExit):
+        cli.main([*args, "--shard", given])

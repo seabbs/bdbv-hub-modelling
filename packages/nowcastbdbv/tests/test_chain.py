@@ -26,6 +26,7 @@ from nowcastbaselines.baselinenowcast.nowcast import (
 )
 from nowcastbaselines.baselinenowcast.uncertainty import MAX_SIZE, PRIOR_SIZE
 from nowcastbaselines.pooling import pool_matrix, source_index
+from nowcastutils.base import ModelUnavailableError
 from nowcastutils.snapshots import SnapshotArrays, snapshot_arrays, weekly_sums
 
 PLACES = ("CD-HU", "CD-IT", "CD-NK", "CD-TO")
@@ -122,6 +123,17 @@ def test_every_release_with_a_pair_gives_a_retrospective(
     # gaps of 15 and 7 days with their own daily delay.
     errors = retro_errors(snap, 4, Settings())
     assert errors.releases == ["2026-10-17", "2026-10-24"]
+
+
+def test_no_place_leaves_the_retrospective_errors_unavailable(
+    daily: pd.DataFrame,
+) -> None:
+    # A task with no places, as a single-place outbreak gives a model
+    # that does not take the country, has no errors to fit.
+    snap = snapshot_arrays(daily, "2026-11-01", ())
+    assert snap.locations == ()
+    with pytest.raises(ModelUnavailableError, match="no place"):
+        retro_errors(snap, 4, Settings())
 
 
 def test_new_reports_are_the_change_after_downward_revisions_move(

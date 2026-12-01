@@ -242,7 +242,8 @@ def gather_shards(
         block the kinds need is in none.
     """
     counts = {one.get("shards") for one in shards}
-    indices = sorted(one.get("shard") for one in shards)
+    # A shard without an index sorts as -1, which is never in the set.
+    indices = sorted(int(one.get("shard", -1)) for one in shards)
     if len(counts) != 1 or indices != list(range(next(iter(counts)) or 0)):
         raise ValueError(
             f"shards are not one set: counts {sorted(counts, key=str)},"

@@ -80,8 +80,10 @@ def test_german_score_tables_add_the_comparison_and_leave_it_out_elsewhere(
     table = tmp_path / "si" / "germany-real-finetune.csv"
     assert table in written
     assert table.with_suffix(".md").exists()
+    counts = tmp_path / "main" / "germany-scored.csv"
     for path in written:
-        if path != table:
+        # Every other table of models; `scored` counts dates.
+        if path not in (table, counts):
             models = set(pd.read_csv(path)["model"])
             assert "foundation_real" not in models
 
