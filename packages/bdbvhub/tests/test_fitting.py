@@ -504,6 +504,32 @@ def test_cli_prints_the_checkpoint_a_run_resolves(
     assert capsys.readouterr().out.strip() == fake_checkpoint
 
 
+def test_cli_prints_a_round_s_checkpoint_release(
+    capsys: pytest.CaptureFixture[str],
+    _fake_checkpoint_releases: Path,
+    fake_checkpoint: str,
+) -> None:
+    # The round's own release, which the submission pins.
+    import shutil
+
+    root = _fake_checkpoint_releases
+    tag = "foundation-hub-submission-2026-11-28"
+    if not (root / tag).exists():
+        shutil.copytree(root / f"chronos-ft-{fake_checkpoint}", root / tag)
+    assert main(["finetuned-checkpoint", "--round", "2026-11-28"]) == 0
+    assert capsys.readouterr().out.strip() == tag
+
+
+def test_cli_fails_for_a_round_with_no_checkpoint_release(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # No other checkpoint is printed in its place.
+    assert main(["finetuned-checkpoint", "--round", "2026-12-12"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "foundation-hub-submission-2026-12-12" in captured.err
+
+
 def test_zone_coherence(
     target: pd.DataFrame, health_zones: pd.DataFrame
 ) -> None:
