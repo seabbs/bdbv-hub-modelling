@@ -629,12 +629,15 @@ def _count_axis(ax: Axes, low: float, high: float, scale: str) -> None:
         )
         bottom, top = ax.get_ylim()
         decades = range(int(np.ceil(np.log10(max(top, 1.0)))) + 1)
-        # Decades, or their 2s and 5s where the axis spans few of them.
+        # Decades, or their 2s and 5s where the axis spans few of them,
+        # or round counts where it spans less than that.
         ticks: list[float] = []
-        for steps in ((1,), (1, 2, 5), range(1, 10)):
+        for steps in ((1,), (1, 2, 5)):
             ticks = [0.0, *[m * 10.0**k for k in decades for m in steps]]
             if sum(bottom <= t <= top for t in ticks) >= 3:
                 break
+        else:
+            ticks = list(MaxNLocator(nbins=4).tick_values(bottom, top))
         ax.yaxis.set_major_locator(FixedLocator(ticks))
         between = [m * 10.0**k for k in decades for m in range(2, 10)]
         ax.yaxis.set_minor_locator(

@@ -154,7 +154,9 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 
 `results` is `paperfigs.results.ours_results` and a case study's `hub`
 `paperfigs.results.hub_results`; both show both of the study's chunks
-(`paperfigs.rows.CHUNKS`), one empty until the run has it. The SI
+(`paperfigs.rows.CHUNKS`), the held-out one a greyed stand-in drawn
+from the development chunk in a development build and never in the
+paper run. The SI
 figures are named for what they show and drawn by `_figures`."""
 
 PLACE_NAMES: Final[dict[str, Mapping[str, str]]] = {"germany": STATES}
