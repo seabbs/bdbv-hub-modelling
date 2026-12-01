@@ -788,6 +788,7 @@ Its expectation does not depend on $m$, whereas the usual sample form, with $2m^
 The fair energy score is the same form for a vector of counts, with the Euclidean norm $\lVert \cdot \rVert$ in place of $|\cdot|$.
 We compute both with scoringrules' `fair` estimator, `crps_ensemble` and `es_ensemble`, the CRPS on counts and on $\log(x + 1)$ counts, and the energy score on counts and on $\log(x + 1)$ counts.
 Models may give different numbers of samples, so the fair form compares them on the same footing.
+The hub ensemble of the Ebola study pools the trajectories of the hub's models (its teams and its baseline, without our submissions) for each round, place and week that at least two of them forecast, taking the same number from each so that each has the same weight, and is scored as any other model's samples.
 Chronos-2 gives quantiles, so its fair scores are of the trajectories its coupling draws from them.
 We score the German hub's seven quantile levels, and 23 levels, from 1% to 99%, for the synthetic study and for forecasts given as samples.
 Relative WIS compares each model with the baseline on the forecasts both made, while bias and coverage use every forecast a model made.
@@ -943,25 +944,26 @@ Held-out synthetic data: nowcasts of one held-out outbreak, drawn with the workf
 ::: {#fig-synthetic-si-results-development}
 ![](build/figures/si/synthetic-si-results-development.png)
 
-Held-out synthetic data, our models on the validation simulations, in the layout of @fig-synthetic. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data, our models on the validation simulations, one row per model.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, places, age groups and places by age), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#fig-synthetic-si-decomposition-validation}
 ![](build/figures/si/synthetic-si-decomposition-validation.png)
 
-Held-out synthetic data, our models on the validation simulations, as @fig-synthetic but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data, our models on the validation simulations, as @fig-synthetic-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#fig-synthetic-si-decomposition-test}
 ![](build/figures/si/synthetic-si-decomposition-test.png)
 
-Held-out synthetic data, our models on the test simulations, as @fig-synthetic but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data, our models on the test simulations, as @fig-synthetic-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#fig-synthetic-si-variants}
 ![](build/figures/si/synthetic-si-variants.png)
 
-Held-out synthetic data, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
+Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
 The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
@@ -969,6 +971,12 @@ The attention-bias ablations and the model without delay information are compare
 {{< include build/tables/main/synthetic-scores.md >}}
 
 Held-out synthetic data: mean scores, coverage and number of forecasts of each model, with scores relative to {{< meta results.synthetic.baseline >}} on the forecasts both made, and each model's pairwise relative skill against every other model on the natural and log scales, scaled to the same model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
+::: {#tbl-synthetic-breakdown}
+{{< include build/tables/main/synthetic-breakdown.md >}}
+
+Held-out synthetic data: WIS relative to the random walk nowcast for each data aggregation, and pooled over them on the outbreaks and models every aggregation has, over every level (@tbl-synthetic-level has every level). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-evaluated}
@@ -1036,38 +1044,40 @@ German nowcast hub: national nowcasts, one panel per origin with every model ove
 ::: {#fig-germany-si-results-development}
 ![](build/figures/si/germany-si-results-development.png)
 
-German nowcast hub, our models on the development period, in the layout of @fig-germany. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, our models on the development period, one row per model.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 95% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, states and age groups), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-decomposition-development}
 ![](build/figures/si/germany-si-decomposition-development.png)
 
-German nowcast hub, our models on the development period, as @fig-germany but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, our models on the development period, as @fig-germany-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-decomposition-test}
 ![](build/figures/si/germany-si-decomposition-test.png)
 
-German nowcast hub, our models on the test period, as @fig-germany but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, our models on the test period, as @fig-germany-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-variants}
 ![](build/figures/si/germany-si-variants.png)
 
-German nowcast hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
+German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
 The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-development}
 ![](build/figures/si/germany-si-hub-development.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-hub, on the development period. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the forecasts every model made at the hub's horizons in the development period.
+(A) Mean WIS relative to the random walk nowcast, on a log scale; (B) mean national WIS, as stacked underprediction, dispersion and overprediction; (C, D) 50% and 95% coverage; (E) relative WIS by horizon and (F) by location level, drawn as in @fig-germany-si-results-development. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-pairwise}
 ![](build/figures/si/germany-si-hub-pairwise.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-hub but scored pairwise on the forecasts each pair shares, so each model is scored on all it made.
+German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, as @fig-germany-si-hub-development but scored pairwise on the forecasts each pair shares, so each model is scored on all it made.
 (A) Pairwise relative WIS against the random walk nowcast; (B, C) 50% and 95% coverage; (D) pairwise relative WIS by horizon and (E) by location level; (F) the nowcast dates each model forecast, shaded by the share of the date's places it forecast; (G) the forecasts it shares with the random walk nowcast, which show any model that missed targets or dates. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
@@ -1077,10 +1087,16 @@ German nowcast hub, every hub model with the random walk nowcast and the fine-tu
 German nowcast hub: mean scores, coverage and number of forecasts of each model, with scores relative to {{< meta results.germany.baseline >}} on the forecasts both made, and each model's pairwise relative skill against every other model on the natural and log scales, scaled to the same model. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
+::: {#tbl-germany-breakdown}
+{{< include build/tables/main/germany-breakdown.md >}}
+
+German nowcast hub: WIS of the 7-day sums relative to the random walk nowcast, overall, nationally, by state and by age group (@tbl-germany-level has the daily counts). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
 ::: {#fig-germany-si-nowcasts}
 ![](build/figures/si/germany-si-nowcasts.png)
 
-German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin shown in the main text, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin of @fig-germany-nowcasts, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-places}
@@ -1150,31 +1166,33 @@ Ebola: national nowcasts, one panel per origin with every model overlaid. Black 
 ::: {#fig-ebola-si-results-development}
 ![](build/figures/si/ebola-si-results-development.png)
 
-Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, in the layout of @fig-ebola. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, one row per model.
+(A, B) WIS relative to the random walk nowcast on the natural and log scales; (C, D) 50% and 90% coverage, with the nominal level dashed; (E) bias; (F) relative WIS by horizon and (G) by location level (national, provinces and zones), drawn within each model's row on a log scale about 1 (the row's dashed line), keyed at the top right. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-decomposition-development}
 ![](build/figures/si/ebola-si-decomposition-development.png)
 
-Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, as @fig-ebola but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the rounds before the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-decomposition-test}
 ![](build/figures/si/ebola-si-decomposition-test.png)
 
-Ebola forecasting hub, our models on the rounds from the fine-tuned model's first submission, as @fig-ebola but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, our models on the rounds from the fine-tuned model's first submission, as @fig-ebola-si-results-development but with the relative WIS of (A, B) as bars stacked from underprediction, dispersion and overprediction. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-hub-development}
 ![](build/figures/si/ebola-si-hub-development.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model, as @fig-ebola-hub, on the rounds before the fine-tuned model's first submission. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, every hub submission with the random walk nowcast and the fine-tuned model (bold), one row per model ranked by (A), on the rounds before the fine-tuned model's first submission, by WIS.
+(A) Pairwise relative WIS against the random walk nowcast on the forecasts each pair shares, on a log scale; (B, C) 50% and 90% coverage; (D) pairwise relative WIS by horizon and (E) by location level (national, provinces and zones), drawn as in @fig-ebola-si-results-development; (F) the rounds each model forecast, shaded by the share of the round's places it forecast; (G) the forecasts it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-variants}
 ![](build/figures/si/ebola-si-variants.png)
 
-Ebola forecasting hub, variants of our models in the layout of the main results figure: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
 The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1182,6 +1200,12 @@ The attention-bias ablations and the model without delay information are compare
 {{< include build/tables/main/ebola-scores.md >}}
 
 Ebola hub submissions: mean scores, coverage and number of forecasts of each model, with scores relative to {{< meta results.ebola.baseline >}} on the forecasts both made, and each model's pairwise relative skill against every other model on the natural and log scales, scaled to the same model. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+
+::: {#tbl-ebola-breakdown}
+{{< include build/tables/main/ebola-breakdown.md >}}
+
+Ebola forecasting hub: WIS relative to the random walk nowcast, overall and for the country, provinces and health zones. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-joint}
@@ -1193,7 +1217,7 @@ Ebola hub submissions: mean energy score of each model's trajectories on log(x +
 ::: {#fig-ebola-si-nowcasts}
 ![](build/figures/si/ebola-si-nowcasts.png)
 
-Ebola: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin shown in the main text, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola: nowcasts for places picked by a rule in the workflow config (the largest, median and smallest by recent count, and the most rising and most falling), one panel per place labelled with why it was picked, at the last origin of @fig-ebola-nowcasts, with every model overlaid. Black is the rolling truth, grey dashed the data as of the origin (dotted vertical line), and each coloured line a model's median with its 90% interval. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-places}
@@ -1224,19 +1248,13 @@ Ebola: WIS over time. {{< meta results.ebola.label >}} {{< meta results.ebola.no
 ::: {#fig-ebola-si-results-crps}
 ![](build/figures/si/ebola-si-results-crps.png)
 
-Ebola: the layout of @fig-ebola for every model of ours that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
-:::
-
-::: {#fig-ebola-si-hub-crps}
-![](build/figures/si/ebola-si-hub-crps.png)
-
-Ebola forecasting hub, the models that give sample trajectories (ours and the hub's submissions), as @fig-ebola-hub but scoring each place's samples by the fair CRPS. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola: the layout of @fig-ebola-si-results-development for every model of ours that gives samples, scoring the samples by the fair CRPS rather than the WIS of their quantiles. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-si-hub-energy}
 ![](build/figures/si/ebola-si-hub-energy.png)
 
-Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A) and marked as in @fig-ebola.
+Ebola forecasting hub, the models that give sample trajectories, scored jointly over places by the fair energy score on log(x + 1) counts, each pair of models on the places both forecast, one row per model ranked by (A), with filled markers for the rounds before the fine-tuned model's first submission and open markers for the rounds from it.
 (A) Pairwise relative energy score against the random walk nowcast, on a log scale; (B) the same by horizon; (C) the rounds each model forecast, shaded by the share of the round's places it forecast; (D) the round and target weeks it shares with the random walk nowcast. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
@@ -1304,14 +1322,14 @@ Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned o
 - We score the hub targets on the rolling rows and the daily counts on the daily rows, with no summing of daily draws.
 - The two outputs come from one call and are not forced to agree.
 - @fig-compare-daily shows both.
-- @fig-germany-si-results-daily repeats the German results figure for daily counts.
+- @fig-germany-si-results-daily gives the scores of @fig-germany-si-results-development for daily counts.
 
 ![Daily nowcasts: German relative scores on daily counts and on the hub targets, by checkpoint.](build/figures/si/compare-daily.png){#fig-compare-daily}
 
 ::: {#fig-germany-si-results-daily}
 ![](build/figures/si/germany-si-results-daily.png)
 
-German nowcast hub, daily counts: the layout of @fig-germany, on daily counts relative to the random walk nowcast, without the hub teams. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, daily counts: the layout of @fig-germany-si-results-development, on daily counts relative to the random walk nowcast, without the hub teams. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ### Real-data fine-tune against synthetic

@@ -355,6 +355,10 @@ def test_the_fine_tuned_model_stays_retrospective_until_its_start():
         "backtest"
     )
     assert "foundation" not in set(issued["model"])
+    # What the round issued under its name is the model as released.
+    released = issued.loc[issued["model"] == ebola.RELEASED]
+    assert set(released["origin_date"]) == {pd.Timestamp("2026-11-07")}
+    assert set(released["value"]) == {7}
 
 
 def test_the_fine_tuned_model_counts_as_issued_from_its_start():
@@ -362,6 +366,7 @@ def test_the_fine_tuned_model_counts_as_issued_from_its_start():
     backtest, issued = ebola.choose_sources(_backtest(), _issued(), start)
     src = ebola.source_table(backtest, issued).set_index(["round", "model"])
     assert src.loc[(start, "foundation"), "source"] == "release"
+    assert ebola.RELEASED not in set(issued["model"])
     # Before the start, the backtest; from it, no backtest round either.
     assert src.loc[(pd.Timestamp("2026-10-31"), "foundation"), "source"] == (
         "backtest"
