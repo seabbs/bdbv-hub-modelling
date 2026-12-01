@@ -271,3 +271,61 @@ def test_a_seed_file_with_validation_or_test_seeds_fails(
         bad = _training(tmp_path, seed_file=str(seeds))
         with pytest.raises(ValueError, match=str(clash)):
             bad.training_seeds("x")
+
+
+def _three_runs(tmp_path: Path, gpus: str = "") -> training.Training:
+    cfg = runs.load_config()
+    run = {"prefixes": [100, 200], "outbreaks": 200}
+    cfg["runs"] = {name: dict(run) for name in ("a", "b", "c")}
+    cfg["train_runs"] = ["a", "b", "c"]
+    local = {
+        "ROOT": str(tmp_path),
+        "HOST_NAME": "box",
+        "REMOTE": "",
+        "REMOTE_ROOT": "",
+        "SIM_SEEDS": "",
+        "SIMS_FROM": "local",
+        "PUBLISH": "",
+        "GPUS": gpus,
+    }
+    return training.Training(cfg, local, rounds.Rounds(cfg, local, None))
+
+
+def _final(t: training.Training, run: str) -> str:
+    return f"{t.train_dir(run)}/n200/settings.json"
+
+
+def test_with_one_gpu_a_run_trains_after_the_run_before_it_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = _three_runs(tmp_path)
+    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
+    # The first run waits on no other run.
+    assert "before" not in t.segment_inputs(SimpleNamespace(run="a", n="100"))
+    # Every unsaved segment of a later run waits on the final checkpoint
+    # of the run before it, so the GPU trains one run to its end first.
+    for n in ("100", "200"):
+        got = t.segment_inputs(SimpleNamespace(run="b", n=n))
+        assert got["before"] == _final(t, "a")
+    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
+    assert got["before"] == _final(t, "b")
+
+
+def test_with_two_gpus_two_runs_train_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = _three_runs(tmp_path, gpus="0,1")
+    monkeypatch.setattr(t, "segment_seeds", lambda _run, _n: [])
+    for run in ("a", "b"):
+        got = t.segment_inputs(SimpleNamespace(run=run, n="100"))
+        assert "before" not in got
+    got = t.segment_inputs(SimpleNamespace(run="c", n="100"))
+    assert got["before"] == _final(t, "a")
+
+
+def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
+    t = _three_runs(tmp_path)
+    done = Path(t.train_dir("b")) / "n100" / "settings.json"
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert t.segment_inputs(SimpleNamespace(run="b", n="100")) == {}
