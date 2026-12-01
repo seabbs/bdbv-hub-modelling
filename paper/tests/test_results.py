@@ -473,7 +473,8 @@ def test_synthetic_panels_run_from_eight_weeks_before_the_cut_off(
     assert 3 <= high < 4
     for ax in panels:
         truth = next(ln for ln in ax.lines if ln.get_gid() == "truth")
-        assert min(truth.get_xdata()) <= -7
+        # The truth starts before the forecasts, which start at week -4.
+        assert min(truth.get_xdata()) <= -5
         # Each panel has one cut-off.
         assert [ln.get_gid() for ln in ax.lines].count("origin") == 1
     words = [t.get_text() for t in _texts(fig)]

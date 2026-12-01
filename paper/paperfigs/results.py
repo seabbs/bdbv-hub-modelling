@@ -47,6 +47,7 @@ from matplotlib.ticker import (
     FixedLocator,
     FuncFormatter,
     MaxNLocator,
+    MultipleLocator,
     NullFormatter,
     NullLocator,
 )
@@ -55,6 +56,7 @@ from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 from paperfigs.plots import _RATIO_TICKS, _part_style, _tint
 from paperfigs.rows import (
     _LEVEL_ORDER,
+    _MINUS,
     CHUNKS,
     HUB_METHODS,
     HUB_OURS,
@@ -117,12 +119,15 @@ _DRAWN: Final = ("#eda100", "#6250d6", "#008300")
 """Colours of drawn models that have none of their own (a hub's ensemble
 under its hub id)."""
 
-_PATHS: Final = 8
+_PATHS: Final = 10
 """Sample trajectories drawn over a sample forecast's intervals."""
 
 _CLIP: Final = 2.2
 """How far above the truth and the data a forecast panel's y axis may run
 to hold the intervals."""
+
+_BACK: Final = pd.Timedelta(weeks=8)
+"""How long before its cut-off a synthetic forecast panel starts."""
 
 
 @dataclass(frozen=True)
@@ -162,6 +167,22 @@ def _spaced(forecasts: pd.DataFrame, n: int) -> tuple[pd.Timestamp, ...]:
     return tuple(kept[int(i)] for i in index)
 
 
+def _turns(sims: Sequence[tuple[int, list]]) -> list[tuple[int, object]]:
+    """Return `(simulation, cut-off)` pairs, a cut-off of each in turn.
+
+    The first turn spreads over the outbreaks: an early cut-off of the
+    first simulation through to a late one of the last.
+    """
+    queues = []
+    for k, (i, origins) in enumerate(sims):
+        start = round(k * (len(origins) - 1) / max(len(sims) - 1, 1))
+        queues.append((i, [*origins[start:], *origins[:start]]))
+    out = []
+    for turn in range(max((len(q) for _, q in queues), default=0)):
+        out += [(i, q[turn]) for i, q in queues if turn < len(q)]
+    return out
+
+
 def _place_label(
     study: str, location: str, stratum: str, names: Mapping[str, str]
 ) -> str:
@@ -188,10 +209,9 @@ def pick_shown(
 
     A case study shows the national series and then the largest series
     of each lower level in turn (a state and an age group; a province and
-    a zone), all at the same dates. The synthetic study shows simulations
-    drawn with `seed`, each at its own cut-offs. Dates are spread evenly
-    over the chunk and far enough apart that their forecasts do not
-    overlap.
+    a zone), all at the same dates, spread evenly over the chunk and far
+    enough apart that their forecasts do not overlap. The synthetic study
+    shows simulations drawn with `seed`, one cut-off per row (`_turns`).
 
     Parameters
     ----------
@@ -208,7 +228,8 @@ def pick_shown(
     seed : int
         Seed of the simulations drawn.
     n_series, n_origins : int
-        The most series per chunk and dates per series.
+        The most series per chunk and dates per series (a synthetic
+        row has one date).
     names : mapping, optional
         Display names of locations; the others keep their codes.
 
@@ -235,8 +256,10 @@ def pick_shown(
         if study == "synthetic":
             pool = places.loc[places["level"] == "national"]
             pool = pool if len(pool) else places
-            # Simulations every model forecast come first, at the
-            # cut-offs they share, in an order drawn with the seed.
+            # One cut-off per row. Simulations every model forecast come
+            # first, at the cut-offs they share, in an order drawn with
+            # the seed; their further cut-offs fill the rows before a
+            # simulation some model did not forecast.
             rng = np.random.default_rng(seed)
             n_models = rows["model"].nunique()
             full, part = [], []
@@ -244,23 +267,30 @@ def pick_shown(
                 loc = pool["location"].iloc[i]
                 one = rows.loc[rows["location"] == loc]
                 made = one.groupby("origin_date")["model"].nunique()
-                shared = one.loc[
-                    one["origin_date"].isin(made.index[made == n_models])
-                ]
-                if len(shared):
-                    full.append((i, shared))
+                shared = sorted(made.index[made == n_models])
+                if shared:
+                    full.append((int(i), shared))
                 else:
-                    part.append((i, one))
-            picked = sorted((full + part)[:n_series], key=lambda p: p[0])
-            out[chunk] = [
-                Shown(
-                    str(pool["location"].iloc[i]),
-                    str(pool["stratum"].iloc[i]),
-                    f"Simulation {k + 1}",
-                    _spaced(one, n_origins),
+                    part.append((int(i), sorted(made.index)))
+            picked = sorted(
+                [*_turns(full), *_turns(part)][:n_series],
+                key=lambda p: (p[0], p[1]),
+            )
+            sims = sorted({i for i, _ in picked})
+            out[chunk] = []
+            for i, origin in picked:
+                label = f"Simulation {sims.index(i) + 1}"
+                mine = [o for k, o in picked if k == i]
+                if len(mine) > 1:
+                    label += f", cut-off {mine.index(origin) + 1}"
+                out[chunk].append(
+                    Shown(
+                        str(pool["location"].iloc[i]),
+                        str(pool["stratum"].iloc[i]),
+                        label,
+                        (pd.Timestamp(origin),),
+                    )
                 )
-                for k, (i, one) in enumerate(picked)
-            ]
             continue
         size = rows.groupby(["location", "stratum"], observed=True)[
             "value"
@@ -497,11 +527,14 @@ def _fans(
     widths: Sequence[float],
     colour: str,
     x_of,
+    back: pd.Timedelta | None = None,
 ) -> list[float]:
     """Draw one model's forecasts of one series at each origin.
 
-    Returns the values the panel's y axis should hold: the truth and the
-    data (first) and the forecasts' medians and upper bounds.
+    The truth and the data run over the forecasts' dates, or from `back`
+    before each origin. Returns the values the panel's y axis should
+    hold: the truth and the data (first) and the forecasts' medians and
+    upper bounds.
     """
     core: list[float] = [1.0]
     edge: list[float] = []
@@ -512,6 +545,8 @@ def _fans(
         if span.empty:
             continue
         first, last = span.min(), span.max()
+        if back is not None:
+            first = min(first, origin - back)
         lo_date = first if lo_date is None else min(lo_date, first)
         hi_date = last if hi_date is None else max(hi_date, last)
         # The latest release on or before the origin.
@@ -566,8 +601,8 @@ def _fans(
                     x_of(pd.Series(paths.index)),
                     paths[column],
                     color=colour,
-                    lw=0.35,
-                    alpha=0.55,
+                    lw=0.3,
+                    alpha=0.5,
                     zorder=3.5,
                     gid=f"path:{model}:{k}",
                 )
@@ -772,9 +807,11 @@ def ours_results(
     series of `shown`: the model's median, its central intervals of the
     study's coverage widths and, for a sample forecast, a few
     trajectories at each of the series' dates (dotted lines), with the
-    truth (black) and the data as of each date (grey). The rows of a
-    series share a y axis. The bottom block has a row of panels per
-    chunk, one bar or line per model in the columns' order and colours:
+    truth (black) and the data as of each date (grey). The panels of a
+    row share a y axis. A synthetic row is one simulation at one
+    cut-off, from eight weeks before it, in weeks from the cut-off. The
+    bottom block has a row of panels per chunk, one bar or line per
+    model in the columns' order and colours:
     WIS relative to the random walk nowcast stacked from its parts,
     coverage of the two intervals against their nominal levels, and
     relative WIS by horizon and by location level on log axes. A chunk
@@ -822,24 +859,23 @@ def ours_results(
     widths = sorted(STUDY_COVERAGE[study])
     relative = study == "synthetic"
     rows_of = {c: list(shown.get(c, ())) for c in chunks}
+    days = forecasts["target_date"] - forecasts["origin_date"]
+    ahead = 0.0 if forecasts.empty else days.max().days / 7
     n_rows = sum(len(r) for r in rows_of.values())
     # Layout, in inches from the top. An empty chunk is one short row.
     left, right, tag = 0.74, 0.08, 0.13
     gap_x = 0.09
     col_w = (WIDTH_IN - left - right - (len(order) - 1) * gap_x) / len(order)
-    head, label_h, blank_h = 0.44, 0.2, 0.4
-    # Simulations have their own dates, so each row has its own x axis,
-    # in days from its last forecast date.
+    head, label_h, blank_h = 0.44, 0.24, 0.4
+    # Simulations have their own dates, so their rows share an x axis in
+    # weeks from each row's cut-off, which is labelled.
     ticks_h = 0.4 if relative else 0.24
     block_gap, score_top, score_gap, foot = 0.12, 0.5, 0.46, 0.14
     score_of = {c: blank_h if parts[c].empty else 1.0 for c in chunks}
     fixed = (
         head
         + sum(
-            len(r) * (label_h + (ticks_h if relative else 0.0))
-            + (0.0 if relative else ticks_h)
-            if r
-            else label_h + blank_h
+            len(r) * label_h + ticks_h if r else label_h + blank_h
             for r in rows_of.values()
         )
         + block_gap
@@ -848,7 +884,7 @@ def ours_results(
         + score_gap * len(chunks)
         + foot
     )
-    panel_h = min(0.95, (HEIGHT_IN - 0.02 - fixed) / max(n_rows, 1))
+    panel_h = min(1.1, (HEIGHT_IN - 0.02 - fixed) / max(n_rows, 1))
     height = fixed + n_rows * panel_h
     fig = plt.figure(figsize=(WIDTH_IN, height))
 
@@ -903,7 +939,7 @@ def ours_results(
 
                 def x_of(dates: pd.Series, ref: pd.Timestamp = ref):
                     if relative:
-                        return ((dates - ref).dt.days).to_numpy()
+                        return ((dates - ref).dt.days / 7).to_numpy()
                     return dates.to_numpy()
 
                 tops.append(
@@ -917,20 +953,27 @@ def ours_results(
                         widths,
                         _colour(model, order),
                         x_of,
+                        _BACK if relative else None,
                     )
                 )
                 _frame(ax)
                 _count_axis(ax)
                 ax.margins(x=0.02)
                 if relative:
-                    ax.xaxis.set_major_locator(MaxNLocator(nbins=4))
+                    ax.set_xlim(-_BACK.days / 7 - 0.3, ahead + 0.3)
+                    ax.xaxis.set_major_locator(MultipleLocator(2))
+                    ax.xaxis.set_major_formatter(
+                        FuncFormatter(
+                            lambda v, _: f"{v:g}".replace("-", _MINUS)
+                        )
+                    )
                 else:
                     locator = mdates.AutoDateLocator(minticks=2, maxticks=3)
                     ax.xaxis.set_major_locator(locator)
                     ax.xaxis.set_major_formatter(mdates.DateFormatter("%-d %b"))
                 if j:
                     ax.tick_params(axis="y", labelleft=False)
-                if r < len(rows) - 1 and not relative:
+                if r < len(rows) - 1:
                     ax.tick_params(axis="x", labelbottom=False)
                 drawn.append(ax)
             if drawn:
@@ -954,11 +997,11 @@ def ours_results(
                 )
                 if relative and r == len(rows) - 1:
                     drawn[len(drawn) // 2].set_xlabel(
-                        "Days from the last forecast date shown",
+                        "Weeks from the cut-off",
                         fontsize=_TEXT,
                         labelpad=1,
                     )
-            y += h + (ticks_h if relative and r < len(rows) - 1 else 0.0)
+            y += h
         _chunk_tag(fig, tag, height - y, height - top_of, chunk.capitalize())
         y += (ticks_h if rows else 0.0) + (block_gap if c == 0 else 0.0)
     fig.text(
