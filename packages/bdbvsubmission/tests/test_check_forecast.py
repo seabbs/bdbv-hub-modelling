@@ -656,6 +656,22 @@ def test_rt_week_the_round_does_not_take_fails(tmp_path: Path) -> None:
     assert statuses(_rt_sub(tmp_path, rows), tasks=_rt_tasks())["rt"] == "fail"
 
 
+def test_rt_every_task_week_to_the_reference_week_passes(
+    tmp_path: Path,
+) -> None:
+    """Every week the task takes up to the reference week passes; a task
+    week after the reference week fails."""
+    tasks = _rt_tasks()
+    weeks = ["2026-02-14", "2026-02-21", "2026-10-31", REF, "2026-11-14"]
+    tasks["rounds"][-1]["model_tasks"][-1]["task_ids"]["target_end_date"] = {
+        "required": None, "optional": weeks}  # fmt: skip
+    one = [r for r in _rt_rows() if r[2] == REF]
+    rows = [[*r[:2], w, *r[3:]] for w in weeks[:-1] for r in one]
+    assert statuses(_rt_sub(tmp_path, rows), tasks=tasks)["rt"] == "pass"
+    late = [[*r[:2], weeks[-1], *r[3:]] for r in one]
+    assert statuses(_rt_sub(tmp_path, late), tasks=tasks)["rt"] == "fail"
+
+
 def _place_check(counts: dict[str, float], median: float, q975: float) -> Any:
     weeks = ("2026-11-14", "2026-11-21", "2026-11-28")
     s = Samples(columns=[], rows=0)
