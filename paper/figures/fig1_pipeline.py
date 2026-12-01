@@ -854,8 +854,8 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
         if item is None:
             g.text(
                 x + w + 6,
-                y + 1.5 * h + gap + 2.5,
-                "\u00d7 12",
+                y + 1.5 * h + gap - 2.0,
+                ["\u00d7 12", "layers"],
                 size=SMALL,
                 fill=MUTED,
             )
