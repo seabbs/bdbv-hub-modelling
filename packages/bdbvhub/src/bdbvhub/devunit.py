@@ -268,10 +268,10 @@ def unit(
     `data` is the tidy hub data; `config` the backtest config giving the
     truth delay.
     """
-    from bdbvhub.ftcheck import BACKTEST_CONFIG
+    from bdbvhub.ftcheck import BACKTEST_CONFIG, read
 
     truth = _truth(data, config or BACKTEST_CONFIG)
-    run = ReleaseForecasts.read([Path(p) for p in parts])
+    run = read(parts)
     return write_unit(unit_rows(run.samples, truth, before), truth, out)
 
 
@@ -287,13 +287,12 @@ def skill(
 
     Each checkpoint's folder is named by its key; see `skill_rows`.
     """
-    from bdbvhub.ftcheck import BACKTEST_CONFIG, release_tasks
+    from bdbvhub.ftcheck import BACKTEST_CONFIG, read, release_tasks
     from nowcasteval import nowcast
 
     tasks, target, daily, conf = release_tasks(data, config or BACKTEST_CONFIG)
-    folders = [ReleaseForecasts.read([Path(p) for p in parts])] + [
-        relabel(ReleaseForecasts.read([Path(p)]), name)
-        for name, p in checkpoints.items()
+    folders = [read(parts)] + [
+        relabel(read([p]), name) for name, p in checkpoints.items()
     ]
     run = ReleaseForecasts(
         **{

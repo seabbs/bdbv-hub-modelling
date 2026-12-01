@@ -693,7 +693,7 @@ def summary(folder: Path, out: Path, reference: str) -> None:
     parts = sorted(
         p
         for p in (folder / "forecasts").iterdir()
-        if (p / "release-samples.csv.gz").exists()
+        if (p / "releases").is_dir() or (p / "release-samples.csv.gz").exists()
     )
     tables = fr.skill_tables(parts, folder / "data", reference)
     cal = fr.calibration(tables["quantiles"])

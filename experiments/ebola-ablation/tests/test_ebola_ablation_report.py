@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).parents[3]
 sys.path.insert(0, str(ROOT / "experiments" / "ebola-ablation"))
@@ -56,7 +57,13 @@ def _summary(scores: dict[str, float]) -> dict:
     }
 
 
-def _variant(root: Path, side: str, name: str, cutoffs: list[str]) -> Path:
+def _variant(
+    root: Path,
+    side: str,
+    name: str,
+    cutoffs: list[str],
+    by_release: bool = False,
+) -> Path:
     """A variant folder: its summary, daily releases and scored origins."""
     d = root / side / name
     (d / "data").mkdir(parents=True)
@@ -71,27 +78,40 @@ def _variant(root: Path, side: str, name: str, cutoffs: list[str]) -> Path:
             "cutoff": cutoffs,
         }
     ).to_csv(d / "data" / "daily.csv", index=False)
-    runs = d / "forecasts" / "randomwalknowcast"
-    runs.mkdir(parents=True)
-    with gzip.open(runs / "release-runs.csv.gz", "wt") as f:
-        pd.DataFrame(
-            {
-                "origin": cutoffs[-3:],
-                "model": "randomwalknowcast",
-                "status": "forecast",
-                "reason": "",
-            }
-        ).to_csv(f, index=False)
+    runs = pd.DataFrame(
+        {
+            "origin": cutoffs[-3:],
+            "model": "randomwalknowcast",
+            "status": "forecast",
+            "reason": "",
+        }
+    )
+    folder = d / "forecasts" / "randomwalknowcast"
+    # The check's folders hold one folder a release (`bdbvhub.ftcheck`);
+    # older ones hold the releases stacked.
+    parts = (
+        [
+            (folder / "releases" / o, runs.loc[runs["origin"] == o])
+            for o in runs["origin"]
+        ]
+        if by_release
+        else [(folder, runs)]
+    )
+    for where, part in parts:
+        where.mkdir(parents=True)
+        with gzip.open(where / "release-runs.csv.gz", "wt") as f:
+            part.to_csv(f, index=False)
     return d
 
 
 CUTS = ["2026-08-18", "2026-10-07", "2026-10-14", "2026-10-21"]
 
 
+@pytest.mark.parametrize("by_release", [False, True])
 def test_the_release_history_counts_releases_at_each_scored_origin(
-    tmp_path,
+    tmp_path, by_release
 ) -> None:
-    d = _variant(tmp_path, "bdbv", "as_is", CUTS)
+    d = _variant(tmp_path, "bdbv", "as_is", CUTS, by_release=by_release)
     counts, gap = er.release_history(d, "randomwalknowcast")
     assert counts == [2, 3, 4]
     assert gap == 50
