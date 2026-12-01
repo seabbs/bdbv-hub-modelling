@@ -26,8 +26,8 @@ The panels are:
   Ebola forecasting hub). Bars split the held-out simulations into
   validation and test sets, with their sizes, the German data into
   development and test periods, and the Ebola rounds into the
-  retrospective development rounds and the prospective test rounds from
-  the fine-tuned model's first submission. Stars mark the models
+  retrospective rounds and the prospective rounds from the fine-tuned
+  model's first submission, neither held out. Stars mark the models
   submitted to the Ebola hub.
 
 It reuses the drawing helpers and palette of Figure 1
@@ -89,11 +89,13 @@ VALIDATION_SIMS = int(
 TEST_SIMS = 800
 
 # The Ebola study's split: the hub's rounds from its first, in October
-# 2026, are development data until the fine-tuned model's first
-# submission, `heldout.ebola_from` of paper/workflow/config.yaml, from
-# which they are the prospective test rounds. That date is not set yet.
+# 2026, are retrospective until the fine-tuned model's first submission,
+# `ebola.prospective_from` of paper/workflow/config.yaml, from which they
+# are prospective.
 EBOLA_FIRST = "Oct 2026"
-EBOLA_FROM = "first submission"
+EBOLA_FROM = yaml.safe_load(
+    (ROOT / "paper" / "workflow" / "config.yaml").read_text()
+)["ebola"]["prospective_from"]
 
 
 def day(iso: str) -> str:
@@ -398,10 +400,10 @@ STUDIES = (
 )
 
 # Panel C: how the studies are split, each part a name and a label under
-# it, the first used in development and the last held out: the simulated
-# validation and test sets with their sizes, the German development and
-# test periods, and the Ebola rounds before and from the fine-tuned
-# model's first submission.
+# it, the first used in development and the last held out, but for the
+# Ebola rounds (`SEEN`): the simulated validation and test sets with their
+# sizes, the German development and test periods, and the Ebola rounds
+# before and from the fine-tuned model's first submission.
 _FIRST, _SPLIT, _LAST = german_periods()
 SPLITS = {
     S: (
@@ -409,8 +411,10 @@ SPLITS = {
         ("test", f"{TEST_SIMS} simulations"),
     ),
     G: (("development", day(_FIRST)), ("test", day(_SPLIT))),
-    E: (("development", EBOLA_FIRST), ("test", EBOLA_FROM)),
+    E: (("retrospective", EBOLA_FIRST), ("prospective", day(EBOLA_FROM))),
 }
+SEEN = (E,)
+"""Studies none of whose parts is held out, every part drawn solid."""
 SPLIT_END = {G: day(_LAST), E: "ongoing"}
 
 # Panel C: what each model is given and the studies it is run in, each
@@ -757,9 +761,10 @@ def split(
 
     The part used in development is solid, the held-out part dashed as
     the unseen cells of Figure 1; a study held out whole is one dashed
-    part. Over each part go the marks of the models scored on it alone,
-    under it its label (a set's size, or the period's first day and, at
-    the right end, its last).
+    part, and every part of a study in `SEEN` is solid. Over each part
+    go the marks of the models scored on it alone, under it its label (a
+    set's size, or the period's first day and, at the right end, its
+    last).
     """
     bh, my = 9.0, y + 3.5
     by = my + 4.0
@@ -767,7 +772,7 @@ def split(
     half = w / len(parts)
     for k, (name, label) in enumerate(parts):
         px = x + k * half
-        if k == 0 and len(parts) > 1:
+        if (k == 0 and len(parts) > 1) or s in SEEN:
             g.rect(px, by, half, bh, fill=CELL, stroke=LINE, sw=0.5, rx=1.5)
         else:
             g.rect(

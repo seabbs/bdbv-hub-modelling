@@ -9,6 +9,7 @@ pytest.importorskip("snakemake")
 
 PATH = re.compile(r"(?<![\w.:/])(/[\w.+-]+(?:/[\w.+@=-]+)+)")
 
+
 def _dry_run(tmp_path, target):
     """A dry run of `target` printing each job's shell command."""
     return dry_run(tmp_path, target, quiet=False, extra=["-p"])

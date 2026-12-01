@@ -2,8 +2,8 @@
 
 Turns the BDBV check's forecast folders (`bdbvhub.ftcheck.forecast`) into
 the dashboard's quantile files and pairwise relative skill tables (see
-workflow/README.md, "Ebola development rounds"). No release of the test
-part (`heldout.ebola_from`) is written or scored.
+workflow/README.md, "Ebola hub rounds"). `--before` leaves out the
+releases of a round and later.
 """
 
 from __future__ import annotations

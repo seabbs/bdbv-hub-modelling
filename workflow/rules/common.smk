@@ -322,7 +322,7 @@ def ft_check_folders(ckpt):
     ]
 
 
-# The Ebola development rounds (rules/ebola.smk).
+# The Ebola hub rounds (rules/ebola.smk).
 
 EBOLA = config["ebola_dev"]
 EBOLA_UNIT = EBOLA["unit"]
@@ -335,12 +335,6 @@ EBOLA_SHARDS = EBOLA["shards"]
 forecast itself."""
 FORECAST_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
-
-
-def ebola_before():
-    """`--before <round>` while the Ebola test part is set, else nothing."""
-    first = (config.get("heldout") or {}).get("ebola_from")
-    return f"--before {first}" if first else ""
 
 
 def ebola_reference_folders():

@@ -1,10 +1,10 @@
-"""Ebola development scores for the fine-tuning dashboard (bdbvhub.devunit).
+"""Ebola hub scores for the fine-tuning dashboard (bdbvhub.devunit).
 
-The fine-tuning workflow shows the Ebola hub's development rounds beside
-the German development half: each model's forecasts as the dashboard's
-quantile files, on the hub's targets with the 42-day truth, and the
-pairwise relative scores on shared forecasts. The test part, from the
-round `heldout.ebola_from` names, is never written.
+The fine-tuning workflow shows every Ebola hub round beside the German
+development half: each model's forecasts as the dashboard's quantile
+files, on the hub's targets with the 42-day truth, and the pairwise
+relative scores on shared forecasts. `--before` leaves out a round and
+later.
 """
 
 import gzip

@@ -672,8 +672,8 @@ def build_parser() -> argparse.ArgumentParser:
     ftc.add_argument(
         "--before",
         default=None,
-        help="forecast, unit, skill: the Ebola test part's first round "
-        "(heldout.ebola_from); its releases and later are left out.",
+        help="forecast, unit, skill: a round whose releases and later "
+        "are left out.",
     )
     ftc.add_argument(
         "--label",
