@@ -1,13 +1,12 @@
-"""The fine-tuning workflow scores and shows the Ebola development rounds.
+"""The fine-tuning workflow scores and shows every Ebola hub round.
 
-The test part, from the round `heldout.ebola_from` names, is never
-forecast, scored or shown.
+The paper's prospective rounds (`ebola.prospective_from`) are labelled
+there, never held out here.
 """
 
 import copy
 import json
 import re
-from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -19,14 +18,10 @@ CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
 PAPER = yaml.safe_load(
     (ROOT / "paper" / "workflow" / "config.yaml").read_text()
 )
-TEST_FROM = "2026-12-05"
 
 
-def _both(heldout=None):
-    config = copy.deepcopy({**CONFIG, **PAPER})
-    if heldout:
-        config["heldout"] = {**config["heldout"], "ebola_from": heldout}
-    return config
+def _both():
+    return copy.deepcopy({**CONFIG, **PAPER})
 
 
 def _blocks(tmp_path, config, name):
@@ -108,10 +103,11 @@ def test_a_complete_layout_checkpoint_runs_the_complete_model(tmp_path):
     assert "--model foundation_complete " in fc
 
 
-def test_the_test_part_is_never_forecast_or_scored(tmp_path):
+def test_every_round_is_forecast_and_scored(tmp_path):
+    # The prospective rounds are not held out of model development.
     from test_workflow_dryrun import _checkpoint
 
-    config = {**_ft(), "heldout": {"ebola_from": TEST_FROM}}
+    config = {**_ft(), **PAPER}
     _checkpoint(tmp_path, 250)
     for rule in (
         "ebola_reference",
@@ -123,7 +119,7 @@ def test_the_test_part_is_never_forecast_or_scored(tmp_path):
         blocks = _blocks(tmp_path, config, rule)
         assert blocks, rule
         for b in blocks:
-            assert f"--before {TEST_FROM}" in b, rule
+            assert "--before" not in b, rule
 
 
 def test_the_dashboard_shows_ebola_beside_germany(tmp_path):
@@ -139,22 +135,9 @@ def test_the_dashboard_shows_ebola_beside_germany(tmp_path):
     assert "ebola" in ctx.view["studies"]
     # No mailbox line is hidden for naming Ebola.
     assert not ctx.mail_hide
-    # Every round is development while the test part is unset.
+    # Every round is shown, the prospective ones included.
     assert "ebola" not in ctx.held_out_from
     assert ctx.held_out_from["germany"] == "2022-02-10"
-
-
-def test_the_dashboard_reads_no_release_of_the_ebola_test_part(tmp_path):
-    from bdbvhub.devunit import round_of
-
-    ctx = context.build(
-        _both(TEST_FROM),
-        {"ROOT": str(tmp_path), "SCORE_CACHE": str(tmp_path)},
-    )
-    first = date.fromisoformat(ctx.held_out_from["ebola"])
-    # The first release feeding the test part's first round.
-    assert round_of(f"{first}") == TEST_FROM
-    assert round_of(f"{first - timedelta(days=1)}") < TEST_FROM
 
 
 def _skill(path, rows):

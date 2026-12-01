@@ -9,15 +9,9 @@ pytest.importorskip("snakemake")
 
 PATH = re.compile(r"(?<![\w.:/])(/[\w.+-]+(?:/[\w.+@=-]+)+)")
 
-EBOLA_FROM = {"heldout": {"ebola_from": "2026-12-07"}}
-"""A placeholder start of the Ebola test part. A paper run refuses the
-Ebola study while `heldout.ebola_from` is unset."""
-
-
 def _dry_run(tmp_path, target):
     """A dry run of `target` printing each job's shell command."""
-    config = EBOLA_FROM if target == "paper" else None
-    return dry_run(tmp_path, target, config=config, quiet=False, extra=["-p"])
+    return dry_run(tmp_path, target, quiet=False, extra=["-p"])
 
 
 def _job_lines(out):
