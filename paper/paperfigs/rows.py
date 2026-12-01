@@ -100,11 +100,13 @@ __all__ = [
     "NATIONALS",
     "OURS",
     "REFERENCE",
+    "SUBMITTED_SUFFIX",
     "VARIANTS",
     "group_rows",
     "hub_figure",
     "hub_models",
     "hub_rows",
+    "is_submitted",
     "joint_figure",
     "label_chunks",
     "location_level",
@@ -320,6 +322,16 @@ def shown_chunks(study: str, held_out_run: bool) -> tuple[str, ...]:
     return CHUNKS[study] if study in BOTH else HELD_OUT[study]
 
 
+SUBMITTED_SUFFIX: Final = "_submitted"
+"""The suffix of a row that scores our hub submissions
+(`paperdata.ebola.SUBMITTED`)."""
+
+
+def is_submitted(model: str) -> bool:
+    """Return whether a row scores our hub submissions."""
+    return str(model).endswith(SUBMITTED_SUFFIX)
+
+
 def row_group(model: str, study: str) -> str | None:
     """Return a model's group of rows by forecast type, or None.
 
@@ -330,7 +342,7 @@ def row_group(model: str, study: str) -> str | None:
     groups = ROW_GROUPS.get(study)
     if groups is None:
         return None
-    real = model.endswith("_submitted") or not _is_ours(model)
+    real = is_submitted(model) or not _is_ours(model)
     return groups[0] if real else groups[1]
 
 
@@ -1378,7 +1390,8 @@ def hub_figure(
         order, _ = group_rows(row_order(rank, models), study)
         name = metric_of(pooled).upper()
     else:
-        order, name = list(HUB_OURS)[::-1], "WIS"
+        order, _ = group_rows(list(HUB_OURS)[::-1], study)
+        name = "WIS"
     main = [_relative(p, how).set_index("model")["value"] for p in parts]
 
     def relative(ax: Axes) -> None:

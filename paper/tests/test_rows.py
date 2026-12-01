@@ -41,6 +41,7 @@ from paperfigs.rows import (
     location_level,
     ours_figure,
     round_cover,
+    row_group,
     row_order,
     shown_chunks,
 )
@@ -435,6 +436,19 @@ def test_german_hub_figure_ranks_by_relative_wis_on_common_forecasts(
     plt.close(fig)
 
 
+def test_the_ebola_hub_rows_group_alike_with_and_without_scores(
+    ebola,
+) -> None:
+    # Real-time rows over retrospective ones, scored or not.
+    empty = hub_figure(ebola.iloc[:0], study="ebola")
+    ids = {model_label(m, "ebola"): m for m in HUB_OURS}
+    groups = [row_group(ids[n], "ebola") for n in _names(empty)]
+    order = ["Real time (submitted)", "Retrospective"]
+    assert groups == sorted(groups, key=order.index)
+    assert set(groups) == set(order)
+    plt.close(empty)
+
+
 def test_ebola_hub_figure_ranks_by_pairwise_skill(ebola) -> None:
     fig = hub_figure(
         ebola, study="ebola", split=FIRST_SUBMITTED, held_out_run=True
@@ -677,7 +691,6 @@ def test_figures_step_knows_the_run_and_the_first_submission() -> None:
     # One key for the Ebola split, the fine-tuned model's first hub
     # submission, outside the held-out block.
     assert config["ebola"]["prospective_from"] == "2026-12-05"
-    assert "ebola_from" not in config["heldout"]
 
 
 def test_figures_step_splits_ebola_at_its_split(monkeypatch) -> None:

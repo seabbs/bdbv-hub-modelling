@@ -95,6 +95,7 @@ from paperfigs.rows import (
     group_rows,
     hub_models,
     hub_rows,
+    is_submitted,
     label_chunks,
     row_order,
 )
@@ -1011,19 +1012,15 @@ def _mark_starts(
 
 
 def _starts(forecasts: pd.DataFrame, models: Sequence[str]) -> dict:
-    """Return each submitted model's first round (`<model>_submitted`)."""
+    """Return each submitted row's first round."""
     sent = forecasts.loc[
-        forecasts["model"].isin(models)
-        & forecasts["model"].astype(str).str.endswith("_submitted")
+        forecasts["model"].isin([m for m in models if is_submitted(m)])
     ]
     return sent.groupby("model", observed=True)["origin_date"].min().to_dict()
 
 
 def _layout(sections: Sequence[str] | None, n: int) -> tuple[list, list, int]:
-    """Return each row's place, each group's name and place, and the span.
-
-    A group's name takes a row of its own above the group's rows.
-    """
+    """Return each row's place, each group's name and place, and the span."""
     rows, heads, k, last = [], [], 0, None
     for i in range(max(n, 1)):
         group = sections[i] if sections and i < len(sections) else None

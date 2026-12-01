@@ -98,6 +98,8 @@ COLUMNS: Final = (
 HUB_BASELINE: Final = "BDBVHub-baseline"
 """The hub's own baseline: an additive random walk from horizon -3."""
 
+# The rows end in `paperfigs.rows.SUBMITTED_SUFFIX`, which the figures
+# group and mark by.
 SUBMITTED: Final[dict[str, str]] = {
     "seabbs-foundation": "foundation_submitted",
     "seabbs-renewal": "renewal_submitted",

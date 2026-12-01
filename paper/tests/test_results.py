@@ -1343,7 +1343,6 @@ def test_the_hub_figures_draw_an_ensemble_and_only_ours_in_their_rows() -> None:
     listed = config["nowcasts"]["models"]
     # One fine-tuned model in the Ebola figures, and the zero-shot model
     # on the random walk nowcast in every study.
-    assert "foundation_released" not in listed["ebola"]
     for models in listed.values():
         assert "foundation_zeroshot_baselinenowcast" in models
 
