@@ -254,7 +254,8 @@ score:
   branch: checkpoint-scoring
   # Worker processes each shard of a German unit splits its dates over,
   # one thread each: the shard's rule's threads (SCORE_WORKERS in the
-  # local config overrides it).
+  # local config overrides it). The scheduler starts shards only on free
+  # cores, so more shards at once never take the held-out evaluation's.
   workers: 1
   # The jobs each German unit's dates are forecast in, then joined by the
   # unit itself, which finds them done (GERMANY_SHARDS overrides it).

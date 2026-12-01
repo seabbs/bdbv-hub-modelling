@@ -1257,6 +1257,22 @@ def test_score_units_run_torch_beside_the_trainer_on_the_cpu(tmp_path):
         assert "--xla_cpu_multi_thread_eigen=false" in block
 
 
+def test_a_german_unit_checks_its_shards_on_one_thread(tmp_path):
+    config = {"score": {"labels": ["aaa"]}}
+    blocks = score_jobs(tmp_path, config)
+    joins = [b for b in blocks if re.match(r"rule score_germany:", b)]
+    assert joins
+    n = config_germany_shards()
+    for block in joins:
+        label = re.search(r"wildcards: label=(\S+)", block)[1]
+        # Snakemake prints a job's threads only when above one.
+        assert not re.search(r"threads: \d+", block)
+        assert not re.search(r"resources: .*gpu=1", block)
+        assert "SCORE_SHARD=check " in block
+        stamps = re.findall(rf"shards/{label}-(\d+)\.done", block)
+        assert sorted(map(int, set(stamps))) == list(range(n))
+
+
 def config_germany_shards() -> int:
     """Return the config's German unit shards (`score.germany_shards`)."""
     return int(yaml.safe_load(CONFIG.read_text())["score"]["germany_shards"])

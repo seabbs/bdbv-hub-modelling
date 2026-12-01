@@ -365,24 +365,33 @@ def score_dates() -> int:
 
 SHARD_ENV: Final = "SCORE_SHARD"
 """The environment variable naming a unit's shard, `K/S`: the unit
-forecasts only its share of the dates, the `K`th of every `S`, and a
-unit run without it afterwards finds them all done."""
+forecasts only its share of the dates, the `K`th of every `S`. `check`
+(`CHECK`) forecasts nothing: it fails if a date is not done, as a unit
+run after its shards should find them all done."""
+
+CHECK: Final = "check"
 
 
-def score_shard() -> tuple[int, int] | None:
-    """Return the unit's shard and shard count (`SHARD_ENV`), if any.
+def score_shard() -> tuple[int, int] | str | None:
+    """Return the unit's shard and shard count, `CHECK`, or None.
+
+    From `SHARD_ENV`.
 
     Raises
     ------
     ValueError
-        If the setting is not `K/S` with `0 <= K < S`.
+        If the setting is neither `K/S` with `0 <= K < S` nor `CHECK`.
     """
     given = os.environ.get(SHARD_ENV)
     if not given:
         return None
+    if given == CHECK:
+        return CHECK
     k, _, n = given.partition("/")
     if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
-        raise ValueError(f"{SHARD_ENV}={given}: not K/S with 0 <= K < S")
+        raise ValueError(
+            f"{SHARD_ENV}={given}: not K/S with 0 <= K < S, nor {CHECK}"
+        )
     return int(k), int(n)
 
 
@@ -411,7 +420,11 @@ def record_precision(root: Path) -> None:
 
     Path(root).mkdir(parents=True, exist_ok=True)
     precision = inference_precision(torch_device())
-    (Path(root) / PRECISION_FILE).write_text(precision + "\n")
+    # Moved into place: a unit's shards write the same file.
+    out = Path(root) / PRECISION_FILE
+    tmp = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+    tmp.write_text(precision + "\n")
+    tmp.rename(out)
 
 
 def unit_precision(root: Path) -> str:
@@ -727,11 +740,13 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     models load the release `label` names, or a run's own `segment`
     folder (`<run>/train/n<N>`) when given, cached as `label`. Its
     chunks of dates are split over `score_workers()` processes. With a
-    shard (`score_shard`), only its share of the dates.
+    shard (`score_shard`), only its share of the dates; with `CHECK`,
+    none, failing if any is not done.
     """
     from nowcastgermany import evaluation as de
     from nowcastgermany.data import hub_triangle
 
+    shard = score_shard()
     _pin(label, segment)
     config = de.load_germany_config(
         "packages/nowcastgermany/config/germany.toml"
@@ -746,8 +761,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     root.mkdir(parents=True, exist_ok=True)
     record_precision(root)
     dates = de.nowcast_dates(config, held_out=False)
-    shard = score_shard()
-    if shard is not None:
+    if isinstance(shard, tuple):
         dates = sorted(dates)[shard[0] :: shard[1]]
     # The plots' truth from `plot_start`, shared by every unit.
     _write(
@@ -773,6 +787,12 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
         )
         if need:
             groups.setdefault(need, []).append(d)
+    if shard == CHECK and groups:
+        missing = sorted(d for ds in groups.values() for d in ds)
+        raise RuntimeError(
+            f"germany {label}: {len(missing)} dates not done by its shards,"
+            f" from {missing[0]}"
+        )
     # Rows of a model the label no longer runs (a renamed or dropped
     # model) go from every date, also those nothing is redone on.
     gone = {d for (d, m) in have if m != EVERY and m not in models}

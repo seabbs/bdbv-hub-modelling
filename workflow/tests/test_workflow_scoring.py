@@ -305,3 +305,10 @@ def test_a_german_unit_s_shards_are_its_inputs(tmp_path):
         f"{s.run_scores_dir('x')}/germany-days/shards/n100-{k}.done"
         for k in range(3)
     ]
+
+
+def test_a_unit_s_shell_names_its_shard_or_its_check():
+    each = scoring.unit_shell("germany", shard="each")
+    assert "SCORE_SHARD={wildcards.shard}/{params.shards} " in each
+    assert "SCORE_SHARD=check " in scoring.unit_shell("germany", shard="check")
+    assert "SCORE_SHARD" not in scoring.unit_shell("germany")

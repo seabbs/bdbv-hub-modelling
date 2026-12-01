@@ -79,12 +79,12 @@ rule score_germany_shard:
         label=lambda wc: wc.label,
         shards=GERMANY_SHARDS,
     shell:
-        unit_shell("germany", shard=True)
+        unit_shell("germany", shard="each")
 
 
 rule score_germany:
-    # The unit after its shards: every date is cached, so it only checks
-    # them and stamps the unit done.
+    # The unit after its shards: it checks every date is cached, forecasts
+    # none, and stamps the unit done.
     input:
         germany=GERMANY_TRIANGLE,
         code=lambda wc: SCORING.reference_key_input(wc.label),
@@ -105,7 +105,7 @@ rule score_germany:
         cache=lambda wc, output: Path(output[0]).parents[1],
         label=lambda wc: wc.label,
     shell:
-        unit_shell("germany")
+        unit_shell("germany", shard="check")
 
 
 rule score_run_germany_shard:
@@ -142,7 +142,7 @@ rule score_run_germany_shard:
         segment=lambda wc, input: Path(input.settings).parent,
         shards=GERMANY_SHARDS,
     shell:
-        unit_shell("germany", "{params.segment} ", shard=True)
+        unit_shell("germany", "{params.segment} ", shard="each")
 
 
 rule score_run_germany:
@@ -169,7 +169,7 @@ rule score_run_germany:
         label=lambda wc: f"n{wc.n}",
         segment=lambda wc, input: Path(input.settings).parent,
     shell:
-        unit_shell("germany", "{params.segment} ")
+        unit_shell("germany", "{params.segment} ", shard="check")
 
 
 rule run_scores:
