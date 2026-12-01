@@ -2206,6 +2206,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#bdbvhub.ftcheck.read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;read
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4280,6 +4291,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#bdbvhub.ftcheck.read" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;read
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -4695,14 +4717,7 @@ bdbvhub &lt;command&gt; --help
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/cli.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2050</span>
-<span class="normal">2051</span>
-<span class="normal">2052</span>
-<span class="normal">2053</span>
-<span class="normal">2054</span>
-<span class="normal">2055</span>
-<span class="normal">2056</span>
-<span class="normal">2057</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2057</span>
 <span class="normal">2058</span>
 <span class="normal">2059</span>
 <span class="normal">2060</span>
@@ -4847,7 +4862,14 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">2199</span>
 <span class="normal">2200</span>
 <span class="normal">2201</span>
-<span class="normal">2202</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">2202</span>
+<span class="normal">2203</span>
+<span class="normal">2204</span>
+<span class="normal">2205</span>
+<span class="normal">2206</span>
+<span class="normal">2207</span>
+<span class="normal">2208</span>
+<span class="normal">2209</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Run the command line interface.</span>
 
 <span class="sd">    Parameters</span>
@@ -5579,7 +5601,13 @@ bdbvhub &lt;command&gt; --help
 <span class="normal">684</span>
 <span class="normal">685</span>
 <span class="normal">686</span>
-<span class="normal">687</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
+<span class="normal">687</span>
+<span class="normal">688</span>
+<span class="normal">689</span>
+<span class="normal">690</span>
+<span class="normal">691</span>
+<span class="normal">692</span>
+<span class="normal">693</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build the argument parser.</span>
 
 <span class="sd">    Returns</span>
@@ -6082,6 +6110,12 @@ bdbvhub &lt;command&gt; --help
         <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: K/S, only every S-th release from the K-th, by "</span>
         <span class="s2">"date, into the folder's release folders; a forecast without it "</span>
         <span class="s2">"then reuses them."</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--hub-only"</span><span class="p">,</span>
+        <span class="n">action</span><span class="o">=</span><span class="s2">"store_true"</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"forecast: keep only the hub's places and weeks, all the "</span>
+        <span class="s2">"unit and skill read (bdbvhub.devunit.hub_weeks)."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">ftc</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--before"</span><span class="p">,</span>
@@ -25937,6 +25971,7 @@ weekly targets at its locations are scored.</p>
 <li><code>release_tasks</code>: the scored tasks of every release.</li>
 <li><code>check_model</code>: a model as the check runs it.</li>
 <li><code>forecast</code>: one model's forecasts, written to a folder.</li>
+<li><code>read</code>: the forecasts of folders <code>forecast</code> wrote.</li>
 </ul>
 
 
@@ -26101,10 +26136,7 @@ restart resumes from the releases written (<code>_release_part</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/ftcheck.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">65</span>
-<span class="normal">66</span>
-<span class="normal">67</span>
-<span class="normal">68</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">68</span>
 <span class="normal">69</span>
 <span class="normal">70</span>
 <span class="normal">71</span>
@@ -26128,7 +26160,10 @@ restart resumes from the releases written (<code>_release_part</code>).</p>
 <span class="normal">89</span>
 <span class="normal">90</span>
 <span class="normal">91</span>
-<span class="normal">92</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_tasks</span><span class="p">(</span>
+<span class="normal">92</span>
+<span class="normal">93</span>
+<span class="normal">94</span>
+<span class="normal">95</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_tasks</span><span class="p">(</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">ForecastTask</span><span class="p">],</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
@@ -26251,10 +26286,7 @@ in place of <code>packages/nowcastfoundation/config/finetune.toml</code>'s.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/ftcheck.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 95</span>
-<span class="normal"> 96</span>
-<span class="normal"> 97</span>
-<span class="normal"> 98</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 98</span>
 <span class="normal"> 99</span>
 <span class="normal">100</span>
 <span class="normal">101</span>
@@ -26278,7 +26310,10 @@ in place of <code>packages/nowcastfoundation/config/finetune.toml</code>'s.</p>
 <span class="normal">119</span>
 <span class="normal">120</span>
 <span class="normal">121</span>
-<span class="normal">122</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ForecastModel</span><span class="p">:</span>
+<span class="normal">122</span>
+<span class="normal">123</span>
+<span class="normal">124</span>
+<span class="normal">125</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ForecastModel</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a registered model as the check runs it.</span>
 
 <span class="sd">    Parameters</span>
@@ -26320,16 +26355,16 @@ in place of <code>packages/nowcastfoundation/config/finetune.toml</code>'s.</p>
 
 
 <a href="#bdbvhub.ftcheck.forecast" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">forecast</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span> <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">shard</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">forecast</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span> <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">shard</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">hub_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Forecast every release with one model and write its folder.</p>
 <p>Each release's forecasts go to their own folder as they are made
-(<code>RELEASES</code>), and a run resumes from those there. Also writes
-<code>blocks.csv</code>, the block sizes of a Chronos-2 model at each release
-(<code>FoundationModel.block_sizes</code>).</p>
+(<code>RELEASES</code>), and a run resumes from those there; <code>read</code> stacks them.
+Also writes <code>blocks.csv</code>, the block sizes of a Chronos-2 model at
+each release (<code>FoundationModel.block_sizes</code>).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -26455,12 +26490,29 @@ round are not forecast (<code>bdbvhub.devunit.development</code>).</p>
             <td>
               <div class="doc-md-description">
                 <p><code>(k, n)</code>: forecast only every <code>n</code>th release from the <code>k</code>th, by
-date, into the release folders; the folder's whole forecasts are
-written by a run without a shard, which reuses them.</p>
+date, into the release folders; a run without a shard then
+reuses them.</p>
               </div>
             </td>
             <td>
                   <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>hub_only</code>
+            </td>
+            <td>
+                  <code><span title="bool">bool</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Keep only the draws of the hub's places and weeks
+(<code>bdbvhub.devunit.hub_weeks</code>), all the Ebola unit and skill read.</p>
+              </div>
+            </td>
+            <td>
+                  <code>False</code>
             </td>
           </tr>
       </tbody>
@@ -26492,10 +26544,7 @@ written by a run without a shard, which reuses them.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/ftcheck.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">125</span>
-<span class="normal">126</span>
-<span class="normal">127</span>
-<span class="normal">128</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">128</span>
 <span class="normal">129</span>
 <span class="normal">130</span>
 <span class="normal">131</span>
@@ -26564,7 +26613,9 @@ written by a run without a shard, which reuses them.</p>
 <span class="normal">194</span>
 <span class="normal">195</span>
 <span class="normal">196</span>
-<span class="normal">197</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
+<span class="normal">197</span>
+<span class="normal">198</span>
+<span class="normal">199</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
@@ -26572,13 +26623,14 @@ written by a run without a shard, which reuses them.</p>
     <span class="n">config</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BACKTEST_CONFIG</span><span class="p">,</span>
     <span class="n">before</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">shard</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">hub_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forecast every release with one model and write its folder.</span>
 
 <span class="sd">    Each release's forecasts go to their own folder as they are made</span>
-<span class="sd">    (`RELEASES`), and a run resumes from those there. Also writes</span>
-<span class="sd">    `blocks.csv`, the block sizes of a Chronos-2 model at each release</span>
-<span class="sd">    (`FoundationModel.block_sizes`).</span>
+<span class="sd">    (`RELEASES`), and a run resumes from those there; `read` stacks them.</span>
+<span class="sd">    Also writes `blocks.csv`, the block sizes of a Chronos-2 model at</span>
+<span class="sd">    each release (`FoundationModel.block_sizes`).</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -26597,8 +26649,11 @@ written by a run without a shard, which reuses them.</p>
 <span class="sd">        round are not forecast (`bdbvhub.devunit.development`).</span>
 <span class="sd">    shard : tuple of int, optional</span>
 <span class="sd">        `(k, n)`: forecast only every `n`th release from the `k`th, by</span>
-<span class="sd">        date, into the release folders; the folder's whole forecasts are</span>
-<span class="sd">        written by a run without a shard, which reuses them.</span>
+<span class="sd">        date, into the release folders; a run without a shard then</span>
+<span class="sd">        reuses them.</span>
+<span class="sd">    hub_only : bool</span>
+<span class="sd">        Keep only the draws of the hub's places and weeks</span>
+<span class="sd">        (`bdbvhub.devunit.hub_weeks`), all the Ebola unit and skill read.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -26616,11 +26671,12 @@ written by a run without a shard, which reuses them.</p>
     <span class="n">model</span> <span class="o">=</span> <span class="n">check_model</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">)</span>
     <span class="n">out</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
     <span class="n">out</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span>
+        <span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">hub_only</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span>
+    <span class="p">]</span>
     <span class="k">if</span> <span class="n">shard</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span>
-            <span class="p">[</span><span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">)</span>
-             <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span><span class="p">]</span>
-        <span class="p">)</span>  <span class="c1"># fmt: skip</span>
+        <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">FoundationModel</span><span class="p">):</span>
         <span class="n">sizes</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">model</span><span class="o">.</span><span class="n">block_sizes</span><span class="p">(</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">origin</span><span class="o">=</span><span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">)</span>
@@ -26630,13 +26686,68 @@ written by a run without a shard, which reuses them.</p>
         <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">sizes</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span><span class="o">.</span><span class="n">to_csv</span><span class="p">(</span>
             <span class="n">out</span> <span class="o">/</span> <span class="s2">"blocks.csv"</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="kc">False</span>
         <span class="p">)</span>
-    <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span>
-    <span class="p">]</span>
-    <span class="n">run</span> <span class="o">=</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
-    <span class="n">run</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">run</span>
+    <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="bdbvhub.ftcheck.read" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">read</span>
+
+
+<a href="#bdbvhub.ftcheck.read" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">read</span><span class="p">(</span><span class="n">folders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the forecasts of folders <code>forecast</code> wrote, stacked in order.</p>
+<p>A folder's forecasts are its release folders (<code>RELEASES</code>), by date;
+a folder without them holds its forecasts stacked.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/ftcheck.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span>
+<span class="normal">212</span>
+<span class="normal">213</span>
+<span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span>
+<span class="normal">218</span>
+<span class="normal">219</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="n">folders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the forecasts of folders `forecast` wrote, stacked in order.</span>
+
+<span class="sd">    A folder's forecasts are its release folders (`RELEASES`), by date;</span>
+<span class="sd">    a folder without them holds its forecasts stacked.</span>
+<span class="sd">    """</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">folder</span> <span class="ow">in</span> <span class="nb">map</span><span class="p">(</span><span class="n">Path</span><span class="p">,</span> <span class="n">folders</span><span class="p">):</span>
+        <span class="n">releases</span> <span class="o">=</span> <span class="n">folder</span> <span class="o">/</span> <span class="n">RELEASES</span>
+        <span class="k">if</span> <span class="n">releases</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+            <span class="n">parts</span> <span class="o">+=</span> <span class="nb">sorted</span><span class="p">(</span>
+                <span class="n">p</span>
+                <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">releases</span><span class="o">.</span><span class="n">iterdir</span><span class="p">()</span>
+                <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">folder</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
