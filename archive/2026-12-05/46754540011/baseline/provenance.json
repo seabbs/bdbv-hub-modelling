@@ -1,0 +1,57 @@
+{
+  "attempts": [
+    {
+      "checks": "warn",
+      "fit": "skip",
+      "handled": [],
+      "id": "randomwalknowcast",
+      "kind": "randomwalk",
+      "label": "random walk on a nowcast",
+      "ppc": "skip",
+      "reasons": [],
+      "source": "",
+      "status": "warn",
+      "substituted": {},
+      "validation": "pass",
+      "warnings": [
+        "zones: 519 zones; 5897 province sample-weeks differ from the sum of their zones",
+        "bounds: CD-IT-21: 95th centile 259 is 9.6 times the bound base 27 (and 1 more)",
+        "previous: CD-BU: median 7 against last week's submission 0 over 2026-10-24 to 2026-12-19 (ratio 2.4) (and 8 more)"
+      ]
+    }
+  ],
+  "handled": [],
+  "kind": "randomwalk",
+  "locations_substituted": {},
+  "produced_by": "random walk on a nowcast",
+  "reason": "The random walk on a nowcast cleared every check, with warnings.",
+  "run": {
+    "as_of": "2026-11-29",
+    "candidate": "randomwalknowcast",
+    "checkpoint": null,
+    "config": "randomwalknowcast",
+    "kind": "randomwalk",
+    "label": "random walk on a nowcast",
+    "model": "randomwalknowcast",
+    "package_version": "0.1.0",
+    "reference_date": "2026-12-05",
+    "sampler": {},
+    "store": {
+      "commit": "5b77610bcecc37687798f963858e211d5f9abea9",
+      "current_key": "76e6584c21f47664",
+      "fitted_at": "2026-12-01T16:52:49+00:00",
+      "key": "a53840bf52c1d56a",
+      "model": "randomwalknowcast",
+      "origin": "2026-11-29",
+      "store_commit": "29efa9a1ab68fe3a2ec97f4d0424cbc419375af67910d6a506c86ecb4611defe"
+    }
+  },
+  "selected": "randomwalknowcast",
+  "shadows": [],
+  "status": "warn",
+  "warnings": [
+    "zones: 519 zones; 5897 province sample-weeks differ from the sum of their zones",
+    "bounds: CD-IT-21: 95th centile 259 is 9.6 times the bound base 27 (and 1 more)",
+    "previous: CD-BU: median 7 against last week's submission 0 over 2026-10-24 to 2026-12-19 (ratio 2.4) (and 8 more)"
+  ]
+}
