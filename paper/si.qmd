@@ -350,7 +350,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
 - We then report the saved checkpoint chosen on the validation simulations as in the main text (Methods, *Fine-tuning*), never the test simulations.
-- The real data are finite, so the real-data run holds out the last 7 German nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
+- The real data are finite, so the real-data run holds out the last 7 German nowcast dates and the last 8 weeks of Sierra Leone nowcast dates as a validation set and reports the checkpoint with the lowest loss on them.
 
 **Training blocks.**
 A simulation gives daily counts by onset and report date, and a release counts every case reported by its cut-off.
@@ -462,10 +462,13 @@ Each release was laid out exactly as the Ebola forecasts are, with daily counts,
 Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease cases from May 2014 to September 2015 collated by @Fang2016 and previously used to estimate delay distributions [@Park2024].
 Each case has its symptom onset date, the date its sample was tested, its district and chiefdom, and its age and sex.
-The sample test date was the report date, so each day's release held the cases tested by then.
-Nowcast dates were every 7 days from the first test whose four weeks ahead had their truth, each day's count as reported 40 days after it.
-Each date gave three tasks with Sierra Leone as the country: its 14 districts with their chiefdoms as zones, as the joint block of the country, the districts and the active chiefdoms and a block for each district with chiefdoms outside it; its age groups (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown); and its sexes (female, male and unknown).
-Each was laid out as the Ebola forecasts are, at lags 0 to $D = 40$ days with the same scaling, and every block was trained on.
+The sample test date was the report date, so a release held the cases tested by its day.
+Its strata were laid out as the simulation grid lays out a simulated system, with Sierra Leone as the country: the chiefdoms nested in the 14 districts, as places in regions; the districts by age group (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown), as places by ages, with each district's and each age group's total; and the sexes (female, male and unknown), as flat places.
+Blocks were cut from each system as from a simulation, at every day from the first test with daily releases and at every seventh day with weekly releases, to the last date whose four weeks ahead had their truth, 7 July 2015.
+Each block's layout was drawn at the grid's shares from those its cadence takes, its lags followed the forecasts' rule, a system over the block limit was cut into views as a simulated one is, and each step's target was its count as reported 40 days after it.
+The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
+Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
+This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
 ### Baselines

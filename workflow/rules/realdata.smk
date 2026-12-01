@@ -99,10 +99,9 @@ rule realdata_blocks_sierra_leone:
         f"{RUN}/real/sierra-leone.pkl",
     log:
         f"{RUN}/logs/real-sierra-leone.log",
-    # Every nowcast date of the Sierra Leone line list with its truth:
-    # the districts with their chiefdoms, the age groups and the sexes,
-    # from each day's release rebuilt from the test dates, laid out as
-    # forecast.
+    # Every nowcast date of the Sierra Leone line list with its truth,
+    # daily and weekly, its strata laid out as the grid's systems and cut
+    # as the simulated blocks are; the last weeks validate.
     wildcard_constraints:
         run=REAL_RUN,
     conda:

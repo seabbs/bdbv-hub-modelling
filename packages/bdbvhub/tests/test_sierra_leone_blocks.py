@@ -221,7 +221,7 @@ def test_the_blocks_cover_the_cadences_layouts_and_systems():
     lines = _linelist(days=150)
     _, truth_until = sl.window(lines, 20)
     every = sl.cuts(lines, truth_until)
-    some = every[::9]
+    some = [c for i, c in enumerate(every) if i % 9 == 0 or c[1] == "weekly"]
     blocks = sl.realdata_blocks(lines, 20, 2, some, block_limit=1000)
     assert blocks
     assert {b["cadence"] for b in blocks} == {"daily", "weekly"}

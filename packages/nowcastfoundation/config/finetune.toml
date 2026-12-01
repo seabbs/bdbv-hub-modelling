@@ -85,19 +85,21 @@ truth_until = "2026-10-01"
 # doi:10.1073/pnas.1518587113), its supplementary line list of 8,358
 # confirmed cases with symptom onset and sample test dates, district,
 # chiefdom, age and sex, as the primarycensored paper reads it, at
-# `commit` with SHA-256 `sha256`. The test date is the report date. Each
-# day's release is rebuilt from the line list and, as for the German
-# data, every day is a nowcast date: the country with its districts, its
-# chiefdoms, its age groups or its sexes, at lags 0 to `max_delay` days,
-# each day's target its count `truth_delay` days later, to the last onset
-# day with that truth. Every block trains.
+# `commit` with SHA-256 `sha256`. The test date is the report date. Its
+# strata are laid out as the simulation grid's systems and cut as the
+# simulated blocks are, at every day with daily releases and every seventh
+# day with weekly releases, each block's layout drawn at the grid's
+# shares and its lags by the forecasts' rule; each step's target is its
+# count `truth_delay` days later. The blocks of the last
+# `validation_weeks` weeks of nowcast dates validate with the German
+# validation dates; earlier blocks whose targets reach them are dropped.
 [realdata_sierra_leone]
 repo = "epinowcast/primarycensored-paper"
 commit = "fbccf7f73afc8dd0a6bb8b088fba5ebd868d31de"
 path = "data/raw/ebola_sierra_leone_2014_2016.csv"
 sha256 = "d4be81bb3c031bd6ac8c728dc8d19f54d07d1163660b527fd3d135e6b270c6c0"
 truth_delay = 40
-max_delay = 40
+validation_weeks = 8
 
 # The Hugging Face Hub repository (`<owner>/<name>`) and the revision (a
 # tag or a commit hash) pinned for `source = "huggingface"`. Empty until

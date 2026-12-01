@@ -4,11 +4,13 @@
 The line list of Fang et al. (2016, PNAS, doi:10.1073/pnas.1518587113),
 at the commit and checksum of `[realdata_sierra_leone]` in
 packages/nowcastfoundation/config/finetune.toml. The sample test date is
-the report date, so every day's release is rebuilt from the one line list
-(`releases`). As for the German real data, every day is a nowcast date
-(`cut_dates`), each giving one task per stratification the data have,
-the country with its districts, chiefdoms, age groups or sexes
-(`cut_tasks`). Every block trains: none validates.
+the report date. Its strata are laid out as the simulation grid lays out
+a simulated system (`SYSTEMS`), and its blocks are cut as the simulated
+blocks are (`finetune.training_block`): at every day with daily releases
+and at every seventh day with weekly releases (`cuts`), each block's
+layout drawn at the grid's shares (`LAYOUTS`). The blocks of the last
+`validation_weeks` weeks of nowcast dates validate; earlier blocks whose
+targets reach them are dropped (`assign_roles`).
 
     python -m bdbvhub.sierra_leone_blocks fetch DEST
     python -m bdbvhub.sierra_leone_blocks blocks LINELIST OUT
@@ -25,6 +27,7 @@ import os
 import pickle
 import re
 import tomllib
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,11 +35,18 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation.finetune import AHEAD_WEEKS
+from nowcastfoundation.finetune import (
+    AHEAD_WEEKS,
+    MIXED,
+    ROLLING,
+    release_days,
+    training_block,
+)
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realtasks as rt
 from nowcastgermany.finetune_blocks import cut_dates as german_cut_dates
-from nowcastutils.base import NATIONAL, ForecastTask
+from nowcastutils.base import NATIONAL
+from nowcastutils.dates import epiweek_end
 from nowcastutils.web import download
 
 FINETUNE_CONFIG = ft.ROOT / "packages/nowcastfoundation/config/finetune.toml"
@@ -54,17 +64,34 @@ COLUMNS = {
 """The published columns read, by their names here."""
 
 AGE_BANDS = (0, 15, 30, 45, 60)
-"""The age groups' lower bounds in years: `CD-A0` is 0 to 14 and `CD-A4`
-60 and over; `CD-A5` is an unknown age."""
+"""The age groups' lower bounds in years: `A0` is 0 to 14 and `A4` 60 and
+over; `A5` is an unknown age."""
 
 SEXES = ("F", "M")
-"""The sexes, `CD-S0` and `CD-S1`; `CD-S2` is an unknown sex."""
+"""The sexes, `S0` and `S1`; `S2` is an unknown sex."""
 
-GROUPINGS = ("districts", "chiefdoms", "ages", "sexes")
-"""Each nowcast date's tasks: the country with one flat stratification,
-as the German tasks are the country with its states or its age groups."""
+SYSTEMS = ("chiefdoms", "ages", "sexes")
+"""The strata systems, laid out as the grid's: the chiefdoms nested in
+their districts (`<district>-<NN>`), as places in regions; the districts
+by age group (`<district>-A<k>`), as places by ages, with each district's
+and each age group's total; and the sexes, flat, as flat places. The
+country is every system's total."""
 
-_DAILY = ["vintage", "location", "onset_date", "observed", "imputed", "cutoff"]
+LAYOUTS = {
+    source: share
+    for source, share in ft.SOURCE_SHARES.items()
+    if source not in ("3day",)
+}
+"""Each block's layout and its share: the grid's (`SOURCE_SHARES`) but its
+3-day steps, whose releases are every third day, renormalised by the
+cadences each takes (`layouts_for`)."""
+
+WINDOW_DAYS = {
+    **ROLLING,
+    **{s: 7 if p == "weekly" else 3 for s, p in MIXED.items()},
+}
+"""Days a layout's aggregate row sums, by layout: a target on its day
+also depends on the days before it in its window."""
 
 
 @dataclass(frozen=True)
@@ -78,9 +105,10 @@ class RealdataSierraLeone:
     sha256 : str
         The file's SHA-256.
     truth_delay : int
-        $T$, the days after an onset day its truth count is read.
-    max_delay : int
-        $D$, the blocks' longest lag in days.
+        $T$, the days after a step its truth count is read.
+    validation_weeks : int
+        The last weeks of nowcast dates, held out to choose the
+        checkpoint.
     """
 
     repo: str
@@ -88,7 +116,7 @@ class RealdataSierraLeone:
     path: str
     sha256: str
     truth_delay: int
-    max_delay: int
+    validation_weeks: int
 
 
 def realdata_sierra_leone(
@@ -102,7 +130,7 @@ def realdata_sierra_leone(
         path=str(raw["path"]),
         sha256=str(raw["sha256"]),
         truth_delay=int(raw["truth_delay"]),
-        max_delay=int(raw["max_delay"]),
+        validation_weeks=int(raw["validation_weeks"]),
     )
 
 
@@ -187,25 +215,24 @@ def read_linelist(path: Path | str) -> pd.DataFrame:
 
 
 def _code(name: str) -> str:
-    """Return a district's code: `CD-` and its name's letters and digits."""
-    return f"{NATIONAL}-{re.sub(r'[^0-9A-Za-z]', '', name)}"
+    """Return a district's code: its name's letters and digits."""
+    return re.sub(r"[^0-9A-Za-z]", "", name)
 
 
-def strata(lines: pd.DataFrame, by: str) -> pd.Series:
-    """Return each case's leaf place in grouping `by` (`GROUPINGS`).
+def strata(lines: pd.DataFrame, system: str) -> pd.Series:
+    """Return each case's leaf in strata system `system` (`SYSTEMS`).
 
-    `CD-<district>` for `districts`, `CD-<district><NN>` for `chiefdoms`
-    (numbered from 01 in name order within the district), `CD-A<i>` for
-    `ages` and `CD-S<i>` for `sexes`.
+    `<district>-<NN>` for `chiefdoms` (numbered from 01 in name order
+    within the district), `<district>-A<k>` for `ages` and `S<k>` for
+    `sexes`. An unknown age or sex is a stratum of its own.
     """
-    if by == "districts":
-        return lines["district"].map(_code)
-    if by == "chiefdoms":
+    district = lines["district"].map(_code)
+    if system == "chiefdoms":
         names = lines[["district", "chiefdom"]].drop_duplicates()
         names = names.sort_values(["district", "chiefdom"])
         number = names.groupby("district").cumcount() + 1
         codes = {
-            (d, c): f"{_code(d)}{n:02d}"
+            (d, c): f"{_code(d)}-{n:02d}"
             for d, c, n in zip(
                 names["district"], names["chiefdom"], number, strict=True
             )
@@ -219,24 +246,24 @@ def strata(lines: pd.DataFrame, by: str) -> pd.Series:
             ],
             index=lines.index,
         )
-    if by == "ages":
+    if system == "ages":
         band = np.searchsorted(AGE_BANDS, lines["age"], side="right") - 1
         band = np.where(lines["age"].isna(), len(AGE_BANDS), band)
-        return pd.Series([f"{NATIONAL}-A{b}" for b in band], index=lines.index)
-    if by == "sexes":
+        return district + pd.Series([f"-A{b}" for b in band], index=lines.index)
+    if system == "sexes":
         index = {s: i for i, s in enumerate(SEXES)}
         return pd.Series(
-            [f"{NATIONAL}-S{index.get(s, len(SEXES))}" for s in lines["sex"]],
+            [f"S{index.get(s, len(SEXES))}" for s in lines["sex"]],
             index=lines.index,
         )
-    raise ValueError(f"no grouping {by!r}; one of {GROUPINGS}")
+    raise ValueError(f"no strata system {system!r}; one of {SYSTEMS}")
 
 
-def triangle(lines: pd.DataFrame, by: str) -> pd.DataFrame:
-    """Return the reporting triangle of grouping `by`, with the country.
+def counts(lines: pd.DataFrame, system: str) -> pd.DataFrame:
+    """Return the reporting triangle of a system's leaves.
 
-    Cases by place, onset day and test day: the country and each of
-    its strata in `by`.
+    Cases by leaf, onset day and test day, as a simulated outbreak's
+    counts (`finetune.releases` sums the totals and the country).
 
     Returns
     -------
@@ -244,95 +271,16 @@ def triangle(lines: pd.DataFrame, by: str) -> pd.DataFrame:
         `location`, `reference_date` (onset), `report_date` (test) and
         `count`.
     """
-    leaf = strata(lines, by)
-    levels = [pd.Series(NATIONAL, index=lines.index), leaf]
-    parts = [
-        pd.DataFrame(
-            {
-                "location": loc,
-                "reference_date": lines["onset_date"],
-                "report_date": lines["report_date"],
-            }
-        )
-        for loc in levels
-    ]
-    keys = ["location", "reference_date", "report_date"]
-    out = pd.concat(parts).groupby(keys).size().rename("count")
-    return out.reset_index().astype({"count": "int64"})
-
-
-def releases(tri: pd.DataFrame, last: str) -> pd.DataFrame:
-    """Return every day's release rebuilt from the triangle, to `last`.
-
-    Each day from the first test day to `last` is a release, holding each
-    place's cases by onset day tested by then, as the daily releases of
-    a hub task (`ForecastTask.daily_history`). The cut-off is the release
-    day.
-    """
-    keys = ["location", "reference_date"]
-    rows = tri.loc[tri["report_date"] <= last]
-    rows = rows.sort_values([*keys, "report_date"]).reset_index(drop=True)
-    observed = rows.groupby(keys)["count"].cumsum()
-    start = pd.to_datetime(rows["report_date"])
-    after = pd.to_datetime(rows.groupby(keys)["report_date"].shift(-1))
-    end = after.fillna(pd.Timestamp(last) + pd.Timedelta(days=1))
-    days = (end - start).dt.days.to_numpy()
-    at = np.repeat(np.arange(len(rows)), days)
-    step = np.arange(len(at)) - np.repeat(np.cumsum(days) - days, days)
-    vintage = (
-        (start.to_numpy()[at] + step.astype("timedelta64[D]"))
-        .astype("datetime64[D]")
-        .astype(str)
-    )
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {
-            "vintage": vintage,
-            "location": rows["location"].to_numpy()[at],
-            "onset_date": rows["reference_date"].to_numpy()[at],
-            "observed": observed.to_numpy()[at],
-            "imputed": 0,
-            "cutoff": vintage,
+            "location": strata(lines, system),
+            "reference_date": lines["onset_date"],
+            "report_date": lines["report_date"],
         }
-    )[_DAILY]
-
-
-def _task(history: pd.DataFrame, cut: str, max_delay: int) -> ForecastTask:
-    """Return a grouping's task at nowcast date `cut`.
-
-    Its daily releases to `cut` (`releases`), forecast to `AHEAD_WEEKS`
-    weeks after it, its strata its locations. The blocks read the daily
-    releases only, so the weekly target is empty.
-    """
-    own = history.loc[history["vintage"] <= cut]
-    locations = tuple(sorted(set(own["location"]) - {NATIONAL}))
-    day = dt.date.fromisoformat(cut)
-    days = tuple(
-        (day + dt.timedelta(days=h)).isoformat()
-        for h in range(1, 7 * AHEAD_WEEKS + 1)
     )
-    return ForecastTask(
-        vintage=cut,
-        reference_date=day,
-        kind="real",
-        cutoff=cut,
-        target=pd.DataFrame(),
-        delays=None,
-        locations=locations,
-        target_end_dates=days,
-        n_samples=1,
-        daily_history=own.reset_index(drop=True),
-        max_delay=max_delay,
-    )
-
-
-def cut_tasks(
-    lines: pd.DataFrame, cut: str, max_delay: int
-) -> list[ForecastTask]:
-    """Return the tasks of nowcast date `cut`, one per grouping."""
-    return [
-        _task(releases(triangle(lines, by), cut), cut, max_delay)
-        for by in GROUPINGS
-    ]
+    keys = ["location", "reference_date", "report_date"]
+    out = frame.groupby(keys).size().rename("count").reset_index()
+    return out.astype({"count": "int64"})
 
 
 def window(lines: pd.DataFrame, truth_delay: int) -> tuple[str, str]:
@@ -355,48 +303,230 @@ def cut_dates(lines: pd.DataFrame, truth_until: str) -> list[str]:
     return german_cut_dates(str(lines["report_date"].min()), truth_until)
 
 
+def cuts(lines: pd.DataFrame, truth_until: str) -> list[tuple[str, str]]:
+    """Return each nowcast date with its release cadence.
+
+    Every day (`cut_dates`) with daily releases, as the German data's, and
+    every seventh day back from the last with weekly releases, as the BDBV
+    hub's, in date order.
+    """
+    days = cut_dates(lines, truth_until)
+    weekly = days[::-7][::-1]
+    out = [(d, "daily") for d in days] + [(d, "weekly") for d in weekly]
+    return sorted(out)
+
+
+def layouts_for(cadence: str) -> dict[str, float]:
+    """Return the layouts a release cadence takes and their shares.
+
+    The grid's layouts whose step's release cadences include it
+    (`finetune.chronos.CADENCES`), at their shares, renormalised.
+    """
+    fits = {
+        s: w
+        for s, w in LAYOUTS.items()
+        if cadence in ft.CADENCES[ft.native_cadence(s)]
+    }
+    total = sum(fits.values())
+    return {s: w / total for s, w in fits.items()}
+
+
+def target_days(source: str, cut: str, horizon: int) -> tuple[str, str]:
+    """Return the first and last day a block's targets depend on.
+
+    Its steps end `AHEAD_WEEKS` weeks after the cut's week
+    (`training_block`), the first target step `horizon` steps before
+    the last's end; a step's sum (`WINDOW_DAYS`) also depends on the days
+    before it in its window.
+    """
+    last = epiweek_end(cut) + dt.timedelta(weeks=AHEAD_WEEKS)
+    back = horizon * ft.DAYS_PER_STEP[source] - 1
+    back += WINDOW_DAYS.get(source, 1) - 1
+    return (last - dt.timedelta(days=back)).isoformat(), last.isoformat()
+
+
+def validation_start(dates: list[str], weeks: int) -> str:
+    """Return the first nowcast date of the last `weeks` weeks of `dates`."""
+    return dates[-7 * weeks]
+
+
+def assign_roles(
+    blocks: list[dict[str, Any]], first: str
+) -> list[dict[str, Any] | None]:
+    """Return each block with its role, or None where it is dropped.
+
+    Blocks cut on or after `first` validate. An earlier block trains if
+    its targets end before the first day a validation target depends on
+    (`target_days`), so no training target is a validation target or
+    feeds one; else it is dropped.
+    """
+    held = [b for b in blocks if b["cut"] >= first]
+    span = min((b["target_days"][0] for b in held), default=None)
+    out: list[dict[str, Any] | None] = []
+    for b in blocks:
+        if b["cut"] >= first:
+            out.append(b | {"role": "validation"})
+        elif span is None or b["target_days"][1] < span:
+            out.append(b | {"role": "train"})
+        else:
+            out.append(None)
+    return out
+
+
+def _views(
+    tri: pd.DataFrame,
+    source: str,
+    places: tuple[str, ...],
+    days: list[str],
+    truth_delay: int,
+    block_limit: int,
+) -> list[tuple[tuple[str, ...], dict[str, Any]]]:
+    """Return a system's block, or its views over the block limit.
+
+    As a simulated system's (`finetune.chronos.outbreak_blocks`): the
+    whole system, or over `block_limit` series its top and subtrees
+    (`system_views`), fewer places a view until each fits.
+    """
+    totals = any("-" in p for p in places)
+
+    def one(view: tuple[str, ...]) -> dict[str, Any] | None:
+        block = training_block(
+            tri, source, view, days, totals=totals, truth_delay=truth_delay
+        )
+        return None if block is None or block["start"] < 2 else block
+
+    whole = one(places)
+    if whole is None:
+        return []
+    series = int(whole["context"].shape[0])
+    if series <= block_limit:
+        return [(places, whole)]
+    cap = max(1, block_limit * len(places) // series)
+    while True:
+        views = []
+        for _, view, _ in ft.system_views(places, cap):
+            block = one(view)
+            if block is not None:
+                views.append((view, block))
+        if cap == 1 or all(
+            b["context"].shape[0] <= block_limit for _, b in views
+        ):
+            return views
+        cap -= 1
+
+
+def system_places(tri: pd.DataFrame) -> tuple[str, ...]:
+    """Return a system's places: the country, its totals and its leaves.
+
+    As the grid's whole system (`finetune.chronos.whole_system`): each
+    group's total and, for strata by age, each age group's total.
+    """
+    leaves = sorted(set(tri["location"]))
+    if not any("-" in p for p in leaves):
+        return (NATIONAL, *leaves)
+    groups = sorted({p.split("-")[0] for p in leaves})
+    ages = sorted(
+        {
+            p.split("-")[1]
+            for p in leaves
+            if re.fullmatch(r"A\d+", p.split("-")[1])
+        }
+    )
+    return (NATIONAL, *groups, *ages, *leaves)
+
+
+def cut_blocks(
+    tris: dict[str, pd.DataFrame],
+    cut: str,
+    cadence: str,
+    truth_delay: int,
+    block_limit: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    """Return a nowcast date's blocks: one per system, in views.
+
+    Each system's releases up to `cut` at its `cadence` (`release_days`),
+    its layout drawn at `layouts_for` the cadence, from a generator
+    seeded by the date, cadence and `seed`.
+    """
+    rng = np.random.default_rng(
+        [seed, dt.date.fromisoformat(cut).toordinal(), cadence == "weekly"]
+    )
+    shares = layouts_for(cadence)
+    out = []
+    for system in SYSTEMS:
+        tri = tris[system]
+        tri = tri.loc[tri["report_date"] <= cut]
+        if tri.empty:
+            continue
+        source = str(rng.choice(list(shares), p=list(shares.values())))
+        first = str(tri["report_date"].min())
+        days = release_days(first, cut, cadence, rng)
+        places = system_places(tri)
+        whole = tris[system]
+        for view, block in _views(
+            whole, source, places, days, truth_delay, block_limit
+        ):
+            padded = ft._pad(
+                block,
+                ft.CONTEXT,
+                ft.LOSS_HORIZON_DAYS,
+                ft.DAYS_PER_STEP[source],
+            )
+            levels = ft.target_levels(view)
+            padded |= {
+                "levels": tuple(levels[k] for k in block["target_places"]),
+                "places": view,
+                "target_places": list(block["target_places"]),
+                "parent": "exact",
+                "data": "sierra_leone",
+                "mix": "sierra_leone",
+                "system": system,
+                "source": source,
+                "cadence": cadence,
+                "cut": cut,
+                "lag": int(block["n_covariates"]) // max(1, len(view)),
+                "truth_delay": truth_delay,
+                "target_days": target_days(source, cut, block["horizon"]),
+            }
+            out.append(padded)
+    return out
+
+
+def _cut(args: tuple[Any, ...]) -> list[dict[str, Any]]:
+    return cut_blocks(*args)
+
+
 def realdata_blocks(
     lines: pd.DataFrame,
     truth_delay: int,
-    max_delay: int,
-    cuts: list[str],
+    validation_weeks: int,
+    dates: list[tuple[str, str]],
     block_limit: int = rt.BLOCK_LIMIT,
     seed: int = 1,
+    workers: int = 1,
 ) -> list[dict[str, Any]]:
-    """Return the blocks of every nowcast date in `cuts`, in date order.
+    """Return the blocks of every nowcast date in `dates`, with roles.
 
-    Each date's tasks (`cut_tasks`) laid out as the fine-tuned model
-    forecasts them, at lags 0 to `max_delay` days, each day's target its
-    count as reported `truth_delay` days later in the line list's
-    releases, to the last onset day with that truth (`window`).
+    Each date and cadence's blocks (`cut_blocks`), each step's target its
+    count as reported `truth_delay` days later, the last
+    `validation_weeks` weeks of the line list's nowcast dates validating
+    (`assign_roles`). In date order.
     """
-    as_of, truth_until = window(lines, truth_delay)
-    model = rt.real_model(block_limit)
-    rng = np.random.default_rng(seed)
-    histories = {by: releases(triangle(lines, by), as_of) for by in GROUPINGS}
-    truths = {
-        by: rt.truth_of(
-            model,
-            _task(histories[by], as_of, max_delay),
-            truth_until,
-            truth_delay,
-        )
-        for by in GROUPINGS
-    }
-    out = []
-    for cut in cuts:
-        for by in GROUPINGS:
-            out += rt.task_blocks(
-                model,
-                _task(histories[by], cut, max_delay),
-                truths[by],
-                rng,
-                max_delay,
-                data="sierra_leone",
-                mix="sierra_leone",
-                cut=cut,
-            )
-    return out
+    _, truth_until = window(lines, truth_delay)
+    first = validation_start(cut_dates(lines, truth_until), validation_weeks)
+    tris = {system: counts(lines, system) for system in SYSTEMS}
+    jobs = [
+        (tris, cut, cadence, truth_delay, block_limit, seed)
+        for cut, cadence in dates
+    ]
+    if workers > 1:
+        with ProcessPoolExecutor(workers) as pool:
+            parts = list(pool.map(_cut, jobs))
+    else:
+        parts = [_cut(job) for job in jobs]
+    every = [b for part in parts for b in part]
+    return [b for b in assign_roles(every, first) if b is not None]
 
 
 def make_blocks(
@@ -404,22 +534,29 @@ def make_blocks(
     out: Path,
     cfg: RealdataSierraLeone,
     block_limit: int = rt.BLOCK_LIMIT,
+    workers: int = 4,
 ) -> int:
     """Cut the Sierra Leone blocks and pickle them, in date order."""
     # Checked again here for a line list placed by hand, not fetched.
     check_sha256(linelist.read_bytes(), cfg.sha256)
     lines = read_linelist(linelist)
     as_of, truth_until = window(lines, cfg.truth_delay)
-    cuts = cut_dates(lines, truth_until)
+    dates = cuts(lines, truth_until)
     blocks = realdata_blocks(
-        lines, cfg.truth_delay, cfg.max_delay, cuts, block_limit
+        lines,
+        cfg.truth_delay,
+        cfg.validation_weeks,
+        dates,
+        block_limit,
+        workers=workers,
     )
     with out.open("wb") as f:
         pickle.dump(blocks, f)
+    held = sum(b["role"] == "validation" for b in blocks)
     print(
-        f"{len(blocks)} Sierra Leone blocks of {len(cuts)} nowcast dates "
-        f"{cuts[0]} to {cuts[-1]}, tests to {as_of}, truth to "
-        f"{truth_until}: {out}",
+        f"{len(blocks)} Sierra Leone blocks ({held} validation) of "
+        f"{len(dates)} nowcast dates {dates[0][0]} to {dates[-1][0]}, "
+        f"tests to {as_of}, truth to {truth_until}: {out}",
         flush=True,
     )
     return len(blocks)
@@ -436,12 +573,13 @@ def main() -> None:  # pragma: no cover - command line
     blocks.add_argument("out", type=Path)
     # Most series in a block (the run's `finetune.block_limit`).
     blocks.add_argument("--block-limit", type=int, default=rt.BLOCK_LIMIT)
+    blocks.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     cfg = realdata_sierra_leone()
     if args.command == "fetch":
         fetch_linelist(cfg, args.dest)
         return
-    make_blocks(args.linelist, args.out, cfg, args.block_limit)
+    make_blocks(args.linelist, args.out, cfg, args.block_limit, args.workers)
 
 
 if __name__ == "__main__":
