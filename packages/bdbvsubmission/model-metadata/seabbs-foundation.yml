@@ -1,6 +1,6 @@
 team_name: seabbs
 team_abbr: seabbs
-model_name: Fine-tuned Chronos-2
+model_name: Fine-tuned time series foundation model
 model_abbr: foundation
 model_contributors:
 - name: Sam Abbott
