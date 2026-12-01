@@ -134,9 +134,15 @@ random walk nowcast for reference: Chronos-2 fine-tuned and given the
 random walk nowcast, and fine-tuned on real data. Those a study has no
 scores for are left out."""
 
-HUB_OURS: Final = ("randomwalknowcast", "renewalbvd", "foundation")
+HUB_OURS: Final = (
+    "randomwalknowcast",
+    "renewalbvd",
+    "foundation",
+    "foundation_zeroshot_baselinenowcast",
+)
 """Our models in the figure against the hub: the random walk nowcast, the
-renewal model submitted to the Ebola hub and the fine-tuned model."""
+renewal model submitted to the Ebola hub, the fine-tuned model and
+zero-shot Chronos-2 on the random walk nowcast as complete counts."""
 
 HUB_METHODS: Final[dict[str, str]] = {
     "germany": "common",
@@ -148,8 +154,17 @@ made, with the pairwise comparison an SI check. Ebola: the hub's models
 cover different targets, places and rounds, so pairwise relative skill on
 shared forecasts."""
 
-HUB_SHARED: Final = ("KIT-frozen_baseline", "BDBVHub-baseline", "hub_ensemble")
-"""The hubs' own models that have display names: shown as hub models."""
+HUB_SHARED: Final = (
+    "KIT-frozen_baseline",
+    "BDBVHub-baseline",
+    "hub_ensemble",
+    "MeanEnsemble",
+    "MedianEnsemble",
+    "Epiforecasts",
+)
+"""The hubs' models that have display names: shown as hub models. The
+German hub's Epiforecasts team ran an epinowcast model, so it is named
+as that and has a colour of its own."""
 
 _HUB_BASELINES: Final = ("KIT-frozen_baseline", "BDBVHub-baseline")
 """The hubs' baselines, drawn and named as their other models are."""

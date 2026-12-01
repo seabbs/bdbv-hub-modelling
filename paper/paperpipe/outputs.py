@@ -58,6 +58,7 @@ from paperfigs.results import (
 from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
+    HUB_OURS,
     OURS,
     VARIANTS,
     hub_figure,
@@ -364,13 +365,20 @@ def _figures(
         n_origins=int(nowcasts["origins"]),
         names=PLACE_NAMES.get(study),
     )
+    # Every model the study lists has a row: one without scores yet is
+    # marked pending rather than left out.
+    listed = list(nowcasts["models"][study])
+    rows = [
+        *[m for m in OURS if m in listed],
+        *[m for m in listed if m not in OURS],
+    ]
     results = ours_results(
         main,
         shown_fc,
         observations,
         truth,
         series,
-        models=shown or OURS,
+        models=rows or OURS,
         **parts,
     )
     if study == "synthetic":
@@ -446,7 +454,8 @@ def _hub_results(
     is scored by the fair CRPS of the draws, and its scores are empty
     without them. The forecast panels draw the models named by
     `nowcasts.hub_drawn` (the hub's ensemble and ours), at the dates
-    they share (`paperfigs.results.shared_origins`).
+    they share (`paperfigs.results.shared_origins`). A model of ours the
+    study lists has a row even without scores, marked pending.
     """
     if study in FAIR_STUDIES:
         scores = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
@@ -463,6 +472,7 @@ def _hub_results(
         n_origins=int(nowcasts["origins"]),
         names=PLACE_NAMES.get(study),
     )
+    listed = nowcasts.get("models", {}).get(study, [])
     return hub_results(
         scores,
         every,
@@ -470,6 +480,7 @@ def _hub_results(
         shown=shown,
         drawn=drawn,
         observations=observations,
+        expected=[m for m in HUB_OURS if m in listed],
         **parts,
     )
 

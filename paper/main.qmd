@@ -388,6 +388,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
   - The fine-tuned model is the reported checkpoint (Fine-tuning), at {{< meta results.training.reported >}} simulations, trained on simulations only.
+    We report one fine-tuned model, as in the other studies: this checkpoint on the development rounds, and the model as we submitted it each round on the test rounds.
   - The hub's rounds before the fine-tuned model's first submission, on 1 December 2026, are the development rounds, scored retrospectively (@fig-design C).
     The rounds from its first submission are the test rounds, scored prospectively.
   - The development rounds set the settings of the random walk nowcast's copula (Baselines; Supporting Information, *Choices tuned on development data*).
@@ -544,16 +545,19 @@ Simulated outbreaks against the German development period.
 ::: {#fig-synthetic}
 ![](build/figures/main/synthetic-results.png)
 
-Held-out synthetic data, our models: forecasts against the truth and scores, for the validation simulations and the test simulations.
-(A) Example forecasts, one row per simulation, with every model on the one time series at up to three cut-offs (dotted vertical lines) far enough apart that their forecasts do not overlap: each model's median (line, in the colour and dash of the legend) and its 50% and 90% intervals (shaded), with the truth (black) and the counts reported by each cut-off (grey).
-Time is in weeks from the simulation's first cut-off, from eight weeks before it.
-The simulations are drawn at random from those every model forecast, at their national series or, where a model did not forecast it, their largest lower series that every model forecast (named in the row label).
-The y axis follows the truth and the intervals, and is cut where an interval runs far above the truth.
-(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed and the value beside each bar, and (C) coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
-Both are given over every horizon (Overall), the nowcast horizons (dates up to the cut-off) and the forecast horizons (dates after it), one named row per model.
-A bar that runs off the scale of (B) has its value at the edge.
-(D) Relative WIS by horizon, on a log scale, for each set of simulations, with a vertical line where the forecast horizons start.
-A part the run has not scored is grey.
+Held-out synthetic data, our models: forecasts against the truth and scores, for the validation simulations (left column, upper rows) and the test simulations (right column, lower rows).
+(A) Example forecasts, one row per simulation, with every model on the one time series at every cut-off of the simulation (dotted vertical lines): each model's median (line, in the colour and dash of the legend) and its 50% and 90% intervals (shaded), with the truth (black) and the counts reported by each cut-off (grey).
+Time is in weeks from the simulation's first cut-off, over the weeks its forecasts cover.
+The simulations are those the most models forecast, in a random order, each at its national series or, where fewer models forecast that, the lower series the most models forecast (named above the panel).
+The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
+(B to E) Scores pooled over the series of every level, one row per model, with three bars in each row: every horizon (darkest), the nowcast horizons (dates up to the cut-off) and the forecast horizons (dates after it, lightest).
+(B) WIS relative to the random walk nowcast, as the ratio of mean WIS on the forecasts both made, on a log axis with 1 dashed.
+(C) The same for the WIS of log(x + 1) counts [@Bosse2023-sx].
+A bar that runs past the axis ends in an arrow at its edge.
+(D) Coverage of the 50% interval (bar) and the 90% interval (outline), with the nominal levels dashed.
+(E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
+(F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each set of simulations, with a vertical line where the forecast horizons start.
+In a development build the test panels (grey) are placeholders drawn from the validation simulations in the layout the test simulations will take, until the test part is run.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
@@ -570,27 +574,38 @@ The scores for each data aggregation and level are in the Supporting Information
 ::: {#fig-germany}
 ![](build/figures/main/germany-results.png)
 
-German nowcast hub, our models: nowcasts and forecasts of the 7-day sums against the truth and scores, for the development period (nowcast dates 22 November 2021 to 9 February 2022) and the test period (10 February to 29 April 2022).
-(A) Nowcasts nationally and for the state and the age group with the most hospitalisations, the two periods side by side, with every model on the one time series at up to three nowcast dates of each period (dotted vertical lines) far enough apart that their forecasts do not overlap: each model's median (line, in the colour and dash of the legend) and its 50% and 95% intervals (shaded), with the truth (black) and the counts reported by each nowcast date (grey).
+German nowcast hub, our models: nowcasts and forecasts of the 7-day sums against the truth and scores, for the development period (nowcast dates 22 November 2021 to 9 February 2022; left column, upper rows) and the test period (10 February to 29 April 2022; right column, lower rows).
+(A) Nowcasts nationally and for the state and the age group with the most hospitalisations, with every model on the one time series at up to three nowcast dates of each period (dotted vertical lines) far enough apart that their forecasts do not overlap: each model's median (line, in the colour and dash of the legend) and its 50% and 95% intervals (shaded), with the truth (black) and the counts reported by each nowcast date (grey).
 Each model forecasts from 28 days before the nowcast date to 28 days after it.
-(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed and the value beside each bar, and (C) coverage of the 50% (solid) and 95% (pale) intervals, with the nominal levels dashed, one named row per model.
-Both are given over every horizon (Overall), the nowcast horizons (the hub's targets, the 28 days up to the nowcast date, horizons −28 to 0 days) and the forecast horizons (the 28 days after it, which the hub did not target).
-(D) Relative WIS by horizon, on a log scale, for each period, with a vertical line where the forecast horizons start.
-A period the run has not scored is grey.
+The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
+(B to E) Scores pooled over the national series, the states and the age groups, which every model forecast, one row per model, with three bars in each row: every horizon (darkest), the nowcast horizons (the hub's targets, the 28 days up to the nowcast date, horizons −28 to 0 days) and the forecast horizons (the 28 days after it, which the hub did not target; lightest).
+(B) WIS relative to the random walk nowcast, as the ratio of mean WIS, on a log axis with 1 dashed.
+(C) The same for the WIS of log(x + 1) counts [@Bosse2023-sx], so that small strata count for more.
+A bar that runs past the axis ends in an arrow at its edge.
+(D) Coverage of the 50% interval (bar) and the 95% interval (outline), with the nominal levels dashed.
+(E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
+(F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each period, with a vertical line where the forecast horizons start.
+In a development build the test panels (grey) are placeholders drawn from the development period in the layout the test period will take, until the test part is run.
+The scores by level are in @fig-germany-si-breakdown.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-hub}
 ![](build/figures/main/germany-hub.png)
 
-German nowcast hub, every hub model with the random walk nowcast and the fine-tuned model, scored as the hub did [@Wolffram2023], for the development period (top rows) and the test period (bottom rows).
-(A) Nowcasts of the hub's mean ensemble, the random walk nowcast and the fine-tuned model for the places of @fig-germany, on one time series at up to three nowcast dates of each period (dotted vertical lines): medians (lines, in the colours of the models' names in the rows below) and 50% and 95% intervals (shaded), with the truth (black) and the counts reported by each nowcast date (grey).
-(B) Mean WIS on the forecasts that every model forecasting a location level made, stacked from underprediction, dispersion and overprediction, one named row per model ranked by its overall relative WIS, with the WIS relative to the random walk nowcast written beside each bar.
-A model that did not forecast every level is put on the same scale by its relative WIS, and a bar far beyond the others runs off the scale.
-(C) Coverage of the 50% (solid) and 95% (pale) intervals, with the nominal levels dashed.
+German nowcast hub, every hub model with the random walk nowcast, the fine-tuned model and zero-shot Chronos-2 given the random walk nowcast, scored at each level on its own as the hub did [@Wolffram2023], for the development period (left column, upper rows) and the test period (right column, lower rows).
+(A) Nowcasts for the places of @fig-germany of the hub's mean ensemble (the ensemble the hub prespecified as its primary one), the Epiforecasts team's model (an epinowcast model) and our models, on one time series at up to three nowcast dates of each period (dotted vertical lines): medians (lines, in the colours of the models' names in the rows below) and 50% and 95% intervals (shaded), with the truth (black) and the counts reported by each nowcast date (grey).
+The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
+(B to E) One row per model, ranked by its relative WIS over the levels, with three bars in each row: the national series (darkest), the states and the age groups (lightest).
+Each level is scored on the forecasts that every model forecasting that level made.
+(B) WIS relative to the random walk nowcast, as the ratio of mean WIS, on a log axis with 1 dashed, and (C) the same for the WIS of log(x + 1) counts.
+(D) Coverage of the 50% interval (bar) and the 95% interval (outline), with the nominal levels dashed.
+(E) Forecast bias, from −1 to 1.
+(F) National relative WIS by horizon and (G) national relative WIS of log counts by horizon, on log axes: the hub's other teams in grey, the models of (A) in their colours and the hub's mean ensemble heaviest.
 The hub's models only nowcast, so the scores cover the hub's horizons alone (0 to −28 days, the 28 days up to the nowcast date) and our models' forecasts past the nowcast date are left to @fig-germany.
-In a development build our models' test period is held out: their rows there are grey, and the hub's models keep their scores where the run has them.
-@fig-germany-si-hub-development gives the relative WIS by horizon and by location level, and @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+In a development build the test panels (grey) are placeholders drawn from the development period until the test part is run.
+Where a run has the hub's test scores and holds ours out, our rows there are grey bands.
+@fig-germany-si-hub-development gives the mean WIS and its parts, and @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
@@ -618,32 +633,43 @@ The scores nationally, by state and by age group, and for the daily counts, are 
 ::: {#fig-ebola}
 ![](build/figures/main/ebola-results.png)
 
-Ebola forecasting hub, our models: forecasts against the truth and scores, for the development rounds (before the fine-tuned model's first submission) and the test rounds (from it).
-The models are the fine-tuned model, the foundation model as each round released it, the random walk nowcast, the renewal model and zero-shot Chronos-2 on the reporting triangle and on complete data, each where it has forecasts.
+Ebola forecasting hub, our models: forecasts against the truth and scores, for the development rounds (before the fine-tuned model's first submission; left column, upper rows) and the test rounds (from it; right column, lower rows).
+The models are the fine-tuned model, the random walk nowcast, the renewal model and zero-shot Chronos-2 on the reporting triangle, on complete data and given the random walk nowcast.
+The fine-tuned model is one model, as in the other studies: the fine-tuned checkpoint on the development rounds, and the model as submitted each round on the test rounds.
+A model without forecasts of these rounds yet keeps its row as a grey band.
 Forecasts are as issued or from the last release before the round closed (Methods, *Case study 2*).
 The truth of each week is the first release at least 42 days after it ends, which leaves {{< meta results.ebola.truth_dates >}} weeks with truth.
 (A) Forecasts nationally and for the province and the health zone with the most cases, with every model on the one time series at two rounds (dotted vertical lines), the latest round the most models forecast and the round furthest from it: each model's median (line, in the colour and dash of the legend), with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by each round (grey).
 As the two rounds' forecasts overlap, the 50% and 90% intervals are shaded for the fine-tuned model and the random walk nowcast only.
-(B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed and the value beside each bar, and (C) coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed, one named row per model.
-A model without a bar has no forecasts of a week with truth yet.
-Both are given over every horizon with truth (Overall), the nowcast horizons (weeks before the round's reference week, horizons below 0) and the forecast horizons (0 and above).
-The scores cover the horizons with truth, {{< meta results.ebola.scored_horizons >}} weeks, and a part of the horizons without truth yet is grey.
-(D) Relative WIS by horizon, on a log scale, for each set of rounds.
-A set of rounds without scores is grey.
+The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
+(B to E) Scores pooled over the country, the provinces and the health zones, which our models all forecast, one row per model, with a bar for every horizon with truth (darkest), the nowcast horizons (weeks before the round's reference week, horizons below 0) and the forecast horizons (0 and above, lightest).
+The scores cover the horizons with truth, {{< meta results.ebola.scored_horizons >}} weeks, and a part of the horizons without truth yet has no bar.
+(B) WIS relative to the random walk nowcast, as the ratio of mean WIS, on a log axis with 1 dashed, and (C) the same for the WIS of log(x + 1) counts [@Bosse2023-sx].
+(D) Coverage of the 50% interval (bar) and the 90% interval (outline), with the nominal levels dashed.
+(E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
+(F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each set of rounds.
+The test panels (grey) are placeholders drawn from the development rounds in the layout the test rounds will take, until the fine-tuned model's first submission sets the test part.
+The scores by level are in @fig-ebola-si-breakdown.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#fig-ebola-hub}
 ![](build/figures/main/ebola-hub.png)
 
-Ebola forecasting hub, every hub submission with the random walk nowcast, the renewal model and the fine-tuned model, scored by the fair CRPS of each model's sample trajectories, as the hub's teams submit 100 trajectories, for the development rounds (top rows) and the test rounds (bottom rows).
+Ebola forecasting hub, every hub submission with the random walk nowcast, the renewal model, the fine-tuned model and zero-shot Chronos-2 given the random walk nowcast, scored by the fair CRPS of each model's sample trajectories, as the hub's teams submit 100 trajectories, for the development rounds (left column, upper rows) and the test rounds (right column, lower rows).
 The hub publishes no ensemble, so the hub ensemble is ours: the hub teams' and the hub baseline's trajectories pooled with equal weights for each round, place and week that at least two of them forecast, without our submissions (Methods, *Case study 2*).
 (A) Forecasts of the hub ensemble and our models for the places of @fig-ebola, on one time series at two rounds (dotted vertical lines): medians (lines, in the colours of the models' names in the rows below) and 50% and 90% intervals (shaded), with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by each round (grey).
-(B) Pairwise relative skill against the random walk nowcast (1, dashed) on the forecasts each pair of models shares, one named row per model ranked by it, with its value beside each bar; a bar far beyond the others runs off the scale.
-(C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
-Both are given over every horizon with truth (Overall), the nowcast horizons (below 0) and the forecast horizons (0 and above); a part without truth yet is grey.
-A set of rounds without forecasts or scores is grey, and a model of ours held out of a set of rounds the hub's models are scored in has a grey row.
-@fig-ebola-si-hub-development gives the relative scores by horizon and by location level.
+The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
+(B to E) One row per model, ranked by its pairwise relative CRPS over the levels, with three bars in each row: the country (darkest), the provinces and the health zones (lightest).
+The teams forecast different places and weeks, so each level is scored on its own by a pairwise tournament: each pair of models is compared on the forecasts both made, a model's score is the geometric mean of its ratios against every model, and the scores are scaled so the random walk nowcast is 1.
+A model without forecasts at a level has no bar there.
+(B) Pairwise relative CRPS on a log axis with 1 dashed, and (C) the same for the CRPS of log(x + 1) counts.
+(D) Coverage of the 50% interval (bar) and the 90% interval (outline), with the nominal levels dashed, and (E) forecast bias, from −1 to 1, both from the quantiles of each model's trajectories.
+(F) National pairwise relative CRPS by horizon and (G) the same for log counts, on log axes: the hub's teams in grey, our models in their colours and the hub ensemble heaviest.
+Every scored horizon is a nowcast horizon (below 0) so far, as weeks from the round's reference week on have no truth yet.
+The test panels (grey) are placeholders drawn from the development rounds until the fine-tuned model's first submission sets the test part.
+A model of ours without forecasts of these rounds yet keeps its row as a grey band.
+@fig-ebola-si-hub-development gives the relative scores pooled over levels and the rounds each model forecast.
 Truth is as in @fig-ebola, and the scores cover horizons of {{< meta results.ebola.scored_horizons >}} weeks. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
