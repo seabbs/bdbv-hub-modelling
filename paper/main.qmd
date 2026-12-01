@@ -17,6 +17,9 @@ format:
         href: si.html
   pdf:
     number-sections: false
+    # The figures' vector copies, where the pipeline wrote them.
+    filters:
+      - vector-figures.lua
 abstract: |
   Infectious disease forecasts and nowcasts inform public health.
   Time series foundation models, neural networks trained on many series, forecast new series well with no further training (zero-shot) but are not designed for reporting delays.

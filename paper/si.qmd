@@ -11,6 +11,9 @@ format:
   pdf:
     toc: true
     number-sections: false
+    # The figures' vector copies, where the pipeline wrote them.
+    filters:
+      - vector-figures.lua
 bibliography: reference.bib
 # The evaluation workflow's numbers, as in main.qmd.
 metadata-files:
