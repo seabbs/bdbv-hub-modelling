@@ -334,10 +334,16 @@ def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     models = hub_models(germany["model"].unique())
     teams = {"hub_team_a", "hub_team_b", "hub_team_c"}
     assert teams | {"KIT-frozen_baseline", "hub_ensemble"} <= set(models)
-    # The random walk nowcast and the fine-tuned model, and the renewal
-    # model where the study has it (the Ebola hub).
+    # The random walk nowcast, the fine-tuned model and zero-shot
+    # Chronos-2 given the random walk nowcast, and the renewal model
+    # where the study has it (the Ebola hub).
     assert {REFERENCE, "foundation"} <= set(models)
-    assert set(HUB_OURS) == {REFERENCE, "foundation", "renewalbvd"}
+    assert set(HUB_OURS) == {
+        REFERENCE,
+        "foundation",
+        "renewalbvd",
+        "foundation_zeroshot_baselinenowcast",
+    }
     assert hub_models(["renewalbvd", "renewal", "team"]) == [
         "renewalbvd",
         "team",
