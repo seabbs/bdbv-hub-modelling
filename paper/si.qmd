@@ -463,6 +463,7 @@ The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
 Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease cases from May 2014 to September 2015 collated by @Fang2016 and previously used to estimate delay distributions [@Park2024].
+A copy of the line list is included in the repository with its licence and citation [@abbott_bdbv_hub_modelling_2026].
 Each case has its symptom onset date, the date its sample was tested, its district and chiefdom, and its age and sex.
 The sample test date was the report date, so a release held the cases tested by its day.
 Its strata were laid out as the simulation grid lays out a simulated system, with Sierra Leone as the country: the chiefdoms nested in the 14 districts, as places in regions; the districts by age group (0 to 14, 15 to 29, 30 to 44, 45 to 59, 60 and over, and unknown), as places by ages, with each district's and each age group's total; and the sexes (female, male and unknown), as flat places.

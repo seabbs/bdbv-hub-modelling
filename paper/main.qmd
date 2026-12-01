@@ -820,6 +820,8 @@ The views expressed are those of the author(s) and not necessarily those of the 
 
 ## Data and software availability {.appendix}
 
+The Sierra Leone Ebola line list [@Fang2016] is included in the repository with its licence [@abbott_bdbv_hub_modelling_2026].
+
 ## AI disclosure {.appendix}
 
 Anthropic's Claude models (Claude Opus and Claude Sonnet, https://www.anthropic.com/claude), run through Claude Code, were used to write and review code, run analyses, and draft and edit the manuscript text.

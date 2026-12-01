@@ -17,27 +17,27 @@ from nowcastfoundation.finetune.stream import BLOCK_KEYS
 from nowcastutils.base import NATIONAL
 
 ROOT = Path(__file__).resolve().parents[3]
-LINELIST = "data/sierra-leone-ebola/ebola_sierra_leone_2014_2016.csv"
+LINELIST = "data/sierra-leone-ebola/sierra_leone_ebola_data.csv"
 
-# The published layout: a byte order mark, a trailing space in the onset
-# column's name, day-month-year dates and blank unknowns.
-PUBLISHED = (
-    "﻿ID,Name,Age,Sex,Date of symptom onset ,Date of sample tested,"
-    "District,Chiefdom\n"
-    "1,*****,20,F,18-May-14,23-May-14,Kailahun,Kissi Teng\n"
-    "2,*****,,M,20-May-14,20-May-14,Kailahun,Kissi Tonge\n"
-    "3,*****,61,,21-May-14,2-Jun-14,Western Urban,Central I\n"
-    "4,*****,30,F,,2-Jun-14,Western Urban,Central I\n"
+# The committed layout: epidist's columns, ISO dates, sexes spelt out and
+# blank unknowns.
+COMMITTED = (
+    "id,age,sex,date_of_symptom_onset,date_of_sample_tested,district,"
+    "chiefdom\n"
+    "1,20,Female,2014-05-18,2014-05-23,Kailahun,Kissi Teng\n"
+    "2,,Male,2014-05-20,2014-05-20,Kailahun,Kissi Tonge\n"
+    "3,61,,2014-05-21,2014-06-02,Western Urban,Central I\n"
+    "4,30,Female,,2014-06-02,Western Urban,Central I\n"
 )
 
 
-def _csv(tmp_path: Path, text: str = PUBLISHED) -> Path:
+def _csv(tmp_path: Path, text: str = COMMITTED) -> Path:
     path = tmp_path / "linelist.csv"
     path.write_text(text, encoding="utf-8")
     return path
 
 
-def test_the_line_list_is_read_as_published(tmp_path):
+def test_the_line_list_is_read_as_committed(tmp_path):
     got = sl.read_linelist(_csv(tmp_path))
     # A case without an onset date cannot be placed in the triangle.
     assert len(got) == 3
@@ -94,9 +94,8 @@ def test_the_committed_line_list_is_read_without_network_or_token(
 
     monkeypatch.setattr(socket.socket, "connect", no_network)
     lines = sl.load_linelist()
-    # Fang et al.'s 8,358 cases, less those without an onset date or
-    # tested before their onset.
-    assert 8000 < len(lines) <= 8358
+    # Fang et al.'s 8,358 cases, each with an onset and a test date.
+    assert len(lines) == 8358
     assert lines["onset_date"].min() >= "2014-05-01"
     assert lines["report_date"].max() <= "2015-09-30"
     assert lines["district"].nunique() == 14

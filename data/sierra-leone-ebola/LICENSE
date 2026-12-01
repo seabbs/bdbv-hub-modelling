@@ -1,0 +1,41 @@
+The line list in this folder is the supplementary line list of
+
+  Fang L-Q, Yang Y, Jiang J-F, et al. Transmission dynamics of Ebola virus
+  disease and intervention effectiveness in Sierra Leone. Proceedings of
+  the National Academy of Sciences. 2016;113(16):4488-4493.
+  doi:10.1073/pnas.1518587113
+
+Cite this paper if you use the data.
+
+Crossref lists the article under the PNAS standard user licence
+(http://www.pnas.org/preview_site/misc/userlicense.xhtml), not an open
+licence, and no separate licence is given for the supplementary data. The
+terms of the original are therefore unclear.
+
+The rows are redistributed in the epidist R package
+(https://github.com/epinowcast/epidist, `sierra_leone_ebola_data`) under
+its MIT licence, reproduced below. This file is epidist's copy written as
+CSV and is redistributed here on the same terms. See README.md for the
+provenance.
+
+MIT License
+
+Copyright (c) 2022-2026 epidist authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

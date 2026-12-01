@@ -10,6 +10,8 @@ _site/
 # workflow before use. Tests read the frozen copy in tests/fixtures/data/.
 data/*
 !data/README.md
+# The Sierra Leone Ebola line list, committed with its licence.
+!data/sierra-leone-ebola/
 # Backtest forecasts and other run output: re-created by `task bdbvhub:backtest`.
 output/
 # Derived results: made by the Pages build (`task bdbvhub:results` locally) from
