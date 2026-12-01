@@ -454,14 +454,40 @@ def test_missing_foundation_release_names_the_command() -> None:
     assert f"task workflow:release-hub-checkpoint ROUND={ROUND}" in check.fix
 
 
-def test_foundation_release_missing_an_asset_is_missing() -> None:
+@pytest.mark.parametrize("lacking", ASSETS)
+def test_foundation_release_missing_an_asset_is_missing(lacking: str) -> None:
     runner = FakeRunner(real_git=False)
-    release(runner, tuple(a for a in ASSETS if a != "manifest.json"))
+    release(runner, tuple(a for a in ASSETS if a != lacking))
     check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
     assert check.status == "missing"
-    assert "manifest.json" in check.detail
-    assert "settings.json" not in check.detail
+    assert check.detail.endswith(f"lacks {lacking}")
     assert f"ROUND={ROUND}" in check.fix
+
+
+def test_release_assets_match_what_the_release_uploads() -> None:
+    """The files `nowcastfoundation.hub_release` uploads, read from its
+    source: this package cannot import it."""
+    import ast
+
+    from bdbvsubmission.preflight import RELEASE_ASSETS
+
+    root = Path(__file__).parents[3] / "packages" / "nowcastfoundation"
+    source = root / "src" / "nowcastfoundation" / "forecaster.py"
+    consts = {
+        node.target.id: ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id in {"ADAPTER_FILES", "SUMS_FILE"}
+        and node.value is not None
+    }
+    uploaded = {
+        *consts["ADAPTER_FILES"],
+        "settings.json",
+        "manifest.json",
+        consts["SUMS_FILE"],
+    }
+    assert set(RELEASE_ASSETS) == uploaded
 
 
 def test_missing_foundation_release_only_warns_in_a_dry_run() -> None:

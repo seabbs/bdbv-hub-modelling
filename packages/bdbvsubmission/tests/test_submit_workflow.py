@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import itertools
+import os
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -127,6 +129,26 @@ def test_every_hub_checkout_holds_the_hubs_custom_checks() -> None:
         assert "src" in paths, (name, paths)
 
 
+def _preflight_args(script: str, dry_run: str) -> list[str]:
+    """Run a step's script with `uv` stubbed, and return uv's arguments
+    after `run`."""
+    stub = 'uv() { shift; printf "%s\\n" "$@"; }\n'
+    out = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", stub + script],
+        env={
+            "PATH": os.environ["PATH"],
+            "DRY_RUN": dry_run,
+            "REFERENCE_DATE": "2026-12-05",
+            "GITHUB_REPOSITORY": "seabbs/bdbv-hub-modelling",
+            "CI_DIR": "packages/bdbvsubmission",
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.splitlines()
+
+
 def test_the_foundation_release_is_checked_before_chronos_only() -> None:
     """A job checks the round's foundation release as soon as detect
     finishes. Only chronos waits for it, so a missing release never
@@ -136,10 +158,16 @@ def test_the_foundation_release_is_checked_before_chronos_only() -> None:
     job = jobs["foundation-release"]
     assert job["needs"] == "detect"
     assert "needs.detect.outputs.should_run == 'true'" in job["if"]
-    run = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "submission-preflight" in run
-    assert "--foundation-release" in run
-    assert "--dry-run" in run
+    step = next(s for s in job["steps"] if "submission-preflight" in str(s))
+    for dry_run, flagged in (("true", True), ("false", False), ("", True)):
+        args = _preflight_args(step["run"], dry_run)
+        assert args[:4] == [
+            "--project",
+            "packages/bdbvsubmission",
+            "submission-preflight",
+            "--foundation-release",
+        ]
+        assert ("--dry-run" in args) is flagged, dry_run
     assert "foundation-release" in jobs["chronos"]["needs"]
     assert (
         "needs.foundation-release.result == 'success'"
