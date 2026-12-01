@@ -570,7 +570,8 @@ Simulated outbreaks against the German development period.
 
 Held-out synthetic data, our models: forecasts against the truth and scores, for the validation simulations and the test simulations.
 (A) Example forecasts, one column per model and one row per simulation and cut-off (dotted vertical line), from eight weeks before the cut-off to the end of the forecast horizon: the median (line), the 50% and 90% intervals (shaded) and ten sample trajectories, with the truth (black) and the counts reported by the cut-off (grey).
-The simulations are drawn at random from those every model forecast, at their national series or, where a model did not forecast it, their largest lower series that every model forecast (named in the row label). The panels of a row share a y axis, set by the truth and the intervals.
+The simulations are drawn at random from those every model forecast, at their national series or, where a model did not forecast it, their largest lower series that every model forecast (named in the row label).
+The panels of a row share a y axis, set by the truth and the intervals.
 (B) WIS relative to the random walk nowcast, stacked from underprediction, dispersion and overprediction, with 1 dashed.
 (C) Coverage of the 50% (solid) and 90% (pale) intervals, with the nominal levels dashed.
 (D) Relative WIS by horizon and (E) by location level (national, places, age groups and places by age), on one log scale.
