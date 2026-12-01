@@ -87,7 +87,7 @@ rule ebola_run_forecast_shard:
         "uv run --group chronos bdbvhub ft-check forecast "
         "--model {params.model} --checkpoint {params.segment} "
         "--data {params.data} --out {params.out} {params.before} "
-        "--shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+        "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1"
 
 
 rule ebola_run_forecast:
@@ -125,7 +125,7 @@ rule ebola_run_forecast:
         "uv run --group chronos bdbvhub ft-check forecast "
         "--model {params.model} --checkpoint {params.segment} "
         "--data {params.data} --out {params.out} {params.before} "
-        "> {log} 2>&1"
+        "--hub-only > {log} 2>&1"
 
 
 rule ebola_run_unit:
