@@ -531,10 +531,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Defaults to every real backtest vintage.",
     )
 
-    sub.add_parser(
+    ftc = sub.add_parser(
         "finetuned-checkpoint",
         help="Print the fine-tuned checkpoint's settings hash, for "
-        "BDBV_CHRONOS_FT.",
+        "BDBV_CHRONOS_FT. With --round, print that hub round's release "
+        "foundation-hub-submission-<date> instead, failing if it is "
+        "missing.",
+    )
+    ftc.add_argument(
+        "--round",
+        default="",
+        help="A hub round's reference date (YYYY-MM-DD).",
     )
     hid = sub.add_parser(
         "hub-id", help="Print the hub model id that submissions use."
@@ -2176,8 +2183,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "bvd":  # pragma: no cover - network
         return _bvd(args)
     if args.command == "finetuned-checkpoint":
-        from nowcastfoundation.forecaster import finetuned_checkpoint
+        from nowcastfoundation.forecaster import (
+            finetuned_checkpoint,
+            round_checkpoint,
+        )
 
+        if args.round:
+            # The round's own release, never another checkpoint.
+            try:
+                print(round_checkpoint(args.round).tag)
+            except (LookupError, ValueError) as err:
+                print(f"error: {err}", file=sys.stderr)
+                return 1
+            return 0
         print(finetuned_checkpoint().hash)
         return 0
     if args.command == "hub-id":
