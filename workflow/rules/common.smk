@@ -180,6 +180,10 @@ CACHE = SCORING.cache
 UNIT_THREADS = SCORING.unit_threads
 SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
+GERMANY_SHARDS = SCORING.germany_shard_count
+germany_shards = SCORING.germany_shards
+# A unit run after its shards finds every date done: one process, small.
+JOIN_MEMORY = 2048
 EVALUATION_THREADS = SCORING.evaluation_threads
 EVALUATION_MEMORY = SCORING.evaluation_memory_floor()
 EVAL_SHARDS = SCORING.eval_shards

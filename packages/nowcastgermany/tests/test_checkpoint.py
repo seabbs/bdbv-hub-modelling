@@ -1149,3 +1149,44 @@ def test_a_model_revision_redoes_only_that_model_s_rows(
     revised = tuple(m for m in models if m in ck.MODEL_REVISIONS)
     assert revised
     assert asked == [revised]
+
+
+def test_a_german_unit_s_shards_and_join_write_what_one_unit_does(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Each shard forecasts its share of the dates into the per-date
+    # cache; the unit run after them forecasts nothing more.
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    monkeypatch.setattr(ck, "score_dates", lambda: 2)
+    one, sharded = tmp_path / "one", tmp_path / "sharded"
+    ck.germany_unit(one, "n100")
+    whole = [d for dates, _, _ in seen for d in dates]
+    seen.clear()
+    for k in range(3):
+        monkeypatch.setenv(ck.SHARD_ENV, f"{k}/3")
+        ck.germany_unit(sharded, "n100")
+    shards = [d for dates, _, _ in seen for d in dates]
+    assert sorted(shards) == sorted(whole)
+    assert len(shards) == len(set(shards))
+    seen.clear()
+    monkeypatch.delenv(ck.SHARD_ENV)
+    ck.germany_unit(sharded, "n100")
+    assert seen == []
+    a, b = one / ck.GERMANY_UNIT / "n100", sharded / ck.GERMANY_UNIT / "n100"
+    files = sorted(p.name for p in a.glob("*.csv.gz"))
+    assert files == sorted(p.name for p in b.glob("*.csv.gz"))
+    for name in files:
+        pd.testing.assert_frame_equal(
+            pd.read_csv(a / name), pd.read_csv(b / name)
+        )
+    assert ck.written(a) == ck.written(b)
+
+
+@pytest.mark.parametrize("given", ["3/3", "x/2", "1"])
+def test_a_shard_outside_its_count_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, given: str
+) -> None:
+    monkeypatch.setenv(ck.SHARD_ENV, given)
+    with pytest.raises(ValueError, match=ck.SHARD_ENV):
+        ck.score_shard()

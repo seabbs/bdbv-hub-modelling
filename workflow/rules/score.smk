@@ -8,10 +8,12 @@
 # A unit caches one file per date or origin in <SCORE_CACHE>/<study>/
 # <label>/ and resumes from it; its done stamp is written when it exits
 # cleanly. `score_table` merges every label's rows into the evidence
-# tables in <SCORE_CACHE>/tables/, newest checkpoint first. A unit runs
+# tables in <SCORE_CACHE>/tables/, newest checkpoint first. A German
+# unit's dates are forecast in `score.germany_shards` shard jobs, each
 # on `score.device` in the config (the CPU), beside the trainer, its
 # dates split over worker processes (`score.workers`); unset, on the
-# checkpoint scoring device (`compute.germany_forecast`).
+# checkpoint scoring device (`compute.germany_forecast`). The unit then
+# runs once more, finds every date cached and stamps itself done.
 #
 # Targets: `score`, or one unit, <SCORE_CACHE>/germany-days/<label>.done
 # (`GERMANY_UNIT`); `germany` is the unit's study name.
@@ -41,7 +43,9 @@ checkpoint release_list:
         "--json tagName,publishedAt > {output} 2>{log}"
 
 
-rule score_germany:
+rule score_germany_shard:
+    # Shard `shard` of a German unit's dates, into the unit's per-date
+    # cache (`score.germany_shards`).
     input:
         germany=GERMANY_TRIANGLE,
         # The reference reruns when its models' code changes (a key file,
@@ -49,11 +53,13 @@ rule score_germany:
         # models whose key moved.
         code=lambda wc: SCORING.reference_key_input(wc.label),
     output:
-        f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
+        f"{CACHE}/{GERMANY_UNIT}/shards/{{label}}-{{shard}}.done",
     log:
-        f"{CACHE}/log/{GERMANY_UNIT}-{{label}}.log",
+        f"{CACHE}/log/{GERMANY_UNIT}-{{label}}-shard-{{shard}}.log",
     benchmark:
-        f"{CACHE}/benchmarks/score_germany/{{label}}.tsv"
+        f"{CACHE}/benchmarks/score_germany_shard/{{label}}-{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
     conda:
         TOOLS_ENV
@@ -61,11 +67,38 @@ rule score_germany:
     threads: SCORE_WORKERS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{CACHE}/benchmarks/score_germany/{{label}}.tsv",
+            f"{CACHE}/benchmarks/score_germany_shard/{{label}}-{{shard}}.tsv",
             UNIT_MEMORY,
-            like=("label",),
+            like=("label", "shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
+    params:
+        env=germany_env,
+        copy_back=unit_rows(GERMANY_UNIT),
+        cache=lambda wc, output: Path(output[0]).parents[2],
+        label=lambda wc: wc.label,
+        shards=GERMANY_SHARDS,
+    shell:
+        unit_shell("germany", shard=True)
+
+
+rule score_germany:
+    # The unit after its shards: every date is cached, so it only checks
+    # them and stamps the unit done.
+    input:
+        germany=GERMANY_TRIANGLE,
+        code=lambda wc: SCORING.reference_key_input(wc.label),
+        shards=germany_shards,
+    output:
+        f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
+    log:
+        f"{CACHE}/log/{GERMANY_UNIT}-{{label}}.log",
+    priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=JOIN_MEMORY,
     params:
         env=germany_env,
         copy_back=unit_rows(GERMANY_UNIT),
@@ -75,30 +108,60 @@ rule score_germany:
         unit_shell("germany")
 
 
-rule score_run_germany:
-    # A run's own checkpoint n<N>, loaded from its segment folder with no
-    # release, cached in the run's folder.
+rule score_run_germany_shard:
+    # Shard `shard` of a run's own checkpoint n<N>'s German unit, loaded
+    # from its segment folder with no release, cached in the run's folder.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         germany=GERMANY_TRIANGLE,
     output:
-        f"{RUN}/scores/{GERMANY_UNIT}/n{{n}}.done",
+        f"{RUN}/scores/{GERMANY_UNIT}/shards/n{{n}}-{{shard}}.done",
     log:
-        f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}.log",
+        f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}-shard-{{shard}}.log",
     benchmark:
-        f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv"
+        f"{RUN}/scores/benchmarks/score_run_germany_shard/n{{n}}-{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
     priority: newest_first(CHECKPOINT_PRIORITY)
     conda:
         TOOLS_ENV
     threads: SCORE_WORKERS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv",
+            f"{RUN}/scores/benchmarks/score_run_germany_shard/n{{n}}-{{shard}}.tsv",
             UNIT_MEMORY,
-            like=("n",),
+            like=("n", "shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
+    params:
+        env=germany_env,
+        copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",
+        cache=lambda wc, output: Path(output[0]).parents[2],
+        label=lambda wc: f"n{wc.n}",
+        segment=lambda wc, input: Path(input.settings).parent,
+        shards=GERMANY_SHARDS,
+    shell:
+        unit_shell("germany", "{params.segment} ", shard=True)
+
+
+rule score_run_germany:
+    # The run checkpoint's unit after its shards (`score_germany`).
+    input:
+        settings=f"{TRAIN}/n{{n}}/settings.json",
+        adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
+        germany=GERMANY_TRIANGLE,
+        shards=germany_shards,
+    output:
+        f"{RUN}/scores/{GERMANY_UNIT}/n{{n}}.done",
+    log:
+        f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}.log",
+    priority: newest_first(CHECKPOINT_PRIORITY)
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=JOIN_MEMORY,
     params:
         env=germany_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",

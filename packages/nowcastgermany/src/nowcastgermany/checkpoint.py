@@ -42,6 +42,7 @@ Usage:
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import gc
 import json
@@ -360,6 +361,42 @@ def score_dates() -> int:
     else `GERMANY_CHUNK`: more is faster and holds more in memory.
     """
     return int(os.environ.get("SCORE_DATES") or GERMANY_CHUNK)
+
+
+SHARD_ENV: Final = "SCORE_SHARD"
+"""The environment variable naming a unit's shard, `K/S`: the unit
+forecasts only its share of the dates, the `K`th of every `S`, and a
+unit run without it afterwards finds them all done."""
+
+
+def score_shard() -> tuple[int, int] | None:
+    """Return the unit's shard and shard count (`SHARD_ENV`), if any.
+
+    Raises
+    ------
+    ValueError
+        If the setting is not `K/S` with `0 <= K < S`.
+    """
+    given = os.environ.get(SHARD_ENV)
+    if not given:
+        return None
+    k, _, n = given.partition("/")
+    if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
+        raise ValueError(f"{SHARD_ENV}={given}: not K/S with 0 <= K < S")
+    return int(k), int(n)
+
+
+@contextlib.contextmanager
+def _locked(root: Path) -> Iterator[None]:
+    """Hold the unit folder's lock: shards of a unit append to its files."""
+    import fcntl
+
+    with (Path(root) / ".lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 PRECISION_FILE: Final = "precision.txt"
@@ -689,7 +726,8 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     the hub's nowcast and the forecast days after it. The fine-tuned
     models load the release `label` names, or a run's own `segment`
     folder (`<run>/train/n<N>`) when given, cached as `label`. Its
-    chunks of dates are split over `score_workers()` processes.
+    chunks of dates are split over `score_workers()` processes. With a
+    shard (`score_shard`), only its share of the dates.
     """
     from nowcastgermany import evaluation as de
     from nowcastgermany.data import hub_triangle
@@ -708,6 +746,9 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     root.mkdir(parents=True, exist_ok=True)
     record_precision(root)
     dates = de.nowcast_dates(config, held_out=False)
+    shard = score_shard()
+    if shard is not None:
+        dates = sorted(dates)[shard[0] :: shard[1]]
     # The plots' truth from `plot_start`, shared by every unit.
     _write(
         de.truth_context(triangle, config),
@@ -735,6 +776,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     # Rows of a model the label no longer runs (a renamed or dropped
     # model) go from every date, also those nothing is redone on.
     gone = {d for (d, m) in have if m != EVERY and m not in models}
+    gone &= set(dates)
     for d in sorted(gone - {d for ds in groups.values() for d in ds}):
         out = root / f"{d}.csv.gz"
         if out.exists():
@@ -759,12 +801,13 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     # This process alone records the dates and their timings.
     for (need, chunk), timings in results:
-        # Seconds by model and date, for the `benchmarks` target.
-        pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
-            times, mode="a", header=not times.exists(), index=False
-        )
-        for date in chunk:
-            _record(root, date, {m: want[m] for m in need})
+        with _locked(root):
+            # Seconds by model and date, for the `benchmarks` target.
+            pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
+                times, mode="a", header=not times.exists(), index=False
+            )
+            for date in chunk:
+                _record(root, date, {m: want[m] for m in need})
         done += len(chunk)
         print(
             f"germany {label} {len(chunk)} dates to {chunk[-1]} "
