@@ -377,7 +377,11 @@ def _passes(
 
 
 def _predict(
-    pipeline: Any, groups: Sequence[Series], horizon: int, levels: np.ndarray
+    pipeline: Any,
+    groups: Sequence[Series],
+    horizon: int,
+    levels: np.ndarray,
+    report: Callable[[int, int], None] | None = None,
 ) -> list[Any]:
     """Return Chronos-2's quantiles at `levels` for each group.
 
@@ -386,6 +390,7 @@ def _predict(
     batches; a pass that runs out of memory is split in two. With the
     series bias each pass carries its groups' rows' places and parents,
     kept apart (`series_bias.batch_rows`), as in held-out losses.
+    `report`, if given, is called with `(k, n)` after pass `k` of `n`.
     """
     import torch
 
@@ -429,6 +434,9 @@ def _predict(
             out[i] = q
 
     rows, tokens = pass_budget(device)
-    for chunk in _passes(groups, rows, tokens, horizon):
+    chunks = _passes(groups, rows, tokens, horizon)
+    for k, chunk in enumerate(chunks, start=1):
         run(chunk)
+        if report is not None:
+            report(k, len(chunks))
     return out

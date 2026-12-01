@@ -158,6 +158,11 @@ ledger_push() {
   return 1
 }
 
+# A progress line for the live job log, with the time (UTC).
+progress() {
+  echo "[$(date -u +%H:%M:%S)] $*"
+}
+
 note() {
   echo "$*"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

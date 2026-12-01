@@ -33,6 +33,7 @@ import datetime as dt
 import hashlib
 import http.client
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -138,6 +139,9 @@ SOURCES: Final = ("weekly", "daily", "3day")
 """The hub target's releases by onset week (`target.csv`) or onset day
 (`daily.csv`), or the daily releases in 3-day steps, as the training
 blocks bin them (`finetune.BINNED`, `finetune.aggregate_triangle`)."""
+
+log = logging.getLogger(__name__)
+"""Progress of a forecast, a few lines each, for a submission's live log."""
 
 FROM_DATA: Final = "data"
 """The source of a model that reads its cadence from each task
@@ -1427,6 +1431,7 @@ def _hub_adapter(checkpoint: Checkpoint) -> Path:
 
 @cache
 def _chronos(checkpoint: Checkpoint | None = None) -> Any:
+    start = time.monotonic()
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
     from chronos import Chronos2Pipeline
 
@@ -1435,12 +1440,18 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    if adapter is None:
-        return pipeline
-    # Slots, if the adapter holds them, load with it.
-    return Chronos2Pipeline(
-        model=series_bias.load_adapter(pipeline.model, adapter)
+    if adapter is not None:
+        # Slots, if the adapter holds them, load with it.
+        pipeline = Chronos2Pipeline(
+            model=series_bias.load_adapter(pipeline.model, adapter)
+        )
+    log.info(
+        "Chronos-2 loaded on %s%s in %.1f s",
+        device,
+        "" if checkpoint is None else f" with {checkpoint.tag}",
+        time.monotonic() - start,
     )
+    return pipeline
 
 
 Known = Mapping[str, np.ndarray]
@@ -1490,12 +1501,14 @@ def _native(
     horizon: int,
     known: Known | None = None,
     levels: Sequence[float] | np.ndarray | None = None,
+    report: Callable[[int, int], None] | None = None,
 ) -> list[np.ndarray]:
     """Return each group's quantiles, `[V, horizon, Q]`.
 
     At Chronos-2's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
-    `known` are read from it; the rest are predicted together.
+    `known` are read from it; the rest are predicted together, with
+    `report` told of each pass (`_predict`).
     """
     keys = [group_key(g, horizon, levels) for g in groups]
     at = np.asarray(
@@ -1506,10 +1519,30 @@ def _native(
     ]
     todo = [i for i, q in enumerate(out) if q is None]
     if todo:
-        got = _predict(pipeline, [groups[i] for i in todo], horizon, at)
+        got = _predict(pipeline, [groups[i] for i in todo], horizon, at, report)
         for i, q in zip(todo, got, strict=True):
             out[i] = q.float().cpu().numpy()
     return [np.asarray(q) for q in out]
+
+
+def _passes_logged(what: str) -> Callable[[int, int], None]:
+    """Return a `_predict` report logging about five of its passes.
+
+    A call of one pass logs nothing; the time is from this call.
+    """
+    start = time.monotonic()
+
+    def report(k: int, n: int) -> None:
+        if n > 1 and (k % -(-n // 5) == 0 or k == n):
+            log.info(
+                "%s: pass %d of %d done, %.0f s",
+                what,
+                k,
+                n,
+                time.monotonic() - start,
+            )
+
+    return report
 
 
 def chronos_sampler(
@@ -1571,11 +1604,14 @@ def chronos_sampler(
     ValueError
         If the release holds another checkpoint or adapter.
     """
+    start = time.monotonic()
     pipeline = _chronos(checkpoint)
     levels = np.asarray(pipeline.quantiles, dtype=float)
     fit = dict(coupling) if coupling else {"method": "independent"}
     rng = np.random.default_rng(seed)
-    native = _native(pipeline, groups, horizon, known)  # [V, horizon, Q]
+    native = _native(
+        pipeline, groups, horizon, known, report=_passes_logged("Chronos-2")
+    )  # [V, horizon, Q]
     if views is not None:
         parts = [np.moveaxis(q, -1, 0) for q in native]  # [Q, V, horizon]
         native = [np.moveaxis(_owned(parts, *views), 0, -1)]
@@ -1583,6 +1619,12 @@ def chronos_sampler(
     for q in native:
         own = int(rng.integers(0, 2**31 - 1))
         out.append(couple(q, levels, fit["method"], fit, n_samples, own))
+    log.info(
+        "Chronos-2: %d views, %s draws done in %.1f s",
+        len(groups),
+        fit["method"],
+        time.monotonic() - start,
+    )
     return out
 
 
@@ -2295,6 +2337,19 @@ class FoundationModel:
                 for view, _ in views
             ]
             whole = len(views) == 1
+            log.info(
+                "%s: %d places, %d views, %d series, %d steps ahead, "
+                "%d samples",
+                self.name,
+                len(places),
+                len(views),
+                sum(
+                    len(g["target"]) + len(g.get("past_covariates") or {})
+                    for g in groups
+                ),
+                horizon,
+                task.n_samples,
+            )
             sample = self.sample
             if sample is None:
                 past = (
@@ -2659,10 +2714,28 @@ class FoundationModel:
             fit = fit_coupling(np.empty((0, 0, 0)), self.coupling)
             self.copula_fit = fit
             return fit
+        start = time.monotonic()
         pipeline = _chronos(self.checkpoint)
         levels = np.asarray(pipeline.quantiles, dtype=float)
         flat = [b for p in past for b in p[0]]
-        native = _native(pipeline, flat, horizon, self.known)
+        log.info(
+            "%s copula: forecasting %d earlier releases (%d blocks)",
+            self.name,
+            len(past),
+            len(flat),
+        )
+        native = _native(
+            pipeline,
+            flat,
+            horizon,
+            self.known,
+            report=_passes_logged(f"{self.name} copula"),
+        )
+        log.info(
+            "%s copula: earlier releases forecast in %.1f s",
+            self.name,
+            time.monotonic() - start,
+        )
         rows = history.shape[0]
         n_views = len(views[0])
         quantiles = np.zeros((len(past), rows, horizon, len(levels)))
@@ -2687,6 +2760,14 @@ class FoundationModel:
             starts,
             n_samples=n_samples,
             seed=seed,
+        )
+        log.info(
+            "%s copula: %s chosen by %s over %d releases, %.1f s in all",
+            self.name,
+            fit["method"],
+            fit.get("chosen_by"),
+            fit.get("n_eval", 0),
+            time.monotonic() - start,
         )
         self.copula_fit = {k: v for k, v in fit.items() if k != "windows"}
         return fit

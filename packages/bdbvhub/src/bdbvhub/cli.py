@@ -44,6 +44,7 @@ import json
 import logging
 import os
 import sys
+import time
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -128,6 +129,9 @@ from nowcastutils.forecast import Forecast
 from nowcastutils.hierarchy import is_zone
 
 __all__ = ["build_parser", "chunk", "host_devices", "main", "paper_backtest"]
+
+log = logging.getLogger(__name__)
+"""A command's progress, for a submission's live log."""
 
 _ABBR_HELP = (
     "Hub model abbreviation. Defaults to `randomwalk` for random walk and "
@@ -1387,9 +1391,27 @@ def _hub_forecast(
         if record is not None and record.exists():
             copula = json.loads(record.read_text())
     else:
+        start = time.monotonic()
+        log.info(
+            "%s: vintage %s, reference date %s, %d locations, %d samples",
+            model,
+            task.vintage,
+            task.reference_date,
+            len(task.locations),
+            task.n_samples,
+        )
         loaded = get_model(str(model))
         checkpoint = getattr(loaded, "checkpoint", None)
+        if checkpoint is not None:
+            adapter = dict(checkpoint.sha256).get("adapter_model.safetensors")
+            log.info(
+                "%s: checkpoint %s, adapter SHA-256 %s",
+                model,
+                checkpoint.tag,
+                (adapter or "unknown")[:12],
+            )
         samples = loaded.forecast(task)
+        log.info("%s: forecast done in %.1f s", model, time.monotonic() - start)
         copula = getattr(loaded, "copula_fit", None)
         check_samples(samples, task)
         result = Forecast(samples)
@@ -1586,11 +1608,12 @@ def _nowcast(args: argparse.Namespace) -> int:
             "in tasks.json, so the hub's checks were skipped."
         )
         return 0
+    log.info("Hub checks of %s started.", path.name)
     report = validate_submission(path, hub, skip_window=True)
     # `metadata` writes and checks the model metadata.
-    return _print_failed(
-        [c for c in report.failed if c.check != "metadata_exists"]
-    )
+    failed = [c for c in report.failed if c.check != "metadata_exists"]
+    log.info("Hub checks done: %d failed.", len(failed))
+    return _print_failed(failed)
 
 
 def _print_failed(failed: list[Check]) -> int:
