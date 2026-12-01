@@ -74,7 +74,7 @@ tasks:
 
   update-run:
     dir: ..
-    desc: "Check moving the live run in this worktree to UPDATE_BASE + UPDATE_COMMITS (config/local.env): dry-runs both heads against its ROOT and refuses if a finished training job would rerun or the segment part way through would not resume; `-- --switch` then stops the run at its next safe point and restarts it on the new head"
+    desc: "Check moving the live run in this worktree to newer code; `-- --switch` moves it at its next safe point (workflow/README.md)"
     cmds:
       - python3 workflow/scripts/update_run.py {{.CLI_ARGS}}
 

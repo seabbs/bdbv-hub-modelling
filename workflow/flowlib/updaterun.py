@@ -1,12 +1,7 @@
 """Updating a live run to newer code (workflow/scripts/update_run.py).
 
-A run's worktree moves to a candidate head only if the candidate's dry
-run, against the run's ROOT and local config, plans no finished training
-job again and resumes the segment part way through from its own state.
-This module reads the two dry runs (`tick.py --dry-run`), compares them
-and gives the reasons to refuse. It also reads Snakemake's incomplete
-markers, which say whether a saved checkpoint is recorded done. Standard
-library only.
+Reads two dry runs, gives the reasons to refuse the candidate, and reads
+Snakemake's incomplete markers. Standard library only.
 """
 
 from __future__ import annotations
@@ -35,9 +30,7 @@ RESUME = re.compile(
 )
 
 Kind = Callable[[str, str | None, int | None], str]
-"""What a segment's resume would do: `segments.resume_kind` of the
-candidate's code, given the trainer folder, the state before and its
-prefix."""
+"""The candidate's `segments.resume_kind`."""
 
 
 @dataclass(frozen=True)
@@ -183,11 +176,7 @@ def refusals(
     kind: Kind,
     exists: Callable[[str], bool] = os.path.exists,
 ) -> list[str]:
-    """Return why the run must not move to the candidate (empty: it may).
-
-    Only the candidate's plan is read, so a rerun the running head would
-    also make is refused too.
-    """
+    """Return why the run must not move to the candidate (empty: it may)."""
     why = [
         f"finished training job planned again: {j.label()} ({j.reason})"
         for j in finished_reruns(candidate, exists)
@@ -204,11 +193,7 @@ def refusals(
 def report(
     current: Sequence[Job], candidate: Sequence[Job], limit: int = 40
 ) -> str:
-    """Return how two plans differ.
-
-    The counts by rule, and the jobs only one of them runs with the
-    candidate's reasons.
-    """
+    """Return the counts by rule and the jobs only one plan runs."""
     ours, theirs = counts(current), counts(candidate)
     lines = [f"{'rule':<34}{'current':>9}{'candidate':>11}"]
     for rule in sorted(set(ours) | set(theirs)):
@@ -266,6 +251,18 @@ def unrecorded(incomplete: Path | str, root: Path | str) -> list[str]:
         for p in marked(incomplete)
         if p.startswith(root) and checkpoint.search(p) and Path(p).exists()
     )
+
+
+def safe_point(trainers: Sequence[int], unrecorded: Sequence[str]) -> bool:
+    """Whether no trainer runs and every saved checkpoint is recorded."""
+    return not trainers and not unrecorded
+
+
+def stopped(
+    safe: bool, coordinators: Sequence[int], snakemakes: Sequence[int]
+) -> bool:
+    """Whether the run stopped after its safe point, so it may move."""
+    return safe and not coordinators and not snakemakes
 
 
 def function_source(text: str, name: str) -> str | None:

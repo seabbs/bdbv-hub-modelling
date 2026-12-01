@@ -1,32 +1,9 @@
 """Move a live run's worktree to newer code without breaking its training.
 
-    LOCAL_CONFIG=<run folder>/local.env task workflow:update-run
-    LOCAL_CONFIG=<run folder>/local.env task workflow:update-run -- --switch
+    LOCAL_CONFIG=<run folder>/local.env task workflow:update-run [-- --switch]
 
-Run from the run's worktree (the coordinator's checkout). It
-
-1. makes the candidate head, `UPDATE_BASE` (origin/main) with the
-   local-only `UPDATE_COMMITS` put on top, in the worktree
-   `<worktree>-update`;
-2. dry-runs the running head and the candidate (`tick.py --dry-run`)
-   against the run's ROOT and local config, prints how the plans differ
-   and refuses if the candidate plans a finished training job again,
-   would not resume the segment part way through from its own state
-   (the candidate's `prepare_segment.py --check`), plans an outward job,
-   or changes the code a saved checkpoint hashes (`code_sha256`);
-3. with `--switch`, stops the run at a safe point and restarts it on the
-   candidate: it touches `output/coordinator.stop` and asks Snakemake to
-   start no new job (SIGTERM, which lets the running jobs finish), waits
-   until no trainer runs and every saved checkpoint is recorded done (no
-   incomplete marker left), waits for the coordinator to exit, keeps the
-   old head as a branch, moves the worktree to the candidate and starts
-   the run again (`UPDATE_START`).
-
-A running trainer is never stopped. With `--interrupt-side-jobs`, once
-training is at its safe point, the jobs still running beside it are
-interrupted (SIGINT to Snakemake) instead of waited for; use it only
-where those jobs resume or are cheap to rerun. Nothing is deleted.
-Standard library only.
+What it checks and how it switches: workflow/README.md, Moving a live run
+to newer code. Standard library only.
 """
 
 from __future__ import annotations
@@ -131,7 +108,8 @@ def kind_at(where: Path) -> updaterun.Kind:
             [*cmd, "--check"], cwd=where, capture_output=True, text=True
         )
         if out.returncode:
-            return f"error: {out.stderr.strip().splitlines()[-1:]}"
+            lines = out.stderr.strip().splitlines()
+            return f"error: {lines[-1] if lines else 'no output'}"
         return out.stdout.strip().removeprefix("state:").strip()
 
     return kind
@@ -216,7 +194,7 @@ def check(cfg: dict[str, str], notes: str) -> tuple[Path, str] | None:
         why.append(f"the running head's dry run failed (exit {rc_cur})")
     if rc_new:
         why.append(f"the candidate's dry run failed (exit {rc_new})")
-    why += updaterun.refusals(current, planned, kind_at(where))
+    why += updaterun.refusals(planned, kind_at(where))
     why += code_refusals(cfg["ROOT"], head, cand)
     for change in package_changes(head, cand):
         print(f"note: trainer package changes: {change}")
@@ -282,9 +260,9 @@ def switch(
                 # Snakemake's graceful stop: the running jobs finish.
                 os.kill(pid, signal.SIGTERM)
                 asked.add(pid)
-        training = pids(trainer)
-        open_ckpt = updaterun.unrecorded(incomplete, root)
-        if not safe and not training and not open_ckpt:
+        if not safe and updaterun.safe_point(
+            pids(trainer), updaterun.unrecorded(incomplete, root)
+        ):
             safe = True
             say(
                 "safe point: no trainer runs, every saved checkpoint recorded",
@@ -294,7 +272,7 @@ def switch(
                 for pid in pids(snake, dry=False):
                     os.kill(pid, signal.SIGINT)
                 say("side jobs interrupted (SIGINT to Snakemake)", notes)
-        if safe and not coordinators() and not pids(snake, dry=False):
+        if updaterun.stopped(safe, coordinators(), pids(snake, dry=False)):
             break
         time.sleep(POLL)
     left = updaterun.unrecorded(incomplete, root)
