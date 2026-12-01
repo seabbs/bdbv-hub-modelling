@@ -157,6 +157,14 @@ def test_cli_writes_the_rt_file(tmp_path: Path) -> None:
     path = out / "model-output" / "seabbs-bvdrt" / "2026-11-28-seabbs-bvdrt.csv"
     table = pd.read_csv(path)
     assert len(table) == 2 * 2 * 23
+    assert set(table["target"]) == {"wk R_t"}
+    assert set(table["target_end_date"]) == {"2026-11-21", "2026-11-28"}
+    median = table.loc[
+        (table["location"] == "CD-IT")
+        & (table["target_end_date"] == "2026-11-21")
+        & (table["output_type_id"] == 0.5)
+    ]
+    assert median["value"].tolist() == [1.0]
 
 
 @pytest.fixture
@@ -173,3 +181,46 @@ def test_committed_bvdrt_metadata_is_rendered(tmp_path: Path) -> None:
     assert rendered == (METADATA / "seabbs-bvdrt.yml").read_text()
     assert "10.5281/zenodo.20312758" in rendered
     assert "Sebastian Funk" in rendered
+
+
+def test_a_round_with_no_rt_task_is_an_error() -> None:
+    from bdbvhub.submission.bvdrt import bvd_rt_table
+
+    with pytest.raises(ValueError, match="no wk R_t task"):
+        bvd_rt_table(_long(("2026-10-17",)), TASKS, "2026-10-24")
+
+
+def test_the_hub_checks_fail_an_rt_file_short_of_a_level(
+    tmp_path: Path,
+) -> None:
+    """A negative control: the checks read the Rt rows."""
+    from bdbvhub.submission.bvdrt import MODEL_ID, bvd_rt_table
+    from bdbvhub.submission.hub import write_submission
+
+    rows, _ = bvd_rt_table(
+        _long(("2026-11-21",)), TASKS, "2026-12-05", FORECAST_DATE
+    )
+    rows = rows.loc[rows["output_type_id"] != 0.99]
+    path = write_submission(rows, tmp_path, MODEL_ID)
+    rep = validate_submission(
+        path, Hub.load(RT_ALL), metadata_dirs=[METADATA], skip_window=True
+    )
+    assert rep.failed
+
+
+def test_cli_fails_on_decreasing_quantiles(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from bdbvhub.cli import main
+
+    rt = _long(("2026-11-21",))
+    rt.loc[rt["output_type_id"] == 0.99, "value"] = 0.0
+    rt_file = tmp_path / "rt.csv"
+    rt.to_csv(rt_file, index=False)
+    code = main([
+        "bvd-rt", "--rt-file", str(rt_file), "--tasks", str(TASKS),
+        "--reference-date", "2026-11-28", "--forecast-date", FORECAST_DATE,
+        "--out", str(tmp_path / "out"),
+    ])  # fmt: skip
+    assert code == 1
+    assert "decrease" in capsys.readouterr().err

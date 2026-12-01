@@ -627,15 +627,12 @@ def render_model_metadata(
     }
     if model_version is not None:
         record["model_version"] = model_version
-    for key in (
-        "website_url",
-        "repo_url",
-        "citation",
-        "team_funding",
-        "ensemble_of_hub_models",
-    ):
-        if key in base:
-            record[key] = base[key]
+    for key in ("website_url", "repo_url"):
+        record[key] = base[key]
+    if "citation" in base:
+        record["citation"] = base["citation"]
+    for key in ("team_funding", "ensemble_of_hub_models"):
+        record[key] = base[key]
     return record
 
 
