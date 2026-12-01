@@ -854,8 +854,8 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
         if item is None:
             g.text(
                 x + w + 6,
-                y + 1.5 * h + gap + 2.5,
-                "\u00d7 12",
+                y + 1.5 * h + gap - 2.0,
+                ["\u00d7 12", "layers"],
                 size=SMALL,
                 fill=MUTED,
             )
@@ -1180,23 +1180,6 @@ def panel_e(g: Svg, oy: float) -> float:
                     f'<circle cx="{px:.2f}" cy="{py:.2f}" r="1" '
                     f'fill="{colour}"/>'
                 )
-    ny = gy + 3 * (grh + 2) + 5
-    g.text(
-        x3 + w3 / 2,
-        ny,
-        "Gaussian · Schaake · comonotone",
-        size=SMALL - 1,
-        anchor="middle",
-        fill=MUTED,
-    )
-    g.text(
-        x3 + w3 / 2,
-        ny + 7.5,
-        "picked by energy score",
-        size=SMALL - 1,
-        anchor="middle",
-        fill=MUTED,
-    )
     # Stage 4: country C's trajectories, each its quantiles read at its
     # levels, through the nowcast up to the latest data and the forecast
     # after.
