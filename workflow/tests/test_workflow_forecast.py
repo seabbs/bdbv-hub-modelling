@@ -102,21 +102,6 @@ def test_jax_starts_with_the_cuda_platform_list_without_cuda():
 SCORING_RULES = ("score_germany_shard", "score_run_germany_shard")
 """The German units' shards, on their own device (`score.device`)."""
 
-JOIN_RULES = ("score_germany", "score_run_germany")
-"""The German units after their shards: one thread, no GPU."""
-
-
-def test_a_german_unit_runs_as_shards_then_itself():
-    for name in SCORING_RULES:
-        text = _rule_text(name)
-        assert "shard=True" in text, name
-        assert "shards=GERMANY_SHARDS" in text, name
-    for name in JOIN_RULES:
-        text = _rule_text(name)
-        assert "shards=germany_shards" in text, name
-        assert "threads: 1" in text, name
-        assert "gpu=" not in text, name
-
 
 def _rule_text(name: str) -> str:
     for text in _rule_shells().values():

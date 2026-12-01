@@ -154,16 +154,17 @@ def evaluator_code() -> list[str]:
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
 
 
-def unit_shell(study: str, segment: str = "", shard: bool = False) -> str:
+def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     """Return a unit's shell command, as a rule's `shell:` template.
 
     The unit of `study` caches under {params.cache} as {params.label};
     `segment`, if given, is the run's own checkpoint folder it loads.
     When it starts is the scheduler's: its rule's `resources` (memory,
     GPU) against the machine's (flowlib.machine). A German unit splits
-    its dates over as many worker processes as its rule has threads;
-    with `shard`, only shard {wildcards.shard} of {params.shards} of
-    them (`nowcastgermany.checkpoint.score_shard`).
+    its dates over as many worker processes as its rule has threads.
+    `shard` "each" forecasts only shard {wildcards.shard} of
+    {params.shards} of them; "check" forecasts none and fails if any is
+    not done (`nowcastgermany.checkpoint.score_shard`).
     """
     # The German unit reads the triangle its rule takes as input.
     triangle = (
@@ -171,7 +172,11 @@ def unit_shell(study: str, segment: str = "", shard: bool = False) -> str:
         if study == "germany"
         else ""
     )
-    part = "SCORE_SHARD={wildcards.shard}/{params.shards} " if shard else ""
+    part = {
+        "": "",
+        "each": "SCORE_SHARD={wildcards.shard}/{params.shards} ",
+        "check": "SCORE_SHARD=check ",
+    }[shard]
     return (
         f"mkdir -p {{params.copy_back}} && "
         f"env {{params.env}} {triangle}{part}{EVALUATE} {study} "
@@ -425,9 +430,7 @@ class Scoring:
         """Return the unit's rows folder, which a worker brings back."""
         return lambda wc: f"{self.cache}/{study}/{wc.label}/"
 
-    def unit_shell(
-        self, study: str, segment: str = "", shard: bool = False
-    ) -> str:
+    def unit_shell(self, study: str, segment: str = "", shard: str = "") -> str:
         """Return a unit's shell command (`unit_shell`)."""
         return unit_shell(study, segment, shard)
 

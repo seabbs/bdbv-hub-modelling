@@ -1170,7 +1170,7 @@ def test_a_german_unit_s_shards_and_join_write_what_one_unit_does(
     assert sorted(shards) == sorted(whole)
     assert len(shards) == len(set(shards))
     seen.clear()
-    monkeypatch.delenv(ck.SHARD_ENV)
+    monkeypatch.setenv(ck.SHARD_ENV, ck.CHECK)
     ck.germany_unit(sharded, "n100")
     assert seen == []
     a, b = one / ck.GERMANY_UNIT / "n100", sharded / ck.GERMANY_UNIT / "n100"
@@ -1183,10 +1183,48 @@ def test_a_german_unit_s_shards_and_join_write_what_one_unit_does(
     assert ck.written(a) == ck.written(b)
 
 
-@pytest.mark.parametrize("given", ["3/3", "x/2", "1"])
+@pytest.mark.parametrize("given", ["3/3", "x/2", "1", "checks"])
 def test_a_shard_outside_its_count_is_an_error(
     monkeypatch: pytest.MonkeyPatch, given: str
 ) -> None:
     monkeypatch.setenv(ck.SHARD_ENV, given)
     with pytest.raises(ValueError, match=ck.SHARD_ENV):
         ck.score_shard()
+
+
+def test_a_check_run_fails_on_a_date_its_shards_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    monkeypatch.setenv(ck.SHARD_ENV, "0/2")
+    ck.germany_unit(tmp_path, "n100")
+    seen.clear()
+    monkeypatch.setenv(ck.SHARD_ENV, ck.CHECK)
+    with pytest.raises(RuntimeError, match="not done by its shards"):
+        ck.germany_unit(tmp_path, "n100")
+    assert seen == []
+
+
+def test_a_shard_cleans_dropped_models_from_its_own_dates_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nowcastgermany import evaluation as de
+
+    seen: list = []
+    _unit_stubs(monkeypatch, seen)
+    ck.germany_unit(tmp_path, "n100")
+    config = de.load_germany_config(
+        "packages/nowcastgermany/config/germany.toml"
+    )
+    dates = sorted(de.nowcast_dates(config, held_out=False))
+    root = tmp_path / ck.GERMANY_UNIT / "n100"
+    for d in dates[:2]:
+        (root / ck.WRITTEN_FILE).open("a").write(f"{d}\tdropped\tkey\n")
+        old = pd.read_csv(root / f"{d}.csv.gz")
+        ck._write(old.assign(model="dropped"), root / f"{d}.csv.gz")
+    monkeypatch.setenv(ck.SHARD_ENV, "0/2")
+    ck.germany_unit(tmp_path, "n100")
+    # Its own date is cleaned; the other shard's is left to that shard.
+    assert pd.read_csv(root / f"{dates[0]}.csv.gz").empty
+    assert set(pd.read_csv(root / f"{dates[1]}.csv.gz")["model"]) == {"dropped"}
