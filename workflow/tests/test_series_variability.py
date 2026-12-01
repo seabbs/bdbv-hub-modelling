@@ -34,6 +34,7 @@ def test_steady_growth_gives_its_ratio_and_no_spread():
     assert np.allclose(win["history_sd"], 0)
     stats, _ = sv.series_rows(_long(final, "a"))
     assert stats.loc[0, "iqr_14"] == pytest.approx(0)
+    assert stats.loc[0, "series"] == "/a"
 
 
 def test_windows_need_a_positive_history_and_the_floor():
@@ -52,7 +53,7 @@ def test_a_series_that_turns_varies_more_than_a_steady_one():
     steady = 50 * np.exp(0.005 * t)
     wave = 50 * np.exp(1.5 * np.sin(2 * np.pi * t / 120))
     long = pd.concat([_long(steady, "steady"), _long(wave, "wave")])
-    stats, windows = sv.series_rows(long, prefix="x/")
+    stats, windows = sv.series_rows(long, outbreak="x")
     iqr = stats.set_index("series")["iqr_14"]
     assert iqr["x/wave"] > 10 * max(iqr["x/steady"], 0.01)
     assert set(windows["series"]) == {"x/steady", "x/wave"}
@@ -115,6 +116,44 @@ def test_compare_reads_smooth_histories_from_the_first_source():
     )
     spread = table.loc["iqr_14_q90"] / table.loc["iqr_14_q10"]
     assert spread["other"] > 2 * spread["reference"]
+
+
+def test_spread_is_split_within_and_between_outbreaks():
+    t = np.arange(300)
+
+    def outbreak(name: str, size: float) -> tuple[pd.DataFrame, pd.DataFrame]:
+        # Six series sharing a wave of amplitude `size`, a little apart.
+        return sv.series_rows(
+            pd.concat(
+                _long(
+                    50 * np.exp(size * (1 + 0.05 * i) * np.sin(t / 15)),
+                    f"p{i}",
+                )
+                for i in range(6)
+            ),
+            outbreak=name,
+        )
+
+    one = outbreak("a", 0.5)
+    many = [outbreak(f"o{k}", s) for k, s in enumerate((0.1, 0.5, 2.5))]
+    pooled = (
+        pd.concat([m[0] for m in many], ignore_index=True),
+        pd.concat([m[1] for m in many], ignore_index=True),
+    )
+    table = sv.compare({"one": one, "many": pooled}).set_index("statistic")
+    assert table.loc["outbreaks", "one"] == 1
+    assert table.loc["outbreaks", "many"] == 3
+    # Series differ as much within an outbreak in both, and far more
+    # between the outbreaks of the second.
+    within = table.loc["within_outbreak_sd_log_iqr"]
+    assert within["many"] == pytest.approx(within["one"], rel=0.5)
+    assert table.loc["outbreak_iqr_14_q90", "one"] == pytest.approx(
+        table.loc["outbreak_iqr_14_q10", "one"]
+    )
+    assert (
+        table.loc["outbreak_iqr_14_q90", "many"]
+        > 5 * table.loc["outbreak_iqr_14_q10", "many"]
+    )
 
 
 def test_sims_reads_a_round_and_keeps_delays_for_daily_reports(tmp_path):
