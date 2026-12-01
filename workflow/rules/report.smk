@@ -311,11 +311,13 @@ rule hub_data:
 
 rule delay_reference:
     # The structure of the delays (flowlib.delay_structure) in the German
-    # development half and the BDBV hub's releases, to compare the
-    # simulations' with: in the sim reports and the simulations dashboard.
+    # development half, the BDBV hub's releases and the Sierra Leone Ebola
+    # line list (onset to test), to compare the simulations' with: in the
+    # sim reports and the simulations dashboard.
     input:
         germany=rules.germany_triangle.output,
         hub=rules.hub_data.output,
+        sierra_leone=SIERRA_LEONE_LINELIST,
     output:
         DELAY_REFERENCE,
     log:
@@ -330,7 +332,7 @@ rule delay_reference:
     shell:
         "uv run python workflow/scripts/sim_report.py delays {input.germany} "
         "{params.split} {params.daily} {params.max_delay} {output} "
-        "> {log} 2>&1"
+        "{input.sierra_leone} > {log} 2>&1"
 
 
 rule hub_submissions_table:

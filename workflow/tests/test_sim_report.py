@@ -315,6 +315,58 @@ def test_the_delay_reference_has_germany_and_bdbv(tmp_path):
     json.dumps(got)
 
 
+def _linelist(tmp_path: Path) -> Path:
+    # The Sierra Leone line list as published: two districts, each case
+    # tested 2 days after onset in Bo and 4 in Kenema.
+    days = pd.date_range("2014-06-01", periods=60)
+    rows = [
+        f"{i},*****,30,F,{d:%-d-%b-%y},"
+        f"{d + pd.Timedelta(days=lag):%-d-%b-%y},{district},Chief"
+        for i, (d, (district, lag)) in enumerate(
+            (d, p) for d in days for p in (("Bo", 2), ("Kenema", 4))
+        )
+    ]
+    path = tmp_path / "linelist.csv"
+    path.write_text(
+        "\ufeffID,Name,Age,Sex,Date of symptom onset ,Date of sample tested,"
+        "District,Chiefdom\n" + "\n".join(rows) + "\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_the_sierra_leone_delays_are_onset_to_test_by_district(tmp_path):
+    rows = sr.sierra_leone_delay_rows(_linelist(tmp_path))
+    assert set(rows["stratum"]) == {"Bo", "Kenema"}
+    assert rows["count"].sum() == 120
+    delay = (rows["rep"] - rows["ref"]).dt.days
+    assert set(delay[rows["stratum"] == "Bo"]) == {2}
+    assert set(delay[rows["stratum"] == "Kenema"]) == {4}
+
+
+def test_the_delay_reference_has_sierra_leone_given_its_line_list(tmp_path):
+    dates = pd.date_range("2021-03-01", "2021-06-30").strftime("%Y-%m-%d")
+    tri = tmp_path / "tri.csv"
+    _wide(dates, ["DE", "DE-BY"]).to_csv(tri, index=False)
+    daily = tmp_path / "daily.csv"
+    pd.DataFrame(
+        {"vintage": ["2026-10-01"] * 20 + ["2026-10-08"] * 20,
+         "location": "CD-IT",
+         "onset_date": [str(d.date()) for d in
+                        pd.date_range("2026-09-20", periods=20)] * 2,
+         "observed": [2] * 20 + [3] * 20}
+    ).assign(cutoff=lambda d: d["vintage"]).to_csv(
+        daily, index=False
+    )  # fmt: skip
+    got = sr.delay_reference(tri, "2022-02-10", daily, 42, _linelist(tmp_path))
+    assert set(got) == {"germany", "bdbv", "sierra_leone"}
+    entry = got["sierra_leone"]
+    assert entry["short"] == "SL"
+    assert entry["structure"]["overall"]["mean"] == 3
+    assert "sierra_leone" in sr.REF_STYLES
+    json.dumps(got)
+
+
 def test_the_delay_structure_factors_are_in_the_layers():
     factors = {f for _, _, fs in sr.LAYERS for f in fs}
     for name in (

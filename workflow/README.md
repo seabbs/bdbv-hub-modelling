@@ -362,8 +362,9 @@ Every earlier German date trains, with its target cells on the days the validati
 
 - `realdata_blocks_germany`: the German triangle as available on the last day of the development half (2022-02-09), changes after 80 days left out. Each nowcast date whose truth is at least 40 days old by then (2021-04-20 to 2021-12-03) gives its two German tasks (Germany with its states, Germany with its age groups), as the benchmark builds them (`nowcastgermany.finetune_blocks --realdata`, `<run>/real/germany.pkl`). The window is `[realdata_germany]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
-- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates are not trained on and their loss is the checkpoint's held-out loss.
-- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle`, `hub_data` fetch them).
+- `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), fetched at its pinned commit and checked against its SHA-256 (`sierra_leone_linelist`). Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
+- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's held-out loss.
+- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German, BDBV and Sierra Leone data (`germany_triangle`, `hub_data`, `sierra_leone_linelist` fetch them).
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
 
@@ -430,7 +431,7 @@ Hub reports are not part of `all`.
 - `grid_figures`: each summary's ECDF and the shares of patterns and phases, for the rounds in `rounds`.
 - `sim_report`, `sim_report_run`, `sim_reports`: a round's HTML report, one report of every round in `rounds`, and all of them.
 - `sim_diseases`: the training rounds' ranges against published values by disease (`report/sim-diseases.csv`, an SI table).
-- `delay_reference`: the reporting delays in the German development half and the BDBV hub's releases (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
+- `delay_reference`: the reporting delays in the German development half, the BDBV hub's releases and the Sierra Leone Ebola line list, onset to sample test by district (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
 - `german_report`: a run's checkpoints against zero-shot and randomwalknowcast on the German development half (`<ROOT>/runs/<run>/reports/german/`).
 - `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
@@ -490,7 +491,7 @@ The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `ro
 It summarises each simulation from its first observation draw, with its grid settings, size, delays and weekly counts.
 A batch is summarised once and cached in `<DASHBOARD_ROOT>/dashboard/sims/`.
 The index refreshes every `dashboard.refresh_every` seconds.
-Its delay section compares the simulations with the German and BDBV delays from `delay_reference`.
+Its delay section compares the simulations with the German, BDBV and Sierra Leone delays from `delay_reference`.
 Clicking a level, bin or row filters the page, and a deep dive shows one simulation in detail.
 
 Settings:

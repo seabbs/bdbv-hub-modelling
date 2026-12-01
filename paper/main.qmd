@@ -442,12 +442,17 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **Fine-tuning on real data.**
   - We tested fine-tuning on real data rather than on the simulations every other fine-tuned model uses.
-  - We fine-tuned Chronos-2 on real data, the German development period and the Ebola hub's releases (Fine-tuned on real data (reporting triangle); @fig-design A).
+  - We fine-tuned Chronos-2 on real data, the German development period, the Ebola hub's releases and a line list from the 2014 to 2015 Ebola epidemic in Sierra Leone (Fine-tuned on real data (reporting triangle); @fig-design A).
   - It trained on German nowcast dates from the start of the German data to 26 November 2021, and on the Ebola hub's releases up to {{< meta results.realdata_after >}}.
+  - The Sierra Leone line list holds 8,358 confirmed cases with symptom onset and sample test dates, district, chiefdom, age and sex [@Fang2016].
+    We took the sample test date as the report date and rebuilt each day's release from it.
+    We laid out its strata as the simulation grid lays out a simulated system: chiefdoms within districts, districts by age group, and sexes, each with the country as their total.
+    We cut blocks from them as from the simulations, at every day with daily releases and at every seventh day with weekly releases, with each block's layout drawn at the grid's shares and each step's count 40 days later as the target.
   - We trained over as many passes through the real data as give the same number of training steps as the simulated fine-tune at its last checkpoint, with a maximum of 20, and the learning rate falling linearly to zero.
-  - We held out the last 7 German nowcast dates, 27 November to 3 December 2021, for validation, and no Ebola releases, as the Ebola data are few.
+  - We held out the last 7 German nowcast dates, 27 November to 3 December 2021, and the last 8 weeks of Sierra Leone nowcast dates, 13 May to 7 July 2015, for validation, and no Ebola hub releases, as they are few.
     Their loss chose the reported checkpoint as for every run.
-  - Training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
+  - Sierra Leone blocks before the validation weeks whose targets reached the days the validation targets depend on were left out, so training ended at 28 February 2015.
+  - German training targets on the validation targets' reference dates were masked out of the loss, so no validation target was trained on.
   - The German test period, from 10 February 2022, was not trained on.
   - Unlike the other analyses, we scored it on the case studies only, on the German test period and on the Ebola rounds after its last training release.
 
@@ -500,6 +505,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Development checks.**
   - For each version we fine-tuned on its training simulations, and checked the nowcasts and scores on its validation simulations and on the German development period, using our simulation and fine-tuning dashboards (Methods, Implementation; Supporting Information, *Checkpoint curve*).
   - We compared the summary statistics of each version's simulations with the German development period and with published ranges for other diseases.
+  - In the simulation reports and dashboard we also compared the structure of the simulated reporting delays with that of the German development period, the Ebola hub's releases and the onset to sample test delays by district in the Sierra Leone line list [@Fang2016].
   - The checks on the simulations themselves are in the Supporting Information (*Grid settings and checks*).
 
 - **An example from the German development period.**
