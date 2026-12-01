@@ -58,7 +58,6 @@ from paperfigs.results import (
 from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
-    HUB_OURS,
     OURS,
     VARIANTS,
     hub_figure,
@@ -152,27 +151,10 @@ FIGURES: Final[dict[str, dict[str, tuple[str, ...]]]] = {
 }
 """Figure names of each study, for the main text and the SI.
 
-`results` shows our models' forecasts against the truth over their scores
-(`paperfigs.results.ours_results`), and a case study's `hub` every hub
-model with the random walk nowcast and the fine-tuned model, scored as
-that hub did (`paperfigs.results.hub_results`): Germany by WIS on common
-forecasts, Ebola by the fair CRPS of the sample trajectories in a
-pairwise comparison, with the forecasts of `HUB_DRAWN` against the
-truth. Both show both of the study's chunks (`paperfigs.rows.CHUNKS`),
-one empty until the run has it. In the SI, as grids of model rows
-(`paperfigs.rows`): `si-results-development` and a case study's
-`si-hub-development` show the development chunks in every run;
-`si-decomposition-<chunk>` shows one chunk with the relative WIS stacked
-from its parts; `si-variants` shows the variants of our models;
-Germany's `si-hub-pairwise` checks the hub figure by pairwise relative
-skill, as the German hub's appendix did; and the Ebola study's
-`si-hub-energy` scores the models' sample trajectories jointly over
-places by the fair energy score (`paperfigs.rows.joint_figure`)."""
-
-HUB_DRAWN: Final = ("hub_ensemble", *HUB_OURS)
-"""The models whose forecasts the Ebola `hub` figure draws unless the
-config's `nowcasts.hub_drawn` names others: the hub's ensemble and ours.
-Those without scores are left out."""
+`results` is `paperfigs.results.ours_results` and a case study's `hub`
+`paperfigs.results.hub_results`; both show both of the study's chunks
+(`paperfigs.rows.CHUNKS`), one empty until the run has it. The SI
+figures are named for what they show and drawn by `_figures`."""
 
 PLACE_NAMES: Final[dict[str, Mapping[str, str]]] = {"germany": STATES}
 """Display names of the locations the forecast panels show, by study."""
@@ -461,13 +443,14 @@ def _hub_results(
 
     Germany by WIS, as its hub scored. A study in `FAIR_STUDIES` by the
     fair CRPS of the draws, empty without them, with the forecasts of the
-    drawn models (`HUB_DRAWN`) in the first chunk's shown places: each
+    models the config's `nowcasts.hub_drawn` names (the hub's ensemble
+    and ours), in the first chunk's shown places: each
     chunk's latest round they share (`paperfigs.results.pick_rounds`).
     """
     if study not in FAIR_STUDIES:
         return hub_results(scores, **parts)
     fair = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
-    drawn = list(nowcasts.get("hub_drawn", {}).get(study, HUB_DRAWN))
+    drawn = list(nowcasts["hub_drawn"][study])
     every = drop_checkpoints(forecasts)
     places = next((rows for rows in series.values() if rows), [])
     rounds = pick_rounds(
@@ -887,7 +870,7 @@ def score_tables(
             scores, [*period, "location", "stratum"], baseline
         ),
         main_dir / f"{study}-breakdown.csv": key_breakdown(levels, study),
-        main_dir / f"{study}-scored.csv": _scored(every, baseline),
+        main_dir / f"{study}-scored.csv": _scored(scores, baseline),
         si_dir / f"{study}-scores-by-level.csv": levels,
     }
     if study == "synthetic":

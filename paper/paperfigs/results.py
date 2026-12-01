@@ -18,8 +18,8 @@ development build shows where the held-out part will go.
   relative score overall and by level and coverage as markers, filled
   for the first chunk and open for the second, and the relative score by
   horizon. With forecasts, the models in `drawn` (the hub's ensemble and
-  ours) are drawn against the truth for a few places at one horizon, as
-  dodged nested intervals (Bracher et al. 2021, Nat Commun, Fig 2).
+  ours) are drawn against the truth for a few places, as dodged nested
+  intervals (Bracher et al. 2021, Nat Commun, Fig 2).
 
 Nothing is written inside a figure but panel letters, short panel and
 axis labels and the chunk names.
@@ -739,7 +739,8 @@ def _score_row(
     ax.tick_params(axis="x", length=0)
 
 
-def _key(fig: Figure, handles: Sequence, ncol: int) -> None:
+def _legend_below(fig: Figure, handles: Sequence, ncol: int) -> None:
+    """Draw the figure's one legend, of line and fill styles, at its foot."""
     fig.legend(
         handles=list(handles),
         loc="lower center",
@@ -1027,7 +1028,7 @@ def ours_results(
     ]
     if any(ln.get_gid() == "latest" for ax in fig.axes for ln in ax.lines):
         handles.insert(1, Line2D([], [], **_LATEST, label="Latest data"))
-    _key(fig, handles, ncol=4)
+    _legend_below(fig, handles, ncol=4)
     return fig
 
 
@@ -1548,5 +1549,5 @@ def hub_results(
         ]
         if any(ln.get_gid() == "latest" for ax in fig.axes for ln in ax.lines):
             handles.insert(3, Line2D([], [], **_LATEST, label="Latest data"))
-    _key(fig, handles, ncol=len(handles))
+    _legend_below(fig, handles, ncol=len(handles))
     return fig
