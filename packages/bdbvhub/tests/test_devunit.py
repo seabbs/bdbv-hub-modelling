@@ -347,12 +347,12 @@ def test_skill_stacks_each_checkpoint_under_its_label(tmp_path, monkeypatch):
     ckpt = _folder(tmp_path, "ck", ("foundation",))
     tasks = [SimpleNamespace(vintage=v) for v in ("2026-10-24", "2026-11-01")]
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda data, config: (tasks, None, None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, None, None, None)
     )
-    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda conf, t: 42)
+    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda *_: 42)
     seen = {}
 
-    def score(tasks_, daily, target, run, truth_delay):
+    def score(tasks_, _daily, _target, run, **_):
         seen["tasks"] = [t.vintage for t in tasks_]
         seen["models"] = set(run.samples["model"])
         rows = [
@@ -387,13 +387,13 @@ def test_skill_with_nothing_scored_is_empty(tmp_path, monkeypatch):
 
     ref = _folder(tmp_path, "ref", ("randomwalknowcast",))
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda data, config: ([], None, None, None)
+        ftcheck, "release_tasks", lambda *_: ([], None, None, None)
     )
-    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda conf, t: 42)
+    monkeypatch.setattr(nowcast, "resolve_truth_delay", lambda *_: 42)
     monkeypatch.setattr(
         nowcast,
         "score_releases",
-        lambda *a, **k: SimpleNamespace(scores=pd.DataFrame()),
+        lambda *_, **__: SimpleNamespace(scores=pd.DataFrame()),
     )
     got = devunit.skill([ref], {}, "data")
     assert got.empty
@@ -410,19 +410,19 @@ def test_the_check_forecasts_no_release_of_the_test_part(tmp_path, monkeypatch):
         for v in ("2026-10-24", "2026-11-01")
     ]
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda data, config: (tasks, None, None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, None, None, None)
     )
-    monkeypatch.setattr(ftcheck, "check_model", lambda name, ck: object())
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
     made = []
     monkeypatch.setattr(
         ftcheck,
         "_release_part",
-        lambda where, task, target, model: made.append(task.vintage) or where,
+        lambda where, task, *_: made.append(task.vintage) or where,
     )
     monkeypatch.setattr(
         ftcheck.ReleaseForecasts,
         "read",
-        classmethod(lambda cls, parts: SimpleNamespace(write=lambda out: None)),
+        classmethod(lambda *_: SimpleNamespace(write=lambda *_: None)),
     )
     ftcheck.forecast("m", "data", tmp_path / "out", before="2026-11-07")
     assert made == ["2026-10-24"]

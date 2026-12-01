@@ -1,12 +1,7 @@
-"""The fine-tuning workflow scores the Ebola hub's development rounds.
+"""The fine-tuning workflow scores and shows the Ebola development rounds.
 
-As it scores the German development half: the random walk nowcast,
-zero-shot Chronos-2 on both inputs (the reporting triangle and complete
-counts) and each saved checkpoint of each run, on the hub's targets
-with the 42-day truth, shown in the dashboard beside Germany with each
-checkpoint's pairwise relative skill. Every hub round so far is
-development; the test part, from the round `heldout.ebola_from` names,
-is never forecast, scored or shown.
+The test part, from the round `heldout.ebola_from` names, is never
+forecast, scored or shown.
 """
 
 import copy

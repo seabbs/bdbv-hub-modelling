@@ -1,30 +1,13 @@
-"""Ebola development scores for the fine-tuning dashboard.
+"""Ebola development forecasts and skill for the fine-tuning dashboard.
 
-The fine-tuning workflow scores each run's saved checkpoints on the
-Ebola hub's development rounds beside the random walk nowcast and
-zero-shot Chronos-2, as it scores the German development half. The
-forecasts are the BDBV check's (`bdbvhub.ftcheck.forecast`): every
-release with a later one, one model to a folder. From those:
-
-- `development`: the releases of rounds before the test part's first
-  round (`heldout.ebola_from` in paper/workflow/config.yaml), every
-  release while it is unset.
-- `unit_rows`, `write_unit`, `unit`: each forecast as the dashboard's
-  quantile files (`flowlib.dashboard.nowcasts`), one file a release, on
-  the hub's targets (weeks -4 to +3 from the release's round), each week
-  against its truth: the first release at least `truth_delay` days after
-  it ends (packages/nowcastbdbv/config/backtest.toml, 42 days).
-- `skill_rows`, `skill`: each model's and checkpoint's pairwise relative
-  CRPS and log CRPS on the forecasts it shares with the others
-  (`nowcasteval.scoring.pairwise_skill`), scaled to the random walk
-  nowcast, over every place and by level.
-
-No release of the test part is written or scored.
+Turns the BDBV check's forecast folders (`bdbvhub.ftcheck.forecast`) into
+the dashboard's quantile files and pairwise relative skill tables (see
+workflow/README.md, "Ebola development rounds"). No release of the test
+part (`heldout.ebola_from`) is written or scored.
 """
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Final
@@ -32,6 +15,8 @@ from typing import Final
 import numpy as np
 import pandas as pd
 
+from nowcasteval.nowcast import ReleaseForecasts
+from nowcastutils.base import ForecastTask
 from nowcastutils.dates import reference_date_for_vintage
 
 __all__ = [
@@ -40,6 +25,7 @@ __all__ = [
     "TRUTH_FILE",
     "UNIT",
     "development",
+    "development_tasks",
     "first_release",
     "relabel",
     "round_of",
@@ -51,14 +37,13 @@ __all__ = [
 ]
 
 UNIT: Final = "ebola-hub"
-"""The Ebola units' folder in a scoring cache, as the German units'
-`germany-days`."""
+"""The Ebola units' folder in a scoring cache."""
 TARGET: Final = "weekly"
 """The dashboard's target name for the hub's weekly counts."""
 QUANTILES: Final = (0.025, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.975)
 """The dashboard's seven levels and the 90% interval's ends."""
 TRUTH_FILE: Final = "truth.csv.gz"
-"""The truth context beside a unit's label folders, as the German units'."""
+"""The truth context beside a unit's label folders."""
 HORIZONS: Final = (-4, 3)
 """The hub's horizons, weeks from a round's reference date."""
 LEVELS: Final = {0: "national", 1: "provinces"}
@@ -106,41 +91,47 @@ def development(releases: Iterable[str], before: str | None) -> list[str]:
     return [r for r in releases if before is None or round_of(r) < str(before)]
 
 
+def development_tasks(
+    tasks: Sequence[ForecastTask], before: str | None
+) -> list[ForecastTask]:
+    """Return the tasks whose release (`vintage`) is `development`."""
+    keep = set(development([t.vintage for t in tasks], before))
+    return [t for t in tasks if t.vintage in keep]
+
+
+def hub_weeks(
+    frame: pd.DataFrame,
+    before: str | None = None,
+    horizons: tuple[int, int] = HORIZONS,
+) -> pd.DataFrame:
+    """Return the rows of development releases on the hub's horizons.
+
+    `frame` has `origin` (a release) and `target_end_date`; a row is kept
+    when its week is `horizons` weeks from its release's round.
+    """
+    f = frame.astype({"origin": str, "target_end_date": str})
+    f = f.loc[f["origin"].isin(development(f["origin"].unique(), before))]
+    rounds = {o: pd.Timestamp(round_of(o)) for o in f["origin"].unique()}
+    week = pd.to_datetime(f["target_end_date"])
+    ahead = (week - f["origin"].map(rounds)).dt.days // 7
+    kept: pd.DataFrame = f.loc[ahead.between(*horizons)]
+    return kept
+
+
 def unit_rows(
     samples: pd.DataFrame,
     truth: pd.DataFrame,
     before: str | None = None,
     horizons: tuple[int, int] = HORIZONS,
 ) -> pd.DataFrame:
-    """Return forecasts as the dashboard's quantile rows.
+    """Return `ReleaseForecasts.samples` as the dashboard's quantile rows.
 
-    Parameters
-    ----------
-    samples : pandas.DataFrame
-        `ReleaseForecasts.samples`: `model`, `origin`, `location`,
-        `target_end_date`, `sample` and `value`.
-    truth : pandas.DataFrame
-        Each week's truth (`nowcasteval.nowcast.rolling_truth`):
-        `location`, `target_end_date`, `truth` and `truth_vintage`.
-    before : str, optional
-        The test part's first round; releases of it and later are left
-        out (`development`).
-    horizons : tuple of int
-        The hub's first and last week from a release's round.
-
-    Returns
-    -------
-    pandas.DataFrame
-        `COLUMNS`: one row per model, release, place, week and level of
-        `QUANTILES` (as text, `0.025`), the horizon in days from the
-        release, and the truth where a release has reached it.
+    One row per model, release, place, week and level of `QUANTILES`
+    (as text), with the horizon in days from the release and the week's
+    truth (`nowcasteval.nowcast.rolling_truth`) where a release has
+    reached it.
     """
-    s = samples.astype({"origin": str, "target_end_date": str})
-    s = s.loc[s["origin"].isin(development(s["origin"].unique(), before))]
-    rounds = {o: pd.Timestamp(round_of(o)) for o in s["origin"].unique()}
-    week = pd.to_datetime(s["target_end_date"])
-    ahead = (week - s["origin"].map(rounds)).dt.days // 7
-    s = s.loc[ahead.between(*horizons)]
+    s = hub_weeks(samples, before, horizons)
     keys = ["model", "origin", "location", "target_end_date"]
     q = s.groupby(keys)["value"].quantile(np.array(QUANTILES)).reset_index()
     q = q.rename(columns={f"level_{len(keys)}": "quantile"})
@@ -198,32 +189,17 @@ def skill_rows(
 ) -> pd.DataFrame:
     """Return each model's pairwise relative skill, overall and by level.
 
-    Parameters
-    ----------
-    scores : pandas.DataFrame
-        Complete-week scores (`score_releases`): `model`, the `MATCH`
-        columns and the `METRICS`.
-    reference : str
-        The model the skills are scaled to.
-    before, horizons
-        As for `unit_rows`.
-
-    Returns
-    -------
-    pandas.DataFrame
-        `level` (`all`, `national`, `provinces`), `model`, `rel_crps`,
-        `rel_log_crps`, the mean `crps` and `log_crps`, `n` (the model's
-        forecasts) and its `first_origin` and `last_origin`.
+    `scores` are complete-week scores (`score_releases`). Rows are by
+    `level` (`all`, `national`, `provinces`) and `model`: `rel_crps` and
+    `rel_log_crps` scaled to `reference` on shared forecasts, the mean
+    scores, `n` forecasts and the first and last release.
     """
     from nowcasteval.scoring import pairwise_skill
 
-    s = scores.astype({"origin": str, "target_end_date": str})
-    s = s.loc[s["origin"].isin(development(s["origin"].unique(), before))]
-    rounds = {o: pd.Timestamp(round_of(o)) for o in s["origin"].unique()}
-    ahead = (
-        pd.to_datetime(s["target_end_date"]) - s["origin"].map(rounds)
-    ).dt.days // 7
-    s = s.loc[ahead.between(*horizons)]
+    first = ["level", "model", *(f"rel_{m}" for m in METRICS)]
+    if scores.empty:
+        return pd.DataFrame(columns=first)
+    s = hub_weeks(scores, before, horizons)
     s = s.assign(level=_level(s["location"])).dropna(subset=["level"])
     parts = []
     for level, part in [("all", s), *s.groupby("level")]:
@@ -244,28 +220,26 @@ def skill_rows(
             ]
         )
         parts.append(got.reset_index().assign(level=level))
-    if not parts:
-        return pd.DataFrame(columns=["level", "model", "rel_crps"])
     out = pd.concat(parts, ignore_index=True)
-    first = ["level", "model", *(f"rel_{m}" for m in METRICS)]
     table: pd.DataFrame = out.reindex(
         columns=first + [c for c in out.columns if c not in first]
     )
     return table
 
 
-def relabel(run, name: str):  # type: ignore[no-untyped-def]
+def relabel(run: ReleaseForecasts, name: str) -> ReleaseForecasts:
     """Return a model folder's forecasts with every model named `name`.
 
-    A checkpoint's folder holds `foundation` (or its layout's model);
-    named by its run and size, checkpoints are told apart when scored
-    together.
+    So checkpoints, each `foundation` in its folder, are told apart when
+    scored together.
     """
-    tables = {f.name: getattr(run, f.name) for f in dataclasses.fields(run)}
-    for key, table in tables.items():
-        if isinstance(table, pd.DataFrame) and "model" in table:
-            tables[key] = table.assign(model=name)
-    return dataclasses.replace(run, **tables)
+    tables = {n: getattr(run, n) for n in ReleaseForecasts._NAMES}
+    return ReleaseForecasts(
+        **{
+            n: t.assign(model=name) if "model" in t else t
+            for n, t in tables.items()
+        }
+    )
 
 
 def _truth(data: Path | str, config: Path | str) -> pd.DataFrame:
@@ -286,28 +260,12 @@ def unit(
     before: str | None = None,
     config: Path | str | None = None,
 ) -> list[Path]:
-    """Write the dashboard's unit of model folders `parts` to `out`.
+    """Write model folders `parts` as a label's unit `out` (`write_unit`).
 
-    Parameters
-    ----------
-    parts : sequence of pathlib.Path or str
-        Model folders of `bdbvhub.ftcheck.forecast`.
-    data : pathlib.Path or str
-        The tidy hub data.
-    out : pathlib.Path or str
-        The label's folder, `<cache>/ebola-hub/<label>`.
-    before : str, optional
-        The test part's first round (`development`).
-    config : pathlib.Path or str, optional
-        The backtest config, for the truth delay.
-
-    Returns
-    -------
-    list of pathlib.Path
-        The files written.
+    `data` is the tidy hub data; `config` the backtest config giving the
+    truth delay.
     """
     from bdbvhub.ftcheck import BACKTEST_CONFIG
-    from nowcasteval.nowcast import ReleaseForecasts
 
     truth = _truth(data, config or BACKTEST_CONFIG)
     run = ReleaseForecasts.read([Path(p) for p in parts])
@@ -322,58 +280,31 @@ def skill(
     before: str | None = None,
     config: Path | str | None = None,
 ) -> pd.DataFrame:
-    """Score reference and checkpoint folders together, pairwise.
+    """Score reference folders `parts` and `checkpoints` together.
 
-    Parameters
-    ----------
-    parts : sequence of pathlib.Path or str
-        The reference models' folders.
-    checkpoints : mapping of str to pathlib.Path or str
-        Each checkpoint's folder by the name its rows take.
-    data, before, config
-        As for `unit`.
-    reference : str
-        The model the skills are scaled to.
-
-    Returns
-    -------
-    pandas.DataFrame
-        `skill_rows`.
+    Each checkpoint's folder is named by its key; see `skill_rows`.
     """
     from bdbvhub.ftcheck import BACKTEST_CONFIG, release_tasks
-    from nowcasteval.nowcast import (
-        ReleaseForecasts,
-        resolve_truth_delay,
-        score_releases,
-    )
+    from nowcasteval import nowcast
 
     tasks, target, daily, conf = release_tasks(data, config or BACKTEST_CONFIG)
-    keep = set(development([t.vintage for t in tasks], before))
-    tasks = [t for t in tasks if t.vintage in keep]
     folders = [ReleaseForecasts.read([Path(p) for p in parts])] + [
         relabel(ReleaseForecasts.read([Path(p)]), name)
         for name, p in checkpoints.items()
     ]
-    run = dataclasses.replace(
-        folders[0],
+    run = ReleaseForecasts(
         **{
-            f.name: pd.concat(
-                [getattr(r, f.name) for r in folders], ignore_index=True
-            )
-            for f in dataclasses.fields(folders[0])
-        },
+            n: nowcast.stack_parts([getattr(r, n) for r in folders])
+            for n in ReleaseForecasts._NAMES
+        }
     )
-    result = score_releases(
-        tasks,
+    scores = nowcast.score_releases(
+        development_tasks(tasks, before),
         daily,
         target,
         run,
-        truth_delay=resolve_truth_delay(conf, target),
-    )
-    scores = result.scores
-    if scores.empty:
-        empty = pd.DataFrame(columns=[*MATCH, "model", *METRICS])
-        return skill_rows(empty, reference)
-    return skill_rows(
-        scores.loc[scores["target"] == "complete"], reference, before
-    )
+        truth_delay=nowcast.resolve_truth_delay(conf, target),
+    ).scores
+    if not scores.empty:
+        scores = scores.loc[scores["target"] == "complete"]
+    return skill_rows(scores, reference, before)
