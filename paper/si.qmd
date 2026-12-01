@@ -26,10 +26,8 @@ One SI section per paper section.
 
 ### Foundation model
 
-::: {.callout-note title="Plan"}
 - We describe how Chronos-2 works, with a schematic.
 - Key references: [@Ansari2025].
-:::
 
 #### Group attention
 
@@ -134,7 +132,6 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 ### Synthetic data generation
 
-::: {.callout-note title="Plan"}
 - **The layers.**
   - We describe the simulation in five layers: infections, observation, reporting delays, the reporting system, and strata and aggregation.
   - Layer 1 is the epidemic setting, and layers 2 to 5 are the delays and surveillance quirks fine-tuning teaches.
@@ -156,11 +153,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - The reporting step is part of the same model and gives counts by reference and report date as epinowcast's observation model does [@abbottepinowcast].
   - We test the simulator by calling epinowcast, EpiNow2 [@EpiNow2] and primarycensored [@abbottprimarycensored] directly and comparing the outputs, with delay distributions matched to primarycensored's discretisation.
   - Key references: [@abbottepinowcast; @lison2024; @Park2024; @abbottprimarycensored].
-:::
 
 #### Layer 1: infections
 
-::: {.callout-note title="Plan"}
 - **What the layer simulates.**
   - We simulate infections in each place and age group by a renewal process with susceptible depletion, and strata infect one another through a mixing matrix.
   - R(t) follows one of the transmission paths (growth, decline, flat, a sharp or gradual rise and fall, a fall and rise, oscillating and several waves).
@@ -175,11 +170,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Figure (planned): "Layer 1, infections. One panel per transmission path: daily infections of one simulated outbreak, with R(t) and effective R below."
   - Table (planned): "Layer 1, sampling distributions of the infection settings, each with its reason."
   - @fig-sim-layer-infections summarises the layer across the training simulations (*Summary statistics by layer*).
-:::
 
 #### Layer 2: observation
 
-::: {.callout-note title="Plan"}
 - **Reference events and ascertainment.**
   - We turn infections into reference events, such as symptom onsets, tests or admissions, after a delay drawn as a discretised gamma, as in the renewal model.
   - We ascertain a share of the reference events as cases.
@@ -196,11 +189,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Figure (planned): "Layer 2, observation. Infections of one simulated outbreak against its expected and observed cases by reference date, for short and long infection-to-reference delays, low and high ascertainment, and Poisson and NB1 noise."
   - Table (planned): "Layer 2, sampling distributions of the observation settings, each with its reason."
   - @fig-sim-layer-observation summarises the layer across the training simulations (*Summary statistics by layer*).
-:::
 
 #### Layer 3: reporting delays
 
-::: {.callout-note title="Plan"}
 - **The reporting delay.**
   - We report cases by reference and report date through a reporting delay hazard, as epinowcast's observation model does.
   - The reporting delay has a drawn family and mean, and differs between places and age groups.
@@ -217,11 +208,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Figure (planned): "Layer 3, reporting delays. The mean reporting delay by reference date for each kind of delay change."
   - Table (planned): "Layer 3, sampling distributions of the reporting delay settings, each with its reason."
   - @fig-sim-layer-delays summarises the layer across the training simulations, with the delay distributions drawn across the grid (*Summary statistics by layer*).
-:::
 
 #### Layer 4: the reporting system
 
-::: {.callout-note title="Plan"}
 - **Report days and weekday effects.**
   - Cases are reported every day in 45% of simulations, on weekdays only in a quarter, on two or three fixed weekdays in 15% and on one day a week in 15%, with the days drawn.
   - In half of the simulations reporting every day, the chance of reporting varies by report weekday.
@@ -247,11 +236,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Figure (planned): "Layer 4, the reporting system and revisions. One outbreak through each quirk (every day, weekdays only, fixed days, one day a week, backlog, outage and revisions): final counts against the counts reported by the nowcast date."
   - Table (planned): "Layer 4, sampling distributions of the reporting system settings, each with its reason."
   - @fig-sim-layer-reporting summarises the layer across the training simulations (*Summary statistics by layer*).
-:::
 
 #### Layer 5: strata and aggregation
 
-::: {.callout-note title="Plan"}
 - **Places and age groups.**
   - We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
   - Places nest in one to three levels below the country, crossed with age groups, and R(t), mixing and delays share structure within a region.
@@ -268,16 +255,13 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Figure (planned): "Layer 5, strata and aggregation. One simulated system: leaf series, group totals and the national series, with one aggregate that does not add up and the leaves' partially pooled reporting delays."
   - Table (planned): "Layer 5, sampling distributions of the strata and aggregation settings, each with its reason."
   - @fig-sim-layer-strata summarises the layer across the training simulations (*Summary statistics by layer*).
-:::
 
 #### All layers
 
-::: {.callout-note title="Plan"}
 - **All layers.**
   - We combine the five layers in every simulation.
   - Figure (planned): "All layers combined. Sample simulations across the grid's settings, each with its final counts and counts reported by the nowcast date, and a strip of the mean reporting delay over time."
   - The main text figure compares the grid's summaries with the German development period.
-:::
 
 #### Grid settings and checks
 
@@ -309,10 +293,8 @@ The Ebola study's development rounds are the hub's rounds before the fine-tuned 
 
 ### Fine-tuning
 
-::: {.callout-note title="Plan"}
 - We describe how LoRA works, with a schematic, and give every setting of the fine-tune.
 - Key references: [@Hu2021].
-:::
 
 #### LoRA
 
@@ -406,7 +388,6 @@ The layouts of the training blocks and their shares.
 - Non-summing parents apply only where a block holds both the country and its places.
 - @tbl-block-combinations gives the realised share of each combination.
 
-::: {.callout-note title="Plan"}
 - No training block is skipped, as dropping large systems would bias training towards small ones.
 - Each training block is a view of the simulated system that fits the largest block that trains in memory, chosen by rule and never by dropping leaves.
 - A system that fits is trained whole.
@@ -414,7 +395,6 @@ The layouts of the training blocks and their shares.
 - A block can also be a subtree, one region with its places and ages and the region's total at the top.
 - A simulation can give several views.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
-:::
 
 - A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the truth at $T$ (*Loss*).
 - The blocks with more than one series have as targets every level of their system.
@@ -445,12 +425,10 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run, so no block is dropped.
 - A machine with more GPU memory can raise the block limit, which changes the trained model.
 
-::: {.callout-note title="Plan"}
 - A table lists the trainer's memory and speed settings at the values the paper run used, read from the workflow configuration.
 - A machine can override them for its own runs, and the table gives the committed defaults.
 - The threshold above which a block's activations are recomputed rather than stored changes only memory and speed, not the trained model.
 - The number of series in a step changes the recipe, as it sets how many blocks each gradient step averages over.
-:::
 
 #### Monitoring fine-tuning
 
@@ -797,11 +775,9 @@ The main priors of the renewal models.
 
 ### Scoring
 
-::: {.callout-note title="Plan"}
 - We describe the scores and check them against scoringutils.
 - We compute the WIS directly from the quantiles, as the weighted interval scores and the absolute error of the median.
 - Key references: [@bosse2022scoringutils; @jordanEvaluatingProbabilisticForecasts2019; @zanetta_scoringrules_2024].
-:::
 
 We score quantiles with WIS, split into dispersion, overprediction and underprediction [@bracherEvaluatingEpidemicForecasts2021], and, for the Ebola hub, samples with the fair CRPS.
 For a forecast of $m$ samples $x_1, \dots, x_m$ and an observation $y$, the fair CRPS is
@@ -818,11 +794,9 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 
 ### Ebola forecast layout
 
-::: {.callout-note title="Plan"}
 - The main text gives the active and by-province forecasts and the rule for active zones (Methods, *Case study 2*).
 - The threshold and both windows are set in the workflow configuration.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
-:::
 
 ### Correlated trajectories
 
@@ -849,7 +823,6 @@ The shrinkage only guards thin windows (@tbl-tuned-choices).
 We compare `randomwalknowcast` with no pairing, keeping the sample indices the model gave, and with the rolling $\rho_p$.
 We score the country and each province by the CRPS and 90% coverage, and each level's places and weeks as one vector by the energy score [@Gneiting2008] on $\log(x + 1)$ counts.
 
-::: {.callout-note title="Plan"}
 - The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.
 - At each forecast it picks its copula as in the main text (Figure 1E).
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
@@ -860,7 +833,6 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - We score the national level, the provinces and the zones apart: the energy score over each level's places and all weeks, on counts and on $\log(x + 1)$ counts, and the CRPS and 90% coverage of each place's sum over its nowcast weeks ($h \le 0$), averaged within the level.
 - We score trajectories for the Ebola hub only.
 - Ebola trajectory scores use the same truth as every other Ebola score (main text, *Case study 2: Ebola forecasting hub*).
-:::
 
 ### Choices tuned on development data
 
@@ -880,24 +852,19 @@ Choices tuned on development data, with their values and the data they were set 
 
 ### Implementation
 
-::: {.callout-note title="Plan"}
 - We used Python, PyTorch, chronos-forecasting, PEFT for LoRA, PyRenew and numpyro for simulation, and scoringrules for scoring, checked against scoringutils.
 - A Snakemake workflow runs the evaluation from the raw data to every figure and table.
-:::
 
 ## Results
 
-::: {.callout-note title="Plan"}
 - We break down each case study's scores by location and horizon.
 - For Germany we also score our models' forecasts up to 4 weeks after the nowcast date, which the hub did not ask for.
 - We show each case study's WIS over time.
-:::
 
 ### Simulated outbreaks
 
 #### Summary statistics by layer
 
-::: {.callout-note title="Plan"}
 - **Layer 1, infections.**
   - @fig-sim-layer-infections summarises the infections across the training simulations, from the renewal process with susceptible depletion, the transmission paths and shifts in R(t), immune escape, imports and the generation time mean (*Layer 1: infections*).
 
@@ -912,7 +879,6 @@ Choices tuned on development data, with their values and the data they were set 
 
 - **Layer 5, strata and aggregation.**
   - @fig-sim-layer-strata summarises the places and age groups, how they nest and interact, and whether aggregates are exact sums of their strata (*Layer 5: strata and aggregation*).
-:::
 
 ::: {#fig-sim-layer-infections}
 ![](build/figures/si/sim-layer-infections.png)
@@ -950,13 +916,11 @@ Layer 5, strata and aggregation: summary statistics across the training simulati
 
 #### Realism checks against the German development period
 
-::: {.callout-note title="Plan"}
 - **Reporting delays.**
   - We recheck the delay comparison below with the wider delay prior, against the German delay truncated at 40 days, as the German target needs.
 
 - **Other diseases.**
   - @tbl-sim-diseases gives the published ranges for other diseases against the simulations, which the main text figure does not show.
-:::
 
 Simulated delays are shorter than the German data's, whose 99% point is {{< meta evidence.realism.delay_q99.Germany_states >}} days against {{< meta evidence.realism.delay_q99.sim_q95 >}} at the 95% point of the simulations.
 
@@ -1170,12 +1134,10 @@ German nowcast hub scores by target and level, with WIS, coverage and the number
 
 ### Ebola hub submissions
 
-::: {.callout-note title="Plan"}
 - Active zones have forecasts from both the active and the by-province blocks.
 - We compare their scores pairwise on the same zones and weeks, as WIS on natural and log scales by horizon.
 - This shows what the active block adds for a zone over its province's block.
 - The hub model `seabbs-renewal` (Renewal model) scored [X] against the other hub submissions, and submitted `renewalbvd` in [X] of [X] rounds.
-:::
 
 ::::: {.content-visible when-meta="results.ebola.shown"}
 
@@ -1423,14 +1385,12 @@ Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws 
 
 ### Renewal model variants
 
-::: {.callout-note title="Plan"}
 - We score `renewal`, `renewalbvd` and `renewalsp` on every Ebola hub round from the forecasts our weekly hub submission workflow made each round (Renewal model).
 - Each round's submission under `seabbs-renewal` is the variant the submission ledger names, and the other two are the forecasts the workflow stored for that round.
 - `renewalbvd` against `renewal` shows whether stabilising with BVDOutbreakSize's reproduction number estimates improved the forecasts [@BVDOutbreakSize].
 - `renewal` against `renewalsp` shows what pooling and transmission between places add.
 - We compare them by pairwise relative skill on the forecasts each pair shares, with WIS on the natural and log scales, for the country, provinces and zones apart, as in the Ebola case study.
 - Nationally, `renewalbvd` scored [X] relative to `renewal`, and `renewal` [X] relative to `renewalsp` (@tbl-renewal-variants).
-:::
 
 ::: {#tbl-renewal-variants}
 {{< include build/tables/si/renewal-variants.md >}}
