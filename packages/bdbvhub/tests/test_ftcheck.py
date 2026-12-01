@@ -298,7 +298,7 @@ def test_a_check_forecast_resumes_from_the_releases_it_wrote(
         "2026-10-08",
         "2026-10-15",
     ]
-    back = ReleaseForecasts.read([out])
+    back = ftcheck.read([out])
     assert list(back.samples["origin"]) == list(got.samples["origin"])
 
 
