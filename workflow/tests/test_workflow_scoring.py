@@ -256,33 +256,21 @@ def test_german_units_follow_the_scoring_device_when_unset(
     assert s.germany_forecast.device == "cuda"
 
 
-def test_the_evaluation_leaves_a_german_unit_its_workers(tmp_path):
-    from flowlib import machine
-
+def test_each_evaluation_job_takes_a_forecasting_job_s_threads(tmp_path):
+    # Small jobs start on the cores a German unit frees, not on 8.
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
-    assert s.evaluate_threads == machine.scoring_threads(s.local, 3)
+    assert s.evaluation_threads == s.unit_threads
 
 
-def test_the_evaluation_splits_over_workers_of_the_forecast_threads(tmp_path):
-    # Each worker takes a forecasting job's threads (`forecast.threads`);
-    # off the CPU the pass runs in one process.
-    import dataclasses
-
+def test_an_evaluation_shard_s_memory_floor_is_one_process_s(tmp_path):
     s = _scoring(tmp_path, labels=[])
-    each = s.unit_threads
-    assert s.evaluation_workers(4 * each) == 4
-    assert s.evaluation_workers(4 * each + 1) == 4
-    assert s.evaluation_workers(each) == 1
-    assert s.evaluation_workers(1) == 1
-    s.checkpoint_forecast = dataclasses.replace(
-        s.checkpoint_forecast, device="cuda"
-    )
-    assert s.evaluation_workers(4 * each) == 1
-
-
-def test_the_evaluation_memory_floor_counts_its_workers(tmp_path):
-    s = _scoring(tmp_path, labels=[])
-    n = s.evaluation_workers(s.evaluate_threads)
     assert s.evaluation_memory_floor() == (
-        scoring.EVALUATION_WORKER_MB * n + scoring.EVALUATION_COORDINATOR_MB
+        scoring.EVALUATION_WORKER_MB + scoring.EVALUATION_COORDINATOR_MB
     )
+
+
+def test_the_shards_come_from_the_config_or_the_machine(tmp_path):
+    s = _scoring(tmp_path, labels=[])
+    assert s.eval_shards == s.sc["eval_shards"] >= 1
+    s = _scoring(tmp_path, labels=[], local_extra={"EVAL_SHARDS": "3"})
+    assert s.eval_shards == 3
