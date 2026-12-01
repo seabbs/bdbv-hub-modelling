@@ -57,6 +57,7 @@ from paperpipe.evidence import (
 )
 from paperpipe.meta import baseline_of, read_meta, write_meta
 from paperpipe.outputs import (
+    DEVELOPMENT_FILES,
     joint_table,
     real_finetune_combined,
     score_tables,
@@ -192,15 +193,13 @@ def _figures(a: argparse.Namespace) -> None:
     config = json.loads(a.config)
     # The development build's files, which a paper run's synthetic
     # figures also show as the validation simulations.
-    read = {
+    check = {
         "forecasts": validate_forecasts,
         "observations": validate_observations,
-        "truth": lambda x: x,
-        "scores": lambda x: x,
     }
     development = {
-        name: check(_read(path))
-        for name, check in read.items()
+        name: check.get(name, lambda x: x)(_read(path))
+        for name in DEVELOPMENT_FILES
         if (path := getattr(a, f"development_{name}")) is not None
     }
     write_figures(
@@ -520,7 +519,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--config", required=True, help="Workflow config as JSON.")
     p.add_argument("--forecasts", type=Path, required=True)
     p.add_argument("--observations", type=Path, required=True)
-    for name in ("forecasts", "observations", "truth", "scores"):
+    for name in DEVELOPMENT_FILES:
         p.add_argument(f"--development-{name}", type=Path, default=None)
     p.set_defaults(run=_figures)
 

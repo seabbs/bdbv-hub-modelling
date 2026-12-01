@@ -223,9 +223,7 @@ def label_chunks(
 ) -> pd.DataFrame:
     """Label each row with its study's time chunk in a `chunk` column.
 
-    Rows that already have a `chunk` column keep it: a paper run's
-    synthetic figures load the validation simulations beside the test
-    ones, each labelled with its chunk.
+    Rows that already have a `chunk` column are returned unchanged.
 
     Parameters
     ----------

@@ -24,6 +24,7 @@ from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.config import check_ebola_start, run_settings, run_studies
 from paperpipe.outputs import (
+    DEVELOPMENT_FILES,
     FAIR_STUDIES,
     JOINT_STUDIES,
     MAIN_TABLES,
@@ -59,11 +60,6 @@ DESIGN_TABLES: Final = (
     "heldout-set",
 )
 """The SI tables of the synthetic design (`papertables.synthetic_grid`)."""
-
-
-DEVELOPMENT_FILES: Final = ("forecasts", "observations", "truth", "scores")
-"""A study's files a paper run's figures also read from the development
-build (`PaperFlow.development_files`)."""
 
 
 class Wildcards(Protocol):

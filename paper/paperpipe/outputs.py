@@ -74,6 +74,7 @@ from paperfigs.truth import attach_truth
 from paperpipe.meta import DUMMY_LABEL
 
 __all__ = [
+    "DEVELOPMENT_FILES",
     "FAIR_STUDIES",
     "FIGURES",
     "JOINT_STUDIES",
@@ -161,6 +162,10 @@ figure by pairwise relative skill, as the German hub's appendix did; and
 the Ebola study's `si-hub-crps` and `si-hub-energy` score the models'
 sample trajectories by the fair CRPS and, jointly over places, by the
 fair energy score (`paperfigs.rows.joint_figure`)."""
+
+DEVELOPMENT_FILES: Final = ("forecasts", "observations", "truth", "scores")
+"""The development build's files a paper run's synthetic figures also
+read (`write_figures`)."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -490,12 +495,13 @@ def write_figures(
     dirs = {"main": main_dir, "si": si_dir}
     written = []
     if development is not None:
-        own = {
-            "forecasts": forecasts,
-            "observations": observations,
-            "truth": truth,
-            "scores": scores,
-        }
+        own = dict(
+            zip(
+                DEVELOPMENT_FILES,
+                (forecasts, observations, truth, scores),
+                strict=True,
+            )
+        )
         stacked = {
             name: pd.concat(
                 [
