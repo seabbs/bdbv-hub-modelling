@@ -18,6 +18,7 @@ from flowlib import (
     compute,
     evaluations,
     hosts,
+    machine,
     manifest,
     notify,
     releases,
@@ -81,8 +82,9 @@ class Training:
         `TRAIN_PRIORITY` plus a fraction below one, highest for the
         first of `train_runs`, then the rest of them in order, then the
         other runs in the config's order. Each run's trainer takes one
-        `gpu` slot, so with a GPU per run every run trains at once, and
-        with fewer they queue in this order.
+        `gpu` slot, and its segments wait on the last checkpoint of the
+        run as many places before it as there are GPUs (`run_before`),
+        so each GPU trains one run to its end before the next.
         """
         trained = self.trained_runs()
         order = trained + [r for r in self.runs if r not in trained]
@@ -340,9 +342,11 @@ class Training:
         )
 
     def segment_inputs(self, wc: Any) -> dict[str, Any]:
-        """Return a segment's batches, seed list and previous checkpoint.
+        """Return a segment's batches, seed list and previous checkpoints.
 
-        Its own run's alone: no run waits on another.
+        Its own run's, and the final checkpoint of the run it trains
+        after (`run_before`), so the GPUs train the runs in turn, each
+        to its last checkpoint.
         """
         run, n = wc.run, int(wc.n)
         there, train = self.runs[run], self.train_dir(run)
@@ -361,7 +365,29 @@ class Training:
             out["real"] = runs.real_training_blocks(there)
         if there.prev[n] is not None:
             out["prev"] = f"{train}/n{there.prev[n]}/settings.json"
+        if before := self.run_before(run):
+            last = max(self.runs[before].ft["prefixes"])
+            out["before"] = f"{self.train_dir(before)}/n{last}/settings.json"
         return out
+
+    def run_before(self, run: str) -> str | None:
+        """Return the run whose last checkpoint a run's segments wait on.
+
+        The simulation runs train in `trained_runs` order, as many at
+        once as the machine has GPUs (`machine.gpu_slots`): each waits
+        on the run that many places before it, none for the first ones.
+        Under a cluster profile (`COMPUTE` not single or ssh) the
+        cluster gives each trainer its own GPU and no run waits. A run
+        on real data alone is not in this order; it trains after the
+        run its steps come from (`real_inputs`).
+        """
+        if (self.local.get("COMPUTE") or "single") not in compute.MODES:
+            return None
+        order = [r for r in self.trained_runs() if not self.runs[r].real]
+        if run not in order:
+            return None
+        rank = order.index(run) - machine.gpu_slots(self.local)
+        return order[rank] if rank >= 0 else None
 
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
         """Return a batch's files in local rounds, if the run reads them."""
