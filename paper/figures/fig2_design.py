@@ -248,6 +248,28 @@ def link(
     )
 
 
+def elbow(
+    g: Svg,
+    x1: float,
+    y1: float,
+    vx: float,
+    x2: float,
+    y2: float,
+    r: float = 6.0,
+) -> None:
+    """Draw a link from (x1, y1) down or up at `vx`, then right to x2.
+
+    Corners are rounded with radius `r`; a link that starts at `vx`
+    starts vertical.
+    """
+    s = 1 if y2 > y1 else -1
+    d = f"M{x1:.2f},{y1:.2f} "
+    if vx > x1:
+        d += f"Q{vx:.2f},{y1:.2f} {vx:.2f},{y1 + s * r:.2f} "
+    d += f"V{y2 - s * r:.2f} Q{vx:.2f},{y2:.2f} {vx + r:.2f},{y2:.2f} H{x2:.2f}"
+    g.path(d, stroke=MUTED, sw=0.8)
+
+
 def node(
     g: Svg,
     x: float,
@@ -496,19 +518,12 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         fill=MUTED,
         anchor="middle",
     )
-    # Zero-shot, no fine-tuning: up from the root's top, over the
-    # fine-tuned node.
-    r, zx, zc = 6.0, ROOT_W / 2, zy + zh / 2
-    g.path(
-        f"M{zx:.2f},{cy - ch / 2:.2f} V{zc + r:.2f} "
-        f"Q{zx:.2f},{zc:.2f} {zx + r:.2f},{zc:.2f} H{LEAF_X:.2f}",
-        stroke=MUTED,
-        sw=0.8,
-    )
+    # Zero-shot, no fine-tuning, over the fine-tuned node.
+    zx = ROOT_W / 2
+    elbow(g, zx, cy - ch / 2, zx, LEAF_X, zy + zh / 2)
     node(g, LEAF_X, zy, LEAF_W, zh, "Zero-shot")
     edges[ZS] = (zy, zh)
-    # LoRA trunk to the fine-tuned node, split by data: real data
-    # branches down before the fine-tuned node and runs under it.
+    # LoRA trunk, real data branching off before the fine-tuned node.
     g.line(ROOT_W, cy, MID_X, cy, stroke=MUTED, sw=0.8)
     g.text(
         (ROOT_W + SPLIT_X) / 2,
@@ -519,14 +534,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         anchor="middle",
     )
     g.add(f'<circle cx="{SPLIT_X:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
-    dx, rc = SPLIT_X + r, ry + rh / 2
-    g.path(
-        f"M{SPLIT_X:.2f},{cy:.2f} Q{dx:.2f},{cy:.2f} {dx:.2f},{cy + r:.2f} "
-        f"V{rc - r:.2f} Q{dx:.2f},{rc:.2f} {dx + r:.2f},{rc:.2f} "
-        f"H{LEAF_X:.2f}",
-        stroke=MUTED,
-        sw=0.8,
-    )
+    elbow(g, SPLIT_X, cy, SPLIT_X + 6, LEAF_X, ry + rh / 2)
     # The ablations' frame.
     g.rect(
         LEAF_X - FRAME_PAD,
