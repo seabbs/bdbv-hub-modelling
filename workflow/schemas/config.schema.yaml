@@ -282,6 +282,7 @@ properties:
       - models
       - finetuned
       - checkpoint
+      - shards
     properties:
       reference: {type: string}
       models:
@@ -289,6 +290,7 @@ properties:
         items: {type: string}
       finetuned: {type: string}
       checkpoint: {type: string}
+      shards: {type: integer, minimum: 1}
   ebola_dev:
     type: object
     additionalProperties: false

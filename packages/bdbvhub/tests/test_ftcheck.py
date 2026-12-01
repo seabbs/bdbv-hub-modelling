@@ -355,3 +355,12 @@ def test_the_cli_passes_a_check_forecast_s_shard(monkeypatch):
     shard = ["--shard", "1/4"]
     cli.main(["ft-check", "forecast", "--model", "m", "--out", "o", *shard])
     assert seen["shard"] == (1, 4)
+
+
+@pytest.mark.parametrize("given", ["1/", "x", "4/4"])
+def test_a_bad_check_forecast_shard_is_an_error(given):
+    from bdbvhub import cli
+
+    args = ["ft-check", "forecast", "--model", "m", "--out", "o"]
+    with pytest.raises(SystemExit):
+        cli.main([*args, "--shard", given])

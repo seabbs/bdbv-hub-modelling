@@ -451,7 +451,7 @@ rule hub_rounds:
 
 
 rule ft_check_forecast_shard:
-    # Shard `shard` of a check model's releases (`ebola_dev.shards`).
+    # Shard `shard` of a check model's releases (`ft_check.shards`).
     # Each folder carries the code key (`ft_check_folders`): the models'
     # code, the release tasks, the backtest config and the active-zone
     # rule, so other code makes its own folder and none is reused.
@@ -489,7 +489,7 @@ rule ft_check_forecast_shard:
             FTC["finetuned"] if wc.fmodel.startswith("ft-") else wc.fmodel
         ),
         checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
-        shards=EBOLA_SHARDS,
+        shards=FTC_SHARDS,
     shell:
         "env {params.env} BDBV_DATA_DIR={params.data} "
         "uv run --group chronos bdbvhub ft-check forecast "
@@ -505,7 +505,7 @@ rule ft_check_forecast:
         released=ft_check_record,
         shards=lambda wc: [
             f"{FTC_DIR}/forecasts/shards/{wc.fmodel}@{wc.key}-{k}.done"
-            for k in range(EBOLA_SHARDS)
+            for k in range(FTC_SHARDS)
         ],
     output:
         touch(f"{FTC_DIR}/forecasts/{{fmodel}}@{{key}}.done"),
@@ -518,8 +518,7 @@ rule ft_check_forecast:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: EBOLA_JOIN_MEMORY * attempt,
-        gpu=FORECAST.gpu,
+        mem_mb=lambda wc, attempt: FORECAST_JOIN_MEMORY * attempt,
     params:
         env=unit_env,
         data=lambda wc, input: Path(input.data[0]).parent,

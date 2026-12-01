@@ -6,6 +6,7 @@ forecast, scored or shown.
 
 import copy
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -229,7 +230,7 @@ def test_a_checkpoint_s_releases_are_forecast_in_shards_then_joined(tmp_path):
         for b in _blocks(tmp_path, config, "ebola_run_forecast_shard")
         if "n250" in b
     ]
-    n = config_ebola_shards()
+    n = CONFIG["ebola_dev"]["shards"]
     assert len(shards) == n
     run = tmp_path / "runs" / "finetuned"
     for k in range(n):
@@ -242,12 +243,7 @@ def test_a_checkpoint_s_releases_are_forecast_in_shards_then_joined(tmp_path):
         if "n250" in b
     ]
     assert "--shard" not in join
+    stamps = re.findall(r"shards/n250-(\d+)\.done", join)
+    assert sorted(map(int, set(stamps))) == list(range(n))
     reference = _blocks(tmp_path, config, "ft_check_forecast_shard")
-    assert len(reference) == n * 3
-
-
-def config_ebola_shards() -> int:
-    """Return the config's Ebola forecast shards (`ebola_dev.shards`)."""
-
-    text = (Path(__file__).parents[1] / "config.yaml").read_text()
-    return int(yaml.safe_load(text)["ebola_dev"]["shards"])
+    assert len(reference) == CONFIG["ft_check"]["shards"] * 3

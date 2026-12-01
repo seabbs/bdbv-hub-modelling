@@ -112,7 +112,7 @@ rule ebola_run_forecast:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=lambda wc, attempt: EBOLA_JOIN_MEMORY * attempt,
+        mem_mb=lambda wc, attempt: FORECAST_JOIN_MEMORY * attempt,
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,
