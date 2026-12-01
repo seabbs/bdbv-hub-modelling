@@ -53,6 +53,7 @@ from paperfigs.style import (
     theme,
 )
 from paperfigs.truth import attach_truth, rolling_truth
+from paperpipe.outputs import DEVELOPMENT_FILES
 
 SPLIT = pd.Timestamp("2022-02-10")
 FIRST_SUBMITTED = pd.Timestamp("2025-12-06")
@@ -122,6 +123,19 @@ def test_chunks_split_at_the_date_or_follow_the_run() -> None:
         "development",
         "test",
     ]
+
+
+def test_rows_that_name_their_chunk_keep_it() -> None:
+    # A paper run's synthetic figures load the validation simulations
+    # beside the test ones, each row labelled with its part.
+    df = pd.DataFrame(
+        {
+            "origin_date": pd.to_datetime(["2022-02-09", "2022-02-10"]),
+            "chunk": ["validation", "test"],
+        }
+    )
+    got = label_chunks(df, "synthetic", held_out_run=True)
+    assert list(got["chunk"]) == ["validation", "test"]
 
 
 def test_main_figures_show_held_out_chunks_only_in_a_paper_run() -> None:
@@ -677,9 +691,195 @@ def test_figures_step_splits_ebola_at_heldout_ebola_from(
         meta="x",
         truth="t",
         mode="paper",
+        **dict.fromkeys(DEVELOPMENT_OPTIONS),
     )
     cli._figures(args)
     assert seen["prospective"] == prospective
+
+
+DEVELOPMENT_OPTIONS = tuple(f"development_{n}" for n in DEVELOPMENT_FILES)
+
+
+def test_figures_step_reads_the_development_build_s_files(monkeypatch) -> None:
+    # A paper run's synthetic figures also read the development build's
+    # forecasts, observations, truth and scores: the validation
+    # simulations.
+    import json
+    from types import SimpleNamespace
+
+    import paperpipe.__main__ as cli
+
+    seen = {}
+    monkeypatch.setattr(cli, "_read", lambda path: path)
+    monkeypatch.setattr(cli, "validate_forecasts", lambda x: x)
+    monkeypatch.setattr(cli, "validate_observations", lambda x: x)
+    monkeypatch.setattr(cli, "read_meta", lambda _: {"source": "real"})
+    monkeypatch.setattr(cli, "baseline_of", lambda _: "baseline")
+    monkeypatch.setattr(cli, "write_figures", lambda *_, **k: seen.update(k))
+    args = SimpleNamespace(
+        config=json.dumps({"nowcasts": [], "heldout": {}}),
+        study="synthetic",
+        forecasts="f",
+        observations="o",
+        scores="s",
+        locations="l",
+        main_dir="m",
+        si_dir="si",
+        split=None,
+        crps_scores=None,
+        meta="x",
+        truth="t",
+        mode="paper",
+        **{o: f"dev-{o}" for o in DEVELOPMENT_OPTIONS},
+    )
+    cli._figures(args)
+    assert seen["development"] == {
+        "forecasts": "dev-development_forecasts",
+        "observations": "dev-development_observations",
+        "truth": "dev-development_truth",
+        "scores": "dev-development_scores",
+    }
+    args = SimpleNamespace(
+        **{**vars(args), **dict.fromkeys(DEVELOPMENT_OPTIONS)}
+    )
+    cli._figures(args)
+    assert seen["development"] is None
+
+
+def test_figures_by_chunk_show_the_validation_rows_the_rest_do_not(
+    monkeypatch, tmp_path
+) -> None:
+    # The development build's rows join a paper run's as the validation
+    # chunk, for the figures drawn by chunk; the other figures, like the
+    # tables, keep to the test simulations.
+    import paperpipe.outputs as outputs
+
+    seen = {}
+
+    def capture(*args, **_):
+        seen["args"] = args
+        return {}
+
+    monkeypatch.setattr(outputs, "_figures", capture)
+    monkeypatch.setattr(outputs, "figure_names", lambda *_: ())
+
+    def frame(where: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {"model": [REFERENCE], "location": [where], "value": [1.0]}
+        )
+
+    outputs.write_figures(
+        "synthetic",
+        frame("test"),
+        frame("test"),
+        frame("test"),
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=frame("test"),
+        nowcasts={},
+        baseline=REFERENCE,
+        held_out_run=True,
+        development={
+            name: frame("validation")
+            for name in ("forecasts", "observations", "truth", "scores")
+        },
+    )
+    forecasts, observations, scores = seen["args"][1:4]
+    truth = seen["args"][6]
+    for got in (forecasts, observations, scores, truth):
+        assert list(got["location"]) == ["validation", "test"]
+        assert list(got["chunk"]) == ["validation", "test"]
+    own = outputs.own_rows(scores, "synthetic", held_out_run=True)
+    assert list(own["location"]) == ["test"]
+    # A development build, and a study without loaded chunks, keeps all.
+    assert outputs.own_rows(frame("x"), "synthetic").equals(frame("x"))
+    # Until the test simulations are scored the figures wait on them.
+    seen.clear()
+    outputs.write_figures(
+        "synthetic",
+        frame("test"),
+        frame("test"),
+        frame("test").iloc[:0],
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=frame("test"),
+        nowcasts={},
+        baseline=REFERENCE,
+        held_out_run=True,
+        development={n: frame("validation") for n in DEVELOPMENT_FILES},
+    )
+    assert "args" not in seen
+
+
+def _synthetic_run(seed: int) -> tuple[dict, pd.DataFrame]:
+    """Return a dummy synthetic run's frames and its locations."""
+    from paperfigs.scores import score_forecasts
+    from paperfigs.truth import attach_truth, rolling_truth
+    from paperpipe.studies import load_data, run_forecasts
+
+    obs, locations = load_data("synthetic", seeds=[seed])
+    fc = run_forecasts("synthetic", seeds=[seed], n_samples=5)
+    delays = locations.set_index("location")["delay_days"]
+    truth = rolling_truth(obs, delays)
+    frames = {
+        "forecasts": fc,
+        "observations": obs,
+        "truth": truth,
+        "scores": score_forecasts(attach_truth(fc, truth)),
+    }
+    return frames, locations
+
+
+def test_only_the_figures_by_chunk_draw_the_validation_simulations(
+    monkeypatch, tmp_path
+) -> None:
+    import paperpipe.outputs as outputs
+
+    dev, _ = _synthetic_run(1)
+    own, locations = _synthetic_run(2)
+    chunks = {}
+
+    def spy(name, real):
+        def call(*args, **kwargs):
+            # Every frame passed, by position: scores, then any forecasts,
+            # observations and truth.
+            for i, df in enumerate(args):
+                if isinstance(df, pd.DataFrame):
+                    got = df.get("chunk", ["test"])
+                    chunks.setdefault((name, i), set()).update(got)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(outputs, name, call)
+
+    spied = ("ours_results", "ours_figure", "si_wis_over_time")
+    for name in (*spied, "si_scores_by_factor"):
+        spy(name, getattr(outputs, name))
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "workflow" / "config.yaml").read_text()
+    )
+    outputs.write_figures(
+        "synthetic",
+        own["forecasts"],
+        own["observations"],
+        own["scores"],
+        locations,
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=own["truth"],
+        nowcasts=config["nowcasts"],
+        baseline=REFERENCE,
+        held_out_run=True,
+        development=dev,
+    )
+    both = {"validation", "test"}
+    # The results figure's scores, forecasts, observations and truth.
+    for i in range(4):
+        assert chunks[("ours_results", i)] == both
+    assert chunks[("ours_figure", 0)] == both
+    assert chunks[("si_wis_over_time", 0)] == {"test"}
+    assert chunks[("si_scores_by_factor", 0)] == {"test"}
 
 
 def test_theme_uses_an_installed_journal_face() -> None:

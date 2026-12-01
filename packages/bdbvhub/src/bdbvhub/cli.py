@@ -657,6 +657,12 @@ def build_parser() -> argparse.ArgumentParser:
         "then reuses them.",
     )
     ftc.add_argument(
+        "--hub-only",
+        action="store_true",
+        help="forecast: keep only the hub's places and weeks, all the "
+        "unit and skill read (bdbvhub.devunit.hub_weeks).",
+    )
+    ftc.add_argument(
         "--before",
         default=None,
         help="forecast, unit, skill: the Ebola test part's first round "
@@ -1994,6 +2000,7 @@ def _ft_check(args: argparse.Namespace) -> int:
             args.config,
             before=args.before,
             shard=args.shard,
+            hub_only=args.hub_only,
         )
         print(f"Forecasts of {args.model} written to {args.out}.")
         return 0

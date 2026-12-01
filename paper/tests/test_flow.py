@@ -349,6 +349,39 @@ def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
         assert all("/ebola-" in p for p in fair)
 
 
+def test_a_paper_run_s_synthetic_figures_read_the_validation_simulations():
+    # The synthetic study has no date split: its validation simulations
+    # are the development build's, which a paper run's figures also show.
+    flow = _flow()
+    files = flow.development_files("paper", "synthetic")
+    r = flow.results
+    assert files == {
+        "development_forecasts": (
+            f"{r}/development/forecasts/synthetic.csv.gz"
+        ),
+        "development_observations": (
+            f"{r}/development/data/synthetic-observations.csv.gz"
+        ),
+        "development_truth": f"{r}/development/truth/synthetic.csv.gz",
+        "development_scores": f"{r}/development/scores/synthetic.csv.gz",
+    }
+    assert flow.development_args(files) == " ".join(
+        f"--{name.replace('_', '-')} {path}" for name, path in files.items()
+    )
+    assert flow.development_args({}) == ""
+    # A development build has them already; the case studies split by
+    # date within their own run.
+    assert flow.development_files("development", "synthetic") == {}
+    assert flow.development_files("paper", "germany") == {}
+    assert flow.development_files("paper", "ebola") == {}
+    rule = (Path(__file__).parents[1] / "workflow" / "Snakefile").read_text()
+    rule = rule[rule.index('f"figures_{study}"') :]
+    rule = rule[: rule.index("    rule:")]
+    assert "FLOW.development_files(w.mode, study)" in rule
+    assert "FLOW.development_args(" in rule
+    assert "{params.development}" in rule
+
+
 # The workflow's fine-tuning checkpoints, as the summary is told them.
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
 # The trainer's validation set, as the summary is told it.

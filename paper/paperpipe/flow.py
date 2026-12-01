@@ -24,6 +24,7 @@ from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
 from paperpipe.config import check_ebola_start, run_settings, run_studies
 from paperpipe.outputs import (
+    DEVELOPMENT_FILES,
     FAIR_STUDIES,
     JOINT_STUDIES,
     MAIN_TABLES,
@@ -942,6 +943,27 @@ class PaperFlow:
         if study in FAIR_STUDIES:
             files["crps_scores"] = f"{r}/{{mode}}/scores-crps/{study}.csv.gz"
         return files
+
+    def development_files(self, mode: str, study: str) -> dict[str, str]:
+        """Return the development build's files a run's figures also read.
+
+        The synthetic study has no date split: its validation simulations
+        are the development build's, which a paper run's figures show
+        beside the test ones. Empty for any other run or study.
+        """
+        if mode != "paper" or study != "synthetic":
+            return {}
+        files = self.study_files(study)
+        return {
+            f"development_{name}": files[name].format(mode="development")
+            for name in DEVELOPMENT_FILES
+        }
+
+    def development_args(self, files: Mapping[str, str]) -> str:
+        """Return the `paperpipe figures` options of `development_files`."""
+        return self.options(
+            {n: f for n, f in files.items() if n.startswith("development_")}
+        )
 
     # A run's outputs -----------------------------------------------------
 

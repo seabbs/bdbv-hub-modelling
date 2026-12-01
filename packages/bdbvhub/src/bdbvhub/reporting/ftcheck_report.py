@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from bdbvhub.compare import forecast_quantiles
-from bdbvhub.ftcheck import release_tasks
+from bdbvhub.ftcheck import read, release_tasks
 from bdbvhub.reporting import pages
 from bdbvhub.reporting.pages import html_table
 from nowcasteval.explorer import (
@@ -29,7 +29,6 @@ from nowcasteval.explorer import (
 from nowcasteval.labels import model_label
 from nowcasteval.nowcast import (
     COMPLETE_WEEKS,
-    ReleaseForecasts,
     resolve_truth_delay,
     score_releases,
 )
@@ -82,7 +81,7 @@ def skill_tables(
         sizes by release).
     """
     tasks, target, daily, conf = release_tasks(data)
-    run = ReleaseForecasts.read([Path(p) for p in parts])
+    run = read(parts)
     result = score_releases(
         tasks, daily, target, run, truth_delay=resolve_truth_delay(conf, target)
     )

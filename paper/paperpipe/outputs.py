@@ -58,6 +58,7 @@ from paperfigs.results import (
 from paperfigs.rows import (
     CHUNKS,
     DEVELOPMENT,
+    HELD_OUT,
     HUB_OURS,
     OURS,
     VARIANTS,
@@ -82,6 +83,7 @@ from paperfigs.truth import attach_truth
 from paperpipe.meta import DUMMY_LABEL
 
 __all__ = [
+    "DEVELOPMENT_FILES",
     "FAIR_STUDIES",
     "FIGURES",
     "JOINT_STUDIES",
@@ -90,6 +92,7 @@ __all__ = [
     "STUDY_SI_TABLES",
     "figure_names",
     "joint_table",
+    "own_rows",
     "real_finetune_combined",
     "real_finetune_table",
     "score_tables",
@@ -161,6 +164,10 @@ figures are named for what they show and drawn by `_figures`."""
 
 PLACE_NAMES: Final[dict[str, Mapping[str, str]]] = {"germany": STATES}
 """Display names of the locations the forecast panels show, by study."""
+
+DEVELOPMENT_FILES: Final = ("forecasts", "observations", "truth", "scores")
+"""The development build's files a paper run's synthetic figures also
+read (`write_figures`)."""
 
 FAIR_STUDIES: Final = ("ebola",)
 """Studies whose samples are also scored by the fair CRPS, for the SI: the
@@ -239,6 +246,21 @@ def _place_rows(
     return [(origin, loc, st, title) for loc, st, title in picked]
 
 
+def own_rows(
+    df: pd.DataFrame, study: str, held_out_run: bool = False
+) -> pd.DataFrame:
+    """Return the rows of the run's own chunks.
+
+    A paper run's own chunks are the held-out ones and a development
+    build's the others (`paperfigs.rows.CHUNKS`). Rows without a `chunk`
+    column are all the run's own.
+    """
+    if "chunk" not in df.columns:
+        return df
+    own = (HELD_OUT if held_out_run else DEVELOPMENT)[study]
+    return df.loc[df["chunk"].isin(own)]
+
+
 def _figures(
     study: str,
     forecasts: pd.DataFrame,
@@ -256,6 +278,18 @@ def _figures(
 ) -> dict[str, Figure]:
     from paperpipe.breakdowns import breakdown_table
 
+    # The figures drawn by chunk show every chunk loaded; the rest show
+    # the run's own rows, as the tables do.
+    loaded = {
+        "forecasts": forecasts,
+        "observations": observations,
+        "truth": truth,
+        "scores": scores,
+    }
+    forecasts, observations, scores, truth = (
+        own_rows(df, study, held_out_run)
+        for df in (forecasts, observations, scores, truth)
+    )
     # Every target and level, against the random walk nowcast.
     breakdown = breakdown_or_pending(
         breakdown_table(drop_checkpoints(scores), split=split), study
@@ -265,7 +299,8 @@ def _figures(
     hub = HUB_TARGETS.get(study)
     shown_target = hub or DEFAULT_TARGETS[study]
     variants = rows_of_target(
-        scores if variant_scores is None else variant_scores, shown_target
+        loaded["scores"] if variant_scores is None else variant_scores,
+        shown_target,
     )
     crps = (
         None
@@ -301,18 +336,24 @@ def _figures(
     }
     factors = _factors(locations) if study == "synthetic" else None
     main = drop_checkpoints(scores)
+    by_chunk = {
+        name: rows_of_target(df, shown_target) for name, df in loaded.items()
+    }
+    chunked = drop_checkpoints(by_chunk["scores"])
+    chunked_fc = by_chunk["forecasts"]
+    chunked_fc = chunked_fc.loc[chunked_fc["model"].isin(models)]
     none = main.iloc[:0]
     # The same layout in the SI: the development chunks, each chunk with
     # the relative WIS stacked from its parts, and our models' variants.
     extra = {
         f"si-decomposition-{chunk}": ours_figure(
-            main, chunks=[chunk], style="bars", **parts
+            chunked, chunks=[chunk], style="bars", **parts
         )
         for chunk in CHUNKS[study]
     }
     extra["si-breakdown"] = breakdown
     extra["si-results-development"] = ours_figure(
-        main, chunks=DEVELOPMENT[study], **parts
+        chunked, chunks=DEVELOPMENT[study], **parts
     )
     extra["si-variants"] = ours_figure(
         drop_checkpoints(variants), models=VARIANTS, **parts
@@ -358,7 +399,7 @@ def _figures(
     # The main results: each shown model's forecasts of a few series at a
     # few dates of each chunk, over the comparison of our models.
     series = pick_shown(
-        shared_origins(shown_fc),
+        shared_origins(chunked_fc),
         study=study,
         split=parts["split"],
         held_out_run=held_out_run,
@@ -375,10 +416,10 @@ def _figures(
         *[m for m in listed if m not in OURS],
     ]
     results = ours_results(
-        main,
-        shown_fc,
-        observations,
-        truth,
+        chunked,
+        chunked_fc,
+        by_chunk["observations"],
+        by_chunk["truth"],
         series,
         models=rows or OURS,
         **parts,
@@ -403,11 +444,13 @@ def _figures(
     national = _national(study, forecasts, nowcasts)
     daily = {
         "si-hub-development": hub_figure(
-            main, chunks=DEVELOPMENT[study], **parts
+            chunked, chunks=DEVELOPMENT[study], **parts
         )
     }
     if study == "germany":
-        daily["si-hub-pairwise"] = hub_figure(main, method="pairwise", **parts)
+        daily["si-hub-pairwise"] = hub_figure(
+            chunked, method="pairwise", **parts
+        )
         daily["si-results-daily"] = ours_figure(
             daily_sc, models=model_order(daily_sc["model"].unique()), **parts
         )
@@ -419,7 +462,7 @@ def _figures(
             "results": results,
             "hub": _hub_results(
                 study,
-                main,
+                chunked,
                 crps,
                 forecasts,
                 observations,
@@ -504,6 +547,7 @@ def write_figures(
     crps_scores: pd.DataFrame | None = None,
     held_out_run: bool = False,
     prospective: pd.Timestamp | None = None,
+    development: Mapping[str, pd.DataFrame] | None = None,
 ) -> list[Path]:
     """Write a study's figures as `<study>-<name>.png` and return the paths.
 
@@ -540,6 +584,12 @@ def write_figures(
     prospective : pandas.Timestamp, optional
         The first Ebola round the fine-tuned model was submitted to, which
         splits the Ebola rounds into development and test.
+    development : mapping, optional
+        The development build's `forecasts`, `observations`, `truth` and
+        `scores`, for a paper run of the synthetic study, which has no
+        date split: its validation simulations. They join the run's own
+        rows, each labelled with its chunk, in the figures drawn by
+        chunk; the other figures show the run's own rows (`own_rows`).
 
     Returns
     -------
@@ -548,6 +598,29 @@ def write_figures(
     """
     dirs = {"main": main_dir, "si": si_dir}
     written = []
+    # The figures wait on the run's own scores of the baseline.
+    waiting = scores.empty or baseline not in set(scores["model"])
+    if development is not None:
+        own = dict(
+            zip(
+                DEVELOPMENT_FILES,
+                (forecasts, observations, truth, scores),
+                strict=True,
+            )
+        )
+        stacked = {
+            name: pd.concat(
+                [
+                    label_chunks(development[name], study),
+                    label_chunks(frame, study, split, held_out_run),
+                ],
+                ignore_index=True,
+            )
+            if name in development
+            else frame
+            for name, frame in own.items()
+        }
+        forecasts, observations, truth, scores = stacked.values()
     # The real-data models appear in their own SI table and with the
     # variants only.
     variant_scores = scores
@@ -558,7 +631,7 @@ def write_figures(
     with theme():
         figs = (
             _waiting_figures(study)
-            if scores.empty or baseline not in set(scores["model"])
+            if waiting
             else _figures(
                 study,
                 forecasts,
