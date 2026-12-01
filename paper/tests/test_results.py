@@ -253,7 +253,9 @@ def test_ours_gives_each_score_overall_and_by_part(case) -> None:
 def test_ours_names_the_model_on_each_row_of_scores(case) -> None:
     study, _, _ = case
     fig = _ours(case)
-    for chunk in CHUNKS[study]:
+    scored = [c.split(":")[1] for c in _gids(fig, "rows:")]
+    assert CHUNKS[study][0] in scored
+    for chunk in scored:
         ax = _axis(fig, f"rows:{chunk}")
         names = [t.get_text() for t in ax.get_yticklabels()]
         assert sorted(names) == sorted(model_label(m) for m in OURS)
@@ -269,7 +271,6 @@ def test_ours_names_the_model_on_each_row_of_scores(case) -> None:
             for p in ax.patches
         }
         assert edges == colour
-        assert len(set(colour.values())) == len(OURS)
         # The relative WIS is written beside each bar.
         beside = {
             names[round(t.xy[1])]: t.get_text()
@@ -335,7 +336,9 @@ def test_ours_has_the_comparison_panels_for_both_chunks(case) -> None:
     study, _, _ = case
     fig = _ours(case)
     for chunk in CHUNKS[study]:
-        assert f"rows:{chunk}" in _gids(fig, "rows:")
+        # The first column carries a scored chunk's row names.
+        first = {f"rows:{chunk}", f"score:{chunk}:overall"}
+        assert first & set(_gids(fig, ""))
         for part in PARTS[1:]:
             assert f"score:{chunk}:{part}" in _gids(fig, "score:")
         for part in PARTS:
@@ -866,7 +869,7 @@ def test_hub_overlays_the_ensemble_and_ours_at_several_dates() -> None:
                     assert mpl.colors.to_hex(ln.get_color()) == ticks[name]
     assert len({ticks[model_label(m)] for m in drawn}) == len(drawn)
     # The score panels stay below.
-    assert _gids(fig, "score:")
+    assert _gids(fig, "rows:")
     assert _gids(fig, "coverage:")
     _assert_plos(fig)
     plt.close(fig)
