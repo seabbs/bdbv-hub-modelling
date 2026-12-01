@@ -134,8 +134,9 @@ random walk nowcast for reference: Chronos-2 fine-tuned and given the
 random walk nowcast, and fine-tuned on real data. Those a study has no
 scores for are left out."""
 
-HUB_OURS: Final = ("randomwalknowcast", "foundation")
-"""Our models in the figure against the hub."""
+HUB_OURS: Final = ("randomwalknowcast", "renewalbvd", "foundation")
+"""Our models in the figure against the hub: the random walk nowcast, the
+renewal model submitted to the Ebola hub and the fine-tuned model."""
 
 HUB_METHODS: Final[dict[str, str]] = {
     "germany": "common",

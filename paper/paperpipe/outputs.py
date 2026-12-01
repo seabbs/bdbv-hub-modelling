@@ -52,8 +52,8 @@ from paperfigs.plots import (
 from paperfigs.results import (
     hub_results,
     ours_results,
-    pick_rounds,
     pick_shown,
+    shared_origins,
 )
 from paperfigs.rows import (
     CHUNKS,
@@ -333,7 +333,10 @@ def _figures(
 
     # Every model overlaid on one series a panel, in the row order of the
     # results figure: a panel per origin of one place, or per place.
-    shown = [m for m in OURS if m in models] or list(models)
+    shown = [
+        *[m for m in OURS if m in models],
+        *[m for m in models if m not in OURS],
+    ]
 
     def by_origin(location: str, stratum: str = "all") -> Figure:
         if not origins:
@@ -352,7 +355,7 @@ def _figures(
     # The main results: each shown model's forecasts of a few series at a
     # few dates of each chunk, over the comparison of our models.
     series = pick_shown(
-        pool,
+        shared_origins(shown_fc),
         study=study,
         split=parts["split"],
         held_out_run=held_out_run,
@@ -411,7 +414,6 @@ def _figures(
                 forecasts,
                 observations,
                 truth,
-                series,
                 nowcasts,
                 parts,
             ),
@@ -435,7 +437,6 @@ def _hub_results(
     forecasts: pd.DataFrame,
     observations: pd.DataFrame,
     truth: pd.DataFrame,
-    series: Mapping[str, Any],
     nowcasts: Mapping,
     parts: Mapping[str, Any],
 ) -> Figure:
@@ -443,32 +444,31 @@ def _hub_results(
 
     Germany is scored by WIS, as its hub did. A study in `FAIR_STUDIES`
     is scored by the fair CRPS of the draws, and its scores are empty
-    without them. It draws the forecasts of the models named by
-    `nowcasts.hub_drawn` (the hub's ensemble and ours; none without an
-    entry) in the first chunk's shown places, at each chunk's latest
-    round they share (`paperfigs.results.pick_rounds`).
+    without them. The forecast panels draw the models named by
+    `nowcasts.hub_drawn` (the hub's ensemble and ours), at the dates
+    they share (`paperfigs.results.shared_origins`).
     """
-    if study not in FAIR_STUDIES:
-        return hub_results(scores, **parts)
-    fair = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
+    if study in FAIR_STUDIES:
+        scores = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
     drawn = list(nowcasts.get("hub_drawn", {}).get(study, []))
     every = drop_checkpoints(forecasts)
-    places = next((rows for rows in series.values() if rows), [])
-    rounds = pick_rounds(
-        every,
-        truth,
+    pool = every.loc[every["model"].isin(drawn)]
+    shown = pick_shown(
+        shared_origins(pool),
         study=study,
-        drawn=drawn,
         split=parts["split"],
         held_out_run=parts["held_out_run"],
+        national=nowcasts.get("national", {}).get(study),
+        seed=int(nowcasts["seed"]),
+        n_origins=int(nowcasts["origins"]),
+        names=PLACE_NAMES.get(study),
     )
     return hub_results(
-        fair,
+        scores,
         every,
         truth,
-        places=[(r.location, r.stratum, r.label) for r in places],
+        shown=shown,
         drawn=drawn,
-        rounds=rounds,
         observations=observations,
         **parts,
     )

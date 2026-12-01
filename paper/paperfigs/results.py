@@ -6,20 +6,28 @@ development and test periods, the Ebola development and test rounds). A
 chunk without forecasts or scores keeps its panels, empty and grey, so a
 development build shows where the held-out part will go.
 
-- `ours_results`: our models. On top, one column per model, named once
-  in its colour, and one row per series (`pick_shown`): the model's
-  median, central intervals and, for sample forecasts, a few
-  trajectories at several forecast dates, against the truth and the
-  data as of each date. Below, a row of panels per chunk: WIS
-  relative to the random walk nowcast stacked from its parts, coverage,
-  and relative WIS by horizon and by location level.
-- `hub_results`: every hub model with ours, one named row per model,
-  scored as the study's hub did (`paperfigs.rows.HUB_METHODS`): the
-  relative score overall and by level and coverage as markers, filled
-  for the first chunk and open for the second, and the relative score by
-  horizon. With forecasts, the models in `drawn` (the hub's ensemble and
-  ours) are drawn against the truth for a few places, as dodged nested
-  intervals (Bracher et al. 2021, Nat Commun, Fig 2).
+Both start with the same forecast panels (`_forecast_block`): one row
+per series of `pick_shown` and one column per chunk, every model
+overlaid on the one time series at several forecast dates, as its
+median and light central intervals, against the truth and the data as
+of each date. Models are told apart by colour and dash.
+
+Both split their scores into `PARTS`: every horizon, the nowcast
+horizons and the forecast horizons (`horizon_part`). A part the study
+does not target, or has no truth for yet, keeps its place, grey.
+
+- `ours_results`: our models, named once in the figure's legend. Below
+  the forecasts, a row of panels per chunk: WIS relative to the random
+  walk nowcast stacked from its parts and coverage, each by part, and
+  relative WIS by horizon.
+- `hub_results`: the hub's models with ours, the forecast panels showing
+  the models in `drawn` (the hub's ensemble and ours). Below, a group of
+  rows per chunk, one named row per model, scored as the study's hub did
+  (`paperfigs.rows.HUB_METHODS`): the score as a bar by part (mean WIS
+  stacked from its parts with the relative WIS written beside it, or
+  pairwise relative skill) and coverage as interval bars. A model of
+  ours without scores in a chunk the hub's models have scores for is
+  held out there: its row is grey.
 
 Nothing is written inside a figure but panel letters, short panel and
 axis labels and the chunk names.
@@ -27,7 +35,7 @@ axis labels and the chunk names.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -53,7 +61,7 @@ from matplotlib.ticker import (
 )
 from nowcasteval.labels import NEUTRAL, WIS_PART_STACK, model_label
 
-from paperfigs.plots import _part_style, _tint
+from paperfigs.plots import STUDY_HORIZON_BIN, _part_style, _tint
 from paperfigs.rows import (
     _LEVEL_ORDER,
     _MINUS,
@@ -62,14 +70,12 @@ from paperfigs.rows import (
     HUB_OURS,
     OURS,
     REFERENCE,
-    _clear_ticks,
     _colour,
-    _dots,
     _horizons,
+    _is_ours,
     _level,
     _levels,
     _relative,
-    _stack,
     _text_in,
     hub_models,
     hub_rows,
@@ -78,6 +84,7 @@ from paperfigs.rows import (
 )
 from paperfigs.scores import (
     STUDY_COVERAGE,
+    WIS_PARTS,
     common_rows,
     coverage_column,
     metric_of,
@@ -94,19 +101,31 @@ from paperfigs.style import (
 
 __all__ = [
     "HEIGHT_IN",
+    "PARTS",
     "SCORE_PANELS",
     "Shown",
+    "horizon_part",
     "hub_results",
     "ours_results",
-    "pick_rounds",
     "pick_shown",
+    "shared_origins",
 ]
 
 HEIGHT_IN: Final = 8.75
 """The tallest figure PLOS takes, in inches."""
 
-SCORE_PANELS: Final = ("rel", "coverage", "horizon", "level")
+SCORE_PANELS: Final = ("rel", "coverage", "horizon")
 """The comparison panels of each chunk in `ours_results`, in order."""
+
+PARTS: Final = ("overall", "nowcast", "forecast")
+"""The parts of the horizons every score is given for."""
+
+_FORECAST_FROM: Final[dict[str, int]] = {"ebola": 0}
+"""The first forecast horizon of a study, 1 unless given here. Daily
+horizons up to the nowcast date (0) are nowcasts, as the held-out loss
+splits them (`paperpipe.validation.HORIZON_PARTS`). An Ebola round
+closes before the week of its reference date ends, so that week (0) is
+a forecast."""
 
 _TEXT: Final = TYPE["text"]
 _LETTER: Final = TYPE["letter"]
@@ -115,22 +134,41 @@ _DATA: Final = "#9a9892"
 _EMPTY: Final = "#f3f2ee"
 """Face of a panel whose chunk has nothing yet."""
 
+_HELD: Final = "#e4e3dd"
+"""Band over a row whose model is held out of a chunk."""
+
 _DRAWN: Final = ("#eda100", "#6250d6", "#008300")
 """Colours of drawn models that have none of their own (a hub's ensemble
 under its hub id)."""
 
-_PATHS: Final = 10
-"""Sample trajectories drawn over a sample forecast's intervals."""
+_SHADES: Final = (0.1, 0.2)
+"""Opacity of the wide and the narrow interval of an overlaid forecast,
+light so that overlapping models stay readable."""
 
 _CLIP: Final = 2.2
 """How far above the truth and the data a forecast panel's y axis may run
 to hold the intervals."""
 
+_REL_CAP: Final = 7.0
+"""How many times the second best model's relative WIS the scale of our
+models' bars runs to. A bar beyond it runs off the scale."""
+
+_OFF_SCALE: Final = 3.0
+"""A bar more than this many times the median bar of its panel runs off
+the scale, so one poor model does not flatten the others."""
+
 _RATIOS: Final = (0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100)
 """The ticks of every log axis of relative scores."""
 
 _BACK: Final = pd.Timedelta(weeks=8)
-"""How long before its cut-off a synthetic forecast panel starts."""
+"""How long before its first cut-off a synthetic forecast panel starts."""
+
+_NARROW_PART: Final = 0.52
+"""Width of the column of a part of the horizons without scores, in
+inches."""
+
+_NARROW: Final = 0.7
+"""Width of an empty chunk's column of forecast panels, in inches."""
 
 
 @dataclass(frozen=True)
@@ -141,6 +179,36 @@ class Shown:
     stratum: str
     label: str
     origins: tuple[pd.Timestamp, ...]
+
+
+def horizon_part(scores: pd.DataFrame, study: str) -> pd.Series:
+    """Return each row's part of the horizons, `nowcast` or `forecast`.
+
+    Parameters
+    ----------
+    scores : pandas.DataFrame
+        Rows with a `horizon`, in the study's unit (days, or weeks for
+        Ebola).
+    study : str
+        The study (`_FORECAST_FROM`).
+
+    Returns
+    -------
+    pandas.Series
+        The part of each row.
+    """
+    late = scores["horizon"].astype(int) >= _FORECAST_FROM.get(study, 1)
+    return late.map({False: "nowcast", True: "forecast"})
+
+
+def _by_part(scores: pd.DataFrame, study: str) -> dict[str, pd.DataFrame]:
+    """Return the scores of each of `PARTS`."""
+    part = horizon_part(scores, study)
+    return {
+        "overall": scores,
+        "nowcast": scores.loc[part == "nowcast"],
+        "forecast": scores.loc[part == "forecast"],
+    }
 
 
 def _chunked(
@@ -170,20 +238,53 @@ def _spaced(forecasts: pd.DataFrame, n: int) -> tuple[pd.Timestamp, ...]:
     return tuple(kept[int(i)] for i in index)
 
 
-def _turns(sims: Sequence[tuple[int, list]]) -> list[tuple[int, object]]:
-    """Return `(simulation, cut-off)` pairs, a cut-off of each in turn.
+def _spread(forecasts: pd.DataFrame, n: int) -> tuple[pd.Timestamp, ...]:
+    """Return up to `n` origins for one panel.
 
-    The first turn spreads over the outbreaks: an early cut-off of the
-    first simulation through to a late one of the last.
+    Origins whose forecasts do not overlap, evenly spread, where at least
+    two are that far apart (`_spaced`). Else two whose forecasts overlap
+    (weekly rounds forecasting many weeks): the latest of those the most
+    models forecast, and the one furthest from it.
     """
-    queues = []
-    for k, (i, origins) in enumerate(sims):
-        start = round(k * (len(origins) - 1) / max(len(sims) - 1, 1))
-        queues.append((i, [*origins[start:], *origins[:start]]))
-    out = []
-    for turn in range(max((len(q) for _, q in queues), default=0)):
-        out += [(i, q[turn]) for i, q in queues if turn < len(q)]
-    return out
+    apart = _spaced(forecasts, n)
+    made = forecasts.groupby("origin_date")["model"].nunique()
+    if len(apart) >= min(2, n, len(made)):
+        return apart
+    best = made.index[made == made.max()].max()
+    far = max(made.index, key=lambda o: (abs(o - best), o))
+    return tuple(sorted({pd.Timestamp(best), pd.Timestamp(far)}))
+
+
+def shared_origins(
+    forecasts: pd.DataFrame, reference: str = REFERENCE
+) -> pd.DataFrame:
+    """Keep the forecasts from origins the models share, to pick dates from.
+
+    The origins every model forecast from where there are at least two.
+    Else those the reference forecast from (a model with a single round
+    would leave one date), else every origin.
+
+    Parameters
+    ----------
+    forecasts : pandas.DataFrame
+        The forecasts of the models to draw.
+    reference : str
+        The model whose origins are kept where the models share too few.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The rows of `forecasts` from those origins.
+    """
+    by_model = forecasts.groupby("model", observed=True)["origin_date"].agg(set)
+    if by_model.empty:
+        return forecasts
+    common = set.intersection(*by_model)
+    if len(common) < 2:
+        common = by_model.get(reference, set()) or common
+    if not common:
+        return forecasts
+    return forecasts.loc[forecasts["origin_date"].isin(common)]
 
 
 _ONE_OF: Final = {
@@ -195,16 +296,20 @@ _ONE_OF: Final = {
 
 
 def _pick_simulations(
-    rows: pd.DataFrame, places: pd.DataFrame, seed: int, n_series: int
+    rows: pd.DataFrame,
+    places: pd.DataFrame,
+    seed: int,
+    n_series: int,
+    n_origins: int,
 ) -> list[Shown]:
-    """Pick the synthetic rows: a simulation's series at one cut-off each.
+    """Pick the synthetic rows: one simulation each, at several cut-offs.
 
     A simulation is drawn at its highest series (the national one first,
     then the largest of each lower level) that every model forecast at
-    some cut-off. Those simulations come first, the ones drawn at their
-    national series leading, at the cut-offs the models share and in an
-    order drawn with the seed; their further cut-offs fill the rows
-    before a simulation some model did not forecast.
+    some cut-off, at the cut-offs the models share, far enough apart
+    that their forecasts do not overlap. Those simulations come first,
+    the ones drawn at their national series leading, in an order drawn
+    with the seed, before a simulation some model did not forecast.
     """
     n_models = rows["model"].nunique()
     made = rows.groupby(["location", "origin_date"], observed=True)[
@@ -219,38 +324,34 @@ def _pick_simulations(
     names = sorted(series["sim"].unique())
     rng = np.random.default_rng(seed)
     full, part = [], []
-    drawn = {}
     for k in (int(k) for k in rng.permutation(len(names))):
         mine = series.loc[series["sim"] == names[k]]
         for row in mine.itertuples():
             by_origin = made.loc[row.location]
             shared = sorted(by_origin.index[by_origin == n_models])
             if shared:
-                drawn[k] = row
-                full.append((k, shared))
+                full.append((row, shared))
                 break
         else:
-            drawn[k] = next(mine.itertuples())
-            part.append((k, sorted(made.loc[drawn[k].location].index)))
+            row = next(mine.itertuples())
+            part.append((row, sorted(made.loc[row.location].index)))
     # Simulations drawn at their national series lead.
-    full.sort(key=lambda sim: drawn[sim[0]].rank)
-    picked = [*_turns(full), *_turns(part)][:n_series]
-    order = list(dict.fromkeys(k for k, _ in picked))
-    picked.sort(key=lambda p: (order.index(p[0]), p[1]))
+    full.sort(key=lambda sim: sim[0].rank)
     out = []
-    for k, origin in picked:
-        label = f"Simulation {order.index(k) + 1}"
-        if drawn[k].level in _ONE_OF:
-            label += f" ({_ONE_OF[drawn[k].level]})"
-        mine = [o for j, o in picked if j == k]
-        if len(mine) > 1:
-            label += f", cut-off {mine.index(origin) + 1}"
+    for k, (row, origins) in enumerate([*full, *part][:n_series]):
+        label = f"Simulation {k + 1}"
+        if row.level in _ONE_OF:
+            label += f" ({_ONE_OF[row.level]})"
+        mine = rows.loc[
+            (rows["location"] == row.location)
+            & rows["origin_date"].isin(origins)
+        ]
         out.append(
             Shown(
-                str(drawn[k].location),
-                str(drawn[k].stratum),
+                str(row.location),
+                str(row.stratum),
                 label,
-                (pd.Timestamp(origin),),
+                _spaced(mine, n_origins),
             )
         )
     return out
@@ -283,9 +384,9 @@ def pick_shown(
     A case study shows the national series and then the largest series
     of each lower level in turn (a state and an age group; a province and
     a zone), all at the same dates, spread evenly over the chunk and far
-    enough apart that their forecasts do not overlap. The synthetic study
-    shows simulations drawn with `seed`, one cut-off per row
-    (`_pick_simulations`).
+    enough apart that their forecasts do not overlap where they can be
+    (`_spread`). The synthetic study shows simulations drawn with `seed`,
+    one per row at several cut-offs (`_pick_simulations`).
 
     Parameters
     ----------
@@ -302,8 +403,7 @@ def pick_shown(
     seed : int
         Seed of the simulations drawn.
     n_series, n_origins : int
-        The most series per chunk and dates per series (a synthetic
-        row has one date).
+        The most series per chunk and dates per series.
     names : mapping, optional
         Display names of locations; the others keep their codes.
 
@@ -314,96 +414,54 @@ def pick_shown(
     """
     fc = _chunked(forecasts, study, split, held_out_run)
     out: dict[str, list[Shown]] = {}
+    places = fc[["location", "stratum"]].drop_duplicates()
+    pairs = list(zip(places["location"], places["stratum"], strict=True))
+    places = places.assign(
+        level=[_level(study, str(loc), str(st)) for loc, st in pairs]
+    )
+    if study == "synthetic":
+        for chunk in CHUNKS[study]:
+            rows = fc.loc[fc["chunk"] == chunk]
+            here = places.loc[places["location"].isin(rows["location"])]
+            out[chunk] = (
+                _pick_simulations(rows, here, seed, n_series, n_origins)
+                if len(rows)
+                else []
+            )
+        return out
+    # One set of places for both chunks, so their rows line up.
+    size = fc.groupby(["location", "stratum"], observed=True)["value"].mean()
+    places = places.assign(
+        size=[float(size.get(pair, 0.0)) for pair in pairs]
+    ).sort_values("size", ascending=False, kind="stable")
+    head = places.loc[
+        (places["location"] == national) & (places["stratum"] == "all")
+    ]
+    rest = places.drop(index=head.index)
+    chosen = [*head.index[:1]]
+    levels = [lv for lv in _LEVEL_ORDER if lv in set(rest["level"])]
+    while len(chosen) < n_series and len(rest):
+        for lv in levels:
+            left = rest.loc[rest["level"] == lv]
+            if len(chosen) < n_series and len(left):
+                chosen.append(left.index[0])
+                rest = rest.drop(index=left.index[0])
     for chunk in CHUNKS[study]:
         rows = fc.loc[fc["chunk"] == chunk]
-        places = rows[["location", "stratum"]].drop_duplicates()
-        if rows.empty:
-            out[chunk] = []
-            continue
-        level = [
-            _level(study, str(loc), str(st))
-            for loc, st in zip(
-                places["location"], places["stratum"], strict=True
-            )
-        ]
-        places = places.assign(level=level)
-        if study == "synthetic":
-            out[chunk] = _pick_simulations(rows, places, seed, n_series)
-            continue
-        size = rows.groupby(["location", "stratum"], observed=True)[
-            "value"
-        ].mean()
-        places = places.assign(
-            size=[
-                float(size.get((loc, st), 0.0))
-                for loc, st in zip(
-                    places["location"], places["stratum"], strict=True
-                )
-            ]
-        ).sort_values("size", ascending=False, kind="stable")
-        head = places.loc[
-            (places["location"] == national) & (places["stratum"] == "all")
-        ]
-        rest = places.drop(index=head.index)
-        chosen = [*head.index[:1]]
-        levels = [lv for lv in _LEVEL_ORDER if lv in set(rest["level"])]
-        while len(chosen) < n_series and len(rest):
-            for lv in levels:
-                left = rest.loc[rest["level"] == lv]
-                if len(chosen) < n_series and len(left):
-                    chosen.append(left.index[0])
-                    rest = rest.drop(index=left.index[0])
-        dates = _spaced(
-            rows.loc[
-                (rows["location"] == places.loc[chosen[0], "location"])
-                & (rows["stratum"] == places.loc[chosen[0], "stratum"])
-            ],
-            n_origins,
-        )
-        out[chunk] = [
-            Shown(
-                str(places.loc[i, "location"]),
-                str(places.loc[i, "stratum"]),
-                _place_label(
-                    study,
-                    str(places.loc[i, "location"]),
-                    str(places.loc[i, "stratum"]),
-                    names or {},
-                ),
-                dates,
-            )
+        series = [
+            (str(places.loc[i, "location"]), str(places.loc[i, "stratum"]))
             for i in chosen
         ]
-    return out
-
-
-def pick_rounds(
-    forecasts: pd.DataFrame,
-    truth: pd.DataFrame,
-    *,
-    study: str,
-    drawn: Sequence[str],
-    split: pd.Timestamp | None = None,
-    held_out_run: bool = False,
-) -> dict[str, pd.Timestamp]:
-    """Pick each chunk's round for the forecast panels of `hub_results`.
-
-    The latest origin every drawn model with forecasts in the chunk
-    forecast from, among those with truth for any of their dates where
-    there are any. A chunk without forecasts has no round.
-    """
-    fc = forecasts.loc[forecasts["model"].isin(drawn)]
-    fc = _chunked(fc, study, split, held_out_run)
-    known = set(truth.dropna(subset=["truth"])["target_date"])
-    out: dict[str, pd.Timestamp] = {}
-    for chunk in CHUNKS[study]:
-        rows = fc.loc[fc["chunk"] == chunk]
-        if rows.empty:
+        of = {pair: _of_series(rows, *pair) for pair in series}
+        series = [pair for pair in series if len(of[pair])]
+        if not series:
+            out[chunk] = []
             continue
-        by_model = rows.groupby("model", observed=True)["origin_date"].agg(set)
-        shared = set.intersection(*by_model) or set(rows["origin_date"])
-        scored = set(rows.loc[rows["target_date"].isin(known), "origin_date"])
-        out[chunk] = pd.Timestamp(max((shared & scored) or shared))
+        dates = _spread(of[series[0]], n_origins)
+        out[chunk] = [
+            Shown(loc, st, _place_label(study, loc, st, names or {}), dates)
+            for loc, st in series
+        ]
     return out
 
 
@@ -555,28 +613,39 @@ def _ratio_y(ax: Axes, values: Sequence[float]) -> None:
     ax.axhline(1, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1)
 
 
-def _fans(
+def _overlay(
     ax: Axes,
     forecasts: pd.DataFrame,
     truth: pd.DataFrame,
     observations: pd.DataFrame,
-    model: str,
+    models: Sequence[str],
     origins: Sequence[pd.Timestamp],
     widths: Sequence[float],
-    colour: str,
-    x_of,
+    styles: Mapping[str, tuple[str, str]],
+    x_of: Callable,
     back: pd.Timedelta | None = None,
-) -> list[float]:
-    """Draw one model's forecasts of one series at each origin.
+) -> tuple[list[float], pd.Timestamp | None, pd.Timestamp | None]:
+    """Draw every model's forecasts of one series at each origin.
 
-    The truth and the data run over the forecasts' dates, or from `back`
-    before each origin. Returns the values the panel's y axis should
-    hold: the truth and the data (first) and the forecasts' medians and
-    upper bounds.
+    Each forecast is its median (a line in the model's colour and dash)
+    and its central intervals (light bands), over the truth and the data
+    as of each origin, which run over the forecasts' dates or from `back`
+    before the first origin. Returns the values the panel's y axis should
+    hold (the truth and the data, and the forecasts' medians and upper
+    bounds, capped) and the first and last date drawn.
     """
     core: list[float] = [1.0]
     edge: list[float] = []
     lo_date, hi_date = None, None
+    # Lighter with more models, so that overlapping bands stay readable.
+    light = min(1.0, 3 / max(len(models), 1))
+    shades = dict(
+        zip(
+            sorted(widths, reverse=True),
+            [light * a for a in _SHADES],
+            strict=False,
+        )
+    )
     for origin in origins:
         one = forecasts.loc[forecasts["origin_date"] == origin]
         span = one["target_date"]
@@ -584,7 +653,7 @@ def _fans(
             continue
         first, last = span.min(), span.max()
         if back is not None:
-            first = min(first, origin - back)
+            first = min(first, min(origins) - back)
         lo_date = first if lo_date is None else min(lo_date, first)
         hi_date = last if hi_date is None else max(hi_date, last)
         # The latest release on or before the origin.
@@ -609,50 +678,30 @@ def _fans(
             zorder=1,
             gid="origin",
         )
-        mine = one.loc[one["model"] == model]
-        q = _bands(mine, widths)
-        if q.empty:
-            continue
-        x = x_of(pd.Series(q.index))
-        shades = np.linspace(0.18, 0.38, len(widths))
-        for w, alpha in zip(sorted(widths, reverse=True), shades, strict=True):
-            lo, hi = q[f"lo_{w:g}"], q[f"hi_{w:g}"]
-            if lo.notna().all() and hi.notna().all():
-                ax.fill_between(
-                    x,
-                    lo,
-                    hi,
-                    color=colour,
-                    alpha=alpha,
-                    lw=0,
-                    zorder=2,
-                    gid=f"interval:{model}:{w:g}",
-                )
-                edge += list(hi)
-        if mine["sample_id"].notna().any():
-            ids = np.sort(mine["sample_id"].unique())[:_PATHS]
-            paths = mine.loc[mine["sample_id"].isin(ids)].pivot_table(
-                index="target_date", columns="sample_id", values="value"
+        for model in models:
+            q = _bands(one.loc[one["model"] == model], widths)
+            if q.empty:
+                continue
+            colour, dash = styles[model]
+            x = x_of(pd.Series(q.index))
+            for w, alpha in shades.items():
+                lo, hi = q[f"lo_{w:g}"], q[f"hi_{w:g}"]
+                if lo.notna().all() and hi.notna().all():
+                    band = ax.fill_between(
+                        x, lo, hi, color=colour, alpha=alpha, lw=0, zorder=2
+                    )
+                    band.set_gid(f"interval:{model}:{w:g}")
+                    edge += list(hi)
+            ax.plot(
+                x,
+                q["median"],
+                color=colour,
+                lw=1.1,
+                ls=_DASHES[dash],
+                zorder=4,
+                gid=f"median:{model}",
             )
-            for k, column in enumerate(paths.columns):
-                ax.plot(
-                    x_of(pd.Series(paths.index)),
-                    paths[column],
-                    color=colour,
-                    lw=0.3,
-                    alpha=0.5,
-                    zorder=3.5,
-                    gid=f"path:{model}:{k}",
-                )
-        ax.plot(
-            x,
-            q["median"],
-            color=colour,
-            lw=1.1,
-            zorder=4,
-            gid=f"median:{model}",
-        )
-        edge += list(q["median"].dropna())
+            edge += list(q["median"].dropna())
     if lo_date is not None:
         tr = truth.loc[truth["target_date"].between(lo_date, hi_date)]
         tr = tr.dropna(subset=["truth"]).sort_values("target_date")
@@ -660,7 +709,7 @@ def _fans(
             x_of(tr["target_date"]),
             tr["truth"],
             color=_TRUTH,
-            lw=0.9,
+            lw=1.0,
             marker="o" if len(tr) <= 30 else None,
             ms=1.8,
             zorder=5,
@@ -672,12 +721,273 @@ def _fans(
             ax.plot(x_of(late["target_date"]), late["value"], **_LATEST)
             core += list(late["value"].dropna())
     high = float(np.nanmax(core))
-    return [high, min(max([high, *edge]), _CLIP * high)]
+    return [high, min(max([high, *edge]), _CLIP * high)], lo_date, hi_date
 
 
-def _wrap(name: str) -> str:
-    """Break a model's name before its bracket, to head a column."""
-    return name.replace(" (", "\n(")
+def _date_ticks(ax: Axes) -> None:
+    """Label a date axis by day and month, the year under each first."""
+    low, high = ax.get_xlim()
+    locator = mdates.AutoDateLocator(minticks=3, maxticks=6)
+    every = locator.tick_values(mdates.num2date(low), mdates.num2date(high))
+    ticks = [t for t in every if low <= t <= high]
+    labels, year = [], None
+    for t in ticks:
+        date = mdates.num2date(t)
+        text = f"{date:%-d %b}"
+        if date.year != year:
+            text += f"\n{date:%Y}"
+            year = date.year
+        labels.append(text)
+    ax.xaxis.set_major_locator(FixedLocator(ticks))
+    ax.set_xticklabels(labels)
+
+
+def _forecast_block(
+    fig: Figure,
+    axes_at: Callable[[float, float, float, float], Axes],
+    top: float,
+    shown: Mapping[str, Sequence[Shown]],
+    forecasts: pd.DataFrame,
+    observations: pd.DataFrame,
+    truth: pd.DataFrame,
+    *,
+    study: str,
+    models: Sequence[str],
+    styles: Mapping[str, tuple[str, str]],
+    panel_h: float,
+    left: float,
+    right: float,
+) -> float:
+    """Draw the forecast panels and return where they end, in inches.
+
+    One row per series and one column per chunk, the chunk named above
+    its column. A chunk with no series is a narrow grey column. The
+    panels of a row share a y axis where they show the same series; a
+    case study's column shares its dates, and a synthetic row runs in
+    weeks from its first cut-off.
+    """
+    chunks = CHUNKS[study]
+    widths = sorted(STUDY_COVERAGE[study])
+    relative = study == "synthetic"
+    rows_of = {c: list(shown.get(c, ())) for c in chunks}
+    n_rows = max([len(r) for r in rows_of.values()] + [1])
+    full = [c for c in chunks if rows_of[c]]
+    days = forecasts["target_date"] - forecasts["origin_date"]
+    ahead = 0.0 if forecasts.empty else days.max().days / 7
+    same = len(full) == 2 and all(
+        (a.location, a.stratum) == (b.location, b.stratum)
+        for a, b in zip(*rows_of.values(), strict=False)
+    )
+    gap = 0.14 if same or len(full) < 2 else 0.52
+    room = WIDTH_IN - left - right - gap * (len(chunks) - 1)
+    if len(full) == 1:
+        width = {c: room - _NARROW if rows_of[c] else _NARROW for c in chunks}
+    else:
+        width = dict.fromkeys(chunks, room / len(chunks))
+    x0, x = {}, left
+    for c in chunks:
+        x0[c] = x
+        x += width[c] + gap
+    for r in range(n_rows):
+        top += _LABEL_H
+        tops: list[list[float]] = []
+        drawn: dict[str, Axes] = {}
+        for chunk in chunks:
+            rows = rows_of[chunk]
+            if rows and r >= len(rows):
+                continue
+            ax = axes_at(x0[chunk], top, width[chunk], panel_h)
+            ax.set_gid(f"forecast:{chunk}:{r}")
+            if r == 0:
+                ax.annotate(
+                    chunk.capitalize(),
+                    (0.5, 1),
+                    xycoords="axes fraction",
+                    xytext=(0, _LABEL_H * 72 + 3),
+                    textcoords="offset points",
+                    ha="center",
+                    va="bottom",
+                    fontsize=_TEXT,
+                    color=INK["ink"],
+                    annotation_clip=False,
+                    gid="chunk",
+                )
+            if not rows:
+                _blank(ax)
+                continue
+            row = rows[r]
+            fc = _of_series(forecasts, row.location, row.stratum)
+            fc = fc.loc[fc["origin_date"].isin(row.origins)]
+            tr = _of_series(truth, row.location, row.stratum)
+            obs = _of_series(observations, row.location, row.stratum)
+            ref = min(row.origins)
+
+            def x_of(dates: pd.Series, ref: pd.Timestamp = ref):
+                if relative:
+                    return ((dates - ref).dt.days / 7).to_numpy()
+                return dates.to_numpy()
+
+            high, _, _ = _overlay(
+                ax,
+                fc,
+                tr,
+                obs,
+                models,
+                row.origins,
+                widths,
+                styles,
+                x_of,
+                _BACK if relative else None,
+            )
+            _frame(ax)
+            _count_axis(ax)
+            last = r == len(rows) - 1
+            if relative:
+                reach = (max(row.origins) - ref).days / 7 + ahead
+                ax.set_xlim(-_BACK.days / 7 - 0.3, reach + 0.3)
+                ax.xaxis.set_major_locator(
+                    MultipleLocator(2 if reach < 22 else 4)
+                )
+                ax.xaxis.set_major_formatter(
+                    FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+                )
+                if last:
+                    ax.set_xlabel(
+                        "Weeks from the first cut-off",
+                        fontsize=_TEXT,
+                        labelpad=1,
+                    )
+            else:
+                ax.margins(x=0.015)
+                if not last:
+                    ax.tick_params(axis="x", labelbottom=False)
+            if not same or chunk == full[0]:
+                ax.annotate(
+                    row.label,
+                    (0, 1),
+                    xycoords="axes fraction",
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="left",
+                    va="bottom",
+                    fontsize=_TEXT,
+                    color=INK["text"],
+                    annotation_clip=False,
+                    gid="series",
+                )
+            if same and chunk != full[0]:
+                ax.tick_params(axis="y", labelleft=False)
+            tops.append(high)
+            drawn[chunk] = ax
+        limits = [min(max(t), _CLIP * t[0]) * 1.08 for t in tops]
+        for ax, limit in zip(drawn.values(), limits, strict=True):
+            ax.set_ylim(0, max(limits) if same else limit)
+        top += panel_h + (_TICKS_H if relative else 0.12)
+    if not relative:
+        # A case study's rows share their dates: line the columns up.
+        for chunk in full:
+            axes = [
+                ax
+                for ax in fig.axes
+                if str(ax.get_gid()).startswith(f"forecast:{chunk}:")
+            ]
+            low = min(ax.get_xlim()[0] for ax in axes)
+            high = max(ax.get_xlim()[1] for ax in axes)
+            for ax in axes:
+                ax.set_xlim(low, high)
+                _date_ticks(ax)
+    return top + (0.16 if relative else 0.3)
+
+
+_LABEL_H: Final = 0.2
+"""Room above a forecast panel for its series' name, in inches."""
+
+_TICKS_H: Final = 0.3
+"""Room below a forecast panel with its own x tick labels, in inches."""
+
+
+def _legend_below(fig: Figure, handles: Sequence, ncol: int) -> None:
+    """Draw the figure's one legend at its foot."""
+    fig.legend(
+        handles=list(handles),
+        loc="lower center",
+        ncol=ncol,
+        fontsize=_TEXT,
+        handlelength=1.8,
+        handleheight=0.8,
+        columnspacing=1.3,
+        labelspacing=0.3,
+        borderaxespad=0.25,
+    )
+
+
+def _legend_rows(n: int, ncol: int) -> float:
+    """Return the height of a legend of `n` entries, in inches."""
+    return 0.14 + 0.155 * int(np.ceil(n / ncol))
+
+
+def _key(fig: Figure, widths: Sequence[float], stacked: bool) -> list:
+    """Return the legend entries of what the panels draw, less the models."""
+    wide, narrow = widths[-1], widths[0]
+    grey = INK["text"]
+    handles: list = [
+        Line2D([], [], color=_TRUTH, lw=1.0, marker="o", ms=1.8, label="Truth"),
+    ]
+    lines = {ln.get_gid() for ax in fig.axes for ln in ax.lines}
+    if "latest" in lines:
+        handles.append(Line2D([], [], **_LATEST, label="Latest data"))
+    if "data" in lines:
+        handles.append(
+            Line2D(
+                [], [], color=_DATA, lw=0.8, label="Data at the forecast date"
+            )
+        )
+    handles += [
+        Patch(fc=_tint(grey, 0.75), ec="none", label=f"{narrow:.0%} interval"),
+        Patch(fc=_tint(grey, 0.3), ec="none", label=f"{wide:.0%} interval"),
+    ]
+    if stacked:
+        handles += [
+            Patch(**_part_style(grey, p), label=p.capitalize())
+            for p in WIS_PART_STACK
+        ]
+    return handles
+
+
+def _figure(height: float) -> tuple[Figure, Callable]:
+    """Return a figure and a function placing axes on it in inches."""
+    fig = plt.figure(figsize=(WIDTH_IN, height))
+
+    def axes_at(x: float, top: float, w: float, h: float) -> Axes:
+        return fig.add_axes(
+            (
+                x / WIDTH_IN,
+                (height - top - h) / height,
+                w / WIDTH_IN,
+                h / height,
+            )
+        )
+
+    return fig, axes_at
+
+
+def _fit(
+    fixed: float, sizes: Sequence[tuple[float, float, float]]
+) -> list[float]:
+    """Return the size of each kind of panel that fills the page.
+
+    `sizes` are `(count, least, most)` of each kind, and the figure is
+    `fixed` tall without them. The kinds grow together from their least
+    towards their most while the page (`HEIGHT_IN`) has room, and shrink
+    together below their least where it has not.
+    """
+    least = sum(n * lo for n, lo, _ in sizes)
+    grow = sum(n * (hi - lo) for n, lo, hi in sizes)
+    spare = HEIGHT_IN - 0.02 - fixed - least
+    if spare < 0 and least:
+        return [lo * (least + spare) / least for _, lo, _ in sizes]
+    share = float(np.clip(spare / grow, 0.0, 1.0)) if grow else 0.0
+    return [lo + share * (hi - lo) for _, lo, hi in sizes]
 
 
 def _chunk_tag(fig: Figure, x: float, y0: float, y1: float, text: str) -> None:
@@ -705,26 +1015,86 @@ def _chunk_tag(fig: Figure, x: float, y0: float, y1: float, text: str) -> None:
     )
 
 
-def _coverage_bars(
-    ax: Axes, summary: pd.DataFrame, order: Sequence[str], study: str
+_GROUP_GAP: Final = 1.0
+"""Room between the parts' groups of bars, in bars."""
+
+
+def _group_at(k: int, n: int) -> float:
+    """Return the y of the first of `n` bars of part `k`."""
+    return k * (n + _GROUP_GAP)
+
+
+def _group_axis(ax: Axes, n: int, empty: Sequence[str], named: bool) -> None:
+    """Set up a panel of one group of `n` bars per part, down the page.
+
+    The parts are named at the left where `named`. A part in `empty` has
+    no scores: its group is a grey band.
+    """
+    ax.set_ylim(_group_at(len(PARTS) - 1, n) + n - 0.4, -0.6)
+    ax.set_yticks([_group_at(k, n) + (n - 1) / 2 for k in range(len(PARTS))])
+    ax.set_yticklabels([p.capitalize() for p in PARTS] if named else [])
+    for k, part in enumerate(PARTS):
+        if part in empty:
+            ax.axhspan(
+                _group_at(k, n) - 0.5,
+                _group_at(k, n) + n - 0.5,
+                color=_EMPTY,
+                lw=0,
+                zorder=0,
+                gid=f"empty:{part}",
+            )
+    ax.grid(False)
+    ax.spines["left"].set_visible(False)
+    ax.spines["bottom"].set_linewidth(0.6)
+    ax.tick_params(labelsize=_TEXT, width=0.5, length=2.5, pad=2)
+    ax.tick_params(axis="y", length=0, pad=4)
+
+
+def _stacked(
+    ax: Axes,
+    y: float,
+    total: float,
+    parts: Sequence[float],
+    colour: str,
+    height: float = 0.74,
 ) -> None:
-    """Each model's coverage: the wide interval pale, the narrow solid."""
-    widths = sorted(STUDY_COVERAGE[study])
-    t = summary.set_index("model").reindex(list(order))
-    for i, m in enumerate(order):
-        colour = _colour(m, order)
-        for w, share, height in zip(
-            widths[::-1], (0.3, 1.0), (0.62, 0.34), strict=True
-        ):
-            col = coverage_column(w)
-            if col in t and pd.notna(t[col].iloc[i]):
-                ax.barh(
-                    i,
-                    t[col].iloc[i],
-                    height=height,
-                    color=_tint(colour, share),
-                    zorder=2 + share,
-                )
+    """Draw one bar: stacked from its WIS parts where it has them."""
+    if len(parts) and np.all(np.isfinite(parts)):
+        left = 0.0
+        for part, width in zip(WIS_PART_STACK, parts, strict=True):
+            style = _part_style(colour, part) | {"linewidth": 0.5}
+            ax.barh(y, width, left=left, height=height, zorder=2, **style)
+            left += width
+    else:
+        ax.barh(y, total, height=height, color=colour, zorder=2)
+
+
+def _cover(
+    ax: Axes,
+    y: float,
+    row: pd.Series | None,
+    widths: Sequence[float],
+    colour: str,
+) -> None:
+    """Draw one model's coverage: the wide interval pale, the narrow solid."""
+    if row is None:
+        return
+    for w, share, height in zip(
+        sorted(widths, reverse=True), (0.3, 1.0), (0.74, 0.4), strict=False
+    ):
+        value = row.get(coverage_column(w), np.nan)
+        if pd.notna(value):
+            ax.barh(
+                y,
+                value,
+                height=height,
+                color=_tint(colour, share),
+                zorder=2 + share,
+            )
+
+
+def _cover_axis(ax: Axes, widths: Sequence[float]) -> None:
+    """Mark the nominal levels on a coverage axis from 0 to 1."""
     for w in widths:
         ax.axvline(w, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=4)
     ax.set_xlim(0, 1)
@@ -732,15 +1102,8 @@ def _coverage_bars(
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
 
 
-def _marks(model: str, order: Sequence[str], shown: bool) -> dict:
-    """Return a model's colour and marker: its dash sets the marker.
-
-    Solid models are filled circles, dashed hollow circles and dotted
-    hollow squares (`paperfigs.style.point_style`), so models that share
-    a colour are told apart.
-    """
-    style = point_style(model, order)
-    return style if shown else {"color": style["color"]}
+def _has_reference(scores: pd.DataFrame) -> bool:
+    return bool((scores["model"] == REFERENCE).any())
 
 
 def _score_row(
@@ -750,24 +1113,66 @@ def _score_row(
     study: str,
 ) -> None:
     """Draw one chunk's comparison panels."""
-    rel = _relative(scores, "ratio")
-    parts = [f"rel_{p}" for p in WIS_PART_STACK]
-    _stack(axes["rel"], rel, order, "value", parts, at=1.0)
-    _coverage_bars(axes["coverage"], summarise_scores(scores), order, study)
-    for key in ("rel", "coverage"):
-        ax = axes[key]
-        ax.set_ylim(len(order) - 0.5, -0.5)
-        ax.yaxis.set_major_locator(NullLocator())
-        ax.grid(False)
-        ax.spines["left"].set_visible(False)
-        ax.spines["bottom"].set_linewidth(0.6)
-        ax.tick_params(labelsize=_TEXT, width=0.5, length=2.5, pad=2)
+    n = len(order)
+    widths = sorted(STUDY_COVERAGE[study])
+    by_part = _by_part(scores, study)
+    empty = [p for p in PARTS if not _has_reference(by_part[p])]
+    stack = [f"rel_{p}" for p in WIS_PART_STACK]
+    rels = {
+        part: _relative(by_part[part], "ratio").set_index("model")
+        for part in PARTS
+        if part not in empty
+    }
+    # The scale holds the two best models' bars several times over; a
+    # bar beyond it runs off, its value written at the edge.
+    best = sorted(rels["overall"]["value"].reindex(list(order)).dropna())
+    cap = _REL_CAP * max(best[:2])
+    values = [float(v) for t in rels.values() for v in t["value"].dropna()]
+    limit = min(max([1.0, *values]) * 1.06, cap)
+    for k, part in enumerate(PARTS):
+        if part in empty:
+            continue
+        rel = rels[part]
+        cover = summarise_scores(by_part[part]).set_index("model")
+        for i, m in enumerate(order):
+            y = _group_at(k, n) + i
+            colour = _colour(m, order)
+            if m in rel.index and np.isfinite(rel.loc[m, "value"]):
+                value = float(rel.loc[m, "value"])
+                parts = [rel.loc[m].get(c, np.nan) for c in stack]
+                _stacked(axes["rel"], y, value, parts, colour)
+                if value > limit:
+                    axes["rel"].annotate(
+                        f"{value:.0f}",
+                        (limit, y),
+                        xytext=(-1.5, 0),
+                        textcoords="offset points",
+                        ha="right",
+                        va="center",
+                        fontsize=_TEXT,
+                        color=INK["text"],
+                        bbox={"fc": "white", "ec": "none", "pad": 0.4},
+                        zorder=5,
+                        gid="off-scale",
+                    )
+            if m in cover.index:
+                _cover(axes["coverage"], y, cover.loc[m], widths, colour)
+    _group_axis(axes["rel"], n, empty, named=True)
+    _group_axis(axes["coverage"], n, empty, named=False)
+    axes["rel"].axvline(
+        1, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=4, gid="reference"
+    )
+    axes["rel"].set_xlim(0, limit)
+    axes["rel"].xaxis.set_major_locator(MaxNLocator(nbins=4, min_n_ticks=2))
+    axes["rel"].xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+    _cover_axis(axes["coverage"], widths)
     hz, _ = _horizons(scores, study)
     by_h = _relative(scores.assign(hz=hz), "ratio", ["hz"])
     ax = axes["horizon"]
     seen: list[float] = []
     for m in order:
         one = by_h.loc[by_h["model"] == m].sort_values("hz")
+        style = point_style(m, order) if len(one) <= 9 else {}
         ax.plot(
             one["hz"],
             one["value"],
@@ -776,55 +1181,24 @@ def _score_row(
             mew=0.8,
             zorder=3 if m != REFERENCE else 2,
             gid=f"line:{m}",
-            **_marks(m, order, len(one) <= 9),
+            **({"color": _colour(m, order)} | style),
             ls=_DASHES[model_style(m, order)[1]],
         )
         seen += list(one["value"])
-    _frame(ax)
-    ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-    by_l = _relative(_levels(scores, study), "ratio", ["level"])
-    cats = [lv for lv in _LEVEL_ORDER if lv in set(by_l["level"])]
-    ax = axes["level"]
-    n = len(order)
-    for k, m in enumerate(order):
-        one = by_l.loc[by_l["model"] == m].set_index("level")["value"]
-        one = one.reindex(cats)
-        x = np.arange(len(cats)) + (k - (n - 1) / 2) * 0.6 / max(n, 1)
-        ax.plot(
-            x,
-            one.to_numpy(dtype=float),
-            ls="none",
-            ms=3.2,
-            mew=0.8,
-            zorder=3,
-            gid=f"dots:{m}",
-            **_marks(m, order, True),
-        )
-        seen += list(one.dropna())
-    # The two panels share one relative scale, labelled on the first.
-    _ratio_y(axes["horizon"], seen)
     _ratio_y(ax, seen)
     _frame(ax)
-    ax.tick_params(axis="y", labelleft=False)
-    ax.set_xlim(-0.6, len(cats) - 0.4)
-    ax.xaxis.set_major_locator(FixedLocator(list(range(len(cats)))))
-    ax.set_xticklabels([c.capitalize().replace(" ", "\n", 1) for c in cats])
-    ax.tick_params(axis="x", length=0)
-
-
-def _legend_below(fig: Figure, handles: Sequence, ncol: int) -> None:
-    """Draw the figure's one legend, of line and fill styles, at its foot."""
-    fig.legend(
-        handles=list(handles),
-        loc="lower center",
-        ncol=ncol,
-        fontsize=_TEXT,
-        handlelength=1.6,
-        handleheight=0.8,
-        columnspacing=1.3,
-        labelspacing=0.3,
-        borderaxespad=0.25,
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
+    ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
     )
+    parts = horizon_part(scores, study)
+    if len(set(parts)) > 1:
+        # Where the forecast horizons start: before the first forecast
+        # horizon, or before the week it falls in.
+        start = int(scores.loc[parts == "forecast", "horizon"].min())
+        binned = STUDY_HORIZON_BIN.get(study)
+        edge = start // binned - 0.5 if binned else start - 0.5
+        ax.axvline(edge, color=INK["axis"], lw=0.6, zorder=1, gid="split")
 
 
 def ours_results(
@@ -841,19 +1215,21 @@ def ours_results(
 ) -> Figure:
     """Plot our models' forecasts against the truth over their scores.
 
-    The top block has a column per model and, for each chunk, a row per
-    series of `shown`: the model's median, its central intervals of the
-    study's coverage widths and, for a sample forecast, a few
-    trajectories at each of the series' dates (dotted lines), with the
-    truth (black) and the data as of each date (grey). The panels of a
-    row share a y axis. A synthetic row is one simulation at one
-    cut-off, from eight weeks before it, in weeks from the cut-off. The
-    bottom block has a row of panels per chunk, one bar or line per
-    model in the columns' order and colours:
-    WIS relative to the random walk nowcast stacked from its parts,
-    coverage of the two intervals against their nominal levels, and
-    relative WIS by horizon and by location level on log axes. A chunk
-    with nothing to show keeps its panels, empty.
+    On top (A), a row per series of `shown` and a column per chunk, with
+    every model overlaid on the one time series: at each of the series'
+    dates (dotted lines), each model's median (a line in its colour and
+    dash) and its central intervals of the study's coverage widths
+    (light bands), with the truth (black) and the data as of each date
+    (grey). A synthetic row is one simulation, in weeks from its first
+    cut-off and from eight weeks before it. Below, a row of panels per
+    chunk, one bar or line per model in the legend's order and colours:
+    WIS relative to the random walk nowcast stacked from its parts (B)
+    and coverage of the two intervals against their nominal levels (C),
+    each over every horizon, the nowcast horizons and the forecast
+    horizons (`horizon_part`), and relative WIS by horizon on a log axis
+    (D), a line marking where the forecast horizons start. A chunk with
+    nothing to show keeps its panels, empty, and a part of the horizons
+    without scores is a grey band.
 
     Parameters
     ----------
@@ -868,7 +1244,7 @@ def ours_results(
     study : str
         A key of `paperfigs.rows.CHUNKS`.
     models : sequence of str
-        The models, in column order; those without scores or forecasts
+        The models, in legend order; those without scores or forecasts
         are left out unless none has any.
     split : pandas.Timestamp, optional
         First origin date of the study's second chunk.
@@ -889,159 +1265,55 @@ def ours_results(
     )
     parts = {c: sc.loc[sc["chunk"] == c] for c in chunks}
     parts = {
-        c: p if (p["model"] == REFERENCE).any() else p.iloc[:0]
-        for c, p in parts.items()
+        c: p if _has_reference(p) else p.iloc[:0] for c, p in parts.items()
     }
     have = set(sc["model"]) | set(forecasts["model"])
     order = [m for m in models if m in have] or list(models)
+    styles = {m: model_style(m, order) for m in order}
     widths = sorted(STUDY_COVERAGE[study])
     relative = study == "synthetic"
-    rows_of = {c: list(shown.get(c, ())) for c in chunks}
-    days = forecasts["target_date"] - forecasts["origin_date"]
-    ahead = 0.0 if forecasts.empty else days.max().days / 7
-    n_rows = sum(len(r) for r in rows_of.values())
-    # Layout, in inches from the top. An empty chunk is one short row.
-    left, right, tag = 0.74, 0.08, 0.13
-    gap_x = 0.09
-    col_w = (WIDTH_IN - left - right - (len(order) - 1) * gap_x) / len(order)
-    head, label_h, blank_h = 0.44, 0.24, 0.4
-    # Simulations have their own dates, so their rows share an x axis in
-    # weeks from each row's cut-off, which is labelled.
-    ticks_h = 0.4 if relative else 0.24
-    block_gap, score_top, score_gap, foot = 0.12, 0.5, 0.46, 0.14
-    score_of = {c: blank_h if parts[c].empty else 1.0 for c in chunks}
+    n = len(order)
+    n_rows = max([len(shown.get(c, ())) for c in chunks] + [1])
+    scored = [c for c in chunks if not parts[c].empty]
+    stacked = any(
+        p[list(WIS_PARTS)].notna().all().all() for p in parts.values() if len(p)
+    )
+    # Layout, in inches from the top. The forecast panels and the bars
+    # grow to fill the page.
+    left, right, tag = 0.62, 0.08, 0.13
+    head, blank_h, under = 0.4, 0.4, 0.44
+    bars = len(PARTS) * n + (len(PARTS) - 1) * _GROUP_GAP
+    n_key = n + 5 + 3 * stacked
+    foot = _legend_rows(n_key, 4)
     fixed = (
         head
-        + sum(
-            len(r) * label_h + ticks_h if r else label_h + blank_h
-            for r in rows_of.values()
-        )
-        + block_gap
-        + score_top
-        + sum(score_of.values())
-        + score_gap * len(chunks)
+        + n_rows * (_LABEL_H + (_TICKS_H if relative else 0.12))
+        + (0.16 if relative else 0.3)
+        + 0.44
+        + sum(under if c in scored else blank_h + 0.14 for c in chunks)
         + foot
     )
-    panel_h = min(1.1, (HEIGHT_IN - 0.02 - fixed) / max(n_rows, 1))
-    height = fixed + n_rows * panel_h
-    fig = plt.figure(figsize=(WIDTH_IN, height))
-
-    def axes_at(x: float, top: float, w: float, h: float) -> Axes:
-        return fig.add_axes(
-            (
-                x / WIDTH_IN,
-                (height - top - h) / height,
-                w / WIDTH_IN,
-                h / height,
-            )
-        )
-
-    def name_models(ax: Axes, model: str) -> None:
-        ax.annotate(
-            _wrap(model_label(model)),
-            (0.5, 1),
-            xycoords="axes fraction",
-            xytext=(0, label_h * 72 + 2),
-            textcoords="offset points",
-            ha="center",
-            va="bottom",
-            fontsize=_TEXT,
-            color=_colour(model, order),
-            linespacing=1.05,
-            annotation_clip=False,
-            gid="model",
-        )
-
-    y = head
-    for c, chunk in enumerate(chunks):
-        rows = rows_of[chunk]
-        top_of = y + label_h
-        for r, row in enumerate(rows or [None]):
-            y += label_h
-            h = panel_h if row is not None else blank_h
-            tops: list[list[float]] = []
-            drawn: list[Axes] = []
-            for j, model in enumerate(order):
-                ax = axes_at(left + j * (col_w + gap_x), y, col_w, h)
-                ax.set_gid(f"forecast:{chunk}:{r}:{model}")
-                if c == 0 and r == 0:
-                    name_models(ax, model)
-                if row is None:
-                    _blank(ax)
-                    continue
-                fc = _of_series(forecasts, row.location, row.stratum)
-                fc = fc.loc[fc["origin_date"].isin(row.origins)]
-                tr = _of_series(truth, row.location, row.stratum)
-                obs = _of_series(observations, row.location, row.stratum)
-                ref = max(row.origins)
-
-                def x_of(dates: pd.Series, ref: pd.Timestamp = ref):
-                    if relative:
-                        return ((dates - ref).dt.days / 7).to_numpy()
-                    return dates.to_numpy()
-
-                tops.append(
-                    _fans(
-                        ax,
-                        fc,
-                        tr,
-                        obs,
-                        model,
-                        row.origins,
-                        widths,
-                        _colour(model, order),
-                        x_of,
-                        _BACK if relative else None,
-                    )
-                )
-                _frame(ax)
-                _count_axis(ax)
-                ax.margins(x=0.02)
-                if relative:
-                    ax.set_xlim(-_BACK.days / 7 - 0.3, ahead + 0.3)
-                    ax.xaxis.set_major_locator(MultipleLocator(2))
-                    ax.xaxis.set_major_formatter(
-                        FuncFormatter(
-                            lambda v, _: f"{v:g}".replace("-", _MINUS)
-                        )
-                    )
-                else:
-                    locator = mdates.AutoDateLocator(minticks=2, maxticks=3)
-                    ax.xaxis.set_major_locator(locator)
-                    ax.xaxis.set_major_formatter(mdates.DateFormatter("%-d %b"))
-                if j:
-                    ax.tick_params(axis="y", labelleft=False)
-                if r < len(rows) - 1:
-                    ax.tick_params(axis="x", labelbottom=False)
-                drawn.append(ax)
-            if drawn:
-                assert row is not None
-                core = max(t[0] for t in tops)
-                top = min(max(t[1] for t in tops), _CLIP * core) * 1.08
-                for ax in drawn:
-                    ax.set_ylim(0, top)
-                drawn[0].annotate(
-                    row.label,
-                    (0, 1),
-                    xycoords="axes fraction",
-                    xytext=(0, 3),
-                    textcoords="offset points",
-                    ha="left",
-                    va="bottom",
-                    fontsize=_TEXT,
-                    color=INK["text"],
-                    annotation_clip=False,
-                    gid="series",
-                )
-                if relative and r == len(rows) - 1:
-                    drawn[len(drawn) // 2].set_xlabel(
-                        "Weeks from the cut-off",
-                        fontsize=_TEXT,
-                        labelpad=1,
-                    )
-            y += h
-        _chunk_tag(fig, tag, height - y, height - top_of, chunk.capitalize())
-        y += (ticks_h if rows else 0.0) + (block_gap if c == 0 else 0.0)
+    panel_h, pitch = _fit(
+        fixed, [(n_rows, 0.85, 1.4), (len(scored) * bars, 0.07, 0.15)]
+    )
+    score_h = bars * pitch
+    height = fixed + n_rows * panel_h + len(scored) * score_h
+    fig, axes_at = _figure(height)
+    y = _forecast_block(
+        fig,
+        axes_at,
+        head,
+        shown,
+        forecasts,
+        observations,
+        truth,
+        study=study,
+        models=order,
+        styles=styles,
+        panel_h=panel_h,
+        left=left,
+        right=right,
+    )
     fig.text(
         0.02 / WIDTH_IN,
         (height - 0.06) / height,
@@ -1053,63 +1325,52 @@ def ours_results(
         ha="left",
     )
     # The comparison: a row of panels per chunk.
-    y += score_top
-    name = "WIS"
-    scored = [p for p in parts.values() if not p.empty]
-    if scored:
-        name = metric_of(scored[0]).upper()
-    shares = {"rel": 1.45, "coverage": 1.05, "horizon": 1.5, "level": 1.65}
-    gaps = {"rel": 0.14, "coverage": 0.5, "horizon": 0.14, "level": 0.0}
-    room = WIDTH_IN - left - right - sum(gaps.values())
+    y += 0.44
+    name = metric_of(parts[scored[0]]).upper() if scored else "WIS"
+    score_left = 0.98
+    shares = {"rel": 1.3, "coverage": 1.0, "horizon": 1.45}
+    gaps = {"rel": 0.16, "coverage": 0.62, "horizon": 0.0}
+    room = WIDTH_IN - score_left - right - sum(gaps.values())
     unit = room / sum(shares.values())
     labels = {
         "rel": f"Relative {name}",
         "coverage": "Coverage",
         "horizon": f"Relative {name} by horizon",
-        "level": f"Relative {name} by level",
     }
     for c, chunk in enumerate(chunks):
-        x = left
+        h = score_h if chunk in scored else blank_h
+        x = score_left
         row_axes: dict[str, Axes] = {}
         for k, key in enumerate(SCORE_PANELS):
-            ax = axes_at(x, y, shares[key] * unit, score_of[chunk])
+            ax = axes_at(x, y, shares[key] * unit, h)
             ax.set_gid(f"score:{chunk}:{key}")
             row_axes[key] = ax
             x += shares[key] * unit + gaps[key]
             if c == 0:
-                _letter(ax, "BCDE"[k], labels[key])
-        if parts[chunk].empty:
-            for ax in row_axes.values():
-                _blank(ax)
-        else:
+                _letter(ax, "BCD"[k], labels[key])
+        if chunk in scored:
             _score_row(row_axes, parts[chunk], order, study)
             unit_name = _horizons(parts[chunk], study)[1]
             row_axes["horizon"].set_xlabel(
                 f"Horizon ({unit_name})", fontsize=_TEXT, labelpad=1
             )
-        _chunk_tag(
-            fig,
-            tag,
-            height - y - score_of[chunk],
-            height - y,
-            chunk.capitalize(),
-        )
-        y += score_of[chunk] + score_gap
-    wide, narrow = widths[-1], widths[0]
-    grey = INK["text"]
+        else:
+            for ax in row_axes.values():
+                _blank(ax)
+        _chunk_tag(fig, tag, height - y - h, height - y, chunk.capitalize())
+        y += h + (under if chunk in scored else 0.14)
     handles = [
-        Line2D([], [], color=_TRUTH, lw=0.9, marker="o", ms=1.8, label="Truth"),
-        Line2D([], [], color=_DATA, lw=0.8, label="Data at the forecast date"),
-        Patch(fc=_tint(grey, 0.75), ec="none", label=f"{narrow:.0%} interval"),
-        Patch(fc=_tint(grey, 0.3), ec="none", label=f"{wide:.0%} interval"),
-        *[
-            Patch(**_part_style(grey, p), label=p.capitalize())
-            for p in WIS_PART_STACK
-        ],
+        Line2D(
+            [],
+            [],
+            color=styles[m][0],
+            ls=_DASHES[styles[m][1]],
+            lw=1.6,
+            label=model_label(m),
+        )
+        for m in order
     ]
-    if any(ln.get_gid() == "latest" for ax in fig.axes for ln in ax.lines):
-        handles.insert(1, Line2D([], [], **_LATEST, label="Latest data"))
-    _legend_below(fig, handles, ncol=4)
+    _legend_below(fig, [*handles, *_key(fig, widths, stacked)], ncol=4)
     return fig
 
 
@@ -1131,69 +1392,6 @@ def _hub_colours(order: Sequence[str], drawn: Sequence[str]) -> dict[str, str]:
     return out
 
 
-def _dodged(
-    ax: Axes,
-    forecasts: pd.DataFrame,
-    truth: pd.DataFrame,
-    models: Sequence[str],
-    colours: Mapping[str, str],
-    widths: Sequence[float],
-    step: float,
-    observations: pd.DataFrame | None = None,
-) -> None:
-    """Draw each model's forecast of each date as dodged nested intervals."""
-    n = len(models)
-    dates = np.sort(forecasts["target_date"].unique())
-    for k, model in enumerate(models):
-        q = _bands(forecasts.loc[forecasts["model"] == model], widths)
-        if q.empty:
-            continue
-        shift = pd.Timedelta(days=(k - (n - 1) / 2) * step * 0.2)
-        x = (pd.Series(q.index) + shift).to_numpy()
-        colour = colours[model]
-        sizes = np.linspace(1.0, 2.6, len(widths))
-        for w, lw in zip(sorted(widths, reverse=True), sizes, strict=True):
-            lo, hi = q[f"lo_{w:g}"], q[f"hi_{w:g}"]
-            ax.vlines(
-                x,
-                lo,
-                hi,
-                color=colour if lw > 1.0 else _tint(colour, 0.55),
-                lw=lw,
-                zorder=3,
-                gid=f"interval:{model}:{w:g}",
-            )
-        ax.plot(
-            x,
-            q["median"],
-            ls="none",
-            marker="o",
-            ms=2.8,
-            mfc="white",
-            mec=colour,
-            mew=0.9,
-            zorder=4,
-            gid=f"median:{model}",
-        )
-    if len(dates):
-        tr = truth.loc[truth["target_date"].between(dates[0], dates[-1])]
-        tr = tr.dropna(subset=["truth"]).sort_values("target_date")
-        ax.plot(
-            tr["target_date"],
-            tr["truth"],
-            color=_TRUTH,
-            lw=0.9,
-            marker="s",
-            ms=2.4,
-            zorder=5,
-            gid="truth",
-        )
-        if observations is not None and len(observations):
-            late = _latest(observations, tr, dates[0], dates[-1])
-            if len(late):
-                ax.plot(late["target_date"], late["value"], **_LATEST)
-
-
 def _hub_parts(
     scores: pd.DataFrame,
     study: str,
@@ -1201,16 +1399,16 @@ def _hub_parts(
     held_out_run: bool,
     method: str,
 ) -> dict[str, pd.DataFrame]:
-    """Return each chunk's compared rows, empty without the reference."""
+    """Return each chunk's compared rows.
+
+    For `common`, as the German hub: at each level, the forecasts every
+    model forecasting that level in the chunk made.
+    """
     sc = _chunked(hub_rows(scores), study, split, held_out_run)
     out = {}
     for chunk in CHUNKS[study]:
         p = sc.loc[sc["chunk"] == chunk]
-        if not (p["model"] == REFERENCE).any():
-            p = p.iloc[:0]
-        elif method == "common":
-            # As the German hub: at each level, the forecasts every model
-            # forecasting that level made.
+        if method == "common" and not p.empty:
             levels = _levels(p, study)["level"]
             p = pd.concat(
                 [common_rows(g)[0] for _, g in p.groupby(levels, sort=False)],
@@ -1218,6 +1416,94 @@ def _hub_parts(
             )
         out[chunk] = p
     return out
+
+
+def _score_bars(
+    ax: Axes,
+    table: pd.DataFrame,
+    order: Sequence[str],
+    colours: Mapping[str, str],
+    at: float | None = None,
+) -> None:
+    """Draw each model's score as a bar on its row, a number beside it.
+
+    `table` has the bar's length (`total`), the WIS parts it is stacked
+    from where it has them, and the number written beside it (`label`).
+    A bar more than `_OFF_SCALE` times the panel's median bar runs off
+    the scale, its number at the edge. `at` is a reference value, dashed.
+    """
+    t = table.reindex(list(order))
+    total = t["total"].to_numpy(dtype=float)
+    finite = total[np.isfinite(total)]
+    if not len(finite):
+        return
+    on_scale = finite[finite <= _OFF_SCALE * np.median(finite)]
+    limit = max([float(on_scale.max()), at or 0.0]) * 1.55
+    stack = [c for c in WIS_PART_STACK if c in t]
+    for i, m in enumerate(order):
+        if not np.isfinite(total[i]):
+            continue
+        parts = [t[c].iloc[i] for c in stack]
+        _stacked(ax, i, total[i], parts, colours[m], height=0.66)
+        off = total[i] > limit
+        label = t["label"].iloc[i]
+        if pd.notna(label):
+            ax.annotate(
+                f"{label:.2f}",
+                (limit if off else total[i], i),
+                xytext=(-1.5 if off else 2.5, 0),
+                textcoords="offset points",
+                ha="right" if off else "left",
+                va="center",
+                fontsize=_TEXT,
+                color=INK["text"],
+                bbox={"fc": "white", "ec": "none", "pad": 0.5},
+                zorder=5,
+                gid="off-scale" if off else "relative",
+            )
+    if at is not None:
+        ax.axvline(
+            at,
+            color=INK["muted"],
+            ls=(0, (3, 2)),
+            lw=0.7,
+            zorder=4,
+            gid="reference",
+        )
+    ax.set_xlim(0, limit)
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=3, min_n_ticks=2))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,g}"))
+
+
+def _hub_table(scores: pd.DataFrame, how: str) -> pd.DataFrame | None:
+    """Return each model's bar and the number beside it, for one panel.
+
+    By ratios of means (`ratio`), with the reference scored: the WIS
+    relative to the random walk nowcast (the number), and that times the
+    reference's mean WIS (the bar, with its parts), which is the model's
+    own mean WIS where it made every forecast the reference did and puts
+    a model that forecast fewer places on the same scale. Without the
+    reference (held out), each model's mean WIS and no number. By
+    `pairwise`: the pairwise relative skill, which needs the reference.
+    """
+    if scores.empty:
+        return None
+    if not _has_reference(scores):
+        if how == "pairwise":
+            return None
+        parts = [p for p in WIS_PARTS if scores[p].notna().all()]
+        by_model = scores.groupby("model", observed=True)
+        table = by_model[["score", *parts]].mean()
+        return table.rename(columns={"score": "total"}).assign(label=np.nan)
+    rel = _relative(scores, how).set_index("model")
+    if how == "pairwise":
+        return pd.DataFrame({"total": rel["value"], "label": rel["value"]})
+    unit = float(scores.loc[scores["model"] == REFERENCE, "score"].mean())
+    table = pd.DataFrame({"total": rel["value"] * unit, "label": rel["value"]})
+    for part in WIS_PARTS:
+        if f"rel_{part}" in rel:
+            table[part] = rel[f"rel_{part}"] * unit
+    return table
 
 
 def hub_results(
@@ -1229,31 +1515,34 @@ def hub_results(
     split: pd.Timestamp | None = None,
     held_out_run: bool = False,
     method: str | None = None,
-    places: Sequence[tuple[str, str, str]] = (),
+    shown: Mapping[str, Sequence[Shown]] | None = None,
     drawn: Sequence[str] = (),
-    horizon: int | None = None,
-    rounds: Mapping[str, pd.Timestamp] | None = None,
     observations: pd.DataFrame | None = None,
 ) -> Figure:
-    """Plot every hub model with ours, scored as the study's hub did.
+    """Plot the hub's models with ours, scored as the study's hub did.
 
-    One row per model (`paperfigs.rows.hub_models`), named once at the
-    left and ranked by the relative score over both chunks. Each chunk is
-    a marker on the row, the first filled and the second open: the score
-    relative to the random walk nowcast overall and at each location
-    level on log axes, and coverage of the study's two intervals. At the
-    right, the relative score by horizon for each chunk, the hub's models
-    grey and ours and the `drawn` models in their colours. By `method`
-    (default `HUB_METHODS[study]`): `common` scores every panel on the
-    forecasts every model made, as ratios of mean scores; `pairwise` uses
-    pairwise relative skill on shared forecasts.
+    With `forecasts`, `truth` and `shown`, the top block draws the
+    `drawn` models (the hub's ensemble and ours) overlaid on one time
+    series per place at several forecast dates, as `ours_results` does,
+    in the colours of the models' row names below.
 
-    With `forecasts`, `truth` and `places`, a top row draws the `drawn`
-    models' forecasts against the truth, one panel per place and chunk:
-    nested central intervals and medians, dodged by model, in the colours
-    of the models' row names. They are each chunk's forecasts of one round
-    (`rounds`), else every round's forecast at `horizon`. Dates without
-    truth yet show the latest release of `observations`, hollow.
+    Below, a group of rows per chunk, one row per model
+    (`paperfigs.rows.hub_models`) named at the left and ranked by the
+    relative score over both chunks, ours and the drawn models in their
+    colours and the hub's other models grey. Each group gives the score
+    and coverage of the study's two intervals (the wide interval pale,
+    the narrow solid, the nominal levels dashed) over every horizon, the
+    nowcast horizons and the forecast horizons (`horizon_part`). By
+    `method` (default `HUB_METHODS[study]`): `common` draws the mean WIS
+    on the forecasts every model made, stacked from its parts, with the
+    WIS relative to the random walk nowcast written beside each bar;
+    `pairwise` draws the pairwise relative skill on shared forecasts,
+    with 1 dashed. A bar far beyond the others runs off the scale.
+
+    A chunk without scores is a grey strip, and a part of the horizons
+    without scores a grey column. A model of ours without scores in a
+    chunk the hub's models are scored in is held out there: its row is
+    a grey band and its name grey.
 
     Parameters
     ----------
@@ -1262,7 +1551,7 @@ def hub_results(
         hub's models, by WIS or by the fair CRPS.
     forecasts, truth : pandas.DataFrame, optional
         The study's forecasts and `rolling_truth` output, for the top
-        row.
+        block.
     study : str
         The study, for its chunks, coverage levels and horizons.
     split : pandas.Timestamp, optional
@@ -1271,17 +1560,13 @@ def hub_results(
         Whether the run is the paper run.
     method : str, optional
         `common` or `pairwise`.
-    places : sequence of tuple
-        `(location, stratum, label)` of each forecast panel.
+    shown : mapping, optional
+        Each chunk's series and dates of the top block (`pick_shown`).
     drawn : sequence of str
-        The models drawn in the forecast panels.
-    horizon : int, optional
-        The horizon drawn. Defaults to the first at or after zero.
-    rounds : mapping, optional
-        Each chunk's origin date whose forecasts are drawn, at every
-        horizon, in place of one horizon of every round.
+        The models drawn in the top block.
     observations : pandas.DataFrame, optional
-        The study's observations, for dates without truth yet.
+        The study's observations: the data as of each forecast date, and
+        the latest release for dates without truth yet.
 
     Returns
     -------
@@ -1294,11 +1579,15 @@ def hub_results(
     how = "pairwise" if method == "pairwise" else "ratio"
     chunks = CHUNKS[study]
     parts = _hub_parts(scores, study, split, held_out_run, method)
-    scored = [p for p in parts.values() if not p.empty]
+    scored = [c for c in chunks if not parts[c].empty]
+    ranked = [parts[c] for c in scored if _has_reference(parts[c])]
     if scored:
-        pooled = pd.concat(scored, ignore_index=True)
+        pooled = pd.concat([parts[c] for c in scored], ignore_index=True)
         models = hub_models(list(pooled["model"].unique()))
-        rank = _relative(pooled, how).set_index("model")["value"]
+        rank = pd.Series(dtype=float)
+        if ranked:
+            both = pd.concat(ranked, ignore_index=True)
+            rank = _relative(both, how).set_index("model")["value"]
         order = row_order(rank, models)
         name = metric_of(pooled).upper()
     else:
@@ -1308,20 +1597,28 @@ def hub_results(
     marked = [m for m in dict.fromkeys([*HUB_OURS, *drawn]) if m in order]
     colours = _hub_colours(order, marked)
     widths = sorted(STUDY_COVERAGE[study])
-    with_levels = [_levels(p, study) for p in scored]
-    cats = [
-        lv
-        for lv in _LEVEL_ORDER
-        if any(lv in set(p["level"]) for p in with_levels)
-    ]
-    cats = cats if len(cats) > 1 else []
+    by_part = {c: _by_part(parts[c], study) for c in scored}
+    tables = {
+        (c, p): _hub_table(by_part[c][p], how) for c in scored for p in PARTS
+    }
+    live = [p for p in PARTS if any(len(by_part[c][p]) for c in scored)]
+    held = {
+        c: [m for m in order if _is_ours(m) and m not in set(parts[c]["model"])]
+        for c in scored
+    }
+    stacked = any(
+        t is not None and any(c in t for c in WIS_PART_STACK)
+        for t in tables.values()
+    )
     strip = (
         forecasts is not None
         and truth is not None
-        and bool(places)
+        and observations is not None
+        and shown is not None
         and bool(drawn)
     )
-    # Layout, in inches.
+    # Layout, in inches. The forecast panels and the rows grow to fill
+    # the page.
     n = max(len(order), 1)
     names = [model_label(m) for m in order]
     name_in = max(
@@ -1331,330 +1628,166 @@ def hub_results(
         ]
         or [0.5]
     )
-    left = 0.06 + name_in + 0.1
-    right, gap = 0.2, 0.13
-    hz_w, hz_gap = 1.5, 0.52
-    row_in = min(0.3, max(0.2, 3.4 / n))
-    body = max(n * row_in, 1.9)
-    strip_h = 1.45 if strip else 0.0
-    top = 0.5 + (strip_h + 0.9 if strip else 0.0)
-    bottom = 0.42 + 0.34
-    height = top + body + bottom
-    fig = plt.figure(figsize=(WIDTH_IN, height))
-    shares = [1.5, *[1.0] * len(cats), 1.0, 1.0]
-    room = WIDTH_IN - left - right - hz_w - hz_gap - gap * (len(shares) - 1)
-    unit = room / sum(shares)
-
-    def axes_at(x: float, top_in: float, w: float, h: float) -> Axes:
-        return fig.add_axes(
-            (
-                x / WIDTH_IN,
-                (height - top_in - h) / height,
-                w / WIDTH_IN,
-                h / height,
-            )
-        )
-
+    tag = 0.13
+    left = 0.3 + name_in + 0.08
+    right, gap, block_gap = 0.14, 0.2, 0.3
+    head, blank_h, ticks_h, group_gap = 0.4, 0.4, 0.24, 0.16
+    n_rows = max([len(shown.get(c, ())) for c in chunks] + [1]) if shown else 0
+    n_key = 5 + 3 * stacked + bool(any(held.values()))
+    foot = _legend_rows(n_key, 5)
+    fixed = (
+        (head + n_rows * (_LABEL_H + 0.12) + 0.3 if strip else 0.0)
+        + 0.66
+        + sum(ticks_h if c in scored else blank_h for c in chunks)
+        + group_gap * (len(chunks) - 1)
+        + foot
+    )
+    panel_h, pitch = _fit(
+        fixed,
+        [(n_rows if strip else 0, 0.8, 1.3), (len(scored) * n, 0.145, 0.2)],
+    )
+    body = n * pitch
+    height = fixed + (n_rows * panel_h if strip else 0.0) + len(scored) * body
+    fig, axes_at = _figure(height)
     letters = iter("ABCDEFGH")
-    if strip and forecasts is not None and truth is not None:
-        fc = _chunked(
-            forecasts.loc[forecasts["model"].isin(drawn)],
-            study,
-            split,
-            held_out_run,
-        )
-        if rounds is not None:
-            at_round = fc["chunk"].map(dict(rounds))
-            fc = fc.loc[fc["origin_date"] == at_round]
-        else:
-            hs = sorted(fc["horizon"].unique())
-            at = (
-                horizon
-                if horizon is not None
-                else min([h for h in hs if h >= 0] or hs or [0])
-            )
-            fc = fc.loc[fc["horizon"] == at]
-        dates = {
-            c: np.sort(fc.loc[fc["chunk"] == c, "target_date"].unique())
-            for c in chunks
-        }
-        step = 7.0
-        every = np.sort(fc["target_date"].unique())
-        if len(every) > 1:
-            step = float(np.diff(every).min() / np.timedelta64(1, "D"))
-        most = max(len(d) for d in dates.values())
-        weights = [len(dates[c]) or max(0.25 * most, 1.0) for c in chunks]
-        p_gap, c_gap = 0.5, 0.07
-        p_left = 0.5
-        p_room = WIDTH_IN - p_left - right - (len(places) - 1) * p_gap
-        p_w = p_room / len(places)
-        for i, (location, stratum, label) in enumerate(places):
-            x = p_left + i * (p_w + p_gap)
-            one = _of_series(fc, location, stratum)
-            tr = _of_series(truth, location, stratum)
-            pair: list[Axes] = []
-            high = [1.0]
-            for c, chunk in enumerate(chunks):
-                w = (p_w - c_gap) * weights[c] / sum(weights)
-                ax = axes_at(x, 0.5, w, strip_h)
-                x += w + c_gap
-                ax.set_gid(f"forecast:{i}:{chunk}")
-                rows = one.loc[one["chunk"] == chunk]
-                if c == 0:
-                    _letter(ax, next(letters), label)
-                if i == 0:
-                    ax.annotate(
-                        chunk.capitalize(),
-                        (0.5, 0),
-                        xycoords="axes fraction",
-                        xytext=(0, -24),
-                        textcoords="offset points",
-                        ha="center",
-                        va="top",
-                        fontsize=_TEXT,
-                        color=INK["ink"],
-                        annotation_clip=False,
-                        gid="chunk",
-                    )
-                if rows.empty:
-                    _blank(ax)
-                    continue
-                obs = (
-                    None
-                    if observations is None
-                    else _of_series(observations, location, stratum)
-                )
-                _dodged(
-                    ax,
-                    rows,
-                    tr,
-                    [m for m in drawn if m in set(rows["model"])],
-                    colours,
-                    widths,
-                    step,
-                    obs,
-                )
-                _frame(ax)
-                _count_axis(ax)
-                pad = pd.Timedelta(days=step * 0.6)
-                ax.set_xlim(dates[chunk][0] - pad, dates[chunk][-1] + pad)
-                locator = mdates.AutoDateLocator(minticks=2, maxticks=4)
-                ax.xaxis.set_major_locator(locator)
-                ax.xaxis.set_major_formatter(mdates.DateFormatter("%-d %b"))
-                if pair:
-                    ax.tick_params(axis="y", labelleft=False)
-                trv = tr.loc[tr["target_date"].isin(dates[chunk]), "truth"]
-                core = float(np.nanmax([1.0, *trv.dropna()]))
-                tops = [
-                    float(v)
-                    for m in drawn
-                    for v in _bands(rows.loc[rows["model"] == m], widths)[
-                        f"hi_{widths[-1]:g}"
-                    ].dropna()
-                ]
-                high.append(min(max([core, *tops]), 3.0 * core))
-                pair.append(ax)
-            for ax in pair:
-                ax.set_ylim(0, max(high) * 1.08)
-    # The rows.
-    x = left
-    tables = [_relative(p, how).set_index("model")["value"] for p in scored]
-    first: Axes | None = None
-
-    def rows_axis(key: str, w: float, label: str) -> Axes:
-        nonlocal x, first
-        ax = axes_at(x, top, w, body)
-        x += w + gap
-        ax.set_gid("rows" if first is None else key)
-        ax.grid(False)
-        for i in range(n):
-            ax.axhline(i, color=INK["grid"], lw=0.5, zorder=0, gid="grid")
-        ax.set_ylim(n - 0.5, -0.5)
-        ax.set_yticks(range(n))
-        ax.set_yticklabels(names if first is None else [])
-        ax.tick_params(axis="y", length=0, pad=5)
-        ax.tick_params(axis="x", labelsize=_TEXT, width=0.5, length=2.5)
-        ax.spines["left"].set_visible(False)
-        ax.spines["bottom"].set_linewidth(0.6)
-        ax.set_xlabel(label, fontsize=_TEXT, labelpad=2)
-        if first is None:
-            for tick, m in zip(ax.get_yticklabels(), order, strict=True):
-                tick.set_color(colours[m] if m in marked else INK["ink"])
-                tick.set_fontsize(_TEXT)
-                tick.set_fontweight("bold" if m in marked else "normal")
-        first = first or ax
-        return ax
-
-    def recolour(ax: Axes) -> None:
-        # `_dots` colours by the models' own styles: use the rows' colours.
-        for line in ax.lines:
-            ys = np.atleast_1d(line.get_ydata())
-            if line.get_gid() in ("reference", "grid") or not len(ys):
-                continue
-            m = order[int(np.clip(round(float(np.mean(ys))), 0, n - 1))]
-            colour = colours[m]
-            line.set_color(colour)
-            if line.get_marker() == "o":
-                filled = mpl.colors.same_color(
-                    line.get_markerfacecolor(), line.get_markeredgecolor()
-                )
-                line.set_markeredgecolor(colour)
-                line.set_markerfacecolor(colour if filled else "white")
-
-    present = [c for c in chunks if not parts[c].empty]
-
-    def dots(ax: Axes, values: Sequence[pd.Series], **kw) -> None:
-        # Keep each chunk's marker: filled for the first, open the second.
-        full = []
-        for c in chunks:
-            if c in present:
-                full.append(values[present.index(c)])
-            else:
-                full.append(pd.Series(dtype=float))
-        _dots(ax, full, order, **kw)
-        recolour(ax)
-
-    ax = rows_axis("rel", shares[0] * unit, "Overall")
-    _letter(ax, next(letters), f"Relative {name}", dy=17)
-    if order:
-        dots(ax, tables, at=1.0, log=True)
-    ratio_axes = [ax]
-    for lv in cats:
-        ax = rows_axis(f"level:{lv}", unit, lv.capitalize())
-        ratio_axes.append(ax)
-        values = [
-            _relative(p.loc[p["level"] == lv], how).set_index("model")["value"]
-            if (p.loc[p["level"] == lv, "model"] == REFERENCE).any()
-            else pd.Series(dtype=float)
-            for p in with_levels
-        ]
-        dots(ax, values, at=1.0, log=True)
-    if scored:
-        # One log scale for the overall and level panels, on round ratios.
-        limits = [a.get_xlim() for a in ratio_axes if a.get_xscale() == "log"]
-        low = min(lo for lo, _ in limits)
-        high = max(hi for _, hi in limits)
-        # Reach the next round ratio where it is close, so it is a tick.
-        low = min([low, *[0.93 * t for t in _RATIOS if low / 1.6 < t < low]])
-        high = max(
-            [high, *[1.07 * t for t in _RATIOS if high < t < high * 1.6]]
-        )
-        for a in ratio_axes:
-            a.set_xscale("log")
-            a.set_xlim(low, high)
-            a.xaxis.set_major_locator(
-                FixedLocator([t for t in _RATIOS if low <= t <= high])
-            )
-            a.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-            a.xaxis.set_minor_locator(NullLocator())
-    summaries = [summarise_scores(p).set_index("model") for p in scored]
-    for k, w in enumerate(widths[:: len(widths) - 1 or 1][:2]):
-        col = coverage_column(w)
-        ax = rows_axis(col, unit, f"{w:.0%}")
-        if k == 0:
-            _letter(ax, next(letters), "Coverage", dy=17)
-        dots(
-            ax,
-            [s[col] if col in s else pd.Series(dtype=float) for s in summaries],
-            at=w,
-            within=(0.0, 1.0),
-        )
-        # The whole scale, with the nominal level its one inner tick.
-        ax.set_xlim(-0.04, 1.04)
-        ax.xaxis.set_major_locator(FixedLocator([0.0, w]))
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
-    # The relative score by horizon, a panel per chunk.
-    hz_x = WIDTH_IN - right - hz_w
-    hz_gap_y = 0.3
-    # An empty chunk's panel is a third of the height of one with scores.
-    hz_share = [0.33 if parts[c].empty else 1.0 for c in chunks]
-    hz_unit = (body - hz_gap_y * (len(chunks) - 1)) / sum(hz_share)
-    hz_top = top
-    for c, chunk in enumerate(chunks):
-        hz_h = hz_share[c] * hz_unit
-        ax = axes_at(hz_x, hz_top, hz_w, hz_h)
-        hz_top += hz_h + hz_gap_y
-        ax.set_gid(f"horizon:{chunk}")
-        if c == 0:
-            _letter(ax, next(letters), f"Relative {name} by horizon", dy=17)
-        ax.annotate(
-            chunk.capitalize(),
-            (1, 0.5),
-            xycoords="axes fraction",
-            xytext=(4, 0),
-            textcoords="offset points",
-            rotation=90,
-            ha="left",
-            va="center",
-            fontsize=_TEXT,
-            color=INK["ink"],
-            annotation_clip=False,
-            gid="chunk",
-        )
-        p = parts[chunk]
-        if p.empty:
-            _blank(ax)
-            continue
-        hz, unit_name = _horizons(p, study)
-        by_h = _relative(p.assign(hz=hz), how, ["hz"])
-        seen: list[float] = []
-        for m in order[::-1]:
-            one = by_h.loc[by_h["model"] == m].sort_values("hz")
-            strong = m in marked
-            ax.plot(
-                one["hz"],
-                one["value"],
-                color=colours[m] if strong else _tint(NEUTRAL, 0.55),
-                lw=1.2 if strong else 0.7,
-                marker="o" if len(one) <= 9 else None,
-                ms=2.6 if strong else 1.8,
-                zorder=3 if strong else 2,
-                gid=f"line:{m}",
-            )
-            seen += list(one["value"])
-        _ratio_y(ax, seen)
-        _frame(ax)
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
-        last = [k for k in chunks if not parts[k].empty][-1]
-        if chunk == last:
-            ax.set_xlabel(f"Horizon ({unit_name})", fontsize=_TEXT, labelpad=1)
-    _clear_ticks(fig, drop=True)
-    grey = INK["text"]
-    handles: list = [
-        Line2D(
-            [],
-            [],
-            ls="none",
-            marker="o",
-            ms=4.2,
-            mec=grey,
-            mfc=grey if k == 0 else "white",
-            label=chunk.capitalize(),
-        )
-        for k, chunk in enumerate(chunks)
-        if chunk in present
-    ]
+    y = 0.0
     if strip:
-        handles += [
-            Line2D(
-                [], [], color=_TRUTH, lw=0.9, marker="s", ms=2.4, label="Truth"
-            ),
-            Line2D(
-                [], [], color=grey, lw=2.6, label=f"{widths[0]:.0%} interval"
-            ),
-            Line2D(
-                [],
-                [],
-                color=_tint(grey, 0.55),
-                lw=1.0,
-                label=f"{widths[-1]:.0%} interval",
-            ),
+        assert forecasts is not None
+        assert truth is not None
+        assert observations is not None
+        assert shown is not None
+        y = _forecast_block(
+            fig,
+            axes_at,
+            head,
+            shown,
+            forecasts.loc[forecasts["model"].isin(drawn)],
+            observations,
+            truth,
+            study=study,
+            models=drawn,
+            styles={m: (colours[m], "solid") for m in drawn},
+            panel_h=panel_h,
+            left=0.62,
+            right=right,
+        )
+        fig.text(
+            0.02 / WIDTH_IN,
+            (height - 0.06) / height,
+            next(letters),
+            fontsize=_LETTER,
+            fontweight="bold",
+            color=INK["ink"],
+            va="top",
+            ha="left",
+        )
+    # The rows: a group per chunk, a column per metric and part.
+    y += 0.66
+    columns = [(metric, p) for metric in ("score", "coverage") for p in PARTS]
+    # A part without scores is a narrow column, wide enough for its name.
+    narrow = [p for p in PARTS if live and p not in live]
+    share = {
+        (metric, p): 0.0 if p in narrow else 1.3 if metric == "score" else 1.0
+        for metric, p in columns
+    }
+    room = (
+        WIDTH_IN
+        - left
+        - right
+        - gap * (len(columns) - 2)
+        - block_gap
+        - 2 * len(narrow) * _NARROW_PART
+    )
+    unit = room / sum(share.values())
+    wide = {
+        k: _NARROW_PART if k[1] in narrow else v * unit
+        for k, v in share.items()
+    }
+    x_of: dict[tuple[str, str], float] = {}
+    x = left
+    for metric, p in columns:
+        x_of[metric, p] = x
+        x += wide[metric, p] + (block_gap if p == PARTS[-1] else gap)
+    heads = {
+        "score": name if method == "common" else f"Relative {name}",
+        "coverage": "Coverage",
+    }
+    for c, chunk in enumerate(chunks):
+        h = body if chunk in scored else blank_h
+        for metric, p in columns:
+            ax = axes_at(x_of[metric, p], y, wide[metric, p], h)
+            first = (metric, p) == columns[0]
+            ax.set_gid(f"{metric}:{chunk}:{p}")
+            if c == 0:
+                if p == PARTS[0]:
+                    _letter(ax, next(letters), heads[metric], dy=29)
+                ax.annotate(
+                    p.capitalize(),
+                    (0, 1),
+                    xycoords="axes fraction",
+                    xytext=(0, 3),
+                    textcoords="offset points",
+                    ha="left",
+                    va="bottom",
+                    fontsize=_TEXT,
+                    color=INK["text"],
+                    annotation_clip=False,
+                    gid="part",
+                )
+            if chunk not in scored or p not in live:
+                _blank(ax)
+                continue
+            ax.set_ylim(n - 0.5, -0.5)
+            ax.set_yticks(range(n))
+            ax.set_yticklabels(names if first else [])
+            ax.grid(False)
+            ax.spines["left"].set_visible(False)
+            ax.spines["bottom"].set_linewidth(0.6)
+            ax.tick_params(labelsize=_TEXT, width=0.5, length=2.5, pad=2)
+            ax.tick_params(axis="y", length=0, pad=5)
+            if first:
+                ax.set_gid(f"rows:{chunk}")
+                for tick, m in zip(ax.get_yticklabels(), order, strict=True):
+                    out = m in held[chunk]
+                    own = colours[m] if m in marked else INK["ink"]
+                    tick.set_color(INK["muted"] if out else own)
+                    tick.set_fontweight("bold" if m in marked else "normal")
+            for m in held[chunk]:
+                i = order.index(m)
+                ax.axhspan(
+                    i - 0.5,
+                    i + 0.5,
+                    color=_HELD,
+                    lw=0,
+                    zorder=0,
+                    gid=f"heldout:{m}",
+                )
+            table = tables[chunk, p]
+            if metric == "score":
+                if table is not None:
+                    _score_bars(
+                        ax,
+                        table,
+                        order,
+                        colours,
+                        at=1.0 if method == "pairwise" else None,
+                    )
+                continue
+            cover = summarise_scores(by_part[chunk][p]).set_index("model")
+            for i, m in enumerate(order):
+                if m in cover.index:
+                    _cover(ax, i, cover.loc[m], widths, colours[m])
+            _cover_axis(ax, widths)
+        _chunk_tag(fig, tag, height - y - h, height - y, chunk.capitalize())
+        y += h + (ticks_h if chunk in scored else 0.0) + group_gap
+    handles = _key(fig, widths, stacked) if strip else []
+    if not strip and stacked:
+        handles = [
+            Patch(**_part_style(INK["text"], p), label=p.capitalize())
+            for p in WIS_PART_STACK
         ]
-        if any(ln.get_gid() == "latest" for ax in fig.axes for ln in ax.lines):
-            after = [h.get_label() for h in handles].index("Truth") + 1
-            handles.insert(
-                after, Line2D([], [], **_LATEST, label="Latest data")
-            )
+    if any(held.values()):
+        handles.append(Patch(fc=_HELD, ec="none", label="Held out"))
     if handles:
-        _legend_below(fig, handles, ncol=len(handles))
+        _legend_below(fig, handles, ncol=5)
     return fig
