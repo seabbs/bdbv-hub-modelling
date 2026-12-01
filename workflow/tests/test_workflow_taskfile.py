@@ -317,6 +317,16 @@ def test_the_upload_overlay_only_turns_the_dry_run_off():
             'release_endpoint.py checkpoint finetuned --checkpoint "/s/n4800"',
         ),
         (
+            [
+                "workflow:release-hub-checkpoint",
+                "ROUND=2026-12-05",
+                "CK=n3200",
+                "REPLACE=1",
+            ],
+            "release_hub_checkpoint.py --round 2026-12-05 "
+            "--checkpoint n3200 --replace",
+        ),
+        (
             ["workflow:release-chronos-main", "DRY_RUN=1"],
             "release_endpoint.py chronos-main  --dry-run",
         ),
