@@ -34,6 +34,10 @@ LOCAL = localconfig.read()
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
 GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
+# The Sierra Leone Ebola line list at packages/nowcastfoundation/config/
+# finetune.toml's commit (`sierra_leone_linelist`), which the real-data
+# blocks read.
+SIERRA_LEONE_LINELIST = f"{LOCAL['ROOT']}/sierra-leone/ebola_sierra_leone_2014_2016.csv"
 # The BDBV foundation-model check's folder (rules/report.smk).
 FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 

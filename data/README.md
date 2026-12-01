@@ -16,5 +16,6 @@ The tests read the frozen copy in `tests/fixtures/data/` instead.
 | `hub-submissions/` | Every team's weekly-round forecasts and metadata under CC0-1.0 or CC-BY-4.0, ours included. Other licences go to `raw/hub-submissions/`. | `bdbvhub compare-hub --fetch` |
 | `raw/submission-ledger/` | Each round's submitted model per hub id, from the `submission-ledger` branch | `bdbvhub compare-hub --fetch` |
 | `raw/germany/` | The German hospitalisation benchmark at the config's commits | `nowcastgermany fetch` |
+| `sierra-leone/` | The Sierra Leone Ebola line list of Fang et al. (2016, doi:10.1073/pnas.1518587113) at the commit and SHA-256 of `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`, for the real-data fine-tune | `python -m bdbvhub.sierra_leone_blocks fetch data/sierra-leone` |
 
 The workflows fetch what they need before use, so a run on a new machine starts from an empty `data/`.

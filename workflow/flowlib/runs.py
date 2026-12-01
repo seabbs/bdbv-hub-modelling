@@ -185,6 +185,7 @@ def real_blocks(run: Run) -> dict[str, str]:
     return {
         "germany": f"{run.dir}/real/germany.pkl",
         "bdbv": f"{run.dir}/real/bdbv.pkl",
+        "sierra_leone": f"{run.dir}/real/sierra-leone.pkl",
     }
 
 

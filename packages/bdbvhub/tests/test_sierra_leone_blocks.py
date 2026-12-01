@@ -1,6 +1,7 @@
 """The Sierra Leone Ebola line list's real-data training blocks."""
 
 import datetime as dt
+import itertools
 import tomllib
 from pathlib import Path
 
@@ -52,9 +53,7 @@ def test_the_line_list_is_read_as_published(tmp_path):
 
 def test_the_source_is_pinned_with_its_checksum():
     raw = tomllib.loads(
-        (
-            ROOT / "packages/nowcastfoundation/config/finetune.toml"
-        ).read_text()
+        (ROOT / "packages/nowcastfoundation/config/finetune.toml").read_text()
     )["realdata_sierra_leone"]
     cfg = sl.realdata_sierra_leone()
     assert cfg.repo == raw["repo"] == "epinowcast/primarycensored-paper"
@@ -66,7 +65,8 @@ def test_the_source_is_pinned_with_its_checksum():
     assert cfg.cut_every == raw["cut_every"]
     with pytest.raises(ValueError, match="sha256"):
         sl.check_sha256(b"not the line list", cfg.sha256)
-    sl.check_sha256(b"x", "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881")
+    x = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    sl.check_sha256(b"x", x)
 
 
 def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
@@ -86,7 +86,8 @@ def _linelist(days: int = 120, seed: int = 1) -> pd.DataFrame:
             for _ in range(rng.poisson(mean)):
                 onset = start + dt.timedelta(days=t)
                 tested = onset + dt.timedelta(days=int(rng.integers(0, 11)))
-                age = float(rng.integers(0, 80)) if rng.random() > 0.1 else np.nan
+                known = rng.random() > 0.1
+                age = float(rng.integers(0, 80)) if known else np.nan
                 sex = str(rng.choice(["F", "M", ""]))
                 rows.append(
                     (
@@ -198,7 +199,9 @@ def test_each_day_s_release_holds_the_cases_tested_by_then():
     assert (rel["cutoff"] == rel["vintage"]).all()
     # A release's count is the cases with that onset tested by it.
     for vintage in ("2014-07-01", "2014-07-31"):
-        own = rel.loc[(rel["vintage"] == vintage) & (rel["location"] == NATIONAL)]
+        own = rel.loc[
+            (rel["vintage"] == vintage) & (rel["location"] == NATIONAL)
+        ]
         seen = lines.loc[lines["report_date"] <= vintage]
         want = seen.groupby("onset_date").size()
         got = own.set_index("onset_date")["observed"]
@@ -236,7 +239,7 @@ def test_the_cuts_end_four_weeks_before_the_truth_date():
     assert last.isoformat() <= truth_until
     gaps = {
         (dt.date.fromisoformat(b) - dt.date.fromisoformat(a)).days
-        for a, b in zip(cuts, cuts[1:], strict=False)
+        for a, b in itertools.pairwise(cuts)
     }
     assert gaps == {cfg.cut_every}
 
@@ -250,14 +253,21 @@ def test_the_blocks_are_the_tasks_as_forecast_with_truth_to_its_date():
     blocks = sl.realdata_blocks(lines, 20, 20, cuts, block_limit=1000)
     assert blocks
     assert {b["cut"] for b in blocks} <= set(cuts)
-    groups = {frozenset(p for p in b["places"] if p != NATIONAL) for b in blocks}
+    groups = {
+        frozenset(p for p in b["places"] if p != NATIONAL) for b in blocks
+    }
     assert any("CD-Bo-01" in g for g in groups)
     assert any("CD-A0" in g for g in groups)
     assert any("CD-S0" in g for g in groups)
     for b in blocks:
         assert set(BLOCK_KEYS) <= set(b)
         assert (b["data"], b["mix"]) == ("sierra_leone", "sierra_leone")
-        assert b["places"][0] == NATIONAL
+        # The joint block of the country, or a district's own block of
+        # itself and its chiefdoms, as BDBV's provinces.
+        top = b["places"][0]
+        assert top == NATIONAL or all(
+            province_of(p) == top for p in b["places"][1:]
+        )
         assert b["truth_end"] <= truth_until
         late = [i for i, t in enumerate(b["times"]) if t > truth_until]
         assert np.isnan(b["context"][: b["n_targets"], late]).all()

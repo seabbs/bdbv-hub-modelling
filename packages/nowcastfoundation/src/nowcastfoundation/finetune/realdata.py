@@ -2,9 +2,10 @@
 """Fine-tune Chronos-2 on real data alone, for `foundation_real`.
 
 The workflow's `realdata` run (workflow/config.yaml `runs`, `data:
-real`). It trains a LoRA adapter from base Chronos-2 on the German and
-BDBV real-data blocks (`nowcastgermany.finetune_blocks --realdata`,
-`bdbvhub.finetune_blocks`) with the simulation fine-tune's recipe
+real`). It trains a LoRA adapter from base Chronos-2 on the German, BDBV
+and Sierra Leone real-data blocks (`nowcastgermany.finetune_blocks
+--realdata`, `bdbvhub.finetune_blocks`, `bdbvhub.sierra_leone_blocks`)
+with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
@@ -19,8 +20,8 @@ workflow reports the checkpoint with the lowest loss on them (rule
 `select_checkpoint`).
 
     DEVICE=cuda uv run --group chronos finetune-real OUT \
-        --blocks germany.pkl bdbv.pkl --prefixes 125 250 500 1000 \
-        --until 125
+        --blocks germany.pkl bdbv.pkl sierra-leone.pkl \
+        --prefixes 125 250 500 1000 --until 125
 
 Checkpoints are fractions of the whole training, in thousandths
 (`checkpoint_steps`: 1/8, 1/4, 1/2 and all). Each `--until N` is saved
@@ -70,12 +71,18 @@ CODE = (
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/realtasks.py",
     "packages/nowcastgermany/src/nowcastgermany/finetune_blocks.py",
     "packages/bdbvhub/src/bdbvhub/finetune_blocks.py",
+    "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py",
     "packages/nowcastfoundation/config/finetune.toml",
 )
 """Files a checkpoint depends on, hashed into its settings by path: the
 trainer, the simulation trainer whose recipe it shares, the block layout
 and the real-data blocks' layout, the block cutters and the real-data
-cut (`[realdata_germany]`, `[realdata_bdbv]`)."""
+cut (`[realdata_germany]`, `[realdata_bdbv]`,
+`[realdata_sierra_leone]`)."""
+
+DATASETS = ("germany", "bdbv", "sierra_leone")
+"""The real datasets, each block's `data`: the German and BDBV blocks and
+the Sierra Leone Ebola line list's (`bdbvhub.sierra_leone_blocks`)."""
 
 TARGET_STEPS = 82040
 """The fallback for `--target-steps`: the steps of the earlier fine-tune's
@@ -352,8 +359,7 @@ def main() -> None:
         "blocks_sha256": [ft._sha256(p) for p in args.blocks],
         "blocks_list_sha256": ft._sha256(out / BLOCKS_FILE),
         "n_blocks": {
-            d: sum(b.get("data") == d for b in train)
-            for d in ("germany", "bdbv")
+            d: sum(b.get("data") == d for b in train) for d in DATASETS
         },
         "n_validation": len(held),
         "validation_dates": {"germany": args.validation_dates},
