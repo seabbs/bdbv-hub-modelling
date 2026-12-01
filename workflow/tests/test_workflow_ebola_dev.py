@@ -247,3 +247,20 @@ def test_a_checkpoint_s_releases_are_forecast_in_shards_then_joined(tmp_path):
     assert sorted(map(int, set(stamps))) == list(range(n))
     reference = _blocks(tmp_path, config, "ft_check_forecast_shard")
     assert len(reference) == CONFIG["ft_check"]["shards"] * 3
+
+
+def test_only_a_checkpoint_s_forecasts_keep_just_the_hub_s_targets(tmp_path):
+    # Its unit and skill read nothing else; the reference folders are
+    # the BDBV check's, whose page reads the zones too.
+    from test_workflow_dryrun import _checkpoint
+
+    config = _ft()
+    _checkpoint(tmp_path, 250)
+    for rule in ("ebola_run_forecast_shard", "ebola_run_forecast"):
+        blocks = _blocks(tmp_path, config, rule)
+        assert blocks
+        assert all("--hub-only" in b for b in blocks)
+    for rule in ("ft_check_forecast_shard", "ft_check_forecast"):
+        blocks = _blocks(tmp_path, config, rule)
+        assert blocks
+        assert not any("--hub-only" in b for b in blocks)
