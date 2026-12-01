@@ -587,9 +587,7 @@ def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
         hub=hub,
         ebola_data=_data(tmp_path / "data"),
         ebola_backtest=backtest,
-        round_releases=_round_releases(
-            tmp_path / "r.csv.gz", {"renewal": 9.0}
-        ),
+        round_releases=_round_releases(tmp_path / "r.csv.gz", {"renewal": 9.0}),
     )
     fc = run_forecasts("ebola", sources=sources, source="real")
     got = fc.groupby("model")["origin_date"].apply(set).to_dict()

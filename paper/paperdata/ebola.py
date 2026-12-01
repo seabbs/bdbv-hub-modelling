@@ -18,18 +18,17 @@ Two sources give samples of the rounds.
   `round_samples` reads them back. `submitted` gives the submission
   ledger: which model went out under each hub id each round.
 
-Our models' forecasts are scored as each round issued them
-(`as_issued`, `choose_sources`):
+Our forecasts are of two kinds.
 
-- A round's submitted models are the hub's copy, named by the model the
-  ledger says went out under each hub id. Its unsubmitted models are
-  that round's release.
-- Rounds before the first issued round, and models no round issues, are
-  the release backtest's.
-- The fine-tuned model (`FINETUNED`) is the backtest's until its start
-  (`finetuned_from`), its issued forecasts from then. What a round
-  issued under its name before the start is kept as `RELEASED`, the
-  foundation model as that round released it.
+- Real time: what each of our hub ids submitted (`SUBMITTED`,
+  `submitted_samples`), in the rounds the ledger records, named
+  `<model>_submitted` whatever model went out under the id.
+- Retrospective: the release backtest's models (the final fine-tuned
+  checkpoint, the zero-shot models and the walks) on every round
+  (`choose_sources`). Models the backtest lacks, the renewal variants,
+  are scored as each round issued them (`as_issued`): the hub's copy,
+  named by the model the ledger says went out under each hub id, and
+  that round's release for the rest.
 
 `source_table` says which source gave each model and round.
 
@@ -56,9 +55,8 @@ from nowcasteval.nowcast import resolve_truth_delay
 
 __all__ = [
     "COLUMNS",
-    "FINETUNED",
     "HUB_BASELINE",
-    "RELEASED",
+    "SUBMITTED",
     "TARGET",
     "as_issued",
     "as_table",
@@ -75,6 +73,7 @@ __all__ = [
     "rounds_of",
     "source_table",
     "submitted",
+    "submitted_samples",
     "truth_delay",
     "write_release_samples",
 ]
@@ -99,11 +98,12 @@ COLUMNS: Final = (
 HUB_BASELINE: Final = "BDBVHub-baseline"
 """The hub's own baseline: an additive random walk from horizon -3."""
 
-FINETUNED: Final = "foundation"
-"""The fine-tuned model, as the round releases name it."""
-
-RELEASED: Final = "foundation_released"
-"""The fine-tuned model's forecasts a round issued before its start."""
+SUBMITTED: Final[dict[str, str]] = {
+    "seabbs-foundation": "foundation_submitted",
+    "seabbs-renewal": "renewal_submitted",
+    "seabbs-rwnowcast": "randomwalknowcast_submitted",
+}
+"""Each of our hub ids and the row its submissions are scored as."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
 SAMPLE_COLUMNS: Final = [*KEYS, "sample_id", "value"]
@@ -331,37 +331,36 @@ def as_issued(
     return pd.concat(parts, ignore_index=True)
 
 
-def choose_sources(
-    backtest: pd.DataFrame,
-    issued: pd.DataFrame,
-    finetuned_from: pd.Timestamp | None,
-) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Keep each model and round from one source: issued or the backtest.
+def submitted_samples(
+    hub: pd.DataFrame, ledger: str | Path | None
+) -> pd.DataFrame:
+    """Return what our hub ids submitted, each as its `SUBMITTED` row.
 
-    The rule is in the module docstring. A model some round issues is
-    issued only from the first issued round, so a round with no release
-    leaves its unsubmitted models out. The fine-tuned model's issued
-    forecasts before its start are renamed `RELEASED`.
+    `hub` is `hub_samples`. With a ledger, only the rounds it records as
+    submitted under each hub id are kept; without one, every file.
     """
-    late = (
-        issued["origin_date"] >= finetuned_from
-        if finetuned_from is not None
-        else pd.Series(False, index=issued.index)
+    ours = hub.loc[hub["model"].isin(list(SUBMITTED))]
+    if ledger is not None:
+        sent = submitted(ledger)
+        pairs = set(zip(sent["hub_id"], sent["origin_date"], strict=True))
+        keys = zip(ours["model"], ours["origin_date"], strict=True)
+        ours = ours.loc[[k in pairs for k in keys]]
+    return ours.assign(model=ours["model"].map(SUBMITTED)).reset_index(
+        drop=True
     )
-    early = (issued["model"] == FINETUNED) & ~late
-    issued = issued.assign(model=issued["model"].where(~early, RELEASED))
-    issued = issued.reset_index(drop=True)
-    if issued.empty or backtest.empty:
-        return backtest, issued
-    first = issued["origin_date"].min()
-    models = set(issued["model"])
-    rounds = rounds_of(backtest["origin_date"])
-    drop = (rounds >= first) & backtest["model"].isin(models)
-    if finetuned_from is not None and FINETUNED in models:
-        start = max(first, finetuned_from)
-        own = backtest["model"] == FINETUNED
-        drop = (drop & ~own) | (own & (rounds >= start))
-    return backtest.loc[~drop].reset_index(drop=True), issued
+
+
+def choose_sources(
+    backtest: pd.DataFrame, issued: pd.DataFrame
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Keep each model and round from one source: the backtest or issued.
+
+    The rule is in the module docstring: a model the backtest has is the
+    backtest's on every round, and only the others' issued forecasts
+    are kept.
+    """
+    kept = issued.loc[~issued["model"].isin(set(backtest["model"]))]
+    return backtest, kept.reset_index(drop=True)
 
 
 def source_table(backtest: pd.DataFrame, issued: pd.DataFrame) -> pd.DataFrame:
