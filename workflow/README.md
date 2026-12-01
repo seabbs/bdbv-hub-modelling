@@ -559,6 +559,32 @@ LOCAL_CONFIG=<run folder>/local.env nohup task workflow:run > <run folder>/coord
 Stop it with `touch output/coordinator.stop`, which ends it after the running tick.
 The monitor shows the run's dashboard at `/finetune/`.
 
+### Moving a live run to newer code
+
+`task workflow:update-run`, run from the run's worktree with its `LOCAL_CONFIG`, checks a newer head against the live run:
+
+```sh
+LOCAL_CONFIG=<run folder>/local.env task workflow:update-run
+LOCAL_CONFIG=<run folder>/local.env nohup task workflow:update-run -- --switch > <run folder>/update-run.log 2>&1 &
+```
+
+- The candidate head is `UPDATE_BASE` (`origin/main`) with the local-only `UPDATE_COMMITS` cherry-picked on top, in the worktree `<worktree>-update`.
+- Both heads are dry-run (`tick.py --dry-run`) against the run's `ROOT`. The counts by rule and the jobs only one head plans are printed, and the logs go to `output/update-run/`.
+- It refuses if the candidate plans a finished `train_segment` or `train_real` again, or plans an outward job.
+- It also refuses if the segment part way through would not resume from the trainer's own state (the candidate's `prepare_segment.py --check`), or if the code a saved checkpoint hashes (`code_sha256`) differs.
+- Changes to the trainer's locked packages (torch, peft, transformers) are printed but not refused.
+- Scoring, evaluation and reference reruns are allowed. They are listed in the difference.
+
+With `-- --switch` it then moves the run:
+
+1. It touches `output/coordinator.stop` and sends Snakemake SIGTERM, so Snakemake starts no new job and lets the running ones finish.
+2. It waits until no trainer runs and no saved checkpoint keeps an incomplete marker, so Snakemake has recorded every checkpoint done.
+3. It waits for the coordinator to exit. With `--interrupt-side-jobs` it sends SIGINT to Snakemake instead of waiting for the jobs still running beside training. Use that only where they resume or are cheap to rerun.
+4. It keeps the old head as the branch `update-run-before-<time>`, resets the worktree to the candidate and runs `UPDATE_START`. By default that is `task workflow:run` under nohup.
+
+A running trainer is never stopped, and nothing is deleted.
+Each step is appended to `UPDATE_NOTES` if set.
+
 ## Scheduled runs
 
 Each machine runs its targets in one long-lived coordinator run (`task workflow:run`), one tick after another.

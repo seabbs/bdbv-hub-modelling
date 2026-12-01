@@ -1,4 +1,4 @@
-"""Updating a live run to newer code: the dry-run comparison and its refusals."""
+"""Updating a live run to newer code: comparing dry runs, and refusals."""
 
 import base64
 import json
@@ -30,7 +30,7 @@ def root(tmp_path):
     return tmp_path
 
 
-def kept(train, prev, prev_n):
+def kept(*_):
     return "kept"
 
 
@@ -51,33 +51,34 @@ def test_parse_reads_each_job_s_rule_outputs_and_reason(tmp_path):
 def test_parse_reads_the_segment_s_resume_options(tmp_path):
     jobs = plan("current.txt", tmp_path)
     train = f"{tmp_path}/runs/main/train"
-    assert updaterun.resume_args(jobs[0]) == (train, f"{train}/n3200/state", 3200)
+    assert updaterun.resume_args(jobs[0]) == (
+        train,
+        f"{train}/n3200/state",
+        3200,
+    )
     assert updaterun.resume_args(jobs[2]) is None
 
 
 def test_the_same_plan_with_a_reference_rerun_is_accepted(root):
-    current = plan("current.txt", root)
     candidate = plan("candidate-ok.txt", root)
-    assert updaterun.refusals(current, candidate, kept) == []
+    assert updaterun.refusals(candidate, kept) == []
 
 
 def test_a_finished_checkpoint_that_would_retrain_is_refused(root):
-    current = plan("current.txt", root)
     candidate = plan("candidate-rerun.txt", root)
-    why = updaterun.refusals(current, candidate, kept)
+    why = updaterun.refusals(candidate, kept)
     assert len(why) == 1
     assert "n3200/settings.json" in why[0]
     assert "Updated input files" in why[0]
 
 
 def test_an_in_progress_segment_that_would_restart_is_refused(root):
-    current = plan("current.txt", root)
     candidate = plan("candidate-ok.txt", root)
 
-    def copied(train, prev, prev_n):
+    def copied(*_):
         return "copied"
 
-    why = updaterun.refusals(current, candidate, copied)
+    why = updaterun.refusals(candidate, copied)
     # n4800 is part way (4,000 > 3,200); n6400 has not started.
     assert len(why) == 1
     assert "n4800" in why[0]
@@ -88,22 +89,25 @@ def test_a_segment_not_yet_started_may_copy_its_state(root):
     (root / "runs" / "main" / "train" / "state" / "state.json").write_text(
         json.dumps({"done": 3200})
     )
-    current = plan("current.txt", root)
     candidate = plan("candidate-ok.txt", root)
 
-    def copied(train, prev, prev_n):
+    def copied(*_):
         return "copied"
 
-    assert updaterun.refusals(current, candidate, copied) == []
+    assert updaterun.refusals(candidate, copied) == []
 
 
 def test_an_outward_job_is_refused(root):
-    current = plan("current.txt", root)
-    text = (FIXTURES / "candidate-ok.txt").read_text().replace(
-        "localrule ft_check_forecast_shard:", "localrule publish_checkpoint:"
+    text = (
+        (FIXTURES / "candidate-ok.txt")
+        .read_text()
+        .replace(
+            "localrule ft_check_forecast_shard:",
+            "localrule publish_checkpoint:",
+        )
     )
     candidate = updaterun.parse(text.replace("{ROOT}", str(root)))
-    why = updaterun.refusals(current, candidate, kept)
+    why = updaterun.refusals(candidate, kept)
     assert any("publish_checkpoint" in w for w in why)
 
 
@@ -156,12 +160,11 @@ def test_trainer_code_changes_name_changed_files_and_functions():
         "packages/a/grid.yaml": "packages/a/grid.yaml",
         "foundation": "packages/a/forecaster.py",
     }
-    old = "def hub_triangle():\n    return 1\n\ndef layout_block():\n    return 2\n"
-    new = "def hub_triangle():\n    return 1\n\ndef layout_block():\n    return 3\n"
+    head = "def hub_triangle():\n    return 1\n\n"
+    old = head + "def layout_block():\n    return 2\n"
+    new = head + "def layout_block():\n    return 3\n"
     changed = {"packages/a/stream.py", "packages/a/forecaster.py"}
-    got = updaterun.code_changes(
-        code, paths, changed, lambda path: (old, new)
-    )
+    got = updaterun.code_changes(code, paths, changed, lambda _path: (old, new))
     assert got == ["foundation.layout_block", "packages/a/stream.py"]
 
 
