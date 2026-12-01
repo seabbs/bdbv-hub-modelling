@@ -68,6 +68,7 @@ from nowcastutils.base import (
     get_model,
 )
 from nowcastutils.dates import epiweek_end
+from nowcastutils.hierarchy import is_zone
 from nowcastutils.hierarchy import parent as parent_of
 
 __all__ = [
@@ -713,11 +714,16 @@ def model_task(model: ForecastModel, task: ForecastTask) -> ForecastTask:
     """Return the task as a model takes it.
 
     The random walk models forecast the task's provinces, so a
-    single-place outbreak, which has none, gives them the country.
+    single-place outbreak, which has none, gives them the country. Age
+    groups by place are zones, so the walks also take their places,
+    whose sum by sample is the country (`add_national`).
     """
-    if not task.locations and isinstance(model, RandomWalk):
+    if not isinstance(model, RandomWalk):
+        return task
+    if not task.locations:
         return dataclasses.replace(task, locations=(NATIONAL,))
-    return task
+    places = sorted({parent_of(c) for c in task.locations if is_zone(c)})
+    return dataclasses.replace(task, locations=(*places, *task.locations))
 
 
 def models_by_name(
