@@ -11,6 +11,11 @@ set of statistics per series (a place or stratum) of final daily counts:
 - the per-series IQR of the 14-day log change, and its 10%, 50% and 90%
   points across series: the spread between series a model trained on
   them has to cover;
+- the same within and between outbreaks (a simulation, or a real
+  source): the sd of the log IQR across an outbreak's series, and the
+  10%, 50% and 90% points of the outbreaks' median IQRs, as the series of
+  one real epidemic share its waves and so differ less than the series
+  of many simulated ones;
 - the 95% and 50% ranges of the 14- and 28-day ratios after a smooth
   history (sd of weekly log change at most `smooth`, the reference
   source's lowest third);
@@ -32,7 +37,8 @@ set of statistics per series (a place or stratum) of final daily counts:
 
 `sims` reads a round's `sims/` folder (daily-reporting simulations only
 for completeness); `germany` the hub's triangle before `split` (states,
-age groups and the country); `triangle` any long triangle, as
+age groups and the country); `triangle` any long triangle as one
+outbreak named after its file, as
 `bdbvhub.sierra_leone_blocks.triangle` returns for the Sierra Leone line
 list. Each writes one row per series; `compare` writes one row per
 statistic and one column per source, smooth histories set by the first.
@@ -64,6 +70,9 @@ MIN_WINDOWS = 20
 GROWING = 0.01
 """Daily log growth over 14 days above which a window is rising."""
 
+MIN_SERIES = 5
+"""Series with an IQR an outbreak needs for their spread within it."""
+
 MAX_LAG = 130
 """Delays beyond this many days count at it."""
 
@@ -75,6 +84,7 @@ DEV_FIRST = "2021-04-06"
 
 WINDOWS = ["series", "t", "level", "history_sd", "ratio_14", "ratio_28"]
 SERIES = [
+    "outbreak",
     "series",
     "windows",
     "iqr_14",
@@ -172,7 +182,10 @@ def _quantile(by_delay: np.ndarray, p: float) -> float:
 
 
 def series_rows(
-    long: pd.DataFrame, prefix: str = "", trim: int = 0, delays: bool = True
+    long: pd.DataFrame,
+    outbreak: str = "",
+    trim: int = 0,
+    delays: bool = True,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Return a long triangle's series statistics and windows.
 
@@ -180,8 +193,9 @@ def series_rows(
     ----------
     long : pandas.DataFrame
         `location`, `reference_date`, `report_date` and `count`.
-    prefix : str
-        Put before each location to name its series.
+    outbreak : str
+        The outbreak the locations belong to; a series is named
+        `<outbreak>/<location>`.
     trim : int
         Last days left out.
     delays : bool
@@ -197,7 +211,7 @@ def series_rows(
         final = tri.sum(1)
         if len(final) < HISTORY + 7:
             continue
-        name = f"{prefix}{loc}"
+        name = f"{outbreak}/{loc}"
         win = change_windows(final).assign(series=name)
         windows.append(win[WINDOWS])
         ratio = win["ratio_14"].to_numpy(dtype=float)
@@ -208,6 +222,7 @@ def series_rows(
         noise = weekly_noise(final)
         low = noise.loc[noise["level"].between(FLOOR, 100), "noise"]
         row = {
+            "outbreak": outbreak,
             "series": name,
             "windows": len(change),
             "iqr_14": iqr,
@@ -260,7 +275,7 @@ def sims(folder: Path, every: int = 1) -> tuple[pd.DataFrame, pd.DataFrame]:
         for outbreak, rows in counts.groupby("outbreak"):
             s, w = series_rows(
                 rows,
-                prefix=f"{outbreak}/",
+                outbreak=str(outbreak),
                 trim=SIM_TRIM,
                 delays=str(outbreak).rsplit("-", 1)[0] in daily,
             )
@@ -290,7 +305,7 @@ def germany(triangle: Path, split: str) -> tuple[pd.DataFrame, pd.DataFrame]:
         reference_date=ref,
         report_date=ref + pd.to_timedelta(long["delay"], unit="D"),
     )
-    return series_rows(long)
+    return series_rows(long, outbreak="germany")
 
 
 def _range(x: pd.Series, lower: float, upper: float) -> float:
@@ -320,6 +335,17 @@ def summary(stats: pd.DataFrame, windows: pd.DataFrame, smooth: float) -> dict:
     for p in (10, 50, 90):
         out[f"iqr_14_q{p}"] = (
             float(iqr.quantile(p / 100)) if len(iqr) else np.nan
+        )
+    by = np.log(iqr).groupby(stats.loc[iqr.index, "outbreak"].fillna(""))
+    several = by.size() >= MIN_SERIES
+    out["outbreaks"] = int(by.ngroups)
+    out["within_outbreak_sd_log_iqr"] = (
+        float(by.std()[several].median()) if several.any() else np.nan
+    )
+    middle = np.exp(by.median())
+    for p in (10, 50, 90):
+        out[f"outbreak_iqr_14_q{p}"] = (
+            float(middle.quantile(p / 100)) if len(middle) else np.nan
         )
     for p in (10, 50, 90):
         out[f"noise_q{p}"] = (
@@ -382,7 +408,8 @@ def main(argv: list[str]) -> None:
         case ["germany", triangle, split, out]:
             _write(germany(Path(triangle), split), out)
         case ["triangle", triangle, out]:
-            _write(series_rows(pd.read_csv(triangle)), out)
+            rows = series_rows(pd.read_csv(triangle), Path(triangle).stem)
+            _write(rows, out)
         case ["compare", out, *named]:
             sources = {}
             for arg in named:
