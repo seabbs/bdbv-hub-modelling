@@ -154,7 +154,7 @@ def evaluator_code() -> list[str]:
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
 
 
-def unit_shell(study: str, segment: str = "") -> str:
+def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     """Return a unit's shell command, as a rule's `shell:` template.
 
     The unit of `study` caches under {params.cache} as {params.label};
@@ -162,6 +162,9 @@ def unit_shell(study: str, segment: str = "") -> str:
     When it starts is the scheduler's: its rule's `resources` (memory,
     GPU) against the machine's (flowlib.machine). A German unit splits
     its dates over as many worker processes as its rule has threads.
+    `shard` "each" forecasts only shard {wildcards.shard} of
+    {params.shards} of them; "check" forecasts none and fails if any is
+    not done (`nowcastgermany.checkpoint.score_shard`).
     """
     # The German unit reads the triangle its rule takes as input.
     triangle = (
@@ -169,10 +172,16 @@ def unit_shell(study: str, segment: str = "") -> str:
         if study == "germany"
         else ""
     )
+    part = {
+        "": "",
+        "each": "SCORE_SHARD={wildcards.shard}/{params.shards} ",
+        "check": "SCORE_SHARD=check ",
+    }[shard]
     return (
         f"mkdir -p {{params.copy_back}} && "
-        f"env {{params.env}} {triangle}{EVALUATE} {study} {{params.cache}} "
-        f"{{params.label}} {segment}> {{log}} 2>&1 && touch {{output}}"
+        f"env {{params.env}} {triangle}{part}{EVALUATE} {study} "
+        f"{{params.cache}} {{params.label}} {segment}> {{log}} 2>&1 "
+        f"&& touch {{output}}"
     )
 
 
@@ -203,14 +212,14 @@ COORDINATOR_MB = 1024
 """The memory (MB) a German unit's coordinator holds beside its workers."""
 
 EVALUATION_WORKER_MB = 3072
-"""The least memory (MB) of each worker process of a held-out pass split
-over the CPU (`nowcastfoundation.finetune.evaluate.split_pass`): base
-Chronos-2 with the adapter merged, the held-out blocks and one batch's
-activations. Its benchmark's peak takes over once it has one."""
+"""The least memory (MB) of a held-out shard's model and batches: base
+Chronos-2 with the adapter merged and one batch's activations
+(`nowcastfoundation.finetune.evaluate.shard_entries`). Its benchmark's
+peak takes over once it has one."""
 
 EVALUATION_COORDINATOR_MB = 2048
-"""The memory (MB) a split held-out pass's coordinator holds beside its
-workers: its own model and the held-out blocks."""
+"""The memory (MB) a held-out shard holds beside its model: the held-out
+blocks and its entries."""
 
 
 class Scoring:
@@ -253,10 +262,19 @@ class Scoring:
         self.score_workers = int(
             local.get("SCORE_WORKERS") or self.sc["workers"]
         )
-        # The held-out evaluation takes the cores the trainer leaves, less
-        # a German unit's, so one still runs beside it.
-        self.evaluate_threads = machine.scoring_threads(
-            local, max(self.unit_threads, self.score_workers)
+        # The shards a German unit's dates are forecast in: the machine's
+        # `GERMANY_SHARDS`, else the config's `score.germany_shards`.
+        self.germany_shard_count = int(
+            local.get("GERMANY_SHARDS") or self.sc["germany_shards"]
+        )
+        # Each held-out evaluation job (a pass's shard, the 7-day check,
+        # the validation forecasts) takes a forecasting job's threads, so
+        # it starts on the cores any one job frees.
+        self.evaluation_threads = self.unit_threads
+        # The shards a held-out pass is scored in: the machine's
+        # `EVAL_SHARDS`, else the config's `score.eval_shards`.
+        self.eval_shards = int(
+            local.get("EVAL_SHARDS") or self.sc["eval_shards"]
         )
         # A checkpoint's scoring takes a GPU no run trains on, if any.
         gpus = self._gpus()
@@ -301,26 +319,25 @@ class Scoring:
         workers = 1 if self.germany_forecast.gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
 
-    def evaluation_workers(self, threads: int) -> int:
-        """Return the worker processes a held-out pass with `threads` uses.
+    def base_shards(self, wc: Any) -> list[str]:
+        """Return step 0's shard files (`eval_shards` of them)."""
+        evals = Path(self.training.train_dir(wc.run)) / "evals"
+        return [
+            str(evals / "step-0000000-shards" / f"{k}.pkl")
+            for k in range(self.eval_shards)
+        ]
 
-        On the CPU, one for each forecasting job's threads
-        (`forecast.threads`) the rule's `threads` hold, so each worker
-        runs at a few threads' rate, where the pass scales best; one off
-        the CPU (`nowcastfoundation.finetune.evaluate.evaluate_workers`).
-        """
-        if self.checkpoint_forecast.device != "cpu":
-            return 1
-        return max(1, threads // self.unit_threads)
+    def checkpoint_shards(self, wc: Any) -> list[str]:
+        """Return checkpoint n's shard files (`eval_shards` of them)."""
+        where = Path(self.training.train_dir(wc.run)) / f"n{wc.n}"
+        return [
+            str(where / "held-out-shards" / f"{k}.pkl")
+            for k in range(self.eval_shards)
+        ]
 
     def evaluation_memory_floor(self) -> int:
-        """Return a held-out pass's least memory, its workers' and its own.
-
-        `EVALUATION_WORKER_MB` a worker (`evaluation_workers` of
-        `evaluate_threads`) and `EVALUATION_COORDINATOR_MB`.
-        """
-        workers = self.evaluation_workers(self.evaluate_threads)
-        return EVALUATION_WORKER_MB * workers + EVALUATION_COORDINATOR_MB
+        """Return a held-out shard's least memory: one process's."""
+        return EVALUATION_WORKER_MB + EVALUATION_COORDINATOR_MB
 
     def unit_priority(
         self, base: float, reference: float
@@ -413,9 +430,25 @@ class Scoring:
         """Return the unit's rows folder, which a worker brings back."""
         return lambda wc: f"{self.cache}/{study}/{wc.label}/"
 
-    def unit_shell(self, study: str, segment: str = "") -> str:
+    def unit_shell(self, study: str, segment: str = "", shard: str = "") -> str:
         """Return a unit's shell command (`unit_shell`)."""
-        return unit_shell(study, segment)
+        return unit_shell(study, segment, shard)
+
+    def germany_shards(self, wc: Any) -> list[str]:
+        """Return a German unit's shard stamps (`germany_shards` of them).
+
+        A reference label's under the score cache, a run's checkpoint's
+        under the run's.
+        """
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            unit = f"{self.run_scores_dir(wc.run)}/{GERMANY_UNIT}"
+            name = f"n{wc.n}"
+        else:
+            unit, name = f"{self.cache}/{GERMANY_UNIT}", wc.label
+        return [
+            f"{unit}/shards/{name}-{k}.done"
+            for k in range(self.germany_shard_count)
+        ]
 
     def run_scores_dir(self, run: str) -> str:
         """Return the run's score cache: its own checkpoints' units."""

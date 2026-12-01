@@ -197,3 +197,73 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
             )
         ]
     assert out[3] == [_approx(r) for r in out[1]]
+
+
+def test_the_runner_s_shards_gather_to_one_pass_s_results(
+    tmp_path, monkeypatch
+):
+    # End to end on a tiny Chronos-2: step 0 and a checkpoint scored in
+    # one pass, and in three shard jobs gathered, write the same results.
+    monkeypatch.syspath_prepend(str(ROOT / "packages/nowcastfoundation/tests"))
+    from chronos_toy import toy_base
+    from test_finetune_offload import _approx, blocks, trained
+
+    mod = runner()
+    fs = mod.fs
+    monkeypatch.setattr(mod.fe, "load_base", toy_base)
+    monkeypatch.delenv(mod.fe.WORKERS_ENV, raising=False)
+    drop = ("seconds", "shards")
+    out = {}
+    for sharded in (False, True):
+        train = tmp_path / f"s{sharded}" / "train"
+        train.mkdir(parents=True)
+        val = blocks(7)
+        fs.save_blocks(val, train / fs.HELD_OUT_BLOCKS)
+        model = trained()
+        request = {"n_validation": len(val), "batch_size": 2}
+        fs.save_snapshot(
+            model,
+            train / "evals" / "step-0000000",
+            {**request, "step": 0, "kinds": ["start"]},
+        )
+        where = train / "n500"
+        model.save_pretrained(where / "finetuned-ckpt")
+        (where / "settings.json").write_text(
+            json.dumps({**request, "steps": 200})
+        )
+        args = [str(where), "--device", "cpu"]
+        if sharded:
+            for what in ("base", "checkpoint"):
+                files = [tmp_path / f"{what}-{k}.pkl" for k in range(3)]
+                for k, f in enumerate(files):
+                    shard = ["--shard", str(k), "--shards", "3"]
+                    mod.main([what, *args, *shard, "--out", str(f)])
+                mod.main([what, *args, "--gather", *map(str, files)])
+        else:
+            mod.main(["base", *args])
+            mod.main(["checkpoint", *args])
+        out[sharded] = [
+            {
+                k: v
+                for k, v in json.loads(path.read_text()).items()
+                if k not in drop
+            }
+            for path in (
+                train / "evals" / "step-0000000.json",
+                where / "held-out.json",
+            )
+        ]
+    assert out[True] == [_approx(r) for r in out[False]]
+
+
+def test_a_scored_step_0_s_shards_are_empty(tmp_path, fake):
+    mod, calls = fake
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    (train / "evals" / "step-0000000.json").write_text('{"held_out_loss": 1}')
+    first = checkpoint_at(train, 250, 200)
+    out = tmp_path / "shard.pkl"
+    shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
+    mod.main(["base", str(first), "--device", "cpu", *shard])
+    assert mod.read_shards([out])[0]["entries"] == {}
+    assert calls["loads"] == 0

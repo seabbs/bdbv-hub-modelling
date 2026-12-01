@@ -179,11 +179,12 @@ def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):
             gpu.setdefault(rule, set()).add("gpu=1" in res[1])
     for rule in (
         "train_segment",
-        "evaluate_base",
-        "evaluate_checkpoint",
+        "evaluate_base_shard",
+        "evaluate_checkpoint_shard",
         "seven_day_check",
     ):
         assert gpu[rule] == {True}, rule
+    assert gpu["evaluate_base"] == {False}
     assert gpu["score_run_germany"] == {False}
     job = types.SimpleNamespace(resources={"gpu": 1})
     assert "--gpus=1" in utils.set_gres_string(job)
@@ -202,7 +203,7 @@ def test_the_launcher_is_off_under_slurm_and_on_one_machine(tmp_path):
     from test_workflow_dryrun import FT, dry_run
 
     config = {**FT, "finetune": {**FT["finetune"], "eval": "offload"}}
-    rules = ("train_segment", "evaluate_base", "score_run_germany")
+    rules = ("train_segment", "evaluate_base_shard", "score_run_germany")
     for compute_mode, on in (("single", True), ("slurm", False)):
         root = tmp_path / compute_mode
         root.mkdir()

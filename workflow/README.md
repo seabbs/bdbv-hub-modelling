@@ -316,8 +316,9 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
   - One forward pass gives every loss and the coverage (`finetune.evaluate.held_out_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
-  - They run on the forecasting device with the cores the trainer leaves while a run trains, and on a whole GPU once no run trains (`compute.scoring_forecast`).
-  - On the CPU they split batches over worker processes (`EVALUATE_WORKERS`). Results match one process up to float rounding (about 1e-8).
+  - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
+  - Shards start on whatever cores free up, so the evaluation goes on beside the German and BDBV scoring.
+  - The shards run on the forecasting device: the CPU while a run trains, a whole GPU once no run trains (`compute.scoring_forecast`).
   - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
@@ -408,7 +409,7 @@ Each unit caches one file per date and resumes from it.
 
 <details><summary>Where scoring runs and how much it takes</summary>
 
-- A German unit splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many workers run.
+- A German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - German units run on `score.device` (the CPU), leaving GPUs to training and held-out evaluation. With `score.device: null` they follow the held-out evaluation.
 - Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU, so jobs never share one.
 - The `gpu` resource has a slot per CUDA GPU (`GPUS`, else those `nvidia-smi` lists). `workflow/flowlib/gpus.py` gives each job its own GPU.

@@ -217,6 +217,8 @@ properties:
       - checkpoints
       - branch
       - workers
+      - eval_shards
+      - germany_shards
       - device
       - validation
     properties:
@@ -229,6 +231,8 @@ properties:
       checkpoints: {type: string}
       branch: {type: string}
       workers: {type: integer, minimum: 1}
+      eval_shards: {type: integer, minimum: 1}
+      germany_shards: {type: integer, minimum: 1}
       device:
         oneOf: [{type: "null"}, {enum: [cpu, cuda, mps]}]
       validation:
