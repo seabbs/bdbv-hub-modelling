@@ -22,63 +22,45 @@ ENSEMBLE: Final = "hub_ensemble"
 _OWN: Final = ("model", "sample_id", "value", "quantile_level")
 """Columns that do not name a forecast's cell."""
 
+_MIN_MEMBERS: Final = 2
+"""The fewest models a cell needs to be pooled."""
 
-def pool_trajectories(
-    samples: pd.DataFrame,
-    *,
-    name: str = ENSEMBLE,
-    min_members: int = 2,
-) -> pd.DataFrame:
+
+def pool_trajectories(samples: pd.DataFrame) -> pd.DataFrame:
     """Pool the models' sample trajectories into one equally weighted model.
 
     A cell is one value of every column but `model`, `sample_id`,
     `value` and `quantile_level` (a round, location and target date).
-    Each cell pools the samples of the models that forecast it, the same
-    number from each (the fewest any of them has there, its lowest
-    sample ids), so every member has the same weight. A model's
-    trajectory keeps one id over its cells.
+    Each cell that at least two models forecast pools their samples, the
+    same number from each (the fewest any of them has there, by sample
+    id), so every member has the same weight. A model's trajectory keeps
+    one id over its cells.
 
     Parameters
     ----------
     samples : pandas.DataFrame
         Sample forecasts of the member models, one row per sample, with
         `model`, `sample_id` and `value`.
-    name : str
-        The ensemble's model id.
-    min_members : int
-        The fewest models a cell needs to be pooled.
 
     Returns
     -------
     pandas.DataFrame
-        The ensemble's samples, in the columns of `samples`.
+        The ensemble's samples, named `ENSEMBLE`, in the columns of
+        `samples`.
     """
     if samples.empty:
         return samples.copy()
     cell = [c for c in samples.columns if c not in _OWN]
-    by_cell = samples.groupby(cell, observed=True, sort=False, dropna=False)
-    by_member = samples.groupby(
-        [*cell, "model"], observed=True, sort=False, dropna=False
+    kw = {"observed": True, "sort": False, "dropna": False}
+    out = samples.sort_values("sample_id", kind="stable")
+    by_member = out.groupby([*cell, "model"], **kw)["sample_id"]
+    out = out.assign(_n=by_member.transform("size"), _at=by_member.cumcount())
+    by_cell = out.groupby(cell, **kw)
+    kept = (by_cell["model"].transform("nunique") >= _MIN_MEMBERS) & (
+        out["_at"] < by_cell["_n"].transform("min")
     )
-    out = samples.assign(
-        _members=by_cell["model"].transform("nunique"),
-        _n=by_member["sample_id"].transform("size"),
-        # A trajectory's rank among its model's ids, the same in each cell.
-        _rank=samples.groupby("model", observed=True)["sample_id"]
-        .rank(method="dense")
-        .astype(int)
-        - 1,
-        _at=by_member["sample_id"].rank(method="first").astype(int) - 1,
-    )
-    out["_take"] = out.groupby(cell, observed=True, sort=False, dropna=False)[
-        "_n"
-    ].transform("min")
-    out = out.loc[
-        (out["_members"] >= min_members) & (out["_at"] < out["_take"])
-    ]
-    code = out["model"].astype("category").cat.codes.astype(int)
-    width = int(
-        samples.groupby("model", observed=True)["sample_id"].nunique().max()
-    )
-    out = out.assign(model=name, sample_id=code * width + out["_rank"])
-    return out[list(samples.columns)].reset_index(drop=True)
+    out = out.loc[kept]
+    # A trajectory is a model and one of its sample ids, in every cell.
+    ids = out.groupby(["model", "sample_id"], observed=True, sort=True).ngroup()
+    out = out.assign(model=ENSEMBLE, sample_id=ids)
+    return out[list(samples.columns)].sort_index().reset_index(drop=True)

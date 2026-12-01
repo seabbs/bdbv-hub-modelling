@@ -125,7 +125,7 @@ def test_ebola_reads_the_release_backtest_then_the_hub(
     pooled = fc.loc[fc["model"] == ENSEMBLE]
     members = fc.loc[fc["model"].isin(["team-a", HUB_BASELINE])]
     assert len(pooled)
-    assert set(pooled["value"]) <= set(members["value"])
+    assert set(pooled["value"]) == set(members["value"])
     assert set(pooled["origin_date"]) <= set(members["origin_date"])
     # Samples throughout, so the study is scored by CRPS.
     assert fc["sample_id"].notna().all()

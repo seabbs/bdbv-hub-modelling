@@ -368,7 +368,6 @@ def _ebola_forecasts(
         rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]
-        # The hub publishes no ensemble: pool its models' trajectories.
         out += [rounds, pool_trajectories(rounds)]
     return pd.concat(out, ignore_index=True)
 

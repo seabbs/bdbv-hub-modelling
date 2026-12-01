@@ -103,8 +103,7 @@ FINETUNED: Final = "foundation"
 """The fine-tuned model, as the round releases name it."""
 
 RELEASED: Final = "foundation_released"
-"""The foundation model a round issued before the fine-tuned model's
-start: an earlier checkpoint, shown as what was released that round."""
+"""The fine-tuned model's forecasts a round issued before its start."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
 SAMPLE_COLUMNS: Final = [*KEYS, "sample_id", "value"]
