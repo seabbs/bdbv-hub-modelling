@@ -166,8 +166,13 @@ HUB_SHARED: Final = (
 German hub's Epiforecasts team ran an epinowcast model, so it is named
 as that and has a colour of its own."""
 
-_HUB_BASELINES: Final = ("KIT-frozen_baseline", "BDBVHub-baseline")
-"""The hubs' baselines, drawn and named as their other models are."""
+_HUB_BASELINES: Final = (
+    "KIT-frozen_baseline",
+    "BDBVHub-baseline",
+    "MedianEnsemble",
+)
+"""The hubs' baselines and the German hub's second ensemble, drawn in
+the neutral colour of the hubs' other models."""
 
 _OUR_PREFIXES: Final = ("foundation", "randomwalk", "pprandomwalk", "renewal")
 

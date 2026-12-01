@@ -127,6 +127,8 @@ MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "epinowcast": (_BROWN, "solid"),
     "Epiforecasts": (_BROWN, "solid"),
     "hub_ensemble": (_SLOT_YELLOW, "solid"),
+    "MeanEnsemble": (_SLOT_YELLOW, "solid"),
+    "MedianEnsemble": (_GREY, "solid"),
 }
 """Colour (hex, light theme) and dash of each model id, in display order:
 baselines, foundation models, others.
