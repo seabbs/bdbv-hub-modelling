@@ -154,7 +154,7 @@ def evaluator_code() -> list[str]:
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
 
 
-def unit_shell(study: str, segment: str = "") -> str:
+def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     """Return a unit's shell command, as a rule's `shell:` template.
 
     The unit of `study` caches under {params.cache} as {params.label};
@@ -162,6 +162,9 @@ def unit_shell(study: str, segment: str = "") -> str:
     When it starts is the scheduler's: its rule's `resources` (memory,
     GPU) against the machine's (flowlib.machine). A German unit splits
     its dates over as many worker processes as its rule has threads.
+    `shard` "each" forecasts only shard {wildcards.shard} of
+    {params.shards} of them; "check" forecasts none and fails if any is
+    not done (`nowcastgermany.checkpoint.score_shard`).
     """
     # The German unit reads the triangle its rule takes as input.
     triangle = (
@@ -169,10 +172,16 @@ def unit_shell(study: str, segment: str = "") -> str:
         if study == "germany"
         else ""
     )
+    part = {
+        "": "",
+        "each": "SCORE_SHARD={wildcards.shard}/{params.shards} ",
+        "check": "SCORE_SHARD=check ",
+    }[shard]
     return (
         f"mkdir -p {{params.copy_back}} && "
-        f"env {{params.env}} {triangle}{EVALUATE} {study} {{params.cache}} "
-        f"{{params.label}} {segment}> {{log}} 2>&1 && touch {{output}}"
+        f"env {{params.env}} {triangle}{part}{EVALUATE} {study} "
+        f"{{params.cache}} {{params.label}} {segment}> {{log}} 2>&1 "
+        f"&& touch {{output}}"
     )
 
 
@@ -252,6 +261,11 @@ class Scoring:
         # machine's `SCORE_WORKERS`, else the config's `score.workers`.
         self.score_workers = int(
             local.get("SCORE_WORKERS") or self.sc["workers"]
+        )
+        # The shards a German unit's dates are forecast in: the machine's
+        # `GERMANY_SHARDS`, else the config's `score.germany_shards`.
+        self.germany_shard_count = int(
+            local.get("GERMANY_SHARDS") or self.sc["germany_shards"]
         )
         # Each held-out evaluation job (a pass's shard, the 7-day check,
         # the validation forecasts) takes a forecasting job's threads, so
@@ -416,9 +430,25 @@ class Scoring:
         """Return the unit's rows folder, which a worker brings back."""
         return lambda wc: f"{self.cache}/{study}/{wc.label}/"
 
-    def unit_shell(self, study: str, segment: str = "") -> str:
+    def unit_shell(self, study: str, segment: str = "", shard: str = "") -> str:
         """Return a unit's shell command (`unit_shell`)."""
-        return unit_shell(study, segment)
+        return unit_shell(study, segment, shard)
+
+    def germany_shards(self, wc: Any) -> list[str]:
+        """Return a German unit's shard stamps (`germany_shards` of them).
+
+        A reference label's under the score cache, a run's checkpoint's
+        under the run's.
+        """
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            unit = f"{self.run_scores_dir(wc.run)}/{GERMANY_UNIT}"
+            name = f"n{wc.n}"
+        else:
+            unit, name = f"{self.cache}/{GERMANY_UNIT}", wc.label
+        return [
+            f"{unit}/shards/{name}-{k}.done"
+            for k in range(self.germany_shard_count)
+        ]
 
     def run_scores_dir(self, run: str) -> str:
         """Return the run's score cache: its own checkpoints' units."""

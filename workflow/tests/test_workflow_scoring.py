@@ -290,3 +290,25 @@ def test_a_pass_s_shards_are_always_its_inputs(tmp_path):
     assert s.checkpoint_shards(wc) == [
         str(train / "n100" / "held-out-shards" / f"{k}.pkl") for k in range(3)
     ]
+
+
+def test_a_german_unit_s_shards_are_its_inputs(tmp_path):
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path, labels=[], local_extra={"GERMANY_SHARDS": "3"})
+    ref = s.germany_shards(SimpleNamespace(label="reference"))
+    assert ref == [
+        f"{s.cache}/germany-days/shards/reference-{k}.done" for k in range(3)
+    ]
+    run = s.germany_shards(SimpleNamespace(run="x", n="100"))
+    assert run == [
+        f"{s.run_scores_dir('x')}/germany-days/shards/n100-{k}.done"
+        for k in range(3)
+    ]
+
+
+def test_a_unit_s_shell_names_its_shard_or_its_check():
+    each = scoring.unit_shell("germany", shard="each")
+    assert "SCORE_SHARD={wildcards.shard}/{params.shards} " in each
+    assert "SCORE_SHARD=check " in scoring.unit_shell("germany", shard="check")
+    assert "SCORE_SHARD" not in scoring.unit_shell("germany")

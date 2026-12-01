@@ -249,11 +249,14 @@ score:
   checkpoints: evidence/checkpoints.csv
   # The only branch `land` commits and pushes the tables on.
   branch: checkpoint-scoring
-  # Worker processes a German unit splits its chunks of dates over, one
-  # thread each: the unit's rule's threads (SCORE_WORKERS in the local
-  # config overrides it). Two take the cores one 2-thread unit took, so
-  # the held-out evaluation keeps its threads; more take them from it.
-  workers: 2
+  # Worker processes each shard of a German unit splits its dates over,
+  # one thread each: the shard's rule's threads (SCORE_WORKERS in the
+  # local config overrides it). The scheduler starts shards only on free
+  # cores, so more shards at once never take the held-out evaluation's.
+  workers: 1
+  # The jobs each German unit's dates are forecast in, then joined by the
+  # unit itself, which finds them done (GERMANY_SHARDS overrides it).
+  germany_shards: 8
   # The jobs each held-out pass (step 0, a checkpoint) is scored in, each
   # on a forecasting job's threads (`forecast.threads`), then joined
   # (EVAL_SHARDS in the local config overrides it).
