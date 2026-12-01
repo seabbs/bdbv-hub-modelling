@@ -107,6 +107,7 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
     prefixes = runs.load_config()["runs"]["realdata"]["prefixes"]
     assert jobs["realdata_blocks_germany"] == 1
     assert jobs["realdata_blocks_bdbv"] == 1
+    assert jobs["realdata_blocks_sierra_leone"] == 1
     assert jobs["train_real"] == len(prefixes)
     # Scored on the German development half as every run's checkpoints.
     assert jobs["score_run_germany"] == len(prefixes)
@@ -129,6 +130,14 @@ def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
     assert any("--until 1000" in s and "n500/state" in s for s in shells)
     blocks = _jobs_of(out, "realdata_blocks_germany")[0]["shell"]
     assert "--realdata" in blocks
+    # Every real dataset's blocks: German, BDBV and Sierra Leone.
+    assert all("real/sierra-leone.pkl" in s for s in shells)
+    _, found = _found()
+    assert runs.real_blocks(found["realdata"]).keys() == {
+        "germany",
+        "bdbv",
+        "sierra_leone",
+    }
 
 
 def _final_settings(run):
