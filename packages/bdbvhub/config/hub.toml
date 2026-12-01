@@ -26,6 +26,13 @@ submit = true
 model_abbr = "randomwalk"
 submit = false
 
+# BVDOutbreakSize's daily Rt as the wk R_t target only, written by
+# `bdbvhub bvd-rt` from the release renewalbvd would use. The submission
+# workflow does not run it.
+[models.bvdrt]
+model_abbr = "bvdrt"
+submit = false
+
 # Chronos-2 fine-tuned on simulated outbreaks, run in the submission job
 # (the table's key: the model, foundation). It has no fallback.
 [models.foundation]

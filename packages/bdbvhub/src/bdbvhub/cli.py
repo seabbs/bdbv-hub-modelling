@@ -69,12 +69,13 @@ from bdbvhub.submission.hub import (
     render_model_metadata,
     rt_end_dates,
     rt_table,
+    run_date,
     to_hub_table,
     write_model_metadata,
     write_submission,
     zones_need_not_sum,
 )
-from bdbvhub.submission.metadata import MODEL_METADATA
+from bdbvhub.submission.metadata import MODEL_METADATA, MODEL_OVERRIDES
 from bdbvhub.submission.validate import (
     Check,
     Hub,
@@ -530,6 +531,37 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Defaults to every real backtest vintage.",
     )
+
+    brt = sub.add_parser(
+        "bvd-rt",
+        help="Write BVDOutbreakSize's Rt as wk R_t rows (seabbs-bvdrt).",
+    )
+    brt.add_argument("--reference-date", required=True, help="The round.")
+    brt.add_argument(
+        "--forecast-date",
+        default=None,
+        help="The file's forecast_date, and the vintage the release is "
+        "chosen for. Defaults to today (UTC).",
+    )
+    brt.add_argument("--data", default=data_dir)
+    brt.add_argument(
+        "--tasks",
+        default=None,
+        help="The hub's tasks.json (default: <data>/hub-config/tasks.json).",
+    )
+    brt.add_argument(
+        "--release-dir",
+        default=None,
+        help="A cached release to read. Defaults to the release chosen for "
+        "the forecast date from <data>/bvd, as for renewalbvd.",
+    )
+    brt.add_argument(
+        "--rt-file",
+        default=None,
+        help="A CSV of daily Rt quantiles (location, date, output_type_id, "
+        "value) to read in place of a release.",
+    )
+    brt.add_argument("--out", default="output/submission")
 
     ftc = sub.add_parser(
         "finetuned-checkpoint",
@@ -1830,10 +1862,70 @@ def _metadata(args: argparse.Namespace) -> int:
         methods=text["methods"],
         methods_long=methods_long,
         data_inputs=text["data_inputs"],
+        overrides=MODEL_OVERRIDES.get(args.model),
     )
     path = write_model_metadata(record, args.out)
     print(f"Wrote {path}.")
     return _print_failed(validate_metadata(path, Hub.load(args.data)).failed)
+
+
+def _bvd_rt(args: argparse.Namespace) -> int:
+    """Write a round's `seabbs-bvdrt` file from BVDOutbreakSize's Rt."""
+    from bdbvhub.submission.bvdrt import MODEL_ID, bvd_rt_table, release_rt
+
+    forecast_date = str(args.forecast_date or run_date())
+    tasks = Path(args.tasks or Path(args.data) / "hub-config/tasks.json")
+    if args.rt_file:
+        source = str(args.rt_file)
+        rt = pd.read_csv(args.rt_file, dtype={"date": str})
+    else:
+        release_dir = (
+            Path(args.release_dir)
+            if args.release_dir
+            else _bvd_release_dir(Path(args.data) / "bvd", forecast_date)
+        )
+        if release_dir is None:
+            print(
+                f"ERROR: no BVDOutbreakSize release for {forecast_date}.",
+                file=sys.stderr,
+            )
+            return 1
+        source = release_dir.name
+        rt = release_rt(release_dir)
+    try:
+        rows, notes = bvd_rt_table(
+            rt, tasks, args.reference_date, forecast_date
+        )
+    except ValueError as err:
+        print(f"ERROR: {source}: {err}", file=sys.stderr)
+        return 1
+    if rows.empty:
+        print(f"ERROR: {source} gives no wk R_t rows.", file=sys.stderr)
+        for note in notes:
+            print(f"ERROR: {source}: {note}", file=sys.stderr)
+        return 1
+    for note in notes:
+        print(f"{source}: {note}")
+    path = write_submission(rows, args.out, MODEL_ID)
+    weeks = rows["target_end_date"]
+    print(
+        f"Wrote {path} from {source} ({len(rows)} rows, "
+        f"{rows['location'].nunique()} places, {weeks.min()} to "
+        f"{weeks.max()})."
+    )
+    return 0
+
+
+def _bvd_release_dir(
+    cache: Path, forecast_date: str
+) -> Path | None:  # pragma: no cover - network
+    """Return the cached release chosen for a date, as for renewalbvd."""
+    from nowcastrenewal import bvd
+
+    release = bvd.bvd_for_vintage(forecast_date, cache)
+    if release is None or release.choice is None:
+        return None
+    return cache / release.choice.tag
 
 
 def _bvd(args: argparse.Namespace) -> int:  # pragma: no cover - network
@@ -2182,6 +2274,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _metadata(args)
     if args.command == "bvd":  # pragma: no cover - network
         return _bvd(args)
+    if args.command == "bvd-rt":
+        return _bvd_rt(args)
     if args.command == "finetuned-checkpoint":
         from nowcastfoundation.forecaster import (
             finetuned_checkpoint,

@@ -1,0 +1,22 @@
+team_name: seabbs
+team_abbr: seabbs
+model_name: BVDOutbreakSize Rt (joint renewal model)
+model_abbr: bvdrt
+model_contributors:
+- name: Sam Abbott
+  affiliation: London School of Hygiene & Tropical Medicine
+  orcid: 0000-0001-8057-8037
+  email: sam.abbott@lshtm.ac.uk
+- name: Sebastian Funk
+  affiliation: London School of Hygiene & Tropical Medicine
+  orcid: 0000-0002-2842-3406
+license: CC-BY-4.0
+model_details:
+  data_inputs: INSP situation reports for the DRC (cases, deaths, laboratory, isolation, treatment-centre and recovery series, and onset curves), WHO reports of exports to Uganda, a genetic bound on the outbreak's start and priors from McCabe et al. (2026), through BVDOutbreakSize's results releases.
+  methods: Daily Rt of the country and provinces from BVDOutbreakSize, a joint renewal model of the DRC surveillance streams, taken on each week's Saturday. Only wk R_t.
+  methods_long: We submit only the wk R_t target, from BVDOutbreakSize (https://github.com/epiforecasts/BVDOutbreakSize). Each round uses the newest results release of its main branch published before the round's cut-off whose joint fit has a worst R-hat of at most 1.1. BVDOutbreakSize is a joint Bayesian renewal model on a daily grid, a metapopulation of provinces coupled by importation, fitted in Turing to the INSP situation reports' case, death, laboratory, isolation, treatment-centre and recovery series, to digitised onsets and to exports to Uganda. Log Rt is a weekly random walk interpolated to days, with an intervention ramp, and is net of susceptible depletion. A week's value is the posterior quantile of Rt on its last day, the Saturday, for the country and each province. Weeks after the release's data cut-off are not given. Quantiles joined across weeks or locations do not describe a trajectory. See https://epiforecasts.io/BVDOutbreakSize/dev/.
+website_url: https://samabbott.co.uk/bdbv-hub-modelling/
+repo_url: https://github.com/seabbs/bdbv-hub-modelling
+citation: 'Abbott S, Funk S, Holt C. BVDOutbreakSize: estimating the current size of the 2026 DRC Bundibugyo virus outbreak. Zenodo. https://doi.org/10.5281/zenodo.20312758'
+team_funding: This study is funded by the National Institute for Health and Care Research (NIHR) Health Protection Research Unit in Health Analytics & Modelling, a partnership between the UK Health Security Agency, Imperial College London and the London School of Hygiene & Tropical Medicine (grant code NIHR207404). The views expressed are those of the author(s) and not necessarily those of the NIHR, UK Health Security Agency or the Department of Health and Social Care.
+ensemble_of_hub_models: false

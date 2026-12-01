@@ -339,6 +339,7 @@ def test_committed_metadata_is_only_for_hub_models() -> None:
         )
     )
     assert names == [
+        "seabbs-bvdrt",
         "seabbs-foundation",
         "seabbs-renewal",
         "seabbs-rwnowcast",

@@ -12,6 +12,7 @@ Paths to the tidy data default to `$BDBV_DATA_DIR` or `data/`.
 | `backtest` | Run the development backtest, the evaluation on the real releases (`results/nowcast-*.csv`). Fitted models are never run: their rows in `results/` come from the fit store and are kept. With `--models`, only those models run and the others' rows are kept. |
 | `backtest --lopo` | Leave one province out: forecast each province with its counts masked, for the variants that take a mask. |
 | `bvd` | Cache the BVDOutbreakSize releases each vintage may use. |
+| `bvd-rt` | Write BVDOutbreakSize's daily Rt as `wk R_t` rows for a round, under `seabbs-bvdrt`. A week takes Rt on its Saturday, and only places and weeks with every quantile level the hub requires are written. |
 | `compare-hub [--fetch]` | Score our retrospective forecasts and the hub's submitted ones on the same truth and weeks. |
 | `nowcast` | Forecast from a real vintage, write the hub file and check it. With `--config` and `--fit`, forecast from a fit configuration. |
 | `zone-backtest` | Score the zone runs of `randomwalk` and `randomwalknowcast` that the fit store holds, for the fits `fit-store load` used, on the real vintages. `--chunk K/N` scores only block K of N of the origins. |

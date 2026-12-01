@@ -11,6 +11,8 @@ checks everything but pushes nothing.
   round is skipped and nothing is submitted under its id.
 - `foundation_zeroshot` (`[models.foundation]`): fine-tuned Chronos-2,
   run in its own job, with no fallback either.
+- `bvdrt` (`[models.bvdrt]`): BVDOutbreakSize's Rt as `wk R_t` rows only,
+  written by `bdbvhub bvd-rt`. No workflow step runs it.
 """
 
 from __future__ import annotations

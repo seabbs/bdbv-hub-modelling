@@ -603,7 +603,8 @@ def render_model_metadata(
     model_version : str, optional
         A version identifier, such as a git SHA.
     overrides : mapping, optional
-        Any fields to replace in `METADATA_DEFAULTS`.
+        Any fields to replace in `METADATA_DEFAULTS`, and an optional
+        `citation`.
 
     Returns
     -------
@@ -629,10 +630,12 @@ def render_model_metadata(
     for key in (
         "website_url",
         "repo_url",
+        "citation",
         "team_funding",
         "ensemble_of_hub_models",
     ):
-        record[key] = base[key]
+        if key in base:
+            record[key] = base[key]
     return record
 
 

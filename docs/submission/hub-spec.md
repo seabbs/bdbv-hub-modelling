@@ -176,6 +176,9 @@ The round has a second, optional model task (hub tasks.json at 2376dff99).
   Weeks the fit has no Rt for, such as those before its data start, are left out.
   Places outside the fit get no `wk R_t`.
 - The submission check `rt` fails quantiles the hub would reject, weeks outside the task and weeks after the reference week (`packages/bdbvsubmission/src/bdbvsubmission/check_forecast.py`).
+- `seabbs-bvdrt` (`bdbvhub bvd-rt`, `submit = false` in `packages/bdbvhub/config/hub.toml`) is a file of `wk R_t` rows only, which the hub takes as every location is optional.
+  It is BVDOutbreakSize's daily Rt for the country and provinces on each task week's Saturday, from the release `renewalbvd` would use.
+  A place and week needs all 23 levels, and the releases give 0.05, 0.25, 0.5, 0.75 and 0.95, so they give no rows yet.
 
 ## 5. Submission window
 

@@ -112,7 +112,7 @@ def test_an_rt_only_file_passes_the_hub_checks(tmp_path: Path) -> None:
     rows, _ = bvd_rt_table(
         _long(("2026-11-14", "2026-11-21", "2026-11-28")),
         TASKS,
-        "2026-11-28",
+        "2026-12-05",
         FORECAST_DATE,
     )
     path = write_submission(rows, tmp_path, MODEL_ID)

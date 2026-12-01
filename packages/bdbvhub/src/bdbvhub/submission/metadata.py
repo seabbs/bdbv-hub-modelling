@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-__all__ = ["MODEL_METADATA"]
+__all__ = ["MODEL_METADATA", "MODEL_OVERRIDES"]
 
 _RENEWAL_RT = (
     " We also submit the wk R_t target. "
@@ -198,5 +198,67 @@ MODEL_METADATA = {
             "for the country, provinces and health zones."
         ),
     },
+    # BVDOutbreakSize's Rt, the hub model seabbs-bvdrt, with only the
+    # wk R_t target (`bdbvhub bvd-rt`).
+    "bvdrt": {
+        "model_name": "BVDOutbreakSize Rt (joint renewal model)",
+        "methods": (
+            "Daily Rt of the country and provinces from BVDOutbreakSize, a "
+            "joint renewal model of the DRC surveillance streams, taken on "
+            "each week's Saturday. Only wk R_t."
+        ),
+        "methods_long": (
+            "We submit only the wk R_t target, from BVDOutbreakSize "
+            "(https://github.com/epiforecasts/BVDOutbreakSize). "
+            "Each round uses the newest results release of its main branch "
+            "published before the round's cut-off whose joint fit has a "
+            "worst R-hat of at most 1.1. "
+            "BVDOutbreakSize is a joint Bayesian renewal model on a daily "
+            "grid, a metapopulation of provinces coupled by importation, "
+            "fitted in Turing to the INSP situation reports' case, death, "
+            "laboratory, isolation, treatment-centre and recovery series, "
+            "to digitised onsets and to exports to Uganda. "
+            "Log Rt is a weekly random walk interpolated to days, with an "
+            "intervention ramp, and is net of susceptible depletion. "
+            "A week's value is the posterior quantile of Rt on its last "
+            "day, the Saturday, for the country and each province. "
+            "Weeks after the release's data cut-off are not given. "
+            "Quantiles joined across weeks or locations do not describe a "
+            "trajectory. "
+            "See https://epiforecasts.io/BVDOutbreakSize/dev/."
+        ),
+        "data_inputs": (
+            "INSP situation reports for the DRC (cases, deaths, laboratory, "
+            "isolation, treatment-centre and recovery series, and onset "
+            "curves), WHO reports of exports to Uganda, a genetic bound on "
+            "the outbreak's start and priors from McCabe et al. (2026), "
+            "through BVDOutbreakSize's results releases."
+        ),
+    },
 }
 """Metadata text for each model that may be submitted."""
+
+MODEL_OVERRIDES = {
+    "bvdrt": {
+        "model_contributors": [
+            {
+                "name": "Sam Abbott",
+                "affiliation": "London School of Hygiene & Tropical Medicine",
+                "orcid": "0000-0001-8057-8037",
+                "email": "sam.abbott@lshtm.ac.uk",
+            },
+            {
+                "name": "Sebastian Funk",
+                "affiliation": "London School of Hygiene & Tropical Medicine",
+                "orcid": "0000-0002-2842-3406",
+            },
+        ],
+        "citation": (
+            "Abbott S, Funk S, Holt C. BVDOutbreakSize: estimating the "
+            "current size of the 2026 DRC Bundibugyo virus outbreak. "
+            "Zenodo. https://doi.org/10.5281/zenodo.20312758"
+        ),
+    },
+}
+"""Fields of `bdbvhub.submission.hub.METADATA_DEFAULTS` a model replaces,
+and its `citation`."""
