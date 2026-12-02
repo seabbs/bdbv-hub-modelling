@@ -268,3 +268,12 @@ def test_dashboard_colour_maps_are_shared_and_distinct() -> None:
     # Earlier runs' shades are the fine-tuned model's blues, apart from it.
     ft_blue = labels.MODEL_STYLES["foundation"][0]
     assert ft_blue not in labels.RUN_SHADES
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["epiforecasts_renewal_submitted", "epiforecasts_integral_submitted"],
+)
+def test_our_group_s_ebola_models_are_named_as_submitted(model) -> None:
+    assert model_label(model).endswith("(submitted)")
+    assert MODEL_STYLES[model][0] != "#6b7280"

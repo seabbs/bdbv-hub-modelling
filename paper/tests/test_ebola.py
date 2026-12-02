@@ -408,3 +408,26 @@ def test_the_ledger_s_dates_match_the_hub_s_whatever_their_type(tmp_path):
     )
     ours = _hub_rows("seabbs-rwnowcast", "2026-11-07", 3)
     assert len(ebola.submitted_samples(ours, ledger)) == len(ours)
+
+
+def test_our_group_s_epiforecasts_models_are_our_submissions(tmp_path):
+    # Our group's epiforecasts-* models are ours, though our ledger does
+    # not record them: every file is a real-time row of ours.
+    hub = pd.concat(
+        [
+            _hub_rows("epiforecasts-renewal", "2026-10-31", 4),
+            _hub_rows("epiforecasts-integral", "2026-11-07", 5),
+            _hub_rows("seabbs-rwnowcast", "2026-11-07", 3),
+        ],
+        ignore_index=True,
+    )
+    ledger = _sent(
+        tmp_path / "s.csv",
+        [("2026-11-07", "seabbs-rwnowcast", "randomwalknowcast", "")],
+    )
+    got = ebola.submitted_samples(hub, ledger)
+    assert set(got["model"]) == {
+        "epiforecasts_renewal_submitted",
+        "epiforecasts_integral_submitted",
+        "randomwalknowcast_submitted",
+    }
