@@ -117,14 +117,16 @@ def test_the_noise_layers_by_time_are_gone(grid, designs) -> None:
 
 
 def _paths(grid, process, n=150):
-    """Each drawn shared pattern by day, without its steps."""
+    """Each drawn shared pattern by day, without steps or slowdowns."""
     out = []
     for s in range(n):
         rng = np.random.default_rng(10_000 + s)
         d = draws.draw_design(grid, rng, weeks=20)
         v = draws.draw_values(grid, d, rng)
         prefix = temporal.PREFIX[process]
-        kinds = [k for k in _kinds(d, process) if k != "steps"]
+        kinds = [
+            k for k in _kinds(d, process) if k not in ("steps", "slowdown")
+        ]
         if not kinds:
             continue
         own = temporal.shared_pattern(v, prefix)

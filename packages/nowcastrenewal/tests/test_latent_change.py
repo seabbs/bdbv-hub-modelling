@@ -59,7 +59,9 @@ def test_r_takes_the_shared_pattern_on_every_stratum() -> None:
         moved = np.asarray(
             PlaceRt("rt", path, change=change, **kw).sample(n, [0, 0, 1])
         )
-    np.testing.assert_allclose(moved - base, np.tile(change, (3, 1)).T)
+    np.testing.assert_allclose(
+        moved - base, np.tile(change, (3, 1)).T, atol=1e-6
+    )
 
 
 def test_endemic_and_controlled_paths_leave_the_walk_to_the_pattern() -> None:

@@ -186,6 +186,7 @@ def test_the_simulator_hashes_its_grid_and_python():
                     "reference",
                     "renewal",
                     "smooth",
+                    "temporal",
                     "walks",
                 ),
             ),

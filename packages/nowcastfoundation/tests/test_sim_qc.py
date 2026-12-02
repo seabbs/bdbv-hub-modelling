@@ -51,17 +51,24 @@ def test_the_qc_lists_every_structure_factor():
         "delay_strata_noise",
         "delay_change_strata",
         "delay_change_switch",
-        "delay_change_combine",
         "delay_counts",
         "bursts",
-        "ascertainment_change",
         "ascertainment_change_strata",
         "ascertainment_change_switch",
         "ascertainment_counts",
-        "ascertainment_noise",
+        "incubation_change_strata",
+        "incubation_change_switch",
     ):
         assert factor in CELL
         assert factor in GRID["factors"]
+    # Each process's combination from the shared menu (`temporal`).
+    for factor in (
+        "rt_change",
+        "ascertainment_change",
+        "incubation_change",
+        "delay_change",
+    ):
+        assert factor in CELL
 
 
 def test_withdrawals_do_not_count_as_negative_delays(tmp_path):

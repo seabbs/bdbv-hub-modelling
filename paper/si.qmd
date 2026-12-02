@@ -157,13 +157,38 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - We test the simulator by calling epinowcast, EpiNow2 [@EpiNow2] and primarycensored [@abbottprimarycensored] directly and comparing the outputs, with delay distributions matched to primarycensored's discretisation.
   - Key references: [@abbottepinowcast; @lison2024; @Park2024; @abbottprimarycensored].
 
+- **Changes over time.**
+  - R(t), ascertainment, the infection-to-reference delay and the reporting delay change over time in the same way, from one implementation with scales of their own.
+  - Each draws from one menu of four components: a trend over the series, smooth variation, steps on random days and a periodic term.
+  - Smooth variation is an AR(1) on knots a week apart, with a time scale of about 2 to 9 weeks (5% to 95%), read linearly between the knots and through a Gaussian kernel with a standard deviation of 5 days.
+  - The knots fall on a drawn weekday, so the variation moves a little every day and bends on no fixed weekday.
+  - A step falls on a drawn day, and a simulation with steps has one or more, a mean of 1.4.
+  - Each component is on or off independently with its own chance (@tbl-sim-temporal), so a process can be fixed, vary smoothly, step while it varies smoothly, or combine any of them.
+  - A process is fixed when no component is on, and the shares of all the combinations sum to one.
+  - Strata share a process's pattern in 57% of simulations, mix it with a pattern of their own in 29% and follow their own in 14%, and the strata can share the pattern for part of the series and then diverge, or the reverse.
+  - R(t) differs in three ways.
+    Its trend is the slow fall in R(t) we draw outside endemic settings, its steps are the shifts in R(t), some of which react to effective R and so are applied in the renewal, and its periodic changes are the oscillating path, so it has no periodic component.
+    Its places relate through the place structure of layer 5, which adds lagged and nested places to shared, related and independent ones.
+    Endemic outbreaks always vary smoothly, as R(t) walks around 1.
+  - The reporting delay adds a slowdown, longer delays for a few weeks, as under reporting strain.
+
+| Process | Trend | Smooth | Steps | Periodic | Fixed | Steps with smooth variation |
+|---|---|---|---|---|---|---|
+| R(t), outside endemic settings | 30% | 30% | 50% | 0% | 25% | 15% |
+| Ascertainment | 10% | 25% | 8% | 8% | 57% | 2% |
+| Infection-to-reference delay | 10% | 15% | 5% | 5% | 69% | 0.8% |
+| Reporting delay (and 10% slowdown) | 15% | 35% | 10% | 10% | 40% | 3.5% |
+
+: Chance of each component of change over time by process. Components are on independently, so the share fixed is the product of one less each chance. {#tbl-sim-temporal}
+
 #### Layer 1: infections
 
 - **What the layer simulates.**
   - We simulate infections in each place and age group by a renewal process with susceptible depletion, and strata infect one another through a mixing matrix.
   - R(t) follows one of the transmission paths (growth, decline, flat, a sharp or gradual rise and fall, a fall and rise, oscillating and several waves).
-  - We add shifts in R(t) that mostly react to the epidemic, down while effective R is above 1 and up while it is below.
-  - R(t)'s walks and the places' deviations from the shared path have weekly steps but are read smoothly between them, so R(t) changes a little every day and never on a fixed weekday.
+  - A fall and rise is drawn twice as often as each of the other paths besides controlled and oscillating ones, as forecasts after a trough were the fine-tuned model's weakest.
+  - R(t) changes over time by the shared menu (*Changes over time*), with shifts as its steps that mostly react to the epidemic, down while effective R is above 1 and up while it is below.
+  - The places' deviations from the shared path have weekly steps but are read smoothly between them, so R(t) changes a little every day and never on a fixed weekday.
   - In established and endemic settings, immune escape events return part of the immune to the susceptible pool and raise R(t).
 
 - **Generation time and start.**
@@ -179,15 +204,13 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 - **Reference events and ascertainment.**
   - We turn infections into reference events, such as symptom onsets, tests or admissions, after a delay drawn as a discretised gamma, as in the renewal model.
+  - The delay's mean can change over time by infection date by the shared menu, and is fixed in 69% of simulations.
   - We ascertain a share of the reference events as cases.
 
 - **How ascertainment varies.**
-  - In 40% of simulations ascertainment is fixed over time.
-  - In half of the others ascertainment changes over time on the logit scale, by a drift, a periodic or smooth cycle or a walk, which move a little every day, or by a step on a drawn day, shared by the strata, related or independent between them, and possibly diverging or converging part way through.
-  - In half of the others ascertainment also depends on each stratum's log expected counts by reference date, lower at peaks as testing saturates in 60% of slopes and higher with more attention otherwise.
-  - Ascertainment can also take noise over time, by stratum, or by stratum over time.
-  - Overall, ascertainment is fixed over time in about half of simulations and steps in about 7%.
-  - Noise over time, here and on the delay, is daily noise smoothed over a time scale drawn per simulation (a Gaussian kernel with a standard deviation of 3.6 to 13.5 days, 5% to 95%), so it changes a little every day and never jumps on a fixed weekday.
+  - Ascertainment changes over time on the logit scale by the shared menu (*Changes over time*), and its pattern is fixed in 57% of simulations.
+  - In a quarter of simulations ascertainment also depends on each stratum's log expected counts by reference date, lower at peaks as testing saturates in 60% of slopes and higher with more attention otherwise.
+  - Overall, ascertainment does not change over time in any stratum in 37% of simulations, and steps in at least one stratum in 13%.
 
 - **Observation noise.**
   - We add NB1 or Poisson noise, with a drawn dispersion that varies between strata.
@@ -205,11 +228,11 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Mean delays range from a day to several weeks, and the tails vary widely, from a fast head with a long tail to heavy-tailed families with tail parameters drawn from wide distributions, so long and slow delays are a real share of training.
 
 - **How the delay changes.**
-  - In a third of simulations, the mean delay varies by reference weekday, by 4% to 23% (5% to 95%), spanning the weekday effects of the German and Ebola data.
-  - The delay is static or changes over time by one of the delay changes, among them a drift, a step on a drawn day, a slowdown, a walk read smoothly between its weekly steps and a smooth periodic change, or by two of them combined.
-  - Strata share the delay change, mix it with a change of their own, or each follow their own, so one place's delays can lengthen while the others' stay the same, and strata can share the change for part of the series and then diverge, or the reverse.
+  - In half of simulations, the mean delay varies by reference weekday, by 4% to 23% (5% to 95%), spanning the weekday effects of the German and Ebola data.
+  - The mean delay changes over time by the shared menu (*Changes over time*) and a slowdown, and is fixed in 40% of simulations.
+  - Strata share the delay's change, mix it with a change of their own, or each follow their own, so one place's delays can lengthen while the others' stay the same.
   - In half of simulations the delay depends on each stratum's log expected counts by reference date, not its infections: longer when counts are high in 65% of slopes and shorter otherwise, as the German states show both.
-  - Every delay parameter takes noise over time shared by the strata, by stratum, or by stratum over time, in any mix.
+  - Every delay parameter can differ by stratum, and the delay's spread also takes noise over time shared by the strata or by stratum, daily noise smoothed over a time scale drawn per simulation (a Gaussian kernel with a standard deviation of 3.6 to 13.5 days, 5% to 95%).
 
 - **Figure and table.**
   - Figure (planned): "Layer 3, reporting delays. The mean reporting delay by reference date for each kind of delay change."
@@ -220,10 +243,10 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 - **Report days and weekday effects.**
   - Cases are reported every day in 45% of simulations, on weekdays only in a quarter, on two or three fixed weekdays in 15% and on one day a week in 15%, with the days drawn.
-  - In half of the simulations reporting every day, the chance of reporting varies by report weekday.
+  - In two thirds of the simulations reporting every day, the chance of reporting varies by report weekday, as in the German data.
   - In two thirds of simulations, counts vary by reference weekday.
-  - Both weekday effects have a log weekday profile with a standard deviation of 0.13 to 0.69 (5% to 95%), so effects as strong as the German data's are common and mild ones are kept.
-  - In half of simulations the weekday profiles are structured, built from parts such as a weekend dip, a catch-up on the first day after it, a Friday surge, one quiet day or weekdays above the weekend, with some free noise added.
+  - The report weekday effect has a log weekday profile with a standard deviation of 0.15 to 1.07 (5% to 95%), so Germany's (0.5) sits at the 71st centile and Berlin's (1.0) at the 95th, and the reference weekday effect one of 0.13 to 0.69, so effects as strong as the German data's are common and mild ones are kept.
+  - In 60% of simulations the weekday profiles are structured, built from parts such as a weekend dip, a Sunday and Monday dip, a catch-up on the first day after the low days, a Friday surge, one quiet day or weekdays above the weekend, with some free noise added.
   - Otherwise each weekday's effect is drawn freely.
 
 - **Shocks, revisions and errors.**

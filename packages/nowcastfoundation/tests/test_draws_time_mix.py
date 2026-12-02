@@ -1,8 +1,8 @@
 """The grid's mix of time-varying settings (`simulator.draws`).
 
-Each time-varying process is fixed in a sizeable share of simulations,
-varies smoothly in most of the others and steps in a few; over-reporting
-withdrawals are none or a share drawn from a wide prior over a segment.
+Over-reporting withdrawals are none or a share drawn from a wide prior
+over a segment; noise by time moves over weeks, not days. How each
+process changes over time is tested in `test_draws_temporal`.
 """
 
 from __future__ import annotations
@@ -33,34 +33,6 @@ def designs(grid):
         draws.draw_design(grid, np.random.default_rng(s), weeks=8)
         for s in range(N)
     ]
-
-
-def _fixed(d) -> bool:
-    """Ascertainment that never changes over time."""
-    return (
-        d["ascertainment_change"] == "static"
-        and d["ascertainment_change_strata"] != "independent"
-        and d["ascertainment_counts"] == "none"
-        and d["ascertainment_noise"] in ("none", "strata")
-    )
-
-
-def test_a_sizeable_share_of_sims_have_fixed_ascertainment(designs) -> None:
-    share = np.mean([_fixed(d) for d in designs])
-    assert 0.4 <= share <= 0.6
-
-
-def test_ascertainment_steps_are_rare(designs) -> None:
-    step = np.mean([d["ascertainment_change"] == "step" for d in designs])
-    smooth = np.mean(
-        [
-            d["ascertainment_change"] in ("drift", "periodic", "smooth", "walk")
-            or d["ascertainment_noise"] in ("time", "strata_time", "all")
-            for d in designs
-        ]
-    )
-    assert 0.02 <= step <= 0.08
-    assert smooth > 4 * step
 
 
 def test_withdrawals_are_none_or_some_in_about_half_each(designs) -> None:

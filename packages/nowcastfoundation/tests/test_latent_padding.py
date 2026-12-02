@@ -53,7 +53,6 @@ VALUES: dict[str, Any] = {
     "phase": 1.0,
     "waves": 3,
     "wave_scale": [1.0, 0.8, 0.6, 0.5],
-    "walk_r": [0.0, 0.1, -0.05, 0.2],
     "control_days": 20.0,
     "flat": 0.05,
 }
@@ -90,7 +89,7 @@ def test_padded_r_keeps_its_days(relation: str) -> None:
             place_rho=0.5,
             place_lags=[0, 9, 20],
             place_region=[1, 1, 2],
-            drift=1.7,
+            change=np.log(1.7) * np.arange(n) / (n - 1),
             coupling=0.4,
             horizon=horizon,
         )

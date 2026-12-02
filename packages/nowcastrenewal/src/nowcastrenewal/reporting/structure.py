@@ -10,14 +10,16 @@ scaled by their standard deviations (non-centred):
   by every stratum), by stratum (static) and by stratum and time, each
   standard normal noise times its sd. Noise by time is daily noise
   smoothed over a time scale of days to weeks (`smooth.smooth_noise`),
-  so it changes a little every day and never on a fixed weekday. One
-  structure for every delay term, so each term's noise is any mix of the
-  three layers.
-- `StructuredChange`: a change over time by stratum. Strata share one
-  change (`shared`), mix it with a change of their own (`related`) or
-  each follow their own (`independent`), and the mix can switch on or
-  off part way through (`diverge`, `converge`). A change is one kind or
-  two combined (`effects.change_path`).
+  so it changes a little every day and never on a fixed weekday. The
+  delay's spread takes all three; its location only the static one, as
+  it moves over time by the shared menu.
+- `StructuredChange`: a change over time by stratum, for ascertainment,
+  the infection-to-reference delay and the reporting delay. Strata share
+  one pattern (`shared`), mix it with a pattern of their own
+  (`related`) or each follow their own (`independent`), and the mix can
+  switch on or off part way through (`diverge`, `converge`). A pattern
+  is any combination of the shared menu (`components.temporal`,
+  `effects.change_path`).
 - `CountCoupling`: a term linear in a stratum's log expected counts by
   reference date, centred over its observed days, with a slope by
   stratum that may move smoothly over time (`NoiseLayers`), of either
@@ -40,8 +42,8 @@ import numpyro.distributions as dist
 from jax import Array
 from pyrenew.metaclass import RandomVariable
 
-from ..components.smooth import NOISE_DAYS, smooth_noise, smooth_path
-from .effects import CHANGE_TERMS, ReferenceFrame, change_path
+from ..components.smooth import NOISE_DAYS, smooth_noise
+from .effects import ReferenceFrame, change_path
 
 __all__ = [
     "COUPLING_LAYERS",
@@ -51,7 +53,6 @@ __all__ = [
     "NoiseLayers",
     "StructuredChange",
     "noise_layers",
-    "own_change",
     "switch_weight",
 ]
 
@@ -203,51 +204,6 @@ class NoiseLayers(RandomVariable):
         return total
 
 
-def own_change(
-    v: Mapping[str, Any], prefix: str, g: int
-) -> tuple[tuple[str, ...], dict[str, Any]]:
-    """Return stratum `g`'s own change: its kinds and values.
-
-    Parameters
-    ----------
-    v : mapping
-        The values: `{prefix}change` (each stratum's kinds, a combined
-        change as `"drift+step"`) and `{prefix}{setting}` by stratum for
-        the settings its kinds use.
-    prefix : str
-        The values' prefix, as `"own_"`.
-    g : int
-        The stratum, 0-based.
-
-    Returns
-    -------
-    tuple
-        The kinds and the change's values (`effects.change_path`).
-    """
-    kinds = tuple(str(np.atleast_1d(v[f"{prefix}change"])[g]).split("+"))
-    out = {"weeks": v["weeks"]}
-    for k in OWN_SETTINGS:
-        if f"{prefix}{k}" in v:
-            out[k] = float(np.atleast_1d(v[f"{prefix}{k}"])[g])
-    return kinds, out
-
-
-OWN_SETTINGS = (
-    "drift",
-    "step",
-    "step_at",
-    "periodic",
-    "periodic_weeks",
-    "smooth_amp",
-    "smooth_period",
-    "smooth_phase",
-    "slow_at",
-    "slow_weeks",
-    "slow_mult",
-)
-"""The settings of a stratum's own change, each a value by stratum."""
-
-
 def switch_weight(
     frame: ReferenceFrame, switch: str, at: float, days: float
 ) -> np.ndarray:
@@ -285,9 +241,9 @@ class StructuredChange(RandomVariable):
 
     with $u_t$ 0 for `shared` strata, $(1 - \rho)$ for `related` ones and
     1 for `independent` ones, times the switch's weight
-    (`switch_weight`). A stratum's own walk is its own: weekly standard
-    normal steps, `"{name}::walk"` by stratum and week, times `walk_sd`,
-    read between weeks as the shared walk is.
+    (`switch_weight`). Each is a pattern from the shared menu
+    (`components.temporal`); a stratum's own has its own values, so its
+    smooth variation, steps and phases are its own.
 
     Parameters
     ----------
@@ -298,7 +254,8 @@ class StructuredChange(RandomVariable):
     shared : callable
         `shared(sign)` returns the shared change $S_t$, `(T,)`.
     own : sequence
-        Each stratum's own kinds and values (`own_change`).
+        Each stratum's own kinds and values
+        (`components.temporal.own_pattern`).
     relation : str
         `shared`, `related` or `independent`.
     rho : float
@@ -308,8 +265,6 @@ class StructuredChange(RandomVariable):
     switch_at, switch_days : float
         Where the switch is centred (share of the observed days) and the
         days it takes.
-    walk_sd : float
-        Own walks' weekly sd.
     """
 
     def __init__(
@@ -323,7 +278,6 @@ class StructuredChange(RandomVariable):
         switch: str = "none",
         switch_at: float = 0.5,
         switch_days: float = 14.0,
-        walk_sd: float = 0.0,
     ) -> None:
         super().__init__(name=name)
         self.frame = frame
@@ -338,28 +292,6 @@ class StructuredChange(RandomVariable):
             if many
             else np.zeros(len(frame.dates))
         )
-        self.walk_sd = float(walk_sd)
-
-    def _walks(self, walking: np.ndarray) -> Array:
-        """Each stratum's own walk by day, `(G, T)`, 0 where none."""
-        G, T = len(self.frame.place), len(self.frame.dates)
-        obs = self.frame.cropped()
-        W = int(obs.week.max()) + 2
-        z = numpyro.sample(
-            f"{self.name}::walk", dist.Normal(0.0, 1.0).expand([G, W])
-        )
-        steps = jnp.concatenate([jnp.zeros((G, 1)), z[:, :-1]], axis=1)
-        weekly = self.walk_sd * jnp.cumsum(steps, axis=1)
-        day = np.minimum(np.arange(T), self.frame.observed - 1)
-        x = day / 7
-        w = np.floor(x).astype(int)
-        f = x - w
-        daily = (
-            weekly[:, np.minimum(w, W - 1)] * (1 - f)
-            + weekly[:, np.minimum(w + 1, W - 1)] * f
-        )
-        daily = smooth_path(daily, observed=self.frame.observed)
-        return jnp.where(jnp.asarray(walking)[:, None], daily, 0.0)
 
     def sample(self, sign: float = 1.0, **kwargs: object) -> Array:
         """Return the change by stratum and reference day, uncentred.
@@ -381,20 +313,9 @@ class StructuredChange(RandomVariable):
         if not np.any(self.u):
             return S
         own = np.stack(
-            [
-                change_path(self.frame, kinds, v, sign, walk=False)
-                for kinds, v in self.own
-            ]
+            [change_path(self.frame, kinds, v, sign) for kinds, v in self.own]
         )
         mine = jnp.asarray(own)
-        walking = np.array(
-            [
-                "walk_daily" in [t for k in kinds for t in CHANGE_TERMS[k]]
-                for kinds, _ in self.own
-            ]
-        )
-        if walking.any():
-            mine = mine + sign * self._walks(walking)
         u = jnp.asarray(self.u)[None, :]
         return (1 - u) * S + u * mine
 

@@ -41,14 +41,13 @@ def test_new_factors_have_a_layer_and_keep_todays_level(grid):
         "delay_strata_noise": "none",
         "delay_change_strata": "shared",
         "delay_change_switch": "none",
-        "delay_change_combine": "single",
         "delay_counts": "none",
         "bursts": "none",
-        "ascertainment_change": "static",
         "ascertainment_change_strata": "shared",
         "ascertainment_change_switch": "none",
         "ascertainment_counts": "none",
-        "ascertainment_noise": "none",
+        "incubation_change_strata": "shared",
+        "incubation_change_switch": "none",
     }
     for factor, level in keep.items():
         assert factor in grid["factor_layers"]
@@ -65,35 +64,30 @@ def test_stratum_noise_layers_follow_their_weights(grid, sims):
 
 
 def test_strata_draw_their_own_delay_changes(grid, sims):
-    kinds = set(grid["factors"]["delay_change"])
+    menu = set(grid["temporal"]["delay"]["chance"])
     seen = set()
     for d, v in sims:
         n_s = d["n_places"] * d["n_ages"]
-        own = v["own_change"]
+        own = v["delay_own_change"]
         assert len(own) == n_s
-        for key in ("own_drift", "own_step_at", "own_slow_weeks"):
-            assert len(v[key]) == n_s
-        first, second = d["delay_change"], v["delay_change_second"]
-        if d["delay_change_combine"] == "single" or first == "static":
-            assert second == "none"
-        else:
-            assert second in kinds - {"static", first}
-        shared = first if second == "none" else f"{first}+{second}"
+        shared = d["delay_change"]
         if d["delay_change_strata"] != "independent":
             assert set(own) == {shared}
+        if d["delay_change_strata"] != "shared" and n_s > 1:
+            for key in ("delay_own_trend", "delay_own_step_at"):
+                assert len(v[key]) == n_s
         for k in own:
-            parts = k.split("+")
-            assert set(parts) <= kinds
+            parts = [] if k == "static" else k.split("+")
+            assert set(parts) <= menu
             assert len(set(parts)) == len(parts)
             seen.add(len(parts))
         assert 0.3 <= v["delay_change_rho"] <= 0.9
         assert 0 <= v["delay_switch_at"] <= 1
         assert v["delay_switch_days"] > 0
-    assert seen == {1, 2}
+    assert {0, 1, 2} <= seen
     for factor in (
         "delay_change_strata",
         "delay_change_switch",
-        "delay_change_combine",
     ):
         for level in grid["factors"][factor]:
             want = _weight(grid, factor, level)
@@ -184,36 +178,30 @@ def test_pooled_withdrawn_shares_stay_within_zero_and_one(grid):
 
 
 def test_ascertainment_changes_are_drawn_by_stratum(grid, sims):
-    kinds = set(grid["factors"]["ascertainment_change"])
+    menu = set(grid["temporal"]["ascertainment"]["chance"])
     lower = []
     for d, v in sims:
         n_s = d["n_places"] * d["n_ages"]
         own = v["asc_own_change"]
         assert len(own) == n_s
-        assert set(own) <= kinds
+        for k in own:
+            assert set([] if k == "static" else k.split("+")) <= menu
         if d["ascertainment_change_strata"] != "independent":
             assert set(own) == {d["ascertainment_change"]}
-        for key in ("asc_own_drift", "asc_own_step_at", "asc_counts_sign"):
-            assert len(v[key]) == n_s
-        span = d["weeks"] + max(grid["max_delay_days"]) // 7 + 6
-        assert len(v["asc_walk"]) == span
+        if d["ascertainment_change_strata"] != "shared" and n_s > 1:
+            for key in ("asc_own_trend", "asc_own_step_at"):
+                assert len(v[key]) == n_s
+        assert len(v["asc_counts_sign"]) == n_s
         if d["ascertainment_counts"] in ("none", "shared"):
             assert len(set(v["asc_counts_sign"])) == 1
         lower += [s < 0 for s in v["asc_counts_sign"]]
-        assert v["asc_noise_sd"] > 0
     share = grid["shares"]["ascertainment_counts_lower"]
     assert abs(np.mean(lower) - share) < 0.05
     for factor in (
-        "ascertainment_change",
         "ascertainment_change_strata",
         "ascertainment_change_switch",
         "ascertainment_counts",
-        "ascertainment_noise",
     ):
-        # A share of sims has ascertainment fixed over time; the rest
-        # draw each factor by its weights.
-        fixed = grid["shares"]["ascertainment_fixed"]
         for level in grid["factors"][factor]:
-            want = (1 - fixed) * _weight(grid, factor, level)
-            want += fixed * (level == draws.FIXED_ASCERTAINMENT[factor])
+            want = _weight(grid, factor, level)
             assert abs(_share(sims, factor, level) - want) < 0.05

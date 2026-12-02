@@ -384,7 +384,6 @@ def test_the_page_has_the_delay_structure_section():
 DELAY_FACTORS = {
     "delay_change_strata": "strata",
     "delay_change_switch": "delays",
-    "delay_change_combine": "delays",
     "delay_counts": "delays",
     "delay_strata_noise": "delays",
     "bursts": "reporting",
@@ -405,8 +404,8 @@ def test_the_delay_structure_factors_group_the_simulations(root, tmp_path):
         lines = path.read_text().splitlines()
         extra = list(DELAY_FACTORS)
         lines[0] += "," + ",".join(extra)
-        lines[1] += ",related,diverge,combined,strata,both,yes"
-        lines[2] += ",shared,none,single,none,none,none"
+        lines[1] += ",related,diverge,strata,both,yes"
+        lines[2] += ",shared,none,none,none,none"
         path.write_text("\n".join(lines) + "\n")
     layer_of = LAYERS | DELAY_FACTORS
     got = sims.Index(root, tmp_path / "cache", layer_of).data("r1")

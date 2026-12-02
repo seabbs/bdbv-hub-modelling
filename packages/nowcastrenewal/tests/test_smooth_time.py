@@ -87,7 +87,7 @@ def test_noise_of_a_padded_frame_keeps_the_triangle_days() -> None:
 
 @pytest.mark.parametrize("term", ["trend", "periodic"])
 def test_drift_and_periodic_changes_move_every_day(term: str) -> None:
-    v = {"periodic_weeks": 5.3}
+    v = {"trend": 1.0, "periodic": 1.0, "period": 37.1, "phase": 0.0}
     x = change_term(term, _frame(1), v)
     assert np.all(np.diff(x) != 0)
     assert 0.8 < _jump_ratio(x) < 1.25
@@ -97,7 +97,7 @@ def test_a_step_lands_on_its_drawn_day_not_a_week_start() -> None:
     frame = _frame(1)
     last = N_DAYS - 1
     for at in (0.31, 0.5, 0.77):
-        x = change_term("step", frame, {"step_at": at})
+        x = change_term("steps", frame, {"step_at": [at], "step_size": [1]})
         day = int(np.argmax(x))
         assert day == int(np.ceil(at * last))
         assert np.diff(x).sum() == 1
@@ -113,24 +113,33 @@ def test_walks_bend_smoothly_not_at_week_starts() -> None:
     assert bend[:, on].mean() < 1.5 * bend[:, ~on].mean()
 
 
-def test_own_walks_bend_smoothly_not_at_week_starts() -> None:
+def test_own_smooth_patterns_bend_smoothly_not_at_week_starts() -> None:
     frame = _frame(3)
+    rng = np.random.default_rng(2)
     xs = []
-    for seed in range(10):
+    for _ in range(10):
+        own = [
+            (
+                ("smooth",),
+                {
+                    "smooth": list(np.cumsum(rng.normal(0, 0.1, 32))),
+                    "smooth_phase": float(rng.uniform(0, 7)),
+                },
+            )
+            for _ in range(3)
+        ]
         change = StructuredChange(
             "c",
             frame,
             shared=lambda _sign: np.zeros(N_DAYS),
-            own=[(("walk",), {"weeks": 30})] * 3,
+            own=own,
             relation="independent",
             rho=0.5,
             switch="none",
             switch_at=0.5,
             switch_days=14.0,
-            walk_sd=0.1,
         )
-        with handlers.seed(rng_seed=seed):
-            xs.append(np.asarray(change(sign=1.0)))
+        xs.append(np.asarray(change(sign=1.0)))
     bend = np.abs(np.diff(np.concatenate(xs), n=2, axis=1))
     on = (np.arange(1, N_DAYS - 1) % 7) == 0
     assert bend[:, on].mean() < 1.5 * bend[:, ~on].mean()

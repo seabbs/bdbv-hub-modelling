@@ -56,7 +56,7 @@ CASES: list[dict[str, Any]] = [
         "design": {
             **_design(
                 delay_form="hybrid",
-                delay_change="drift",
+                delay_change="trend",
                 shocks="backlog",
                 delay_places="independent",
                 delay_dow="yes",
@@ -78,7 +78,7 @@ CASES: list[dict[str, Any]] = [
     {
         # Log probabilities, with the reference weekday's effect.
         "design": {
-            **_design(delay_family="gamma", delay_change="step"),
+            **_design(delay_family="gamma", delay_change="steps"),
             **_report(reference_dow="yes"),
         },
         "n_places": 2,
@@ -89,7 +89,7 @@ CASES: list[dict[str, Any]] = [
         "design": {
             **_design(
                 delay_form="non_parametric",
-                delay_change="walk",
+                delay_change="smooth",
                 delay_places="shifted",
             ),
             **_report(report_days="weekly", report_weekdays="Wednesday"),
@@ -117,7 +117,7 @@ CASES += [
     # Hazards with a parametric delay only: both weekday effects, by age.
     {
         "design": {
-            **_design(delay_family="exponential", delay_change="drift"),
+            **_design(delay_family="exponential", delay_change="trend"),
             **_report(report_dow="yes", reference_dow="yes"),
         },
         "n_places": 1,

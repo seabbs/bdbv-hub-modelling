@@ -7,22 +7,20 @@ reference events. `AscertainmentChange` moves it on the logit scale:
 $$\operatorname{logit} a_{g,t} = \operatorname{logit} a_g + \eta_{g,t},$$
 
 so the expected counts by reference date become
-$\lambda_{g,t} a_{g,t} / a_g$. The shift $\eta$ has three parts, each the
+$\lambda_{g,t} a_{g,t} / a_g$. The shift $\eta$ has two parts, each the
 delay's structure applied to ascertainment (`structure`):
 
-- a change over time (drift, step, periodic, smooth or walk), shared by
-  the strata, related or independent, with a switch between shared and
-  own (`structure.StructuredChange`);
+- a change over time from the shared menu (`components.temporal`: any
+  combination of a trend, smooth variation, steps and a periodic term),
+  shared by the strata, related or independent, with a switch between
+  shared and own (`structure.StructuredChange`);
 - a term linear in the stratum's log expected counts by reference date,
-  lower or higher ascertainment at peaks (`structure.CountCoupling`);
-- noise by time, by stratum and by both, the noise by time smooth over
-  days to weeks (`structure.NoiseLayers`).
+  lower or higher ascertainment at peaks (`structure.CountCoupling`).
 
 $\eta$ is centred over the strata and observed days, so the drawn
 ascertainment stays the level. Ascertainment changes how many cases are
 ever reported, the delay's terms only when; the two are kept apart.
-Its sites are `"{name}::change::walk"`, `"{name}::counts::..."` and
-`"{name}::{layer}_ascertainment"`.
+Its sites are the count link's, `"{name}::counts::..."`.
 """
 
 from __future__ import annotations
@@ -37,36 +35,14 @@ from jax.scipy.special import logit
 from pyrenew.metaclass import RandomVariable
 
 from ..components.smooth import NOISE_DAYS
+from ..components.temporal import own_pattern, shared_pattern
 from .effects import ReferenceFrame, change_path
-from .structure import CountCoupling, NoiseLayers, StructuredChange, own_change
+from .structure import CountCoupling, StructuredChange
 
 __all__ = [
-    "ASCERTAINMENT_NOISE",
     "AscertainmentChange",
     "ascertainment_change",
 ]
-
-ASCERTAINMENT_NOISE: dict[str, tuple[str, ...]] = {
-    "none": (),
-    "time": ("time",),
-    "strata": ("strata",),
-    "strata_time": ("strata_time",),
-    "all": ("time", "strata", "strata_time"),
-}
-"""The noise layers of each `ascertainment_noise` level."""
-
-_SHARED = {
-    "drift": "asc_drift",
-    "step": "asc_step",
-    "step_at": "asc_step_at",
-    "periodic": "asc_periodic",
-    "periodic_weeks": "asc_periodic_weeks",
-    "smooth_amp": "asc_smooth_amp",
-    "smooth_period": "asc_smooth_period",
-    "smooth_phase": "asc_smooth_phase",
-    "delay_walk": "asc_walk",
-}
-"""The shared change's settings (`effects.change_path`) and their values."""
 
 
 def _active(design: Mapping[str, Any]) -> bool:
@@ -76,7 +52,6 @@ def _active(design: Mapping[str, Any]) -> bool:
             ("ascertainment_change", "static"),
             ("ascertainment_change_strata", "shared"),
             ("ascertainment_counts", "none"),
-            ("ascertainment_noise", "none"),
         )
     )
 
@@ -93,8 +68,8 @@ class AscertainmentChange(RandomVariable):
     design, values : mapping
         The simulation's design (`ascertainment_change`,
         `ascertainment_change_strata`, `ascertainment_change_switch`,
-        `ascertainment_counts`, `ascertainment_noise`) and values
-        (`ascertainment` and the `asc_` settings).
+        `ascertainment_counts`) and values (`ascertainment` and the
+        `asc_` settings).
     """
 
     def __init__(
@@ -111,20 +86,24 @@ class AscertainmentChange(RandomVariable):
         self.level = np.broadcast_to(
             np.atleast_1d(np.asarray(v["ascertainment"], dtype=float)), (G,)
         )
-        kinds = (str(design.get("ascertainment_change", "static")),)
-        shared = {k: v[name_] for k, name_ in _SHARED.items()}
-        shared["weeks"] = v["weeks"]
+        kinds = tuple(
+            k
+            for k in str(design.get("ascertainment_change", "static")).split(
+                "+"
+            )
+            if k != "static"
+        )
+        shared = shared_pattern(v, "asc_")
         self.change = StructuredChange(
             f"{name}::change",
             frame,
             shared=lambda sign: change_path(frame, kinds, shared, sign),
-            own=[own_change(v, "asc_own_", g) for g in range(G)],
+            own=[own_pattern(v, "asc_own_", g) for g in range(G)],
             relation=str(design.get("ascertainment_change_strata", "shared")),
             rho=float(v["asc_rho"]),
             switch=str(design.get("ascertainment_change_switch", "none")),
             switch_at=float(v["asc_switch_at"]),
             switch_days=float(v["asc_switch_days"]),
-            walk_sd=float(v["asc_walk_sd"]),
         )
         counts = str(design.get("ascertainment_counts", "none"))
         self.coupling = None
@@ -138,27 +117,12 @@ class AscertainmentChange(RandomVariable):
                 sd=float(v["asc_counts_sd"]),
                 scale_days=float(v.get("noise_days", NOISE_DAYS)),
             )
-        layers = ASCERTAINMENT_NOISE[
-            str(design.get("ascertainment_noise", "none"))
-        ]
-        sd = float(v["asc_noise_sd"])
-        self.noise = NoiseLayers(
-            name,
-            frame,
-            time_sd=sd if "time" in layers else 0.0,
-            strata_sd=sd if "strata" in layers else 0.0,
-            strata_time_sd=sd if "strata_time" in layers else 0.0,
-            centre=False,
-            scale_days=float(v.get("noise_days", NOISE_DAYS)),
-        )
 
     def shift(self, log_lambda: Any) -> Array:
         r"""Return $\eta$ by stratum and reference day, `(G, T)`."""
         eta = jnp.asarray(self.change(sign=1.0))
         if self.coupling is not None:
             eta = eta + self.coupling(log_lambda=log_lambda)
-        if self.noise:
-            eta = eta + self.noise(term="ascertainment")
         obs = self.frame.observed
         return eta - eta[:, :obs].mean()
 

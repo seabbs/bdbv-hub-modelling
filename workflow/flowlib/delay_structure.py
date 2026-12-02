@@ -745,14 +745,12 @@ ASCERTAINMENT_SETTINGS = (
     "ascertainment_change_strata",
     "ascertainment_change_switch",
     "ascertainment_counts",
-    "ascertainment_noise",
     "asc_own_change",
     "asc_rho",
     "asc_switch_at",
     "asc_counts_sign",
     "asc_counts_slope",
     "asc_counts_sd",
-    "asc_noise_sd",
 )
 """The settings that make a simulation's ascertainment, as drawn."""
 

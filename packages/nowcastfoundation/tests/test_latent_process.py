@@ -82,7 +82,6 @@ PATH_VALUES: dict[str, Any] = {
     "phase": 1.0,
     "waves": 3,
     "wave_scale": [1.0, 0.8, 0.6, 0.5],
-    "walk_r": [0.0, 0.1, -0.05, 0.2],
     "control_days": 20.0,
     "flat": 0.05,
 }
@@ -93,10 +92,11 @@ def test_paths_take_their_closed_forms() -> None:
     n, v = 150, PATH_VALUES
     t = np.arange(n, dtype=float)
     u, a, peak = t / n, v["amplitude"], v["peak"]
-    walk = daily_walk(t, v["walk_r"])
+    # Endemic and controlled outbreaks' walk around R = 1 is R's smooth
+    # variation from the shared menu (`latent.simulate.rt_change`).
     want = {
-        "endemic": walk,
-        "controlled": a * np.exp(-t / v["control_days"]) + walk,
+        "endemic": np.zeros(n),
+        "controlled": a * np.exp(-t / v["control_days"]),
         "growth": np.full(n, a),
         "decline": np.full(n, -a),
         "flat": np.full(n, v["flat"]),
@@ -310,7 +310,12 @@ def test_seeds_and_import_pulses_make_no_one_day_spike(
         if len(sims) == 6:
             break
     long, values = simulate_latent_batch(sims, KINDS)
-    assert {v["error"] for v in values.values()} == {None}
+    # The only error allowed is a draw the batch draws again: an
+    # established epidemic already above its population.
+    errors = [v["error"] for v in values.values()]
+    redraw = "an established epidemic larger than its population"
+    assert set(errors) <= {None, redraw}
+    assert errors.count(None) >= 4
     spikes = {
         (k, int(g)): _one_day_spikes(run["infections"].to_numpy())
         for (k, g), run in long[long["group"] > 0].groupby(["id", "group"])
@@ -366,7 +371,7 @@ def test_any_error_in_one_simulation_is_recorded_and_the_batch_goes_on() -> (
     sims = _simulations()[:2]
     broken = sims[1]
     broken["values"] = {
-        k: v for k, v in broken["values"].items() if k != "r_drift"
+        k: v for k, v in broken["values"].items() if k != "coupling"
     }
     long, values = simulate_latent_batch(sims, KINDS)
     assert values["s1"]["error"].startswith("KeyError")

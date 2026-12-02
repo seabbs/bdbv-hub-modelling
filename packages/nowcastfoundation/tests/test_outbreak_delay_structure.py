@@ -22,17 +22,15 @@ from nowcastrenewal.simulation.outbreak import outbreak_model, simulate_outbreak
 STRUCTURE = {
     "delay_strata_noise": "both",
     "delay_form": "both",
-    "delay_change": "walk",
+    "delay_change": "smooth+steps",
     "delay_change_strata": "independent",
     "delay_change_switch": "diverge",
-    "delay_change_combine": "combined",
     "delay_counts": "strata_time",
     "bursts": "yes",
-    "ascertainment_change": "step",
+    "ascertainment_change": "steps",
     "ascertainment_change_strata": "related",
     "ascertainment_change_switch": "converge",
     "ascertainment_counts": "strata",
-    "ascertainment_noise": "all",
     "delay_jitter": "yes",
     "revisions": "yes",
 }
@@ -50,8 +48,8 @@ def sim() -> tuple[pd.DataFrame, dict, dict, int]:
             continue
         design.update(STRUCTURE)
         values = draw_values(GRID, design, generator(919, k, 2))
-        # Bursts, and a stratum whose own delay change walks.
-        walks = any("walk" in c for c in values["own_change"])
+        # Bursts, and a stratum whose own delay change varies smoothly.
+        walks = any("smooth" in c for c in values["delay_own_change"])
         if not values["burst_strata"] or not walks:
             continue
         return (
@@ -74,10 +72,8 @@ def test_every_part_runs_in_the_joint_model(sim) -> None:
     names = set(tr)
     for site in (
         "expected::reference::strata_location",
-        "expected::reference::strata_jitter_location",
-        "expected::reference::change::walk",
+        "expected::reference::strata_jitter_scale",
         "expected::reference::counts::strata_jitter_slope",
-        "expected::ascertainment::jitter_ascertainment",
         "expected::ascertainment::counts::strata_slope",
         "draw_0::bursts::errors",
         "draw_0::revisions::counts",
