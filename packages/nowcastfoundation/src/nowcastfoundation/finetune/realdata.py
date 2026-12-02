@@ -355,8 +355,7 @@ def main() -> None:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    if args.series_bias:
-        series_bias.attach(pipeline.model)
+    fs.attach_attention(pipeline.model, args.series_bias)
     model = fs.lora_model(pipeline.model, fs.lora_config(args.series_bias))
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]

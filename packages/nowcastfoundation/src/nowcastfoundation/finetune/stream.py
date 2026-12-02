@@ -1082,10 +1082,10 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
 ) -> None:
-    """Run a model's group attention a few time steps at a time.
+    """Attach the series bias, or chunk the group attention without it.
 
-    With the series bias, `series_bias.attach` adds the bias and chunks
-    the group attention itself; without it, `chunk_group_attention` does.
+    Either way group attention runs in time chunks (`series_bias.attach`,
+    `chunk_group_attention`).
     """
     if bias:
         series_bias.attach(model, pairs)
@@ -1094,19 +1094,14 @@ def attach_attention(
 
 
 def chunk_group_attention(model: Any) -> None:
-    """Chunk a model's group attention over time steps while training.
+    """Run a model's group attention in time chunks while training.
 
-    Chronos-2's group attention runs across a block's series at every
-    time step, so it holds `(time, heads, series, series)` scores at once.
-    With its series bias, the bias's wrapper (`series_bias.attach`) runs
-    it a few time steps at a time; this does the same for a model without
-    the bias. When a step's time steps do not fit one chunk of
-    `series_bias.CHUNK_ELEMENTS` `heads x series x series`, each chunk is
-    recomputed in backward (`torch.utils.checkpoint`), so backward holds
-    one chunk's scores at a time. Group attention is independent across
-    time steps, so the outputs and gradients are the same; a step whose
-    time steps fit one chunk runs as before, as does every pass without
-    gradients.
+    As `series_bias.attach` does for a model with the bias, in chunks of
+    `series_bias.CHUNK_ELEMENTS`, but every chunk is always recomputed in
+    backward: without the bias no step holds it. Inside a block that is
+    itself recomputed this adds a forward pass of the group attention,
+    so that backward holds one chunk at a time. The outputs and gradients
+    are the same.
     """
     from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
 
@@ -1122,7 +1117,6 @@ def chunk_group_attention(model: Any) -> None:
             import torch
             from torch.utils.checkpoint import checkpoint
 
-            # Group attention runs along the rows: (time, rows, d_model).
             steps, rows = hidden_states.shape[0], hidden_states.shape[1]
             size = max(1, series_bias.CHUNK_ELEMENTS // (heads * rows * rows))
             if size >= steps or not torch.is_grad_enabled():
@@ -1988,7 +1982,7 @@ OOM_WAITS = 120
 
 OTHERS_MIN = 256 * 2**20
 """GPU memory other processes must hold for a block that runs out alone to
-wait for them, when the failed allocation is not known."""
+wait for them: more than a desktop's display server holds."""
 
 _ALLOCATION = re.compile(
     r"Tried to allocate ([0-9.]+) ?(GiB|MiB|KiB|bytes|B)\b"
@@ -2005,17 +1999,17 @@ def requested_bytes(error: BaseException) -> int:
 
 
 def others_on_gpu() -> int | None:
-    """Return the GPU memory processes other than the trainer hold.
+    """Return the memory other processes hold on the trainer's GPU.
 
-    Read from `nvidia-smi`'s compute processes. None when that cannot be
-    read, or does not list the trainer itself (as in a container), so
-    the other processes are unknown.
+    Read from `nvidia-smi`'s compute processes on the GPUs that list the
+    trainer. None when that cannot be read, or lists no process of the
+    trainer (as in a container), so the other processes are unknown.
     """
     try:
         out = subprocess.run(
             [
                 "nvidia-smi",
-                "--query-compute-apps=pid,used_memory",
+                "--query-compute-apps=gpu_uuid,pid,used_memory",
                 "--format=csv,noheader,nounits",
             ],
             capture_output=True,
@@ -2025,17 +2019,27 @@ def others_on_gpu() -> int | None:
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None
-    held: dict[int, int] = {}
+    rows = []
     for line in out.splitlines():
         fields = [f.strip() for f in line.split(",")]
-        if len(fields) != 2 or not fields[0].isdigit():
+        if len(fields) != 3 or not fields[1].isdigit():
             continue
-        mib = int(fields[1]) if fields[1].isdigit() else 0
-        held[int(fields[0])] = held.get(int(fields[0]), 0) + mib
+        mib = int(fields[2]) if fields[2].isdigit() else 0
+        rows.append((fields[0], int(fields[1]), mib))
     own = os.getpid()
-    if own not in held:
+    gpus = {gpu for gpu, pid, _ in rows if pid == own}
+    if not gpus:
         return None
-    return sum(m for pid, m in held.items() if pid != own) * 2**20
+    return sum(m for gpu, pid, m in rows if gpu in gpus and pid != own) * 2**20
+
+
+def free_on_gpu() -> int:
+    """Return the free memory on the current CUDA device, 0 off CUDA."""
+    import torch
+
+    if not torch.cuda.is_available():
+        return 0
+    return int(torch.cuda.mem_get_info()[0])
 
 
 def wait_for_memory(waits: int) -> None:
@@ -2057,6 +2061,7 @@ def accumulate(
         recompute_every_block
     ),
     others: Callable[[], int | None] = others_on_gpu,
+    free: Callable[[], int] = free_on_gpu,
 ) -> float:
     """Return a batch's loss, accumulating its gradients by `backward`.
 
@@ -2069,11 +2074,11 @@ def accumulate(
     out is run once more at once with its activations recomputed
     (`recompute`), which gives the same gradients in less memory. If it
     still runs out, it is run again after each `wait` (called with the
-    wait's number), up to `OOM_WAITS` times, while another process on the
-    GPU holds at least the allocation that failed (`others`, by default
-    `others_on_gpu`; `OTHERS_MIN` when the allocation is not known). With
-    no such process the block cannot fit by waiting, so the run stops at
-    once. With the other processes unknown, it waits.
+    wait's number), up to `OOM_WAITS` times, while other processes on the
+    GPU (`others`) hold at least `OTHERS_MIN` and, with the `free` memory,
+    the allocation that failed. That is a heuristic: otherwise waiting
+    cannot make the block fit, so the run stops at once. With the other
+    processes unknown, it waits.
 
     Raises
     ------
@@ -2125,8 +2130,8 @@ def accumulate(
                 alone.add(part[0])
                 continue
             held = others()
-            if held is not None and held < max(
-                requested_bytes(error), OTHERS_MIN
+            if held is not None and (
+                held < OTHERS_MIN or held + free() < requested_bytes(error)
             ):
                 raise RuntimeError(
                     f"block {part[0]} is too large for memory even alone "

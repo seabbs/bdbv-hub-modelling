@@ -429,17 +429,15 @@ def plain_grads(monkeypatch, chunked: bool):
 def test_a_model_without_the_bias_runs_group_attention_in_time_chunks(
     monkeypatch,
 ):
-    # nobiases n3200, step 26259: a block of 980 series ran out of an 8 GB
-    # GPU alone, recomputed, as its group attention held every time step
-    # at once. Group attention is independent across time steps, so the
-    # chunks give the same loss and gradients.
+    # Group attention is independent across time steps, so the chunks
+    # give the same loss and gradients.
     loss, grads, _ = plain_grads(monkeypatch, False)
     chunked_loss, chunked, calls = plain_grads(monkeypatch, True)
     assert chunked_loss == pytest.approx(loss, rel=1e-6)
     for a, b in zip(grads, chunked, strict=True):
         assert torch.allclose(a, b, atol=1e-6)
-    # Each chunk of each layer is recomputed in backward.
-    assert calls >= 2 * 2
+    # Each of the three chunks of each of the two layers is recomputed.
+    assert calls == 2 * 3
 
 
 def test_a_block_whose_time_steps_fit_one_chunk_runs_as_before(monkeypatch):
@@ -455,12 +453,27 @@ def test_a_block_whose_time_steps_fit_one_chunk_runs_as_before(monkeypatch):
     assert not calls
 
 
-def test_a_model_with_the_bias_keeps_its_own_chunks():
-    from chronos.chronos2.layers import GroupSelfAttention
+def bias_grads(monkeypatch, elements: int):
+    """A bias step's loss and gradients with chunks of `elements`."""
+    from chronos.chronos2.model import Chronos2Model
 
+    monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", elements)
     model = tiny_model()
     fs.attach_attention(model, bias=True)
-    assert series_bias.has_bias(model)
-    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
-    wrapped = [g.self_attention.forward for g in groups]
-    assert all(f.__name__ == "biased" for f in wrapped)
+    model.train()
+    batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
+    accepted = inspect.signature(Chronos2Model.forward).parameters
+    loss = fs.train_step(model, batch, accepted, "cpu", 1.0)
+    grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
+    return loss, grads
+
+
+def test_a_model_with_the_bias_runs_its_own_time_chunks(monkeypatch):
+    calls = spy_checkpoints(monkeypatch, None)
+    loss, grads = bias_grads(monkeypatch, 2**24)
+    one = len(calls)
+    chunked_loss, chunked = bias_grads(monkeypatch, 2 * 4 * 81)
+    assert len(calls) - one == 2 * 3
+    assert chunked_loss == pytest.approx(loss, rel=1e-6)
+    for a, b in zip(grads, chunked, strict=True):
+        assert torch.allclose(a, b, atol=1e-6)
