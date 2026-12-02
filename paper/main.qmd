@@ -1,9 +1,5 @@
 ---
 title: "Fine-tuning a time series foundation model on synthetic infectious disease surveillance data"
-# Candidate titles:
-# 1. Fine-tuning a time series foundation model on synthetic infectious disease surveillance data
-# 2. Teaching a foundation model to nowcast with domain-informed synthetic data
-# 3. Off-the-shelf forecasting models with domain knowledge for real-time infectious disease surveillance
 date: today
 format:
   html:
@@ -66,7 +62,7 @@ Teams without the capacity to set up specialist models could also use them direc
 ## Introduction
 
 - **The gap.**
-  - Infectious disease forecasting is being increasingly used to provide situational awareness for public health.
+  - Infectious disease forecasting is being increasingly used to provide situational awareness for public health [@reichCollaborativeHubsMaking2022].
   - Both in infectious disease forecasting, and more widely, modern machine learning methods including neural networks are becoming increasingly popular.
     In particular, foundation time series models which are neural networks trained on many time series have been shown to outperform traditional methods in many settings.
     However, these methods are not generally specifically designed to deal with, or to make use of, the biases and delays common to infectious disease surveillance data.
@@ -74,21 +70,19 @@ Teams without the capacity to set up specialist models could also use them direc
   - Generally, these methods are either relatively simple [@hohle; @Johnson2025], complex and customised for a given setting [@abbottepinowcast; @Wolffram2023], or are developed in ad-hoc fashion for a given target [@bdbv_modeling_hub_2026].
   - If these methods have forecasting support it is generally relatively limited or difficult to make performant without expert knowledge of the target and the reporting system.
   - Methods that fused the frontier forecasting performance of foundation time-series models with the nowcasting performance of domain-specific methods without requiring specialist knowledge to configure could improve infectious disease forecasts and more generally provide a case study for incorporating domain knowledge into foundation models.
-  - Key references: [@hohle; @Johnson2025; @reichCollaborativeHubsMaking2022].
 
 - **Context.** Foundation time series models and their use in infectious disease forecasting.
-  - Time series foundation models forecast new series with no training on them.
+  - Time series foundation models forecast new series with no training on them [@Ansari2024; @Rasul2023; @Garza2023].
   - They are typically developed using complex, high parameter neural networks, trained on many time series, and are able to learn general patterns in time series data.
-  - Recent examples include Chronos-2 [@Ansari2025], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks.
-  - They are now used widely in operational forecast hubs, for influenza, COVID-19 and RSV, mostly without modification (zero-shot) [@flusight_hub; @cramer22_unitedstatescovid; @respicast_si_hub; @Ansari2025; @Das2024a; @Woo2024].
+  - Recent examples include Chronos-2 [@Ansari2025], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks [@Aksu2024; @Shchur2025].
+  - They are now used widely in operational forecast hubs, for influenza, COVID-19 and RSV, mostly without modification (zero-shot) [@flusight_hub; @cramer22_unitedstatescovid; @respicast_si_hub; @Ansari2025; @Das2024a; @Woo2024; @Kalahasti2026].
   - Most of the currently used foundation models come with tools that allow them to be fine-tuned on new data.
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
-  - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial].
+  - Several existing methods incorporate domain knowledge using simulated data but all of these approaches use custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned biases to the attention scores, so the model knows which series are related, such as a count and its reporting delays, or a place and the region that contains it [@Woo2024; @Yang2022].
-  - Key references: [@mcgough2020nowcasting; @gunther2021nowcasting; @Wolffram2023; @Ansari2024; @Das2024a; @Woo2024; @Rasul2023; @Garza2023; @Aksu2024; @Shchur2025; @Kalahasti2026; @Dudley2025].
 
 - **Context 2** Nowcasting methods and available models
   - Nowcasting methods estimate what will eventually be reported for recent dates, using the reporting triangle of counts by reference date and reporting delay [@hohle; @Wolffram2023].
@@ -112,7 +106,7 @@ Teams without the capacity to set up specialist models could also use them direc
     However, it has no marginal nowcasting model, and does not have delays that change over time or Dirichlet-multinomial reporting noise.
 
 - **What we did.**
-  - We fine-tuned Chronos-2, a general time series foundation model, on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
+  - We fine-tuned Chronos-2, a general time series foundation model [@Ansari2025], on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
   - epinowcast is written in R and Stan [@RCoreTeam; @Carpenter2017], while Chronos-2 is written in Python.
     We ported the epinowcast model to Python on top of PyRenew, reusing its components and adding components where it had none, such as delays that change over time.
   - We validated the port by submitting renewal models built on it to the Ebola forecasting hub in real time [@bdbv_modeling_hub_2026].
@@ -127,41 +121,52 @@ Teams without the capacity to set up specialist models could also use them direc
   - We explored a range of sensitivity analyses to assess the impact of different design choices on model performance.
   - These included: assessing the impact of using a baseline nowcast as input to the foundation model, fine-tuning on real data, and removing the attention biases and delay information.
   - We aim to demonstrate the potential of foundation time series models fine-tuned on domain-specific synthetic data to improve infectious disease nowcasting and forecasting, and to provide a case study for incorporating domain knowledge into foundation models more generally.
-  - Key references: [@Ansari2025; @Johnson2025].
 
 ## Methods
 
 ### Foundation model
 
 - **Choice of model.**
-  - We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
-  - We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
-  - Key references: [@Ansari2024].
+  - We chose to use Chronos-2 as our target foundation model in this study because it scores highly on time series forecasting benchmarks [@Ansari2025; @Aksu2024; @Shchur2025].
+  - In addition, infectious disease forecasters already commonly use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - It is also one of few currently available foundation time series models with all of the features we need for this work.
+  - It forecasts several series jointly and uses covariates, both past values and values known over the forecast horizon.
+  - It can also produce probabilistic forecasts as quantiles [@Ansari2025].
+  - Finally, it supports fine-tuning [@chronos_forecasting], and fine-tuning has been shown to improve the forecasts of earlier Chronos models [@Ansari2024].
 
 - **Architecture.**
   - Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
-  - It scales each series by the mean and standard deviation of its history and applies the inverse hyperbolic sine.
-    It then splits the series into patches of consecutive steps, which are the units that the model processes [@Ansari2025].
-  - It has attention layers that update what the model has learned about each patch as a weighted mix of other patches, giving more weight to patches that it finds relevant [@Vaswani2017].
-  - Time attention mixes patches along one series across time, using the series' own past to forecast its future [@Ansari2025].
-  - Group attention mixes the series of a group, using what the other series in its group are doing at the same time step to inform its forecast [@Ansari2025].
-  - Key references: [@Ansari2025; @Vaswani2017].
-
-- **Groups and covariates.**
-  - A group can be a set of related series.
-    These can be series the model is forecasting, and series whose future values are already known and given to the model (for example, known future covariates) [@Ansari2025].
+  - It scales each series by the mean and standard deviation of its history, so that series of very different sizes share one scale.
+    It then applies the inverse hyperbolic sine, which grows like a logarithm for large values but is defined at zero, so a few large values do not dominate [@Ansari2025].
+  - It splits each scaled series into patches of consecutive steps and maps each patch to a vector, its embedding.
+    Patches capture local shape and shorten the sequence the model attends over, so it can use longer histories at the same cost [@Ansari2025].
+  - The inputs form a grid, with one row per series and one column per patch position in time.
+    Time is the position of a patch along its series.
+    A group is a set of related series that the model forecasts together, such as the counts of a place at each reporting delay.
+  - An attention layer updates each patch's embedding as a weighted average of the embeddings of other patches [@Vaswani2017].
+    The weights come from comparing learned projections of the patches, normalised to sum to one, so the model gives more weight to the patches it finds relevant.
+  - Time attention mixes the patches of one series across time, using the series' own past to forecast its future.
+    Group attention mixes the patches of a group's series at the same time, using what the other series are doing to inform each forecast.
+    Each layer applies time attention and then group attention [@Ansari2025].
   - Group attention has no positional or identity embedding for series, as series in a group have no natural order [@Ansari2025].
-  - Covariates enter as further series of the group.
-    Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing [@Ansari2025].
-  - The model infers the forecasting setup, and how the series in a group relate, from these inputs and their context.
+  - Covariates are supported as further series of the group.
+    Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing.
     The loss counts only the targets [@Ansari2025].
+  - This set-up aims to let the model infer the structure of the forecasting problem from the series themselves, including which series are targets, which have known future values and how the series relate [@Ansari2025].
   - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
-  - Chronos-2 improves its forecasts when given related series, though the authors note that the gains from modelling series jointly can be limited [@Ansari2025].
+  - In the Chronos-2 paper, giving the model related series and covariates improved its forecasts over forecasting each series alone, though the authors note that the gains can be limited [@Ansari2025].
 
-- **Outputs.**
-  - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
-  - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (@fig-pipeline E).
-    The interpolated quantile function is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
+- **Software.**
+  - We ran Chronos-2 with chronos-forecasting 2.3.2, the Python package for the Chronos models, on PyTorch [@chronos_forecasting; @Paszke2019].
+  - By default Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
+    chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
+
+- **Trajectories.**
+  - Chronos-2 gives quantiles for each series and step separately, not sample trajectories.
+  - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them.
+  - We then use a copula to join the draws across series and timesteps (@fig-pipeline E).
+  - At each forecast we choose the copula from five candidates: a Gaussian copula fitted to the model's errors on forecasts from the last 14, 28 or 56 days, the Schaake shuffle on the series' own history, and comonotone draws [@Clark2004; @Schefzik2013].
+    We use the candidate whose draws had the lowest energy score on the model's forecasts from earlier releases [@Gneiting2008] (Supporting Information, *Correlated trajectories*).
 
 ### Model inputs
 

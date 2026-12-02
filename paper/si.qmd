@@ -872,7 +872,14 @@ We compare `randomwalknowcast` with no pairing, keeping the sample indices the m
 We score the country and each province by the CRPS and 90% coverage, and each level's places and weeks as one vector by the energy score [@Gneiting2008] on $\log(x + 1)$ counts.
 
 - The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.
-- At each forecast it picks its copula as in the main text (Figure 1E).
+- At each forecast it picks its copula from the candidates in the main text (Figure 1E).
+- The model forecasts the same block at every release in the 70 days before the forecast's release.
+- Each of those releases with at least two before it is a test.
+  Every candidate is fitted from the releases before the test, and its draws are scored by the energy score against what has been reported since.
+- A candidate that cannot be fitted at one of the tests, such as the Schaake shuffle with too little history, drops out.
+- The candidate with the lowest mean score is fitted from every release before the forecast and used.
+- With no tests, the Gaussian copula over 56 days is used when there are two earlier releases to fit it from, else the Schaake shuffle.
+  Without either, the Gaussian copula is fitted from what there is, and with no earlier forecasts to fit it from its correlations are zero, which gives independent draws.
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
