@@ -837,6 +837,7 @@ def gallery(picks: list[tuple[str, pd.Series]], dirs: dict) -> str:
             f"max delay {o['max_delay_days']:.0f} d, "
             f"change {o['delay_change']}; "
             f"shocks {o.get('shocks')}; revisions {o['revisions']}; "
+            f"withdrawals {o.get('withdrawals')}; "
             f"bursts {o.get('bursts')}; ascertainment "
             f"{o.get('ascertainment_change')} "
             f"({o.get('ascertainment_change_strata')}, counts "
@@ -964,6 +965,7 @@ LAYERS = [
             "reference_dow",
             "report_dow",
             "revisions",
+            "withdrawals",
             "shocks",
             "bursts",
         ],
