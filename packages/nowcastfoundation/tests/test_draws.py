@@ -151,7 +151,7 @@ def test_values_have_the_engine_s_shapes(grid):
             "obs_family",
             "withdraw_share",
             "withdraw_at",
-            "withdraw_days",
+            "withdraw_span",
             "revise_move",
             "revise_keep",
         ):

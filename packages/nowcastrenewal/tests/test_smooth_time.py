@@ -139,22 +139,34 @@ def test_own_walks_bend_smoothly_not_at_week_starts() -> None:
 def test_withdrawals_run_over_their_segment_at_their_share() -> None:
     frame = _frame(2)
     rates = withdrawal_rates(
-        frame, share=[0.3, 0.05], at=[0.2, 0.5], days=[40.0, 1000.0]
+        frame, share=[0.3, 0.05], at=[0.25, 1.0], span=[0.5, 0.2]
     )
     assert rates.shape == (2, N_DAYS)
-    start = int(np.round(0.2 * N_DAYS))
+    # Half the days, a quarter of the way into the room left.
+    days = int(np.round(0.5 * N_DAYS))
+    start = int(np.round(0.25 * (N_DAYS - days)))
     on = np.flatnonzero(rates[0] > 0)
-    assert on[0] == start and len(on) == 40
+    assert on[0] == start and len(on) == days
     # The rate of cases in error that makes the share of first reports
     # withdrawn 30%.
     assert rates[0, on] == pytest.approx(0.3 / 0.7)
-    # A segment longer than the series runs to its end.
+    # A segment at the end runs to the last observed day.
     assert np.flatnonzero(rates[1] > 0)[-1] == N_DAYS - 1
+
+
+def test_withdrawal_segment_fits_in_the_observed_days() -> None:
+    frame = _frame(3)
+    rates = withdrawal_rates(
+        frame, share=[0.1, 0.1, 0.1], at=[0.0, 0.6, 1.0], span=[1.0, 1.0, 0.9]
+    )
+    # A whole-window segment covers every observed day wherever it is put.
+    assert (rates[:2] > 0).all()
+    assert (rates[2] > 0).sum() == int(np.round(0.9 * N_DAYS))
 
 
 def test_withdrawn_share_of_first_reports_is_the_drawn_share() -> None:
     frame = _frame(1, 60)
-    rates = withdrawal_rates(frame, share=[0.3], at=[0.0], days=[1000.0])
+    rates = withdrawal_rates(frame, share=[0.3], at=[0.0], span=[1.0])
     y = np.zeros((1, 60, 5))
     y[..., 0] = 200.0
     with handlers.seed(rng_seed=1):
