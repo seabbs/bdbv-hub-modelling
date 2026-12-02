@@ -431,3 +431,40 @@ def test_our_group_s_epiforecasts_models_are_our_submissions(tmp_path):
         "epiforecasts_integral_submitted",
         "randomwalknowcast_submitted",
     }
+
+
+def test_the_fine_tuned_first_submission_is_read_though_the_ledger_failed(
+    tmp_path,
+):
+    # The ledger records the 5 Dec 2026 seabbs-foundation round as failed,
+    # but its file was merged on the hub by hand (hub PR #175): the hub's
+    # file is what was submitted, so it is the real-time fine-tuned row.
+    ledger = tmp_path / "s.csv"
+    pd.DataFrame(
+        [
+            ["2026-12-05", "seabbs-foundation", "failed", "", "foundation"],
+            [
+                "2026-12-05",
+                "seabbs-rwnowcast",
+                "submitted",
+                "randomwalknowcast",
+                "randomwalknowcast",
+            ],
+        ],
+        columns=["reference_date", "hub_id", "status", "model", "chain_start"],
+    ).to_csv(ledger, index=False)
+    hub = pd.concat(
+        [
+            _hub_rows("seabbs-foundation", "2026-12-05", 7),
+            _hub_rows("seabbs-rwnowcast", "2026-12-05", 3),
+        ],
+        ignore_index=True,
+    )
+    got = ebola.submitted_samples(hub, ledger)
+    assert set(got["model"]) == {
+        "foundation_submitted",
+        "randomwalknowcast_submitted",
+    }
+    assert set(got.loc[got["model"] == "foundation_submitted", "value"]) == {
+        7.0
+    }
