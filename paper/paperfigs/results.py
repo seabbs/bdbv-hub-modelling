@@ -288,13 +288,22 @@ def _spread(forecasts: pd.DataFrame, n: int) -> tuple[pd.Timestamp, ...]:
 
 
 def shared_origins(
-    forecasts: pd.DataFrame, reference: str = REFERENCE
+    forecasts: pd.DataFrame,
+    reference: str = REFERENCE,
+    *,
+    study: str | None = None,
+    split: pd.Timestamp | None = None,
+    held_out_run: bool = False,
 ) -> pd.DataFrame:
     """Keep the forecasts from origins the models share, to pick dates from.
 
     The origins every model forecast from where there are at least two.
     Else those the reference forecast from (a model with a single round
-    would leave one date), else every origin.
+    would leave one date), else every origin. Given `study`, each chunk
+    (`paperfigs.rows.label_chunks`) is kept so on its own, among the
+    models that forecast it, so a model of one chunk (the fine-tuned
+    model as submitted, from the first prospective Ebola round) takes no
+    dates from the other.
 
     Parameters
     ----------
@@ -302,12 +311,26 @@ def shared_origins(
         The forecasts of the models to draw.
     reference : str
         The model whose origins are kept where the models share too few.
+    study : str, optional
+        A key of `paperfigs.rows.CHUNKS`, to keep each chunk apart.
+    split : pandas.Timestamp, optional
+        First origin date of the study's second chunk.
+    held_out_run : bool
+        Whether the run is the paper run.
 
     Returns
     -------
     pandas.DataFrame
         The rows of `forecasts` from those origins.
     """
+    if study is not None and not forecasts.empty:
+        chunk = label_chunks(forecasts, study, split, held_out_run)["chunk"]
+        return pd.concat(
+            [
+                shared_origins(forecasts.loc[chunk == c], reference)
+                for c in CHUNKS[study]
+            ]
+        )
     by_model = forecasts.groupby("model", observed=True)["origin_date"].agg(set)
     if by_model.empty:
         return forecasts
@@ -1148,6 +1171,35 @@ def _fit(
     return [lo + share * (hi - lo) for _, lo, hi in sizes]
 
 
+def _empty_rows(
+    scored: Mapping[str, set[str]],
+    order: Sequence[str],
+    every: set[str],
+    stand_ins: Mapping[str, str],
+    drawn: Sequence[str],
+) -> dict[str, dict[str, str]]:
+    """Return each chunk's rows drawn as a grey band, and why.
+
+    In a scored chunk (or a stand-in for one), a model of `order` without
+    scores there is `heldout` if scored elsewhere, else `pending`. A
+    chunk drawn in the forecast panels but not yet scored (the first
+    prospective Ebola round, before it has truth) has every row of
+    `order` `pending`, so its rows keep their place with no bars.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for c in dict.fromkeys([*scored, *stand_ins, *drawn]):
+        source = stand_ins.get(c, c)
+        if source in scored:
+            out[c] = {
+                m: "pending" if m not in every else "heldout"
+                for m in order
+                if m not in scored[source]
+            }
+        elif c in drawn:
+            out[c] = dict.fromkeys(order, "pending")
+    return out
+
+
 def _has_reference(scores: pd.DataFrame) -> bool:
     return bool((scores["model"] == REFERENCE).any())
 
@@ -1694,15 +1746,13 @@ def ours_results(
     }
     by_h = {c: _by_horizon(parts[c], "ratio", study) for c in scored}
     every = set(sc["model"])
-    empty = {
-        c: {
-            m: "pending" if m not in every else "heldout"
-            for m in order
-            if m not in set(parts[stand_ins.get(c, c)]["model"])
-        }
-        for c in chunks
-        if stand_ins.get(c, c) in scored
-    }
+    empty = _empty_rows(
+        {c: set(parts[c]["model"]) for c in scored},
+        order,
+        every,
+        stand_ins,
+        drawn,
+    )
     name = metric_of(parts[scored[0]]).upper() if scored else "WIS"
     # Layout, in inches from the top. The forecast panels, the rows and
     # the panels by horizon grow to fill the page.
@@ -2006,16 +2056,13 @@ def hub_results(
         for c in scored
     }
     every = set(sc["model"])
-    empty = {
-        c: {
-            m: "pending" if m not in every else "heldout"
-            for m in order
-            if (_is_ours(m) or m in expected)
-            and m not in set(compared[stand_ins.get(c, c)]["model"])
-        }
-        for c in chunks
-        if stand_ins.get(c, c) in scored
-    }
+    empty = _empty_rows(
+        {c: set(compared[c]["model"]) for c in scored},
+        [m for m in order if _is_ours(m) or m in expected],
+        every,
+        stand_ins,
+        [c for c in chunks if shown.get(c)],
+    )
     national = {
         c: _by_horizon(levels[c].get("national", sc.iloc[:0]), how, study)
         for c in scored
