@@ -39,6 +39,7 @@ import json
 import multiprocessing
 import os
 import pickle
+import re
 import shutil
 import subprocess
 import time
@@ -1076,6 +1077,84 @@ _RECOMPUTING = {"all": False}
 """Whether `checkpoint_large_batches` checkpoints every batch."""
 
 
+def attach_attention(
+    model: Any,
+    bias: bool,
+    pairs: Sequence[str] = series_bias.PAIRS,
+) -> None:
+    """Run a model's group attention a few time steps at a time.
+
+    With the series bias, `series_bias.attach` adds the bias and chunks
+    the group attention itself; without it, `chunk_group_attention` does.
+    """
+    if bias:
+        series_bias.attach(model, pairs)
+    else:
+        chunk_group_attention(model)
+
+
+def chunk_group_attention(model: Any) -> None:
+    """Chunk a model's group attention over time steps while training.
+
+    Chronos-2's group attention runs across a block's series at every
+    time step, so it holds `(time, heads, series, series)` scores at once.
+    With its series bias, the bias's wrapper (`series_bias.attach`) runs
+    it a few time steps at a time; this does the same for a model without
+    the bias. When a step's time steps do not fit one chunk of
+    `series_bias.CHUNK_ELEMENTS` `heads x series x series`, each chunk is
+    recomputed in backward (`torch.utils.checkpoint`), so backward holds
+    one chunk's scores at a time. Group attention is independent across
+    time steps, so the outputs and gradients are the same; a step whose
+    time steps fit one chunk runs as before, as does every pass without
+    gradients.
+    """
+    from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
+
+    heads = model.config.num_heads
+    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
+
+    def wrap(attention: Any) -> Callable[..., Any]:
+        forward = attention.forward
+
+        def chunked(
+            hidden_states: Any, mask: Any, *args: Any, **kwargs: Any
+        ) -> Any:
+            import torch
+            from torch.utils.checkpoint import checkpoint
+
+            # Group attention runs along the rows: (time, rows, d_model).
+            steps, rows = hidden_states.shape[0], hidden_states.shape[1]
+            size = max(1, series_bias.CHUNK_ELEMENTS // (heads * rows * rows))
+            if size >= steps or not torch.is_grad_enabled():
+                return forward(hidden_states, mask, *args, **kwargs)
+
+            def run(hidden: Any, chunk: Any) -> Any:
+                return forward(hidden, chunk, *args, **kwargs)
+
+            parts = [
+                checkpoint(
+                    run,
+                    hidden_states[t : t + size],
+                    mask[t : t + size] if mask.shape[0] > 1 else mask,
+                    use_reentrant=False,
+                )
+                for t in range(0, steps, size)
+            ]
+            weights = [p.attn_weights for p in parts]
+            return AttentionOutput(
+                hidden_states=torch.cat([p.hidden_states for p in parts]),
+                attn_weights=(
+                    torch.cat(weights) if weights[0] is not None else None
+                ),
+            )
+
+        return chunked
+
+    for group in groups:
+        attention = group.self_attention
+        attention.forward = wrap(attention)
+
+
 @contextmanager
 def recompute_every_block() -> Iterator[None]:
     """Checkpoint every encoder block while open, whatever its series.
@@ -1907,6 +1986,57 @@ OOM_PAUSE = 60
 OOM_WAITS = 120
 """Waits for memory (`OOM_PAUSE` each, two hours) before the run stops."""
 
+OTHERS_MIN = 256 * 2**20
+"""GPU memory other processes must hold for a block that runs out alone to
+wait for them, when the failed allocation is not known."""
+
+_ALLOCATION = re.compile(
+    r"Tried to allocate ([0-9.]+) ?(GiB|MiB|KiB|bytes|B)\b"
+)
+_UNITS = {"GiB": 2**30, "MiB": 2**20, "KiB": 2**10, "bytes": 1, "B": 1}
+
+
+def requested_bytes(error: BaseException) -> int:
+    """Return the allocation an out-of-memory error failed on, or 0."""
+    found = _ALLOCATION.search(str(error))
+    if found is None:
+        return 0
+    return int(float(found.group(1)) * _UNITS[found.group(2)])
+
+
+def others_on_gpu() -> int | None:
+    """Return the GPU memory processes other than the trainer hold.
+
+    Read from `nvidia-smi`'s compute processes. None when that cannot be
+    read, or does not list the trainer itself (as in a container), so
+    the other processes are unknown.
+    """
+    try:
+        out = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    held: dict[int, int] = {}
+    for line in out.splitlines():
+        fields = [f.strip() for f in line.split(",")]
+        if len(fields) != 2 or not fields[0].isdigit():
+            continue
+        mib = int(fields[1]) if fields[1].isdigit() else 0
+        held[int(fields[0])] = held.get(int(fields[0]), 0) + mib
+    own = os.getpid()
+    if own not in held:
+        return None
+    return sum(m for pid, m in held.items() if pid != own) * 2**20
+
 
 def wait_for_memory(waits: int) -> None:
     """Log that memory ran out and sleep `OOM_PAUSE` seconds."""
@@ -1926,6 +2056,7 @@ def accumulate(
     recompute: Callable[[], AbstractContextManager[Any]] = (
         recompute_every_block
     ),
+    others: Callable[[], int | None] = others_on_gpu,
 ) -> float:
     """Return a batch's loss, accumulating its gradients by `backward`.
 
@@ -1938,8 +2069,11 @@ def accumulate(
     out is run once more at once with its activations recomputed
     (`recompute`), which gives the same gradients in less memory. If it
     still runs out, it is run again after each `wait` (called with the
-    wait's number), up to `OOM_WAITS` times, since another process on the
-    GPU may hold the memory for a while.
+    wait's number), up to `OOM_WAITS` times, while another process on the
+    GPU holds at least the allocation that failed (`others`, by default
+    `others_on_gpu`; `OTHERS_MIN` when the allocation is not known). With
+    no such process the block cannot fit by waiting, so the run stops at
+    once. With the other processes unknown, it waits.
 
     Raises
     ------
@@ -1990,6 +2124,16 @@ def accumulate(
                 )
                 alone.add(part[0])
                 continue
+            held = others()
+            if held is not None and held < max(
+                requested_bytes(error), OTHERS_MIN
+            ):
+                raise RuntimeError(
+                    f"block {part[0]} is too large for memory even alone "
+                    "with its activations recomputed, and no other process "
+                    f"holds the GPU memory it needs ({held / 2**30:.2f} GiB "
+                    "held by others)"
+                ) from error
             runs = retried.get(part[0], 0)
             if runs >= OOM_WAITS:
                 raise RuntimeError(
@@ -2842,8 +2986,7 @@ def main(root: Path | None = None) -> None:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    if args.series_bias:
-        series_bias.attach(pipeline.model, args.bias_pairs)
+    attach_attention(pipeline.model, args.series_bias, args.bias_pairs)
     lora = lora_config(args.series_bias)
     model = lora_model(pipeline.model, lora)
     model.train()

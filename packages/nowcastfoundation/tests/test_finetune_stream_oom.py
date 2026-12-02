@@ -17,7 +17,7 @@ OOM = (
 )
 
 
-def too_large(part, _share):
+def too_large(_part, _share):
     raise RuntimeError(OOM)
 
 
@@ -48,7 +48,7 @@ def test_a_block_waits_while_another_process_holds_enough():
     calls: list[int] = []
     waited: list[int] = []
 
-    def backward(part, _share):
+    def backward(_part, _share):
         calls.append(1)
         if len(calls) <= 3:
             raise RuntimeError(OOM)
@@ -65,7 +65,11 @@ def test_a_block_waits_when_the_other_processes_are_unknown():
     waited: list[int] = []
     with pytest.raises(RuntimeError, match="too large for memory"):
         fs.accumulate(
-            [9], too_large, lambda: None, wait=waited.append, others=lambda: None
+            [9],
+            too_large,
+            lambda: None,
+            wait=waited.append,
+            others=lambda: None,
         )
     assert waited == list(range(1, fs.OOM_WAITS + 1))
 
