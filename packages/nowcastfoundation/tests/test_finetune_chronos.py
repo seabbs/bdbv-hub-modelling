@@ -1266,7 +1266,7 @@ def test_parents_come_from_the_grid_file(monkeypatch):
     ft.use_grid()
     try:
         # The grid's weights of each kind of parent, and its named
-        # distributions of the share and the lag.
+        # distribution of the unallocated share.
         weights = grid["aggregation"]["parents"]
         total = sum(weights.values())
         assert ft.PARENTS["shares"] == {
@@ -1274,12 +1274,11 @@ def test_parents_come_from_the_grid_file(monkeypatch):
         }
         dists = grid["distributions"]
         assert ft.PARENTS["unallocated_share"] == dists["unallocated_share"]
-        assert ft.PARENTS["parent_lag_days"] == dists["parent_lag_days"]
         monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
         monkeypatch.setitem(
             ft.PARENTS,
             "shares",
-            {"exact": 0.0, "unallocated": 1.0, "late_parent": 0.0},
+            {"exact": 0.0, "unallocated": 1.0},
         )
         places = [f"P{p}-A{a}" for p in range(1, 3) for a in range(1, 3)]
         counts = _counts_of(places)
@@ -1371,7 +1370,7 @@ def test_a_system_over_capacity_is_cut_into_views_with_exact_totals(
         monkeypatch.setitem(
             ft.PARENTS,
             "shares",
-            {"exact": 1.0, "unallocated": 0.0, "late_parent": 0.0},
+            {"exact": 1.0, "unallocated": 0.0},
         )
         places = [f"P{p}-A{a}" for p in range(1, 4) for a in range(1, 3)]
         counts = _counts_of(places)

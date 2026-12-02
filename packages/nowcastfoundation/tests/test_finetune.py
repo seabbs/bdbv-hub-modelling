@@ -268,14 +268,6 @@ def test_a_parent_need_not_be_the_sum_of_its_children() -> None:
     places, total = country_counts(counts, "unallocated", rng)
     assert total.equals(counts)
     assert 0 < places["count"].sum() < counts["count"].sum()
-    # The country reported through its own, later stream.
-    places, total = country_counts(counts, "late_parent", rng)
-    assert places.equals(counts)
-    lag = pd.to_datetime(total["report_date"]) - pd.to_datetime(
-        counts["report_date"]
-    )
-    assert lag.nunique() == 1
-    assert lag.iloc[0] > pd.Timedelta(0)
 
 
 def test_unallocated_cases_thin_revisions_that_remove_reports() -> None:
@@ -600,34 +592,6 @@ def test_non_summing_parents_draw_from_named_distributions() -> None:
     assert 3 < on < 5
     with pytest.raises(ValueError, match="gamma"):
         draw_named({"dist": "gamma"}, rng)
-
-
-def test_a_late_parent_lags_by_its_drawn_days() -> None:
-    from nowcastfoundation.finetune import country_counts
-
-    counts = _two_places()
-    draws = {
-        "unallocated_share": {
-            "dist": "beta",
-            "a": 3,
-            "b": 14,
-            "lower": 0,
-            "upper": 1,
-        },
-        "parent_lag_days": {"dist": "lognormal", "median": 7, "sdlog": 0.4},
-    }
-    lags = []
-    for seed in range(40):
-        rng = np.random.default_rng(seed)
-        _, total = country_counts(counts, "late_parent", rng, draws)
-        lag = pd.to_datetime(total["report_date"]) - pd.to_datetime(
-            counts["report_date"]
-        )
-        assert lag.nunique() == 1
-        lags.append(lag.iloc[0].days)
-    # Whole days, at least one, around the median of 7.
-    assert min(lags) >= 1
-    assert 5 <= np.median(lags) <= 9
 
 
 def test_unallocated_thinning_keeps_each_cumulative_within_the_country() -> (

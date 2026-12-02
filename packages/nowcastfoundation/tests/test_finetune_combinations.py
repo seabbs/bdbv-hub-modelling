@@ -17,14 +17,14 @@ def test_each_block_counts_once_under_its_combination():
             _block("daily", "all_levels"),
             _block("daily", "all_levels"),
             _block("daily+weekly", "national"),
-            _block("weekly", "leaves_national", "late_parent"),
+            _block("weekly", "leaves_national", "unallocated"),
         ],
     )
     combinations.count(seen, [_block("daily", "all_levels")])
     assert seen["combinations"] == {
         "daily|all_levels|exact": 3,
         "daily+weekly|national|exact": 1,
-        "weekly|leaves_national|late_parent": 1,
+        "weekly|leaves_national|unallocated": 1,
     }
 
 
