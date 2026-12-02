@@ -279,10 +279,18 @@ def test_an_adapter_holds_and_states_its_pairs(tmp_path):
     assert series_bias.adapter_pairs(tmp_path / "bias") == series_bias.PAIRS
 
 
-def test_an_adapter_loads_with_the_pairs_it_was_trained_with(tmp_path):
-    # Checkpoints already published hold one more kind of pair; they load
-    # as saved, so their scores do not change.
-    pairs = (series_bias._SAVED_ONLY, *series_bias.PAIRS)
+@pytest.mark.parametrize(
+    "pairs",
+    [
+        # Checkpoints already published: with a bias of a row to itself,
+        # and the three pairs before `parts`.
+        (series_bias._SAVED_ONLY, "same", "up", "down"),
+        ("same", "up", "down"),
+    ],
+)
+def test_an_adapter_loads_with_the_pairs_it_was_trained_with(tmp_path, pairs):
+    # They load as saved, without `parts`, on rows that carry roles, so
+    # their scores do not change.
     model = trained_bias(pairs=pairs)
     model.save_pretrained(tmp_path / "bias")
     assert series_bias.adapter_pairs(tmp_path / "bias") == pairs
