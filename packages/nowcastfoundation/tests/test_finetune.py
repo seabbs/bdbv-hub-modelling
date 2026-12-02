@@ -208,6 +208,58 @@ def test_the_one_place_with_cases_is_its_country(source: str) -> None:
     np.testing.assert_array_equal(target[2, seen], 0)
 
 
+@pytest.mark.parametrize(
+    ("leaves", "totals"),
+    [
+        # Places nested in regions: only R1-P01 had cases.
+        (("R1-P01", "R1-P02"), ("R1",)),
+        # A place by age: only P1-A1 had cases.
+        (("P1-A1", "P1-A2"), ("P1", "A1", "A2")),
+    ],
+)
+def test_the_one_stratum_with_cases_and_its_totals_are_its_country(
+    leaves: tuple[str, str], totals: tuple[str, ...]
+) -> None:
+    counts = _counts().query("location == 'A'")
+    counts = counts.assign(location=leaves[0])
+    places = (NATIONAL, *totals, *leaves)
+    block = training_block(
+        counts,
+        "daily",
+        places,
+        ["2026-10-07", "2026-10-14"],
+        max_lag=1,
+        totals=True,
+        truth_delay=2,
+    )
+    assert block is not None
+    target = block["context"][: len(places)]
+    seen = np.isfinite(target[0])
+    assert target[0, seen].sum() > 0
+    with_cases = {NATIONAL, leaves[0], leaves[0].split("-")[0]}
+    if "A1" in totals:
+        with_cases.add("A1")
+    for row, place in zip(target, places, strict=True):
+        expected = target[0, seen] if place in with_cases else 0
+        np.testing.assert_array_equal(row[seen], expected)
+
+
+def test_one_place_system_country_block_is_as_its_counts() -> None:
+    # A system of one place: its block is the country alone, the same
+    # whether its counts are named after the place or the country.
+    counts = _counts().query("location == 'A'")
+    cutoffs = ["2026-10-07", "2026-10-14"]
+    blocks = [
+        training_block(
+            frame, "daily", (NATIONAL,), cutoffs, max_lag=1, truth_delay=2
+        )
+        for frame in (counts, counts.assign(location=NATIONAL))
+    ]
+    assert blocks[0] is not None
+    assert blocks[1] is not None
+    np.testing.assert_array_equal(blocks[0]["context"], blocks[1]["context"])
+
+
 def _longer_counts() -> pd.DataFrame:
     """One place, the country, onsets over five weeks, reported 0, 2 and
     5 days on."""
