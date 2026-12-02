@@ -35,7 +35,12 @@ Rt is given for the fitted zones, the provinces above them and the country.
 A zone is fitted if it had a case in the 9 weeks to the cut-off, the random walks' walk window ([Baseline models](baselines.md)).
 Places outside the fit have no Rt and add nothing to their province or the country.
 We submit every location in `rt.csv.gz`, for every week the round's `wk R_t` task takes up to the reference week that the file covers.
-Weeks the fit has no Rt for are left out.
+For the country and each province, the weeks before the place's first fitted week take BVDOutbreakSize's Rt, so the submission switches to the fit in one round.
+They come from the release the vintage may use, as in `renewalbvd`.
+Each week is a log-normal with the mean of the daily log medians and the mean of the daily log-scale SDs from the 90% intervals, as the release gives only daily medians and intervals.
+Only weeks the release covers on all seven days are used.
+A province with no fitted zones takes every such week.
+Zones have no BVDOutbreakSize series, so their weeks before the fit are left out.
 Fits of zones on their own (`renewalsp`) pair draws by index, as their trajectories do.
 The quantiles are taken over every posterior draw, not the 100 trajectories, and weeks after the data take the forecast Rt.
 The fit directory holds them as `rt.csv.gz` (`location`, `target_end_date`, `output_type_id`, `value`).

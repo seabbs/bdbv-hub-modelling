@@ -48,6 +48,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from html.parser import HTMLParser
 from pathlib import Path
+from statistics import NormalDist
 from typing import Any, Final
 
 import numpy as np
@@ -95,6 +96,7 @@ __all__ = [
     "save_releases",
     "select_release",
     "series_rows",
+    "weekly_rt_quantiles",
 ]
 
 BVD_REPO: Final = "epiforecasts/BVDOutbreakSize"
@@ -964,6 +966,65 @@ MODEL_ROW_COLUMNS: Final = (
     "ref_log_sd",
 )
 """Columns of `model_rows`, as `nowcastrenewal.model.inputs.bvd_rows`."""
+
+
+def weekly_rt_quantiles(
+    series: pd.DataFrame, levels: Sequence[float]
+) -> pd.DataFrame:
+    r"""Return weekly Rt quantiles from a release's daily Rt.
+
+    Each place's week (Sunday to Saturday, dated by its Saturday) takes
+    a log-normal with the mean of the daily log medians and the mean of
+    the daily log-scale SDs, as the BVD term summarises a week
+    (`nowcastrenewal.model.inputs.bvd_inputs`). The release gives only
+    each day's median and 50% and 90% intervals, so this approximates
+    its weekly posterior. Only weeks with all seven days are kept.
+
+    Parameters
+    ----------
+    series : pandas.DataFrame
+        `rt_series`: `location`, `date`, `log_mean` and `log_sd`.
+    levels : sequence of float
+        Quantile levels, in (0, 1).
+
+    Returns
+    -------
+    pandas.DataFrame
+        `location`, `target_end_date` (ISO string), `output_type_id` (the
+        level) and `value`.
+    """
+    columns = ["location", "target_end_date", "output_type_id", "value"]
+    if series.empty:
+        return pd.DataFrame(columns=columns)
+    dates = pd.to_datetime(series["date"])
+    end = dates + pd.to_timedelta((5 - dates.dt.day_of_week) % 7, unit="D")
+    weekly = (
+        series.assign(target_end_date=end.dt.date.map(dt.date.isoformat))
+        .groupby(["location", "target_end_date"], sort=True)
+        .agg(
+            log_mean=("log_mean", "mean"),
+            log_sd=("log_sd", "mean"),
+            days=("log_mean", "size"),
+        )
+        .reset_index()
+    )
+    weekly = weekly.loc[weekly["days"] == 7]
+    z = np.array([NormalDist().inv_cdf(float(q)) for q in levels])
+    values = np.exp(
+        weekly["log_mean"].to_numpy(float)[:, None]
+        + weekly["log_sd"].to_numpy(float)[:, None] * z[None, :]
+    )
+    n = len(levels)
+    return pd.DataFrame(
+        {
+            "location": np.repeat(weekly["location"].to_numpy(), n),
+            "target_end_date": np.repeat(
+                weekly["target_end_date"].to_numpy(), n
+            ),
+            "output_type_id": np.tile(np.asarray(levels, float), len(weekly)),
+            "value": values.ravel(),
+        }
+    )
 
 
 def national_summary(release: BvdRelease) -> tuple[float, float]:

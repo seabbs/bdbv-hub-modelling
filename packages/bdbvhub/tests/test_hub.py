@@ -419,3 +419,108 @@ def test_the_submission_plot_reads_the_count_samples_only(
     fc = read_submission(path, "2026-11-22")
     assert len(fc) == len(counts)
     assert fc["sample"].dtype == "int64"
+
+
+def test_earlier_rt_fills_only_the_weeks_before_each_places_fit() -> None:
+    from bdbvhub.submission.hub import with_earlier_rt
+
+    fit = _rt(_weeks("2026-10-17", "2026-11-28"))
+    fit = fit.loc[fit["location"] == "CD"]
+    earlier = _rt(_weeks("2026-09-05", "2026-11-28"))
+    earlier["value"] += 10.0
+    out = with_earlier_rt(fit, earlier)
+    cd = out.loc[out["location"] == "CD"]
+    before = cd.loc[cd["target_end_date"] < "2026-10-17"]
+    after = cd.loc[cd["target_end_date"] >= "2026-10-17"]
+    # Before the fit's first week, the earlier source; from it, the fit.
+    assert (before["value"] > 10).all()
+    assert (after["value"] < 10).all()
+    assert len(after) == len(fit)
+    # A place the fit has no Rt for takes every earlier week.
+    assert (
+        out.loc[out["location"] == "CD-IT", "target_end_date"].nunique() == 13
+    )
+
+
+def _bvd_release(days: list[str]):
+    """The fixture release with a daily national Rt series of 1.0."""
+    from dataclasses import replace
+
+    from nowcastrenewal import bvd
+
+    root = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "bvd"
+    rel = bvd.load_release(root / "results-3151")
+    series = pd.DataFrame(
+        {
+            "location": "CD",
+            "date": days,
+            "log_mean": 0.0,
+            "log_sd": 0.1,
+        }
+    )
+    return replace(rel, rt_series=series)
+
+
+def test_nowcast_submits_bvd_rt_until_the_fits_rt_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One submission switches from BVDOutbreakSize's Rt to the fit's at
+    each place's first fitted week, and passes the hub checks."""
+    from bdbvhub.cli import _with_rt
+    from nowcastrenewal import bvd
+    from nowcastrenewal.forecaster import RT_FILE
+
+    days = [str(dt.date(2026, 4, 5) + dt.timedelta(days=i)) for i in range(200)]
+    monkeypatch.setattr(bvd, "load_releases", lambda *_: pd.DataFrame())
+    monkeypatch.setattr(bvd, "bvd_for_vintage", lambda *_: _bvd_release(days))
+    counts = _table(_samples(), "2026-11-28")
+    fit = tmp_path / "fit"
+    fit.mkdir()
+    _rt(_weeks("2026-10-17", "2026-11-28")).to_csv(fit / RT_FILE, index=False)
+    out = _with_rt(
+        counts, fit, RT_ALL_TASKS, "2026-11-28", FORECAST_DATE,
+        bvd_cache=tmp_path / "bvd", vintage="2026-11-23",
+    )  # fmt: skip
+    rt = out.loc[out["target"] == "wk R_t"]
+    cd = rt.loc[rt["location"] == "CD"]
+    # BVD's whole weeks from 2026-04-11, then the fit from 2026-10-17.
+    assert tuple(sorted(set(cd["target_end_date"]))) == _weeks(
+        "2026-04-11", "2026-11-28"
+    )
+    bvd_weeks = cd.loc[cd["target_end_date"] < "2026-10-17"]
+    median = bvd_weeks.loc[bvd_weeks["output_type_id"] == 0.5, "value"]
+    assert median.to_numpy() == pytest.approx(1.0)
+    # CD-IT has no BVD series here, so it is the fit's alone.
+    it = rt.loc[rt["location"] == "CD-IT"]
+    assert min(it["target_end_date"]) == "2026-10-17"
+    assert (cd.groupby("target_end_date").size() == 23).all()
+    path = write_submission(out, tmp_path / "hub", MID)
+    hub = Hub.load(FIXTURES / "hub-snapshot-rt-all")
+    rep = validate_submission(
+        path, hub, metadata_dirs=[METADATA], skip_window=True
+    )
+    assert [c.check for c in rep.failed] == []
+
+
+def test_nowcast_keeps_the_fits_rt_when_bvd_cannot_be_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bdbvhub.cli import _with_rt
+    from nowcastrenewal import bvd
+    from nowcastrenewal.forecaster import RT_FILE
+
+    def broken(*_: object) -> None:
+        raise OSError("offline")
+
+    monkeypatch.setattr(bvd, "load_releases", lambda *_: pd.DataFrame())
+    monkeypatch.setattr(bvd, "bvd_for_vintage", broken)
+    counts = _table(_samples(), "2026-11-28")
+    fit = tmp_path / "fit"
+    fit.mkdir()
+    _rt(_weeks("2026-10-17", "2026-11-28")).to_csv(fit / RT_FILE, index=False)
+    out = _with_rt(
+        counts, fit, RT_ALL_TASKS, "2026-11-28", FORECAST_DATE,
+        bvd_cache=tmp_path / "bvd", vintage="2026-11-23",
+    )  # fmt: skip
+    rt = out.loc[out["target"] == "wk R_t"]
+    assert min(rt["target_end_date"]) == "2026-10-17"

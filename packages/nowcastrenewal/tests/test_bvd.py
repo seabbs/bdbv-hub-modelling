@@ -531,3 +531,35 @@ def test_refresh_cache_records_the_limit_for_later_fits(
     rel = bvd.bvd_for_vintage("2026-10-24", tmp_path, download=offline)
     assert rel is not None
     assert rel.tag == "results-3151"
+
+
+def test_weekly_rt_quantiles_take_whole_weeks_as_log_normals() -> None:
+    # 2026-10-04 is a Sunday: one whole week to 2026-10-10, then a part
+    # week that is left out.
+    days = [f"2026-10-{d:02d}" for d in range(4, 13)]
+    series = bvd.rt_series(_series(days), "2026-10-12")
+    levels = [0.05, 0.5, 0.95]
+    out = bvd.weekly_rt_quantiles(series, levels)
+    assert set(out["target_end_date"]) == {"2026-10-10"}
+    assert sorted(set(out["location"])) == ["CD", "CD-IT"]
+    nat = out.loc[out["location"] == "CD"].set_index("output_type_id")
+    # The median is the geometric mean of the daily medians.
+    medians = 1.0 + np.arange(7) / 10
+    assert nat.loc[0.5, "value"] == pytest.approx(
+        np.exp(np.log(medians).mean())
+    )
+    # Every day's 90% interval is 0.5 to 2, so the week's has that width.
+    assert nat.loc[0.95, "value"] / nat.loc[0.05, "value"] == pytest.approx(4)
+
+
+def test_weekly_rt_quantiles_of_no_series_is_empty() -> None:
+    out = bvd.weekly_rt_quantiles(
+        bvd.rt_series(_series([]), "2026-10-12"), [0.5]
+    )
+    assert out.empty
+    assert list(out.columns) == [
+        "location",
+        "target_end_date",
+        "output_type_id",
+        "value",
+    ]

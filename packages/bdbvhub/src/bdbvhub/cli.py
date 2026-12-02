@@ -70,6 +70,7 @@ from bdbvhub.submission.hub import (
     rt_end_dates,
     rt_table,
     to_hub_table,
+    with_earlier_rt,
     write_model_metadata,
     write_submission,
     zones_need_not_sum,
@@ -1492,12 +1493,45 @@ def _fit_store_archive(args: argparse.Namespace) -> int:
     return 1 if missing or failed else 0
 
 
+def _bvd_weekly_rt(
+    cache: Path, vintage: str, levels: Sequence[float]
+) -> pd.DataFrame | None:
+    """Return the weekly Rt quantiles of the BVD release a vintage may use.
+
+    The release is the one `nowcastrenewal.bvd.bvd_for_vintage` picks from
+    the cache `bdbvhub bvd` fills. None, with a warning, if the cache has
+    no release list, the release cannot be read, none qualifies or it has
+    no daily Rt series.
+    """
+    from nowcastrenewal import bvd
+
+    if bvd.load_releases(cache) is None:
+        print(f"WARNING: no BVDOutbreakSize cache in {cache}.", file=sys.stderr)
+        return None
+    try:
+        release = bvd.bvd_for_vintage(vintage, cache)
+    except (OSError, ValueError, LookupError) as err:
+        # The fit's own Rt is still submitted.
+        print(f"WARNING: BVDOutbreakSize release: {err}", file=sys.stderr)
+        return None
+    if release is None or release.rt_series is None:
+        print(
+            "WARNING: no BVDOutbreakSize Rt series for the weeks before the "
+            "fit's Rt.",
+            file=sys.stderr,
+        )
+        return None
+    return bvd.weekly_rt_quantiles(release.rt_series, levels)
+
+
 def _with_rt(
     table: pd.DataFrame,
     fit: Path,
     tasks: Path,
     reference_date: str,
     forecast_date: str,
+    bvd_cache: Path | None = None,
+    vintage: str | None = None,
 ) -> pd.DataFrame:
     """Add a fit's Rt quantiles as `wk R_t` rows, for the round's weeks.
 
@@ -1505,6 +1539,9 @@ def _with_rt(
     every week of the hub's `wk R_t` task for this round up to the
     reference week (`rt_end_dates`) that the file covers; with no such
     file, no tasks.json or no such weeks, `table` is returned as it is.
+    With `bvd_cache` and `vintage`, the weeks before each place's first
+    fitted week take the Rt of the BVDOutbreakSize release the vintage
+    may use (`_bvd_weekly_rt`, `with_earlier_rt`).
     """
     from nowcastrenewal.forecaster import RT_FILE
 
@@ -1515,6 +1552,11 @@ def _with_rt(
     if not weeks:
         return table
     rt = pd.read_csv(rt_file, dtype={"target_end_date": str})
+    if bvd_cache is not None and vintage is not None:
+        levels = sorted(rt["output_type_id"].astype(float).unique())
+        earlier = _bvd_weekly_rt(bvd_cache, vintage, levels)
+        if earlier is not None:
+            rt = with_earlier_rt(rt, earlier)
     rows = rt_table(rt, reference_date, weeks, forecast_date)
     return pd.concat([table, rows], ignore_index=True)
 
@@ -1546,6 +1588,8 @@ def _nowcast(args: argparse.Namespace) -> int:
                 tasks,
                 str(task.reference_date),
                 str(table["forecast_date"].iloc[0]),
+                bvd_cache=Path(args.data) / "bvd",
+                vintage=str(task.vintage),
             )
         path = write_submission(table, args.out, model_id(_abbr(args)))
     except (LookupError, ValueError, OSError) as err:

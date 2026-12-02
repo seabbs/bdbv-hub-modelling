@@ -173,8 +173,10 @@ The round has a second, optional model task (hub tasks.json at 2376dff99).
 - It shares the file with the count samples: one `reference_date` and `forecast_date`.
 - We give it from the renewal fit that is submitted (`rt.csv.gz` of the fit, `bdbvhub.submission.hub.rt_table`), for every week the task takes up to and including the reference week (`rt_end_dates`).
 - We submit every location in that file, the fitted zones, the provinces above them and the country, for each of those weeks that the file covers ([Weekly Rt](../methods/model.md#weekly-rt)).
-  Weeks the fit has no Rt for, such as those before its data start, are left out.
-  Places outside the fit get no `wk R_t`.
+  For the country and each province, the weeks before the fit's first week take BVDOutbreakSize's weekly Rt (`with_earlier_rt`, `nowcastrenewal.bvd.weekly_rt_quantiles`), from the release the vintage may use.
+  A province with no fitted zones takes BVDOutbreakSize's Rt for every week it covers.
+  Zones outside the fit, and zone weeks before it, get no `wk R_t`.
+  If the release cannot be read, only the fit's weeks are submitted.
 - The submission check `rt` fails quantiles the hub would reject, weeks outside the task and weeks after the reference week (`packages/bdbvsubmission/src/bdbvsubmission/check_forecast.py`).
 
 ## 5. Submission window
