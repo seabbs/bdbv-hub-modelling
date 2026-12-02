@@ -149,7 +149,9 @@ def test_values_have_the_engine_s_shapes(grid):
             "incubation_mean",
             "obs_sqrt_phi",
             "obs_family",
-            "revise_over",
+            "withdraw_share",
+            "withdraw_at",
+            "withdraw_days",
             "revise_move",
             "revise_keep",
         ):

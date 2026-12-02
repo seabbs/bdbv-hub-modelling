@@ -52,6 +52,7 @@ shares:
   mixing_switch_on: 0.5
   delay_counts_longer: 0.65 # delays longer, not shorter, when counts are high
   ascertainment_counts_lower: 0.6 # ascertainment lower, not higher, at peaks
+  ascertainment_fixed: 0.4 # ascertainment fixed over time (no change or noise by time)
 rates:
   shifts: 0.7          # shifts in R per simulation (half have none)
   extra_waves: 0.5     # multi-wave: waves beyond 2
@@ -115,6 +116,7 @@ factor_layers:
   report_days: reporting
   shocks: reporting
   revisions: reporting
+  withdrawals: reporting
   delay_jitter: delays
   report_cap: reporting
   report_stop: reporting
@@ -264,9 +266,24 @@ factors:
     weekdays: 5
     fixed_days: 3
     weekly: 3
+  # Revisions that file a few percent of reports under a nearby day and
+  # move them back later, in 30% of sims.
   revisions:
     'no': 7
     'yes': 3
+  # Over-reporting withdrawn later: none in half of sims; in the other
+  # half each stratum withdraws a share of its first reports
+  # (`withdraw_share`, mostly a few percent, tens of percent in some) over
+  # a segment of its reference days whose start and length are drawn
+  # (`withdraw_at`, `withdraw_days`), so it is tied to no weekday, after
+  # about one to five weeks (`revise_keep`). German hospitalisations in
+  # development (22 Nov 2021 to 9 Feb 2022) withdraw a median 1.6% of
+  # first reports by state and age (75% of strata above 1%), with Bremen
+  # 27% overall and 22-51% a week for five weeks; BDBV's vintages
+  # withdraw 0.5-2.5% in its main provinces (7.8% in one small one).
+  withdrawals:
+    none: 1
+    some: 1
   observation_strata:
     shared: 1
     pooled: 1
@@ -275,9 +292,11 @@ factors:
     shared: 1
     pooled: 1
     independent: 1
-  # Week-to-week jitter of every delay parameter (location and scale, or
-  # a non-parametric delay's level and shape), on top of the other delay
-  # settings, with no trend, in a third of sims.
+  # Noise over time on every delay parameter (location and scale, or a
+  # non-parametric delay's level and shape), on top of the other delay
+  # settings, with no trend, in a third of sims. As all noise by time it
+  # is daily noise smoothed over `noise_days`, so it moves a little every
+  # day and never jumps on a fixed weekday.
   delay_jitter:
     'no': 2
     'yes': 1
@@ -292,9 +311,9 @@ factors:
   report_stop:
     'no': 9
     'yes': 1
-  # Noise on every delay parameter by stratum: static (`strata`), week to
-  # week in each stratum (`strata_time`) or both, on top of the week-to-
-  # week noise shared by all strata (`delay_jitter`); none in half.
+  # Noise on every delay parameter by stratum: static (`strata`), smooth
+  # over time in each stratum (`strata_time`) or both, on top of the noise
+  # over time shared by all strata (`delay_jitter`); none in half.
   delay_strata_noise:
     none: 3
     strata: 1
@@ -322,7 +341,7 @@ factors:
     combined: 1
   # The delay's location linear in the stratum's log expected counts by
   # reference date (not its infections): one slope for all strata, a
-  # static slope by stratum, or one that also moves week to week. Longer
+  # static slope by stratum, or one that also moves smoothly over time. Longer
   # delays when counts are high (reporting strain) in about two thirds,
   # shorter (more attention in a surge) in the rest, as the German states
   # show both.
@@ -335,14 +354,18 @@ factors:
   # 2022: for a few days to two weeks of reference dates in one stratum
   # (rarely more, or more bursts), the first report is 1.5 to 7 times
   # the final count and the excess is withdrawn 1 to 7 days later. The
-  # slow revisions (`revisions`) are separate.
+  # sustained withdrawals (`withdrawals`) and the revisions (`revisions`)
+  # are separate; bursts add the short, large first reports they lack.
   bursts:
     none: 19
     'yes': 1
   # Ascertainment that changes over time on the logit scale, on top of
-  # each stratum's drawn ascertainment (static in half of sims), as
-  # testing or attention changes: a drift, a step, a periodic or smooth
-  # cycle, or a weekly walk.
+  # each stratum's drawn ascertainment, as testing or attention changes:
+  # a drift, a periodic or smooth cycle or a walk, all moving a little
+  # every day, or a rarer step on a drawn day. With the share fixed over
+  # time (`ascertainment_fixed`), about half of sims have ascertainment
+  # fixed over time and about 7% a step, as delay changes step in about
+  # 10%.
   ascertainment_change:
     static: 5
     drift: 1
@@ -367,8 +390,8 @@ factors:
     shared: 1
     strata: 1
     strata_time: 1
-  # Noise on ascertainment's logit by week, by stratum, by stratum and
-  # week, or all three.
+  # Noise on ascertainment's logit over time (smooth, `noise_days`), by
+  # stratum, by stratum over time, or all three.
   ascertainment_noise:
     none: 4
     time: 1
@@ -916,19 +939,19 @@ distributions:
     median: 0.1
     sdlog: 0.5
     layer: delays
-    why: week-to-week jitter of the delay's parameters of about 4% to 23% (5-95%) on their log scale
+    why: noise over time on the delay's parameters of about 4% to 23% (5-95%) on their log scale
   delay_strata_sd:
     dist: lognormal
     median: 0.1
     sdlog: 0.5
     layer: delays
-    why: each stratum's static noise on the delay's parameters of about 4% to 23% (5-95%) on their log scale, as the week-to-week jitter
+    why: each stratum's static noise on the delay's parameters of about 4% to 23% (5-95%) on their log scale, as the noise over time
   delay_strata_jitter_sd:
     dist: lognormal
     median: 0.07
     sdlog: 0.5
     layer: delays
-    why: each stratum's own week-to-week noise on the delay's parameters of about 3% to 16% (5-95%) on their log scale
+    why: each stratum's own noise over time on the delay's parameters of about 3% to 16% (5-95%) on their log scale
   delay_change_rho:
     dist: beta
     a: 2.0
@@ -977,12 +1000,34 @@ distributions:
     upper: 1.0
     layer: reporting
     why: shocks away from the ends
-  revise_over:
-    dist: lognormal
-    median: 0.017
-    sdlog: 1.0
+  withdraw_share:
+    dist: beta
+    a: 0.5
+    b: 6.0
+    lower: 0.0
+    upper: 1.0
     layer: reporting
-    why: a few percent of counts reported in error (0.33% to 8.8%, 5-95%); a steady high rate across a stratum is rare (above 0.2 in about 1 in 150 strata), as large over-reporting is the bursts'
+    why: the share of first reports withdrawn over a segment, median 3.9% and up to 28% (95%), above 30% in about 1 in 25 (as Bremen's 22-51% a week); most German strata and BDBV withdraw a few percent
+  withdraw_at:
+    dist: beta
+    a: 1.0
+    b: 1.0
+    lower: 0.0
+    upper: 1.0
+    layer: reporting
+    why: a withdrawal segment may start anywhere in the series
+  withdraw_days:
+    dist: lognormal
+    median: 42.0
+    sdlog: 0.8
+    layer: reporting
+    why: withdrawals over about 11 to 157 days (5-95%), as Bremen's five weeks, the longest to the end of the series
+  noise_days:
+    dist: lognormal
+    median: 7.0
+    sdlog: 0.4
+    layer: observation
+    why: noise by time moves over days to weeks, the sd of its smoothing kernel about 3.6 to 13.5 days (5-95%)
   burst_at:
     dist: beta
     a: 2.0

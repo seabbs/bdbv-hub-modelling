@@ -16,12 +16,21 @@
 
 suppressMessages(library(data.table))
 
-reporting_daily_walk <- function(days, walk) {
-  x <- days / 7
+# The weekly walk read linearly between weeks, then averaged over a
+# Gaussian kernel of sd 3.5 days cut at four sds, on days set by the walk
+# alone (nowcastrenewal.latent.rt.daily_walk).
+reporting_daily_walk <- function(days, walk, scale = 3.5) {
+  n <- length(walk)
+  reach <- ceiling(4 * scale)
+  grid <- 0:(7 * (n - 1) + 2 * reach)
+  x <- grid / 7
   w <- floor(x)
   f <- x - w
-  n <- length(walk)
-  walk[pmin(w + 1, n)] * (1 - f) + walk[pmin(w + 2, n)] * f
+  lin <- walk[pmin(w + 1, n)] * (1 - f) + walk[pmin(w + 2, n)] * f
+  gap <- outer(grid, grid, "-")
+  k <- ifelse(abs(gap) <= 4 * scale, exp(-0.5 * (gap / scale)^2), 0)
+  k <- k / rowSums(k)
+  as.numeric(k %*% lin)[pmin(days, max(grid)) + 1]
 }
 
 reporting_window <- function(first, at, weeks, v) {
@@ -70,11 +79,11 @@ reference_parts <- function(input) {
     obs, by = c("place", "age"), max_delay = D
   )))
   meta <- pobs$metareference[[1]]
-  n_weeks <- max(meta$week)
   day <- as.integer(meta$date - min(meta$date))
-  set(meta, j = "trend", value = meta$week / n_weeks - 0.5)
-  set(meta, j = "step", value = as.numeric(meta$week >= v$step_at * n_weeks))
-  set(meta, j = "periodic", value = sin(2 * pi * meta$week / v$periodic_weeks))
+  last <- max(max(day), 1L)
+  set(meta, j = "trend", value = day / last - 0.5)
+  set(meta, j = "step", value = as.numeric(day >= v$step_at * last))
+  set(meta, j = "periodic", value = sin(2 * pi * day / (7 * v$periodic_weeks)))
   set(meta, j = "walk_daily", value = reporting_daily_walk(day, v$delay_walk))
   set(meta, j = "smooth", value = sin(
     2 * pi * day / v$smooth_period + v$smooth_phase

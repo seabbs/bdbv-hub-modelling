@@ -99,4 +99,5 @@ def test_withdrawal_segments_are_drawn_per_simulation(grid) -> None:
 def test_smooth_noise_time_scale_is_weeks_not_days(grid) -> None:
     d = grid["distributions"]["noise_days"]
     prior = stats.lognorm(d["sdlog"], scale=d["median"])
-    assert 3 < prior.ppf(0.05) and prior.ppf(0.95) < 30
+    assert prior.ppf(0.05) > 3
+    assert prior.ppf(0.95) < 30

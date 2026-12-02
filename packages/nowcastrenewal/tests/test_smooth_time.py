@@ -120,7 +120,7 @@ def test_own_walks_bend_smoothly_not_at_week_starts() -> None:
         change = StructuredChange(
             "c",
             frame,
-            shared=lambda sign: np.zeros(N_DAYS),
+            shared=lambda _sign: np.zeros(N_DAYS),
             own=[(("walk",), {"weeks": 30})] * 3,
             relation="independent",
             rho=0.5,
