@@ -4,7 +4,7 @@ r"""Reproduction number paths for simulated outbreaks, by place and stratum.
 - `RtPath`: a deterministic log R path of one of `KINDS`.
 - `WeeklyNoise`: an AR(1) on the weekly scale, starting at 0 in the
   first week: PyRenew's `WeeklyTemporalProcess` over the shared
-  `NonCentredRandomWalk`, read through a kernel of half a week so it
+  `NonCentredRandomWalk`, read through a kernel of five days so it
   changes a little every day rather than every seventh day.
 - `PlaceRt`: each stratum's log R. Places share a path, follow their own,
   add correlated weekly noise to it or lag it. A slow drift and weekly
@@ -84,9 +84,9 @@ def daily_walk(
 ) -> np.ndarray:
     """Read a weekly walk on `days` (0 the first), smoothly between weeks.
 
-    Linear between the weekly values, then averaged over a kernel of half
-    a week (`smooth.smooth_path`), so the walk bends a little every day
-    rather than every seventh day.
+    Linear between the weekly values, then averaged over a kernel of
+    five days (`smooth.smooth_path`, `smooth.WALK_DAYS`), so the walk
+    bends a little every day rather than every seventh day.
 
     Parameters
     ----------
@@ -261,7 +261,7 @@ class WeeklyNoise(RandomVariable):
     $e_0 = 0$ and $e_w = 0.8 e_{w-1} + \sigma z_w$: PyRenew's
     `WeeklyTemporalProcess` over the shared `NonCentredRandomWalk`, with
     the weeks starting on the first day, held for 7 days and then averaged
-    over a kernel of half a week (`smooth.smooth_path`), so it has no jump
+    over a kernel of five days (`smooth.smooth_path`), so it has no jump
     every seventh day. The standard normals $z$ are the sample site
     `"{noise_name}_z"`.
 
