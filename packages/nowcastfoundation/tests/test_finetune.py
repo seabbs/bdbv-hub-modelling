@@ -310,6 +310,37 @@ def test_blocks_carry_a_parent_that_does_not_sum() -> None:
     assert loose["context"][0, t] > loose["context"][1:3, t].sum()
 
 
+@pytest.mark.parametrize("source", ["daily", "daily+rolling7", "weekly"])
+def test_a_late_country_s_truth_is_read_its_lag_later(source: str) -> None:
+    # A country reported 9 days after its places, past the 3-day truth
+    # delay, is read 9 days later than they are: its truth is theirs,
+    # not zero.
+    counts = _two_places()
+    late = {"parent_lag_days": {"dist": "uniform", "lower": 9, "upper": 9}}
+    places = (NATIONAL, "A", "B")
+    days = [
+        d.date().isoformat() for d in pd.date_range("2026-09-07", "2026-09-23")
+    ]
+    block = training_block(
+        counts,
+        source,
+        places,
+        days,
+        max_lag=2 if source == "weekly" else 12,
+        parent="late_parent",
+        rng=np.random.default_rng(1),
+        parent_draws=late,
+        truth_delay=3,
+    )
+    assert block is not None
+    ahead = block["context"][: block["n_targets"], block["start"] :]
+    seen = np.isfinite(ahead[0])
+    assert seen.any()
+    assert np.array_equal(ahead[0, seen], ahead[1:3, seen].sum(axis=0))
+    if source == "daily+rolling7":
+        assert np.array_equal(ahead[3, seen], ahead[4:6, seen].sum(axis=0))
+
+
 def test_a_late_country_keeps_its_late_reports_in_its_truth() -> None:
     counts = _two_places()
     country = counts.assign(
