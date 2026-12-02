@@ -700,12 +700,12 @@ def draw_values(
     # Ascertainment that changes over time (`ascertainment_*`).
     v.update(_ascertainment_changes(grid, design, n_s, span, rng))
     # Drawn last, so the draws above are unchanged: the time scale of the
-    # smooth noise by time (`noise_days`), and the segment of reference
+    # smooth noise by time (`noise_days`), and the segment of observed
     # days over which reports are withdrawn (`withdrawals`), one for all
     # strata unless each reports on its own.
     v["noise_days"] = ds("noise_days")
     n_seg = n_s if rep == "independent" else 1
-    for name in ("withdraw_at", "withdraw_days"):
+    for name in ("withdraw_at", "withdraw_span"):
         x = np.atleast_1d(ds(name, n_seg))
         v[name] = vec(np.broadcast_to(x, (n_s,)))
     return v
