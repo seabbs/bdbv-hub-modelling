@@ -49,11 +49,7 @@ def _train(tmp_path, gpus):
     uv = tmp_path / "bin" / "uv"
     uv.write_text(UV.replace("LOG", str(log)))
     uv.chmod(0o755)
-    config = {
-        **FT,
-        "runs": {**FT["runs"], "a": {}, "b": {}},
-        "train_runs": ["a", "b"],
-    }
+    config = {**FT, "runs": {"a": {}, "b": {}}, "train_runs": ["a", "b"]}
     targets = [
         f"{tmp_path}/runs/{run}/train/n250/settings.json" for run in "ab"
     ]

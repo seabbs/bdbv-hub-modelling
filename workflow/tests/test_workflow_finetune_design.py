@@ -1,5 +1,4 @@
-"""The workflow's fine-tune settings: 32 cuts a simulation, 6,400
-simulations for the ablations and 8,000 for the fine-tuned model."""
+"""The workflow's fine-tune settings: 8,000 simulations with 32 cuts each."""
 
 import shlex
 import subprocess
@@ -14,9 +13,10 @@ CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
 
 DESIGN = {
     "holdout": 80,
-    "outbreaks": 6400,
+    "outbreaks": 8000,
     # The checkpoints, then the end.
-    "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400],
+    "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000],
+    "note": "8,000 simulations, 32 cuts",
     # The whole horizon, to four weeks ahead.
     "loss_horizon_days": None,
     "quiet_min_cases": 10,
@@ -33,24 +33,16 @@ DESIGN = {
     "by_source_every": 200,
 }
 
-MAIN = {
-    "outbreaks": 8000,
-    # Checkpoints double from 100 to 3,200, then every 1,600 to the end.
-    "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000],
-    "note": "8,000 simulations, 32 cuts",
-}
-"""The fine-tuned model's run (`runs.finetuned`): Sam's decision to train
-the retrain on 8,000 simulations, with the schedule over all 8,000."""
-
 ABLATIONS = ("nobiases", "sameplace", "parentchild", "nodelays")
 
 
 def test_every_setting_trains_on_one_fixed_count():
     # A fixed number of simulations, not a time budget, ending a chunk.
-    assert DESIGN["outbreaks"] == DESIGN["prefixes"][-1] == 6400
-    # Checkpoints double from 100 to 3,200, then 4,800 and the end, each
-    # ending a chunk.
-    assert DESIGN["prefixes"][:-2] == [100 * 2**i for i in range(6)]
+    assert DESIGN["outbreaks"] == DESIGN["prefixes"][-1] == 8000
+    # Checkpoints double from 100 to 3,200, then every 1,600 to the end,
+    # each ending a chunk.
+    assert DESIGN["prefixes"][:6] == [100 * 2**i for i in range(6)]
+    assert DESIGN["prefixes"][5:] == list(range(3200, 8001, 1600))
     assert all(p % DESIGN["chunk"] == 0 for p in DESIGN["prefixes"])
     assert "hours" not in CONFIG["finetune"]
     # The rate falls to zero over the simulations, not a step count.
@@ -62,27 +54,12 @@ def test_finetune_config_is_the_agreed_design(key):
     assert CONFIG["finetune"][key] == DESIGN[key]
 
 
-@pytest.mark.parametrize("key", sorted(MAIN))
-def test_the_main_run_trains_on_8000(key):
-    assert CONFIG["runs"]["finetuned"][key] == MAIN[key]
-
-
-def test_the_main_run_ends_on_its_budget_in_whole_chunks():
-    assert MAIN["outbreaks"] == MAIN["prefixes"][-1]
-    assert MAIN["prefixes"][:6] == [100 * 2**i for i in range(6)]
-    assert all(p % DESIGN["chunk"] == 0 for p in MAIN["prefixes"])
-    # Its first eight checkpoints are the ablations'.
-    assert MAIN["prefixes"][: len(DESIGN["prefixes"])] == DESIGN["prefixes"]
-    # The recipe is otherwise the ablations': the same peak rate.
-    assert set(CONFIG["runs"]["finetuned"]) == set(MAIN)
-
-
-@pytest.mark.parametrize("run", ABLATIONS)
-def test_the_ablations_stay_at_6400(run):
-    entry = CONFIG["runs"][run]
+@pytest.mark.parametrize("run", ["finetuned", *ABLATIONS])
+def test_no_run_trains_for_its_own_length(run):
+    # Every run takes `finetune`'s budget, checkpoints and schedule, so
+    # the fine-tuned model and its ablations compare like for like.
     for key in ("outbreaks", "prefixes", "note", "rounds", "seed_file"):
-        assert key not in entry
-    assert CONFIG["finetune"]["outbreaks"] == 6400
+        assert key not in CONFIG["runs"][run]
 
 
 def test_the_validation_scores_use_the_validation_set():
@@ -110,12 +87,12 @@ def test_a_round_is_800_simulations():
     assert (sim["batches"], sim["batch"]) == (40, 20)
     assert "held_batches" not in sim
     # QC failures are redrawn in their batch, so a round is always 800 and
-    # the grid's training rounds hold the main run's outbreaks exactly.
-    # The runs' rounds are the grid's.
+    # the grid's training rounds hold the run's outbreaks exactly. The
+    # run's rounds are the grid's.
     assert CONFIG["finetune"]["rounds"] is None
     assert CONFIG["finetune"]["validation_round"] is None
     grid = CONFIG["grid_rounds"]
-    assert len(grid["rounds"]) * 800 == MAIN["outbreaks"]
+    assert len(grid["rounds"]) * 800 == CONFIG["finetune"]["outbreaks"]
     assert grid["validation_round"] not in grid["rounds"]
     assert grid["test_round"] not in (
         *grid["rounds"],
@@ -184,8 +161,8 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.holdout == 80
     # The schedule runs over all 8,000 from the first segment.
     assert args.outbreaks == 8000
-    assert args.prefixes == MAIN["prefixes"]
-    assert args.note == MAIN["note"]
+    assert args.prefixes == DESIGN["prefixes"]
+    assert args.note == DESIGN["note"]
     assert not hasattr(args, "stop_from")
     assert args.loss_horizon_days is None
     assert args.quiet_min_cases == 10
@@ -206,28 +183,28 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
 
 
 @pytest.mark.parametrize("run", ABLATIONS)
-def test_an_ablation_s_trainer_gets_6400(tmp_path, run):
+def test_an_ablation_s_trainer_gets_the_same_schedule(tmp_path, run):
     pytest.importorskip("pandas")
     from nowcastfoundation.finetune import stream as fs
 
     args = fs.build_parser().parse_args(_trainer_args(tmp_path, run=run))
     assert args.until == 100
-    assert args.outbreaks == 6400
+    assert args.outbreaks == 8000
     assert args.prefixes == DESIGN["prefixes"]
-    assert args.note == CONFIG["finetune"]["note"]
+    assert args.note == DESIGN["note"]
     assert args.learning_rate == 1e-5
 
 
-def test_the_main_run_s_rate_at_6400_is_a_fifth_of_its_peak():
+def test_the_rate_reaches_zero_at_8000():
     pytest.importorskip("pandas")
     from nowcastfoundation.finetune import stream as fs
 
-    peak = CONFIG["finetune"]["learning_rate"]
-    rate = fs.learning_rate(6400, peak, MAIN["outbreaks"])
-    assert rate == pytest.approx(0.2 * peak)
-    assert fs.learning_rate(MAIN["outbreaks"], peak, MAIN["outbreaks"]) == 0
-    # The ablations anneal at 6,400.
-    assert fs.learning_rate(6400, peak, DESIGN["outbreaks"]) == 0
+    peak = DESIGN["learning_rate"]
+    n = DESIGN["outbreaks"]
+    assert fs.learning_rate(0, peak, n) == peak
+    # A fifth of the peak at 6,400, the last run's end.
+    assert fs.learning_rate(6400, peak, n) == pytest.approx(0.2 * peak)
+    assert fs.learning_rate(n, peak, n) == 0
 
 
 def test_the_loss_horizon_comes_from_the_config(tmp_path):
@@ -287,13 +264,9 @@ def test_a_machine_sets_the_checkpoint_threshold(tmp_path):
 
 
 def test_the_training_rounds_hold_the_run_s_outbreaks_beside_the_test_round():
-    # Ten rounds of 800 for the main run's 8,000 simulations, the first
-    # eight the ablations' 6,400; the paper's test round is never trained
-    # on.
+    # Ten rounds of 800 for 8,000 simulations; the paper's test round is
+    # never trained on.
     grid = CONFIG["grid_rounds"]
-    assert len(grid["rounds"]) * 800 == MAIN["outbreaks"]
-    assert len(grid["rounds"][:8]) * 800 == DESIGN["outbreaks"]
-    assert grid["rounds"][:8] == [34, 35, 36, 37, 39, 40, 41, 42]
-    assert grid["rounds"] == sorted(grid["rounds"])
+    assert len(grid["rounds"]) * 800 == DESIGN["outbreaks"]
     assert grid["test_round"] not in grid["rounds"]
     assert grid["validation_round"] not in grid["rounds"]
