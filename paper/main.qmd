@@ -314,7 +314,7 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 Zero-shot Chronos-2 is used as pretrained, and each fine-tuned model trains LoRA adapters on simulated or real data.
 Each glyph shows the model's input block and attention biases as in Figure 1.
 The fine-tuned model has all attention biases.
-The ablations differ from the fine-tuned model only in their attention biases or delay information (Sensitivity analyses).
+The ablations differ from the fine-tuned model in their attention biases or delay information, and train on the first 6,400 of its {{< meta results.training.simulations >}} simulations (Sensitivity analyses).
 (B) Our two baselines, the random walk nowcast and the three renewal models (Baselines).
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
 The schematics in the inputs show complete counts, the median of the baseline nowcast that starts the random walk nowcast, and the target with its lagged series reported so far.
@@ -329,7 +329,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Evaluation on held-out synthetic data
 
 - **Data splits.**
-  - Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models (@fig-design C).
+  - Fine-tuning optimised the loss on the {{< meta results.training.simulations >}} training simulations (6,400 for the ablations), and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models (@fig-design C).
   - The 800 test simulations scored the final model (Supporting Information, *Grid settings and checks*).
 
 - **Scores.**
@@ -440,6 +440,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We scored the ablations on the held-out test data at the paper run, in the same way as the fine-tuned model.
   - Unlike the other analyses, we also compared them by checkpoint, on validation loss and German development scores, which only guided development (Supporting Information, *Checkpoint curve*).
     The model without delay information was compared by German development scores only, as its validation loss is on complete counts and so not like for like.
+  - The ablations train on 6,400 simulations, the first 6,400 of the fine-tuned model's {{< meta results.training.simulations >}}, with the learning rate falling to zero over their 6,400.
+    They are compared with one another at the same training length, but have trained on fewer simulations than the fine-tuned model.
 
 - **Fine-tuning on real data.**
   - We tested fine-tuning on real data rather than on the simulations every other fine-tuned model uses.
