@@ -56,7 +56,7 @@ promote_branches: [main, next]
 # (`evidence.BIAS_SUBSETS`) join the no-biases comparison.
 comparisons:
   nobiases: nobiases
-  sameplace: sameplace
+  withinplace: withinplace
   parentchild: parentchild
   nodelays: nodelays
 # Further runs with an SI progress figure but no comparison. `realdata`

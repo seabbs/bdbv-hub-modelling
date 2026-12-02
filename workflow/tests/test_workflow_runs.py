@@ -23,7 +23,7 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
     assert list(cfg["runs"]) == [
         "finetuned",
         "nobiases",
-        "sameplace",
+        "withinplace",
         "parentchild",
         "nodelays",
         "realdata",
@@ -58,7 +58,8 @@ def test_the_no_biases_run_is_the_recipe_without_the_attention_biases():
 
 
 @pytest.mark.parametrize(
-    ("name", "pairs"), [("sameplace", "same parts"), ("parentchild", "up down")]
+    ("name", "pairs"),
+    [("withinplace", "delays agg_of"), ("parentchild", "up down")],
 )
 def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
     cfg = runs.load_config()

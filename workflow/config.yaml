@@ -179,15 +179,20 @@ finetune:
 runs:
   # The fine-tuned model.
   finetuned: {}
-  # The recipe without the attention biases (the paper's attention bias
-  # setups, paper/workflow/config.yaml `comparisons`).
+  # The attention bias ablations (the paper's attention bias setups,
+  # paper/workflow/config.yaml `comparisons`). The biases fall in two
+  # families: within a place (delays: a place's daily count and lag rows,
+  # either way round; agg_of: its aggregate row reading them) and between
+  # places (up, down). Each ablation drops all biases or one family.
+  # No biases.
   nobiases: {series_bias: false}
-  # The recipe with only some of the attention biases: the biases within
-  # a place alone (same, and parts: a place's aggregate row reading its
-  # daily count and lag rows), and the parent and child biases alone.
-  sameplace: {bias_pairs: [same, parts]}
+  # The within-place biases alone (no up, down).
+  withinplace: {bias_pairs: [delays, agg_of]}
+  # The parent and child biases alone (no delays, agg_of).
   parentchild: {bias_pairs: [up, down]}
-  # The recipe on complete counts, without delay information.
+  # The recipe on complete counts, without delay information. It has no
+  # lag rows, so its delays bias has no pairs and it learns agg_of, up
+  # and down.
   nodelays: {layout: complete}
   # Chronos-2 fine-tuned on real data alone (`foundation_real`, the SI's
   # "Fine-tuning on real data"): the recipe, layout and attention biases
@@ -219,7 +224,7 @@ runs:
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs: [finetuned, nobiases, sameplace, parentchild, nodelays]
+train_runs: [finetuned, nobiases, withinplace, parentchild, nodelays]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), held-out evaluation, backtests (German, Ebola), hub
@@ -334,7 +339,7 @@ dashboard:
   # A run not named here is "<model> - <its grid> grid".
   run_names:
     nobiases: {variant: no attention biases}
-    sameplace: {variant: same place only}
+    withinplace: {variant: within place only}
     parentchild: {variant: parent and child only}
     nodelays: {paper_model: foundation_complete}
     realdata: {paper_model: foundation_real}
