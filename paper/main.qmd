@@ -79,7 +79,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Most of the currently used foundation models come with tools that allow them to be fine-tuned on new data.
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
-  - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
+  - Several existing methods incorporate domain knowledge using simulated data but all of these approaches use custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned biases to the attention scores, so the model knows which series are related, such as a count and its reporting delays, or a place and the region that contains it [@Woo2024; @Yang2022].
@@ -127,36 +127,45 @@ Teams without the capacity to set up specialist models could also use them direc
 ### Foundation model
 
 - **Choice of model.**
-  - We used Chronos-2 because it scores highly on time series forecasting benchmarks [@Ansari2025; @Aksu2024; @Shchur2025].
-    Infectious disease forecasters already use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - We chose to use Chronos-2 as our target foundation model in this study because it scores highly on time series forecasting benchmarks [@Ansari2025; @Aksu2024; @Shchur2025].
+  - In addition, infectious disease forecasters already commonly use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - It is also one of few currently available foundation time series models with all of the features we need for this work.
   - It forecasts several series jointly and uses covariates, both past values and values known over the forecast horizon.
-    It produces probabilistic forecasts as quantiles [@Ansari2025].
-  - It supports fine-tuning [@chronos_forecasting], and fine-tuning has improved the forecasts of earlier Chronos models [@Ansari2024].
+  - It can also produce probabilistic forecasts as quantiles [@Ansari2025].
+  - Finally, it supports fine-tuning [@chronos_forecasting], and fine-tuning has been shown to improve the forecasts of earlier Chronos models [@Ansari2024].
 
 - **Architecture.**
   - Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
-  - It scales each series by the mean and standard deviation of its history and applies the inverse hyperbolic sine.
-    It then splits the series into patches of consecutive steps, which are the units that the model processes [@Ansari2025].
-  - It has attention layers that update what the model has learned about each patch as a weighted mix of other patches, giving more weight to patches that it finds relevant [@Vaswani2017].
-  - Time attention mixes patches along one series across time, using the series' own past to forecast its future [@Ansari2025].
-  - Group attention mixes the series of a group, using what the other series in its group are doing at the same time step to inform its forecast [@Ansari2025].
-  - Key references: [@Ansari2025; @Vaswani2017].
-
-- **Groups and covariates.**
-  - A group can be a set of related series.
-    These can be series the model is forecasting, and series whose future values are already known and given to the model (for example, known future covariates) [@Ansari2025].
+  - It scales each series by the mean and standard deviation of its history, so that series of very different sizes share one scale.
+    It then applies the inverse hyperbolic sine, which grows like a logarithm for large values but is defined at zero, so a few large values do not dominate [@Ansari2025].
+  - It splits each scaled series into patches of consecutive steps and maps each patch to a vector, its embedding.
+    Patches capture local shape and shorten the sequence the model attends over, so it can use longer histories at the same cost [@Ansari2025].
+  - The inputs form a grid, with one row per series and one column per patch position in time.
+    Time is the position of a patch along its series.
+    A group is a set of related series that the model forecasts together, such as the counts of a place at each reporting delay.
+  - An attention layer updates each patch's embedding as a weighted average of the embeddings of other patches [@Vaswani2017].
+    The weights come from comparing learned projections of the patches, normalised to sum to one, so the model gives more weight to the patches it finds relevant.
+  - Time attention mixes the patches of one series across time, using the series' own past to forecast its future.
+    Group attention mixes the patches of a group's series at the same time, using what the other series are doing to inform each forecast.
+    Each layer applies time attention and then group attention [@Ansari2025].
   - Group attention has no positional or identity embedding for series, as series in a group have no natural order [@Ansari2025].
-  - Covariates enter as further series of the group.
-    Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing [@Ansari2025].
-  - The model infers the forecasting setup, and how the series in a group relate, from these inputs and their context.
+  - Covariates are supported as further series of the group.
+    Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing.
     The loss counts only the targets [@Ansari2025].
+  - This set-up aims to let the model infer the structure of the forecasting problem from the series themselves, including which series are targets, which have known future values and how the series relate [@Ansari2025].
   - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
-  - Chronos-2 improves its forecasts when given related series, though the authors note that the gains from modelling series jointly can be limited [@Ansari2025].
+  - In the Chronos-2 paper, giving the model related series and covariates improved its forecasts over forecasting each series alone, which supports this design, though the authors note that the gains can be limited [@Ansari2025].
 
-- **Outputs.**
-  - Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
-  - In our analysis, where we need trajectories, we interpolate these quantiles and draw samples (@fig-pipeline E).
-    The interpolated quantile function is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
+- **Software.**
+  - We ran Chronos-2 with chronos-forecasting 2.3.2, the Python package for the Chronos models, on PyTorch [@chronos_forecasting; @Paszke2019].
+  - By default Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
+    chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
+
+- **Trajectories.**
+  - Chronos-2 gives quantiles for each series and step separately, not sample trajectories, so its output does not say how series and steps move together.
+  - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
+  - A copula joins the draws across series and steps (@fig-pipeline E).
+    At each forecast we pick a Gaussian copula fitted to the model's past errors over the last 14, 28 or 56 days, the Schaake shuffle, or comonotone draws, by the energy score of each on forecasts at earlier releases [@Clark2004; @Schefzik2013; @gneitingStrictlyProperScoring2007].
 
 ### Model inputs
 
