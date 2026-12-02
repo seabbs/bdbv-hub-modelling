@@ -21,7 +21,7 @@ import pandas as pd
 from nowcastutils.dates import epiweek_end
 from nowcastutils.releases import release_cutoff
 
-from ..bvd import MODEL_ROW_COLUMNS, rt_series, series_rows
+from ..bvd import MODEL_ROW_COLUMNS, Z90, rt_series, series_rows
 from ..components.mixing import distance_kernel, great_circle_km
 from .model import (
     MAIN,
@@ -150,8 +150,6 @@ gives 0. On the log scale 0.05 is about 5% in Rt, before the SD
 inflation (`ModelConfig.bvd_sd_inflation`) widens it. It is set by that
 judgement and is not tuned on scores.
 """
-Z90 = 1.6448536
-"""Standard normal 95% quantile, to turn a 90% interval into an SD."""
 
 
 def bvd_rows(
@@ -238,11 +236,8 @@ def bvd_inputs(
 ) -> dict[str, Any] | None:
     """Map tidy BVD rows onto the modelled provinces and weeks.
 
-    Each row is a summary on its `date` (`as_of` for rows with no
-    `date`). Rows are grouped by group and by week of the model axis,
-    and the log-scale values and SDs of the days in a week are averaged,
-    so each group has one term per week of BVDOutbreakSize's Rt series.
-    Days before `start` are dropped. Groups with no modelled member are
+    One term per group and model week, with the log-scale values and SDs
+    of the days in the week averaged. Groups with no modelled member are
     dropped. Leaving a province out drops the national term and its
     patch, since both carry its data.
 

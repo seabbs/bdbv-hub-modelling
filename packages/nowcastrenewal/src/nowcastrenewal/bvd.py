@@ -895,17 +895,32 @@ def rt_series(timeseries: pd.DataFrame, as_of: dt.date | str) -> pd.DataFrame:
     )
 
 
+def _spread(
+    row: Mapping[Any, Any], own: pd.DataFrame, nat: pd.DataFrame
+) -> pd.DataFrame:
+    both = own.merge(nat, on="date", suffixes=("", "_ref"))
+    return pd.DataFrame(
+        {
+            "group": row["group"],
+            "members": row["members"],
+            "as_of": row["as_of"],
+            "date": both["date"],
+            "log_mean": both["log_mean"],
+            "log_sd": both["log_sd"],
+            "ref_log_mean": both["log_mean_ref"],
+            "ref_log_sd": both["log_sd_ref"],
+        }
+    )
+
+
 def series_rows(
     rows: pd.DataFrame, series: pd.DataFrame | None
 ) -> pd.DataFrame:
     """Spread the rows of the BVD term over every day of the Rt series.
 
-    The national row becomes one row per day of the national series. A
-    patch row becomes one row per day of its first member's series (the
-    members of a pooled patch share one Rt), each with the national
+    Each group gets one row per day of its series, with the national
     series of that day as its reference. A row with no series of its
-    own, or every row if there is no national series, is kept as it is,
-    on its `date`.
+    own, or every row if there is no national series, is kept as it is.
 
     Parameters
     ----------
@@ -927,29 +942,14 @@ def series_rows(
         return rows
     out = []
     for row in rows.to_dict("records"):
-        if row["group"] == "national":
-            code = NATIONAL_CODE
-        else:
-            code = str(row["members"]).split(";")[0]
-        own = series.loc[series["location"] == code, cols]
-        if own.empty:
-            out.append(pd.DataFrame([row]))
-            continue
-        both = own.merge(nat, on="date", suffixes=("", "_ref"))
-        out.append(
-            pd.DataFrame(
-                {
-                    "group": row["group"],
-                    "members": row["members"],
-                    "as_of": row["as_of"],
-                    "date": both["date"],
-                    "log_mean": both["log_mean"],
-                    "log_sd": both["log_sd"],
-                    "ref_log_mean": both["log_mean_ref"],
-                    "ref_log_sd": both["log_sd_ref"],
-                }
-            )
+        # Members of a pooled patch share one Rt, so the first stands in.
+        code = (
+            NATIONAL_CODE
+            if row["group"] == "national"
+            else str(row["members"]).split(";")[0]
         )
+        own = series.loc[series["location"] == code, cols]
+        out.append(pd.DataFrame([row]) if own.empty else _spread(row, own, nat))
     return pd.concat(out, ignore_index=True).loc[:, list(MODEL_ROW_COLUMNS)]
 
 
@@ -964,6 +964,12 @@ MODEL_ROW_COLUMNS: Final = (
     "ref_log_sd",
 )
 """Columns of `model_rows`, as `nowcastrenewal.model.inputs.bvd_rows`."""
+
+
+def national_summary(release: BvdRelease) -> tuple[float, float]:
+    """Return the mean and SD of a release's national log `R_T` draws."""
+    log_rt = release.national_log_rt
+    return float(log_rt.mean()), float(log_rt.std(ddof=1))
 
 
 def model_rows(release: BvdRelease) -> pd.DataFrame:
@@ -1006,23 +1012,6 @@ def model_rows(release: BvdRelease) -> pd.DataFrame:
         )
     out = pd.DataFrame(rows, columns=list(MODEL_ROW_COLUMNS))
     return series_rows(out, release.rt_series)
-
-
-def national_summary(release: BvdRelease) -> tuple[float, float]:
-    """Return the mean and SD of a release's national log `R_T` draws.
-
-    Parameters
-    ----------
-    release : BvdRelease
-        From `load_release`.
-
-    Returns
-    -------
-    tuple of float
-        The mean and SD, at the release's `as_of`.
-    """
-    log_rt = release.national_log_rt
-    return float(log_rt.mean()), float(log_rt.std(ddof=1))
 
 
 def bvd_for_vintage(

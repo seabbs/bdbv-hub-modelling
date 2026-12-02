@@ -114,5 +114,7 @@ def test_a_term_with_no_infections_is_masked_out():
     with numpyro.handlers.trace() as tr, numpyro.handlers.seed(rng_seed=0):
         obs(rt=jnp.ones((14, 2)), infections=infections, n_init=0)
     site = tr["bvd_rt_obs"]
-    assert site["fn"]._mask.tolist() == [False, True]
+    log_prob = site["fn"].log_prob(site["value"])
+    assert float(log_prob[0]) == 0.0
+    assert float(log_prob[1]) != 0.0
     assert jnp.isfinite(tr["bvd_log_rt_model"]["value"]).all()

@@ -373,8 +373,12 @@ def test_bvd_zone_rt_becomes_one_term_per_fitted_zone(tmp_path: Path) -> None:
     assert groups[0] == [True, True, True]
     assert groups[-1] == [False, True, False]
     assert out["kinds"][-1] == 1
-    # Every term has its week, the zone terms included.
+    # Zone terms sit in the week of as_of, beside the national and patch
+    # terms of that week.
+    week = 60 // 7
     assert out["weeks"].shape == out["kinds"].shape
+    assert out["weeks"][-1] == week
+    assert out["weeks"][0] == week
 
     # A release with no zone file (404): no zone terms.
     def missing(url: str) -> bytes:
