@@ -54,7 +54,7 @@ Chronos-2's group attention has no notion of which series is which, so on its ow
 
 - We add three learned biases to Chronos-2's group-attention scores (@tbl-attention-biases).
 - They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model [@Yang2022].
-- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$, both falling linearly to zero over the run's simulations, {{< meta results.training.simulations >}} for the fine-tuned model and 6,400 for the ablations.
+- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$, both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
@@ -340,7 +340,7 @@ where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a
 $$
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
 $$
-where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's run and 6,400 in the ablations', $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
+where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablations' runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
 - $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
 - On our GPU the forward pass runs in fp16 autocast with a gradient scaler, while the LoRA and bias weights, their gradients and the loss stay in fp32.
@@ -367,8 +367,7 @@ Each simulation gives one observation draw, cut at 32 cut-offs, one drawn at ran
 Each block has up to 364 steps of context, and its prediction length is its nowcast steps and the steps to the end of the fourth week after the cut-off's week, rounded up to whole output patches of 16 steps.
 A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off.
 Each day counts once, at its latest report, in the block's busiest level.
-We train the fine-tuned model on {{< meta results.training.simulations >}} simulations drawn from the grid, with checkpoints at {{< meta results.training.checkpoints >}}.
-The ablations train on the first 6,400 of them, with the checkpoints up to 6,400.
+We train on {{< meta results.training.simulations >}} simulations drawn from the grid, with checkpoints at {{< meta results.training.checkpoints >}}.
 
 ::: {#tbl-block-layouts}
 | Layout | Share of blocks |

@@ -289,10 +289,9 @@ Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `f
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 
-A run validates on round 33, trains on rounds 34 to 37 and 39 to 44 in that order and tests on round 38 (`grid_rounds`).
-An ablation's budget is 6,400 simulations, the first eight training rounds, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800 and 6400 (`finetune.prefixes`).
-The fine-tuned model's run (`runs.finetuned`) trains on all ten rounds, 8,000 simulations, with checkpoints after these and 8000.
-Each run's learning rate falls linearly to zero over its own budget (`outbreaks`) from the first step.
+A run validates on round 33, trains on rounds 34 to 37 and 39 to 44 and tests on round 38 (`grid_rounds`).
+Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
+Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
 Each segment resumes from the state saved with the one before, so the segments together match a run that never stopped.
 Every run trains to its full budget, then reports the checkpoint with the lowest held-out loss (`select_checkpoint`).
