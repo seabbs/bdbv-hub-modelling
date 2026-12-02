@@ -303,7 +303,7 @@ ft_check:
   shards: 6
 
 ebola_dev:
-  # The Ebola development rounds (workflow/README.md, rules/ebola.smk):
+  # The Ebola hub rounds (workflow/README.md, rules/ebola.smk):
   # the reference models, the one the skills are scaled to, and the
   # dashboard's unit folder (its `ebola` dataset reads the same one).
   unit: &ebola_unit ebola-hub
@@ -378,19 +378,18 @@ dashboard:
   exclude: {hashes: []}
   # The checkpoint scores' rule shown.
   rule: own-quantile-wis_crps-1000-common
-  # Not shown: the German held-out half, the Ebola test part and the
-  # grid's test round, which are held out of model development. Every
-  # Ebola hub round so far is development and shown beside Germany.
+  # Not shown: the German held-out half and the grid's test round, which
+  # are held out of model development. Every Ebola hub round is shown
+  # beside Germany.
   # Datasets and score studies by key; mailbox lines matching `mail`.
   held_out:
     datasets: []
     studies: []
     mail: ""
     # A dataset's held-out half, from its German config's split date: no
-    # nowcast date on or after it is read. Ebola's is the first release
-    # feeding the round `heldout.ebola_from` names, when set
-    # (flowlib.dashboard.context). The grid's test round
-    # (`grid_rounds.test_round`) is never listed with the simulations.
+    # nowcast date on or after it is read (flowlib.dashboard.context).
+    # The grid's test round (`grid_rounds.test_round`) is never listed
+    # with the simulations.
     from: {germany: packages/nowcastgermany/config/germany.toml}
   # Mailbox lines shown (a regular expression).
   mail_filter: "slots|ckpt-scores|fm-finetune|sim round|workflow:"

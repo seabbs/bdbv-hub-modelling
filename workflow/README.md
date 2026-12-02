@@ -337,7 +337,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).
 - `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the held-out simulations. It never stops training.
-- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`), the Ebola development rounds (`rules/ebola.smk`) and BDBV check pages (`ft_check_page`).
+- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`), the Ebola hub rounds (`rules/ebola.smk`) and BDBV check pages (`ft_check_page`).
 
 </details>
 
@@ -364,9 +364,9 @@ Every earlier German date trains, with its target cells on the days the validati
 
 - `realdata_blocks_germany`: the German triangle as available on the last day of the development half (2022-02-09), changes after 80 days left out. Each nowcast date whose truth is at least 40 days old by then (2021-04-20 to 2021-12-03) gives its two German tasks (Germany with its states, Germany with its age groups), as the benchmark builds them (`nowcastgermany.finetune_blocks --realdata`, `<run>/real/germany.pkl`). The window is `[realdata_germany]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
-- `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), fetched at its pinned commit and checked against its SHA-256 (`sierra_leone_linelist`). Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
+- `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), committed in `data/sierra-leone-ebola/` with its licence and checked against its SHA-256. Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's held-out loss.
-- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German, BDBV and Sierra Leone data (`germany_triangle`, `hub_data`, `sierra_leone_linelist` fetch them).
+- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
 
@@ -449,11 +449,10 @@ Hub reports are not part of `all`.
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
 
-### Ebola development rounds (`rules/ebola.smk`)
+### Ebola hub rounds (`rules/ebola.smk`)
 
-`finetune` scores the Ebola hub's development rounds as it scores the German development half (`bdbvhub.devunit`).
-Every hub round so far is development.
-The test part, from the round `heldout.ebola_from` names in paper/workflow/config.yaml, is never forecast, scored or shown (`--before`).
+`finetune` scores every Ebola hub round as it scores the German development half (`bdbvhub.devunit`).
+No round is held out: the paper's prospective rounds, from `ebola.prospective_from` in paper/workflow/config.yaml, are forecast, scored and shown too.
 
 - `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-2 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
   Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.

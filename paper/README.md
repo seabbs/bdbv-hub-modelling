@@ -66,10 +66,10 @@ The long table every study writes is in [`schema.md`](schema.md).
 <details>
 <summary>The targets</summary>
 
-- `development`: the development synthetic seeds, the German first half and the Ebola rounds before `heldout.ebola_from`, every round while it is unset.
+- `development`: the development synthetic seeds, the German first half and every Ebola round.
   It never reads the held-out data.
-- `paper`: the held-out synthetic seeds, both German halves, split at `heldout.germany_from`, and every Ebola round, split at `heldout.ebola_from`.
-  It refuses the Ebola study while `heldout.ebola_from` is unset.
+- `paper`: the held-out synthetic seeds, both German halves, split at `heldout.germany_from`, and every Ebola round.
+- Both split the Ebola rounds at `ebola.prospective_from`, the fine-tuned model's first hub submission, into retrospective and prospective rounds.
 - `render`: renders `main.qmd` and `si.qmd` from the run set by `render` in [`workflow/config.yaml`](workflow/config.yaml), `development` by default, running it first if it has not been published.
   After a paper run, use `task render -- --config render=paper`.
 
@@ -83,13 +83,12 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 
 - BDBV (Ebola) data up to now are used in development: the workflow's BDBV check scores each released fine-tuned checkpoint on the BDBV releases (`ft_check_released`), and the real-data run trains on them (`realdata_blocks_bdbv`).
   We did not tune the training grid, recipe or settings on BDBV scores.
-  The Ebola test rounds start at the fine-tuned model's first hub submission, `heldout.ebola_from`, unset until then; every earlier round is development data.
-  They are not blind.
+  No Ebola round is held out: the prospective rounds, from the fine-tuned model's first hub submission (`ebola.prospective_from`), are real-time submissions, not blind.
   We knew the structure of the data and its challenges (weekly releases, reporting delays, downward revisions, sparse zones) from submitting other models to the hub, and this informed the simulation design.
 - The held-out synthetic seeds and the first held-out German date are the `heldout` block of the config.
   A development run gets neither ([`paperpipe/config.py`](paperpipe/config.py)).
 - The German held-out benchmark rule runs only for the `paper` target.
-- The `table` rule fails if a development forecast table holds a held-out seed, a German date or an Ebola round from `heldout.ebola_from`.
+- The `table` rule fails if a development forecast table holds a held-out seed or a German held-out date.
 - The paper hides a study's results when the run has none, which needs Quarto 1.4 or later (`when-meta`).
 - The text quotes workflow numbers (`{{< meta ... >}}`) only for development and validation results: the synthetic study, the German development period, the checkpoint curves and the ablations.
   Held-out numbers outside the hidden sections stay `[X]` until the paper run.

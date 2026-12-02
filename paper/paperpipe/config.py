@@ -1,16 +1,15 @@
 """Run settings of the workflow, and the guard that keeps held-out data out.
 
 The workflow config (`workflow/config.yaml`) names the held-out sets in its
-`heldout` block: the German nowcast dates from `germany_from` on, the
-Ebola rounds from `ebola_from` on (the fine-tuned model's first hub
-submission, unset until then), and the synthetic outbreaks of
-`synthetic_seeds`. `run_settings` turns the config into the settings of
-one run. A `development` run gets the development seeds, only the
-German dates before `germany_from` and the Ebola rounds before
-`ebola_from` (every round while it is unset).
-A `paper` run gets the held-out seeds and every date, split at
-`germany_from` and `ebola_from`; `check_ebola_start` refuses its Ebola
-study while `ebola_from` is unset.
+`heldout` block: the German nowcast dates from `germany_from` on and the
+synthetic outbreaks of `synthetic_seeds`. `run_settings` turns the config
+into the settings of one run. A `development` run gets the development
+seeds and only the German dates before `germany_from`. A `paper` run gets
+the held-out seeds and every date, split at `germany_from`.
+No Ebola round is held out. Every run has every round, split at
+`ebola.prospective_from`, the fine-tuned model's first hub submission,
+into the retrospective rounds before it and the prospective rounds from
+it.
 `check_no_heldout` fails if a development forecast table holds held-out
 rows.
 """
@@ -28,7 +27,6 @@ import pandas as pd
 __all__ = [
     "MODES",
     "RunSettings",
-    "check_ebola_start",
     "check_no_heldout",
     "check_no_heldout_releases",
     "keep_finetuned",
@@ -65,17 +63,10 @@ class RunSettings:
         Seeds a development run must not use.
     heldout_from : pandas.Timestamp
         First held-out German nowcast date.
-    ebola_before : pandas.Timestamp or None
-        Ebola rounds and release-backtest origins are kept before this
-        date. None keeps every round.
     ebola_split : pandas.Timestamp or None
-        First Ebola test round, to split scores into the retrospective
-        development rounds before it and the prospective rounds from it.
-        None when the run has only the development part, or the start is
-        unset.
-    ebola_from : pandas.Timestamp or None
-        First Ebola test round, the fine-tuned model's first hub
-        submission. None until it is set.
+        First prospective Ebola round, the fine-tuned model's first hub
+        submission, to split scores into the retrospective rounds before
+        it and the prospective rounds from it. None while unset.
     """
 
     mode: str
@@ -84,9 +75,7 @@ class RunSettings:
     germany_split: pd.Timestamp | None
     heldout_seeds: tuple[int, ...]
     heldout_from: pd.Timestamp
-    ebola_before: pd.Timestamp | None
     ebola_split: pd.Timestamp | None
-    ebola_from: pd.Timestamp | None
 
 
 def _entry(block: Mapping[str, Any], name: str, key: str) -> Any:
@@ -124,8 +113,8 @@ def run_settings(config: Mapping[str, Any], mode: str) -> RunSettings:
         int(s) for s in _entry(held, "heldout", "synthetic_seeds")
     )
     held_from = pd.Timestamp(_entry(held, "heldout", "germany_from"))
-    start = _entry(held, "heldout", "ebola_from")
-    ebola_from = None if start is None else pd.Timestamp(start)
+    start = (config.get("ebola") or {}).get("prospective_from")
+    ebola_split = None if start is None else pd.Timestamp(start)
     dev_seeds = tuple(
         int(s) for s in _entry(dev, "development", "synthetic_seeds")
     )
@@ -143,9 +132,7 @@ def run_settings(config: Mapping[str, Any], mode: str) -> RunSettings:
             None,
             held_seeds,
             held_from,
-            ebola_from,
-            None,
-            ebola_from,
+            ebola_split,
         )
     return RunSettings(
         mode,
@@ -154,9 +141,7 @@ def run_settings(config: Mapping[str, Any], mode: str) -> RunSettings:
         held_from,
         held_seeds,
         held_from,
-        None,
-        ebola_from,
-        ebola_from,
+        ebola_split,
     )
 
 
@@ -168,20 +153,6 @@ def run_studies(studies: Sequence[str], mode: str) -> tuple[str, ...]:
     if mode not in MODES:
         raise ValueError(f"Unknown mode {mode!r}; use one of {MODES}.")
     return tuple(studies)
-
-
-def check_ebola_start(settings: RunSettings) -> None:
-    """Raise if a paper run's Ebola study has no test start.
-
-    The Ebola test part starts with the fine-tuned model's first hub
-    submission, `heldout.ebola_from`, which is unset until then.
-    """
-    if settings.mode == "paper" and settings.ebola_from is None:
-        raise ValueError(
-            "The paper run needs `heldout.ebola_from`, the fine-tuned "
-            "model's first Ebola hub submission, to score the Ebola test "
-            "part; it is unset."
-        )
 
 
 def synthetic_location(seed: int, name: str) -> str:
@@ -260,8 +231,8 @@ def check_no_heldout(forecasts: pd.DataFrame, settings: RunSettings) -> None:
     Raises
     ------
     ValueError
-        If a German or Ebola origin is on or after its held-out date, or
-        a synthetic location comes from a held-out seed.
+        If a German origin is on or after its held-out date, or a
+        synthetic location comes from a held-out seed.
     """
     if settings.mode != "development":
         return
@@ -274,16 +245,6 @@ def check_no_heldout(forecasts: pd.DataFrame, settings: RunSettings) -> None:
             f"{len(late)} German rows are from held-out dates "
             f"(from {settings.heldout_from:%Y-%m-%d})."
         )
-    if settings.ebola_from is not None:
-        ebola = forecasts.loc[forecasts["study"] == "ebola"]
-        late = ebola.loc[
-            pd.to_datetime(ebola["origin_date"]) >= settings.ebola_from
-        ]
-        if not late.empty:
-            raise ValueError(
-                f"{len(late)} Ebola rows are from held-out rounds "
-                f"(from {settings.ebola_from:%Y-%m-%d})."
-            )
     synthetic = forecasts.loc[forecasts["study"] == "synthetic"]
     seeds = synthetic["location"].map(seed_of)
     bad = sorted(set(seeds.dropna().astype(int)) & set(settings.heldout_seeds))

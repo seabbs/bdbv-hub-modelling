@@ -161,7 +161,6 @@ def _forecasts(a: argparse.Namespace) -> None:
         source=read_meta(a.meta)["source"],
         with_hub=bool(read_meta(a.meta).get("with_hub", False)),
         split=_date(a.split),
-        finetuned_from=_date(a.finetuned_from),
     )
     _write(fc, a.out)
 
@@ -217,7 +216,6 @@ def _figures(a: argparse.Namespace) -> None:
         nowcasts=config["nowcasts"],
         baseline=baseline_of(read_meta(a.meta)),
         held_out_run=a.mode == "paper",
-        prospective=_date(config["heldout"].get("ebola_from")),
         development=development or None,
     )
 
@@ -454,7 +452,6 @@ def _limits(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ebola-draws-models", nargs="*", default=[])
     p.add_argument("--round-releases", type=Path, default=None)
     p.add_argument("--submission-ledger", type=Path, default=None)
-    p.add_argument("--finetuned-from", default=None)
 
 
 def _outputs(p: argparse.ArgumentParser) -> None:
