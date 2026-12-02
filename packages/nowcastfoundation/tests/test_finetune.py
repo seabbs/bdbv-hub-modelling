@@ -181,11 +181,85 @@ def test_regions_of_places_total_their_places_exactly() -> None:
 
 
 def test_block_of_places_with_no_release_rows_is_none() -> None:
-    # Only place A had cases, so its releases hold the country alone.
+    # Only place A had cases, so B has no release rows.
     counts = _counts().query("location == 'A'")
     cutoffs = ["2026-10-17", "2026-10-24"]
-    assert training_block(counts, "daily", ("A",), cutoffs, max_lag=3) is None
     assert training_block(counts, "daily", ("B",), cutoffs, max_lag=3) is None
+
+
+@pytest.mark.parametrize("source", ["daily", "weekly", "daily+rolling7"])
+def test_the_one_place_with_cases_is_its_country(source: str) -> None:
+    # A system of places A and B where only A had cases: A is the country
+    # and B is zero, in the context and the truth ahead.
+    counts = _counts().query("location == 'A'")
+    cutoffs = ["2026-10-07", "2026-10-14"]
+    block = training_block(
+        counts,
+        source,
+        (NATIONAL, "A", "B"),
+        cutoffs,
+        max_lag=1,
+        truth_delay=2,
+    )
+    assert block is not None
+    target = block["context"][:3]
+    seen = np.isfinite(target[0])
+    assert target[0, seen].sum() > 0
+    np.testing.assert_array_equal(target[1, seen], target[0, seen])
+    np.testing.assert_array_equal(target[2, seen], 0)
+
+
+@pytest.mark.parametrize(
+    ("leaves", "totals", "with_cases"),
+    [
+        # Places nested in regions: only R1-P01 had cases.
+        (("R1-P01", "R1-P02"), ("R1",), {NATIONAL, "R1-P01", "R1"}),
+        # A place by age: only P1-A1 had cases.
+        (
+            ("P1-A1", "P1-A2"),
+            ("P1", "A1", "A2"),
+            {NATIONAL, "P1-A1", "P1", "A1"},
+        ),
+    ],
+)
+def test_the_one_stratum_with_cases_and_its_totals_are_its_country(
+    leaves: tuple[str, str], totals: tuple[str, ...], with_cases: set[str]
+) -> None:
+    counts = _counts().query("location == 'A'")
+    counts = counts.assign(location=leaves[0])
+    places = (NATIONAL, *totals, *leaves)
+    block = training_block(
+        counts,
+        "daily",
+        places,
+        ["2026-10-07", "2026-10-14"],
+        max_lag=1,
+        totals=True,
+        truth_delay=2,
+    )
+    assert block is not None
+    target = block["context"][: len(places)]
+    seen = np.isfinite(target[0])
+    assert target[0, seen].sum() > 0
+    for row, place in zip(target, places, strict=True):
+        expected = target[0, seen] if place in with_cases else 0
+        np.testing.assert_array_equal(row[seen], expected)
+
+
+def test_one_place_system_country_block_is_as_its_counts() -> None:
+    # A system of one place: its block is the country alone, the same
+    # whether its counts are named after the place or the country.
+    counts = _counts().query("location == 'A'")
+    cutoffs = ["2026-10-07", "2026-10-14"]
+    blocks = [
+        training_block(
+            frame, "daily", (NATIONAL,), cutoffs, max_lag=1, truth_delay=2
+        )
+        for frame in (counts, counts.assign(location=NATIONAL))
+    ]
+    assert blocks[0] is not None
+    assert blocks[1] is not None
+    np.testing.assert_array_equal(blocks[0]["context"], blocks[1]["context"])
 
 
 def _longer_counts() -> pd.DataFrame:
@@ -269,14 +343,6 @@ def test_a_parent_need_not_be_the_sum_of_its_children() -> None:
     places, total = country_counts(counts, "unallocated", rng)
     assert total.equals(counts)
     assert 0 < places["count"].sum() < counts["count"].sum()
-    # The country reported through its own, later stream.
-    places, total = country_counts(counts, "late_parent", rng)
-    assert places.equals(counts)
-    lag = pd.to_datetime(total["report_date"]) - pd.to_datetime(
-        counts["report_date"]
-    )
-    assert lag.nunique() == 1
-    assert lag.iloc[0] > pd.Timedelta(0)
 
 
 def test_unallocated_cases_thin_revisions_that_remove_reports() -> None:
@@ -611,34 +677,6 @@ def test_non_summing_parents_draw_from_named_distributions() -> None:
         draw_named({"dist": "gamma"}, rng)
 
 
-def test_a_late_parent_lags_by_its_drawn_days() -> None:
-    from nowcastfoundation.finetune import country_counts
-
-    counts = _two_places()
-    draws = {
-        "unallocated_share": {
-            "dist": "beta",
-            "a": 3,
-            "b": 14,
-            "lower": 0,
-            "upper": 1,
-        },
-        "parent_lag_days": {"dist": "lognormal", "median": 7, "sdlog": 0.4},
-    }
-    lags = []
-    for seed in range(40):
-        rng = np.random.default_rng(seed)
-        _, total = country_counts(counts, "late_parent", rng, draws)
-        lag = pd.to_datetime(total["report_date"]) - pd.to_datetime(
-            counts["report_date"]
-        )
-        assert lag.nunique() == 1
-        lags.append(lag.iloc[0].days)
-    # Whole days, at least one, around the median of 7.
-    assert min(lags) >= 1
-    assert 5 <= np.median(lags) <= 9
-
-
 def test_unallocated_thinning_keeps_each_cumulative_within_the_country() -> (
     None
 ):
@@ -684,3 +722,22 @@ def test_a_delay_quantile_is_the_first_delay_reaching_the_share() -> None:
     assert delay_quantile(by_delay, 0.8) == 3
     assert delay_quantile(by_delay, 0.99) == 9
     assert np.isnan(delay_quantile(by_delay * 0, 0.5))
+
+
+def test_a_country_is_its_places_sum_or_has_unallocated_cases() -> None:
+    # No data report a country later than its places, so a country is
+    # their exact sum or holds cases with no place, and nothing else.
+    from nowcastfoundation.finetune import PARENTS, country_counts
+
+    counts = _two_places()
+    for parent in PARENTS:
+        rng = np.random.default_rng(1)
+        places, country = country_counts(counts, parent, rng)
+        # Reported on the same days as its places, never later.
+        assert places["report_date"].equals(country["report_date"])
+        if parent == "exact":
+            assert places.equals(country)
+        else:
+            assert places["count"].sum() < country["count"].sum()
+    with pytest.raises(ValueError, match="late_parent"):
+        country_counts(counts, "late_parent", np.random.default_rng(1))
