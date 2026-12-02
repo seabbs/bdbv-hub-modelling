@@ -57,11 +57,13 @@ def releases(
     """Return the hub target of each release of a simulated outbreak.
 
     A release with cut-off $c$ counts every case reported by $c$. The
-    country is the sum of the places, and a single place is the country.
-    With `totals`, a place `P` whose strata are `P-<stratum>` also has its
-    own total, as a province has the total of its zones, and an age group
-    `A<k>` has its total across places. Every total is summed from the
-    same counts, by onset and report date.
+    country is the sum of the places. Each place in `counts` also has its
+    own rows, so a system with cases in only one of its places has that
+    place's counts as well as the country's. With `totals`, a place `P`
+    whose strata are `P-<stratum>` also has its own total, as a province
+    has the total of its zones, and an age group `A<k>` has its total
+    across places. Every total is summed from the same counts, by onset
+    and report date.
 
     Parameters
     ----------
@@ -96,18 +98,16 @@ def releases(
     country = dated(counts if country is None else country).assign(
         location=NATIONAL
     )
-    if len(counts["location"].unique()) > 1:
-        frames = [country, counts]
-        if totals:
-            parts = counts["location"].str.split("-")
-            nested = counts["location"].str.contains("-")
-            frames.append(counts.loc[nested].assign(location=parts.str[0]))
-            # Strata that are age groups also total across places.
-            ages = nested & parts.str[1].str.fullmatch(r"A\d+").fillna(False)
-            frames.append(counts.loc[ages].assign(location=parts.str[1]))
-        counts = pd.concat(frames, ignore_index=True)
-    else:
-        counts = country
+    counts = counts.loc[counts["location"] != NATIONAL]
+    frames = [country, counts]
+    if totals:
+        parts = counts["location"].str.split("-")
+        nested = counts["location"].str.contains("-")
+        frames.append(counts.loc[nested].assign(location=parts.str[0]))
+        # Strata that are age groups also total across places.
+        ages = nested & parts.str[1].str.fullmatch(r"A\d+").fillna(False)
+        frames.append(counts.loc[ages].assign(location=parts.str[1]))
+    counts = pd.concat(frames, ignore_index=True)
     if source == "weekly":
         days = counts["reference_date"].dt.day_of_week
         counts["reference_date"] += pd.to_timedelta((5 - days) % 7, unit="D")
