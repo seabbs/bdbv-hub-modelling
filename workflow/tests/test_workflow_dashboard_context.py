@@ -231,7 +231,7 @@ def test_the_machine_may_point_the_dashboard_at_another_root(tmp_path):
 
 RUN_NAMES = {
     "nobiases": {"variant": "no attention biases"},
-    "sameplace": {"variant": "same place only"},
+    "withinplace": {"variant": "within place only"},
     "parentchild": {"variant": "parent and child only"},
     "nodelays": {"paper_model": "foundation_complete"},
 }
@@ -280,9 +280,9 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
 
     got = context.named_runs(
         [
-            runs.make_run(k, None, live=k == "sameplace")
+            runs.make_run(k, None, live=k == "withinplace")
             for k in (
-                "sameplace",
+                "withinplace",
                 "parentchild",
                 "nodelays",
                 "nobiases",
@@ -296,7 +296,7 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
         "finetuned": "Fine-tuned (reporting triangle)",
         "nobiases": "Fine-tuned (reporting triangle), no attention biases",
         "nodelays": "Fine-tuned (complete data)",
-        "sameplace": "Fine-tuned (reporting triangle), same place only",
+        "withinplace": "Fine-tuned (reporting triangle), within place only",
         "parentchild": (
             "Fine-tuned (reporting triangle), parent and child only"
         ),

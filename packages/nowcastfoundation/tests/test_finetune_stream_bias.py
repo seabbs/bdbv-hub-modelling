@@ -31,8 +31,10 @@ def test_batches_carry_each_rows_place_and_parent():
     blocks = [padded(toy_block(0)), padded(toy_block(1))]
     data = fs.ByLength(blocks, 100, DatasetMode.TRAIN, bias=True)
     batch = data._build_batch([0, 1])
-    place, parent = np.asarray(batch["series_rows"])
+    place, parent, role = np.asarray(batch["series_rows"])
     per = N_PLACES * (1 + LAG)
+    one = [series_bias.COUNT] * N_PLACES + [series_bias.LAG] * N_PLACES * LAG
+    assert list(role) == one * 2
     assert len(place) == len(batch["context"]) == 2 * per
     rows = series_bias.row_places(N_PLACES, N_PLACES * LAG)
     assert list(place[:per]) == list(rows)
@@ -46,7 +48,7 @@ def test_batches_carry_each_rows_place_and_parent():
 
 def test_block_parents_come_from_place_names():
     block = {"n_targets": len(HIER), "n_covariates": 0, "places": HIER}
-    _, parent = fs.block_rows([block])
+    _, parent, _ = fs.block_rows([block])
     assert list(parent) == series_bias.parents_of(HIER)
 
 
@@ -74,19 +76,19 @@ def test_bias_settings_enter_the_hash_only_when_on():
     assert on["learning_rate"] == 1e-3
     assert "nearest" in on["parent_rule"]
     # A checkpoint states its relations, so runs with others hash apart.
-    assert on["relations"] == ["same", "up", "down"]
+    assert on["relations"] == ["delays", "agg_of", "up", "down"]
 
 
 def test_a_subset_of_pairs_states_only_its_relations():
-    on = fs.bias_settings(True, 1e-3, ("same",))["series_bias"]
-    assert on["relations"] == ["same"]
-    assert on["pairs"] == "same place (count and lag series)"
-    # The full set's settings are as before, so its checkpoints keep
-    # their hashes.
-    full = fs.bias_settings(True, 1e-3)["series_bias"]
-    assert full["pairs"] == (
-        "same place (count and lag series); parent and child either way round"
+    on = fs.bias_settings(True, 1e-3, ("delays", "agg_of"))["series_bias"]
+    assert on["relations"] == ["delays", "agg_of"]
+    assert on["pairs"] == "; ".join(
+        fs.PAIR_TEXT[p] for p in ("delays", "agg_of")
     )
+    # The parent and child biases alone state what they always have, so
+    # those checkpoints keep their hashes.
+    pc = fs.bias_settings(True, 1e-3, ("up", "down"))["series_bias"]
+    assert pc["pairs"] == "child to parent; parent to child"
 
 
 def _args(*extra: str):
@@ -94,13 +96,13 @@ def _args(*extra: str):
     return fs.build_parser().parse_args([*base, *extra])
 
 
-def test_the_bias_pairs_default_to_all_three():
+def test_the_bias_pairs_default_to_all_four():
     assert _args().bias_pairs == series_bias.PAIRS
 
 
 @pytest.mark.parametrize(
     ("given", "want"),
-    [(["same"], ("same",)), (["down", "up"], ("up", "down"))],
+    [(["delays"], ("delays",)), (["down", "up"], ("up", "down"))],
 )
 def test_a_run_with_bias_pairs_attaches_only_those(given, want):
     args = _args("--bias-pairs", *given)
@@ -116,7 +118,9 @@ def test_a_run_with_bias_pairs_attaches_only_those(given, want):
     assert names == set(want)
 
 
-@pytest.mark.parametrize("given", [["sideways"], ["self_"], ["same", "same"]])
+@pytest.mark.parametrize(
+    "given", [["sideways"], ["self_"], ["same"], ["up", "up"]]
+)
 def test_unknown_or_repeated_bias_pairs_are_refused(given, capsys):
     with pytest.raises(SystemExit):
         _args("--bias-pairs", *given)
@@ -172,16 +176,16 @@ def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     series_bias.attach(model)
     model = fs.lora_model(model, fs.lora_config(True))
     for n, p in model.named_parameters():
-        if n.endswith(".same") and p.requires_grad:
+        if n.endswith(".delays") and p.requires_grad:
             with torch.no_grad():
                 p.copy_(torch.arange(p.numel(), dtype=p.dtype).view_as(p))
     summary = fs.bias_summary(model)
     assert set(summary) == set(series_bias.PAIRS)
-    same = summary["same"]
-    n = len(same["values"]) * len(same["values"][0])
-    assert same["min"] == 0.0
-    assert same["max"] == float(n - 1)
-    assert same["mean"] == pytest.approx((n - 1) / 2)
+    delays = summary["delays"]
+    n = len(delays["values"]) * len(delays["values"][0])
+    assert delays["min"] == 0.0
+    assert delays["max"] == float(n - 1)
+    assert delays["mean"] == pytest.approx((n - 1) / 2)
     assert summary["up"]["max"] == 0.0
 
 
@@ -204,7 +208,7 @@ def test_a_places_period_totals_row_is_in_its_place():
         "places": ("CD", "CD-NK", "CD-IT"),
         "target_places": [0, 1, 2, 0, 1, 2],
     }
-    place, parent = fs.block_rows([block])
+    place, parent, _ = fs.block_rows([block])
     assert list(place) == [0, 1, 2, 0, 1, 2, 0, 0, 1, 1, 2, 2]
     assert list(parent) == [-1, 0, 0, -1, 0, 0, -1, -1, 0, 0, 0, 0]
 

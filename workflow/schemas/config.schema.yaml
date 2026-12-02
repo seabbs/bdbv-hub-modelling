@@ -73,7 +73,7 @@ $defs:
       # all of them.
       bias_pairs:
         type: array
-        items: {enum: [same, up, down]}
+        items: {enum: [delays, agg_of, up, down]}
         minItems: 1
         uniqueItems: true
       layout: {enum: [ragged, complete]}

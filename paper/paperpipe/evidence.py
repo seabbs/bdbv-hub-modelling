@@ -170,7 +170,7 @@ The real-data run is none: it trains on the German development half, so
 it is quoted from its held-out scores alone (`outputs.real_finetune_table`)."""
 
 BIAS_SUBSETS: Final = {
-    "sameplace": "Same place only",
+    "withinplace": "Within place only",
     "parentchild": "Parent and child only",
 }
 """The runs with only some of the attention biases, by their name in the
@@ -1012,7 +1012,7 @@ def coupling_numbers(rows: pd.DataFrame) -> dict:
     return out
 
 
-ABLATIONS: Final = ("nobiases", "sameplace", "parentchild", "nodelays")
+ABLATIONS: Final = ("nobiases", "withinplace", "parentchild", "nodelays")
 """The ablation runs the paper quotes against the live run, by their name
 in the paper config's `comparisons`."""
 
