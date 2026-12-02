@@ -290,29 +290,8 @@ def _padded(cut: str) -> dict:
     }
 
 
-def _old_cells(block: dict, delay: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return a block's targets older than `delay` days at its cut-off.
-
-    With each the count reported at the cut-off: its lag series' value at
-    its age, from the cut-off's release. Daily steps only.
-    """
-    from nowcastfoundation.finetune import chronos as ft
-
-    x, n, lags = block["context"], len(block["places"]), block["lag"]
-    last = ft.CONTEXT + block["nowcast"] - 1
-    got, at_cut = [], []
-    for j in range(ft.CONTEXT, last + 1):
-        d = last - j
-        if delay < d < lags:
-            got += list(x[:n, j])
-            at_cut += [
-                x[block["n_targets"] + p * lags + d, j] for p in range(n)
-            ]
-    return np.array(got), np.array(at_cut)
-
-
 @pytest.mark.slow
-def test_targets_older_than_t_are_the_cut_offs_counts():
+def test_targets_older_than_t_are_the_cut_offs_counts(old_cells):
     # Tests come 0 to 10 days after onset and the truth delay is 5 days,
     # so a day 6 or more days before a cut-off can have tests after its
     # truth date by then: its target is its count at the cut-off.
@@ -327,7 +306,7 @@ def test_targets_older_than_t_are_the_cut_offs_counts():
     assert daily
     cells = 0
     for b in daily:
-        got, at_cut = _old_cells(b, 5)
+        got, at_cut = old_cells(b, 5)
         cells += len(got)
         np.testing.assert_array_equal(got, at_cut)
     assert cells

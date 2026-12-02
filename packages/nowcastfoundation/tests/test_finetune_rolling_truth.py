@@ -394,3 +394,13 @@ def test_weeks_older_than_t_target_what_the_cut_off_reports() -> None:
     assert x[2, start : start + 2].tolist() == [105.0, 80.0]
     # The week to 10-03 is due after the cut-off: as reported 2 days on.
     assert x[1, start + 2] == 39.0
+
+
+def test_at_cutoff_reads_the_cut_off_only_before_it() -> None:
+    truth = np.array([[1.0, 2.0, np.nan]])
+    reported = np.array([[5.0, 6.0, 7.0]])
+    times = ["2026-10-07", "2026-10-08", "2026-10-09"]
+    # With T of 2 days and the cut-off on 10-10: 10-07 is due a day
+    # before it, 10-08 on it and 10-09 after it, whose missing truth stays.
+    got = finetune.at_cutoff(truth, reported, times, "2026-10-10", 2)
+    np.testing.assert_array_equal(got, [[5.0, 2.0, np.nan]])

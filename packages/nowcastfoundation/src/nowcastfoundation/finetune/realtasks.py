@@ -99,19 +99,19 @@ class Truth:
         it, NaN where no release is that late.
     until : str
         The last step a target may hold; later steps are masked.
+    delay_days : int
+        The truth delay $T$ in days.
     sums : numpy.ndarray or None
         Each place's 7-day sum ending on each day as reported the truth
         delay after that day, for daily steps.
-    delay_days : int or None
-        The truth delay $T$ in days, which `task_blocks` needs.
     """
 
     places: tuple[str, ...]
     times: list[str]
     counts: np.ndarray
     until: str
+    delay_days: int
     sums: np.ndarray | None = None
-    delay_days: int | None = None
 
     def rows(
         self, places: tuple[str, ...], times: list[str], sums: bool = False
@@ -162,7 +162,7 @@ def truth_of(
             rows, on, places, tri.times, delay_days, 7, first_after
         )
     return Truth(
-        tuple(places), list(tri.times), counts, until, sums, delay_days
+        tuple(places), list(tri.times), counts, until, delay_days, sums
     )
 
 
@@ -206,17 +206,10 @@ def task_blocks(
     earlier (`finetune.at_cutoff`), missing on each step after
     `truth.until`. `labels` (such as `data` and `cut`) are added to each
     block. None if the task has under two steps of context or no truth.
-
-    Raises
-    ------
-    ValueError
-        If `truth` has no truth delay.
     """
-    if truth.delay_days is None:
-        raise ValueError("the truth has no delay_days")
     run = model.for_task(task)
     rows, places, weeks = run._rows(task)
-    cutoff = pd.Timestamp(pd.to_datetime(rows["cutoff"]).max()).date()
+    cutoff = str(pd.to_datetime(rows["cutoff"]).max().date())
     scale = lag_scale(rng, lag_jitter() if jitter is None else jitter)
     run = replace(run, lags=max(1, round((max_delay + 1) * scale)))
     tri = run._triangle(rows, places, weeks[-1])
@@ -240,7 +233,7 @@ def task_blocks(
             counts[:, start:],
             reported[:, start:],
             tri.times[start:],
-            cutoff.isoformat(),
+            cutoff,
             truth.delay_days,
         )
         ahead[:, late[start:]] = np.nan

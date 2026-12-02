@@ -161,6 +161,35 @@ def write_release():  # type: ignore[no-untyped-def]
     return _write_checkpoint_release
 
 
+def _old_cells(
+    block: dict, delay: int, finite: bool = False
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return a padded block's targets older than `delay` days at its cut-off.
+
+    With each the count reported at the cut-off: its lag series' value at
+    its age, from the cut-off's release. Daily steps only. With `finite`,
+    only steps whose targets are all known.
+    """
+    from nowcastfoundation.finetune import chronos as ft
+
+    x, n, lags = block["context"], len(block["places"]), block["lag"]
+    last = ft.CONTEXT + block["nowcast"] - 1
+    got, at_cut = [], []
+    for j in range(ft.CONTEXT, last + 1):
+        d = last - j
+        if not delay < d < lags or (finite and not np.isfinite(x[:n, j]).all()):
+            continue
+        got += list(x[:n, j])
+        at_cut += [x[block["n_targets"] + p * lags + d, j] for p in range(n)]
+    return np.array(got), np.array(at_cut)
+
+
+@pytest.fixture
+def old_cells():  # type: ignore[no-untyped-def]
+    """Return a block's targets older than $T$ and its cut-off counts."""
+    return _old_cells
+
+
 @pytest.fixture
 def point_main():  # type: ignore[no-untyped-def]
     """Name a fake checkpoint the main run's newest (`write_main`)."""

@@ -111,36 +111,15 @@ def test_blocks_are_laid_out_as_the_ebola_forecast(blocks):
         assert b["context"].shape[0] <= fb.BLOCK_LIMIT
 
 
-def _old_cells(block: dict, delay: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return a block's targets older than `delay` days at its cut-off.
-
-    With each the count reported at the cut-off: its lag series' value at
-    its age, from the cut-off's release.
-    """
-    from nowcastfoundation.finetune import chronos as ft
-
-    x, n, lags = block["context"], len(block["places"]), block["lag"]
-    last = ft.CONTEXT + block["nowcast"] - 1
-    got, at_cut = [], []
-    for j in range(ft.CONTEXT, last + 1):
-        d = last - j
-        if delay < d < lags and np.isfinite(x[:n, j]).all():
-            got += list(x[:n, j])
-            at_cut += [
-                x[block["n_targets"] + p * lags + d, j] for p in range(n)
-            ]
-    return np.array(got), np.array(at_cut)
-
-
 @pytest.mark.slow
-def test_targets_older_than_t_are_the_cut_offs_counts(blocks):
+def test_targets_older_than_t_are_the_cut_offs_counts(blocks, old_cells):
     # Lags reach 42 days back and the truth delay is 35: a day 36 or more
     # days before a release's cut-off targets its count at the cut-off,
     # never less than the block shows reported.
     cut = fb.realdata_cut()
     cells = 0
     for b in blocks:
-        got, at_cut = _old_cells(b, cut.truth_delay)
+        got, at_cut = old_cells(b, cut.truth_delay, finite=True)
         cells += len(got)
         np.testing.assert_array_equal(got, at_cut)
     assert cells

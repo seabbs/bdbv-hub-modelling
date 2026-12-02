@@ -33,6 +33,7 @@ def test_truth_rows_are_missing_where_the_truth_has_none():
         ["2026-09-01", "2026-09-02"],
         np.array([[1.0, 2.0], [3.0, 4.0]]),
         "2026-09-30",
+        40,
     )
     got = truth.rows(("CD-IT", "CD-NK"), ["2026-08-31", "2026-09-02"])
     assert np.isnan(got[0, 0])

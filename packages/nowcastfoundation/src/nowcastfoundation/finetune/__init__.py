@@ -322,15 +322,10 @@ def at_cutoff(
     cutoff: str,
     delay_days: int,
 ) -> np.ndarray:
-    """Return the training targets: each step's count at $T$ or the cut-off.
+    """Return each step's count as of the later of end + $T$ and the cut-off.
 
-    A step's target is its count as of the later of its end plus $T$
-    (`delay_days`) and the block's cut-off. A step whose $T$ days end
-    before the cut-off takes its count as reported at the cut-off, so no
-    target is below what the block shows reported; any other step keeps
-    its rolling truth (`rolling_counts`). Only the training and
-    validation targets take this; the evaluations score against the
-    rolling truth.
+    The training and validation targets: `reported` where $T$ days after
+    a step end before the cut-off, `truth` (`rolling_counts`) elsewhere.
 
     Parameters
     ----------
@@ -713,13 +708,9 @@ def training_block(
 
     The block is the ragged layout's group of series at the cut-off, from
     `hub_triangle` and the layout's block, with the target extended over
-    the horizon by each step's count as of the later of $T$ days after
-    it ends and the cut-off (`at_cutoff`): the rolling truth
-    (`rolling_counts`) the evaluations score against, or for a step whose
-    $T$ days end before the cut-off its count at the cut-off, so no target
-    is below what the block shows reported. A step summing several days
-    (a 3-day bin, a period total or a rolling sum) is its days as
-    reported then, from its last day.
+    the horizon by `at_cutoff` of the rolling truth (`rolling_counts`). A
+    step summing several days (a 3-day bin, a period total or a rolling
+    sum) is its days as reported then, from its last day.
 
     Parameters
     ----------
@@ -870,8 +861,7 @@ def training_block(
         # totals (`MIXED`), after the daily counts; Chronos-2 scores a
         # period row only where it has a value. In the context they sum
         # the release's counts, as inference does. Ahead, each is its days
-        # as reported $T$ days after its last, as a 7-day sum's truth is,
-        # or at the cut-off where that is later (`at_cutoff`).
+        # as `at_cutoff` reads them from its last day.
         if window is not None:
             sums, k = rolling_totals(target, window), window
             reported = rolling_totals(tri.final, window)
