@@ -10,12 +10,21 @@ pytest.importorskip("snakemake")
 
 TWO = {
     **FT,
-    "runs": {"a": {}, "b": {"prefixes": [250], "outbreaks": 250}},
+    "runs": {**FT["runs"], "a": {}, "b": {"prefixes": [250], "outbreaks": 250}},
     "train_runs": ["a", "b"],
 }
 
 
 LAYER = "packages/nowcastfoundation/config/finetune/release-layer.yaml"
+
+LONGER = ("outbreaks", "prefixes", "note")
+"""The settings the fine-tuned model's run trains longer with: 8,000
+simulations against the ablations' 6,400 (`runs.finetuned`)."""
+
+
+def _recipe(ft, *skip):
+    """A run's settings without how long it trains and the keys `skip`."""
+    return {k: v for k, v in ft.items() if k not in (*LONGER, *skip)}
 
 
 def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
@@ -51,9 +60,7 @@ def test_the_no_biases_run_is_the_recipe_without_the_attention_biases():
     a, b = found["finetuned"].ft, found["nobiases"].ft
     assert a["series_bias"]
     assert not b["series_bias"]
-    assert {k: v for k, v in a.items() if k != "series_bias"} == {
-        k: v for k, v in b.items() if k != "series_bias"
-    }
+    assert _recipe(a, "series_bias") == _recipe(b, "series_bias")
     assert "--series-bias" not in runs.trainer_options(found["nobiases"])
 
 
@@ -65,9 +72,7 @@ def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
     a, b = found["finetuned"].ft, found[name].ft
     assert b["series_bias"]
-    assert {k: v for k, v in a.items() if k != "bias_pairs"} == {
-        k: v for k, v in b.items() if k != "bias_pairs"
-    }
+    assert _recipe(a, "bias_pairs") == _recipe(b, "bias_pairs")
     got = runs.trainer_options(found[name])
     assert f"--series-bias --bias-lr {b['bias_lr']} --bias-pairs {pairs}" in got
     assert "--bias-pairs" not in runs.trainer_options(found["finetuned"])
@@ -172,9 +177,7 @@ def test_the_no_lags_run_is_the_recipe_on_complete_counts():
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
     a, b = found["finetuned"].ft, found["nodelays"].ft
     assert (a["layout"], b["layout"]) == ("ragged", "complete")
-    assert {k: v for k, v in a.items() if k != "layout"} == {
-        k: v for k, v in b.items() if k != "layout"
-    }
+    assert _recipe(a, "layout") == _recipe(b, "layout")
     assert "--layout complete" in runs.trainer_options(found["nodelays"])
     assert "--layout" not in runs.trainer_options(found["finetuned"])
 
@@ -228,14 +231,17 @@ def test_the_runs_trainers_queue_in_the_config_s_order(tmp_path):
     assert max(got["a"]) < compute.TRAIN_PRIORITY + 1
 
 
-REAL = {**FT, "runs": {"a": {}, "mixed": {"real_training": "germany"}}}
+REAL = {
+    **FT,
+    "runs": {**FT["runs"], "a": {}, "mixed": {"real_training": "germany"}},
+}
 
 
 def test_a_run_with_real_training_mixes_in_the_german_blocks():
     # No committed run mixes real data into the simulations; the option
     # stays for a run that names it.
     cfg = runs.load_config()
-    cfg["runs"] = REAL["runs"]
+    cfg["runs"] = {k: v for k, v in REAL["runs"].items() if k != "finetuned"}
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
     a, b = found["a"].ft, found["mixed"].ft
     assert (a["real_training"], b["real_training"]) == (None, "germany")

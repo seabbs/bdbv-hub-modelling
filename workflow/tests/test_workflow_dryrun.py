@@ -187,6 +187,16 @@ FT = {
         "validation_round": 1,
         "sims_from": "local",
     },
+    # The main run's own budget and checkpoints (workflow/config.yaml
+    # `runs.finetuned`) are the fixtures' too: Snakemake merges `runs`
+    # into the config's, so they would otherwise stay the committed ones.
+    "runs": {
+        "finetuned": {
+            "prefixes": [250, 500],
+            "outbreaks": 500,
+            "note": "fixture",
+        }
+    },
 }
 
 
@@ -748,6 +758,13 @@ def test_the_live_run_switches_over_without_retraining(tmp_path):
             "outbreaks": 2000,
             "seed_file": str(seeds),
         },
+        # The main run's own budget, which `runs.finetuned` sets.
+        "runs": {
+            "finetuned": {
+                "prefixes": [250, 500, 750, 1000, 2000],
+                "outbreaks": 2000,
+            }
+        },
     }
     jobs = dry(tmp_path, "finetune", config=config)
     # Only n1000: n2000 needs more seeds than the list has.
@@ -1134,7 +1151,7 @@ def test_the_rounds_host_s_manifests_and_qc_are_mirrored(tmp_path):
 
 NOBIAS = {
     **FT,
-    "runs": {"nobias": {"series_bias": False}},
+    "runs": {**FT["runs"], "nobias": {"series_bias": False}},
     "train_runs": ["nobias"],
 }
 
