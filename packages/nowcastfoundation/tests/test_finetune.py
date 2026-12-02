@@ -675,3 +675,14 @@ def test_a_delay_quantile_is_the_first_delay_reaching_the_share() -> None:
     assert delay_quantile(by_delay, 0.8) == 3
     assert delay_quantile(by_delay, 0.99) == 9
     assert np.isnan(delay_quantile(by_delay * 0, 0.5))
+
+
+def test_a_country_is_its_places_sum_or_has_unallocated_cases() -> None:
+    # No data report a country later than its places, so a country is
+    # their exact sum or holds cases with no place, and nothing else.
+    from nowcastfoundation.finetune import PARENT_DRAWS, PARENTS, country_counts
+
+    assert PARENTS == ("exact", "unallocated")
+    assert set(PARENT_DRAWS) == {"unallocated_share"}
+    with pytest.raises(ValueError, match="late_parent"):
+        country_counts(_two_places(), "late_parent", np.random.default_rng(1))

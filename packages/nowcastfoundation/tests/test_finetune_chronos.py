@@ -1490,3 +1490,20 @@ def test_a_batch_run_again_is_not_split():
     assert accumulate([1, 2, 3], backward, lambda: zeroed.append(1)) == 0.5
     assert calls == [[1, 2, 3], [1, 2, 3]]
     assert zeroed == [1]
+
+
+def test_the_grid_parents_are_exact_or_unallocated_evenly():
+    import yaml
+
+    path = (
+        Path(__file__).parents[3]
+        / "packages/nowcastfoundation/config/finetune/grid.yaml"
+    )
+    grid = yaml.safe_load(path.read_text())
+    assert ft.PARENT_MIX == ("exact", "unallocated")
+    assert set(grid["aggregation"]) == {"parents", "unallocated_share"}
+    assert "parent_lag_days" not in grid["distributions"]
+    parents = ft.grid_parents(path)
+    assert parents is not None
+    assert parents["shares"] == {"exact": 0.5, "unallocated": 0.5}
+    assert set(parents) == {"shares", "unallocated_share"}
