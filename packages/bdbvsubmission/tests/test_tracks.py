@@ -71,27 +71,29 @@ def test_renewal_skips_without_opt_in(
     assert tracks["rwnowcast"].runs
 
 
-def test_chronos_track_is_set_up_but_not_submitted() -> None:
+def test_the_foundation_track_is_submitted() -> None:
     tracks = {t.name: t for t in load_tracks(HUB_TOML)}
     ft = tracks["foundation"]
     assert ft.model_id == "seabbs-foundation"
     assert ft.model == "foundation"
-    assert not ft.submit
-    assert not ft.runs
-    assert ft.reason == "not opted in (`submit = false`)"
+    assert ft.submit
 
 
 def test_chronos_track_runs_once_submit_is_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Switching `submit` on is the only change it needs.
+    # Switching `submit` is the only change it needs.
     text = HUB_TOML.read_text()
     block = text[text.index("[models.foundation]") :]
-    flipped = block.replace("submit = false", "submit = true", 1)
-    on = text.replace(block, flipped)
+    on_block = block.replace("submit = false", "submit = true", 1)
+    off_block = block.replace("submit = true", "submit = false", 1)
+    on = text.replace(block, on_block)
+    off = text.replace(block, off_block)
     cfg = tmp_path / "hub.toml"
     cfg.write_text(on)
-    before = {t.name: t for t in load_tracks(HUB_TOML)}
+    cfg_off = tmp_path / "hub-off.toml"
+    cfg_off.write_text(off)
+    before = {t.name: t for t in load_tracks(cfg_off)}
     after = {t.name: t for t in load_tracks(cfg)}
     assert after["foundation"].runs
     assert {n: t.runs for n, t in after.items() if n != "foundation"} == {
@@ -105,5 +107,5 @@ def test_chronos_track_runs_once_submit_is_on(
     assert "chronos_id=seabbs-foundation" in lines
     assert "chronos_model=foundation" in lines
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "off"))
-    assert main(["--hub-config", str(HUB_TOML)]) == 0
+    assert main(["--hub-config", str(cfg_off)]) == 0
     assert "chronos=false" in (tmp_path / "off").read_text().splitlines()

@@ -406,3 +406,61 @@ def test_with_no_series_threshold_only_a_recompute_checkpoints(monkeypatch):
 def test_the_series_threshold_applies_only_without_a_rule():
     assert fs.series_threshold(733, None) == 733
     assert fs.series_threshold(733, fs.MemoryRule(8 * 10**9, 0)) is None
+
+
+def plain_grads(monkeypatch, chunked: bool):
+    """A no-bias step's loss and gradients, its group attention chunked."""
+    from chronos.chronos2.model import Chronos2Model
+
+    calls = spy_checkpoints(monkeypatch, None)
+    model = tiny_model()
+    if chunked:
+        # Six time steps of 4 heads x 9 rows x 9 rows: chunks of two.
+        monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", 2 * 4 * 81)
+        fs.attach_attention(model, bias=False)
+    model.train()
+    batch = batch_of(toy_block())
+    accepted = inspect.signature(Chronos2Model.forward).parameters
+    loss = fs.train_step(model, batch, accepted, "cpu", 1.0)
+    grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
+    return loss, grads, len(calls)
+
+
+def test_a_model_without_the_bias_runs_group_attention_in_time_chunks(
+    monkeypatch,
+):
+    # nobiases n3200, step 26259: a block of 980 series ran out of an 8 GB
+    # GPU alone, recomputed, as its group attention held every time step
+    # at once. Group attention is independent across time steps, so the
+    # chunks give the same loss and gradients.
+    loss, grads, _ = plain_grads(monkeypatch, False)
+    chunked_loss, chunked, calls = plain_grads(monkeypatch, True)
+    assert chunked_loss == pytest.approx(loss, rel=1e-6)
+    for a, b in zip(grads, chunked, strict=True):
+        assert torch.allclose(a, b, atol=1e-6)
+    # Each chunk of each layer is recomputed in backward.
+    assert calls >= 2 * 2
+
+
+def test_a_block_whose_time_steps_fit_one_chunk_runs_as_before(monkeypatch):
+    calls = spy_checkpoints(monkeypatch, None)
+    model = tiny_model()
+    fs.attach_attention(model, bias=False)
+    model.train()
+    from chronos.chronos2.model import Chronos2Model
+
+    batch = batch_of(toy_block())
+    accepted = inspect.signature(Chronos2Model.forward).parameters
+    fs.train_step(model, batch, accepted, "cpu", 1.0)
+    assert not calls
+
+
+def test_a_model_with_the_bias_keeps_its_own_chunks():
+    from chronos.chronos2.layers import GroupSelfAttention
+
+    model = tiny_model()
+    fs.attach_attention(model, bias=True)
+    assert series_bias.has_bias(model)
+    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
+    wrapped = [g.self_attention.forward for g in groups]
+    assert all(f.__name__ == "biased" for f in wrapped)

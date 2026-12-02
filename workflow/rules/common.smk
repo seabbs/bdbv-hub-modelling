@@ -4,6 +4,7 @@
 
 import functools
 import json
+import shlex
 import tomllib
 
 from flowlib import (
@@ -33,6 +34,10 @@ LOCAL = localconfig.read()
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
 GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
+# The Sierra Leone Ebola line list at packages/nowcastfoundation/config/
+# finetune.toml's commit (`sierra_leone_linelist`), which the real-data
+# blocks read.
+SIERRA_LEONE_LINELIST = f"{LOCAL['ROOT']}/sierra-leone/ebola_sierra_leone_2014_2016.csv"
 # The BDBV foundation-model check's folder (rules/report.smk).
 FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 
@@ -179,10 +184,15 @@ CACHE = SCORING.cache
 UNIT_THREADS = SCORING.unit_threads
 SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
-EVALUATE_THREADS = SCORING.evaluate_threads
+GERMANY_SHARDS = SCORING.germany_shard_count
+germany_shards = SCORING.germany_shards
+# A unit run after its shards finds every date done: one process, small.
+JOIN_MEMORY = 2048
+EVALUATION_THREADS = SCORING.evaluation_threads
 EVALUATION_MEMORY = SCORING.evaluation_memory_floor()
-# A held-out pass's workers, from its job's threads.
-evaluation_workers = lambda wc, threads: SCORING.evaluation_workers(threads)
+EVAL_SHARDS = SCORING.eval_shards
+base_shards = SCORING.base_shards
+checkpoint_shards = SCORING.checkpoint_shards
 FORECAST = SCORING.forecast
 CHECKPOINT_FORECAST = SCORING.checkpoint_forecast
 GERMANY_FORECAST = SCORING.germany_forecast
@@ -284,6 +294,8 @@ def hf_args():
 
 # The BDBV foundation-model check (report.smk's ft_check rules).
 FTC = config["ft_check"]
+FTC_SHARDS = FTC["shards"]
+"""The jobs a check model's forecasts are split over, by release."""
 
 
 def ft_check_checkpoint():
@@ -308,3 +320,56 @@ def ft_check_folders(ckpt):
     return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in FTC["models"]] + [
         f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"
     ]
+
+
+# The Ebola development rounds (rules/ebola.smk).
+
+EBOLA = config["ebola_dev"]
+EBOLA_UNIT = EBOLA["unit"]
+EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
+"""Below every German unit and the references."""
+EBOLA_MEMORY = 16384
+"""A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
+EBOLA_SHARDS = EBOLA["shards"]
+"""The jobs a forecast's releases are split over, then joined by the
+forecast itself."""
+FORECAST_JOIN_MEMORY = 4096
+"""A forecast run after its shards only reads their releases."""
+
+
+def ebola_before():
+    """`--before <round>` while the Ebola test part is set, else nothing."""
+    first = (config.get("heldout") or {}).get("ebola_from")
+    return f"--before {first}" if first else ""
+
+
+def ebola_reference_folders():
+    """The reference models' BDBV check forecast folders."""
+    key = ft_check_key()
+    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in EBOLA["models"]]
+
+
+def ebola_model(segment):
+    """The fine-tuned model of a segment's layout (as the German units')."""
+    settings = json.loads(Path(segment, "settings.json").read_text())
+    layout = str(settings.get("layout", "ragged"))
+    return "foundation" if layout == "ragged" else f"foundation_{layout}"
+
+
+def ebola_dev_outputs(wc=None):
+    """Every Ebola unit and skill table `finetune` asks for: the
+    reference's and each checkpoint's in reach of each trained run."""
+    out = [
+        f"{CACHE}/{EBOLA_UNIT}/reference.done",
+        f"{CACHE}/ebola-skill/reference.csv",
+    ]
+    for run in TRAINING.trained_runs():
+        if TRAINING.runs[run].real:
+            continue
+        scores = run_scores_dir(run)
+        for n in TRAINING.trainable(run):
+            out += [
+                f"{scores}/{EBOLA_UNIT}/n{n}.done",
+                f"{scores}/ebola-skill/n{n}.csv",
+            ]
+    return out

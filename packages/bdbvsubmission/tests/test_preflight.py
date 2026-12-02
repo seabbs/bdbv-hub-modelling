@@ -10,7 +10,14 @@ from pathlib import Path
 import pytest
 from conftest import FakeRunner
 
-from bdbvsubmission.preflight import Settings, main, render, run_checks
+from bdbvsubmission.common import CommandResult
+from bdbvsubmission.preflight import (
+    Settings,
+    check_foundation_release,
+    main,
+    render,
+    run_checks,
+)
 
 REPO = "seabbs/bdbv-hub-modelling"
 FORK = "seabbs-bot/BDBV-Modeling-Hub"
@@ -396,3 +403,196 @@ def test_print_submitting(
     )
     assert main(["--hub-config", str(path), "--print-submitting"]) == 0
     assert capsys.readouterr().out.strip() == "seabbs-rwnowcast"
+
+
+ROUND = "2026-12-05"
+TAG = f"foundation-hub-submission-{ROUND}"
+RELEASE = ["gh", "release", "view", TAG]
+ASSETS = (
+    "adapter_config.json",
+    "adapter_model.safetensors",
+    "settings.json",
+    "manifest.json",
+    "sha256sums.txt",
+)
+HUB_TOML = (
+    '[submission]\nmodel_abbr = "renewal"\nmodel = "renewal"\n'
+    "submit = true\n"
+    '[models.randomwalknowcast]\nmodel_abbr = "rwnowcast"\n'
+    "submit = true\n"
+    '[models.foundation]\nmodel_abbr = "foundation"\nsubmit = {on}\n'
+)
+
+
+def release(runner: FakeRunner, assets: tuple[str, ...] | None) -> None:
+    """Answer `gh release view` with `assets`, or as a missing release."""
+    if assets is None:
+        runner.on(
+            RELEASE, lambda _a: CommandResult(1, "", "release not found\n")
+        )
+    else:
+        out = json.dumps({"assets": [{"name": a} for a in assets]})
+        runner.on(RELEASE, out)
+
+
+def test_foundation_release_with_every_asset_is_ok() -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, ASSETS)
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
+    assert check.status == "ok"
+    assert TAG in check.detail
+    assert runner.gh_calls()[0][:4] == RELEASE
+    assert runner.gh_calls()[0][4:6] == ["-R", REPO]
+
+
+def test_missing_foundation_release_names_the_command() -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, None)
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
+    assert check.status == "missing"
+    assert TAG in check.detail
+    assert f"task workflow:release-hub-checkpoint ROUND={ROUND}" in check.fix
+
+
+@pytest.mark.parametrize("lacking", ASSETS)
+def test_foundation_release_missing_an_asset_is_missing(lacking: str) -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, tuple(a for a in ASSETS if a != lacking))
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
+    assert check.status == "missing"
+    assert check.detail.endswith(f"lacks {lacking}")
+    assert f"ROUND={ROUND}" in check.fix
+
+
+def test_release_assets_match_what_the_release_uploads() -> None:
+    """The files `nowcastfoundation.hub_release` uploads, read from its
+    source: this package cannot import it."""
+    import ast
+
+    from bdbvsubmission.preflight import RELEASE_ASSETS
+
+    root = Path(__file__).parents[3] / "packages" / "nowcastfoundation"
+    source = root / "src" / "nowcastfoundation" / "forecaster.py"
+    consts = {
+        node.target.id: ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id in {"ADAPTER_FILES", "SUMS_FILE"}
+        and node.value is not None
+    }
+    uploaded = {
+        *consts["ADAPTER_FILES"],
+        "settings.json",
+        "manifest.json",
+        consts["SUMS_FILE"],
+    }
+    assert set(RELEASE_ASSETS) == uploaded
+
+
+def test_missing_foundation_release_only_warns_in_a_dry_run() -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, None)
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=True)
+    assert check.status == "warn"
+    assert f"ROUND={ROUND}" in check.fix
+
+
+def test_unreadable_foundation_release_is_unknown() -> None:
+    runner = FakeRunner(real_git=False)
+    runner.on(RELEASE, lambda _a: CommandResult(1, "", "HTTP 502\n"))
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=False)
+    assert check.status == "unknown"
+
+
+def test_full_preflight_checks_the_release_only_for_foundation(
+    settings: Settings,
+) -> None:
+    # Not opted in: no `gh release` call (the fake would refuse it).
+    assert "foundation release" not in statuses(
+        run_checks(ready_runner(), settings)
+    )
+    on = replace(settings, foundation=True, round_date=ROUND)
+    runner = ready_runner()
+    release(runner, None)
+    # DRY_RUN is `true` in ready_runner, so a missing release warns.
+    assert statuses(run_checks(runner, on))["foundation release"] == "warn"
+    runner = ready_runner(
+        **{
+            f"repos/{REPO}/actions/variables": {
+                "variables": [{"name": "DRY_RUN", "value": "false"}]
+            }
+        }
+    )
+    release(runner, None)
+    assert statuses(run_checks(runner, on))["foundation release"] == "missing"
+
+
+def foundation_args(tmp_path: Path, on: bool) -> list[str]:
+    hub_toml = tmp_path / "hub.toml"
+    hub_toml.write_text(HUB_TOML.format(on=str(on).lower()))
+    return [
+        "--hub-config",
+        str(hub_toml),
+        "--repo",
+        REPO,
+        "--foundation-release",
+        "--round",
+        ROUND,
+    ]
+
+
+def test_foundation_release_mode_fails_a_live_run_without_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, None)
+    monkeypatch.setattr("bdbvsubmission.preflight.subprocess_runner", runner)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert main(foundation_args(tmp_path, on=True)) == 1
+    out = capsys.readouterr().out
+    assert "::error::" in out
+    assert f"task workflow:release-hub-checkpoint ROUND={ROUND}" in out
+    # The only command it runs is the release lookup.
+    assert [c[:3] for c in runner.calls] == [["gh", "release", "view"]]
+
+
+def test_foundation_release_mode_warns_in_a_dry_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, None)
+    monkeypatch.setattr("bdbvsubmission.preflight.subprocess_runner", runner)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert main([*foundation_args(tmp_path, on=True), "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "::warning::" in out
+    assert "::error::" not in out
+    assert f"ROUND={ROUND}" in out
+
+
+def test_foundation_release_mode_passes_with_the_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, ASSETS)
+    monkeypatch.setattr("bdbvsubmission.preflight.subprocess_runner", runner)
+    assert main(foundation_args(tmp_path, on=True)) == 0
+
+
+def test_foundation_release_mode_skips_without_foundation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Renewal and the random walk opted in, foundation not: nothing to
+    # check, and no command runs (the fake answers none).
+    runner = FakeRunner(real_git=False)
+    monkeypatch.setattr("bdbvsubmission.preflight.subprocess_runner", runner)
+    assert main(foundation_args(tmp_path, on=False)) == 0
+    assert runner.calls == []
+    assert "not opted in" in capsys.readouterr().out

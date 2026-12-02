@@ -12,8 +12,9 @@ Format (fail):
   `samples`      exactly 100 samples per location, each a full trajectory.
   `rt`           the optional `wk R_t` rows: quantiles at the hub's 23
                  levels for each location and week, finite, at least 0
-                 and not decreasing in the level, for the weeks the
-                 round's `wk R_t` task takes. Skipped without such rows.
+                 and not decreasing in the level, for weeks the round's
+                 `wk R_t` task takes up to the reference week. Skipped
+                 without such rows.
 
 Handled (warn or pass):
   `coverage`     every expected location, with every nowcast and
@@ -205,6 +206,8 @@ def check_rt(s: Samples, ref: str, tasks: Mapping[str, Any] | None) -> Check:
                 found.append(
                     ("fail", f"{where}: not a week of the wk R_t task")
                 )
+            elif week > ref:
+                found.append(("fail", f"{where}: after the reference week"))
             try:
                 got = sorted(float(q) for q in levels)
             except ValueError:

@@ -284,24 +284,6 @@ def share_side_memory(rules: Iterable[object]) -> None:
             res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
 
 
-def scoring_threads(
-    cfg: Mapping[str, str],
-    threads: int,
-    cores: int | None = None,
-    path: str | None = None,
-) -> int:
-    """Return the CPU threads of a checkpoint's held-out evaluation.
-
-    The cores the trainers leave (`side_cores`, or the whole budget where
-    nothing trains) less one forecasting unit's `threads`, so another job
-    still runs beside it; never fewer than `threads`. Step 0 scores every
-    held-out block, hours on a unit's few threads.
-    """
-    total = budget_cores(cfg, cores)
-    free = side_cores(cfg, total, path) or total
-    return max(threads, free - threads)
-
-
 def args(
     cfg: Mapping[str, str],
     cores: int | None = None,

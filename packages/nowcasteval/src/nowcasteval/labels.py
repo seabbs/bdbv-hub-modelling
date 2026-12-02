@@ -65,9 +65,14 @@ MODEL_LABELS: Final[dict[str, str]] = {
     "foundation_baselinenowcast": "Fine-tuned (baselinenowcast)",
     "randomwalknowcast": "Random walk nowcast",
     "randomwalk": "Random walk",
+    "renewalbvd": "Renewal model",
+    "foundation_released": "Foundation model (as released)",
     "KIT-frozen_baseline": "Hub baseline (KIT)",
     "BDBVHub-baseline": "Hub baseline",
     "hub_ensemble": "Hub ensemble",
+    "MeanEnsemble": "Hub ensemble (mean)",
+    "MedianEnsemble": "Hub ensemble (median)",
+    "Epiforecasts": "Epiforecasts (epinowcast)",
     "epinowcast": "epinowcast",
 }
 """Display name of each model id."""
@@ -111,14 +116,19 @@ MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "BDBVHub-baseline": (_GREY, "solid"),
     "randomwalknowcast": (_SLOT_ORANGE, "solid"),
     "randomwalk": (_SLOT_RED, "solid"),
+    "renewalbvd": (_BROWN, "solid"),
     "foundation_zeroshot_complete": (_COMPLETE_PURPLE, "dashed"),
     "foundation_zeroshot": (_ZERO_SHOT_GREEN, "dotted"),
     "foundation": (_SLOT_BLUE, "solid"),
+    "foundation_released": (_SLOT_BLUE, "dashed"),
     "foundation_complete": (_COMPLETE_PURPLE, "solid"),
     "foundation_zeroshot_baselinenowcast": (_COMPLETE_PURPLE, "dotted"),
     "foundation_baselinenowcast": (_SLOT_BLUE, "dashed"),
     "epinowcast": (_BROWN, "solid"),
+    "Epiforecasts": (_BROWN, "solid"),
     "hub_ensemble": (_SLOT_YELLOW, "solid"),
+    "MeanEnsemble": (_SLOT_YELLOW, "solid"),
+    "MedianEnsemble": (_GREY, "solid"),
 }
 """Colour (hex, light theme) and dash of each model id, in display order:
 baselines, foundation models, others.

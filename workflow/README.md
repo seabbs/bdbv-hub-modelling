@@ -56,6 +56,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
 | `task workflow:release-chronos-main` | Upload the `chronos-main` record. |
+| `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
@@ -245,6 +246,7 @@ Everything else is released with one task per endpoint:
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, held-out losses and `sha256sums.txt` |
 | `task workflow:release-chronos-main` | `chronos-main` | the local record, only from a commit on `promote_branches` (`paper/workflow/config.yaml`) and once the run's release holds the checkpoint |
+| `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
 
@@ -294,8 +296,9 @@ Each segment resumes from the state saved with the one before, so the segments t
 Every run trains to its full budget, then reports the checkpoint with the lowest held-out loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
-With a GPU per run, every run trains at once.
-With fewer, runs take turns: those in `train_runs` first, then the rest in the order of `runs`.
+Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
+With several GPUs, as many runs train at once as there are GPUs.
+With one GPU, one run trains at a time.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 
@@ -316,8 +319,9 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
   - One forward pass gives every loss and the coverage (`finetune.evaluate.held_out_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
-  - They run on the forecasting device with the cores the trainer leaves while a run trains, and on a whole GPU once no run trains (`compute.scoring_forecast`).
-  - On the CPU they split batches over worker processes (`EVALUATE_WORKERS`). Results match one process up to float rounding (about 1e-8).
+  - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
+  - Shards start on whatever cores free up, so the evaluation goes on beside the German and BDBV scoring.
+  - The shards run on the forecasting device: the CPU while a run trains, a whole GPU once no run trains (`compute.scoring_forecast`).
   - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
@@ -333,7 +337,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).
 - `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the held-out simulations. It never stops training.
-- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`) and BDBV check pages (`ft_check_page`).
+- `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`), the Ebola development rounds (`rules/ebola.smk`) and BDBV check pages (`ft_check_page`).
 
 </details>
 
@@ -360,8 +364,9 @@ Every earlier German date trains, with its target cells on the days the validati
 
 - `realdata_blocks_germany`: the German triangle as available on the last day of the development half (2022-02-09), changes after 80 days left out. Each nowcast date whose truth is at least 40 days old by then (2021-04-20 to 2021-12-03) gives its two German tasks (Germany with its states, Germany with its age groups), as the benchmark builds them (`nowcastgermany.finetune_blocks --realdata`, `<run>/real/germany.pkl`). The window is `[realdata_germany]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
-- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates are not trained on and their loss is the checkpoint's held-out loss.
-- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle`, `hub_data` fetch them).
+- `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), fetched at its pinned commit and checked against its SHA-256 (`sierra_leone_linelist`). Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
+- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's held-out loss.
+- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German, BDBV and Sierra Leone data (`germany_triangle`, `hub_data`, `sierra_leone_linelist` fetch them).
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
 
@@ -408,7 +413,7 @@ Each unit caches one file per date and resumes from it.
 
 <details><summary>Where scoring runs and how much it takes</summary>
 
-- A German unit splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many workers run.
+- A German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - German units run on `score.device` (the CPU), leaving GPUs to training and held-out evaluation. With `score.device: null` they follow the held-out evaluation.
 - Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU, so jobs never share one.
 - The `gpu` resource has a slot per CUDA GPU (`GPUS`, else those `nvidia-smi` lists). `workflow/flowlib/gpus.py` gives each job its own GPU.
@@ -428,7 +433,7 @@ Hub reports are not part of `all`.
 - `grid_figures`: each summary's ECDF and the shares of patterns and phases, for the rounds in `rounds`.
 - `sim_report`, `sim_report_run`, `sim_reports`: a round's HTML report, one report of every round in `rounds`, and all of them.
 - `sim_diseases`: the training rounds' ranges against published values by disease (`report/sim-diseases.csv`, an SI table).
-- `delay_reference`: the reporting delays in the German development half and the BDBV hub's releases (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
+- `delay_reference`: the reporting delays in the German development half, the BDBV hub's releases and the Sierra Leone Ebola line list, onset to sample test by district (`rounds/report/delay-reference.json`). The sim reports and the simulations dashboard compare with it.
 - `german_report`: a run's checkpoints against zero-shot and randomwalknowcast on the German development half (`<ROOT>/runs/<run>/reports/german/`).
 - `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
@@ -443,6 +448,22 @@ Hub reports are not part of `all`.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
+
+### Ebola development rounds (`rules/ebola.smk`)
+
+`finetune` scores the Ebola hub's development rounds as it scores the German development half (`bdbvhub.devunit`).
+Every hub round so far is development.
+The test part, from the round `heldout.ebola_from` names in paper/workflow/config.yaml, is never forecast, scored or shown (`--before`).
+
+- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-2 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
+  Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
+- `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
+- `ebola_run_forecast`: a run's saved checkpoint n<N> on every development release, from its own segment folder in the layout it trained on, on the CPU (`<run>/scores/ebola-forecasts/n<N>/`).
+  It keeps only the hub's places and weeks (`--hub-only`), all its unit and skill read.
+- Each forecast, the references' and each checkpoint's, runs as `ebola_dev.shards` jobs by release (`ft_check_forecast_shard`, `ebola_run_forecast_shard`), each forecasting its share of the releases into the folder's `releases/`; the forecast itself then reuses them and writes `blocks.csv`.
+  The release folders are the folder's only copy of its forecasts (`bdbvhub.ftcheck.read` stacks them).
+- `ebola_run_unit`: its quantile files for the dashboard (`<run>/scores/ebola-hub/n<N>/`).
+- `ebola_run_skill`: its pairwise relative skill with the reference models on the forecasts they share (`<run>/scores/ebola-skill/n<N>.csv`), shown in the dashboard's tables.
 
 </details>
 
@@ -472,7 +493,7 @@ The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `ro
 It summarises each simulation from its first observation draw, with its grid settings, size, delays and weekly counts.
 A batch is summarised once and cached in `<DASHBOARD_ROOT>/dashboard/sims/`.
 The index refreshes every `dashboard.refresh_every` seconds.
-Its delay section compares the simulations with the German and BDBV delays from `delay_reference`.
+Its delay section compares the simulations with the German, BDBV and Sierra Leone delays from `delay_reference`.
 Clicking a level, bin or row filters the page, and a deep dive shows one simulation in detail.
 
 Settings:
@@ -537,6 +558,32 @@ LOCAL_CONFIG=<run folder>/local.env nohup task workflow:run > <run folder>/coord
 
 Stop it with `touch output/coordinator.stop`, which ends it after the running tick.
 The monitor shows the run's dashboard at `/finetune/`.
+
+### Moving a live run to newer code
+
+`task workflow:update-run`, run from the run's worktree with its `LOCAL_CONFIG`, checks a newer head against the live run:
+
+```sh
+LOCAL_CONFIG=<run folder>/local.env task workflow:update-run
+LOCAL_CONFIG=<run folder>/local.env nohup task workflow:update-run -- --switch > <run folder>/update-run.log 2>&1 &
+```
+
+- The candidate head is `UPDATE_BASE` (`origin/main`) with the local-only `UPDATE_COMMITS` cherry-picked on top, in the worktree `<worktree>-update`.
+- Both heads are dry-run (`tick.py --dry-run`) against the run's `ROOT`. The counts by rule and the jobs only one head plans are printed, and the logs go to `output/update-run/`.
+- It refuses if the candidate plans a finished `train_segment` or `train_real` again, or plans an outward job.
+- It also refuses if the segment part way through would not resume from the trainer's own state (the candidate's `prepare_segment.py --check`), or if the code a saved checkpoint hashes (`code_sha256`) differs.
+- Changes to the trainer's locked packages (torch, peft, transformers) are printed but not refused.
+- Scoring, evaluation and reference reruns are allowed. They are listed in the difference.
+
+With `-- --switch` it then moves the run:
+
+1. It touches `output/coordinator.stop` and sends Snakemake SIGTERM, so Snakemake starts no new job and lets the running ones finish.
+2. It waits until no trainer runs and no saved checkpoint keeps an incomplete marker, so Snakemake has recorded every checkpoint done.
+3. It waits for the coordinator to exit. With `--interrupt-side-jobs` it sends SIGINT to Snakemake instead of waiting for the jobs still running beside training. Use that only where they resume or are cheap to rerun.
+4. It keeps the old head as the branch `update-run-before-<time>`, resets the worktree to the candidate and runs `UPDATE_START`. By default that is `task workflow:run` under nohup.
+
+A running trainer is never stopped, and nothing is deleted.
+Each step is appended to `UPDATE_NOTES` if set.
 
 ## Scheduled runs
 

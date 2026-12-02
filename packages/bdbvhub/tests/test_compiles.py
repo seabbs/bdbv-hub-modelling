@@ -25,8 +25,8 @@ from nowcastutils.base import ForecastTask
 # The walks' draws on a fixed task, with no reported-count floor and
 # the copula prior 0.1 (chosen on the release backtest).
 PINNED = {
-    "randomwalk": "fd8acfe7c44b5231",
-    "randomwalknowcast": "4441512f7b028820",
+    "randomwalk": "8b80f149dd277546",
+    "randomwalknowcast": "4f0f7bf930625589",
 }
 
 _COMPILES: list[float] = []

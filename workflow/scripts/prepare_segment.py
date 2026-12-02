@@ -1,9 +1,11 @@
 """Ready the trainer's folder for one training segment.
 
-    prepare_segment.py TRAIN [--prev DIR --prev-n N]
+    prepare_segment.py TRAIN [--prev DIR --prev-n N] [--check]
 
 Puts the state the segment resumes from in TRAIN/state
-(`flowlib.segments.resume_state`).
+(`flowlib.segments.resume_state`). `--check` prints what it would do
+and changes nothing (`flowlib.segments.resume_kind`), as
+workflow/scripts/update_run.py asks a candidate head.
 """
 
 import argparse
@@ -21,8 +23,10 @@ def main() -> None:
     p.add_argument("train", type=Path)
     p.add_argument("--prev", type=Path)
     p.add_argument("--prev-n", type=int)
+    p.add_argument("--check", action="store_true")
     a = p.parse_args()
-    print("state:", segments.resume_state(a.train / "state", a.prev, a.prev_n))
+    act = segments.resume_kind if a.check else segments.resume_state
+    print("state:", act(a.train / "state", a.prev, a.prev_n))
 
 
 if __name__ == "__main__":

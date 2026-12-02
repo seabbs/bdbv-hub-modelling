@@ -99,8 +99,8 @@ def test_jax_starts_with_the_cuda_platform_list_without_cuda():
     assert out.stdout.strip() in {"cpu", "gpu", "cuda"}
 
 
-SCORING_RULES = ("score_germany", "score_run_germany")
-"""The German units, on their own device (`score.device`)."""
+SCORING_RULES = ("score_germany_shard", "score_run_germany_shard")
+"""The German units' shards, on their own device (`score.device`)."""
 
 
 def _rule_text(name: str) -> str:
@@ -119,12 +119,12 @@ def test_german_units_run_on_their_own_device():
         assert "CHECKPOINT_FORECAST" not in text, name
     # The BDBV check stays on the forecasting device: its blocks do not
     # fit an 8 GB GPU.
-    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast")
+    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast_shard")
 
 
 EVALUATION_RULES = (
-    "evaluate_base",
-    "evaluate_checkpoint",
+    "evaluate_base_shard",
+    "evaluate_checkpoint_shard",
     "seven_day_check",
     "validation_forecasts",
     "validation_forecasts_base",
@@ -135,16 +135,25 @@ EVALUATION_RULES = (
 whole GPU once none does, never pausing training."""
 
 
-SPLIT_RULES = ("evaluate_base", "evaluate_checkpoint")
-"""The one-pass held-out evaluations, split over CPU workers."""
+SHARD_RULES = ("evaluate_base_shard", "evaluate_checkpoint_shard")
+"""The held-out passes, each in `score.eval_shards` small jobs."""
+
+GATHER_RULES = ("evaluate_base", "evaluate_checkpoint")
+"""Each pass's shards joined: one cheap job off the forecasting device."""
 
 
-def test_the_held_out_pass_splits_over_the_rule_s_threads():
-    for name in SPLIT_RULES:
+def test_the_held_out_pass_runs_in_shards_then_a_gather():
+    for name in SHARD_RULES:
         text = _rule_text(name)
-        assert "EVALUATE_WORKERS={params.workers} " in text, name
-        assert "workers=evaluation_workers" in text, name
+        assert "--shard {wildcards.shard}" in text, name
+        assert "--shards {params.shards}" in text, name
         assert "EVALUATION_MEMORY" in text, name
+    for name in GATHER_RULES:
+        text = _rule_text(name)
+        assert "--gather {input.shards}" in text, name
+        assert "priority: evaluation_priority" in text, name
+        assert "threads: 1" in text, name
+        assert "gpu=" not in text, name
 
 
 def test_evaluation_never_pauses_training():
@@ -153,7 +162,7 @@ def test_evaluation_never_pauses_training():
         assert "gpu=CHECKPOINT_FORECAST.gpu" in text, name
         assert "env=checkpoint_env" in text, name
         assert "priority: evaluation_priority" in text, name
-        assert "threads: EVALUATE_THREADS" in text, name
+        assert "threads: EVALUATION_THREADS" in text, name
         assert "BOUNDARY" not in text, name
 
 
@@ -173,12 +182,13 @@ def test_jobs_ask_for_the_memory_their_benchmarks_show():
     assert "mem_mb" not in CONFIG["score"]
     for name in (
         "train_segment",
-        "ft_check_forecast",
+        "ft_check_forecast_shard",
+        "ebola_run_forecast_shard",
         "seven_day_check",
-        "evaluate_checkpoint",
-        "evaluate_base",
+        "evaluate_checkpoint_shard",
+        "evaluate_base_shard",
         "validation_forecasts",
-        "score_germany",
-        "score_run_germany",
+        "score_germany_shard",
+        "score_run_germany_shard",
     ):
         assert "mem_mb=memory.from_benchmark(" in _rule_text(name), name

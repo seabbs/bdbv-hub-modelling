@@ -66,12 +66,24 @@ PENDING = "pending"
 or a checkpoint until it is published."""
 
 
+def _horizon_range(dates: pd.DataFrame | None) -> str:
+    """Return the scored horizons as text, with minus signs."""
+    if dates is None or dates.empty or "horizon_min" not in dates.columns:
+        return PENDING
+    low, high = (
+        f"{int(dates[c].iloc[0])}".replace("-", "\N{MINUS SIGN}")
+        for c in ("horizon_min", "horizon_max")
+    )
+    return low if low == high else f"{low} to {high}"
+
+
 def study_summary(
     meta: Mapping[str, Any],
     scores: pd.DataFrame,
     mode: str | None = None,
     breakdown: pd.DataFrame | None = None,
     aggregation_outbreaks: int | None = None,
+    dates: pd.DataFrame | None = None,
 ) -> dict:
     """Return the quoted numbers of one study.
 
@@ -89,6 +101,10 @@ def study_summary(
     aggregation_outbreaks : int, optional
         For the synthetic study, the held-out outbreaks also forecast
         under each further data aggregation, `pending` without it.
+    dates : pandas.DataFrame, optional
+        The study's `scored` table (`paperpipe.outputs.score_tables`):
+        its `target_dates` is the number of dates with truth, and its
+        `horizon_min` and `horizon_max` the horizons scored.
 
     Returns
     -------
@@ -107,6 +123,9 @@ def study_summary(
         `randomwalknowcast` by target and level, overall as `all`
         (`paperpipe.breakdowns.breakdown_summary`), empty without one.
         The synthetic study also has `aggregation_outbreaks`.
+        `truth_dates` is the number of target dates scored against the
+        truth and `scored_horizons` the range of horizons scored, as
+        text; both are `pending` without the `scored` table.
     """
     baseline = baseline_of(meta)
     dev, scored = SCOPES.get(meta["study"], ("", ""))
@@ -149,6 +168,10 @@ def study_summary(
             "rel_score_randomwalknowcast"
         ),
         "scope": scope,
+        "truth_dates": PENDING
+        if dates is None or dates.empty
+        else int(dates["target_dates"].iloc[0]),
+        "scored_horizons": _horizon_range(dates),
         "models": _against_reference(scores, baseline),
         "vs_baseline": _quoted(scores, "rel_score", BASELINE_MODELS),
         "rank": _ranks(scores),

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Iterator, Sequence
@@ -1148,3 +1150,60 @@ def test_the_paper_backtest_runs_stored_models_itself(
     with pytest.raises(RanError):
         main(["backtest", *args, *out])
     assert ran == []
+
+
+def test_a_model_forecast_logs_its_checkpoint_and_time(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # The live log says which checkpoint loaded and how long it took.
+    from types import SimpleNamespace
+
+    from bdbvhub import cli
+
+    class StopError(Exception):
+        pass
+
+    checkpoint = SimpleNamespace(
+        tag="foundation-hub-submission-2026-11-28",
+        sha256=(
+            ("adapter_config.json", "1" * 64),
+            ("adapter_model.safetensors", "abcdef0123456789" + "0" * 48),
+        ),
+    )
+    samples = pd.DataFrame(
+        {"location": ["CD"], "target_end_date": ["2026-11-28"],
+         "sample": [1], "value": [3]}
+    )  # fmt: skip
+    model = SimpleNamespace(
+        checkpoint=checkpoint, forecast=lambda _task: samples
+    )
+    monkeypatch.setattr(cli, "get_model", lambda _name: model)
+    monkeypatch.setattr(cli, "check_samples", lambda *_: None)
+
+    def stop(*_args: object) -> None:
+        raise StopError
+
+    monkeypatch.setattr(cli, "_zones", stop)
+    task = SimpleNamespace(
+        vintage="2026-11-27", reference_date="2026-11-28",
+        locations=("CD-IT", "CD-KS"), n_samples=100,
+    )  # fmt: skip
+    with (
+        caplog.at_level(logging.INFO, logger="bdbvhub.cli"),
+        pytest.raises(StopError),
+    ):
+        cli._hub_forecast(
+            task,  # type: ignore[arg-type]
+            data=str(tmp_path),
+            model="foundation",
+        )
+    text = "\n".join(r.getMessage() for r in caplog.records)
+    assert "foundation: vintage 2026-11-27, reference date 2026-11-28" in text
+    assert "2 locations, 100 samples" in text
+    assert (
+        "checkpoint foundation-hub-submission-2026-11-28, "
+        "adapter SHA-256 abcdef012345"
+    ) in text
+    assert re.search(r"foundation: forecast done in \d+\.\d s", text)

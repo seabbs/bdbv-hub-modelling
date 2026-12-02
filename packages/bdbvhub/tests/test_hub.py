@@ -267,6 +267,78 @@ def test_rt_end_dates_are_the_rounds_wk_rt_weeks() -> None:
     assert rt_end_dates(tasks, "2026-10-31") == ()
 
 
+RT_ALL_TASKS = FIXTURES / "hub-snapshot-rt-all" / "hub-config" / "tasks.json"
+"""The hub config at 2376dff99 (2026-11-28): `wk R_t` open for every week
+from 2026-02-14 to 2026-12-19, for rounds 2026-10-31 to 2026-12-05."""
+
+
+def _weeks(start: str, end: str) -> tuple[str, ...]:
+    """The Saturdays from `start` to `end`."""
+    first, last = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    n = (last - first).days // 7
+    return tuple(str(first + dt.timedelta(weeks=i)) for i in range(n + 1))
+
+
+def test_rt_end_dates_are_every_task_week_to_the_reference_week() -> None:
+    from bdbvhub.submission.hub import rt_end_dates
+
+    assert rt_end_dates(RT_ALL_TASKS, "2026-12-05") == _weeks(
+        "2026-02-14", "2026-12-05"
+    )
+    assert len(rt_end_dates(RT_ALL_TASKS, "2026-12-05")) == 43
+    # Task weeks after the reference week are never taken.
+    assert rt_end_dates(RT_ALL_TASKS, "2026-11-28")[-1] == "2026-11-28"
+    # A round the target is not open for has none.
+    assert rt_end_dates(RT_ALL_TASKS, "2026-10-24") == ()
+
+
+def test_nowcast_adds_every_rt_week_the_fit_covers(tmp_path: Path) -> None:
+    """Every task week up to the reference week that the fit has Rt for is
+    written; weeks before the fit starts are skipped, and fit weeks after
+    the reference week or outside the task are left out."""
+    from bdbvhub.cli import _with_rt
+    from nowcastrenewal.forecaster import RT_FILE
+
+    counts = _table(_samples(), "2026-11-28")
+    fit = tmp_path / "fit"
+    fit.mkdir()
+    # The fit starts after the task's first week, runs past the reference
+    # week, and has an off-grid (non-Saturday) date outside the task.
+    fit_weeks = (*_weeks("2026-05-02", "2026-12-12"), "2026-11-27")
+    _rt(fit_weeks).to_csv(fit / RT_FILE, index=False)
+    out = _with_rt(counts, fit, RT_ALL_TASKS, "2026-11-28", FORECAST_DATE)
+    rt = out.loc[out["target"] == "wk R_t"]
+    want = _weeks("2026-05-02", "2026-11-28")
+    assert tuple(sorted(set(rt["target_end_date"]))) == want
+    assert len(rt) == len(want) * 2 * 23
+
+
+def test_every_rt_week_passes_the_hub_checks(tmp_path: Path) -> None:
+    from bdbvhub.submission.hub import rt_end_dates, rt_table
+
+    ref = "2026-12-05"
+    weeks = ["2026-11-28", "2026-12-05", "2026-12-12"]
+    samples = pd.DataFrame(
+        [
+            {"location": loc, "target_end_date": w, "sample": s,
+             "value": 10.0}
+            for loc in ("CD-IT", "CD")
+            for s in range(1, 101)
+            for w in weeks
+        ]
+    )  # fmt: skip
+    counts = _table(samples, ref)
+    end_dates = rt_end_dates(RT_ALL_TASKS, ref)
+    rt = rt_table(_rt(end_dates), ref, end_dates, FORECAST_DATE)
+    assert rt["target_end_date"].nunique() == 43
+    path = write_submission(pd.concat([counts, rt]), tmp_path, MID)
+    hub = Hub.load(FIXTURES / "hub-snapshot-rt-all")
+    rep = validate_submission(
+        path, hub, metadata_dirs=[METADATA], skip_window=True
+    )
+    assert [c.check for c in rep.failed] == []
+
+
 def test_rt_rows_keep_the_rounds_weeks_as_quantiles() -> None:
     from bdbvhub.submission.hub import RT_TARGET, rt_table
 

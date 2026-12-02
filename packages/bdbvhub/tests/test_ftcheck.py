@@ -298,5 +298,195 @@ def test_a_check_forecast_resumes_from_the_releases_it_wrote(
         "2026-10-08",
         "2026-10-15",
     ]
-    back = ReleaseForecasts.read([out])
+    back = ftcheck.read([out])
     assert list(back.samples["origin"]) == list(got.samples["origin"])
+
+
+def test_a_check_forecast_s_shards_then_the_whole_write_what_one_does(
+    tmp_path, monkeypatch
+):
+    # Each shard forecasts its share of the releases into the release
+    # folders; the whole forecast after them forecasts nothing more.
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    vintages = ("2026-10-01", "2026-10-08", "2026-10-15", "2026-10-22")
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
+    done = []
+
+    def forecast_releases(some, _target, _models):
+        (task,) = some
+        done.append(task.vintage)
+        row = {"model": "m", "origin": task.vintage}
+        return ReleaseForecasts(
+            pd.DataFrame([{**row, "status": "forecast", "reason": ""}]),
+            pd.DataFrame([{**row, "value": 1.0}]),
+            pd.DataFrame(columns=["model", "origin"]),
+            pd.DataFrame(columns=["model", "origin"]),
+        )
+
+    monkeypatch.setattr(ftcheck, "forecast_releases", forecast_releases)
+    whole = ftcheck.forecast("m", tmp_path, tmp_path / "one")
+    done.clear()
+    out = tmp_path / "sharded"
+    for k in range(3):
+        ftcheck.forecast("m", tmp_path, out, shard=(k, 3))
+    assert sorted(done) == list(vintages)
+    done.clear()
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert done == []
+    pd.testing.assert_frame_equal(got.samples, whole.samples)
+    pd.testing.assert_frame_equal(got.runs, whole.runs)
+
+
+def test_the_cli_passes_a_check_forecast_s_shard(monkeypatch):
+    from bdbvhub import cli, ftcheck
+
+    seen = {}
+    monkeypatch.setattr(ftcheck, "forecast", lambda *_a, **k: seen.update(k))
+    shard = ["--shard", "1/4"]
+    cli.main(["ft-check", "forecast", "--model", "m", "--out", "o", *shard])
+    assert seen["shard"] == (1, 4)
+
+
+@pytest.mark.parametrize("given", ["1/", "x", "4/4"])
+def test_a_bad_check_forecast_shard_is_an_error(given):
+    from bdbvhub import cli
+
+    args = ["ft-check", "forecast", "--model", "m", "--out", "o"]
+    with pytest.raises(SystemExit):
+        cli.main([*args, "--shard", given])
+
+
+def _stub_releases(monkeypatch, vintages, samples):
+    """Stub the check's tasks and model: `samples(vintage)` per release."""
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
+
+    def forecast_releases(some, _target, _models):
+        (task,) = some
+        row = {"model": "m", "origin": task.vintage}
+        return ReleaseForecasts(
+            pd.DataFrame([{**row, "status": "forecast", "reason": ""}]),
+            samples(task.vintage).assign(**row),
+            pd.DataFrame(columns=["model", "origin"]),
+            pd.DataFrame(columns=["model", "origin"]),
+        )
+
+    monkeypatch.setattr(ftcheck, "forecast_releases", forecast_releases)
+
+
+def test_a_check_forecast_keeps_one_copy_of_each_release(tmp_path, monkeypatch):
+    # The release folders are the forecasts: nothing is written twice.
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+
+    vintages = ("2026-10-01", "2026-10-08", "2026-10-15")
+    _stub_releases(
+        monkeypatch,
+        vintages,
+        lambda _: pd.DataFrame([{"location": "CD", "value": 1.0}]),
+    )
+    out = tmp_path / "m@key"
+    for k in range(2):
+        ftcheck.forecast("m", tmp_path, out, shard=(k, 2))
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert not list(out.glob("release-*.csv.gz"))
+    assert sorted(p.name for p in (out / ftcheck.RELEASES).iterdir()) == list(
+        vintages
+    )
+    back = ftcheck.read([out])
+    pd.testing.assert_frame_equal(back.samples, got.samples)
+    assert list(back.runs["origin"]) == list(vintages)
+
+
+def test_the_check_reads_a_folder_of_stacked_forecasts_too(tmp_path):
+    # Folders written before the release folders were the forecasts.
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    row = {"model": "m", "origin": "2026-10-01"}
+    run = ReleaseForecasts(
+        pd.DataFrame([{**row, "status": "forecast", "reason": ""}]),
+        pd.DataFrame([{**row, "location": "CD", "value": 1.0}]),
+        pd.DataFrame(columns=["model", "origin"]),
+        pd.DataFrame(columns=["model", "origin"]),
+    )
+    run.write(tmp_path / "old")
+    back = ftcheck.read([tmp_path / "old"])
+    pd.testing.assert_frame_equal(back.samples, run.samples)
+
+
+def test_a_hub_check_forecast_keeps_only_the_hub_s_places_and_weeks(
+    tmp_path, monkeypatch
+):
+    # The Ebola unit and skill read the country and provinces on the
+    # hub's horizons (`devunit.hub_weeks`), so the zones and other weeks
+    # are not kept.
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from bdbvhub.devunit import hub_weeks, round_of
+
+    def samples(vintage):
+        ref = pd.Timestamp(round_of(vintage))
+        return pd.DataFrame(
+            [
+                {
+                    "location": loc,
+                    "target_end_date": f"{ref + pd.Timedelta(weeks=h):%F}",
+                    "sample": s,
+                    "value": float(s),
+                }
+                for loc in ("CD", "CD-IT", "CD-IT-01")
+                for h in range(-8, 6)
+                for s in (1, 2)
+            ]
+        )
+
+    vintages = ("2026-10-01", "2026-10-08")
+    _stub_releases(monkeypatch, vintages, samples)
+    full = ftcheck.forecast("m", tmp_path, tmp_path / "full")
+    hub_dir = tmp_path / "hub"
+    ftcheck.forecast("m", tmp_path, hub_dir, shard=(0, 2), hub_only=True)
+    hub = ftcheck.forecast("m", tmp_path, hub_dir, hub_only=True)
+    back = ftcheck.read([hub_dir]).samples
+    assert set(back["location"]) == {"CD", "CD-IT"}
+    want = hub_weeks(full.samples).reset_index(drop=True)
+    pd.testing.assert_frame_equal(back, want, check_dtype=False)
+    pd.testing.assert_frame_equal(
+        hub.samples.reset_index(drop=True), want, check_dtype=False
+    )
+
+
+def test_the_cli_passes_a_hub_check_forecast(monkeypatch):
+    from bdbvhub import cli, ftcheck
+
+    seen = {}
+    monkeypatch.setattr(ftcheck, "forecast", lambda *_a, **k: seen.update(k))
+    args = ["ft-check", "forecast", "--model", "m", "--out", "o"]
+    cli.main(args)
+    assert seen["hub_only"] is False
+    cli.main([*args, "--hub-only"])
+    assert seen["hub_only"] is True

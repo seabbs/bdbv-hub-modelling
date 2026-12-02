@@ -2,9 +2,10 @@
 """Fine-tune Chronos-2 on real data alone, for `foundation_real`.
 
 The workflow's `realdata` run (workflow/config.yaml `runs`, `data:
-real`). It trains a LoRA adapter from base Chronos-2 on the German and
-BDBV real-data blocks (`nowcastgermany.finetune_blocks --realdata`,
-`bdbvhub.finetune_blocks`) with the simulation fine-tune's recipe
+real`). It trains a LoRA adapter from base Chronos-2 on the German, BDBV
+and Sierra Leone real-data blocks (`nowcastgermany.finetune_blocks
+--realdata`, `bdbvhub.finetune_blocks`, `bdbvhub.sierra_leone_blocks`)
+with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
@@ -15,12 +16,13 @@ their loss is logged and they are not trained on. Every earlier German
 date trains, its blocks' targets on the days the validation targets
 depend on masked out of the loss (`realtasks.mask_targets`), so no
 validation target is a training target (`realtasks.check_masked`). The
-workflow reports the checkpoint with the lowest loss on them (rule
-`select_checkpoint`).
+Sierra Leone blocks of the cutter's last weeks validate with them
+(`split_blocks`). The workflow reports the checkpoint with the lowest
+loss on them (rule `select_checkpoint`).
 
     DEVICE=cuda uv run --group chronos finetune-real OUT \
-        --blocks germany.pkl bdbv.pkl --prefixes 125 250 500 1000 \
-        --until 125
+        --blocks germany.pkl bdbv.pkl sierra-leone.pkl \
+        --prefixes 125 250 500 1000 --until 125
 
 Checkpoints are fractions of the whole training, in thousandths
 (`checkpoint_steps`: 1/8, 1/4, 1/2 and all). Each `--until N` is saved
@@ -70,12 +72,18 @@ CODE = (
     "packages/nowcastfoundation/src/nowcastfoundation/finetune/realtasks.py",
     "packages/nowcastgermany/src/nowcastgermany/finetune_blocks.py",
     "packages/bdbvhub/src/bdbvhub/finetune_blocks.py",
+    "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py",
     "packages/nowcastfoundation/config/finetune.toml",
 )
 """Files a checkpoint depends on, hashed into its settings by path: the
 trainer, the simulation trainer whose recipe it shares, the block layout
 and the real-data blocks' layout, the block cutters and the real-data
-cut (`[realdata_germany]`, `[realdata_bdbv]`)."""
+cut (`[realdata_germany]`, `[realdata_bdbv]`,
+`[realdata_sierra_leone]`)."""
+
+DATASETS = ("germany", "bdbv", "sierra_leone")
+"""The real datasets, each block's `data`: the German and BDBV blocks and
+the Sierra Leone Ebola line list's (`bdbvhub.sierra_leone_blocks`)."""
 
 TARGET_STEPS = 82040
 """The fallback for `--target-steps`: the steps of the earlier fine-tune's
@@ -122,9 +130,13 @@ def split_blocks(
     The blocks of `data`'s last `validation_dates` cut dates validate and
     those of its earlier dates train (`realtasks.split_cuts`), their
     targets on the days the validation targets depend on masked
-    (`realtasks.mask_targets`). The other datasets' blocks all train as
-    they are.
+    (`realtasks.mask_targets`). A block of another dataset validates if
+    its cutter gave it the `validation` role, as the Sierra Leone blocks'
+    last weeks (`bdbvhub.sierra_leone_blocks.assign_roles`), and trains
+    as it is otherwise.
     """
+    cut_held = [b for b in blocks if b.get("role") == "validation"]
+    blocks = [b for b in blocks if b.get("role") != "validation"]
     cuts = {b["cut"] for b in blocks if b.get("data", "germany") == data}
     _, val_cuts = rt.split_cuts(cuts, validation_dates)
     check = set(val_cuts)
@@ -139,7 +151,12 @@ def split_blocks(
         for b in blocks
         if not (b.get("data", "germany") == data and b["cut"] in check)
     ]
-    return train, validation
+    return train, validation + cut_held
+
+
+def block_counts(blocks: Sequence[dict[str, Any]]) -> dict[str, int]:
+    """Return the blocks of each of `DATASETS`."""
+    return {d: sum(b.get("data") == d for b in blocks) for d in DATASETS}
 
 
 def choose_passes(steps_per_pass: int, target: int, most: int) -> int:
@@ -308,8 +325,9 @@ def main() -> None:
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_blocks(every, args.validation_dates)
     german = [b for b in train if b.get("data", "germany") == "germany"]
-    rt.check_masked(german, held)
-    span = rt.validation_span(held)
+    held_german = [b for b in held if b.get("data", "germany") == "germany"]
+    rt.check_masked(german, held_german)
+    span = rt.validation_span(held_german)
     masked = sum(b.get("masked_targets", 0) for b in train)
     emptied = sum(
         bool(np.isnan(b["context"][: b["n_targets"], ft.CONTEXT :]).all())
@@ -351,11 +369,9 @@ def main() -> None:
         "code_sha256": code_sha256(args.series_bias),
         "blocks_sha256": [ft._sha256(p) for p in args.blocks],
         "blocks_list_sha256": ft._sha256(out / BLOCKS_FILE),
-        "n_blocks": {
-            d: sum(b.get("data") == d for b in train)
-            for d in ("germany", "bdbv")
-        },
+        "n_blocks": block_counts(train),
         "n_validation": len(held),
+        "validation_blocks": block_counts(held),
         "validation_dates": {"germany": args.validation_dates},
         "validation_span": {"germany": list(span) if span else None},
         "masked_targets": {"germany": masked},

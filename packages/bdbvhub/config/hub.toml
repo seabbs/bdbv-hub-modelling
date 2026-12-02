@@ -30,4 +30,4 @@ submit = false
 # (the table's key: the model, foundation). It has no fallback.
 [models.foundation]
 model_abbr = "foundation"
-submit = false
+submit = true

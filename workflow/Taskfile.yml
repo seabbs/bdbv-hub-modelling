@@ -72,6 +72,13 @@ tasks:
       - python3 workflow/scripts/coordinate.py
 
 
+  update-run:
+    dir: ..
+    desc: "Check moving the live run in this worktree to newer code; `-- --switch` moves it at its next safe point (workflow/README.md)"
+    cmds:
+      - python3 workflow/scripts/update_run.py {{.CLI_ARGS}}
+
+
   rulegraph:
     dir: ..
     desc: Draw the workflow's rule graph (TARGET=all by default) as workflow-dag.svg
@@ -241,6 +248,19 @@ tasks:
       - >-
         uv run python workflow/scripts/release_endpoint.py chronos-main
         {{if eq (.FORCE | default "0") "1"}}--force{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
+  release-hub-checkpoint:
+    dir: ..
+    desc: "Upload the checkpoint hub round ROUND (its reference date, e.g. ROUND=2026-12-05) submits with to its release foundation-hub-submission-<ROUND>: by default the main run's newest saved checkpoint, or RUN= and CK=n<N> or a hash; an existing round release is refused unless REPLACE=1 (writes a GitHub release; DRY_RUN=1 to preview)"
+    requires:
+      vars: [ROUND]
+    cmds:
+      - >-
+        uv run python workflow/scripts/release_hub_checkpoint.py
+        --round {{.ROUND}}{{if .RUN}} --run {{.RUN}}{{end}}{{if .CK}} --checkpoint {{.CK}}{{end}}
+        {{if eq (.REPLACE | default "0") "1"}}--replace{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 

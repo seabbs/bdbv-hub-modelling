@@ -44,6 +44,7 @@ import json
 import logging
 import os
 import sys
+import time
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -128,6 +129,8 @@ from nowcastutils.forecast import Forecast
 from nowcastutils.hierarchy import is_zone
 
 __all__ = ["build_parser", "chunk", "host_devices", "main", "paper_backtest"]
+
+log = logging.getLogger(__name__)
 
 _ABBR_HELP = (
     "Hub model abbreviation. Defaults to `randomwalk` for random walk and "
@@ -531,10 +534,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Defaults to every real backtest vintage.",
     )
 
-    sub.add_parser(
+    ftc = sub.add_parser(
         "finetuned-checkpoint",
         help="Print the fine-tuned checkpoint's settings hash, for "
-        "BDBV_CHRONOS_FT.",
+        "BDBV_CHRONOS_FT. With --round, print that hub round's release "
+        "foundation-hub-submission-<date> instead, failing if it is "
+        "missing.",
+    )
+    ftc.add_argument(
+        "--round",
+        default="",
+        help="A hub round's reference date (YYYY-MM-DD).",
     )
     hid = sub.add_parser(
         "hub-id", help="Print the hub model id that submissions use."
@@ -619,7 +629,13 @@ def build_parser() -> argparse.ArgumentParser:
         "every release with one model, or score the models and write the "
         "page.",
     )
-    ftc.add_argument("action", choices=["forecast", "report"])
+    ftc.add_argument(
+        "action",
+        choices=["forecast", "report", "unit", "skill"],
+        help="unit: the dashboard's Ebola development unit of the model "
+        "folders (bdbvhub.devunit); skill: their pairwise relative "
+        "skill with the checkpoints' (--label NAME=FOLDER) as a CSV.",
+    )
     ftc.add_argument("--data", default=data_dir)
     ftc.add_argument("--model", help="forecast: the registered model.")
     ftc.add_argument(
@@ -643,7 +659,35 @@ def build_parser() -> argparse.ArgumentParser:
         help="report: the repository root, holding docs/.",
     )
     ftc.add_argument(
-        "parts", nargs="*", help="report: the models' forecast folders."
+        "--shard",
+        default=None,
+        type=_shard,
+        help="forecast: K/S, only every S-th release from the K-th, by "
+        "date, into the folder's release folders; a forecast without it "
+        "then reuses them.",
+    )
+    ftc.add_argument(
+        "--hub-only",
+        action="store_true",
+        help="forecast: keep only the hub's places and weeks, all the "
+        "unit and skill read (bdbvhub.devunit.hub_weeks).",
+    )
+    ftc.add_argument(
+        "--before",
+        default=None,
+        help="forecast, unit, skill: the Ebola test part's first round "
+        "(heldout.ebola_from); its releases and later are left out.",
+    )
+    ftc.add_argument(
+        "--label",
+        action="append",
+        default=[],
+        help="skill: a checkpoint's NAME=FOLDER, repeatable.",
+    )
+    ftc.add_argument(
+        "parts",
+        nargs="*",
+        help="report, unit, skill: the models' forecast folders.",
     )
 
     rep = sub.add_parser("report", help="Make the docs figures and tables.")
@@ -1346,9 +1390,28 @@ def _hub_forecast(
         if record is not None and record.exists():
             copula = json.loads(record.read_text())
     else:
+        start = time.monotonic()
+        log.info(
+            "%s: vintage %s, reference date %s, %d locations, %d samples",
+            model,
+            task.vintage,
+            task.reference_date,
+            len(task.locations),
+            task.n_samples,
+        )
         loaded = get_model(str(model))
         checkpoint = getattr(loaded, "checkpoint", None)
+        if checkpoint is not None:
+            from nowcastfoundation.forecaster import ADAPTER_FILES
+
+            log.info(
+                "%s: checkpoint %s, adapter SHA-256 %s",
+                model,
+                checkpoint.tag,
+                dict(checkpoint.sha256)[ADAPTER_FILES[1]][:12],
+            )
         samples = loaded.forecast(task)
+        log.info("%s: forecast done in %.1f s", model, time.monotonic() - start)
         copula = getattr(loaded, "copula_fit", None)
         check_samples(samples, task)
         result = Forecast(samples)
@@ -1461,9 +1524,9 @@ def _with_rt(
     """Add a fit's Rt quantiles as `wk R_t` rows, for the round's weeks.
 
     A renewal fit writes `nowcastrenewal.forecaster.RT_FILE`. The rows are
-    the weeks of the hub's `wk R_t` task for this round (`rt_end_dates`);
-    with no such file, no tasks.json or no such weeks, `table` is returned
-    as it is.
+    every week of the hub's `wk R_t` task for this round up to the
+    reference week (`rt_end_dates`) that the file covers; with no such
+    file, no tasks.json or no such weeks, `table` is returned as it is.
     """
     from nowcastrenewal.forecaster import RT_FILE
 
@@ -1545,11 +1608,12 @@ def _nowcast(args: argparse.Namespace) -> int:
             "in tasks.json, so the hub's checks were skipped."
         )
         return 0
+    log.info("Hub checks of %s started.", path.name)
     report = validate_submission(path, hub, skip_window=True)
     # `metadata` writes and checks the model metadata.
-    return _print_failed(
-        [c for c in report.failed if c.check != "metadata_exists"]
-    )
+    failed = [c for c in report.failed if c.check != "metadata_exists"]
+    log.info("Hub checks done: %d failed.", len(failed))
+    return _print_failed(failed)
 
 
 def _print_failed(failed: list[Check]) -> int:
@@ -1789,6 +1853,9 @@ def _metadata(args: argparse.Namespace) -> int:
         methods=text["methods"],
         methods_long=methods_long,
         data_inputs=text["data_inputs"],
+        overrides={"citation": text["citation"]}
+        if "citation" in text
+        else None,
     )
     path = write_model_metadata(record, args.out)
     print(f"Wrote {path}.")
@@ -1942,6 +2009,14 @@ def _data_root() -> Path:
     return Path(os.environ.get("BDBV_DATA_DIR") or "data")
 
 
+def _shard(text: str) -> tuple[int, int]:
+    """Return `--shard K/S` as `(K, S)`, with `0 <= K < S`."""
+    k, _, n = text.partition("/")
+    if not (k.isdigit() and n.isdigit() and int(k) < int(n)):
+        raise argparse.ArgumentTypeError(f"{text}: not K/S with 0 <= K < S")
+    return int(k), int(n)
+
+
 def _ft_check(args: argparse.Namespace) -> int:
     from bdbvhub import ftcheck
     from nowcastfoundation.forecaster import finetuned_label
@@ -1951,9 +2026,38 @@ def _ft_check(args: argparse.Namespace) -> int:
             print("ERROR: forecast needs --model.", file=sys.stderr)
             return 1
         ftcheck.forecast(
-            args.model, args.data, args.out, args.checkpoint, args.config
+            args.model,
+            args.data,
+            args.out,
+            args.checkpoint,
+            args.config,
+            before=args.before,
+            shard=args.shard,
+            hub_only=args.hub_only,
         )
         print(f"Forecasts of {args.model} written to {args.out}.")
+        return 0
+    if args.action in ("unit", "skill"):
+        from bdbvhub import devunit
+
+        if args.action == "unit":
+            files = devunit.unit(
+                args.parts, args.data, args.out, args.before, args.config
+            )
+            print(f"Wrote {len(files)} releases to {args.out}.")
+            return 0
+        labels = dict(lb.split("=", 1) for lb in args.label)
+        table = devunit.skill(
+            args.parts,
+            labels,
+            args.data,
+            args.reference,
+            args.before,
+            args.config,
+        )
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        table.round(4).to_csv(args.out, index=False)
+        print(f"Wrote {args.out}.")
         return 0
     from bdbvhub.reporting import ftcheck_report
 
@@ -2105,8 +2209,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "bvd":  # pragma: no cover - network
         return _bvd(args)
     if args.command == "finetuned-checkpoint":
-        from nowcastfoundation.forecaster import finetuned_checkpoint
+        from nowcastfoundation.forecaster import (
+            finetuned_checkpoint,
+            round_checkpoint,
+        )
 
+        if args.round:
+            # The round's own release, never another checkpoint.
+            try:
+                print(round_checkpoint(args.round).tag)
+            except (LookupError, ValueError) as err:
+                print(f"error: {err}", file=sys.stderr)
+                return 1
+            return 0
         print(finetuned_checkpoint().hash)
         return 0
     if args.command == "hub-id":

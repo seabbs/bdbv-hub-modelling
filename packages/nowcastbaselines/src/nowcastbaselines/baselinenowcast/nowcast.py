@@ -435,8 +435,17 @@ def retro_errors(
     -------
     Errors
         Sums over the releases that give errors.
+
+    Raises
+    ------
+    ModelUnavailableError
+        If the arrays hold no place.
     """
     n_loc = len(snap.locations)
+    if n_loc == 0:
+        raise ModelUnavailableError(
+            f"no place to fit the nowcast errors of at {snap.releases[o]}"
+        )
     k_n = weeks_back(snap, o, settings.max_delay)
     # As baselinenowcast preprocesses its triangle, a fall is taken from
     # the earlier releases' counts, so a week's count never falls.

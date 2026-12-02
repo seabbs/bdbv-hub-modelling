@@ -96,7 +96,7 @@ rule train_segment:
     wildcard_constraints:
         run=SIM_RUN,
     # The trainer, the run's critical path, goes before every other job;
-    # runs take the GPUs in turn (`Training.trainer_priority`).
+    # runs take the GPUs in turn (`Training.run_before`).
     priority: TRAINING.trainer_priority
     conda:
         TOOLS_ENV
@@ -287,6 +287,9 @@ rule finetune:
         run_scores,
         # Each released checkpoint's BDBV check page.
         ft_check_released,
+        # The Ebola development rounds: the references' units and skill
+        # and each checkpoint's (rules/ebola.smk).
+        lambda wc: ebola_dev_outputs(wc),
 
 
 rule dashboard:

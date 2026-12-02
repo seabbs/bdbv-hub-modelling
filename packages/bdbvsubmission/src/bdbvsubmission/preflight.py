@@ -10,6 +10,12 @@ Two prerequisites cannot be checked from here: the token's scopes (the
 secret's value is never readable) and the hub organisers' approval of
 the bot's first pull request. `render` lists them at the end.
 
+With the foundation model opted in, the round's checkpoint release
+(`foundation-hub-submission-<reference date>`) must hold every file the
+submission loads. `--foundation-release` checks only that, as the
+submission workflow does before its foundation job: it fails a live run
+and warns in a dry run.
+
 The model and hub id follow the same rule as `submit.yml`:
 `[submission] model` in `packages/bdbvhub/config/hub.toml` and the id of
 the first there with `submit = true`. Only models with `submit = true` need
@@ -21,6 +27,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
 import sys
 from collections.abc import Sequence
@@ -30,6 +37,7 @@ from typing import Any
 
 from .common import Runner, subprocess_runner
 from .tracks import load_tracks
+from .window import current_window
 
 ENVIRONMENT = "hub-submission"
 SECRET = "HUB_SUBMIT_TOKEN"
@@ -40,6 +48,18 @@ TOKEN_WARN_DAYS = 80
 # The schema allows 16 characters; the hub READMEs ask for fewer than 16.
 ABBR = re.compile(r"^[a-zA-Z0-9_+]{1,15}$")
 BOT = "seabbs-bot"
+FOUNDATION = "foundation"
+"""The foundation model's table in the hub config, `[models.foundation]`."""
+RELEASE_PREFIX = "foundation-hub-submission"
+RELEASE_ASSETS = (
+    "adapter_config.json",
+    "adapter_model.safetensors",
+    "settings.json",
+    "manifest.json",
+    "sha256sums.txt",
+)
+"""Files a round's foundation release must hold
+(`nowcastfoundation.hub_release`)."""
 
 LABEL = {
     "ok": "OK",
@@ -83,6 +103,10 @@ class Settings:
     """Hub models with `submit = true` in `packages/bdbvhub/config/hub.toml`."""
     configured_model: str = ""
     """`[submission] model` in `packages/bdbvhub/config/hub.toml`."""
+    foundation: bool = False
+    """Whether the foundation model has `submit = true`."""
+    round_date: str = ""
+    """The round whose foundation release is checked."""
 
 
 def _api(runner: Runner, path: str) -> tuple[bool, Any]:
@@ -478,6 +502,50 @@ def check_cron_owner(runner: Runner, workflow_file: Path) -> Check:
     return Check("cron owner", "ok", f"{name} gets scheduled-run failures")
 
 
+def check_foundation_release(
+    runner: Runner, repo: str, round_date: str, *, dry_run: bool
+) -> Check:
+    """The round's foundation release exists and holds every file.
+
+    A gap is `missing` in a live run and `warn` in a dry run.
+    """
+    name = "foundation release"
+    tag = f"{RELEASE_PREFIX}-{round_date}"
+    fix = (
+        f"Run `task workflow:release-hub-checkpoint ROUND={round_date}` "
+        "before the submission"
+    )
+    res = runner(
+        ["gh", "release", "view", tag, "-R", repo, "--json", "assets"],
+        check=False,
+    )
+    gap = "warn" if dry_run else "missing"
+    if res.returncode != 0:
+        message = res.stderr.strip() or res.stdout.strip()
+        if "not found" in message.lower():
+            return Check(name, gap, f"no release {tag} in {repo}", fix + ".")
+        return _unknown(name, message or "gh release view failed")
+    try:
+        data = json.loads(res.stdout or "{}")
+    except json.JSONDecodeError:
+        return _unknown(name, "gh release view returned no JSON")
+    have = {a.get("name") for a in data.get("assets", [])}
+    lacking = [a for a in RELEASE_ASSETS if a not in have]
+    if lacking:
+        return Check(
+            name,
+            gap,
+            f"{tag} lacks {', '.join(lacking)}",
+            fix + " with REPLACE=1.",
+        )
+    return Check(name, "ok", f"{tag} holds {', '.join(RELEASE_ASSETS)}")
+
+
+def foundation_opted_in(path: Path) -> bool:
+    """Whether the foundation model has `submit = true` in the hub config."""
+    return any(t.model == FOUNDATION and t.submit for t in load_tracks(path))
+
+
 def other_model_ids(path: Path) -> tuple[str, ...]:
     """Opted-in hub ids in the hub config, other than the first.
 
@@ -542,6 +610,12 @@ def run_checks(runner: Runner, s: Settings) -> list[Check]:
                 "push to `main`.",
             )
         )
+    if s.foundation:
+        checks.append(
+            check_foundation_release(
+                runner, s.repo, s.round_date, dry_run=mode.status != "ok"
+            )
+        )
     checks.append(mode)
     return checks
 
@@ -565,6 +639,29 @@ def render(checks: Sequence[Check]) -> str:
         f"{counts['unknown']} unknown, {counts['ok']} ok.",
     ]
     return "\n".join(lines) + "\n"
+
+
+def run_foundation_release(
+    repo: str, round_date: str, *, foundation: bool, dry_run: bool
+) -> int:
+    """Print the foundation release check; exit 1 if it is missing.
+
+    In GitHub Actions a gap is also annotated, as an error in a live run
+    and a warning in a dry run.
+    """
+    if not foundation:
+        print("foundation model not opted in: no release to check")
+        return 0
+    check = check_foundation_release(
+        subprocess_runner, repo, round_date, dry_run=dry_run
+    )
+    line = f"{check.detail}. {check.fix}" if check.fix else check.detail
+    if check.status != "ok" and os.environ.get("GITHUB_ACTIONS") == "true":
+        level = "error" if check.status == "missing" else "warning"
+        print(f"::{level}::{line}")
+    else:
+        print(f"{LABEL[check.status]} {check.name}: {line}")
+    return 1 if check.status == "missing" else 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -591,6 +688,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p.add_argument("--now", default=None, help="ISO 8601 time (for tests).")
     p.add_argument(
+        "--round",
+        default=None,
+        help="Round whose foundation release is checked (default: the "
+        "open or next round).",
+    )
+    p.add_argument(
+        "--foundation-release",
+        action="store_true",
+        help="Check only the round's foundation release, if the foundation "
+        "model is opted in; exit 1 if it is missing.",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --foundation-release: warn about a gap, do not fail.",
+    )
+    p.add_argument(
         "--print-submitting",
         action="store_true",
         help="Print the hub ids opted in to submit, and exit.",
@@ -604,6 +718,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.now
         else dt.datetime.now(dt.UTC)
     )
+    round_date = args.round or current_window(now).reference_date.isoformat()
+    foundation = foundation_opted_in(args.hub_config)
+    if args.foundation_release:
+        return run_foundation_release(
+            args.repo, round_date, foundation=foundation, dry_run=args.dry_run
+        )
     settings = Settings(
         repo=args.repo,
         hub=args.hub,
@@ -612,6 +732,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         other_model_ids=other_model_ids(args.hub_config),
         opted_in=opted_in(args.hub_config),
         configured_model=load_tracks(args.hub_config)[0].model,
+        foundation=foundation,
+        round_date=round_date,
         metadata_dir=args.metadata_dir,
         workflow_file=args.workflow_file,
         now=now,

@@ -82,6 +82,8 @@ permissions:
 env:
   # Chronos-2 runs on the device named here, never a detected one.
   DEVICE: cpu
+  # Python's output reaches the live job log as it is written.
+  PYTHONUNBUFFERED: '1'
   CI_DIR: packages/bdbvsubmission
   WORK: output/ci
   # The model is `[submission] model` in packages/bdbvhub/config/hub.toml and the hub id
@@ -115,7 +117,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Decide dry run or live
         id: mode
         env:
@@ -198,7 +200,7 @@ jobs:
       actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Release rounds whose window closed and PRs are done
         id: release
         env:
@@ -216,6 +218,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref main -R "$GITHUB_REPOSITORY"
+
+  # With the foundation model opted in, its round's checkpoint release
+  # must exist before the chronos job runs. Checked as soon as the round
+  # is known, apart from the other tracks: a gap fails this job and skips
+  # chronos in a live run, and only warns in a dry run. chronos still
+  # resolves the release itself; this job fails before its setup does.
+  foundation-release:
+    name: Check the round's foundation release
+    needs: detect
+    if: needs.detect.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Check foundation-hub-submission-<reference date>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REFERENCE_DATE: ${{ needs.detect.outputs.reference_date }}
+          DRY_RUN: ${{ needs.detect.outputs.dry_run }}
+        run: |
+          args=(--foundation-release --round "$REFERENCE_DATE"
+            --repo "$GITHUB_REPOSITORY")
+          [ "$DRY_RUN" = false ] || args+=(--dry-run)
+          uv run --project "$CI_DIR" submission-preflight "${args[@]}"
 
   # The walks' forecasts at each origin are in the fit store, like the
   # fitted candidates' fits. Fit store stores them first, in minutes, so
@@ -458,7 +485,7 @@ jobs:
       MODEL_ID: ${{ needs.gate.outputs.model_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: gate
@@ -606,9 +633,10 @@ jobs:
   # table sets `submit = true`.
   chronos:
     name: Submit fine-tuned Chronos-2
-    needs: [detect, prepare]
+    needs: [detect, prepare, foundation-release]
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&
+      needs.foundation-release.result == 'success' &&
       needs.prepare.outputs.chronos == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -642,16 +670,25 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: chronos-2-29ec3766d36d6f73f0696f85560a422f50e8498c
-      - name: Resolve the fine-tuned checkpoint
+      # The round's own release, foundation-hub-submission-<reference
+      # date> (`task workflow:release-hub-checkpoint`), pinned for every
+      # step. With none the job fails: no other checkpoint is submitted.
+      - name: Resolve the round's fine-tuned checkpoint
         id: finetuned
         env:
           GH_TOKEN: ${{ github.token }}
-        run: echo "hash=$(uv run bdbvhub finetuned-checkpoint)" >> "$GITHUB_OUTPUT"
+        run: |
+          if ! tag=$(uv run bdbvhub finetuned-checkpoint --round "$REFERENCE_DATE"); then
+            echo "::error::No foundation-hub-submission-$REFERENCE_DATE release: run task workflow:release-hub-checkpoint ROUND=$REFERENCE_DATE"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "BDBV_CHRONOS_FT=$tag" >> "$GITHUB_ENV"
       - name: Cache the fine-tuned checkpoints
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bdbv-hub-modelling
-          key: chronos-ft-${{ steps.finetuned.outputs.hash }}
+          key: ${{ steps.finetuned.outputs.tag }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
@@ -744,7 +781,7 @@ jobs:
       REFERENCE_DATE: ${{ needs.detect.outputs.reference_date }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.prepare.outputs.renewal == 'true'
         continue-on-error: true
@@ -834,7 +871,8 @@ jobs:
   outcome:
     name: Submission outcome
     needs:
-      [detect, prepare, await-fits, fit, gate, submit, baseline, chronos, record]
+      [detect, foundation-release, prepare, await-fits, fit, gate, submit,
+      baseline, chronos, record]
     if: ${{ always() && needs.detect.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

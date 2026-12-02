@@ -410,7 +410,7 @@ def test_chronos_track_metadata_is_the_committed_file(
         assert main(["metadata", *args]) == 0
         text = (out / "seabbs-foundation.yml").read_text()
         assert "model_abbr: foundation" in text
-        assert "chronos-ft-" in text
+        assert "chronos-ft-" not in text
 
 
 @pytest.mark.slow
@@ -465,7 +465,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
 
 
 @pytest.mark.usefixtures("in_root")
-def test_chronos_metadata_names_the_release(
+def test_the_foundation_metadata_is_the_committed_record(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     write_release,
@@ -485,7 +485,8 @@ def test_chronos_metadata_names_the_release(
     args = ["--model", "foundation", "--out", str(out)]
     assert main(["metadata", *args]) == 0
     text = (out / "seabbs-foundation.yml").read_text()
-    assert "release chronos-ft-2c2b22a03107 of" in text
+    # The record names no checkpoint: each round's is in its release.
+    assert "chronos-ft-" not in text
     assert "<" not in text
     committed = (
         ROOT
@@ -502,6 +503,33 @@ def test_cli_prints_the_checkpoint_a_run_resolves(
 ) -> None:
     assert main(["finetuned-checkpoint"]) == 0
     assert capsys.readouterr().out.strip() == fake_checkpoint
+
+
+def test_cli_prints_a_round_s_checkpoint_release(
+    capsys: pytest.CaptureFixture[str], fake_checkpoint: str
+) -> None:
+    # The round's own release, which the submission pins.
+    import shutil
+    from urllib.parse import urlparse
+
+    from nowcastfoundation import forecaster as foundation
+
+    root = Path(urlparse(foundation.FINETUNED_URL).path)
+    tag = "foundation-hub-submission-2026-11-28"
+    if not (root / tag).exists():
+        shutil.copytree(root / f"chronos-ft-{fake_checkpoint}", root / tag)
+    assert main(["finetuned-checkpoint", "--round", "2026-11-28"]) == 0
+    assert capsys.readouterr().out.strip() == tag
+
+
+def test_cli_fails_for_a_round_with_no_checkpoint_release(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # No other checkpoint is printed in its place.
+    assert main(["finetuned-checkpoint", "--round", "2026-12-12"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "foundation-hub-submission-2026-12-12" in captured.err
 
 
 def test_zone_coherence(

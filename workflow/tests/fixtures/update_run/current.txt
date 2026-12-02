@@ -1,0 +1,74 @@
+2026-12-01 22:30:00 refresh: dry run
+Building DAG of jobs...
+Nothing to be done (all requested files are present and up to date).
+2026-12-01 22:30:05 simulate finetune: dry run
+Building DAG of jobs...
+Job stats:
+job                        count
+-----------------------  -------
+score_run_germany_shard        1
+train_segment                  2
+finetune                       1
+total                          4
+
+[Tue Dec  1 22:30:10 2026]
+rule train_segment:
+    input: {ROOT}/runs/main/sims/settings-33400.csv, {ROOT}/runs/main/seeds.txt
+    output: {ROOT}/runs/main/train/n4800/settings.json, {ROOT}/runs/main/train/n4800/finetuned-ckpt/adapter_model.safetensors
+    log: {ROOT}/runs/main/train/logs/train-segment-n4800.log
+    jobid: 838
+    reason: Missing output files: {ROOT}/runs/main/train/n4800/settings.json
+    wildcards: run=main, n=4800
+    priority: 1000000.8
+    threads: 4
+    resources: tmpdir=/tmp, mem_mb=15360, gpu=1
+Shell command: 
+        uv run python workflow/scripts/prepare_segment.py {ROOT}/runs/main/train             --prev {ROOT}/runs/main/train/n3200/state --prev-n 3200 2>&1 | tee -a {ROOT}/runs/main/train/n4800.log >{ROOT}/runs/main/train/logs/train-segment-n4800.log
+        uv run --group chronos finetune-stream {ROOT}/runs/main/sims {ROOT}/runs/main/train --until 4800
+        
+
+[Tue Dec  1 22:30:10 2026]
+rule train_segment:
+    input: {ROOT}/runs/main/train/n4800/settings.json, {ROOT}/runs/main/seeds.txt
+    output: {ROOT}/runs/main/train/n6400/settings.json, {ROOT}/runs/main/train/n6400/finetuned-ckpt/adapter_model.safetensors
+    log: {ROOT}/runs/main/train/logs/train-segment-n6400.log
+    jobid: 1121
+    reason: Missing output files: {ROOT}/runs/main/train/n6400/settings.json; Input files updated by another job: {ROOT}/runs/main/train/n4800/settings.json
+    wildcards: run=main, n=6400
+    priority: 1000000.8
+    threads: 4
+    resources: tmpdir=/tmp, mem_mb=15360, gpu=1
+Shell command: 
+        uv run python workflow/scripts/prepare_segment.py {ROOT}/runs/main/train             --prev {ROOT}/runs/main/train/n4800/state --prev-n 4800 2>&1 | tee -a {ROOT}/runs/main/train/n6400.log >{ROOT}/runs/main/train/logs/train-segment-n6400.log
+        uv run --group chronos finetune-stream {ROOT}/runs/main/sims {ROOT}/runs/main/train --until 6400
+        
+
+[Tue Dec  1 22:30:10 2026]
+localrule score_run_germany_shard:
+    input: {ROOT}/runs/main/train/n3200/settings.json
+    output: {ROOT}/runs/main/scores/germany-days/shards/n3200-1.done
+    log: {ROOT}/runs/main/scores/log/germany-days-n3200-shard-1.log
+    jobid: 2795
+    reason: Missing output files: {ROOT}/runs/main/scores/germany-days/shards/n3200-1.done
+    wildcards: run=main, n=3200, shard=1
+    priority: 20.0016
+    resources: tmpdir=/tmp, mem_mb=5632
+Shell command: SCORE_SHARD=1/8 uv run --group chronos python -m nowcastgermany.checkpoint germany {ROOT}/runs/main/scores n3200
+
+[Tue Dec  1 22:30:10 2026]
+localrule finetune:
+    input: {ROOT}/runs/main/train/n6400/settings.json
+    jobid: 0
+    reason: Input files updated by another job: {ROOT}/runs/main/train/n6400/settings.json
+    resources: tmpdir=/tmp
+Job stats:
+job                        count
+-----------------------  -------
+score_run_germany_shard        1
+train_segment                  2
+finetune                       1
+total                          4
+
+Reasons:
+    (check individual jobs above for details)
+This was a dry-run (flag -n). The order of jobs does not reflect the order of execution.

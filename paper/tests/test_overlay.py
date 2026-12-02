@@ -8,7 +8,12 @@ import pytest
 from nowcasteval.labels import model_label
 
 from paperfigs.dummy import dummy_study
-from paperfigs.overlay import INTERVAL, nowcast_overlay, overlay_quantiles
+from paperfigs.overlay import (
+    INTERVAL,
+    forecast_quantiles,
+    nowcast_overlay,
+    overlay_quantiles,
+)
 from paperfigs.rows import OURS
 from paperfigs.truth import rolling_truth
 
@@ -112,3 +117,24 @@ def test_overlay_fits_the_journals_page_and_type(germany) -> None:
     assert min(sizes) >= 8
     assert max(sizes) <= 12
     plt.close(fig)
+
+
+def test_forecast_quantiles_takes_any_named_levels(germany) -> None:
+    fc, _, _ = germany
+    one = fc.loc[
+        (fc["model"] == "randomwalknowcast")
+        & (fc["location"] == "DE")
+        & (fc["stratum"] == "all")
+        & (fc["origin_date"] == fc["origin_date"].min())
+    ]
+    levels = {"median": 0.5, "lo": 0.25, "hi": 0.75}
+    q = forecast_quantiles(one, levels)
+    assert list(q.columns) == list(levels)
+    assert (q["lo"] <= q["median"]).all()
+    assert (q["median"] <= q["hi"]).all()
+    pd.testing.assert_series_equal(
+        q["median"], overlay_quantiles(one)["median"]
+    )
+    assert list(forecast_quantiles(one.iloc[:0], levels).columns) == list(
+        levels
+    )

@@ -102,13 +102,9 @@ def evaluate(
     trainer's own functions give it (`finetune.stream`). With `split`,
     over its worker processes (`split_pass`).
     """
-    unknown = set(kinds) - set(KINDS)
-    if unknown:
-        raise ValueError(f"unknown kinds: {sorted(unknown)}")
     model = merged(base, adapter)
     val = list(blocks)
-    full = "start" in kinds or "checkpoint" in kinds
-    need = range(len(val)) if full else _subset_needs(val, kinds)
+    need = _needs(val, kinds)
     device = str(next(model.parameters()).device)
     rows = [val[i] for i in need]
     if split is not None and split.workers > 1:
@@ -118,6 +114,41 @@ def evaluate(
     else:
         passed = held_out_pass(model, rows, batch_size, eval_budget(device))
     scored = dict(zip(need, passed, strict=True))
+    out = summarise(val, kinds, scored)
+    if _full(kinds):
+        check = precision_check(model, val, batch_size, device)
+        if check is not None:
+            out["precision_check"] = check
+    return out
+
+
+def _full(kinds: Sequence[str]) -> bool:
+    """Return whether `kinds` need every held-out block."""
+    return "start" in kinds or "checkpoint" in kinds
+
+
+def _needs(val: Sequence[dict[str, Any]], kinds: Sequence[str]) -> list[int]:
+    """Return the held-out blocks `kinds` need, checking the kinds."""
+    unknown = set(kinds) - set(KINDS)
+    if unknown:
+        raise ValueError(f"unknown kinds: {sorted(unknown)}")
+    if _full(kinds):
+        return list(range(len(val)))
+    return list(_subset_needs(val, kinds))
+
+
+def summarise(
+    val: Sequence[dict[str, Any]],
+    kinds: Sequence[str],
+    scored: dict[int, dict[str, Any]],
+) -> dict[str, Any]:
+    """Return the losses `kinds` ask for from each block's pass entry.
+
+    `scored` maps a held-out block's index to its `held_out_pass` entry;
+    every block `kinds` need has one. No precision check: `evaluate`
+    and `gather_shards` add it.
+    """
+    full = _full(kinds)
     got = [scored.get(i) for i in range(len(val))]
     out: dict[str, Any] = {}
     if full:
@@ -135,10 +166,103 @@ def evaluate(
     if "checkpoint" in kinds:
         out["held_out_loss_by_level"] = _by_level(val, got, fs.LEVEL_BLOCKS)
         out["held_out_loss_by_source"] = _by_source(val, got, None)
-    if full:
-        check = precision_check(model, val, batch_size, device)
-        if check is not None:
-            out["precision_check"] = check
+    return out
+
+
+def shard_groups(
+    rows: Sequence[dict[str, Any]],
+    batch_size: int,
+    device: str,
+    shard: int,
+    shards: int,
+) -> list[list[int]]:
+    """Return shard `shard`'s batches: one pass's, dealt out in turn.
+
+    Costliest first, as `split_pass` gives them out.
+    """
+    from chronos.chronos2.dataset import DatasetMode
+
+    if not 0 <= shard < shards:
+        raise ValueError(f"shard {shard} is not one of {shards}")
+    data = fs.ByLength(list(rows), batch_size, DatasetMode.VALIDATION)
+    groups = plan(data, eval_budget(device))
+    groups.sort(key=lambda g: -sum(block_cost(rows[i]) for i in g))
+    return groups[shard::shards]
+
+
+def shard_entries(
+    adapter: Path,
+    base: Any,
+    blocks: Sequence[dict[str, Any]],
+    kinds: Sequence[str],
+    batch_size: int,
+    device: str,
+    shard: int,
+    shards: int,
+) -> dict[str, Any]:
+    """Return one shard's `held_out_pass` entries, by held-out block.
+
+    `base` has the adapter's series bias attached, if any. Shard 0 also
+    carries the precision check when `kinds` need every block.
+    """
+    from chronos.chronos2.dataset import DatasetMode
+
+    tick = time.perf_counter()
+    model = merged(base, adapter)
+    val = list(blocks)
+    need = _needs(val, kinds)
+    rows = [val[i] for i in need]
+    groups = shard_groups(rows, batch_size, device, shard, shards)
+    data = fs.ByLength(
+        rows, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
+    )
+    got = held_out_pass(model, rows, batch_size, groups=groups, data=data)
+    out: dict[str, Any] = {
+        "entries": {need[i]: got[i] for g in groups for i in g},
+        "shard": shard,
+        "shards": shards,
+    }
+    if shard == 0 and _full(kinds):
+        out["precision_check"] = precision_check(model, val, batch_size, device)
+    out["seconds"] = time.perf_counter() - tick
+    return out
+
+
+def gather_shards(
+    blocks: Sequence[dict[str, Any]],
+    kinds: Sequence[str],
+    shards: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Return the losses `kinds` ask for, as `evaluate` does, from shards.
+
+    Raises
+    ------
+    ValueError
+        If the shards are not one set (one count, each index once) or a
+        block the kinds need is in none.
+    """
+    counts = {one.get("shards") for one in shards}
+    # A shard without an index sorts as -1, which is never in the set.
+    indices = sorted(int(one.get("shard", -1)) for one in shards)
+    if len(counts) != 1 or indices != list(range(next(iter(counts)) or 0)):
+        raise ValueError(
+            f"shards are not one set: counts {sorted(counts, key=str)},"
+            f" indices {indices}"
+        )
+    val = list(blocks)
+    scored: dict[int, dict[str, Any]] = {}
+    for one in shards:
+        scored.update(one["entries"])
+    missing = sorted(set(_needs(val, kinds)) - set(scored))
+    if missing:
+        raise ValueError(
+            f"no shard scored held-out blocks {missing[:5]}"
+            f"{' ...' if len(missing) > 5 else ''}"
+        )
+    out = summarise(val, kinds, scored)
+    checks = [s["precision_check"] for s in shards if s.get("precision_check")]
+    if checks:
+        out["precision_check"] = checks[0]
     return out
 
 

@@ -217,6 +217,8 @@ properties:
       - checkpoints
       - branch
       - workers
+      - eval_shards
+      - germany_shards
       - device
       - validation
     properties:
@@ -229,6 +231,8 @@ properties:
       checkpoints: {type: string}
       branch: {type: string}
       workers: {type: integer, minimum: 1}
+      eval_shards: {type: integer, minimum: 1}
+      germany_shards: {type: integer, minimum: 1}
       device:
         oneOf: [{type: "null"}, {enum: [cpu, cuda, mps]}]
       validation:
@@ -278,6 +282,7 @@ properties:
       - models
       - finetuned
       - checkpoint
+      - shards
     properties:
       reference: {type: string}
       models:
@@ -285,6 +290,22 @@ properties:
         items: {type: string}
       finetuned: {type: string}
       checkpoint: {type: string}
+      shards: {type: integer, minimum: 1}
+  ebola_dev:
+    type: object
+    additionalProperties: false
+    required:
+      - unit
+      - reference
+      - models
+      - shards
+    properties:
+      unit: {type: string}
+      reference: {type: string}
+      models:
+        type: array
+        items: {type: string}
+      shards: {type: integer, minimum: 1}
   dashboard:
     type: object
     additionalProperties: false

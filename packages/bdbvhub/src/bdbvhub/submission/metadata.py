@@ -159,43 +159,39 @@ MODEL_METADATA = {
             "provinces and health zones."
         ),
     },
-    # Fine-tuned Chronos-2, the hub model seabbs-foundation. `{release}`
-    # is the checkpoint release the model loads, filled in by `metadata`.
+    # The fine-tuned foundation model, the hub model seabbs-foundation.
     # The committed packages/bdbvsubmission/model-metadata/seabbs-foundation.yml
-    # is that of
-    # the model in packages/bdbvhub/config/hub.toml (bdbvhub's
-    # tests/test_fitting.py).
+    # is this record (bdbvhub's tests/test_fitting.py).
     "foundation": {
-        "model_name": "Nowcast foundation (fine-tuned Chronos-2)",
+        "model_name": "Fine-tuned time series foundation model",
         "methods": (
-            "A time series foundation model (Chronos-2) fine-tuned on "
-            "simulated outbreaks, forecasting the country, provinces and "
-            "health zones jointly from the hub's daily releases."
+            "Chronos-2 fine-tuned on outbreaks simulated with PyRenew and"
+            " epinowcast-style models of surveillance biases (reporting "
+            "delays, day-of-week effects, revisions), forecasting all "
+            "places jointly."
         ),
         "methods_long": (
-            "We forecast the hub target with Chronos-2 (Ansari et al. 2025, "
-            "arXiv:2510.15821) and a LoRA adapter fine-tuned on outbreaks "
-            "simulated with epinowcast's generative model (renewal process, "
-            "drifting reporting delays, day-of-week effects, negative "
-            "binomial noise). "
-            "The adapter is release {release} of "
-            "https://github.com/seabbs/bdbv-hub-modelling, the newest when "
-            "this was written. "
-            "Each daily release is laid out by onset day and release lag. "
-            "The country, each province and each health zone are target "
-            "series in one block, forecast jointly. "
-            "Each place with cases has its counts at release lags under "
-            "28 days as covariates. "
-            "Each of 100 samples draws its own uniform level per series and "
-            "day from Chronos-2's 21 quantiles, rounded to counts. "
-            "The model is not fitted to these data. "
-            "The country, provinces and health zones are each the model's "
-            "own forecast of that series: nothing is summed or split. "
-            "See https://samabbott.co.uk/bdbv-hub-modelling/methods/foundation/."
+            "Chronos-2 (Ansari et al. 2025, arXiv:2510.15821) with a LoRA"
+            " adapter fine-tuned on synthetic outbreaks. The outbreaks "
+            "are simulated with renewal processes (PyRenew) and "
+            "epinowcast-style models of surveillance biases: reporting "
+            "delays, day-of-week effects, revisions and other reporting "
+            "artefacts. The model forecasts the country, provinces and "
+            "health zones jointly from the hub's releases laid out by "
+            "onset day and release lag, and is not fitted to these data. "
+            "Sample trajectories join its quantiles with a copula. "
+            "Described in the paper 'Fine-tuning a time series foundation"
+            " model on synthetic infectious disease surveillance data' "
+            "(https://samabbott.co.uk/bdbv-hub-modelling/paper/)."
         ),
         "data_inputs": (
             "The hub's daily onsets by release (observed plus imputed) "
             "for the country, provinces and health zones."
+        ),
+        "citation": (
+            "Fine-tuning a time series foundation model on synthetic "
+            "infectious disease surveillance data. "
+            "https://samabbott.co.uk/bdbv-hub-modelling/paper/"
         ),
     },
 }

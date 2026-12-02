@@ -531,3 +531,54 @@ def test_a_split_evaluation_gives_what_one_process_does(tmp_path, kinds):
         got[n] = fe.evaluate(where / "adapter", base, val, kinds, 2, split)
     assert got[3] == _approx(got[1])
     assert got[1]
+
+
+@pytest.mark.parametrize(
+    "kinds", [["start"], ["checkpoint"], ["monitor", "by_source"]]
+)
+def test_a_sharded_evaluation_gathers_to_what_one_pass_gives(tmp_path, kinds):
+    # Each shard scores its share of the batches one pass runs; the
+    # gathered entries give every loss and the coverage that pass does.
+    val = blocks(7)
+    where = tmp_path / "step-0000100"
+    fs.save_snapshot(trained(), where, {"step": 100})
+    adapter = where / "adapter"
+
+    def base():  # type: ignore[no-untyped-def]
+        model = tiny_model()
+        series_bias.attach_for(model, adapter)
+        return model
+
+    whole = fe.evaluate(adapter, base(), val, kinds, 2)
+    shards = [
+        fe.shard_entries(adapter, base(), val, kinds, 2, "cpu", k, 3)
+        for k in range(3)
+    ]
+    # Every block a pass needs is in exactly one shard.
+    seen = [i for s in shards for i in s["entries"]]
+    assert len(seen) == len(set(seen))
+    got = fe.gather_shards(val, kinds, shards)
+    assert got == _approx(whole)
+    assert got
+
+
+def test_a_gather_missing_a_block_fails():
+    val = blocks(4)
+    one = {"entries": {}, "shard": 0, "shards": 1}
+    with pytest.raises(ValueError, match="no shard scored"):
+        fe.gather_shards(val, ["checkpoint"], [one])
+
+
+@pytest.mark.parametrize(
+    "indices", [[(0, 2), (0, 2)], [(0, 2), (1, 3)], [(0, 3), (1, 3)]]
+)
+def test_a_gather_of_shards_from_different_sets_fails(indices):
+    shards = [{"entries": {}, "shard": k, "shards": n} for k, n in indices]
+    with pytest.raises(ValueError, match="not one set"):
+        fe.gather_shards(blocks(4), ["checkpoint"], shards)
+
+
+def test_a_gather_of_a_shard_without_its_index_fails():
+    shards = [{"entries": {}, "shards": 1}]
+    with pytest.raises(ValueError, match="not one set"):
+        fe.gather_shards(blocks(4), ["checkpoint"], shards)

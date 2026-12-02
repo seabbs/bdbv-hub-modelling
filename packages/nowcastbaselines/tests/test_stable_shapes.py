@@ -76,10 +76,8 @@ def test_bucket_pads_by_at_most_an_eighth() -> None:
 def test_padded_poisson_draws_are_jaxs_on_the_unpadded_rates(
     width: int,
 ) -> None:
-    # JAX's rejection loop runs until every element is accepted and keeps
-    # the latest accepted draw, so padding the rates changes its draws.
-    # `draws.poisson` leaves the padding out of the loop, and pins this
-    # copy of JAX's sampler to JAX's own.
+    # `draws.poisson` leaves the padding out of JAX's rejection loop. This
+    # pins that copy of JAX's sampler to JAX's own.
     rng = np.random.default_rng(width)
     lam = rng.gamma(0.7, 30.0, 3000).astype(np.float32)
     lam[:20] = 0.0

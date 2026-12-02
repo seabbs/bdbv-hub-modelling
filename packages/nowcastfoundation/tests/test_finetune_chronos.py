@@ -232,8 +232,15 @@ def test_a_block_too_large_for_memory_stops_the_run():
 
     waited: list[int] = []
     with pytest.raises(RuntimeError, match="too large for memory"):
-        accumulate([1, 9], backward, lambda: None, wait=waited.append)
-    # It waits for memory a set number of times before stopping.
+        accumulate(
+            [1, 9],
+            backward,
+            lambda: None,
+            wait=waited.append,
+            others=lambda: None,
+        )
+    # With the GPU's other processes unknown, it waits for memory a set
+    # number of times before stopping.
     assert waited == list(range(1, OOM_WAITS + 1))
 
 
@@ -288,7 +295,10 @@ def test_a_block_waits_while_another_process_holds_the_memory():
             raise RuntimeError("CUDA out of memory")
         return 0.5
 
-    assert accumulate([7], backward, lambda: None, wait=waited.append) == 0.5
+    value = accumulate(
+        [7], backward, lambda: None, wait=waited.append, others=lambda: 2**40
+    )
+    assert value == 0.5
     assert calls == [[7]] * 5
     # The first retry is at once, then it waits before each run.
     assert waited == [1, 2, 3]

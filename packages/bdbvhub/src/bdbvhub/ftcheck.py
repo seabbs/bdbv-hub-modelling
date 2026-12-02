@@ -23,6 +23,7 @@ weekly targets at its locations are scored.
 - `release_tasks`: the scored tasks of every release.
 - `check_model`: a model as the check runs it.
 - `forecast`: one model's forecasts, written to a folder.
+- `read`: the forecasts of folders `forecast` wrote.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import shutil
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +57,7 @@ __all__ = [
     "BACKTEST_CONFIG",
     "check_model",
     "forecast",
+    "read",
     "release_tasks",
 ]
 
@@ -128,13 +131,16 @@ def forecast(
     out: Path | str,
     checkpoint: str | None = None,
     config: Path | str = BACKTEST_CONFIG,
+    before: str | None = None,
+    shard: tuple[int, int] | None = None,
+    hub_only: bool = False,
 ) -> ReleaseForecasts:
     """Forecast every release with one model and write its folder.
 
     Each release's forecasts go to their own folder as they are made
-    (`RELEASES`), and a run resumes from those there. Also writes
-    `blocks.csv`, the block sizes of a Chronos-2 model at each release
-    (`FoundationModel.block_sizes`).
+    (`RELEASES`), and a run resumes from those there; `read` stacks them.
+    Also writes `blocks.csv`, the block sizes of a Chronos-2 model at
+    each release (`FoundationModel.block_sizes`).
 
     Parameters
     ----------
@@ -148,16 +154,39 @@ def forecast(
         See `check_model`.
     config : pathlib.Path or str
         The backtest config (`release_tasks`).
+    before : str, optional
+        The Ebola test part's first round: releases feeding it or a later
+        round are not forecast (`bdbvhub.devunit.development`).
+    shard : tuple of int, optional
+        `(k, n)`: forecast only every `n`th release from the `k`th, by
+        date, into the release folders; a run without a shard then
+        reuses them.
+    hub_only : bool
+        Keep only the draws of the hub's places and weeks
+        (`bdbvhub.devunit.hub_weeks`), all the Ebola unit and skill read.
 
     Returns
     -------
     ReleaseForecasts
-        The forecasts.
+        The forecasts (the shard's alone with `shard`).
     """
     tasks, target, _, _ = release_tasks(data, config)
+    if before is not None:
+        from bdbvhub.devunit import development_tasks
+
+        tasks = development_tasks(tasks, before)
+    tasks = sorted(tasks, key=lambda t: t.vintage)
+    if shard is not None:
+        tasks = tasks[shard[0] :: shard[1]]
     model = check_model(name, checkpoint)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
+    parts = [
+        _release_part(out / RELEASES / t.vintage, t, target, model, hub_only)
+        for t in tasks
+    ]
+    if shard is not None:
+        return ReleaseForecasts.read(parts)
     if isinstance(model, FoundationModel):
         sizes = [
             model.block_sizes(t).assign(origin=t.vintage)
@@ -167,13 +196,27 @@ def forecast(
         pd.concat(sizes, ignore_index=True).to_csv(
             out / "blocks.csv", index=False
         )
-    parts = [
-        _release_part(out / RELEASES / t.vintage, t, target, model)
-        for t in sorted(tasks, key=lambda t: t.vintage)
-    ]
-    run = ReleaseForecasts.read(parts)
-    run.write(out)
-    return run
+    return ReleaseForecasts.read(parts)
+
+
+def read(folders: Sequence[Path | str]) -> ReleaseForecasts:
+    """Return the forecasts of folders `forecast` wrote, stacked in order.
+
+    A folder's forecasts are its release folders (`RELEASES`), by date;
+    a folder without them holds its forecasts stacked.
+    """
+    parts = []
+    for folder in map(Path, folders):
+        releases = folder / RELEASES
+        if releases.is_dir():
+            parts += sorted(
+                p
+                for p in releases.iterdir()
+                if p.is_dir() and not p.name.startswith(".")
+            )
+        else:
+            parts.append(folder)
+    return ReleaseForecasts.read(parts)
 
 
 RELEASES = "releases"
@@ -186,18 +229,25 @@ def _release_part(
     task: ForecastTask,
     target: pd.DataFrame,
     model: ForecastModel,
+    hub_only: bool = False,
 ) -> Path:
     """Return the folder of one release's forecasts, made if missing.
 
     Written beside it and moved into place, so a folder there is whole;
     one left by a run that stopped part way is made again. The forecast
     folder is named by its code key (`flowlib.scoring.ft_check_key`), so
-    a kept release is from the same code.
+    a kept release is from the same code. With `hub_only`, only the
+    draws of the hub's places and weeks are kept (`forecast`).
     """
     if where.is_dir():
         return where
     tmp = where.with_name(f".{where.name}.tmp")
     shutil.rmtree(tmp, ignore_errors=True)
-    forecast_releases([task], target, [model]).write(tmp)
+    run = forecast_releases([task], target, [model])
+    if hub_only and len(run.samples):
+        from bdbvhub.devunit import hub_weeks
+
+        run = dataclasses.replace(run, samples=hub_weeks(run.samples))
+    run.write(tmp)
     tmp.rename(where)
     return where

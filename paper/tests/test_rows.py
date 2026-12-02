@@ -12,18 +12,26 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
-from nowcasteval.labels import WIS_PART_STACK, model_label
+from nowcasteval.labels import (
+    MODEL_STYLES,
+    NEUTRAL,
+    WIS_PART_STACK,
+    model_label,
+)
 
 from paperfigs.dummy import dummy_study
 from paperfigs.joint import pairwise_joint, place_energy
 from paperfigs.rows import (
+    _SWING,
     CHUNKS,
     DEVELOPMENT,
     HELD_OUT,
     HUB_METHODS,
     HUB_OURS,
+    HUB_SHARED,
     OURS,
     VARIANTS,
+    _colour,
     hub_figure,
     hub_models,
     hub_rows,
@@ -45,12 +53,14 @@ from paperfigs.scores import (
 from paperfigs.style import (
     DPI,
     FONTS,
+    INK,
     WIDTH_IN,
     model_style,
     save_figure,
     theme,
 )
 from paperfigs.truth import attach_truth, rolling_truth
+from paperpipe.outputs import DEVELOPMENT_FILES
 
 SPLIT = pd.Timestamp("2022-02-10")
 FIRST_SUBMITTED = pd.Timestamp("2025-12-06")
@@ -120,6 +130,19 @@ def test_chunks_split_at_the_date_or_follow_the_run() -> None:
         "development",
         "test",
     ]
+
+
+def test_rows_that_name_their_chunk_keep_it() -> None:
+    # A paper run's synthetic figures load the validation simulations
+    # beside the test ones, each row labelled with its part.
+    df = pd.DataFrame(
+        {
+            "origin_date": pd.to_datetime(["2022-02-09", "2022-02-10"]),
+            "chunk": ["validation", "test"],
+        }
+    )
+    got = label_chunks(df, "synthetic", held_out_run=True)
+    assert list(got["chunk"]) == ["validation", "test"]
 
 
 def test_main_figures_show_held_out_chunks_only_in_a_paper_run() -> None:
@@ -328,12 +351,30 @@ def test_bars_stack_one_chunks_relative_wis_from_its_parts(germany) -> None:
         )
 
 
-def test_hub_models_are_every_hub_team_with_two_of_ours(germany) -> None:
+def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
     models = hub_models(germany["model"].unique())
     teams = {"hub_team_a", "hub_team_b", "hub_team_c"}
     assert teams | {"KIT-frozen_baseline", "hub_ensemble"} <= set(models)
-    assert set(HUB_OURS) <= set(models)
-    assert REFERENCE in HUB_OURS
+    # The random walk nowcast, the fine-tuned model and zero-shot
+    # Chronos-2 given the random walk nowcast, and the renewal model
+    # where the study has it (the Ebola hub).
+    assert {REFERENCE, "foundation"} <= set(models)
+    assert "foundation_zeroshot_baselinenowcast" in hub_models(
+        ["foundation_zeroshot_baselinenowcast", "team"]
+    )
+    # The hubs' own named models are hub models, with a name and a style.
+    for model in HUB_SHARED:
+        assert hub_models([model]) == [model]
+        assert model_label(model) != model
+        assert model in MODEL_STYLES
+    order = ["Epiforecasts", "MedianEnsemble", "MeanEnsemble", "team"]
+    assert _colour("Epiforecasts", order) != NEUTRAL
+    assert _colour("MeanEnsemble", order) != NEUTRAL
+    assert _colour("MedianEnsemble", order) == NEUTRAL
+    assert hub_models(["renewalbvd", "renewal", "team"]) == [
+        "renewalbvd",
+        "team",
+    ]
     assert not {"foundation_zeroshot", "foundation_zeroshot_complete"} & set(
         models
     )
@@ -421,6 +462,84 @@ def test_pairwise_hub_figures_show_what_each_score_rests_on(
         made = rows.loc[~gap].groupby("model")["origin_date"].nunique().sum()
         assert len(tiles) == made
         plt.close(fig)
+
+
+def test_the_hub_baseline_is_drawn_as_a_hub_model(ebola, germany) -> None:
+    # Only the random walk nowcast stands out as the reference; the hubs'
+    # baselines are drawn and named as their other models are.
+    for scores, study, base in (
+        (ebola, "ebola", "BDBVHub-baseline"),
+        (germany, "germany", "KIT-frozen_baseline"),
+    ):
+        fig = hub_figure(scores, study=study)
+        row = _names(fig).index(model_label(base))
+        tick = _axis(fig, "rows").get_yticklabels()[row]
+        assert mpl.colors.same_color(tick.get_color(), INK["ink"])
+        assert tick.get_fontweight() == "normal"
+        ref = _names(fig).index(model_label(REFERENCE))
+        assert _axis(fig, "rows").get_yticklabels()[ref].get_fontweight() == (
+            "bold"
+        )
+        dots = [
+            ln
+            for ln in _markers(_axis(fig, "rows"))
+            if ln.get_ydata()[0] == pytest.approx(row, abs=0.5)
+        ]
+        assert dots
+        assert all(
+            mpl.colors.same_color(ln.get_markeredgecolor(), NEUTRAL)
+            for ln in dots
+        )
+        plt.close(fig)
+
+
+def _key(ax) -> list[str]:
+    return [t.get_text() for t in ax.texts if t.get_gid() == "ratio-key"]
+
+
+def test_by_horizon_and_level_panels_each_have_a_ratio_axis(ebola) -> None:
+    # Each within-row panel carries its own scale: a ratio over 1, 1 and
+    # its inverse, on an axis line at the panel's right edge.
+    fig = hub_figure(ebola, study="ebola")
+    for gid in ("hz", "level"):
+        ax = _axis(fig, gid)
+        key = _key(ax)
+        assert len(key) == 3
+        assert key[1] == "1"
+        assert key[2] in ("2/3", f"1/{key[0]}")
+        axis = [ln for ln in ax.lines if ln.get_gid() == "ratio-axis"]
+        assert len(axis) == 1
+        assert list(axis[0].get_xdata()) == [1.0, 1.0]
+        assert list(axis[0].get_ydata()) == pytest.approx([-_SWING, _SWING])
+    plt.close(fig)
+
+
+def test_each_within_row_panel_scales_to_its_own_values() -> None:
+    from paperfigs.rows import _spark
+
+    order = ["a", "b"]
+    near = pd.DataFrame({1: [1.2, 0.9], 2: [1.1, 0.8]}, index=order)
+    far = pd.DataFrame({1: [15.0, 0.9], 2: [1.1, 0.1]}, index=order)
+    fig, (left, right) = plt.subplots(1, 2)
+    _spark(left, [near], order, line=True)
+    _spark(right, [far], order, line=False)
+    assert _key(left) == ["1.5", "1", "2/3"]
+    assert _key(right) == ["20", "1", "1/20"]
+    plt.close(fig)
+
+
+def test_the_rounds_panel_labels_every_round(ebola) -> None:
+    with theme():
+        fig = hub_figure(ebola, study="ebola", chunks=CHUNKS["ebola"])
+    fig.canvas.draw()
+    rounds = sorted(hub_rows(ebola)["origin_date"].unique())
+    shown = [
+        t.get_text()
+        for t in _axis(fig, "rounds").get_xticklabels()
+        if t.get_visible() and t.get_text()
+    ]
+    assert shown == [f"{pd.Timestamp(r):%-d %b}" for r in rounds]
+    plt.close(fig)
 
 
 def test_round_cover_is_the_share_of_a_rounds_places(ebola) -> None:
@@ -521,12 +640,12 @@ def test_studies_have_the_main_and_si_row_figures() -> None:
     ebola = figure_names("ebola", "si")
     assert "si-hub-development" in ebola
     assert "si-hub-pairwise" not in ebola
-    # The fair scores of trajectories are the Ebola study's only.
-    assert {"si-hub-crps", "si-hub-energy"} <= set(ebola)
+    # The joint score of trajectories is the Ebola study's only. Its main
+    # figure against the hub is on the fair CRPS, so the SI has no other.
+    assert "si-hub-energy" in ebola
+    assert "si-hub-crps" not in ebola
     for other in ("synthetic", "germany"):
-        assert not {"si-hub-crps", "si-hub-energy"} & set(
-            figure_names(other, "si")
-        )
+        assert "si-hub-energy" not in figure_names(other, "si")
 
 
 def test_figures_step_knows_the_run_and_the_first_submission() -> None:
@@ -585,9 +704,195 @@ def test_figures_step_splits_ebola_at_heldout_ebola_from(
         meta="x",
         truth="t",
         mode="paper",
+        **dict.fromkeys(DEVELOPMENT_OPTIONS),
     )
     cli._figures(args)
     assert seen["prospective"] == prospective
+
+
+DEVELOPMENT_OPTIONS = tuple(f"development_{n}" for n in DEVELOPMENT_FILES)
+
+
+def test_figures_step_reads_the_development_build_s_files(monkeypatch) -> None:
+    # A paper run's synthetic figures also read the development build's
+    # forecasts, observations, truth and scores: the validation
+    # simulations.
+    import json
+    from types import SimpleNamespace
+
+    import paperpipe.__main__ as cli
+
+    seen = {}
+    monkeypatch.setattr(cli, "_read", lambda path: path)
+    monkeypatch.setattr(cli, "validate_forecasts", lambda x: x)
+    monkeypatch.setattr(cli, "validate_observations", lambda x: x)
+    monkeypatch.setattr(cli, "read_meta", lambda _: {"source": "real"})
+    monkeypatch.setattr(cli, "baseline_of", lambda _: "baseline")
+    monkeypatch.setattr(cli, "write_figures", lambda *_, **k: seen.update(k))
+    args = SimpleNamespace(
+        config=json.dumps({"nowcasts": [], "heldout": {}}),
+        study="synthetic",
+        forecasts="f",
+        observations="o",
+        scores="s",
+        locations="l",
+        main_dir="m",
+        si_dir="si",
+        split=None,
+        crps_scores=None,
+        meta="x",
+        truth="t",
+        mode="paper",
+        **{o: f"dev-{o}" for o in DEVELOPMENT_OPTIONS},
+    )
+    cli._figures(args)
+    assert seen["development"] == {
+        "forecasts": "dev-development_forecasts",
+        "observations": "dev-development_observations",
+        "truth": "dev-development_truth",
+        "scores": "dev-development_scores",
+    }
+    args = SimpleNamespace(
+        **{**vars(args), **dict.fromkeys(DEVELOPMENT_OPTIONS)}
+    )
+    cli._figures(args)
+    assert seen["development"] is None
+
+
+def test_figures_by_chunk_show_the_validation_rows_the_rest_do_not(
+    monkeypatch, tmp_path
+) -> None:
+    # The development build's rows join a paper run's as the validation
+    # chunk, for the figures drawn by chunk; the other figures, like the
+    # tables, keep to the test simulations.
+    import paperpipe.outputs as outputs
+
+    seen = {}
+
+    def capture(*args, **_):
+        seen["args"] = args
+        return {}
+
+    monkeypatch.setattr(outputs, "_figures", capture)
+    monkeypatch.setattr(outputs, "figure_names", lambda *_: ())
+
+    def frame(where: str) -> pd.DataFrame:
+        return pd.DataFrame(
+            {"model": [REFERENCE], "location": [where], "value": [1.0]}
+        )
+
+    outputs.write_figures(
+        "synthetic",
+        frame("test"),
+        frame("test"),
+        frame("test"),
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=frame("test"),
+        nowcasts={},
+        baseline=REFERENCE,
+        held_out_run=True,
+        development={
+            name: frame("validation")
+            for name in ("forecasts", "observations", "truth", "scores")
+        },
+    )
+    forecasts, observations, scores = seen["args"][1:4]
+    truth = seen["args"][6]
+    for got in (forecasts, observations, scores, truth):
+        assert list(got["location"]) == ["validation", "test"]
+        assert list(got["chunk"]) == ["validation", "test"]
+    own = outputs.own_rows(scores, "synthetic", held_out_run=True)
+    assert list(own["location"]) == ["test"]
+    # A development build, and a study without loaded chunks, keeps all.
+    assert outputs.own_rows(frame("x"), "synthetic").equals(frame("x"))
+    # Until the test simulations are scored the figures wait on them.
+    seen.clear()
+    outputs.write_figures(
+        "synthetic",
+        frame("test"),
+        frame("test"),
+        frame("test").iloc[:0],
+        pd.DataFrame(),
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=frame("test"),
+        nowcasts={},
+        baseline=REFERENCE,
+        held_out_run=True,
+        development={n: frame("validation") for n in DEVELOPMENT_FILES},
+    )
+    assert "args" not in seen
+
+
+def _synthetic_run(seed: int) -> tuple[dict, pd.DataFrame]:
+    """Return a dummy synthetic run's frames and its locations."""
+    from paperfigs.scores import score_forecasts
+    from paperfigs.truth import attach_truth, rolling_truth
+    from paperpipe.studies import load_data, run_forecasts
+
+    obs, locations = load_data("synthetic", seeds=[seed])
+    fc = run_forecasts("synthetic", seeds=[seed], n_samples=5)
+    delays = locations.set_index("location")["delay_days"]
+    truth = rolling_truth(obs, delays)
+    frames = {
+        "forecasts": fc,
+        "observations": obs,
+        "truth": truth,
+        "scores": score_forecasts(attach_truth(fc, truth)),
+    }
+    return frames, locations
+
+
+def test_only_the_figures_by_chunk_draw_the_validation_simulations(
+    monkeypatch, tmp_path
+) -> None:
+    import paperpipe.outputs as outputs
+
+    dev, _ = _synthetic_run(1)
+    own, locations = _synthetic_run(2)
+    chunks = {}
+
+    def spy(name, real):
+        def call(*args, **kwargs):
+            # Every frame passed, by position: scores, then any forecasts,
+            # observations and truth.
+            for i, df in enumerate(args):
+                if isinstance(df, pd.DataFrame):
+                    got = df.get("chunk", ["test"])
+                    chunks.setdefault((name, i), set()).update(got)
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(outputs, name, call)
+
+    spied = ("ours_results", "ours_figure", "si_wis_over_time")
+    for name in (*spied, "si_scores_by_factor"):
+        spy(name, getattr(outputs, name))
+    config = yaml.safe_load(
+        (Path(__file__).parents[1] / "workflow" / "config.yaml").read_text()
+    )
+    outputs.write_figures(
+        "synthetic",
+        own["forecasts"],
+        own["observations"],
+        own["scores"],
+        locations,
+        tmp_path / "main",
+        tmp_path / "si",
+        truth=own["truth"],
+        nowcasts=config["nowcasts"],
+        baseline=REFERENCE,
+        held_out_run=True,
+        development=dev,
+    )
+    both = {"validation", "test"}
+    # The results figure's scores, forecasts, observations and truth.
+    for i in range(4):
+        assert chunks[("ours_results", i)] == both
+    assert chunks[("ours_figure", 0)] == both
+    assert chunks[("si_wis_over_time", 0)] == {"test"}
+    assert chunks[("si_scores_by_factor", 0)] == {"test"}
 
 
 def test_theme_uses_an_installed_journal_face() -> None:
@@ -599,13 +904,15 @@ def test_theme_uses_an_installed_journal_face() -> None:
         assert mpl.rcParams["font.sans-serif"] == list(FONTS)
 
 
-def test_captions_not_figures_name_the_checkpoint_and_the_part() -> None:
+def test_captions_not_figures_name_the_checkpoint_and_the_parts() -> None:
     text = (Path(__file__).parents[1] / "main.qmd").read_text()
-    for study in CHUNKS:
+    for study, chunks in CHUNKS.items():
         start = text.index(f"build/figures/main/{study}-results.png")
         caption = text[start : text.index("\n:::", start)]
         assert "{{< meta results.finetuned >}}" in caption
-        assert f"{{{{< meta results.{study}.scope >}}}}" in caption
+        # The figure shows both parts, so its caption names both.
+        for chunk in chunks:
+            assert chunk in caption
 
 
 def _texts(fig) -> list:
@@ -683,3 +990,18 @@ def test_a_tiff_is_saved_as_the_journal_takes_it(germany, tmp_path) -> None:
         assert image.info["compression"] == "tiff_lzw"
         assert round(float(image.info["dpi"][0])) == DPI == 300
         assert image.size[0] == round(WIDTH_IN * DPI)
+
+
+def test_a_narrow_panel_keeps_its_reference_tick() -> None:
+    # Where tick labels crowd, the nominal level stays and its
+    # neighbours go, whatever the reference value is.
+    from paperfigs.rows import _clear_ticks, _dots
+
+    with theme():
+        fig = plt.figure(figsize=(2.0, 1.0))
+        ax = fig.add_axes((0.1, 0.3, 0.25, 0.6))
+        _dots(ax, [pd.Series({"a": 0.2, "b": 0.8})], ["a", "b"], at=0.5)
+        _clear_ticks(fig)
+    shown = [t.get_text() for t in ax.get_xticklabels() if t.get_visible()]
+    assert "0.5" in shown
+    plt.close(fig)

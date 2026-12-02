@@ -8,11 +8,17 @@ This page is for anyone checking or changing the weekly submission.
 It submits only the hub models opted in ([Opting in](opting-in.md)), and pushes nothing while `DRY_RUN` is on.
 To try it locally, run `task submission:dry`.
 
+## Weekly routine
+
+1. Sunday or Monday: read the round's report and decide go or no-go.
+2. Tuesday: release the round's fine-tuned checkpoint with `task workflow:release-hub-checkpoint ROUND=<date>`, then run the submission.
+
 ## Jobs
 
 | job | what it does |
 | --- | --- |
 | `detect` | Stops unless the open round has new hub data, or if its PR is already open or merged. A change to the model code on main since the round's PR reruns it and updates the PR, as does a manual dispatch. |
+| `foundation-release` | With the foundation model opted in, checks that the round's checkpoint release exists and holds every file. A gap fails this job and skips `chronos` in a live run, and only warns in a dry run. |
 | `freeze` | Freezes the page of every round once each hub model's pull request is merged or closed. |
 | `release` | Makes a GitHub release `round-<reference date>` of every round whose window has closed and whose hub pull requests are all merged or closed, at the commit it was submitted from. The Pages build then adds every model's results to it. Zenodo archives each release with a DOI. |
 | `prepare` | Pins the data, builds `randomwalk` and `randomwalknowcast`, and decides which hub models run. |
@@ -20,6 +26,7 @@ To try it locally, run `task submission:dry`.
 | `await-fits` | Waits for the fit store to hold `bvd`, `renewalsp` and `main` at the round's origin, starting the Fit store workflow if it does not. |
 | `fit` | The renewal hub model: forecasts from the stored fits of `bvd`, `renewalsp` and `main` in parallel. |
 | `gate`, `submit` | Walks the chain, validates, and opens or updates the pull request. |
+| `chronos` | The foundation hub model: forecasts with the round's fine-tuned checkpoint, checks and submits it, or skips the round. |
 | `record` | Live runs only: writes the round, and each hub model's submission under its id, to the `submission-ledger` branch. |
 | `outcome` | Fails the run if a round was skipped or a job broke. |
 
@@ -50,6 +57,24 @@ Each fitted candidate reads the stored fit of the same code and data (`fit-store
 
 `randomwalk` and `randomwalknowcast` pair their draws inside their forecast ([Correlated trajectories](../methods/evaluation.md#correlated-trajectories)), so a submission uses the same paired draws as the backtest.
 Each round's $\rho_p$, the pairs behind it and any fall-back to the prior are recorded in the round's `copula.json`.
+
+## Fine-tuned checkpoint
+
+Each round's `seabbs-foundation` submission loads the checkpoint in the release `foundation-hub-submission-<reference date>`, such as `foundation-hub-submission-2026-12-05`.
+
+- Sam releases it by hand each week, before the window closes:
+
+  ```sh
+  task workflow:release-hub-checkpoint ROUND=2026-12-05
+  ```
+
+- By default it holds the main fine-tuning run's newest saved checkpoint. `CK=n<N>` or a settings hash chooses another, and `RUN=` another run.
+- The release holds the adapter, its `settings.json`, `manifest.json` (run, checkpoint, settings hash, adapter SHA-256 and code commit) and `sha256sums.txt`.
+- A round's release is never replaced unless `REPLACE=1`. `DRY_RUN=1` previews it. Nothing releases it automatically.
+- The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
+- The `chronos` job pins the round's release for every step (`bdbvhub finetuned-checkpoint --round`). If it is missing the job fails, and no other checkpoint is submitted.
+- The PR body and the ledger record the release and the adapter's SHA-256.
+- Records of past rounds name older releases (`chronos-ft-<hash>`, `chronos-slots-<hash>` or `checkpoint-<run>`), which still resolve (`nowcastfoundation.forecaster.recorded_checkpoint`).
 
 ## Checks
 

@@ -116,6 +116,14 @@ DEFAULTS = (
     # (seconds; workflow/scripts/coordinate.py).
     ("COORDINATE_PAUSE", "60"),
     ("COORDINATE_BACKOFF", "600"),
+    # Moving the live run to newer code (workflow/scripts/update_run.py):
+    # the head it moves to, the local-only commits put on top of it, the
+    # command that starts the run again (empty: `task workflow:run`
+    # under nohup) and a notes file it appends its steps to (empty: none).
+    ("UPDATE_BASE", "origin/main"),
+    ("UPDATE_COMMITS", ""),
+    ("UPDATE_START", ""),
+    ("UPDATE_NOTES", ""),
     # Where jobs run (flowlib.compute): single (this machine) or ssh
     # (this machine coordinates its WORKERS, name=host:ROOT:CHECKOUT,
     # with rule groups placed on them, group=worker; not GROUPS, which
@@ -159,8 +167,10 @@ def _unquote(value: str) -> str:
 OPTIONAL = (
     "BLOCK_LIMIT",
     "CHRONOS_BATCH",
+    "EVAL_SHARDS",
     "FORECAST_DEVICE",
     "FORECAST_THREADS",
+    "GERMANY_SHARDS",
     "HF_HOME",
     "MPS_HIGH_WATERMARK",
     "PRECISION",

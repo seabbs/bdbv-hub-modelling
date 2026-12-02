@@ -28,10 +28,13 @@ and the fit store stores it as failed.
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import hashlib
 import http.client
 import json
+import logging
+import math
 import os
 import shutil
 import tempfile
@@ -85,6 +88,7 @@ __all__ = [
     "FINETUNED_ENV",
     "FINETUNED_PREFIX",
     "FINETUNED_URL",
+    "HUB_RELEASE_PREFIX",
     "LAG_GUARD",
     "LAG_QUANTILE",
     "LAYOUTS",
@@ -111,6 +115,7 @@ __all__ = [
     "finetuned_checkpoint",
     "finetuned_label",
     "group_key",
+    "hub_release_tag",
     "hub_triangle",
     "lag_count",
     "latest_spec",
@@ -123,9 +128,11 @@ __all__ = [
     "realdata_checkpoint",
     "realdata_pinned",
     "realdata_spec",
+    "recorded_checkpoint",
     "register_realdata_models",
     "release_tag",
     "resolve_checkpoint",
+    "round_checkpoint",
     "step_days",
 ]
 
@@ -133,6 +140,8 @@ SOURCES: Final = ("weekly", "daily", "3day")
 """The hub target's releases by onset week (`target.csv`) or onset day
 (`daily.csv`), or the daily releases in 3-day steps, as the training
 blocks bin them (`finetune.BINNED`, `finetune.aggregate_triangle`)."""
+
+log = logging.getLogger(__name__)
 
 FROM_DATA: Final = "data"
 """The source of a model that reads its cadence from each task
@@ -238,6 +247,11 @@ which holds the run's final checkpoint and is replaced in place when the
 run is released again (`finetune.stream.release_run`). `MAIN_TAG` names
 the main run's, and a spec may name one (`resolve_checkpoint`)."""
 
+HUB_RELEASE_PREFIX: Final = "foundation-hub-submission-"
+"""Tag prefix of each hub round's release of the checkpoint its
+foundation submission loads, `foundation-hub-submission-<reference
+date>` (`hub_release_tag`, `nowcastfoundation.hub_release`)."""
+
 FINETUNED_SOURCES: Final = ("huggingface", "github", "local")
 """Where the fine-tuned models' checkpoint is read from (`source` in
 `FINETUNED_CONFIG`, `finetuned_checkpoint`): a Hugging Face Hub repository
@@ -252,6 +266,31 @@ def release_tag(spec: str) -> str:
     if spec.startswith(SLOTS_PREFIX):
         return f"{SLOTS_RELEASE_PREFIX}-{spec.removeprefix(SLOTS_PREFIX)}"
     return f"{FINETUNED_PREFIX}-{spec}"
+
+
+def hub_release_tag(round_date: str | dt.date) -> str:
+    """Return the release of a hub round's fine-tuned checkpoint.
+
+    `foundation-hub-submission-<reference date>`, the round's reference
+    date a Saturday as the hub's are.
+
+    Raises
+    ------
+    ValueError
+        If `round_date` is not an ISO date on the hub's weekday.
+    """
+    try:
+        day = dt.date.fromisoformat(str(round_date))
+    except ValueError as err:
+        raise ValueError(
+            f"{round_date!r} is not a hub reference date (YYYY-MM-DD)."
+        ) from err
+    if day.weekday() != HUB_WEEKDAY:
+        raise ValueError(
+            f"{day} is not a hub reference date: those are "
+            f"{calendar.day_name[HUB_WEEKDAY]}s."
+        )
+    return f"{HUB_RELEASE_PREFIX}{day.isoformat()}"
 
 
 @dataclass(frozen=True)
@@ -513,13 +552,17 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     the output source says (`nowcastutils.endpoints`); else the release's
     `SUMS_FILE` gives the SHA-256 of its adapter files. The release is
     the checkpoint's own (`release_tag`), the run's that the main record
-    names, or a run's release given as the spec, `checkpoint-<run>`,
-    whose settings give the hash. Each process resolves once.
+    names, or a release given as the spec, a run's `checkpoint-<run>` or
+    a hub round's `foundation-hub-submission-<date>` (`hub_release_tag`),
+    whose settings give the hash. A hub round's release is always read
+    from the release itself, so the checkpoint records it. Each process
+    resolves once.
 
     Parameters
     ----------
     spec : str
-        `"latest"`, a settings hash or `checkpoint-<run>`.
+        `"latest"`, a settings hash, `checkpoint-<run>` or
+        `foundation-hub-submission-<date>`.
     prefix : str
         The release's tag prefix. `"latest"` needs `FINETUNED_PREFIX`.
 
@@ -532,7 +575,8 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     ConnectionError
         If GitHub cannot be reached. No cached checkpoint is used instead.
     LookupError
-        If no checkpoint of the main run is promoted (`main_release`).
+        If no checkpoint of the main run is promoted (`main_release`), or
+        a hub round's release is missing.
     FileNotFoundError
         If the release has no `SUMS_FILE`, or in `local` mode the
         checkpoint is not staged.
@@ -548,7 +592,8 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         checkpoint = str(record["spec"])
         if record["tag"] != release_tag(checkpoint):
             release = str(record["tag"])
-    if spec.startswith(RUN_RELEASE_PREFIX):
+    hub = spec.startswith(HUB_RELEASE_PREFIX)
+    if hub or spec.startswith(RUN_RELEASE_PREFIX):
         if endpoints.source() == "local":
             raise FileNotFoundError(
                 f"{spec} is a release, and the output source is local only "
@@ -559,6 +604,15 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         try:
             settings = json.loads(_get(url))
         except (OSError, http.client.HTTPException) as err:
+            if _missing(err) and hub:
+                round_date = spec.removeprefix(HUB_RELEASE_PREFIX)
+                raise LookupError(
+                    f"No fine-tuned checkpoint is released for the "
+                    f"{round_date} round: the release {spec} is missing "
+                    f"({url}). Release one with `task "
+                    f"workflow:release-hub-checkpoint ROUND={round_date}`; "
+                    "no other checkpoint is taken in its place."
+                ) from err
             if _missing(err):
                 raise FileNotFoundError(
                     f"The release {spec} has no settings.json ({url})."
@@ -574,7 +628,7 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         if prefix == FINETUNED_PREFIX
         else f"{prefix}-{checkpoint}"
     )
-    staged = _staged(own, prefix)
+    staged = None if hub else _staged(own, prefix)
     if staged is not None:
         return staged
     tag = release or own
@@ -599,6 +653,74 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         prefix,
         release=release,
     )
+
+
+def round_checkpoint(round_date: str | dt.date) -> Checkpoint:
+    """Return the checkpoint a hub round's foundation submission loads.
+
+    The one in the round's own release, `hub_release_tag(round_date)`,
+    which `nowcastfoundation.hub_release` publishes by hand each round.
+    No other checkpoint is taken when it is missing.
+
+    Parameters
+    ----------
+    round_date : str or datetime.date
+        The round's reference date.
+
+    Returns
+    -------
+    Checkpoint
+        With `tag` the round's release.
+
+    Raises
+    ------
+    ValueError
+        If `round_date` is not a hub reference date.
+    LookupError
+        If the round's release is missing.
+    ConnectionError
+        If GitHub cannot be reached.
+    """
+    return resolve_checkpoint(hub_release_tag(round_date))
+
+
+def recorded_checkpoint(tag: str) -> Checkpoint:
+    """Return the checkpoint of the release a round's record names.
+
+    A round's record (`checkpoint.json` in its PR body and ledger) names
+    the release its submission loaded: a hub round's
+    `foundation-hub-submission-<date>`, or, for past rounds, a run's
+    `checkpoint-<run>` or the checkpoint's own `chronos-ft-<hash>`,
+    `chronos-slots-<hash>` or `realdata-ft-<hash>`.
+
+    Parameters
+    ----------
+    tag : str
+        The recorded release.
+
+    Returns
+    -------
+    Checkpoint
+        With `tag` the recorded release.
+
+    Raises
+    ------
+    ValueError
+        If `tag` is not a checkpoint release.
+    """
+    if tag.startswith((HUB_RELEASE_PREFIX, RUN_RELEASE_PREFIX)):
+        return resolve_checkpoint(tag)
+    for prefix, spec in (
+        (f"{SLOTS_RELEASE_PREFIX}-", SLOTS_PREFIX),
+        (f"{FINETUNED_PREFIX}-", ""),
+    ):
+        if tag.startswith(prefix):
+            return resolve_checkpoint(spec + tag.removeprefix(prefix))
+    if tag.startswith(f"{REALDATA_PREFIX}-"):
+        return resolve_checkpoint(
+            tag.removeprefix(f"{REALDATA_PREFIX}-"), REALDATA_PREFIX
+        )
+    raise ValueError(f"{tag!r} is not a checkpoint release.")
 
 
 def _adapter_sums(text: str, where: str) -> tuple[tuple[str, str], ...]:
@@ -1309,6 +1431,7 @@ def _hub_adapter(checkpoint: Checkpoint) -> Path:
 
 @cache
 def _chronos(checkpoint: Checkpoint | None = None) -> Any:
+    start = time.monotonic()
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
     from chronos import Chronos2Pipeline
 
@@ -1317,12 +1440,18 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    if adapter is None:
-        return pipeline
-    # Slots, if the adapter holds them, load with it.
-    return Chronos2Pipeline(
-        model=series_bias.load_adapter(pipeline.model, adapter)
+    if adapter is not None:
+        # Slots, if the adapter holds them, load with it.
+        pipeline = Chronos2Pipeline(
+            model=series_bias.load_adapter(pipeline.model, adapter)
+        )
+    log.info(
+        "Chronos-2 loaded on %s%s in %.1f s",
+        device,
+        "" if checkpoint is None else f" with {checkpoint.tag}",
+        time.monotonic() - start,
     )
+    return pipeline
 
 
 Known = Mapping[str, np.ndarray]
@@ -1372,6 +1501,7 @@ def _native(
     horizon: int,
     known: Known | None = None,
     levels: Sequence[float] | np.ndarray | None = None,
+    report: Callable[[int, int], None] | None = None,
 ) -> list[np.ndarray]:
     """Return each group's quantiles, `[V, horizon, Q]`.
 
@@ -1388,10 +1518,30 @@ def _native(
     ]
     todo = [i for i, q in enumerate(out) if q is None]
     if todo:
-        got = _predict(pipeline, [groups[i] for i in todo], horizon, at)
+        got = _predict(pipeline, [groups[i] for i in todo], horizon, at, report)
         for i, q in zip(todo, got, strict=True):
             out[i] = q.float().cpu().numpy()
     return [np.asarray(q) for q in out]
+
+
+def _passes_logged(what: str) -> Callable[[int, int], None]:
+    """Return a `_predict` report logging about five of its passes.
+
+    A call of one pass logs nothing; the time is from this call.
+    """
+    start = time.monotonic()
+
+    def report(k: int, n: int) -> None:
+        if n > 1 and (k % math.ceil(n / 5) == 0 or k == n):
+            log.info(
+                "%s: pass %d of %d done, %.0f s",
+                what,
+                k,
+                n,
+                time.monotonic() - start,
+            )
+
+    return report
 
 
 def chronos_sampler(
@@ -1453,11 +1603,14 @@ def chronos_sampler(
     ValueError
         If the release holds another checkpoint or adapter.
     """
+    start = time.monotonic()
     pipeline = _chronos(checkpoint)
     levels = np.asarray(pipeline.quantiles, dtype=float)
     fit = dict(coupling) if coupling else {"method": "independent"}
     rng = np.random.default_rng(seed)
-    native = _native(pipeline, groups, horizon, known)  # [V, horizon, Q]
+    native = _native(
+        pipeline, groups, horizon, known, report=_passes_logged("Chronos-2")
+    )  # [V, horizon, Q]
     if views is not None:
         parts = [np.moveaxis(q, -1, 0) for q in native]  # [Q, V, horizon]
         native = [np.moveaxis(_owned(parts, *views), 0, -1)]
@@ -1465,6 +1618,12 @@ def chronos_sampler(
     for q in native:
         own = int(rng.integers(0, 2**31 - 1))
         out.append(couple(q, levels, fit["method"], fit, n_samples, own))
+    log.info(
+        "Chronos-2: %d views, %s draws done in %.1f s",
+        len(groups),
+        fit["method"],
+        time.monotonic() - start,
+    )
     return out
 
 
@@ -2177,6 +2336,19 @@ class FoundationModel:
                 for view, _ in views
             ]
             whole = len(views) == 1
+            log.info(
+                "%s: %d places, %d views, %d series, %d steps ahead, "
+                "%d samples",
+                self.name,
+                len(places),
+                len(views),
+                sum(
+                    len(g["target"]) + len(g.get("past_covariates") or {})
+                    for g in groups
+                ),
+                horizon,
+                task.n_samples,
+            )
             sample = self.sample
             if sample is None:
                 past = (
@@ -2541,10 +2713,28 @@ class FoundationModel:
             fit = fit_coupling(np.empty((0, 0, 0)), self.coupling)
             self.copula_fit = fit
             return fit
+        start = time.monotonic()
         pipeline = _chronos(self.checkpoint)
         levels = np.asarray(pipeline.quantiles, dtype=float)
         flat = [b for p in past for b in p[0]]
-        native = _native(pipeline, flat, horizon, self.known)
+        log.info(
+            "%s copula: forecasting %d earlier releases (%d blocks)",
+            self.name,
+            len(past),
+            len(flat),
+        )
+        native = _native(
+            pipeline,
+            flat,
+            horizon,
+            self.known,
+            report=_passes_logged(f"{self.name} copula"),
+        )
+        log.info(
+            "%s copula: earlier releases forecast in %.1f s",
+            self.name,
+            time.monotonic() - start,
+        )
         rows = history.shape[0]
         n_views = len(views[0])
         quantiles = np.zeros((len(past), rows, horizon, len(levels)))
@@ -2569,6 +2759,14 @@ class FoundationModel:
             starts,
             n_samples=n_samples,
             seed=seed,
+        )
+        log.info(
+            "%s copula: %s chosen by %s over %d releases, %.1f s in all",
+            self.name,
+            fit["method"],
+            fit.get("chosen_by"),
+            fit.get("n_eval", 0),
+            time.monotonic() - start,
         )
         self.copula_fit = {k: v for k, v in fit.items() if k != "windows"}
         return fit

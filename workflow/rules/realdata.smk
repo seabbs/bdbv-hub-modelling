@@ -1,15 +1,17 @@
 # Fine-tuning on real data alone (`foundation_real`).
 #
 # A run with `data: real` (workflow/config.yaml `runs.realdata`) trains
-# Chronos-2 from base on the German development half and the public BDBV
-# releases, with the main run's recipe. Its blocks are the studies'
+# Chronos-2 from base on the German development half, the public BDBV
+# releases and the Sierra Leone Ebola line list, with the main run's
+# recipe. Its blocks are the studies'
 # forecast tasks laid out as the fine-tuned model forecasts them
 # (nowcastfoundation.finetune.realtasks): the reporting triangle with its
 # lag series at the data rule's lag count, every level in its blocks with
 # their 7-day rows. It trains with the attention biases, in passes. Its
 # blocks are cut once (`realdata_blocks_germany`,
-# `realdata_blocks_bdbv`; the cut is packages/nowcastfoundation/config/
-# finetune.toml `[realdata_germany]`, `[realdata_bdbv]`), and each
+# `realdata_blocks_bdbv`, `realdata_blocks_sierra_leone`; the cut is
+# packages/nowcastfoundation/config/finetune.toml `[realdata_germany]`,
+# `[realdata_bdbv]`, `[realdata_sierra_leone]`), and each
 # checkpoint n<N> (thousandths of the training) is trained by `train_real` from the one before
 # (`finetune-real`, nowcastfoundation.finetune.realdata). Its checkpoints
 # are then scored, reported and staged by the rules every run takes
@@ -73,6 +75,44 @@ rule realdata_blocks_bdbv:
         "--block-limit {params.block_limit} > {log} 2>&1"
 
 
+rule sierra_leone_linelist:
+    output:
+        SIERRA_LEONE_LINELIST,
+    log:
+        f"{LOCAL['ROOT']}/sierra-leone/fetch.log",
+    # Fang et al.'s line list at its pinned commit, checked against its
+    # SHA-256.
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        out=lambda wc, output: Path(output[0]).parent,
+    shell:
+        "uv run python -m bdbvhub.sierra_leone_blocks fetch {params.out} "
+        "> {log} 2>&1"
+
+
+rule realdata_blocks_sierra_leone:
+    input:
+        SIERRA_LEONE_LINELIST,
+    output:
+        f"{RUN}/real/sierra-leone.pkl",
+    log:
+        f"{RUN}/logs/real-sierra-leone.log",
+    # Every nowcast date of the Sierra Leone line list with its truth,
+    # daily and weekly, its strata laid out as the grid's systems and cut
+    # as the simulated blocks are; the last weeks validate.
+    wildcard_constraints:
+        run=REAL_RUN,
+    conda:
+        TOOLS_ENV
+    params:
+        block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+    shell:
+        "uv run python -m bdbvhub.sierra_leone_blocks blocks {input} {output} "
+        "--block-limit {params.block_limit} > {log} 2>&1"
+
+
 rule train_real:
     input:
         unpack(TRAINING.real_inputs),
@@ -114,7 +154,8 @@ rule train_real:
         "{params.claim} DEVICE={params.device} HF_HOME={params.hf_home} "
         'HF_HUB_OFFLINE=1 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" '
         "uv run --group chronos finetune-real {params.train} "
-        "--blocks {input.germany} {input.bdbv} {params.options} "
+        "--blocks {input.germany} {input.bdbv} {input.sierra_leone} "
+        "{params.options} "
         "--until {wildcards.n} {params.prev} "
         "--checkpoint-above {params.checkpoint} "
         '--note "{params.note}" > {log} 2>&1'

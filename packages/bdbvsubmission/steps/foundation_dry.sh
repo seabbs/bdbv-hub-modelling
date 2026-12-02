@@ -11,9 +11,9 @@
 # It reads GitHub (the hub, the checkpoint releases) and writes nothing
 # there.
 #
-#   HASH            the checkpoint's settings hash to pin (default: the
-#                   one packages/nowcastfoundation/config/finetune.toml
-#                   resolves to, `bdbvhub finetuned-checkpoint`)
+#   HASH            the checkpoint to pin (default: the round's release
+#                   foundation-hub-submission-<date>, as the workflow
+#                   pins it, `bdbvhub finetuned-checkpoint --round`)
 #   WORK            where the outputs go (default output/foundation-dry)
 #   REFERENCE_DATE  the round, a Saturday (default: the open one)
 #   R_VALIDATION    false to skip hubValidations (R), as in the workflow
@@ -41,7 +41,7 @@ REFERENCE_DATE=$(get reference_date)
 export HUB_REF DATA_COMMIT AS_OF REFERENCE_DATE
 
 # The checkpoint, pinned for every step of the run.
-BDBV_CHRONOS_FT=${HASH:-$(cli finetuned-checkpoint)}
+BDBV_CHRONOS_FT=${HASH:-$(cli finetuned-checkpoint --round "$REFERENCE_DATE")}
 export BDBV_CHRONOS_FT
 echo "Round $REFERENCE_DATE, data as of $AS_OF (hub $HUB_REF)"
 echo "Checkpoint: $BDBV_CHRONOS_FT"
