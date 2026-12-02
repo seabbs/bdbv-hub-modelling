@@ -62,7 +62,7 @@ Teams without the capacity to set up specialist models could also use them direc
 ## Introduction
 
 - **The gap.**
-  - Infectious disease forecasting is being increasingly used to provide situational awareness for public health.
+  - Infectious disease forecasting is being increasingly used to provide situational awareness for public health [@reichCollaborativeHubsMaking2022].
   - Both in infectious disease forecasting, and more widely, modern machine learning methods including neural networks are becoming increasingly popular.
     In particular, foundation time series models which are neural networks trained on many time series have been shown to outperform traditional methods in many settings.
     However, these methods are not generally specifically designed to deal with, or to make use of, the biases and delays common to infectious disease surveillance data.
@@ -70,21 +70,19 @@ Teams without the capacity to set up specialist models could also use them direc
   - Generally, these methods are either relatively simple [@hohle; @Johnson2025], complex and customised for a given setting [@abbottepinowcast; @Wolffram2023], or are developed in ad-hoc fashion for a given target [@bdbv_modeling_hub_2026].
   - If these methods have forecasting support it is generally relatively limited or difficult to make performant without expert knowledge of the target and the reporting system.
   - Methods that fused the frontier forecasting performance of foundation time-series models with the nowcasting performance of domain-specific methods without requiring specialist knowledge to configure could improve infectious disease forecasts and more generally provide a case study for incorporating domain knowledge into foundation models.
-  - Key references: [@hohle; @Johnson2025; @reichCollaborativeHubsMaking2022].
 
 - **Context.** Foundation time series models and their use in infectious disease forecasting.
-  - Time series foundation models forecast new series with no training on them.
+  - Time series foundation models forecast new series with no training on them [@Ansari2024; @Rasul2023; @Garza2023].
   - They are typically developed using complex, high parameter neural networks, trained on many time series, and are able to learn general patterns in time series data.
-  - Recent examples include Chronos-2 [@Ansari2025], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks.
-  - They are now used widely in operational forecast hubs, for influenza, COVID-19 and RSV, mostly without modification (zero-shot) [@flusight_hub; @cramer22_unitedstatescovid; @respicast_si_hub; @Ansari2025; @Das2024a; @Woo2024].
+  - Recent examples include Chronos-2 [@Ansari2025], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks [@Aksu2024; @Shchur2025].
+  - They are now used widely in operational forecast hubs, for influenza, COVID-19 and RSV, mostly without modification (zero-shot) [@flusight_hub; @cramer22_unitedstatescovid; @respicast_si_hub; @Ansari2025; @Das2024a; @Woo2024; @Kalahasti2026].
   - Most of the currently used foundation models come with tools that allow them to be fine-tuned on new data.
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
   - Some recent infectious disease forecasting models fine-tune a foundation model on real surveillance data [@dhauser_fluchronos; @fluxengine_atlas].
-  - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial].
+  - Several existing methods incorporate domain knowledge using simulated data but all of these approach custom neural network architectures [@Dudley2026; @umass_axial; @Dudley2025].
   - Outside of infectious disease forecasting fine tuning using domain-specific synthetic data has been shown to improve performance in other domains, including weather forecasting [@Dooley2023] and financial time series [@Muller2022].
   - As well as fine tuning, foundation time series models can be adapted with small changes to their architecture.
     One such change adds learned biases to the attention scores, so the model knows which series are related, such as a count and its reporting delays, or a place and the region that contains it [@Woo2024; @Yang2022].
-  - Key references: [@mcgough2020nowcasting; @gunther2021nowcasting; @Wolffram2023; @Ansari2024; @Das2024a; @Woo2024; @Rasul2023; @Garza2023; @Aksu2024; @Shchur2025; @Kalahasti2026; @Dudley2025].
 
 - **Context 2** Nowcasting methods and available models
   - Nowcasting methods estimate what will eventually be reported for recent dates, using the reporting triangle of counts by reference date and reporting delay [@hohle; @Wolffram2023].
@@ -108,7 +106,7 @@ Teams without the capacity to set up specialist models could also use them direc
     However, it has no marginal nowcasting model, and does not have delays that change over time or Dirichlet-multinomial reporting noise.
 
 - **What we did.**
-  - We fine-tuned Chronos-2, a general time series foundation model, on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
+  - We fine-tuned Chronos-2, a general time series foundation model [@Ansari2025], on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
   - epinowcast is written in R and Stan [@RCoreTeam; @Carpenter2017], while Chronos-2 is written in Python.
     We ported the epinowcast model to Python on top of PyRenew, reusing its components and adding components where it had none, such as delays that change over time.
   - We validated the port by submitting renewal models built on it to the Ebola forecasting hub in real time [@bdbv_modeling_hub_2026].
@@ -123,16 +121,17 @@ Teams without the capacity to set up specialist models could also use them direc
   - We explored a range of sensitivity analyses to assess the impact of different design choices on model performance.
   - These included: assessing the impact of using a baseline nowcast as input to the foundation model, fine-tuning on real data, and removing the attention biases and delay information.
   - We aim to demonstrate the potential of foundation time series models fine-tuned on domain-specific synthetic data to improve infectious disease nowcasting and forecasting, and to provide a case study for incorporating domain knowledge into foundation models more generally.
-  - Key references: [@Ansari2025; @Johnson2025].
 
 ## Methods
 
 ### Foundation model
 
 - **Choice of model.**
-  - We used Chronos-2 because its group attention mechanism lets it forecast related series together and take known future inputs, both of which we need (Model inputs).
-  - We ran it with PyTorch and chronos-forecasting [@chronos_forecasting].
-  - Key references: [@Ansari2024].
+  - We used Chronos-2 because it scores highly on time series forecasting benchmarks [@Ansari2025; @Aksu2024; @Shchur2025].
+    Infectious disease forecasters already use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
+  - It forecasts several series jointly and uses covariates, both past values and values known over the forecast horizon.
+    It produces probabilistic forecasts as quantiles [@Ansari2025].
+  - It supports fine-tuning [@chronos_forecasting], and fine-tuning has improved the forecasts of earlier Chronos models [@Ansari2024].
 
 - **Architecture.**
   - Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
