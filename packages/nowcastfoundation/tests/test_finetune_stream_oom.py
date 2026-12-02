@@ -131,3 +131,49 @@ def test_others_are_unknown_when_the_trainer_is_not_listed(monkeypatch):
     # In a container nvidia-smi may list no process of its own.
     smi(monkeypatch, "")
     assert fs.others_on_gpu() is None
+
+
+def test_free_memory_is_read_after_the_step_s_memory_is_freed():
+    # Before `zero` the failed step still holds its memory.
+    zeroed: list[int] = []
+    waited: list[int] = []
+    calls: list[int] = []
+
+    def backward(_part, _share):
+        calls.append(1)
+        if len(calls) <= 3:
+            raise RuntimeError(OOM)
+        return 0.5
+
+    value = fs.accumulate(
+        [9],
+        backward,
+        lambda: zeroed.append(1),
+        wait=waited.append,
+        others=lambda: 2**29,
+        free=lambda: 2**31 if zeroed else 0,
+    )
+    assert value == 0.5
+    assert waited == [1, 2]
+
+
+def test_free_memory_is_zero_off_cuda(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    assert fs.free_on_gpu() == 0
+
+
+def test_free_memory_is_read_from_the_device(monkeypatch):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(torch.cuda, "mem_get_info", lambda: (123, 456))
+    assert fs.free_on_gpu() == 123
+
+
+def test_the_real_data_trainer_chunks_group_attention():
+    import inspect
+
+    from nowcastfoundation.finetune import realdata
+
+    source = inspect.getsource(realdata.main)
+    assert "fs.attach_attention(pipeline.model, args.series_bias)" in source

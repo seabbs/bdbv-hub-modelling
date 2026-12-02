@@ -1082,11 +1082,7 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
 ) -> None:
-    """Attach the series bias, or chunk the group attention without it.
-
-    Either way group attention runs in time chunks (`series_bias.attach`,
-    `chunk_group_attention`).
-    """
+    """Attach the series bias, or chunk group attention without it."""
     if bias:
         series_bias.attach(model, pairs)
     else:
@@ -1096,12 +1092,11 @@ def attach_attention(
 def chunk_group_attention(model: Any) -> None:
     """Run a model's group attention in time chunks while training.
 
-    As `series_bias.attach` does for a model with the bias, in chunks of
-    `series_bias.CHUNK_ELEMENTS`, but every chunk is always recomputed in
-    backward: without the bias no step holds it. Inside a block that is
-    itself recomputed this adds a forward pass of the group attention,
-    so that backward holds one chunk at a time. The outputs and gradients
-    are the same.
+    Chunks of `series_bias.CHUNK_ELEMENTS`, as `series_bias.attach` runs
+    for a model with the bias. Every chunk is recomputed in backward, so
+    backward holds one chunk's scores at a time, at the cost of one more
+    forward pass inside a block that is itself recomputed. The outputs
+    and gradients are the same.
     """
     from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
 
@@ -2035,8 +2030,10 @@ def others_on_gpu() -> int | None:
 
 def free_on_gpu() -> int:
     """Return the free memory on the current CUDA device, 0 off CUDA."""
-    import torch
-
+    try:
+        import torch
+    except ImportError:
+        return 0
     if not torch.cuda.is_available():
         return 0
     return int(torch.cuda.mem_get_info()[0])
@@ -2075,10 +2072,9 @@ def accumulate(
     (`recompute`), which gives the same gradients in less memory. If it
     still runs out, it is run again after each `wait` (called with the
     wait's number), up to `OOM_WAITS` times, while other processes on the
-    GPU (`others`) hold at least `OTHERS_MIN` and, with the `free` memory,
-    the allocation that failed. That is a heuristic: otherwise waiting
-    cannot make the block fit, so the run stops at once. With the other
-    processes unknown, it waits.
+    GPU (`others`) hold at least `OTHERS_MIN` and, with the memory `free`
+    once the step's is freed, the allocation that failed; otherwise the
+    run stops at once. With the other processes unknown, it waits.
 
     Raises
     ------
@@ -2129,16 +2125,7 @@ def accumulate(
                 )
                 alone.add(part[0])
                 continue
-            held = others()
-            if held is not None and (
-                held < OTHERS_MIN or held + free() < requested_bytes(error)
-            ):
-                raise RuntimeError(
-                    f"block {part[0]} is too large for memory even alone "
-                    "with its activations recomputed, and no other process "
-                    f"holds the GPU memory it needs ({held / 2**30:.2f} GiB "
-                    "held by others)"
-                ) from error
+            held, need = others(), requested_bytes(error)
             runs = retried.get(part[0], 0)
             if runs >= OOM_WAITS:
                 raise RuntimeError(
@@ -2149,6 +2136,12 @@ def accumulate(
         # Outside the handler, so the error's frames and their tensors are
         # gone before the memory is freed.
         zero()
+        if held is not None and (held < OTHERS_MIN or held + free() < need):
+            raise RuntimeError(
+                f"block {part[0]} is too large for memory even alone with "
+                "its activations recomputed, and no other process holds the "
+                f"GPU memory it needs ({held / 2**30:.2f} GiB held by others)"
+            )
         wait(runs + 1)
 
 
