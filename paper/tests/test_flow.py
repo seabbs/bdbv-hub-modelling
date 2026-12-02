@@ -384,6 +384,11 @@ def test_a_paper_run_s_synthetic_figures_read_the_validation_simulations():
 
 # The workflow's fine-tuning checkpoints, as the summary is told them.
 PREFIXES = "--prefixes " + " ".join(map(str, CONFIG["finetune"]["prefixes"]))
+# The final run's own checkpoints (`runs.finetuned`), which the summary
+# quotes: 8,000 simulations against the ablations' 6,400.
+MAIN_PREFIXES = "--prefixes " + " ".join(
+    map(str, CONFIG["runs"]["finetuned"]["prefixes"])
+)
 # The trainer's validation set, as the summary is told it.
 VALIDATION = f"--validation {CONFIG['finetune']['holdout']}"
 # The outbreaks also forecast under each further data aggregation.
@@ -393,7 +398,8 @@ OUTBREAKS = (
 
 
 def test_summary_args_name_the_checkpoint_when_set() -> None:
-    prefixes = f"{VALIDATION} {PREFIXES}"
+    prefixes = f"{VALIDATION} {MAIN_PREFIXES}"
+    assert MAIN_PREFIXES.endswith("6400 8000")
     assert _flow().summary_args() == (
         f" --realdata-after 2026-08-01 {OUTBREAKS} {prefixes}"
     )
