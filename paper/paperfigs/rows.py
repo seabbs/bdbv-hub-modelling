@@ -147,14 +147,17 @@ HUB_OURS: Final = (
     "randomwalknowcast_submitted",
     "renewal_submitted",
     "foundation_submitted",
+    "epiforecasts_renewal_submitted",
+    "epiforecasts_integral_submitted",
     "randomwalknowcast",
     "foundation",
     "foundation_zeroshot_baselinenowcast",
 )
 """Our models in the figure against the hub: what we submitted to the
-Ebola hub (the random walk nowcast, the renewal model and the fine-tuned
-model), the random walk nowcast, the fine-tuned model and zero-shot
-Chronos-2 on the random walk nowcast as complete counts."""
+Ebola hub (the random walk nowcast, the renewal model, the fine-tuned
+model and our group's epiforecasts models), the random walk nowcast, the
+fine-tuned model and zero-shot Chronos-2 on the random walk nowcast as
+complete counts."""
 
 HUB_METHODS: Final[dict[str, str]] = {
     "germany": "common",
