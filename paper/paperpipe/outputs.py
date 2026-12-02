@@ -499,8 +499,6 @@ def _hub_results(
     drawn = list(nowcasts.get("hub_drawn", {}).get(study, []))
     every = drop_checkpoints(forecasts)
     pool = every.loc[every["model"].isin(drawn)]
-    # Dates shared within each chunk, so a drawn model of one chunk alone
-    # (the fine-tuned model as submitted) takes none from the other.
     shown = pick_shown(
         shared_origins(
             pool,

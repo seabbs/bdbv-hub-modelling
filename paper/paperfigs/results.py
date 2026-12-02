@@ -299,11 +299,8 @@ def shared_origins(
 
     The origins every model forecast from where there are at least two.
     Else those the reference forecast from (a model with a single round
-    would leave one date), else every origin. Given `study`, each chunk
-    (`paperfigs.rows.label_chunks`) is kept so on its own, among the
-    models that forecast it, so a model of one chunk (the fine-tuned
-    model as submitted, from the first prospective Ebola round) takes no
-    dates from the other.
+    would leave one date), else every origin. Given `study`, origins are
+    chosen within each chunk of `paperfigs.rows.label_chunks`.
 
     Parameters
     ----------
@@ -311,12 +308,8 @@ def shared_origins(
         The forecasts of the models to draw.
     reference : str
         The model whose origins are kept where the models share too few.
-    study : str, optional
-        A key of `paperfigs.rows.CHUNKS`, to keep each chunk apart.
-    split : pandas.Timestamp, optional
-        First origin date of the study's second chunk.
-    held_out_run : bool
-        Whether the run is the paper run.
+    study, split, held_out_run
+        As `paperfigs.rows.label_chunks` takes them.
 
     Returns
     -------
@@ -324,6 +317,8 @@ def shared_origins(
         The rows of `forecasts` from those origins.
     """
     if study is not None and not forecasts.empty:
+        # A model of one chunk alone (the fine-tuned model as submitted)
+        # then takes no dates from the other.
         chunk = label_chunks(forecasts, study, split, held_out_run)["chunk"]
         return pd.concat(
             [
@@ -1178,13 +1173,9 @@ def _empty_rows(
     stand_ins: Mapping[str, str],
     drawn: Sequence[str],
 ) -> dict[str, dict[str, str]]:
-    """Return each chunk's rows drawn as a grey band, and why.
+    """Return each chunk's grey-band rows, mapped to `heldout` or `pending`.
 
-    In a scored chunk (or a stand-in for one), a model of `order` without
-    scores there is `heldout` if scored elsewhere, else `pending`. A
-    chunk drawn in the forecast panels but not yet scored (the first
-    prospective Ebola round, before it has truth) has every row of
-    `order` `pending`, so its rows keep their place with no bars.
+    A drawn chunk with no scores has every row `pending`.
     """
     out: dict[str, dict[str, str]] = {}
     for c in dict.fromkeys([*scored, *stand_ins, *drawn]):
@@ -1692,7 +1683,8 @@ def ours_results(
     band (pending). In a development build a held-out chunk is drawn
     from the development chunk's data, in greys on a grey face
     (`_stand_ins`), to show the room it takes; the paper run never draws
-    that, and a chunk it has nothing for is blank.
+    that, and a chunk it has nothing for is blank. A chunk with forecasts
+    but no scores keeps every row as a pending band.
 
     Parameters
     ----------
@@ -1966,7 +1958,8 @@ def hub_results(
     scores is pending: its row is a grey band and its name grey. In a
     development build a held-out chunk without any scores is drawn from
     the development chunk's, in greys (`_stand_ins`); the paper run
-    never draws that.
+    never draws that. A chunk with forecasts but no scores keeps every
+    row of ours as a pending band.
 
     Parameters
     ----------

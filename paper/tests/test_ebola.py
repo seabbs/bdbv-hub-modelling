@@ -433,12 +433,12 @@ def test_our_group_s_epiforecasts_models_are_our_submissions(tmp_path):
     }
 
 
-def test_the_fine_tuned_first_submission_is_read_though_the_ledger_failed(
+def test_the_fine_tuned_first_submission_is_read_when_the_ledger_says_failed(
     tmp_path,
 ):
-    # The ledger records the 5 Dec 2026 seabbs-foundation round as failed,
-    # but its file was merged on the hub by hand (hub PR #175): the hub's
-    # file is what was submitted, so it is the real-time fine-tuned row.
+    # A round the ledger records as failed for an id with no submitted
+    # round, but whose file is on the hub (merged by hand), is read: the
+    # hub's file is what was submitted, the real-time fine-tuned row.
     ledger = tmp_path / "s.csv"
     pd.DataFrame(
         [
