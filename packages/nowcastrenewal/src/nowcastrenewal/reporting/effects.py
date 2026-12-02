@@ -24,7 +24,7 @@ The forms, and the simulator's values for each term, are epinowcast's at
 the pinned commit; two differences are listed in `ReferenceEffects`.
 The delay's structure across strata and time beyond that regression
 (a change by stratum, a link to the stratum's expected counts, and noise
-layers by week, stratum and both) is in `structure`.
+layers by time, stratum and both) is in `structure`.
 PyRenew has no reporting-delay regression,
 so this is our own `RandomVariable`.
 """
@@ -43,6 +43,7 @@ from jax import Array
 from pyrenew.metaclass import RandomVariable
 
 from ..components.pmfs import Delay, censored_log_pmf, censored_logit_hazard
+from ..smooth import NOISE_DAYS
 
 __all__ = [
     "CHANGE_TERMS",
@@ -157,17 +158,20 @@ def change_term(
 ) -> np.ndarray:
     """Return one change covariate by reference day, `(T,)`.
 
-    Over the frame's days; the trend and step scale by its last week.
-    `walk_daily` reads the weekly walk `v["delay_walk"]`.
+    Over the frame's days, each moving every day: the trend linear over
+    the days, the step on the first day at least `step_at` of the way
+    through, and the periodic change a sine of period `periodic_weeks`
+    weeks, so none changes only at week starts. `walk_daily` reads the
+    weekly walk `v["delay_walk"]` (`latent.rt.daily_walk`).
     """
-    week, day = frame.week, frame.day
-    n_weeks = max(int(week.max()), 1)
+    day = frame.day
+    last = max(int(day.max()), 1)
     if term == "trend":
-        x = week / n_weeks - 0.5
+        x = day / last - 0.5
     elif term == "step":
-        x = (week >= v["step_at"] * n_weeks).astype(float)
+        x = (day >= v["step_at"] * last).astype(float)
     elif term == "periodic":
-        x = np.sin(2 * np.pi * week / v["periodic_weeks"])
+        x = np.sin(2 * np.pi * day / (7 * v["periodic_weeks"]))
     elif term == "walk_daily":
         from ..latent.rt import daily_walk
 
@@ -438,11 +442,18 @@ class ReferenceEffects(RandomVariable):
                 * np.broadcast_to(sign, (G,)),
                 level=level,
                 sd=float(values["delay_counts_sd"]),
+                scale_days=float(values.get("noise_days", NOISE_DAYS)),
             )
         # Noise on every delay parameter (`structure.NoiseLayers`): by
-        # week (`delay_jitter`), by stratum and by stratum and week
-        # (`delay_strata_noise`), with no trend.
-        self.noise = NoiseLayers(name, frame, *noise_layers(design, values))
+        # time (`delay_jitter`), by stratum and by stratum and time
+        # (`delay_strata_noise`), with no trend, smooth over the
+        # simulation's time scale (`noise_days`).
+        self.noise = NoiseLayers(
+            name,
+            frame,
+            *noise_layers(design, values),
+            scale_days=float(values.get("noise_days", NOISE_DAYS)),
+        )
 
     def _random(self, prefix: str) -> Array:
         """Each stratum and day's random effects, centred, `(G, T)`."""

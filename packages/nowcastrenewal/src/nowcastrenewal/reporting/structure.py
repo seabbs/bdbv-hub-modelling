@@ -6,10 +6,13 @@ for a non-parametric delay, to its logit hazard) beyond epinowcast's
 regression, each a PyRenew `RandomVariable` of standard normal sites
 scaled by their standard deviations (non-centred):
 
-- `NoiseLayers`: noise on a delay term in three layers, by week (shared
-  by every stratum), by stratum (static) and by stratum and week, each a
-  standard normal per level times its sd. One structure for every delay
-  term, so each term's noise is any mix of the three layers.
+- `NoiseLayers`: noise on a delay term in three layers, by time (shared
+  by every stratum), by stratum (static) and by stratum and time, each
+  standard normal noise times its sd. Noise by time is daily noise
+  smoothed over a time scale of days to weeks (`smooth.smooth_noise`),
+  so it changes a little every day and never on a fixed weekday. One
+  structure for every delay term, so each term's noise is any mix of the
+  three layers.
 - `StructuredChange`: a change over time by stratum. Strata share one
   change (`shared`), mix it with a change of their own (`related`) or
   each follow their own (`independent`), and the mix can switch on or
@@ -17,7 +20,7 @@ scaled by their standard deviations (non-centred):
   two combined (`effects.change_path`).
 - `CountCoupling`: a term linear in a stratum's log expected counts by
   reference date, centred over its observed days, with a slope by
-  stratum that may move from week to week (`NoiseLayers`), of either
+  stratum that may move smoothly over time (`NoiseLayers`), of either
   sign.
 
 PyRenew has no reporting-delay structure of this kind and epinowcast's
@@ -37,6 +40,7 @@ import numpyro.distributions as dist
 from jax import Array
 from pyrenew.metaclass import RandomVariable
 
+from ..smooth import NOISE_DAYS, smooth_noise, smooth_path
 from .effects import CHANGE_TERMS, ReferenceFrame, change_path
 
 __all__ = [
@@ -71,7 +75,7 @@ COUPLING_LAYERS: dict[str, tuple[str, ...]] = {
 }
 """The noise layers on a count coupling's slope by level: one slope
 (`shared`), a static slope by stratum (`strata`) or one that also moves
-from week to week (`strata_time`)."""
+smoothly over time (`strata_time`)."""
 
 
 def noise_layers(
@@ -106,18 +110,20 @@ def noise_layers(
 
 
 class NoiseLayers(RandomVariable):
-    r"""Noise on a delay term by week, stratum, and stratum and week.
+    r"""Noise on a delay term by time, stratum, and stratum and time.
 
-    For term $k$, stratum $g$ and reference day $t$ in week $w(t)$:
+    For term $k$, stratum $g$ and reference day $t$:
 
-    $$\epsilon^k_{g,t} = s_\tau z^k_{w(t)} + s_g z^k_g
-    + s_{g\tau} z^k_{g,w(t)},$$
+    $$\epsilon^k_{g,t} = s_\tau \tilde z^k_t + s_g z^k_g
+    + s_{g\tau} \tilde z^k_{g,t},$$
 
-    standard normal sites `"{name}::jitter_{k}"` (by week),
-    `"{name}::strata_{k}"` (by stratum) and `"{name}::strata_jitter_{k}"`
-    (by week and stratum), each drawn only when its sd is positive.
-    Centred over the frame's observed days, as the random effects, unless
-    `centre` is False.
+    with $\tilde z$ daily standard normals smoothed over `scale_days`
+    (`smooth.smooth_noise`), so each still has unit variance but moves
+    a little each day, with no change tied to a weekday. Standard normal
+    sites `"{name}::jitter_{k}"` (by day), `"{name}::strata_{k}"` (by
+    stratum) and `"{name}::strata_jitter_{k}"` (by day and stratum), each
+    drawn only when its sd is positive. Centred over the frame's observed
+    days, as the random effects, unless `centre` is False.
 
     Parameters
     ----------
@@ -129,6 +135,9 @@ class NoiseLayers(RandomVariable):
         The layers' sds, $s_\tau$, $s_g$ and $s_{g\tau}$.
     centre : bool
         Centre the noise over the observed days.
+    scale_days : float
+        The time scale of the noise by time, the sd in days of its
+        smoothing kernel.
     """
 
     def __init__(
@@ -139,6 +148,7 @@ class NoiseLayers(RandomVariable):
         strata_sd: float = 0.0,
         strata_time_sd: float = 0.0,
         centre: bool = True,
+        scale_days: float = NOISE_DAYS,
     ) -> None:
         super().__init__(name=name)
         self.frame = frame
@@ -146,6 +156,7 @@ class NoiseLayers(RandomVariable):
         self.strata_sd = float(strata_sd)
         self.strata_time_sd = float(strata_time_sd)
         self.centre = centre
+        self.scale_days = float(scale_days)
 
     def __bool__(self) -> bool:
         """Whether any layer is on."""
@@ -167,27 +178,26 @@ class NoiseLayers(RandomVariable):
             `(G, T)`; 0 if every layer is off.
         """
         G, T = len(self.frame.place), len(self.frame.dates)
-        week = np.asarray(self.frame.week)
-        W = int(week.max()) + 1
+        obs, scale = self.frame.observed, self.scale_days
         total = jnp.zeros((G, T))
         if self.time_sd:
             z = numpyro.sample(
-                f"{self.name}::jitter_{term}", dist.Normal(0.0, 1.0).expand([W])
+                f"{self.name}::jitter_{term}", dist.Normal(0.0, 1.0).expand([T])
             )
-            total = total + self.time_sd * z[week][None, :]
+            total = total + self.time_sd * smooth_noise(z, scale, obs)[None, :]
         if self.strata_sd:
             z = numpyro.sample(
                 f"{self.name}::strata_{term}", dist.Normal(0.0, 1.0).expand([G])
             )
             total = total + self.strata_sd * z[:, None]
         if self.strata_time_sd:
-            # Weeks first, so a frame padded to more weeks keeps its
+            # Days first, so a frame padded to more days keeps its
             # triangle's draws.
             z = numpyro.sample(
                 f"{self.name}::strata_jitter_{term}",
-                dist.Normal(0.0, 1.0).expand([W, G]),
+                dist.Normal(0.0, 1.0).expand([T, G]),
             )
-            total = total + self.strata_time_sd * z[week].T
+            total = total + self.strata_time_sd * smooth_noise(z.T, scale, obs)
         if self.centre:
             total = total - total[:, : self.frame.observed].mean()
         return total
@@ -348,6 +358,9 @@ class StructuredChange(RandomVariable):
             weekly[:, np.minimum(w, W - 1)] * (1 - f)
             + weekly[:, np.minimum(w + 1, W - 1)] * f
         )
+        # Read through a kernel of half a week, so the walk bends a
+        # little every day rather than every seventh day.
+        daily = smooth_path(daily, observed=self.frame.observed)
         return jnp.where(jnp.asarray(walking)[:, None], daily, 0.0)
 
     def sample(self, sign: float = 1.0, **kwargs: object) -> Array:
@@ -416,6 +429,8 @@ class CountCoupling(RandomVariable):
         `shared`, `strata` or `strata_time` (`COUPLING_LAYERS`).
     sd : float
         The sd of each layer of $\epsilon$.
+    scale_days : float
+        The time scale of the slope's noise by time (`NoiseLayers`).
     """
 
     def __init__(
@@ -425,6 +440,7 @@ class CountCoupling(RandomVariable):
         slope: Any,
         level: str = "shared",
         sd: float = 0.0,
+        scale_days: float = NOISE_DAYS,
     ) -> None:
         super().__init__(name=name)
         self.frame = frame
@@ -439,6 +455,7 @@ class CountCoupling(RandomVariable):
             strata_sd=sd if "strata" in layers else 0.0,
             strata_time_sd=sd if "strata_time" in layers else 0.0,
             centre=False,
+            scale_days=scale_days,
         )
 
     def sample(self, log_lambda: Any = None, **kwargs: object) -> Array:

@@ -173,9 +173,9 @@ def test_noise_layers_on_ascertainment(level: str, sites: set) -> None:
     a, tr = _ascertained(_asc_design(ascertainment_noise=level))
     assert {k for k in tr if "ascertainment" in k} == sites
     shift = logit(a) - logit(np.asarray(LEVEL))[:, None]
-    week = np.asarray(_frame().week)
-    for w in np.unique(week):
-        assert np.allclose(np.ptp(shift[:, week == w], axis=1), 0, atol=1e-5)
+    if level != "strata":
+        # Noise by time moves a little every day, not week by week.
+        assert np.all(np.abs(np.diff(shift, axis=1)) > 0)
     if level == "time":
         np.testing.assert_allclose(shift, shift[:1].repeat(G, 0), atol=1e-5)
     if level == "strata":

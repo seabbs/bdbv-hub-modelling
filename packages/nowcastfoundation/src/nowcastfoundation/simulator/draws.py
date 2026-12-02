@@ -249,6 +249,11 @@ def draw_design(
             report = WEEK[int(rng.integers(7))]
         case other:
             raise ValueError(f"unknown report_days {other}")
+    if draw_share(grid, "ascertainment_fixed", rng):
+        # Ascertainment fixed over time in a share of sims: no change, no
+        # link to the counts and no noise by time (drawn last, so the
+        # draws above are unchanged).
+        cell.update(FIXED_ASCERTAINMENT)
     return {
         **cell,
         "weeks": weeks,
@@ -256,6 +261,17 @@ def draw_design(
         "n_ages": int(n_ages),
         "report_weekdays": report,
     }
+
+
+FIXED_ASCERTAINMENT: Final = {
+    "ascertainment_change": "static",
+    "ascertainment_change_strata": "shared",
+    "ascertainment_change_switch": "none",
+    "ascertainment_counts": "none",
+    "ascertainment_noise": "none",
+}
+"""The design of ascertainment that is fixed over time
+(`ascertainment_fixed`)."""
 
 
 def log_r_walk(grid: Grid, n: int, rng: np.random.Generator) -> list[float]:
@@ -625,7 +641,8 @@ def draw_values(
     v["shock_weeks"] = vec(dc("shock_weeks", n_shocks))
     v["shock_mult"] = vec(ds("shock_mult", n_shocks))
     rep = design["reporting_strata"]
-    v["revise_over"] = stratum_values(grid, rep, n_s, "revise_over", rng)
+    # The share of first reports withdrawn (`withdrawals`), by stratum.
+    v["withdraw_share"] = stratum_values(grid, rep, n_s, "withdraw_share", rng)
     v["revise_move"] = stratum_values(
         grid, rep, n_s, "revise_move", rng, probability=True
     )
@@ -636,7 +653,7 @@ def draw_values(
         for kind in ("reference", "report"):
             v[f"{kind}_dow_profile"] = vec(weekday_pattern(grid, rng))
         v["weekday_noise"] = float(grid["weekday_noise"])
-    # Week-to-week delay jitter (`delay_jitter`), drawn last so the draws
+    # Noise over time on the delay (`delay_jitter`), drawn last so the draws
     # above are unchanged.
     v["delay_jitter_sd"] = ds("delay_jitter_sd")
     # Reporting cut-offs (`report_cap`, `report_stop`), drawn last so the
@@ -682,6 +699,15 @@ def draw_values(
     v["burst_keep"] = vec(np.minimum(dc("burst_keep_days", n_bursts), keep))
     # Ascertainment that changes over time (`ascertainment_*`).
     v.update(_ascertainment_changes(grid, design, n_s, span, rng))
+    # Drawn last, so the draws above are unchanged: the time scale of the
+    # smooth noise by time (`noise_days`), and the segment of reference
+    # days over which reports are withdrawn (`withdrawals`), one for all
+    # strata unless each reports on its own.
+    v["noise_days"] = ds("noise_days")
+    n_seg = n_s if rep == "independent" else 1
+    for name in ("withdraw_at", "withdraw_days"):
+        x = np.atleast_1d(ds(name, n_seg))
+        v[name] = vec(np.broadcast_to(x, (n_s,)))
     return v
 
 

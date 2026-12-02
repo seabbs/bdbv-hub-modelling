@@ -15,7 +15,8 @@ delay's structure applied to ascertainment (`structure`):
   own (`structure.StructuredChange`);
 - a term linear in the stratum's log expected counts by reference date,
   lower or higher ascertainment at peaks (`structure.CountCoupling`);
-- noise by week, by stratum and by both (`structure.NoiseLayers`).
+- noise by time, by stratum and by both, the noise by time smooth over
+  days to weeks (`structure.NoiseLayers`).
 
 $\eta$ is centred over the strata and observed days, so the drawn
 ascertainment stays the level. Ascertainment changes how many cases are
@@ -35,6 +36,7 @@ from jax import Array
 from jax.scipy.special import logit
 from pyrenew.metaclass import RandomVariable
 
+from ..smooth import NOISE_DAYS
 from .effects import ReferenceFrame, change_path
 from .structure import CountCoupling, NoiseLayers, StructuredChange, own_change
 
@@ -134,6 +136,7 @@ class AscertainmentChange(RandomVariable):
                 slope=float(v["asc_counts_slope"]) * sign,
                 level=counts,
                 sd=float(v["asc_counts_sd"]),
+                scale_days=float(v.get("noise_days", NOISE_DAYS)),
             )
         layers = ASCERTAINMENT_NOISE[
             str(design.get("ascertainment_noise", "none"))
@@ -146,6 +149,7 @@ class AscertainmentChange(RandomVariable):
             strata_sd=sd if "strata" in layers else 0.0,
             strata_time_sd=sd if "strata_time" in layers else 0.0,
             centre=False,
+            scale_days=float(v.get("noise_days", NOISE_DAYS)),
         )
 
     def shift(self, log_lambda: Any) -> Array:

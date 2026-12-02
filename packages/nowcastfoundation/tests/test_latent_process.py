@@ -127,15 +127,23 @@ def test_paths_take_their_closed_forms() -> None:
     )
 
 
-def test_the_daily_walk_is_linear_between_weeks() -> None:
+def test_the_daily_walk_is_its_weekly_line_read_through_half_a_week() -> None:
+    from nowcastrenewal.smooth import smooth_path
+
     walk = [0.0, 0.7, -0.7]
-    days = np.array([0, 7, 10.5, 14, 30])
-    np.testing.assert_allclose(
-        daily_walk(days, walk), [0.0, 0.7, 0.0, -0.7, -0.7], atol=1e-12
-    )
+    grid = np.arange(60)
+    line = np.interp(grid, [0, 7, 14], walk)
+    want = smooth_path(line)
+    np.testing.assert_allclose(daily_walk(grid[:40], walk), want[:40])
+    # Between whole days it is read linearly; long after its end it is
+    # the walk's last value.
+    np.testing.assert_allclose(daily_walk([10.5], walk), want[10:12].mean())
+    assert daily_walk([200], walk)[0] == pytest.approx(-0.7, abs=1e-12)
 
 
-def test_weekly_noise_is_an_ar1_held_for_a_week_from_zero() -> None:
+def test_weekly_noise_is_an_ar1_from_zero_smoothed_by_day() -> None:
+    from nowcastrenewal.smooth import smooth_path
+
     z = np.array([0.5, -1.0, 2.0, 0.3])
     out = np.asarray(
         replay(
@@ -147,7 +155,10 @@ def test_weekly_noise_is_an_ar1_held_for_a_week_from_zero() -> None:
     e = np.zeros(5)
     for w in range(1, 5):
         e[w] = 0.8 * e[w - 1] + 0.2 * z[w - 1]
-    np.testing.assert_allclose(out, np.repeat(e, 7)[:30], rtol=1e-15)
+    held = np.repeat(e, 7)[:30]
+    np.testing.assert_allclose(out, smooth_path(held), rtol=1e-12)
+    # No jump every seventh day.
+    assert np.abs(np.diff(out)).max() < np.abs(np.diff(held)).max() / 2
 
 
 def test_weekly_noise_is_pyrenews_weekly_process_over_the_shared_walk() -> None:
