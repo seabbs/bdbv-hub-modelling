@@ -17,9 +17,9 @@
 suppressMessages(library(data.table))
 
 # The weekly walk read linearly between weeks, then averaged over a
-# Gaussian kernel of sd 3.5 days cut at four sds, on days set by the walk
+# Gaussian kernel of sd 5 days cut at four sds, on days set by the walk
 # alone (nowcastrenewal.latent.rt.daily_walk).
-reporting_daily_walk <- function(days, walk, scale = 3.5) {
+reporting_daily_walk <- function(days, walk, scale = 5) {
   n <- length(walk)
   reach <- ceiling(4 * scale)
   grid <- 0:(7 * (n - 1) + 2 * reach)

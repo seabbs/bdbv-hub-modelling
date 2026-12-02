@@ -39,9 +39,11 @@ RADIUS = 4.0
 NOISE_DAYS = 7.0
 """The default time scale of noise by time, the sd of its kernel in days."""
 
-WALK_DAYS = 3.5
-"""The sd in days of the kernel a walk is read through: half a week, so
-its weekly values leave no bend every seventh day."""
+WALK_DAYS = 5.0
+"""The sd in days of the kernel a walk is read through. At five days the
+bends from its weekly values overlap so much that they vary by about 1%
+over the week (at half a week, about 20%), so none falls every seventh
+day."""
 
 
 @cache
