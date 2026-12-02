@@ -28,7 +28,9 @@ The panels are:
   development and test periods, and the Ebola rounds into the
   retrospective rounds and the prospective rounds from the fine-tuned
   model's first submission, neither held out. Stars mark the models
-  submitted to the Ebola hub.
+  submitted to the Ebola hub, and a dotted mark over the prospective
+  rounds the fine-tuned model as submitted, named as in the results
+  figures.
 
 It reuses the drawing helpers and palette of Figure 1
 (`fig1_pipeline.py`). Units are points at the final size, 6.5 inches
@@ -65,7 +67,7 @@ from fig1_pipeline import (
     Svg,
     lag_rows,
 )
-from nowcasteval.labels import MODEL_STYLES, RUN_SHADES
+from nowcasteval.labels import MODEL_LABELS, MODEL_STYLES, RUN_SHADES
 from nowcastgermany.finetune_blocks import cut_dates, realdata_window
 
 OUT = Path(__file__).resolve().parent / "fig2-design"
@@ -336,6 +338,11 @@ COLOURS = {
     RN: _BROWN,
 }
 SUBMITTED = (FT, RW, RN)
+# What the fine-tuned model submitted to the Ebola hub, in its colour
+# and dotted as in the results figures: the model, the part of the
+# Ebola split it was submitted in and its name.
+FT_SUBMITTED = (FT, "prospective", MODEL_LABELS["foundation_submitted"])
+DOTTED = "1.2 1"
 
 # Panel A: the fine-tuned model's settings, the first its main model:
 # id, name and glyph. The ablations are the rest.
@@ -685,7 +692,7 @@ def panel_c(
     tags = max(len(tag) for _, tag in STUDIES)
     sh = 18.0 + max(
         9.5 * (tags * (s in SPLITS) + len(tag) * (s not in SPLITS))
-        + 9.5 * len(notes[s])
+        + 9.5 * (len(notes[s]) + (s == E))
         + (split_h if s in SPLITS else 0)
         for s, (_, tag) in enumerate(STUDIES)
     )
@@ -751,6 +758,12 @@ def panel_c(
                 g.line(x, y - 2.4, x + 5, y - 2.4, COLOURS[model], 1.5)
                 x += 6.5
             g.text(x + 2, y, note, size=SMALL, fill=MUTED, italic=True)
+        if s == E:
+            model, _, name = FT_SUBMITTED
+            y += 9.5
+            x = sx[s] + 7
+            g.line(x, y - 2.4, x + 5, y - 2.4, COLOURS[model], 1.5, DOTTED)
+            g.text(x + 8.5, y, name, size=SMALL, fill=MUTED, italic=True)
     return sy + sh
 
 
@@ -791,6 +804,8 @@ def split(
         for model in marks.get(name, []):
             g.line(mx, my, mx + 5, my, COLOURS[model], 1.5)
             mx += 6.5
+        if s == E and name == FT_SUBMITTED[1]:
+            g.line(mx, my, mx + 5, my, COLOURS[FT_SUBMITTED[0]], 1.5, DOTTED)
         ly = by + bh + 7.5
         if s in SPLIT_END:
             anchor = "start" if k == 0 else "middle"

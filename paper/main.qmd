@@ -324,7 +324,8 @@ The Ebola hub's rounds before the fine-tuned model's first submission, on 5 Dece
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
 On the held-out simulations Chronos-2 estimates the maximum delay from the data (Model inputs).
-Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig-design}
+Stars mark the models submitted to the Ebola hub.
+The dotted mark is the fine-tuned model as submitted to the Ebola hub, Fine-tuned (submitted), scored on the prospective rounds only.](figures/fig2-design.svg){#fig-design}
 
 ### Evaluation on held-out synthetic data
 
@@ -386,7 +387,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We used the Ebola forecasting hub's confirmed cases by symptom onset, by country, province and health zone, with every weekly release.
     Each release gives daily counts by onset date, observed and imputed, as well as the hub's weekly targets.
   - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
-  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
+  - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A–C).
     The random walk nowcast and the renewal model were submitted every round from 7 November 2026, and the fine-tuned model from 5 December 2026.
     Each round's fine-tuned submission used a checkpoint released for that round, by default the newest saved checkpoint of the main fine-tuning run, so the submitted model may change between rounds.
   - We report two types of forecast.
