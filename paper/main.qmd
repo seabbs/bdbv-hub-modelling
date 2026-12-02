@@ -283,6 +283,8 @@ Lag d is reported up to d days before the latest data, and the lagged values rep
 A target or lag series reading its place's aggregate row has no bias.
 The grid shows group attention at one step, rows attending to columns, for each place's target, two lagged series and 7-day sum.
 A series has no bias to itself.
+Beside the grid, each place's lag series are in the delays colour and its target is split between the delays and aggregate-of colours.
+The aggregate-of arrow runs from the aggregate row to the target and lags it reads.
 Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the attention biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.

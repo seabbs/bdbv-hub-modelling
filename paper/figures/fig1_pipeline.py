@@ -19,9 +19,9 @@ The panels are:
 - C, the attention biases (`nowcastfoundation.series_bias`) on a map of
   the places and in the group-attention grid (each place's target, lags
   and 7-day sum; the target and lags read each other with the delays
-  bias, and the 7-day row reads them with the aggregate-of bias), and
-  each relation's bias
-  added to the query by key scores before the softmax;
+  bias, and the 7-day row reads them with the aggregate-of bias), each
+  place's rows marked by the relations they are in, and each relation's
+  bias added to the query by key scores before the softmax;
 - D, a training block cut from a simulated release history
   (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
   with the LoRA adapters (`finetune.stream.lora_config`), and one
@@ -226,6 +226,7 @@ class Svg:
                 ("aha", ACCENT),
                 ("ahup", PARENT_SLOT),
                 ("ahdown", CHILD_SLOT),
+                ("ahagg", SLOTS[1]),
             )
         )
         defs = (
@@ -661,6 +662,41 @@ def _toward(
     return (a[0] + r * dx / n, a[1] + r * dy / n)
 
 
+def _roles(g: Svg, x: float, y: float, cs: float) -> None:
+    """Mark one place's rows of the grid by the relations they are in.
+
+    The lag rows are in the delays colour. The target is in the delays
+    colour and the aggregate-of colour, split diagonally, as the series
+    its aggregate row sums. The aggregate row is unmarked, with an arrow
+    in the aggregate-of colour to the rows it reads.
+    """
+    s = cs - 2.0
+    for i in range(len(SERIES)):
+        y0 = y + i * cs + 1.0
+        if i == AGGREGATE:
+            g.rect(x, y0, s, s, fill=CELL, rx=0.6)
+            continue
+        g.rect(x, y0, s, s, fill=SLOTS[0], rx=0.6)
+        if i == 0:
+            g.add(
+                f'<path d="M{x:.2f},{y0 + s:.2f} L{x + s:.2f},{y0 + s:.2f} '
+                f'L{x + s:.2f},{y0:.2f} z" fill="{SLOTS[1]}"/>'
+            )
+    # The aggregate row reads its target and lags: a bracket over them
+    # and an arrow to it from the aggregate row.
+    bx = x - 2.0
+    top, bottom = y + 1.0, y + AGGREGATE * cs - 1.0
+    g.line(bx, top, bx, bottom, stroke=SLOTS[1], sw=0.8)
+    mid = (top + bottom) / 2
+    a = (x - 0.5, y + (AGGREGATE + 0.5) * cs)
+    g.add(
+        f'<path d="M{a[0]:.2f},{a[1]:.2f} C{bx - 7:.2f},{a[1]:.2f} '
+        f'{bx - 7:.2f},{mid:.2f} {bx - 0.6:.2f},{mid:.2f}" '
+        f'stroke="{SLOTS[1]}" stroke-width="0.8" fill="none" '
+        'marker-end="url(#ahagg)"/>'
+    )
+
+
 def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
     """Draw a small query by key score matrix, grey cells of mixed shade."""
     shades = (CELL, "#c3cad8", PANEL, "#ccd2de", "#e3e7ee")
@@ -728,7 +764,7 @@ def panel_c(g: Svg, oy: float) -> float:
     n = len(series)
     rows = [(p, k) for p in places for k in range(n)]
     cs = 7.5
-    gx, gy = 150.0, top + 30
+    gx, gy = 160.0, top + 30
     span = len(rows) * cs
     colour = {key: c_ for key, _, c_ in RELATIONS}
     for a, row in enumerate(rows):
@@ -755,9 +791,10 @@ def panel_c(g: Svg, oy: float) -> float:
             weight="bold",
             fill=PLACE[p],
         )
-        g.rect(gx - 34, gy + lo + 0.4, 2.5, n * cs - 0.8, fill=PLACE[p], rx=1)
+        g.rect(gx - 45, gy + lo + 0.4, 2.5, n * cs - 0.8, fill=PLACE[p], rx=1)
+        _roles(g, gx - 31, gy + lo, cs)
         g.text(
-            gx - 37,
+            gx - 48,
             gy + lo + n * cs / 2 + 2.5,
             p,
             size=SMALL,
