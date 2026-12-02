@@ -346,7 +346,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - On our GPU the forward pass runs in fp16 autocast with a gradient scaler, while the LoRA and bias weights, their gradients and the loss stay in fp32.
 - Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
-- A single block that runs out of memory stops the run, so no block is dropped.
+- A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
 - We do not stop early: every run trains to its full budget.
 - We then report the saved checkpoint chosen on the validation simulations as in the main text (Methods, *Fine-tuning*), never the test simulations.
@@ -425,7 +425,8 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - The same limit applies at forecast time, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step whose series exceed 733 recomputes its activations in the backward pass rather than storing them, which changes memory and speed but not the trained model.
-- A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run, so no block is dropped.
+- Group attention across a block's series runs a few time steps at a time, each recomputed in the backward pass, which changes memory and speed but not the trained model.
+- A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
 - A machine with more GPU memory can raise the block limit, which changes the trained model.
 
 - A table lists the trainer's memory and speed settings at the values the paper run used, read from the workflow configuration.
