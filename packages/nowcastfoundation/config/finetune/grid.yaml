@@ -274,9 +274,10 @@ factors:
   # Over-reporting withdrawn later: none in half of sims; in the other
   # half each stratum withdraws a share of its first reports
   # (`withdraw_share`, mostly a few percent, tens of percent in some) over
-  # a segment of its reference days whose start and length are drawn
-  # (`withdraw_at`, `withdraw_days`), so it is tied to no weekday, after
-  # about one to five weeks (`revise_keep`). German hospitalisations in
+  # a segment of its observed days whose length (a share of them) and
+  # place are drawn (`withdraw_span`, `withdraw_at`), so it is tied to no
+  # weekday and mostly covers most of the series, after about one to
+  # five weeks (`revise_keep`). German hospitalisations in
   # development (22 Nov 2021 to 9 Feb 2022) withdraw a median 1.6% of
   # first reports by state and age (75% of strata above 1%), with Bremen
   # 27% overall and 22-51% a week for five weeks; BDBV's vintages
@@ -1015,13 +1016,15 @@ distributions:
     lower: 0.0
     upper: 1.0
     layer: reporting
-    why: a withdrawal segment may start anywhere in the series
-  withdraw_days:
-    dist: lognormal
-    median: 42.0
-    sdlog: 0.8
+    why: a withdrawal segment may sit anywhere it fits in the series, to its last observed day
+  withdraw_span:
+    dist: beta
+    a: 1.0
+    b: 0.6
+    lower: 0.0
+    upper: 1.0
     layer: reporting
-    why: withdrawals over about 11 to 157 days (5-95%), as Bremen's five weeks, the longest to the end of the series
+    why: the segment's share of the observed days, median 69%, over 90% in a quarter of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 8 (as Bremen's five weeks)
   noise_days:
     dist: lognormal
     median: 7.0

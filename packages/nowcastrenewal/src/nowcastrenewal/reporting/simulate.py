@@ -144,7 +144,7 @@ def reporting_model(
             frame,
             values["withdraw_share"],
             values["withdraw_at"],
-            values["withdraw_days"],
+            values["withdraw_span"],
         )
     move = values["revise_move"] if design["revisions"] == "yes" else 0.0
     for k in range(draws):

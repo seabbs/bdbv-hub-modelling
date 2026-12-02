@@ -56,21 +56,24 @@ from pyrenew.metaclass import RandomVariable
 __all__ = ["OverReportingBursts", "Revisions", "revise", "withdrawal_rates"]
 
 
-def withdrawal_rates(frame: Any, share: Any, at: Any, days: Any) -> np.ndarray:
+def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
     """Return the error rate by stratum and reference day, `(G, T)`.
 
     Stratum $g$ withdraws a share $w_g$ of its first reports over its
-    segment: the error rate is $w_g / (1 - w_g)$ on the reference days
-    from `round(at_g * observed)` for `days_g` days (to the last observed
-    day at most), and 0 on the others.
+    segment: the error rate is $w_g / (1 - w_g)$ on the segment's
+    reference days and 0 on the others. The segment is
+    `round(span_g * observed)` days long and starts `at_g` of the way
+    into the observed days it leaves free, so it fits in the observed
+    days and may run to the last of them.
 
     Parameters
     ----------
     frame : object
         The triangle's frame (`effects.ReferenceFrame`).
-    share, at, days : array_like
+    share, at, span : array_like
         By stratum (or one for all): the share withdrawn $w_g$, the
-        segment's start as a share of the observed days and its days.
+        segment's start as a share of the observed days it leaves free,
+        and its length as a share of the observed days.
 
     Returns
     -------
@@ -83,10 +86,11 @@ def withdrawal_rates(frame: Any, share: Any, at: Any, days: Any) -> np.ndarray:
     def by_stratum(x: Any) -> np.ndarray:
         return np.broadcast_to(np.atleast_1d(np.asarray(x, float)), (G,))
 
-    w, a, n = by_stratum(share), by_stratum(at), by_stratum(days)
+    w, a = by_stratum(share), by_stratum(at)
+    n = np.round(np.clip(by_stratum(span), 0.0, 1.0) * obs)
+    start = np.round(np.clip(a, 0.0, 1.0) * (obs - n))
     day = np.arange(T)[None, :]
-    start = np.round(a * obs)[:, None]
-    on = (day >= start) & (day < start + np.round(n)[:, None]) & (day < obs)
+    on = (day >= start[:, None]) & (day < (start + n)[:, None])
     rate = np.clip(w, 0.0, 0.99) / (1 - np.clip(w, 0.0, 0.99))
     return np.where(on, rate[:, None], 0.0)
 
