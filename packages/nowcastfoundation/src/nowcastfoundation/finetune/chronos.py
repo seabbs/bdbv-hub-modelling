@@ -583,10 +583,11 @@ leaves only, the country only, or one leaf only. The last two are
 univariate series from the same outbreaks. All levels need nested strata
 (regions of places, or places by ages)."""
 
-PARENT_MIX = ("exact", "unallocated", "late_parent")
+PARENT_MIX = ("exact", "unallocated")
 """How the country of a block with places relates to them, drawn evenly:
-their sum, more than their sum (cases with no place), or reported through
-a later stream (`finetune.country_counts`). A block of some of the
+their sum, or more than their sum (cases with no place)
+(`finetune.country_counts`). No data we use report a country later than
+its places. A block of some of the
 places is also not their sum. Parent means belongs to, not sums to."""
 
 PARENTS: dict[str, Any] | None = None
@@ -598,10 +599,9 @@ are `PARENT_MIX` drawn evenly with `finetune.PARENT_DRAWS`."""
 def grid_parents(path: Path) -> dict[str, Any] | None:
     """Return the grid file's parents, or None if it sets none.
 
-    The share of blocks with places whose country is their exact sum,
-    has unallocated cases, or is reported later (`aggregation.parents`,
-    weights), and the named distributions of the unallocated share and
-    the lag (`finetune.country_counts`).
+    The share of blocks with places whose country is their exact sum or
+    has unallocated cases (`aggregation.parents`, weights), and the named
+    distribution of the unallocated share (`finetune.country_counts`).
     """
     import yaml
 
@@ -615,7 +615,6 @@ def grid_parents(path: Path) -> dict[str, Any] | None:
     return {
         "shares": {k: w / total for k, w in weights.items()},
         "unallocated_share": dists[aggregation["unallocated_share"]],
-        "parent_lag_days": dists[aggregation["parent_lag_days"]],
     }
 
 

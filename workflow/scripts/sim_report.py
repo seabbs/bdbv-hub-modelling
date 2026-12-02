@@ -1644,7 +1644,7 @@ def render(
         "* a disease with a median or serial interval among its rows; R "
         "rows mix R0 and Rt). "
         "Nesting is places crossed with ages (depth 2 at most) until the "
-        "nested strata land; aggregates (exact, unallocated, late parents) "
+        "nested strata land; aggregates (exact or unallocated) "
         "are made by the trainer, not the simulator, so are not here.</p>",
         "<h2>1. Example outbreaks</h2>",
         "<h3>Shares over the round</h3>",

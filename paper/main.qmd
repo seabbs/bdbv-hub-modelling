@@ -247,7 +247,7 @@ Teams without the capacity to set up specialist models could also use them direc
     This means the model can learn how to handle situations where reporting starts partway through an outbreak resulting in missing lagged values for earlier dates.
   - 5% of blocks have no delay information, so the model only sees counts up to the last complete date (as when only the latest release is available).
   - Most blocks hold several places, and one in five blocks from simulations with more than one place holds a single series.
-  - In a third each of the blocks with places, the national count equals the sum of the places, exceeds it, or is reported later.
+  - In half of the blocks with places the national count equals the sum of the places, and in the other half it exceeds it.
   - Training blocks set the maximum delay by the same rule in 90% of blocks, and scale it by a factor drawn from Normal(1, 0.05) in the other 10%, so the model can handle it set slightly differently.
 
 - **Fitting in GPU memory.**
