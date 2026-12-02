@@ -338,10 +338,10 @@ COLOURS = {
     RN: _BROWN,
 }
 SUBMITTED = (FT, RW, RN)
-# What the fine-tuned model submitted to the Ebola hub, in its colour
-# and dotted as in the results figures: the model, the part of the
-# Ebola split it was submitted in and its name.
-FT_SUBMITTED = (FT, "prospective", MODEL_LABELS["foundation_submitted"])
+# The fine-tuned model as submitted, styled as in the results figures.
+SUBMITTED_PART = "prospective"
+SUBMITTED_NAME = MODEL_LABELS["foundation_submitted"]
+SUBMITTED_COLOUR = MODEL_STYLES["foundation_submitted"][0]
 DOTTED = "1.2 1"
 
 # Panel A: the fine-tuned model's settings, the first its main model:
@@ -690,9 +690,10 @@ def panel_c(
     # The splits line up below the longest maximum delay note.
     split_h = 30.0
     tags = max(len(tag) for _, tag in STUDIES)
+    extra = {E: 1}
     sh = 18.0 + max(
         9.5 * (tags * (s in SPLITS) + len(tag) * (s not in SPLITS))
-        + 9.5 * (len(notes[s]) + (s == E))
+        + 9.5 * (len(notes[s]) + extra.get(s, 0))
         + (split_h if s in SPLITS else 0)
         for s, (_, tag) in enumerate(STUDIES)
     )
@@ -758,12 +759,13 @@ def panel_c(
                 g.line(x, y - 2.4, x + 5, y - 2.4, COLOURS[model], 1.5)
                 x += 6.5
             g.text(x + 2, y, note, size=SMALL, fill=MUTED, italic=True)
-        if s == E:
-            model, _, name = FT_SUBMITTED
+        if extra.get(s, 0):
             y += 9.5
             x = sx[s] + 7
-            g.line(x, y - 2.4, x + 5, y - 2.4, COLOURS[model], 1.5, DOTTED)
-            g.text(x + 8.5, y, name, size=SMALL, fill=MUTED, italic=True)
+            g.line(x, y - 2.4, x + 5, y - 2.4, SUBMITTED_COLOUR, 1.5, DOTTED)
+            g.text(
+                x + 8.5, y, SUBMITTED_NAME, size=SMALL, fill=MUTED, italic=True
+            )
     return sy + sh
 
 
@@ -804,8 +806,8 @@ def split(
         for model in marks.get(name, []):
             g.line(mx, my, mx + 5, my, COLOURS[model], 1.5)
             mx += 6.5
-        if s == E and name == FT_SUBMITTED[1]:
-            g.line(mx, my, mx + 5, my, COLOURS[FT_SUBMITTED[0]], 1.5, DOTTED)
+        if s == E and name == SUBMITTED_PART:
+            g.line(mx, my, mx + 5, my, SUBMITTED_COLOUR, 1.5, DOTTED)
         ly = by + bh + 7.5
         if s in SPLIT_END:
             anchor = "start" if k == 0 else "middle"
