@@ -196,7 +196,8 @@ Teams without the capacity to set up specialist models could also use them direc
   - Chronos-2 may learn some of these relations from the data.
 
 - **Learned attention biases.**
-  - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (@fig-pipeline C; Supporting Information, *Attention biases*).
+  - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, a place's aggregate row and the daily series it sums, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (@fig-pipeline C; Supporting Information, *Attention biases*).
+  - The aggregate-row bias is directed: a place's aggregate row reads that place's daily count and lag series, because over the nowcast its own values and its count's are missing and what has been reported so far is in the lag series.
   - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
   - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
@@ -278,7 +279,9 @@ Some training blocks have 3-day rolling sums, weekly or 3-day totals with a valu
 Every place in a block has the same kind of aggregate row.
 Lag d is reported up to d days before the latest data, and the lagged values reported after the last complete date enter as known-future inputs.
 (C) The attention biases are learned for a series and the other series of its place, of its parent (up) and of its children (down), as in Moirai's any-variate attention [@Woo2024].
-The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
+A place's aggregate row also has a bias for reading its place's target and lag series (parts), added to the same-place bias.
+The reverse pairs have no parts bias.
+The grid shows group attention at one step, rows attending to columns, for each place's target, two lagged series and 7-day sum.
 A series has no bias to itself.
 Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the attention biases (C) are trained.
@@ -435,7 +438,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Each analysis's name in brackets is its name in the figures and tables.
 
 - **Attention biases and delay information.**
-  - Besides the fine-tuned model, which has all three attention biases, we fine-tuned ablations with no attention biases (No attention biases), with only the same-place attention bias (Same place only), and with only the parent and child attention biases (Parent and child only) (@fig-design A).
+  - Besides the fine-tuned model, which has all four attention biases, we fine-tuned ablations with no attention biases (No attention biases), with only the biases within a place, same-place and parts (Same place only), and with only the parent and child attention biases (Parent and child only) (@fig-design A).
+  - Same place only removes the parent and child biases, and Parent and child only removes the same-place and parts biases, so no ablation removes the parts bias alone.
   - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (No delay information), to test whether delay information improves performance (@fig-design A).
   - We scored the ablations on the held-out test data at the paper run, in the same way as the fine-tuned model.
   - Unlike the other analyses, we also compared them by checkpoint, on validation loss and German development scores, which only guided development (Supporting Information, *Checkpoint curve*).
@@ -698,7 +702,7 @@ On the Ebola {{< meta results.ebola.scope >}}, zero-shot and fine-tuned Chronos-
 Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
 
 On the held-out test data, the ablations scored [X] relative to the fine-tuned model.
-During development, the German development score at each run's reported checkpoint changed against the fine-tuned model by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
+During development, the German development score at each run's reported checkpoint changed against the fine-tuned model by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place and parts biases only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
 
 On the Ebola hub, the median rolling $\rho_p$ between provinces was [X] for the random walk nowcast, and pairing changed its national CRPS by [X] against no pairing (Supporting Information, *Impact of correlated trajectories*).
 Nationally, shuffling each cell's draws on its own or sorting them into one rank per trajectory changed the fine-tuned model's energy score on log counts by [X] and [X] against its trajectories as drawn (Supporting Information, *Impact of correlated trajectories*).
@@ -715,7 +719,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - On the Ebola hub it scored [X] from its first submission, prospectively, ranking [X] of [X] submissions.
   - Fine-tuning on real data instead scored [X] against fine-tuning on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
   - On the held-out test data, the ablations scored [X] relative to the fine-tuned model.
-    During development, German development scores changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place bias only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
+    During development, German development scores changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.sameplace >}} with the same-place and parts biases only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
   - Given the random walk nowcast's median as complete counts, the fine-tuned model scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
   - Correlated trajectories changed the random walk nowcast's national CRPS by [X] (Supporting Information, *Impact of correlated trajectories*).
   - The random walk nowcast scored [X] against the other Ebola hub submissions [@Johnson2025] (Supporting Information, *Baselines*).

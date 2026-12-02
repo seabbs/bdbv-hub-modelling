@@ -13,7 +13,8 @@ The panels are:
   to zero-shot use and to LoRA fine-tunes on simulated or real data.
   The fine-tune on simulated data leads to its settings, all attention
   biases (the fine-tuned model) and, framed as ablations, no attention
-  biases, the same-place bias only, the parent and child biases only
+  biases, the biases within a place only (same place and parts), the
+  parent and child biases only
   and no delay information. Each fine-tuned model carries a small input
   block glyph;
 - B, our baselines: the random walk nowcast and the three renewal
@@ -203,8 +204,9 @@ def mini(
     """Draw a small input block: a target row and, optionally, lag rows.
 
     Cells are shaded as in Figure 1. The bars to the left mark the
-    attention biases in Figure 1's colours, the same-place bias (`same`)
-    and the parent and child biases (`parent`). The block starts at `x`
+    attention biases in Figure 1's colours, the biases within a place
+    (`same`: the same-place and parts biases) and the parent and child
+    biases (`parent`). The block starts at `x`
     plus room for the bars.
     """
     cols = 7

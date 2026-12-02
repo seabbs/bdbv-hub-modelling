@@ -17,7 +17,9 @@ The panels are:
   a key to the aggregate row's two kinds, and a map of the places, each
   in its own colour as in C;
 - C, the attention biases (`nowcastfoundation.series_bias`) on a map of
-  the places and in the group-attention grid, and each relation's bias
+  the places and in the group-attention grid (each place's target, lags
+  and 7-day sum; the 7-day row reads its own place's daily rows with the
+  same-place and parts biases), and each relation's bias
   added to the query by key scores before the softmax;
 - D, a training block cut from a simulated release history
   (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
@@ -60,8 +62,9 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The attention-bias colours: a place's own series, and a place and its
-# parent (up) or its children (down).
+# The attention-bias colours: a place's own series, its aggregate row
+# reading its daily rows (parts), and a place and its parent (up) or its
+# children (down).
 SLOTS = ("#6f42c1", "#c0397a")
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
@@ -594,21 +597,33 @@ def panel_b(g: Svg, oy: float) -> float:
 # The attention-bias relations (panel C), each with its colour.
 RELATIONS = (
     ("same", "same place", SLOTS[0]),
+    ("parts", "same place + parts", SLOTS[1]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
     ("none", "no bias", CELL),
 )
 
 
+SERIES = ("target", "lag 0", "lag 1", "7-day")
+"""Each place's rows in panel C's grid, in panel B's order: its target,
+two lag series and its 7-day sum (the aggregate row)."""
+
+AGGREGATE = SERIES.index("7-day")
+
+
 def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
     """Return the relation of a query row to a key column of the toy block.
 
     Places A and B are children of the country C. A series has no bias
-    to itself, as `series_bias.pair_masks` has it.
+    to itself, as `series_bias.pair_masks` has it. A place's aggregate row
+    reading its target or a lag has the same-place and parts biases; the
+    reverse has the same-place bias only.
     """
     (p, i), (q, j) = row, col
     if p == q:
-        return "same" if i != j else "none"
+        if i == j:
+            return "none"
+        return "parts" if i == AGGREGATE else "same"
     if q == "C":
         return "up"
     if p == "C":
@@ -706,12 +721,12 @@ def panel_c(g: Svg, oy: float) -> float:
     for name, (x, y) in [("C", c), *kids.items()]:
         _node(g, x, y, r, name, fill=PLACE[name], ink="white", stroke="white")
     # The grid: group attention at one step, rows attending to columns,
-    # with each place's target and two lag series.
+    # with each place's target, two lag series and 7-day sum.
     places = ("C", "A", "B")
-    series = ("target", "lag 0", "lag 1")
+    series = SERIES
     n = len(series)
     rows = [(p, k) for p in places for k in range(n)]
-    cs = 9.0
+    cs = 7.5
     gx, gy = 150.0, top + 30
     span = len(rows) * cs
     colour = {key: c_ for key, _, c_ in RELATIONS}
@@ -876,13 +891,14 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
                 rx=1.5,
             )
         if biased:
-            for k, key in enumerate(("same", "up", "down")):
+            keys = ("same", "parts", "up", "down")
+            for k, key in enumerate(keys):
                 c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
                 g.rect(
                     x + body + tab + 0.6,
-                    yy + 0.4 + k * h / 3,
+                    yy + 0.4 + k * h / len(keys),
                     4.2,
-                    h / 3 - 0.8,
+                    h / len(keys) - 0.8,
                     fill=c_,
                     rx=0.5,
                 )
