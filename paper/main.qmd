@@ -235,6 +235,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - During training the loss is Chronos-2's quantile loss over every horizon we forecast, the nowcast steps and 4 weeks ahead (Supporting Information, *Loss*).
     This means the model learns both the reporting process simulated in layers 2 to 5 of the synthetic data generation and forecasting from it.
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
+    A reference date whose $T$ days end before the cut-off takes its count as reported at the cut-off instead, so no target is below what the model sees reported.
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
   - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
 
@@ -281,7 +282,7 @@ Lag d is reported up to d days before the latest data, and the lagged values rep
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
 A series has no bias to itself.
 Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
-(D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the attention biases (C) are trained.
+(D) Training blocks cut from simulated release histories at random cut-offs are scored against each count as reported $T$ days on, or at the cut-off if later, and only the LoRA adapters and the attention biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.
 (E) Forecasting with the fine-tuned model.
 One forward pass gives quantiles for each place and step.

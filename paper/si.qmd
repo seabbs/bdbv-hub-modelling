@@ -230,7 +230,7 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
   - Some cases are filed under a nearby reference day and moved later.
   - Corrections come on the system's next report day and can fall after the maximum reporting delay.
-  - The target is still the count as reported $T$ days after the reference date (*Loss*), and a lagged series can then fall from one delay to the next.
+  - The target is still the reported count, at $T$ days after the reference date or at the cut-off (*Loss*), and a lagged series can then fall from one delay to the next.
 
 - **Release cadence.**
   - Releases follow a daily, 3-day or weekly cadence, some with missed releases, as described with the training blocks.
@@ -313,16 +313,19 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 
 #### Loss
 
-- The target of row $n$ at reference date $t$ is its truth at $T$, the count in the latest release on or before $t + T$:
+- The target of row $n$ at reference date $t$ is its count in the latest release on or before the later of $t + T$ and the block's cut-off $c$:
 $$
-y_{n,t} = C_n\!\left(t, r_t\right), \qquad r_t = \max\left\{r \in \mathcal{R} : r \le t + T\right\},
+y_{n,t} = C_n\!\left(t, r_t\right), \qquad r_t = \max\left\{r \in \mathcal{R} : r \le \max(t + T, c)\right\},
 $$
 where $C_n(t, r)$ is row $n$'s count of reference date $t$ in release $r$ and $\mathcal{R}$ is the set of releases.
+- Where $t + T \ge c$ this is the truth at $T$, the count in the latest release on or before $t + T$.
+- Where $t + T < c$ it is the count at the cut-off, so no target is below the count the block shows reported.
 - A cell whose $t + T$ is after the last release, $t + T > \max \mathcal{R}$, has no truth.
-- For a simulation, $\mathcal{R}$ is every day up to its last report, so $y_{n,t}$ is the count reported by $t + T$.
+- For a simulation, $\mathcal{R}$ is every day up to its last report, so $y_{n,t}$ is the count reported by $\max(t + T, c)$.
 - $T$ is the simulation's retrospective 98% reporting delay, the fewest days from reference to report date by which 98% of its cases are reported, over reference dates at least its longest delay before its last report.
 - A step that sums several days, such as a weekly total or a 7-day sum, is the sum of its days in the release $r_t$ of its last day $t$.
-- Validation blocks take their targets in the same way, and the held-out simulations are scored against the same rule over their weekly releases (Methods, *Evaluation on held-out synthetic data*).
+- Validation blocks take their targets in the same way.
+- The held-out simulations are scored against the truth at $T$ alone over their weekly releases, without the cut-off (Methods, *Evaluation on held-out synthetic data*).
 - The real-data blocks take their study's $T$ (*Fine-tuning on real data*).
 - Chronos-2 scales each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
 - The model gives a quantile $\hat q_{n,t,k}$ at each of 21 levels $\tau_k \in \{0.01, 0.05, 0.10, \dots, 0.95, 0.99\}$.
@@ -399,7 +402,7 @@ The layouts of the training blocks and their shares.
 - A simulation can give several views.
 - The views and their shares are set in the grid configuration, and the regions are the simulation's own.
 
-- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step the truth at $T$ (*Loss*).
+- A training block cuts one draw's releases at one cut-off and lays them out as the reporting-triangle layout does, with the target past the last complete step its count at $T$ or at the cut-off (*Loss*).
 - The blocks with more than one series have as targets every level of their system.
 - Blocks whose places do not nest have no intermediate level, so their targets are the national total and the leaves.
 
@@ -469,6 +472,7 @@ Each block's layout was drawn at the grid's shares from those its cadence takes,
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
+In all three parts a step whose truth delay ended before its block's cut-off took its count at the cut-off instead, as in the simulated blocks (*Loss*).
 Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
 ### Baselines
