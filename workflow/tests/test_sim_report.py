@@ -391,7 +391,6 @@ def test_the_delay_structure_factors_are_in_the_layers():
     for name in (
         "delay_change_strata",
         "delay_change_switch",
-        "delay_change_combine",
         "delay_counts",
         "delay_strata_noise",
         "delay_jitter",
@@ -400,7 +399,8 @@ def test_the_delay_structure_factors_are_in_the_layers():
         "ascertainment_change_strata",
         "ascertainment_change_switch",
         "ascertainment_counts",
-        "ascertainment_noise",
+        "incubation_change",
+        "incubation_change_strata",
     ):
         assert name in factors
 

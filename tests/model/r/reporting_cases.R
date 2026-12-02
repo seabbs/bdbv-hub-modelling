@@ -16,14 +16,15 @@
 
 suppressMessages(library(data.table))
 
-# The weekly walk read linearly between weeks, then averaged over a
-# Gaussian kernel of sd 5 days cut at four sds, on days set by the walk
-# alone (nowcastrenewal.latent.rt.daily_walk).
-reporting_daily_walk <- function(days, walk, scale = 5) {
+# Knots a week apart, knot k on day 7 k - phase, read linearly between
+# them, then averaged over a Gaussian kernel of sd 5 days cut at four
+# sds, on days set by the knots alone
+# (nowcastrenewal.components.temporal.knot_path).
+reporting_knot_path <- function(days, walk, phase = 0, scale = 5) {
   n <- length(walk)
   reach <- ceiling(4 * scale)
   grid <- 0:(7 * (n - 1) + 2 * reach)
-  x <- grid / 7
+  x <- (grid + phase) / 7
   w <- floor(x)
   f <- x - w
   lin <- walk[pmin(w + 1, n)] * (1 - f) + walk[pmin(w + 2, n)] * f
@@ -31,6 +32,24 @@ reporting_daily_walk <- function(days, walk, scale = 5) {
   k <- ifelse(abs(gap) <= 4 * scale, exp(-0.5 * (gap / scale)^2), 0)
   k <- k / rowSums(k)
   as.numeric(k %*% lin)[pmin(days, max(grid)) + 1]
+}
+
+# The delay's change by the shared menu, each component's path with its
+# size (nowcastrenewal.components.temporal.pattern).
+reporting_pattern <- function(term, day, last, v) {
+  switch(term,
+    trend = v$delay_trend * day / last,
+    smooth = reporting_knot_path(day, v$delay_smooth, v$delay_smooth_phase),
+    steps = {
+      x <- numeric(length(day))
+      for (j in seq_along(v$delay_step_at)) {
+        x <- x + v$delay_step_size[j] * (day >= v$delay_step_at[j] * last)
+      }
+      x
+    },
+    periodic = v$delay_periodic *
+      sin(2 * pi * day / v$delay_period + v$delay_phase)
+  )
 }
 
 reporting_window <- function(first, at, weeks, v) {
@@ -81,13 +100,12 @@ reference_parts <- function(input) {
   meta <- pobs$metareference[[1]]
   day <- as.integer(meta$date - min(meta$date))
   last <- max(max(day), 1L)
-  set(meta, j = "trend", value = day / last - 0.5)
-  set(meta, j = "step", value = as.numeric(day >= v$step_at * last))
-  set(meta, j = "periodic", value = sin(2 * pi * day / (7 * v$periodic_weeks)))
-  set(meta, j = "walk_daily", value = reporting_daily_walk(day, v$delay_walk))
-  set(meta, j = "smooth", value = sin(
-    2 * pi * day / v$smooth_period + v$smooth_phase
-  ))
+  kinds <- setdiff(
+    strsplit(design$delay_change, "+", fixed = TRUE)[[1]], "static"
+  )
+  for (term in intersect(kinds, c("trend", "smooth", "steps", "periodic"))) {
+    set(meta, j = term, value = reporting_pattern(term, day, last, v))
+  }
   backlog <- numeric(nrow(meta))
   for (k in seq_along(v$shock_places)) {
     w <- reporting_window(min(meta$date), v$shock_at[k], v$shock_weeks[k], v)
@@ -96,7 +114,9 @@ reference_parts <- function(input) {
     backlog[on] <- backlog[on] + log(v$shock_mult[k])
   }
   set(meta, j = "backlog", value = backlog)
-  slow <- reporting_window(min(meta$date), v$slow_at, v$slow_weeks, v)
+  slow <- reporting_window(
+    min(meta$date), v$delay_slow_at, v$delay_slow_weeks, v
+  )
   set(meta, j = "slowdown", value = as.numeric(
     meta$date >= slow[1] & meta$date <= slow[2]
   ))
@@ -105,13 +125,7 @@ reference_parts <- function(input) {
   multi_age <- input$n_ages > 1
   parametric <- design$delay_form != "non_parametric"
   hazard <- design$delay_form != "parametric"
-  change_terms <- switch(design$delay_change,
-    static = NULL, drift = "trend", step = "step", periodic = "periodic",
-    walk = "walk_daily", smooth = "smooth", slowdown = "slowdown"
-  )
-  change_beta <- switch(design$delay_change,
-    drift = v$drift, step = v$step, periodic = v$periodic, 0
-  )
+  change_terms <- if (length(kinds)) kinds else NULL
   if (design$shocks == "backlog") change_terms <- c(change_terms, "backlog")
   stratum_terms <- c(
     if (multi_place && design$delay_places != "shared") "(1 | place)",
@@ -148,12 +162,10 @@ reference_parts <- function(input) {
   p <- list()
   set_change <- function(prefix, cols) {
     beta <- rnorm(length(cols))
-    beta[cols %in% c("trend", "step", "periodic")] <- change_beta
     direction <- if (prefix == "refp_mean") 1 else -1
-    beta[cols == "backlog"] <- direction
-    beta[cols == "slowdown"] <- log(v$slow_mult) * direction
-    beta[cols == "walk_daily"] <- direction
-    beta[cols == "smooth"] <- v$smooth_amp * direction
+    menu <- c("trend", "smooth", "steps", "periodic", "backlog")
+    beta[cols %in% menu] <- direction
+    beta[cols == "slowdown"] <- log(v$delay_slow_mult) * direction
     p[[paste0(prefix, "_beta")]] <<- array(beta)
   }
   if (parametric) {

@@ -143,10 +143,12 @@ def test_every_delay_parameter_takes_the_stratum_layers() -> None:
     _, tr = _effects(delay_strata_noise="both", delay_form="non_parametric")
     assert {
         "ref::strata_hazard",
-        "ref::strata_jitter_hazard",
         "ref::strata_shape",
         "ref::strata_jitter_shape",
     } <= set(tr)
+    # Over time by stratum on the spread only; the level moves by the
+    # shared menu (`delay_change`).
+    assert "ref::strata_jitter_hazard" not in tr
 
 
 def test_without_stratum_layers_strata_share_their_delay() -> None:

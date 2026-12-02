@@ -676,8 +676,14 @@ REGIMES = [
         "longest delay window",
         lambda d: d["max_delay_days"] == d["max_delay_days"].max(),
     ),
-    ("delay that walks", lambda d: d["delay_change"] == "walk"),
-    ("step change in delay", lambda d: d["delay_change"] == "step"),
+    (
+        "delay that varies smoothly",
+        lambda d: d["delay_change"].astype(str).str.contains("smooth"),
+    ),
+    (
+        "step change in delay",
+        lambda d: d["delay_change"].astype(str).str.contains("steps"),
+    ),
     ("large nested system", lambda d: d["leaves"] == d["leaves"].max()),
     (
         "places, independent",
@@ -841,8 +847,9 @@ def gallery(picks: list[tuple[str, pd.Series]], dirs: dict) -> str:
             f"bursts {o.get('bursts')}; ascertainment "
             f"{o.get('ascertainment_change')} "
             f"({o.get('ascertainment_change_strata')}, counts "
-            f"{o.get('ascertainment_counts')}, noise "
-            f"{o.get('ascertainment_noise')}); "
+            f"{o.get('ascertainment_counts')}); R change "
+            f"{o.get('rt_change')}; incubation change "
+            f"{o.get('incubation_change')}; "
             f"{o['reported']:.0f} cases"
         )
         parts.append(
@@ -913,7 +920,8 @@ LAYERS = [
             "ascertainment_change",
             "ascertainment_change_switch",
             "ascertainment_counts",
-            "ascertainment_noise",
+            "incubation_change",
+            "incubation_change_strata",
         ],
     ),
     (
@@ -942,7 +950,6 @@ LAYERS = [
             "delay_places",
             "delay_jitter",
             "delay_change_switch",
-            "delay_change_combine",
             "delay_counts",
             "delay_strata_noise",
         ],

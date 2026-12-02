@@ -140,6 +140,34 @@ def _levels(shares: dict[str, float]) -> str:
     )
 
 
+TEMPORAL_LAYERS: Final = {
+    "rt": "infections",
+    "ascertainment": "observation",
+    "incubation": "observation",
+    "delay": "delays",
+}
+"""The layer of each process that changes over time by the shared menu
+(the grid's `temporal`)."""
+
+
+def temporal_row(grid: dict[str, Any], process: str) -> dict[str, str]:
+    """Return a process's row: each component's chance and the share fixed.
+
+    Components are on independently, so the share fixed (none on) is the
+    product of one less each chance.
+    """
+    chance = grid["temporal"][process]["chance"]
+    fixed = 1.0
+    for p in chance.values():
+        fixed *= 1 - float(p)
+    parts = ", ".join(f"`{k}` ({float(p):.0%})" for k, p in chance.items())
+    return {
+        "setting": f"`{process}` over time",
+        "values": f"{parts}; fixed {fixed:.0%}",
+        "why": "each component on independently (`temporal`)",
+    }
+
+
 def _grid_rows(grid: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     """Return each layer's factors and then its sampling distributions.
 
@@ -157,6 +185,9 @@ def _grid_rows(grid: dict[str, Any]) -> dict[str, list[dict[str, str]]]:
     missing = set(shares) - set(grid["factor_layers"])
     if missing:
         raise KeyError(f"factors with no layer: {sorted(missing)}")
+    for process, layer in TEMPORAL_LAYERS.items():
+        if process in grid.get("temporal", {}):
+            rows[layer].append(temporal_row(grid, process))
     for name, entry in grid["distributions"].items():
         if entry["layer"] not in rows:
             raise KeyError(f"{name} has layer {entry['layer']}, not in LAYERS")

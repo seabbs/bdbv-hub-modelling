@@ -46,7 +46,7 @@ CASES: list[dict[str, Any]] = [
     },
     {
         "design": _design(
-            delay_form="hybrid", delay_family="gamma", delay_change="drift"
+            delay_form="hybrid", delay_family="gamma", delay_change="trend"
         ),
         "family": "negbin",
         "sqrt_phi": 0.4,
@@ -63,7 +63,7 @@ CASES: list[dict[str, Any]] = [
         "max_delay": 5,
     },
     {
-        "design": _design(delay_change="step", delay_places="independent"),
+        "design": _design(delay_change="steps", delay_places="independent"),
         "family": "negbin1d",
         "sqrt_phi": 0.6,
         "n_places": 3,
@@ -71,7 +71,7 @@ CASES: list[dict[str, Any]] = [
         "max_delay": 14,
     },
     {
-        "design": _design(delay_form="non_parametric", delay_change="walk"),
+        "design": _design(delay_form="non_parametric", delay_change="smooth"),
         "family": "negbin1d",
         "sqrt_phi": 0.3,
         "n_places": 2,

@@ -32,6 +32,7 @@ CELL = [
     "n_ages",
     "spread",
     "trajectory",
+    "rt_change",
     "delay_family",
     "delay_form",
     "delay_change",
@@ -48,7 +49,6 @@ CELL = [
     "delay_strata_noise",
     "delay_change_strata",
     "delay_change_switch",
-    "delay_change_combine",
     "delay_counts",
     "bursts",
     "revisions",
@@ -56,7 +56,9 @@ CELL = [
     "ascertainment_change_strata",
     "ascertainment_change_switch",
     "ascertainment_counts",
-    "ascertainment_noise",
+    "incubation_change",
+    "incubation_change_strata",
+    "incubation_change_switch",
 ]
 
 
