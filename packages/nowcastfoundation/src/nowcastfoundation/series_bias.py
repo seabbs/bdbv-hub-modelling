@@ -10,21 +10,17 @@ $b_\text{same}$; a child's row and its parent's (`parents_of`),
 $b_\text{up}$; a parent's row and its child's, $b_\text{down}$; and,
 directed, a place's aggregate row (its 7-day sums, weekly or 3-day
 totals) reading its daily count row and its lag rows, $b_\text{parts}$,
-added to $b_\text{same}$ on those pairs. Over the nowcast steps an
-aggregate row has no context of its own and its daily count row is a
-target too, so what has been reported so far is in the lag rows. The
-biases start at zero, so a model with them starts exactly as base
-Chronos-2, are kept in fp32, and need no codes, no table and no scale,
-for any number of places.
+added to $b_\text{same}$ on those pairs. The biases start at zero, so
+a model with them starts exactly as base Chronos-2, are kept in fp32,
+and need no codes, no table and no scale, for any number of places.
 
 Chronos-2's encoder builds one additive group mask, `(time, 1, q, k)`
 over the batch axis (`Chronos2Encoder._construct_and_invert_group_time_mask`),
 which each layer's `GroupSelfAttention` adds to its scores. `attach`
 wraps each layer's group attention to add its layer's bias to that mask,
 from the rows' places, parents and roles (`row_roles`) set by
-`assigned`, a few time steps at
-a time (`CHUNK_ELEMENTS`), so the `(time, heads, q, k)` sum is never held
-whole. Rows are the ragged
+`assigned`, a few time steps at a time (`CHUNK_ELEMENTS`), so the
+`(time, heads, q, k)` sum is never held whole. Rows are the ragged
 layout's order: the targets, then each place's lags in turn
 (`row_places`); rows that Chronos-2 repeats for long horizons
 repeat their place. The biases train beside the LoRA adapter as one of

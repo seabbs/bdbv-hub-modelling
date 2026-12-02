@@ -221,7 +221,8 @@ PAIR_TEXT = {
 
 
 LEGACY_PAIRS: Final = ("same", "up", "down")
-"""The full set of pairs before `parts`, whose settings entry is kept."""
+"""The same, up and down pairs, whose settings state them in one phrase
+(not `PAIR_TEXT`), so their checkpoints keep their hashes."""
 
 
 def bias_settings(
@@ -231,9 +232,8 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    A run with only some of the kinds of pair (`pairs`) states those.
-    The set before `parts` (`LEGACY_PAIRS`) keeps the entry it had as the
-    full set, so its checkpoints keep their hashes.
+    It states the kinds of pair (`pairs`) by `PAIR_TEXT`, except
+    `LEGACY_PAIRS`, which it states in one phrase.
     """
     if not bias:
         return {}

@@ -233,9 +233,8 @@ def _group_rows(group: Series) -> np.ndarray:
     In Chronos-2's row order: the targets, then the covariates by sorted
     name, past-only ones before known-future ones. Places are numbered in
     the group's `places` order; a target row's place is its
-    `target_places` entry, one row per place by default. Roles are as in
-    training (`series_bias.row_roles`): a place's first target row is its
-    count row, a later one its aggregate row, and covariates are lags.
+    `target_places` entry, one row per place by default; roles are
+    `series_bias.row_roles`.
 
     Raises
     ------

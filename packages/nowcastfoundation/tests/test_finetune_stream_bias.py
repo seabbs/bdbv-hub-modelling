@@ -83,9 +83,8 @@ def test_a_subset_of_pairs_states_only_its_relations():
     on = fs.bias_settings(True, 1e-3, ("same",))["series_bias"]
     assert on["relations"] == ["same"]
     assert on["pairs"] == "same place (count and lag series)"
-    # The three pairs before `parts` keep the settings they had as the
-    # full set, so their checkpoints keep their hashes; the full set with
-    # `parts` states it, so its checkpoints hash apart.
+    # Same, up and down are stated in one phrase; the full set states
+    # `parts` too, so its checkpoints hash apart from theirs.
     old = fs.bias_settings(True, 1e-3, fs.LEGACY_PAIRS)["series_bias"]
     assert old["pairs"] == (
         "same place (count and lag series); parent and child either way round"

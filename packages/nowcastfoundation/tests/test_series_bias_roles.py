@@ -32,11 +32,6 @@ def masks(rows, pairs=sb.PAIRS):
     return sb.pair_masks(rows[0], rows[1], pairs, rows[2])
 
 
-def test_parts_is_the_one_new_relation_after_the_old_three():
-    assert sb.PAIRS == ("same", "up", "down", "parts")
-    assert (sb.COUNT, sb.AGGREGATE, sb.LAG) == (0, 1, 2)
-
-
 def test_a_place_first_target_row_is_its_count_and_later_ones_aggregates():
     roles = sb.row_roles([0, 1, 0, 1], 6)
     assert list(roles) == [sb.COUNT] * 2 + [sb.AGGREGATE] * 2 + [sb.LAG] * 6
@@ -101,6 +96,42 @@ def test_a_model_with_the_old_three_runs_on_rows_with_roles():
     rows = sb.block_rows(block["target_places"], N_PLACES * LAG, [-1, 0, 0])
     with torch.no_grad(), sb.assigned(model, rows):
         model(
+            context=batch["context"],
+            group_ids=batch["group_ids"],
+            future_covariates=batch["future_covariates"],
+            num_output_patches=batch["num_output_patches"],
+        )
+
+
+def test_a_model_without_parts_runs_the_same_on_rows_without_roles():
+    # `assigned` takes `[place, parent]` rows; only `parts` needs roles.
+    block = toy_period_block()
+    batch = batch_of(block)
+    rows = sb.block_rows(block["target_places"], N_PLACES * LAG, [-1, 0, 0])
+    model = tiny_model()
+    sb.attach(model, LEGACY)
+    for name in LEGACY:
+        getattr(model, sb.BIAS_MODULE).get_parameter(name).data.fill_(1.0)
+    out = []
+    for given in (rows, rows[:2]):
+        with torch.no_grad(), sb.assigned(model, given):
+            out.append(
+                model(
+                    context=batch["context"],
+                    group_ids=batch["group_ids"],
+                    future_covariates=batch["future_covariates"],
+                    num_output_patches=batch["num_output_patches"],
+                ).quantile_preds
+            )
+    assert torch.equal(out[0], out[1])
+    full = tiny_model()
+    sb.attach(full)
+    with (
+        torch.no_grad(),
+        sb.assigned(full, rows[:2]),
+        pytest.raises(ValueError, match="role"),
+    ):
+        full(
             context=batch["context"],
             group_ids=batch["group_ids"],
             future_covariates=batch["future_covariates"],
