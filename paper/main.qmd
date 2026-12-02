@@ -167,7 +167,6 @@ Teams without the capacity to set up specialist models could also use them direc
   - We then use a copula to join the draws across series and timesteps (@fig-pipeline E).
   - At each forecast we choose the copula from five candidates: a Gaussian copula fitted to the model's errors on forecasts from the last 14, 28 or 56 days, the Schaake shuffle on the series' own history, and comonotone draws [@Clark2004; @Schefzik2013].
     We use the candidate whose draws had the lowest energy score on the model's forecasts from earlier releases [@Gneiting2008] (Supporting Information, *Correlated trajectories*).
-    The Gaussian copula was chosen for [X] of [X] forecasts, most often over [X] days.
 
 ### Model inputs
 
