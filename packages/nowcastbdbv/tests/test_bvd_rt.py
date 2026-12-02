@@ -129,6 +129,28 @@ def test_an_infinite_sd_inflation_reproduces_main(tables, table, release):
     assert ld[0] == ld[1]
 
 
+def test_the_bvd_term_compares_rt_after_depletion(
+    tables, table, release, monkeypatch
+):
+    # BVDOutbreakSize has no susceptible pool, so its Rt is effective Rt.
+    # A small share at risk makes depletion visible.
+    config = replace(BVD, effective_population=1e-4)
+    data = with_bvd(tables, table, release, config)
+    seen = {}
+    log_group_rt = RtPseudoObservation.log_group_rt
+
+    def spy(self, rt, *args, **kwargs):
+        seen["rt"] = np.asarray(rt)
+        return log_group_rt(self, rt, *args, **kwargs)
+
+    monkeypatch.setattr(RtPseudoObservation, "log_group_rt", spy)
+    tr = trace(build_model(data, config), data)
+    adjusted = np.asarray(tr["latent::rt_subpop_adjusted"]["value"])
+    raw = np.asarray(tr["latent::rt_subpop"]["value"])
+    np.testing.assert_array_equal(seen["rt"], adjusted)
+    assert not np.allclose(adjusted, raw)
+
+
 def test_group_rt_weights_by_counts_not_per_resident():
     # Province 0 is ten times larger, so with equal infections per
     # resident it has ten times the onsets and dominates national Rt.

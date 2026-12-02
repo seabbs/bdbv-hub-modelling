@@ -692,7 +692,8 @@ BVDOutbreakSize fits a larger joint model to more data streams than the hub publ
   $$
   R_{\mathcal{G}}(w) = \frac{\sum_{z \in \mathcal{G}} \Omega_z(w)\, R_z(w)}{\sum_{z \in \mathcal{G}} \Omega_z(w)}, \qquad \Omega_z(w) = N_z \sum_{t \in w} x_z(t),
   $$
-  over the fitted zones $\mathcal{G}$ of the patch's provinces, with $R_z(w)$ the geometric mean of the zone's daily Rt over the week.
+  over the fitted zones $\mathcal{G}$ of the patch's provinces, with $R_z(w)$ the geometric mean of the zone's daily effective Rt, $R_z(t) S_z(t) / \nu$, over the week.
+  BVDOutbreakSize fits cases with no susceptible pool, so its Rt is an effective Rt and is compared after depletion.
   A week in which a group has no infections, before any of its zones is seeded, adds no term.
 - Each week, our infection-weighted national log Rt has the prior
   $$

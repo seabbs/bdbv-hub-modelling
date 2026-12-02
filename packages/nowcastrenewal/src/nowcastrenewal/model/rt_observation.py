@@ -51,7 +51,9 @@ class RtPseudoObservation(RandomVariable):
     $$R_G(w) = \frac{\sum_{p \in G} I_p(w) R_p(w)}{\sum_{p \in G} I_p(w)},$$
 
     with $R_p(w)$ the geometric mean of a place's daily Rt over the
-    week and $I_p(w)$ its infections in the week. The weekly summaries
+    week and $I_p(w)$ its infections in the week. The renewal passes
+    effective Rt (Rt times the susceptible share), as external estimates
+    fit cases with no susceptible pool. The weekly summaries
     enter as
 
     $$\log R_N(w) \sim N(\mu_N(w), \kappa \sigma_N(w)), \qquad
