@@ -34,10 +34,12 @@ LOCAL = localconfig.read()
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
 GERMANY_TRIANGLE = f"{LOCAL['ROOT']}/germany/COVID-19_hospitalizations.csv"
-# The Sierra Leone Ebola line list at packages/nowcastfoundation/config/
-# finetune.toml's commit (`sierra_leone_linelist`), which the real-data
-# blocks read.
-SIERRA_LEONE_LINELIST = f"{LOCAL['ROOT']}/sierra-leone/ebola_sierra_leone_2014_2016.csv"
+# The Sierra Leone Ebola line list, committed in data/sierra-leone-ebola/
+# (`[realdata_sierra_leone]` in packages/nowcastfoundation/config/
+# finetune.toml), which the real-data blocks and the delay reference read.
+SIERRA_LEONE_LINELIST = tomllib.loads(
+    Path("packages/nowcastfoundation/config/finetune.toml").read_text()
+)["realdata_sierra_leone"]["path"]
 # The BDBV foundation-model check's folder (rules/report.smk).
 FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 
@@ -322,7 +324,7 @@ def ft_check_folders(ckpt):
     ]
 
 
-# The Ebola development rounds (rules/ebola.smk).
+# The Ebola hub rounds (rules/ebola.smk).
 
 EBOLA = config["ebola_dev"]
 EBOLA_UNIT = EBOLA["unit"]
@@ -335,12 +337,6 @@ EBOLA_SHARDS = EBOLA["shards"]
 forecast itself."""
 FORECAST_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
-
-
-def ebola_before():
-    """`--before <round>` while the Ebola test part is set, else nothing."""
-    first = (config.get("heldout") or {}).get("ebola_from")
-    return f"--before {first}" if first else ""
 
 
 def ebola_reference_folders():

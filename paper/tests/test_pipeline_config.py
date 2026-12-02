@@ -143,49 +143,32 @@ def test_development_runs_every_study() -> None:
 
 def _ebola_start(day: str | None) -> dict:
     cfg = _config()
-    cfg["heldout"]["ebola_from"] = day
+    cfg["ebola"] = {**cfg.get("ebola", {}), "prospective_from": day}
     return cfg
 
 
-def test_the_ebola_test_part_waits_for_the_first_submission() -> None:
-    assert _config()["heldout"]["ebola_from"] is None
-    dev = run_settings(_config(), "development")
-    paper = run_settings(_config(), "paper")
-    assert (dev.ebola_before, dev.ebola_split) == (None, None)
-    assert (paper.ebola_before, paper.ebola_split) == (None, None)
+def test_the_ebola_rounds_split_at_the_fine_tuned_first_submission() -> None:
+    # The 2026-12-05 round, the fine-tuned model's first hub submission,
+    # starts the prospective rounds.
+    start = pd.Timestamp("2026-12-05")
+    assert pd.Timestamp(_config()["ebola"]["prospective_from"]) == start
+    for mode in ("development", "paper"):
+        assert run_settings(_config(), mode).ebola_split == start
 
 
-def test_a_set_ebola_start_splits_development_from_test() -> None:
-    start = pd.Timestamp("2026-12-07")
-    cfg = _ebola_start("2026-12-07")
-    dev = run_settings(cfg, "development")
-    paper = run_settings(cfg, "paper")
-    assert (dev.ebola_before, dev.ebola_split) == (start, None)
-    assert (paper.ebola_before, paper.ebola_split) == (None, start)
+def test_every_run_keeps_every_ebola_round() -> None:
+    # The prospective rounds are labelled, not held out: a development
+    # run keeps them.
+    cfg = _ebola_start("2026-12-05")
+    for mode in ("development", "paper"):
+        settings = run_settings(cfg, mode)
+        check_no_heldout(_table("ebola", "CD", "2026-11-28"), settings)
+        check_no_heldout(_table("ebola", "CD", "2026-12-05"), settings)
 
 
-def test_development_keeps_the_ebola_rounds_so_far() -> None:
-    dev = run_settings(_config(), "development")
-    check_no_heldout(_table("ebola", "CD", "2026-11-23"), dev)
-
-
-def test_guard_rejects_ebola_rows_from_the_start() -> None:
-    cfg = _ebola_start("2026-12-07")
-    dev = run_settings(cfg, "development")
-    check_no_heldout(_table("ebola", "CD", "2026-11-30"), dev)
-    with pytest.raises(ValueError, match="Ebola"):
-        check_no_heldout(_table("ebola", "CD", "2026-12-07"), dev)
-    paper = run_settings(cfg, "paper")
-    check_no_heldout(_table("ebola", "CD", "2026-12-07"), paper)
-
-
-def test_a_paper_run_needs_the_ebola_start() -> None:
-    from paperpipe.config import check_ebola_start
-
-    check_ebola_start(run_settings(_config(), "development"))
-    with pytest.raises(ValueError, match="ebola_from"):
-        check_ebola_start(run_settings(_config(), "paper"))
-    check_ebola_start(run_settings(_ebola_start("2026-12-07"), "paper"))
+def test_an_unset_ebola_start_leaves_one_part() -> None:
+    for mode in ("development", "paper"):
+        assert run_settings(_ebola_start(None), mode).ebola_split is None
 
 
 def test_fine_tuned_rows_wait_for_a_checkpoint_of_the_final_run() -> None:

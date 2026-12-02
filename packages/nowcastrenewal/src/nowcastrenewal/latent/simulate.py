@@ -28,8 +28,9 @@ from pyrenew.latent import InfectionInitializationProcess
 from pyrenew.math import get_asymptotic_growth_rate
 
 from ..components.pmfs import Delay, delay_pmf, generation_time_pmf
-from ..components.reference import ReferenceEvents
+from ..components.reference import ReferenceEvents, varying_delayed_events
 from ..components.renewal import DEPLETIONS, Shifts, Variants
+from ..components.temporal import own_pattern, pattern, shared_pattern
 from .imports import Imports
 from .infections import StratifiedInfections
 from .mixing import PlaceMixing
@@ -233,7 +234,7 @@ def simulate_latent(
             place_rho=float(v.get("place_rho") or 0.0),
             place_region=_vector(v, "place_region").astype(int).tolist(),
             place_lags=_vector(v, "place_lags").astype(int).tolist(),
-            drift=float(v["r_drift"]),
+            change=rt_change(design, v, n),
             coupling=float(v["coupling"]),
             horizon=n,
         ),
@@ -313,7 +314,21 @@ def simulate_latent(
     history = infections.copy()
     if before is not None:
         history[:extra] = before
-    onsets = np.asarray(events(infections=history, before=before))
+    onsets = np.array(events(infections=history, before=before))
+    # The infection-to-reference delay's log mean by infection day
+    # (`incubation_change`); its first day's delay before the series.
+    shift = incubation_change(design, v, n, place, at_age)
+    if shift is not None:
+        first = extra + n_gt
+        day = np.clip(np.arange(len(history)) - first, 0, n - 1)
+        means = _vector(v, "incubation_mean")[group]
+        asc = _vector(v, "ascertainment")[group]
+        for j in range(len(group)):
+            pmfs = _varying_pmfs(family, means[j] * np.exp(shift[j, day]), cv)
+            b = 0.0 if before is None else float(np.asarray(before)[j])
+            onsets[:, j] = asc[j] * varying_delayed_events(
+                history[:, j], pmfs, before=b
+            )
     keep = slice(extra, extra + n_gt + n)
     return _latent(
         infections[keep],
@@ -324,6 +339,90 @@ def simulate_latent(
         active,
         n_gt,
     )
+
+
+def rt_change(
+    design: Mapping[str, Any], v: Mapping[str, Any], n: int
+) -> np.ndarray | None:
+    """Return R's pattern on log R over the series' `n` days, or None.
+
+    Its trend and smooth variation (`rt_change`,
+    `components.temporal.pattern`); its steps are the renewal's shifts.
+    """
+    kinds = [
+        k
+        for k in str(design.get("rt_change", "static")).split("+")
+        if k not in ("static", "steps")
+    ]
+    if not kinds:
+        return None
+    day = np.arange(n)
+    return pattern(tuple(kinds), shared_pattern(v, "rt_"), day, last=n - 1)
+
+
+def incubation_change(
+    design: Mapping[str, Any],
+    v: Mapping[str, Any],
+    n: int,
+    place: np.ndarray,
+    age: np.ndarray,
+) -> np.ndarray | None:
+    """Return the shift on each stratum's log mean incubation by day.
+
+    `(G, n)` for the infection-to-reference delay, or None if fixed.
+
+    The shared menu (`incubation_change`) with the strata sharing it,
+    related to it or following their own (`incubation_change_strata`),
+    as ascertainment and the reporting delay
+    (`reporting.structure.StructuredChange`).
+    """
+    from ..reporting.effects import ReferenceFrame, change_path
+    from ..reporting.structure import StructuredChange
+
+    kinds = tuple(
+        k
+        for k in str(design.get("incubation_change", "static")).split("+")
+        if k != "static"
+    )
+    relation = str(design.get("incubation_change_strata", "shared"))
+    G = len(place)
+    if not kinds and (relation == "shared" or G == 1):
+        return None
+    frame = ReferenceFrame(
+        np.arange(n).astype("datetime64[D]"),
+        np.asarray(place, dtype=int),
+        np.asarray(age, dtype=int) - int(np.min(age)),
+    )
+    shared = shared_pattern(v, "inc_")
+    change = StructuredChange(
+        "incubation::change",
+        frame,
+        shared=lambda sign: change_path(frame, kinds, shared, sign),
+        own=[own_pattern(v, "inc_own_", g) for g in range(G)]
+        if relation != "shared"
+        else [],
+        relation=relation,
+        rho=float(v["inc_rho"]),
+        switch=str(design.get("incubation_change_switch", "none")),
+        switch_at=float(v["inc_switch_at"]),
+        switch_days=float(v["inc_switch_days"]),
+    )
+    out = np.asarray(change(sign=1.0), dtype=float)
+    return out if np.any(out) else None
+
+
+def _varying_pmfs(family: str, means: np.ndarray, cv: float) -> np.ndarray:
+    """Each day's delay pmf, means rounded to 1% on the log scale."""
+    key = np.round(np.log(means) * 100).astype(int)
+    cache = {
+        k: np.asarray(
+            delay_pmf(Delay.from_mean_cv(family, np.exp(k / 100), cv))
+        )
+        for k in np.unique(key)
+    }
+    width = max(len(p) for p in cache.values())
+    rows = {k: np.pad(p, (0, width - len(p))) for k, p in cache.items()}
+    return np.stack([rows[k] for k in key])
 
 
 def round_up(n: int, bucket: int) -> int:

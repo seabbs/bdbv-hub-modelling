@@ -2,12 +2,15 @@
 r"""Reproduction number paths for simulated outbreaks, by place and stratum.
 
 - `RtPath`: a deterministic log R path of one of `KINDS`.
-- `WeeklyNoise`: an AR(1) on the weekly scale, held for 7 days, starting
-  at 0 in the first week: PyRenew's `WeeklyTemporalProcess` over the
-  shared `NonCentredRandomWalk`.
+- `WeeklyNoise`: an AR(1) on the weekly scale, starting at 0 in the
+  first week: PyRenew's `WeeklyTemporalProcess` over the shared
+  `NonCentredRandomWalk`, read through a kernel of `WALK_DAYS` days so
+  it changes a little every day rather than every seventh day.
 - `PlaceRt`: each stratum's log R. Places share a path, follow their own,
-  add correlated weekly noise to it or lag it. A slow drift and weekly
-  noise scaled by `1 - coupling` are added to every stratum.
+  add correlated weekly noise to it or lag it. R's pattern over time from
+  the shared menu (`components.temporal`: a trend and smooth variation;
+  its steps are the renewal's shifts) and weekly noise scaled by
+  `1 - coupling` are added to every stratum.
 
 The random draws are numpyro sample sites of standard normals (and a
 categorical for an independent place's path), so a run is set by a key
@@ -32,6 +35,8 @@ from pyrenew.deterministic import DeterministicVariable
 from pyrenew.latent.temporal_processes import WeeklyTemporalProcess
 from pyrenew.metaclass import RandomVariable
 
+from ..components.smooth import smooth_path
+from ..components.temporal import knot_path
 from ..components.walks import NonCentredRandomWalk
 
 __all__ = [
@@ -56,8 +61,9 @@ KINDS = (
     "oscillating",
     "multi_wave",
 )
-"""Path kinds: a weekly walk around R = 1 (`endemic`), a start at the
-amplitude decaying onto that walk (`controlled`), and shapes on log R."""
+"""Path kinds: R = 1 (`endemic`, which always varies smoothly by the
+shared menu), a start at the amplitude decaying towards it
+(`controlled`), and shapes on log R."""
 
 RELATIONS = ("shared", "independent", "correlated", "lagged", "nested")
 """How places' paths relate."""
@@ -80,12 +86,15 @@ def place_innovation_sd(noise_scale: float, place_sd: float) -> float:
 def daily_walk(
     days: ArrayLike | Sequence[float], walk: ArrayLike | Sequence[float]
 ) -> np.ndarray:
-    """Read a weekly walk on `days` (0 the first), linear between weeks.
+    """Read a weekly walk on `days` (0 the first), smoothly between weeks.
+
+    The shared menu's smooth reading (`components.temporal.knot_path`)
+    with knots on day 0 and every seventh day after.
 
     Parameters
     ----------
     days : array_like
-        Days.
+        Days, read linearly between whole days.
     walk : array_like
         The walk's weekly values; past its end it stays at the last.
 
@@ -94,13 +103,7 @@ def daily_walk(
     numpy.ndarray
         The walk on each day.
     """
-    x = np.asarray(days, dtype=float) / 7
-    w = np.floor(x).astype(int)
-    f = x - w
-    walk = np.atleast_1d(np.asarray(walk, dtype=float))
-    last = len(walk) - 1
-    out = walk[np.minimum(w, last)] * (1 - f)
-    return np.asarray(out + walk[np.minimum(w + 1, last)] * f, dtype=float)
+    return knot_path(days, walk, 0.0)
 
 
 def _plogis(x: np.ndarray) -> np.ndarray:
@@ -125,8 +128,6 @@ class RtPath:
         The shapes' settings; each kind uses some of them.
     wave_scale : sequence of float
         Each wave's scale, for `multi_wave`.
-    walk : sequence of float
-        The weekly walk, for `endemic` and `controlled`.
     """
 
     kind: str
@@ -139,7 +140,6 @@ class RtPath:
     control_days: float = 1.0
     flat: float = 0.0
     wave_scale: Sequence[float] = field(default=(1.0,))
-    walk: Sequence[float] = field(default=(0.0,))
 
     @classmethod
     def from_values(cls, kind: str, values: Mapping[str, Any]) -> RtPath:
@@ -150,7 +150,7 @@ class RtPath:
         kind : str
             One of `KINDS`.
         values : mapping
-            The values, with the grid's names (`walk_r` for the walk).
+            The values, with the grid's names.
 
         Returns
         -------
@@ -171,7 +171,6 @@ class RtPath:
         return cls(
             kind=kind,
             wave_scale=tuple(vector(values.get("wave_scale", [1.0]))),
-            walk=tuple(vector(values.get("walk_r", [0.0]))),
             **kw,
         )
 
@@ -204,11 +203,9 @@ class RtPath:
         tilt = max(peak, 1 - peak)
         match self.kind:
             case "endemic":
-                out = daily_walk(t, self.walk)
+                out = np.zeros(n)
             case "controlled":
-                out = a * np.exp(-t / self.control_days) + daily_walk(
-                    t, self.walk
-                )
+                out = a * np.exp(-t / self.control_days)
             case "growth":
                 out = np.full(n, a)
             case "decline":
@@ -243,12 +240,15 @@ class RtPath:
 
 
 class WeeklyNoise(RandomVariable):
-    r"""An AR(1) on the weekly scale, 0 in the first week, held for 7 days.
+    r"""An AR(1) on the weekly scale, 0 in the first week, smooth by day.
 
     $e_0 = 0$ and $e_w = 0.8 e_{w-1} + \sigma z_w$: PyRenew's
     `WeeklyTemporalProcess` over the shared `NonCentredRandomWalk`, with
-    the weeks starting on the first day. The standard normals $z$ are the
-    sample site `"{noise_name}_z"`.
+    the weeks starting on the first day, held for 7 days and then averaged
+    over a kernel of `smooth.WALK_DAYS` days (`smooth.smooth_path`), so
+    it has no jump
+    every seventh day. The standard normals $z$ are the sample site
+    `"{noise_name}_z"`.
 
     Parameters
     ----------
@@ -278,7 +278,12 @@ class WeeklyNoise(RandomVariable):
         return WeeklyTemporalProcess(walk, start_dow=0)
 
     def sample(
-        self, n: int, sd: float, noise_name: str, **kwargs: object
+        self,
+        n: int,
+        sd: float,
+        noise_name: str,
+        horizon: int | None = None,
+        **kwargs: object,
     ) -> Array:
         r"""Return the noise on `n` days.
 
@@ -290,18 +295,22 @@ class WeeklyNoise(RandomVariable):
             The innovations' sd, $\sigma$.
         noise_name : str
             Prefix of the innovations' sample site.
+        horizon : int, optional
+            Smooth over the first `horizon` days and hold the last on
+            later (padded) days; all `n` if None.
         **kwargs
             Ignored, for the PyRenew interface.
 
         Returns
         -------
         Array
-            Shape `(n,)`, constant within each week.
+            Shape `(n,)`.
         """
         e = self.process(sd).sample(
             n_timepoints=n, name_prefix=noise_name, first_day_dow=0
         )
-        return jnp.asarray(e)[:, 0]
+        h = n if horizon is None else min(int(horizon), n)
+        return jnp.asarray(smooth_path(jnp.asarray(e)[:, 0], observed=h))
 
 
 class PlaceRt(RandomVariable):
@@ -334,13 +343,14 @@ class PlaceRt(RandomVariable):
         For `nested`, each place's region (1-based).
     place_lags : sequence of int
         For `lagged`, each place's lag in days.
-    drift : float
-        R's multiplicative drift over the series, $e^{\log(d) t / h}$ with
-        $h$ the horizon.
+    change : array_like, optional
+        R's pattern over time on log R by day from the first
+        (`components.temporal.pattern`), added to every stratum; later
+        days hold its last value. None for none.
     coupling : float
         Strata's own noise is scaled by `1 - coupling`.
     horizon : int, optional
-        Days the path's shares of the way through and the drift refer
+        Days the path's shares of the way through and the change refer
         to, the series' length; the sampled `n` if None. Days past it pad
         the arrays to a shared shape.
 
@@ -362,7 +372,7 @@ class PlaceRt(RandomVariable):
         place_rho: float = 0.0,
         place_region: Sequence[int] = (),
         place_lags: Sequence[int] = (),
-        drift: float = 1.0,
+        change: ArrayLike | None = None,
         coupling: float = 1.0,
         horizon: int | None = None,
     ) -> None:
@@ -378,7 +388,7 @@ class PlaceRt(RandomVariable):
         self.place_rho = place_rho
         self.place_region = [int(x) for x in place_region]
         self.place_lags = [int(x) for x in place_lags]
-        self.drift = drift
+        self.change = None if change is None else np.asarray(change, float)
         self.coupling = coupling
         self.horizon = horizon
         self.noise = WeeklyNoise(f"{name}_noise")
@@ -408,13 +418,23 @@ class PlaceRt(RandomVariable):
             return [shared, *own]
         if self.relation == "correlated":
             sd = place_innovation_sd(self.noise_scale, self.place_sd)
-            common = self.noise(n=n, sd=sd, noise_name=f"{self.name}_common")
+            common = self.noise(
+                n=n,
+                sd=sd,
+                horizon=self.horizon,
+                noise_name=f"{self.name}_common",
+            )
             rho = self.place_rho
             return [
                 shared
                 + math.sqrt(rho) * common
                 + math.sqrt(1 - rho)
-                * self.noise(n=n, sd=sd, noise_name=f"{self.name}_place_{i}")
+                * self.noise(
+                    n=n,
+                    sd=sd,
+                    horizon=self.horizon,
+                    noise_name=f"{self.name}_place_{i}",
+                )
                 for i in range(n_places)
             ]
         if self.relation == "nested":
@@ -442,7 +462,12 @@ class PlaceRt(RandomVariable):
             )
         sd = place_innovation_sd(self.noise_scale, self.place_sd)
         common = [
-            self.noise(n=n, sd=sd, noise_name=f"{self.name}_region_{r}")
+            self.noise(
+                n=n,
+                sd=sd,
+                horizon=self.horizon,
+                noise_name=f"{self.name}_region_{r}",
+            )
             for r in range(1, max(region[:n_places]) + 1)
         ]
         rho = self.place_rho
@@ -450,7 +475,12 @@ class PlaceRt(RandomVariable):
             shared
             + math.sqrt(rho) * common[region[i] - 1]
             + math.sqrt(1 - rho)
-            * self.noise(n=n, sd=sd, noise_name=f"{self.name}_place_{i}")
+            * self.noise(
+                n=n,
+                sd=sd,
+                horizon=self.horizon,
+                noise_name=f"{self.name}_place_{i}",
+            )
             for i in range(n_places)
         ]
 
@@ -473,14 +503,21 @@ class PlaceRt(RandomVariable):
         """
         idx = np.asarray(place, dtype=int)
         paths = self._place_paths(n, int(idx.max()) + 1)
-        h = n if self.horizon is None else self.horizon
-        drift = math.log(self.drift) * jnp.arange(n) / h
+        drift = jnp.zeros(n)
+        if self.change is not None and len(self.change):
+            last = len(self.change) - 1
+            drift = jnp.asarray(self.change[np.minimum(np.arange(n), last)])
         sd = 0.01 * self.noise_scale
         cols = [
             paths[p]
             + drift
             + (1 - self.coupling)
-            * self.noise(n=n, sd=sd, noise_name=f"{self.name}_stratum_{j}")
+            * self.noise(
+                n=n,
+                sd=sd,
+                horizon=self.horizon,
+                noise_name=f"{self.name}_stratum_{j}",
+            )
             for j, p in enumerate(idx)
         ]
         out = jnp.stack(cols, axis=1)

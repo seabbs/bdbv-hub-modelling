@@ -149,7 +149,9 @@ def test_values_have_the_engine_s_shapes(grid):
             "incubation_mean",
             "obs_sqrt_phi",
             "obs_family",
-            "revise_over",
+            "withdraw_share",
+            "withdraw_at",
+            "withdraw_span",
             "revise_move",
             "revise_keep",
         ):
@@ -159,8 +161,15 @@ def test_values_have_the_engine_s_shapes(grid):
         assert sorted(v["mixing_order"]) == list(range(1, n_p + 1))
         # The series, the longest delay possible and the horizon.
         span = d["weeks"] + max(OPTIONS) // 7 + 6
-        assert len(v["walk_r"]) == span
-        assert len(v["delay_walk"]) == span
+        # Smooth knots over it, drawn only when the component is on.
+        for prefix, key in (
+            ("rt_", "rt_change"),
+            ("delay_", "delay_change"),
+            ("asc_", "ascertainment_change"),
+            ("inc_", "incubation_change"),
+        ):
+            on = "smooth" in d[key].split("+")
+            assert len(v[f"{prefix}smooth"]) == (span + 1 if on else 0)
         assert len(v["wave_scale"]) == v["waves"] + 1
         assert len(v["quiet_places"]) < n_p
         cases = set(range(1, n_p + 1)) - set(v["quiet_places"])
@@ -273,7 +282,11 @@ def test_settling_and_oscillating_paths_are_common(grid):
 def test_spike_pieces_are_rare_and_small(grid):
     # Shifts, reactive shifts, variants and independent place R are what
     # give R spikes; they stay, rarer and smaller.
-    assert grid["rates"]["shifts"] < 1
+    # Shifts are R's steps (`temporal`): in half of sims, 1.4 on average
+    # when on, so 0.7 a sim as before.
+    rt = grid["temporal"]["rt"]["chance"]["steps"]
+    assert rt <= 0.5
+    assert rt * (1 + grid["temporal"]["extra_steps"]) < 1
     assert grid["shares"]["reactive"] <= 0.5
     assert grid["rates"]["variants_per_year"] <= 1.5
     place = grid["factors"]["place_rt"]
@@ -406,7 +419,12 @@ def test_half_of_sims_draw_a_structured_weekday_pattern(grid):
 @pytest.mark.parametrize(
     ("part", "check"),
     [
-        ("weekend_dip", lambda p: p[[5, 6]].min() < p[:5].min()),
+        # Saturday, Sunday, both, Sunday and Monday, or Monday low.
+        ("weekend_dip", lambda p: int(np.argmin(p)) in (5, 6, 0)),
+        (
+            "monday_dip",
+            lambda p: np.isclose(p[6], p[0]) and p[0] < p[1:6].min(),
+        ),
         ("friday_surge", lambda p: p[4] == p.max()),
         ("weekdays_high", lambda p: p[:5].min() > p[5:].max()),
     ],
@@ -423,11 +441,14 @@ def test_first_day_catch_up_follows_the_dip(grid):
         "weekday_patterns": ["weekend_dip", "first_day_catch_up"],
         "shares": {**grid["shares"], "weekday_pattern_part": 1.0},
     }
-    for seed in range(20):
+    for seed in range(40):
         p = draws.weekday_pattern(one, np.random.default_rng(seed))
-        low = [d for d in (5, 6) if p[d] < p[:5].min()]
-        assert low
-        assert np.argmax(p) == (max(low) + 1) % 7
+        low = [int(d) for d in np.flatnonzero(np.isclose(p, p.min()))]
+        assert set(low) <= {5, 6, 0}
+        # The day after the run of low days, read round the week: Tuesday
+        # after a Sunday and Monday dip, not Monday.
+        after = next((d + 1) % 7 for d in low if (d + 1) % 7 not in low)
+        assert np.argmax(p) == after
 
 
 def test_unknown_weekday_pattern_parts_are_refused(grid):

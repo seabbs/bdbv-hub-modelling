@@ -23,6 +23,8 @@ import numpy as np
 import yaml
 from scipy import stats
 
+from nowcastrenewal.components.temporal import COMPONENTS, PREFIX, ar_knots
+
 __all__ = [
     "RISING_PATH",
     "WEEK",
@@ -35,10 +37,10 @@ __all__ = [
     "draw_strata",
     "draw_values",
     "generator",
-    "log_r_walk",
     "max_delay_for",
     "read_grid",
     "stratum_values",
+    "temporal_shares",
     "triangle_cells",
 ]
 
@@ -249,6 +251,15 @@ def draw_design(
             report = WEEK[int(rng.integers(7))]
         case other:
             raise ValueError(f"unknown report_days {other}")
+    # How each process changes over time (`temporal`), drawn last so the
+    # draws above are unchanged.
+    for process in PROCESSES:
+        cell[DESIGN_KEY[process]] = draw_combination(grid, process, rng)
+    if cell["window"] == "endemic":
+        # An endemic outbreak always varies smoothly around R = 1, its
+        # walk, and has no trend.
+        kinds = set(cell["rt_change"].split("+")) - {"static", "trend"}
+        cell["rt_change"] = combination(grid, "rt", kinds | {"smooth"})
     return {
         **cell,
         "weeks": weeks,
@@ -258,14 +269,71 @@ def draw_design(
     }
 
 
-def log_r_walk(grid: Grid, n: int, rng: np.random.Generator) -> list[float]:
-    """Return `n` weeks of an AR(1) walk on log R around 0 (R = 1)."""
-    e = draw_setting(grid, "walk_r_step", rng, n)
-    x = e.copy()
-    ar = grid["constants"]["walk_ar"]
-    for w in range(1, n):
-        x[w] = ar * x[w - 1] + e[w]
-    return [float(e) for e in x]
+PROCESSES: Final = ("rt", "ascertainment", "incubation", "delay")
+"""The processes that change over time by the shared menu
+(`components.temporal`)."""
+
+DESIGN_KEY: Final = {
+    "rt": "rt_change",
+    "ascertainment": "ascertainment_change",
+    "incubation": "incubation_change",
+    "delay": "delay_change",
+}
+"""Each process's design key: its components joined by `+`, or
+`"static"`."""
+
+
+def _menu(grid: Grid, process: str) -> list[str]:
+    """Return a process's components in menu order, shared then own."""
+    chance = grid["temporal"][process]["chance"]
+    return [k for k in COMPONENTS if k in chance] + [
+        k for k in chance if k not in COMPONENTS
+    ]
+
+
+def combination(grid: Grid, process: str, kinds: Any) -> str:
+    """Name a set of components in menu order, `"static"` if empty."""
+    on = [k for k in _menu(grid, process) if k in set(kinds)]
+    return "+".join(on) if on else "static"
+
+
+def draw_combination(grid: Grid, process: str, rng: np.random.Generator) -> str:
+    """Draw a process's components, each on with its chance."""
+    chance = grid["temporal"][process]["chance"]
+    menu = _menu(grid, process)
+    on = rng.random(len(menu)) < np.asarray([chance[k] for k in menu])
+    picked = [k for k, o in zip(menu, on, strict=True) if o]
+    return combination(grid, process, picked)
+
+
+def temporal_shares(grid: Grid, process: str) -> dict[str, float]:
+    """Return the share of each combination of a process's components.
+
+    Each component is on independently with its chance, so the shares of
+    the combinations, `"static"` (none on) included, sum to one.
+
+    Parameters
+    ----------
+    grid : Mapping
+        A grid (`read_grid`).
+    process : str
+        One of `PROCESSES`.
+
+    Returns
+    -------
+    dict
+        Share by combination (`combination`).
+    """
+    chance = grid["temporal"][process]["chance"]
+    menu = _menu(grid, process)
+    out: dict[str, float] = {}
+    for mask in range(2 ** len(menu)):
+        on = [k for i, k in enumerate(menu) if mask >> i & 1]
+        p = float(
+            np.prod([chance[k] if k in on else 1 - chance[k] for k in menu])
+        )
+        out[combination(grid, process, on)] = p
+    return out
 
 
 def stratum_values(
@@ -349,6 +417,7 @@ def _sample(rng: np.random.Generator, x: Sequence[int], k: int) -> list[int]:
 
 WEEKDAY_PARTS: Final = (
     "weekend_dip",
+    "monday_dip",
     "first_day_catch_up",
     "friday_surge",
     "quiet_day",
@@ -357,14 +426,23 @@ WEEKDAY_PARTS: Final = (
 """The parts a structured weekday pattern draws from (`weekday_pattern`)."""
 
 
+def _after(low: Sequence[int]) -> int:
+    """Return the first day after a run of low days, round the week."""
+    if not low:
+        return 0
+    ends = [d for d in low if (d + 1) % 7 not in low]
+    return (ends[0] + 1) % 7 if ends else 0
+
+
 def weekday_pattern(grid: Grid, rng: np.random.Generator) -> np.ndarray:
     """Return a structured log weekday profile, Monday to Sunday, unit sd.
 
     Each of the grid's `weekday_patterns` parts is in with
     `weekday_pattern_part` (at least one), each with its own size from
-    `weekday_pattern_size`: a weekend dip (Saturday, Sunday or both low),
-    a catch-up on the first day after the low days (Monday without a
-    dip), a Friday surge, one quiet day, or Monday to Friday above the
+    `weekday_pattern_size`: a weekend dip (Saturday, Sunday, both, Sunday
+    and Monday, or Monday low), a Sunday and Monday dip, a catch-up on
+    the first day after the low days read round the week (Monday without
+    a dip), a Friday surge, one quiet day, or Monday to Friday above the
     weekend. The sum is centred and scaled to unit sd.
 
     Raises
@@ -387,10 +465,14 @@ def weekday_pattern(grid: Grid, rng: np.random.Generator) -> np.ndarray:
             continue
         size = float(draw_setting(grid, "weekday_pattern_size", rng))
         if name == "weekend_dip":
-            low = [[5], [6], [5, 6]][int(rng.integers(3))]
-            p[low] -= size
+            days = [[5], [6], [5, 6], [6, 0], [0]][int(rng.integers(5))]
+            low = sorted(set(low) | set(days))
+            p[days] -= size
+        elif name == "monday_dip":
+            low = sorted(set(low) | {6, 0})
+            p[[6, 0]] -= size
         elif name == "first_day_catch_up":
-            p[(max(low) + 1) % 7 if low else 0] += size
+            p[_after(low)] += size
         elif name == "friday_surge":
             p[4] += size
         elif name == "quiet_day":
@@ -512,16 +594,26 @@ def draw_values(
     v["flip_days"] = ds("flip_days")
     # Weeks of the series, the longest delay possible and the horizon.
     span = weeks + max(grid["max_delay_days"]) // 7 + 6
-    v["walk_r"] = log_r_walk(grid, span, rng)
     v["control_days"] = ds("control_days")
-    v["r_drift"] = ds("r_drift") if not endemic and sh("drift") else 1.0
+    # R's pattern over time (`rt_change`): its trend the slow fall
+    # `r_drift`, its smooth variation over the series and the horizon;
+    # its steps are the shifts below and it has no periodic term.
+    rt = set(str(design["rt_change"]).split("+"))
+    v["rt_trend"] = float(np.log(ds("r_drift"))) if "trend" in rt else 0.0
+    v["rt_smooth"] = (
+        ar_knots(rng, span + 1, ds("rt_smooth_sd"), ds("smooth_days"))
+        if "smooth" in rt
+        else []
+    )
+    v["rt_smooth_phase"] = ds("knot_phase")
     v["population"] = vec(
         ds("endemic_population" if endemic else "population", n_p)
     )
     v["seed"] = float(max(floors["seed"], ds("seed")))
     v["level"] = ds("endemic_level" if endemic else "level")
     v["trickle"] = ds("trickle")
-    n_shifts = int(rng.poisson(rates["shifts"]))
+    extra = float(grid["temporal"]["extra_steps"])
+    n_shifts = 1 + int(rng.poisson(extra)) if "steps" in rt else 0
     v["shift_at"] = vec(ds("shift_at", n_shifts))
     v["shift_size"] = vec(ds("shift_size", n_shifts))
     v["shift_days"] = vec(ds("shift_days", n_shifts))
@@ -580,20 +672,6 @@ def draw_values(
     v["delay_age_sd"] = ds("delay_age_sd")
     v["hazard_walk_sd"] = ds("hazard_walk_sd")
     v["hazard_sd"] = ds("hazard_sd")
-    v["drift"] = (1 if rng.random() < 0.5 else -1) * ds("drift")
-    v["step"] = (1 if rng.random() < 0.5 else -1) * ds("step")
-    v["step_at"] = ds("step_at")
-    v["periodic"] = ds("periodic")
-    v["periodic_weeks"] = ds("periodic_weeks")
-    v["walk_sd"] = ds("walk_sd")
-    steps = np.concatenate([[0.0], ds("walk_step", span - 1)])
-    v["delay_walk"] = vec(v["walk_sd"] * np.cumsum(steps))
-    v["smooth_amp"] = ds("smooth_amp")
-    v["smooth_period"] = float(max(floors["period_days"], ds("smooth_period")))
-    v["smooth_phase"] = ds("phase")
-    v["slow_at"] = ds("slow_at")
-    v["slow_weeks"] = dc("slow_weeks")
-    v["slow_mult"] = ds("slow_mult")
     parametric = design["delay_form"] != "non_parametric"
     family = design["delay_family"] if parametric else "none"
     v["delay_dow_sd"] = ds("delay_dow_sd")
@@ -625,7 +703,8 @@ def draw_values(
     v["shock_weeks"] = vec(dc("shock_weeks", n_shocks))
     v["shock_mult"] = vec(ds("shock_mult", n_shocks))
     rep = design["reporting_strata"]
-    v["revise_over"] = stratum_values(grid, rep, n_s, "revise_over", rng)
+    # The share of first reports withdrawn (`withdrawals`), by stratum.
+    v["withdraw_share"] = stratum_values(grid, rep, n_s, "withdraw_share", rng)
     v["revise_move"] = stratum_values(
         grid, rep, n_s, "revise_move", rng, probability=True
     )
@@ -636,7 +715,7 @@ def draw_values(
         for kind in ("reference", "report"):
             v[f"{kind}_dow_profile"] = vec(weekday_pattern(grid, rng))
         v["weekday_noise"] = float(grid["weekday_noise"])
-    # Week-to-week delay jitter (`delay_jitter`), drawn last so the draws
+    # Noise over time on the delay (`delay_jitter`), drawn last so the draws
     # above are unchanged.
     v["delay_jitter_sd"] = ds("delay_jitter_sd")
     # Reporting cut-offs (`report_cap`, `report_stop`), drawn last so the
@@ -646,10 +725,11 @@ def draw_values(
     # Noise on the delay's parameters by stratum (`delay_strata_noise`).
     v["delay_strata_sd"] = ds("delay_strata_sd")
     v["delay_strata_jitter_sd"] = ds("delay_strata_jitter_sd")
-    # The delay change by stratum (`delay_change_strata`, `_switch`,
-    # `_combine`): a second kind, each stratum's own change, and the
-    # switch between shared and own.
-    v.update(_stratum_changes(grid, design, n_s, rng))
+    # How the delay, ascertainment and the infection-to-reference delay
+    # change over time (`temporal`): each one's shared pattern and each
+    # stratum's own, and how its strata relate.
+    for process in ("delay", "ascertainment", "incubation"):
+        v.update(_temporal_values(grid, design, process, n_s, span, rng))
     # The delay by the stratum's expected counts (`delay_counts`): longer
     # when counts are high with `delay_counts_longer`, else shorter; one
     # sign for all strata unless each has its own slope.
@@ -680,149 +760,140 @@ def draw_values(
     v["burst_mult"] = vec(ds("burst_mult", n_bursts))
     keep = int(grid["constants"]["burst_keep_max"])
     v["burst_keep"] = vec(np.minimum(dc("burst_keep_days", n_bursts), keep))
-    # Ascertainment that changes over time (`ascertainment_*`).
-    v.update(_ascertainment_changes(grid, design, n_s, span, rng))
+    # Ascertainment's link to the stratum's counts (`ascertainment_counts`):
+    # lower at peaks with `ascertainment_counts_lower`, a sign per stratum
+    # where each has its own slope.
+    lower = draw_share(grid, "ascertainment_counts_lower", rng, n_s)
+    asc_sign = np.where(lower, -1, 1)
+    if design.get("ascertainment_counts", "none") in ("none", "shared"):
+        asc_sign[:] = asc_sign[0]
+    v["asc_counts_sign"] = [int(e) for e in asc_sign]
+    v["asc_counts_slope"] = ds("ascertainment_counts_slope")
+    v["asc_counts_sd"] = ds("ascertainment_counts_sd")
+    # Drawn last, so the draws above are unchanged: the time scale of the
+    # smooth noise by time (`noise_days`), and the segment of observed
+    # days over which reports are withdrawn (`withdrawals`), one for all
+    # strata unless each reports on its own.
+    v["noise_days"] = ds("noise_days")
+    n_seg = n_s if rep == "independent" else 1
+    for name in ("withdraw_at", "withdraw_span"):
+        x = np.atleast_1d(ds(name, n_seg))
+        v[name] = vec(np.broadcast_to(x, (n_s,)))
     return v
 
 
-def _ascertainment_changes(
+SCALES: Final = {
+    "delay": ("delay_trend", "delay_smooth_sd", "delay_step", "delay_periodic"),
+    "ascertainment": (
+        "ascertainment_trend",
+        "ascertainment_smooth_sd",
+        "ascertainment_step",
+        "ascertainment_periodic",
+    ),
+    "incubation": (
+        "incubation_trend",
+        "incubation_smooth_sd",
+        "incubation_step",
+        "incubation_periodic",
+    ),
+}
+"""Each process's scales: its trend, smooth sd, step and periodic size."""
+
+RHO: Final = {
+    "delay": ("delay_change_rho", "delay_switch_at", "delay_switch_days"),
+    "ascertainment": ("asc_rho", "asc_switch_at", "asc_switch_days"),
+    "incubation": ("inc_rho", "inc_switch_at", "inc_switch_days"),
+}
+"""The values naming related strata's shared share and their switch."""
+
+
+def _pattern(
+    grid: Grid,
+    process: str,
+    kinds: set[str],
+    span: int,
+    rng: np.random.Generator,
+) -> dict[str, Any]:
+    """Draw one pattern's values (`components.temporal.SETTINGS`).
+
+    The trend's and steps' sizes have a random sign; the smooth knots
+    (over `span` weeks) and the steps are drawn only when on.
+    """
+
+    def ds(name: str, n: int | None = None) -> Any:
+        return draw_setting(grid, name, rng, n)
+
+    def sign(n: int | None = None) -> Any:
+        return np.where(rng.random(n) < 0.5, 1.0, -1.0)
+
+    trend, smooth_sd, step, periodic = SCALES[process]
+    v: dict[str, Any] = {"trend": float(sign() * ds(trend))}
+    v["smooth"] = (
+        ar_knots(rng, span + 1, ds(smooth_sd), ds("smooth_days"))
+        if "smooth" in kinds
+        else []
+    )
+    v["smooth_phase"] = ds("knot_phase")
+    n = 1 + int(rng.poisson(grid["temporal"]["extra_steps"]))
+    on = "steps" in kinds
+    v["step_at"] = (
+        [float(e) for e in np.atleast_1d(ds("step_at", n))] if on else []
+    )
+    v["step_size"] = (
+        [float(e) for e in sign(n) * np.atleast_1d(ds(step, n))] if on else []
+    )
+    v["periodic"] = ds(periodic)
+    floor = float(grid["floors"]["period_days"])
+    v["period"] = float(max(floor, ds("period")))
+    v["phase"] = ds("phase")
+    if process == "delay":
+        v["slow_at"] = ds("slow_at")
+        v["slow_weeks"] = int(draw_count(grid, "slow_weeks", rng))
+        v["slow_mult"] = ds("slow_mult")
+    return v
+
+
+def _temporal_values(
     grid: Grid,
     design: Mapping[str, Any],
+    process: str,
     n_s: int,
     span: int,
     rng: np.random.Generator,
 ) -> dict[str, Any]:
-    """Draw the values of ascertainment that changes over time.
+    """Draw how a process changes over time, shared and by stratum.
 
-    The shared change's sizes (signed for drift and step) and timings,
-    its weekly walk over `span` weeks, each stratum's own change (of the
-    shared kind for related strata, of a kind drawn by the
-    `ascertainment_change` weights for independent ones), the strata's
-    shared share and switch, the slope on the stratum's counts (lower
-    ascertainment at peaks with `ascertainment_counts_lower`, a sign per
-    stratum where each has its own slope) and the noise sd. Changes are
-    on the logit scale.
+    The shared pattern is of the design's components
+    (`DESIGN_KEY[process]`). Strata related to it (`*_change_strata`)
+    have their own patterns of the same components; independent strata
+    draw their own components, each on with its chance. Each stratum's
+    values are its own draws from the shared pattern's distributions,
+    drawn only for strata that do not share it.
     """
-
-    def ds(name: str, n: int | None = None) -> Any:
-        return draw_setting(grid, name, rng, n)
-
-    def signed(name: str, n: int) -> list[float]:
-        sign = np.where(rng.random(n) < 0.5, 1.0, -1.0)
-        return [float(e) for e in sign * ds(name, n)]
-
-    def each(name: str, n: int) -> list[float]:
-        return [float(e) for e in ds(name, n)]
-
-    floor = float(grid["floors"]["period_days"])
-    levels = grid["factors"]["ascertainment_change"]
-    names = list(levels)
-    w = np.asarray([levels[k] for k in names], dtype=float)
-    first = str(design.get("ascertainment_change", "static"))
-    if design.get("ascertainment_change_strata") == "independent":
-        own = [
-            str(names[i]) for i in rng.choice(len(names), n_s, p=w / w.sum())
-        ]
-    else:
-        own = [first] * n_s
-    v: dict[str, Any] = {}
-    for prefix, n in (("asc_", 1), ("asc_own_", n_s)):
-        v[f"{prefix}drift"] = signed("ascertainment_drift", n)
-        v[f"{prefix}step"] = signed("ascertainment_step", n)
-        v[f"{prefix}step_at"] = each("step_at", n)
-        v[f"{prefix}periodic"] = each("ascertainment_periodic", n)
-        v[f"{prefix}periodic_weeks"] = each("periodic_weeks", n)
-        v[f"{prefix}smooth_amp"] = each("ascertainment_smooth_amp", n)
-        v[f"{prefix}smooth_period"] = [
-            max(floor, e) for e in each("smooth_period", n)
-        ]
-        v[f"{prefix}smooth_phase"] = each("phase", n)
-    for k in list(v):
-        if k.startswith("asc_") and not k.startswith("asc_own_"):
-            v[k] = v[k][0]
-    v["asc_own_change"] = own
-    v["asc_walk_sd"] = ds("ascertainment_walk_sd")
-    steps = np.concatenate([[0.0], ds("walk_step", span - 1)])
-    v["asc_walk"] = [float(e) for e in v["asc_walk_sd"] * np.cumsum(steps)]
-    v["asc_rho"] = ds("delay_change_rho")
-    v["asc_switch_at"] = ds("delay_switch_at")
-    v["asc_switch_days"] = ds("delay_switch_days")
-    lower = draw_share(grid, "ascertainment_counts_lower", rng, n_s)
-    sign = np.where(lower, -1, 1)
-    if design.get("ascertainment_counts", "none") in ("none", "shared"):
-        sign[:] = sign[0]
-    v["asc_counts_sign"] = [int(e) for e in sign]
-    v["asc_counts_slope"] = ds("ascertainment_counts_slope")
-    v["asc_counts_sd"] = ds("ascertainment_counts_sd")
-    v["asc_noise_sd"] = ds("ascertainment_noise_sd")
-    return v
-
-
-def _stratum_changes(
-    grid: Grid,
-    design: Mapping[str, Any],
-    n_s: int,
-    rng: np.random.Generator,
-) -> dict[str, Any]:
-    """Draw the delay change's second kind and each stratum's own change.
-
-    A combined change (`delay_change_combine`) adds a second kind, drawn
-    by the `delay_change` weights from the kinds that change and are not
-    the first. Related strata's own changes are of the shared kinds;
-    independent strata (`delay_change_strata`) draw their own kinds as
-    the shared change does. Each stratum's sizes and timings are its own
-    draws from the shared change's distributions.
-    """
-
-    def ds(name: str, n: int | None = None) -> Any:
-        return draw_setting(grid, name, rng, n)
-
-    levels = grid["factors"]["delay_change"]
-
-    def kind(exclude: Sequence[str]) -> str:
-        names = [k for k in levels if k not in exclude]
-        w = np.asarray([levels[k] for k in names], dtype=float)
-        return str(names[rng.choice(len(names), p=w / w.sum())])
-
-    first = str(design["delay_change"])
-    combined = design.get("delay_change_combine") == "combined"
-    second = (
-        kind(("static", first)) if combined and first != "static" else "none"
-    )
-    own = []
-    for _ in range(n_s):
-        if design.get("delay_change_strata") == "independent":
-            a = kind(())
-            b = kind(("static", a)) if combined and a != "static" else "none"
-        else:
-            a, b = first, second
-        own.append(a if b == "none" else f"{a}+{b}")
-
-    def signed(name: str) -> list[float]:
-        sign = np.where(rng.random(n_s) < 0.5, 1.0, -1.0)
-        return [float(e) for e in sign * ds(name, n_s)]
-
-    def each(name: str) -> list[float]:
-        return [float(e) for e in ds(name, n_s)]
-
-    floor = float(grid["floors"]["period_days"])
-    return {
-        "delay_change_second": second,
-        "own_change": own,
-        "own_drift": signed("drift"),
-        "own_step": signed("step"),
-        "own_step_at": each("step_at"),
-        "own_periodic": each("periodic"),
-        "own_periodic_weeks": each("periodic_weeks"),
-        "own_smooth_amp": each("smooth_amp"),
-        "own_smooth_period": [max(floor, e) for e in each("smooth_period")],
-        "own_smooth_phase": each("phase"),
-        "own_slow_at": each("slow_at"),
-        "own_slow_weeks": [
-            int(e) for e in draw_count(grid, "slow_weeks", rng, n_s)
-        ],
-        "own_slow_mult": each("slow_mult"),
-        "delay_change_rho": ds("delay_change_rho"),
-        "delay_switch_at": ds("delay_switch_at"),
-        "delay_switch_days": ds("delay_switch_days"),
+    prefix = PREFIX[process]
+    shared = str(design[DESIGN_KEY[process]])
+    kinds = set(shared.split("+"))
+    out = {
+        f"{prefix}{k}": e
+        for k, e in _pattern(grid, process, kinds, span, rng).items()
     }
+    relation = str(design.get(f"{DESIGN_KEY[process]}_strata", "shared"))
+    own_kinds = [
+        draw_combination(grid, process, rng)
+        if relation == "independent"
+        else shared
+        for _ in range(n_s)
+    ]
+    out[f"{prefix}own_change"] = own_kinds
+    if relation != "shared" and n_s > 1:
+        own = [
+            _pattern(grid, process, set(k.split("+")), span, rng)
+            for k in own_kinds
+        ]
+        for k in own[0]:
+            out[f"{prefix}own_{k}"] = [o[k] for o in own]
+    rho, at, days = RHO[process]
+    out[rho] = draw_setting(grid, "delay_change_rho", rng)
+    out[at] = draw_setting(grid, "delay_switch_at", rng)
+    out[days] = draw_setting(grid, "delay_switch_days", rng)
+    return out

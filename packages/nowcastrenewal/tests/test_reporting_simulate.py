@@ -25,7 +25,7 @@ from nowcastrenewal.reporting.simulate import (
 T = 42
 PLACES, AGES = ["P01", "P02"], ["A1", "A1"]
 DESIGN = {
-    **_design(delay_form="hybrid", delay_change="drift"),
+    **_design(delay_form="hybrid", delay_change="trend"),
     **_report(report_dow="yes"),
     "n_places": 2,
     "n_ages": 1,

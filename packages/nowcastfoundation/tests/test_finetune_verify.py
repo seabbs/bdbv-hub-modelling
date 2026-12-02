@@ -185,6 +185,8 @@ def test_the_simulator_hashes_its_grid_and_python():
                     "pmfs",
                     "reference",
                     "renewal",
+                    "smooth",
+                    "temporal",
                     "walks",
                 ),
             ),
@@ -227,6 +229,40 @@ def test_the_simulator_hashes_its_grid_and_python():
         "packages/nowcastutils/src/nowcastutils/truth.py",
     }
     assert names - trainer == first
+
+
+def test_simulator_files_hold_every_module_the_simulator_imports():
+    """A simulator edit re-keys the sims: each module it loads is hashed."""
+    import subprocess
+    import sys
+
+    from nowcastfoundation.finetune import chronos as ft
+
+    code = (
+        "import sys, nowcastfoundation.simulator.batch, "
+        "nowcastrenewal.simulation.outbreak\n"
+        "for m in sorted(sys.modules):\n"
+        "    f = getattr(sys.modules[m], '__file__', None)\n"
+        "    if f: print(f)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "JAX_PLATFORMS": "cpu"},
+    ).stdout.split()
+    root = ft.ROOT.resolve()
+    # The package's own `__init__` holds only its version.
+    ours = {
+        Path(f).resolve().relative_to(root).as_posix()
+        for f in out
+        if Path(f).resolve().is_relative_to(root)
+        and "/nowcastrenewal/" in f
+        and not f.endswith("src/nowcastrenewal/__init__.py")
+    }
+    hashed = set(ft.simulator_files(ft.DEFAULT_GRID_FILE))
+    assert ours - hashed == set()
 
 
 def test_code_files_hash_the_same_from_any_directory(tmp_path, monkeypatch):

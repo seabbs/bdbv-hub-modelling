@@ -5,10 +5,10 @@ The delay of a report from reference day $t$ in stratum $g$ has a
 parametric part, a delay with location $\mu_{g,t}$ and scale $\sigma$
 (`components.pmfs.Delay`), and a non-parametric part on the logit hazard
 by delay $d$. Each is a regression on the reference day's covariates
-(`change_covariates`: trend, step, periodic, a weekly walk, a smooth
-cycle, a slowdown, backlogs) and random effects by place, age, weekday or
-weekday within place, with standard normal sites scaled by their standard
-deviations (non-centred):
+(`change_covariates`: the shared menu's trend, smooth variation, steps
+and periodic term (`components.temporal`), a slowdown, backlogs) and
+random effects by place, age, weekday or weekday within place, with
+standard normal sites scaled by their standard deviations (non-centred):
 
 $$\mu_{g,t} = \mu_0 + \sum_c \beta_c \tilde x_{c,g,t}
 + \sum_e s_e \tilde z_{e}[g, t],$$
@@ -24,7 +24,7 @@ The forms, and the simulator's values for each term, are epinowcast's at
 the pinned commit; two differences are listed in `ReferenceEffects`.
 The delay's structure across strata and time beyond that regression
 (a change by stratum, a link to the stratum's expected counts, and noise
-layers by week, stratum and both) is in `structure`.
+layers by time, stratum and both) is in `structure`.
 PyRenew has no reporting-delay regression,
 so this is our own `RandomVariable`.
 """
@@ -43,6 +43,13 @@ from jax import Array
 from pyrenew.metaclass import RandomVariable
 
 from ..components.pmfs import Delay, censored_log_pmf, censored_logit_hazard
+from ..components.smooth import NOISE_DAYS
+from ..components.temporal import (
+    COMPONENTS,
+    own_pattern,
+    pattern,
+    shared_pattern,
+)
 
 __all__ = [
     "CHANGE_TERMS",
@@ -54,20 +61,22 @@ __all__ = [
     "change_kinds",
     "change_path",
     "change_term",
+    "delay_pattern",
     "report_days",
 ]
 
 CHANGE_TERMS: dict[str, tuple[str, ...]] = {
     "static": (),
-    "drift": ("trend",),
-    "step": ("step",),
-    "periodic": ("periodic",),
-    "walk": ("walk_daily",),
-    "smooth": ("smooth",),
+    **{k: (k,) for k in COMPONENTS},
     "slowdown": ("slowdown",),
 }
-"""The covariates of each kind of delay change (`design["delay_change"]`);
-a `backlog` covariate is added for backlog shocks."""
+"""The covariates of each component of a delay change
+(`design["delay_change"]`, components joined by `+`): the shared menu
+(`components.temporal`) and the delay's own slowdown; a `backlog`
+covariate is added for backlog shocks."""
+
+SLOW_SETTINGS = ("slow_at", "slow_weeks", "slow_mult")
+"""A slowdown's settings, beyond the shared menu's."""
 
 
 @dataclass(frozen=True)
@@ -137,19 +146,21 @@ def _window(
     return start, start + 7 * int(weeks) - 1
 
 
-def change_kinds(
-    design: Mapping[str, Any], v: Mapping[str, Any]
-) -> tuple[str, ...]:
-    """Return the kinds of a simulation's shared delay change.
+def change_kinds(design: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return the components of a simulation's shared delay change.
 
-    `design["delay_change"]`, and with `delay_change_combine` set to
-    `combined` the second kind `v["delay_change_second"]` as well.
+    `design["delay_change"]`, components joined by `+`; none if
+    `"static"`.
     """
-    kinds = [str(design["delay_change"])]
-    second = str(v.get("delay_change_second", "none"))
-    if design.get("delay_change_combine") == "combined" and second != "none":
-        kinds.append(second)
-    return tuple(kinds)
+    kinds = str(design.get("delay_change", "static")).split("+")
+    return tuple(k for k in kinds if k != "static")
+
+
+def delay_pattern(v: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the delay's shared change values, unprefixed."""
+    out = shared_pattern(v, "delay_", SLOW_SETTINGS)
+    out["weeks"] = v["weeks"]
+    return out
 
 
 def change_term(
@@ -157,23 +168,27 @@ def change_term(
 ) -> np.ndarray:
     """Return one change covariate by reference day, `(T,)`.
 
-    Over the frame's days; the trend and step scale by its last week.
-    `walk_daily` reads the weekly walk `v["delay_walk"]`.
-    """
-    week, day = frame.week, frame.day
-    n_weeks = max(int(week.max()), 1)
-    if term == "trend":
-        x = week / n_weeks - 0.5
-    elif term == "step":
-        x = (week >= v["step_at"] * n_weeks).astype(float)
-    elif term == "periodic":
-        x = np.sin(2 * np.pi * week / v["periodic_weeks"])
-    elif term == "walk_daily":
-        from ..latent.rt import daily_walk
+    Over the frame's days: a menu component's path
+    (`components.temporal.pattern`, its size included) or a slowdown's
+    window, 1 over its days and 0 elsewhere.
 
-        x = daily_walk(day, v["delay_walk"])
-    elif term == "smooth":
-        x = np.sin(2 * np.pi * day / v["smooth_period"] + v["smooth_phase"])
+    Parameters
+    ----------
+    term : str
+        A covariate (`CHANGE_TERMS`).
+    frame : ReferenceFrame
+        The triangle's dates.
+    v : mapping
+        The change's values, unprefixed (`delay_pattern`).
+
+    Returns
+    -------
+    numpy.ndarray
+        `(T,)`.
+    """
+    day = frame.day
+    if term in COMPONENTS:
+        x = pattern((term,), v, day)
     elif term == "slowdown":
         a, b = _window(v["slow_at"], v["slow_weeks"], v)
         x = ((day >= a) & (day <= b)).astype(float)
@@ -210,10 +225,13 @@ def change_covariates(
         }
     G, T = len(frame.place), len(frame.dates)
     day = frame.day
-    terms = [t for k in change_kinds(design, v) for t in CHANGE_TERMS[k]]
+    terms = [t for k in change_kinds(design) for t in CHANGE_TERMS[k]]
+    shared = delay_pattern(v) if terms else {}
     out: dict[str, np.ndarray] = {}
     for term in terms:
-        out[term] = np.broadcast_to(change_term(term, frame, v), (G, T)).copy()
+        out[term] = np.broadcast_to(
+            change_term(term, frame, shared), (G, T)
+        ).copy()
     if design["shocks"] == "backlog":
         # A backlog's covariate is the log of its multiplier, in the
         # shocked place over the shock's reference dates.
@@ -238,10 +256,10 @@ def change_betas(
 ) -> dict[str, float]:
     """Return each change covariate's coefficient.
 
-    A backlog, a slowdown, the walk and the smooth cycle multiply the mean
-    delay: their coefficients are on the location (`sign` 1) or, with the
-    opposite sign, on the logit hazard (`sign` -1). Trend, step and
-    periodic take their drawn sizes (`drift`, `step`, `periodic`).
+    Every change lengthens or shortens the mean delay: a menu component
+    and a backlog carry their sizes, so their coefficient is the
+    direction, on the location (`sign` 1) or, opposite, on the logit
+    hazard (`sign` -1); a slowdown's is its log multiplier times it.
 
     Parameters
     ----------
@@ -257,17 +275,13 @@ def change_betas(
     dict
         Coefficient by covariate.
     """
-    size = {"trend": "drift", "step": "step", "periodic": "periodic"}
     out = {}
     for term in terms:
-        if term in size:
-            out[term] = float(v[size[term]])
-        elif term in ("backlog", "walk_daily"):
-            out[term] = sign
-        elif term == "slowdown":
-            out[term] = float(np.log(v["slow_mult"])) * sign
-        elif term == "smooth":
-            out[term] = float(v["smooth_amp"]) * sign
+        if term == "slowdown":
+            mult = v.get("delay_slow_mult", v.get("slow_mult"))
+            out[term] = float(np.log(mult)) * sign
+        else:
+            out[term] = float(sign)
     return out
 
 
@@ -276,9 +290,8 @@ def change_path(
     kinds: Any,
     v: Mapping[str, Any],
     sign: float,
-    walk: bool = True,
 ) -> np.ndarray:
-    """Return a delay change's shift by reference day, `(T,)`.
+    """Return a change's shift by reference day, `(T,)`.
 
     The sum of the kinds' covariates times their coefficients
     (`change_term`, `change_betas`), uncentred, over the frame's observed
@@ -289,13 +302,12 @@ def change_path(
     frame : ReferenceFrame
         The triangle's dates.
     kinds : iterable of str
-        Kinds of change (`CHANGE_TERMS`).
+        Components (`CHANGE_TERMS`).
     v : mapping
-        The change's values (`drift`, `step`, `step_at`, ...).
+        The change's values, unprefixed (`components.temporal.SETTINGS`
+        and a slowdown's).
     sign : float
         1 for the location, -1 for the logit hazard.
-    walk : bool
-        Include a walk's covariate (`v["delay_walk"]`).
 
     Returns
     -------
@@ -304,8 +316,6 @@ def change_path(
     """
     own = frame.cropped()
     terms = [t for k in kinds for t in CHANGE_TERMS[k]]
-    if not walk:
-        terms = [t for t in terms if t != "walk_daily"]
     betas = change_betas(terms, v, sign)
     x = np.zeros(len(own.dates))
     for term in terms:
@@ -399,7 +409,6 @@ class ReferenceEffects(RandomVariable):
             NoiseLayers,
             StructuredChange,
             noise_layers,
-            own_change,
         )
 
         # The delay change by stratum (`structure.StructuredChange`):
@@ -407,21 +416,22 @@ class ReferenceEffects(RandomVariable):
         relation = str(design.get("delay_change_strata", "shared"))
         self.change = None
         if relation != "shared" and len(frame.place) > 1:
-            kinds = change_kinds(design, values)
+            kinds = change_kinds(design)
+            shared = delay_pattern(values)
+            own = []
+            for g in range(len(frame.place)):
+                k, v = own_pattern(values, "delay_own_", g, SLOW_SETTINGS)
+                own.append((k, {**v, "weeks": values["weeks"]}))
             self.change = StructuredChange(
                 f"{name}::change",
                 frame,
-                shared=lambda sign: change_path(frame, kinds, values, sign),
-                own=[
-                    own_change(values, "own_", g)
-                    for g in range(len(frame.place))
-                ],
+                shared=lambda sign: change_path(frame, kinds, shared, sign),
+                own=own,
                 relation=relation,
                 rho=float(values["delay_change_rho"]),
                 switch=str(design.get("delay_change_switch", "none")),
                 switch_at=float(values["delay_switch_at"]),
                 switch_days=float(values["delay_switch_days"]),
-                walk_sd=float(values["walk_sd"]),
             )
 
         # The delay's location by the stratum's log expected counts
@@ -438,11 +448,20 @@ class ReferenceEffects(RandomVariable):
                 * np.broadcast_to(sign, (G,)),
                 level=level,
                 sd=float(values["delay_counts_sd"]),
+                scale_days=float(values.get("noise_days", NOISE_DAYS)),
             )
-        # Noise on every delay parameter (`structure.NoiseLayers`): by
-        # week (`delay_jitter`), by stratum and by stratum and week
-        # (`delay_strata_noise`), with no trend.
-        self.noise = NoiseLayers(name, frame, *noise_layers(design, values))
+        # Noise on the delay's parameters (`structure.NoiseLayers`): by
+        # stratum on every parameter (`delay_strata_noise`), and by time
+        # (`delay_jitter`) and by stratum and time on its spread only
+        # (the scale, or a non-parametric delay's shape), smooth over the
+        # simulation's time scale (`noise_days`). The location moves over
+        # time by the shared menu (`delay_change`) alone.
+        time, strata, both = noise_layers(design, values)
+        days = float(values.get("noise_days", NOISE_DAYS))
+        self.noise = NoiseLayers(name, frame, 0.0, strata, 0.0, scale_days=days)
+        self.spread_noise = NoiseLayers(
+            name, frame, time, 0.0, both, scale_days=days
+        )
 
     def _random(self, prefix: str) -> Array:
         """Each stratum and day's random effects, centred, `(G, T)`."""
@@ -517,14 +536,16 @@ class ReferenceEffects(RandomVariable):
         if self.coupling is not None:
             by_day = by_day - self.coupling(log_lambda=log_lambda)
         out = intercept + by_day[..., None] + by_delay
+        # The level and the shape (a tilt across delays).
+        tilt = (jnp.arange(D) - (D - 1) / 2) / D
         if self.noise:
-            # The level and the shape (a tilt across delays).
-            tilt = (jnp.arange(D) - (D - 1) / 2) / D
             out = (
                 out
                 + self.noise(term="hazard")[..., None]
                 + self.noise(term="shape")[..., None] * tilt
             )
+        if self.spread_noise:
+            out = out + self.spread_noise(term="shape")[..., None] * tilt
         return jnp.asarray(out)
 
     def sample(
@@ -556,6 +577,8 @@ class ReferenceEffects(RandomVariable):
             scale = jnp.broadcast_to(jnp.asarray(sigma, dtype=float), mu.shape)
             if self.noise:
                 scale = scale * jnp.exp(self.noise(term="scale"))
+            if self.spread_noise:
+                scale = scale * jnp.exp(self.spread_noise(term="scale"))
             numpyro.deterministic(f"{self.name}::scale", scale)
             delay = Delay(family, mu, scale)
             parametric = (

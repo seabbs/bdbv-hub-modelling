@@ -262,7 +262,8 @@ def test_ours_tells_overlaid_models_apart_by_colour_and_dash(case) -> None:
         if str(ln.get_gid()).startswith("median:")
     }
     assert len(set(drawn.values())) == len(OURS)
-    names = {model_label(m) for m in OURS}
+    study = case[0]
+    names = {model_label(m, study) for m in OURS}
     legend = _model_key(fig)
     key = {
         t.get_text(): style(h)
@@ -270,11 +271,11 @@ def test_ours_tells_overlaid_models_apart_by_colour_and_dash(case) -> None:
         if t.get_text() in names
     }
     for model in OURS:
-        assert key[model_label(model)] == drawn[f"median:{model}"]
+        assert key[model_label(model, study)] == drawn[f"median:{model}"]
     # Each model is keyed once.
     words = [t.get_text() for t in legend.get_texts()]
     for model in OURS:
-        assert words.count(model_label(model)) == 1
+        assert words.count(model_label(model, study)) == 1
     # Intervals stay light so overlapping models can be read.
     alphas = [
         c.get_alpha()
@@ -313,7 +314,7 @@ def test_ours_has_four_score_panels_sharing_the_model_names(case) -> None:
     assert all(a.x1 < b.x0 for a, b in itertools.pairwise(boxes))
     # The model names once, at the left: a group of rows per chunk.
     names = [t.get_text() for t in axes[0].get_yticklabels()]
-    assert names == [model_label(m) for m in OURS] * len(CHUNKS[study])
+    assert names == [model_label(m, study) for m in OURS] * len(CHUNKS[study])
     for ax in axes[1:]:
         assert not any(t.get_text() for t in ax.get_yticklabels())
     _assert_plos(fig)
@@ -543,7 +544,12 @@ def test_a_model_without_scores_keeps_a_row_marked_pending(case) -> None:
 def test_ours_has_letters_and_axis_labels_but_no_headings(case) -> None:
     study, _, _ = case
     fig = _ours(case)
-    words = [t.get_text() for t in _texts(fig)]
+    # Row groups (Ebola's forecast types) are named on the axis.
+    words = [
+        t.get_text()
+        for t in _texts(fig)
+        if not str(t.get_gid()).startswith("group:")
+    ]
     assert sorted(_letters(fig)) == list("ABCDEFG")
     for heading in (
         *[c.capitalize() for c in CHUNKS[study]],
@@ -709,8 +715,8 @@ def test_the_axes_show_the_most_uncertain_models_50_interval() -> None:
         fig = ours_results(
             score_forecasts(fc), fc, obs, truth, shown, study=study
         )
-    row = shown["development"][0]
-    ax = _axis(fig, "forecast:development:0")
+    row = shown["retrospective"][0]
+    ax = _axis(fig, "forecast:retrospective:0")
     _, high = _inner({"forecasts": fc}, row, OURS)
     assert high <= ax.get_ylim()[1] < 10 * high
     plt.close(fig)
@@ -794,12 +800,17 @@ def test_hub_names_every_model_in_each_chunks_rows(study) -> None:
     names = [t.get_text() for t in ax.get_yticklabels()]
     n = len(models)
     assert len(names) == n * len(CHUNKS[study])
-    assert sorted(names[:n]) == sorted(model_label(m) for m in models)
+    assert sorted(names[:n]) == sorted(model_label(m, study) for m in models)
     # The chunks' rows are in one order.
     assert names[:n] == names[n:]
     for panel in SCORE_PANELS:
         assert _axis(fig, f"score:{panel}")
-    words = [t.get_text() for t in _texts(fig)]
+    # Row groups (Ebola's forecast types) are named on the axis.
+    words = [
+        t.get_text()
+        for t in _texts(fig)
+        if not str(t.get_gid()).startswith("group:")
+    ]
     for chunk in CHUNKS[study]:
         assert chunk.capitalize() not in words
     for part in PARTS:
@@ -857,8 +868,8 @@ def test_a_model_without_forecasts_at_a_level_has_an_empty_slot() -> None:
     fig = _hub(study, data | {"scores": sc.loc[~gone]})
     ax = _axis(fig, "score:natural")
     bars = _bars(ax)
-    assert f"bar:development:{lower}:{team}" not in bars
-    assert f"bar:development:national:{team}" in bars
+    assert f"bar:retrospective:{lower}:{team}" not in bars
+    assert f"bar:retrospective:national:{team}" in bars
     # Its row stays.
     names = [t.get_text() for t in ax.get_yticklabels()]
     assert model_label(team) in names
@@ -1042,7 +1053,7 @@ def test_pick_shown_draws_two_rounds_whose_forecasts_overlap() -> None:
     # One model joined at the last but one round.
     late = (fc["model"] == "foundation") & (fc["origin_date"] < rounds[2])
     shown = pick_shown(fc.loc[~late], study="ebola", national="CD")
-    origins = shown["development"][0].origins
+    origins = shown["retrospective"][0].origins
     # The latest round every model forecast, and the one furthest from it.
     assert origins == (pd.Timestamp(rounds[0]), pd.Timestamp(rounds[3]))
 
@@ -1320,11 +1331,178 @@ def test_the_hub_figures_draw_an_ensemble_and_only_ours_in_their_rows() -> None:
         # A model of ours that is drawn has a row to be named by; the
         # German epinowcast team's model is drawn with them.
         assert set(ours) <= {*HUB_OURS, "Epiforecasts"}
-        assert "foundation_zeroshot_baselinenowcast" in ours
+    assert "foundation_zeroshot_baselinenowcast" in drawn["germany"]
+    # Ebola draws what we submitted, with the final fine-tuned model.
+    assert drawn["ebola"][1:] == [
+        "randomwalknowcast_submitted",
+        "renewal_submitted",
+        "foundation_submitted",
+        "foundation",
+    ]
     assert "Epiforecasts" in drawn["germany"]
     listed = config["nowcasts"]["models"]
     # One fine-tuned model in the Ebola figures, and the zero-shot model
     # on the random walk nowcast in every study.
-    assert "foundation_released" not in listed["ebola"]
     for models in listed.values():
         assert "foundation_zeroshot_baselinenowcast" in models
+
+
+# Ebola forecast types ----------------------------------------------------
+
+
+def _submitted() -> dict:
+    """Dummy Ebola rounds with our submissions: the walk throughout and
+    the fine-tuned model from the split."""
+    fc, obs = dummy_study("ebola", seed=2, n_samples=20)
+    split = SPLITS["ebola"]
+    walk = fc.loc[fc["model"] == "randomwalknowcast"]
+    ft = fc.loc[(fc["model"] == "foundation") & (fc["origin_date"] >= split)]
+    fc = pd.concat(
+        [
+            fc,
+            walk.assign(model="randomwalknowcast_submitted"),
+            ft.assign(model="foundation_submitted"),
+        ],
+        ignore_index=True,
+    )
+    truth = rolling_truth(obs, delay_days=DELAY["ebola"])
+    return {
+        "forecasts": fc,
+        "observations": obs,
+        "truth": truth,
+        "scores": score_forecasts(fc),
+    }
+
+
+EBOLA_ROWS = [
+    "foundation",
+    "randomwalknowcast",
+    "foundation_submitted",
+    "randomwalknowcast_submitted",
+    "foundation_zeroshot",
+]
+
+
+def _ebola_ours(data: dict):
+    shown = pick_shown(
+        data["forecasts"],
+        study="ebola",
+        split=SPLITS["ebola"],
+        national="CD",
+        seed=1,
+    )
+    with theme():
+        return ours_results(
+            data["scores"],
+            data["forecasts"],
+            data["observations"],
+            data["truth"],
+            shown,
+            study="ebola",
+            models=EBOLA_ROWS,
+            split=SPLITS["ebola"],
+        )
+
+
+def _heads(fig) -> list[str]:
+    return [
+        t.get_text()
+        for t in fig.findobj(Text)
+        if str(t.get_gid()).startswith("group:")
+    ]
+
+
+def test_the_ebola_parts_are_retrospective_and_prospective() -> None:
+    assert CHUNKS["ebola"] == ("retrospective", "prospective")
+    # Neither is held out: both are shown in every run.
+    from paperfigs.rows import HELD_OUT, shown_chunks
+
+    assert HELD_OUT["ebola"] == ()
+    for paper in (False, True):
+        assert shown_chunks("ebola", paper) == CHUNKS["ebola"]
+    assert shown_chunks("germany", False) == ("development",)
+    assert shown_chunks("germany", True) == ("test",)
+
+
+def test_ebola_rows_are_grouped_real_time_over_retrospective() -> None:
+    fig = _ebola_ours(_submitted())
+    ax = _axis(fig, "score:natural")
+    names = [t.get_text() for t in ax.get_yticklabels()]
+    n = len(EBOLA_ROWS)
+    assert names[:n] == [
+        "Fine-tuned (submitted)",
+        "Random walk nowcast (submitted)",
+        "Fine-tuned (final)",
+        "Random walk nowcast",
+        "Zero-shot (reporting triangle)",
+    ]
+    # Each part names its two groups once, real time first.
+    assert _heads(fig) == ["Real time (submitted)", "Retrospective"] * 2
+    _assert_plos(fig)
+    plt.close(fig)
+
+
+def test_ebola_fine_tuned_submitted_has_no_retrospective_scores() -> None:
+    fig = _ebola_ours(_submitted())
+    ax = _axis(fig, "score:natural")
+    bars = _bars(ax)
+    assert any(
+        ":prospective:" in g and "foundation_submitted" in g for g in bars
+    )
+    assert not any(
+        ":retrospective:" in g and g.endswith(":foundation_submitted")
+        for g in bars
+    )
+    # The walk was submitted throughout, so it has both.
+    for part in ("retrospective", "prospective"):
+        assert any(
+            f":{part}:" in g and g.endswith(":randomwalknowcast_submitted")
+            for g in bars
+        )
+    plt.close(fig)
+
+
+def test_ebola_forecasts_overlay_submitted_and_final_and_mark_starts() -> None:
+    data = _submitted()
+    fig = _ebola_ours(data)
+    lines = [
+        str(line.get_gid())
+        for ax in fig.axes
+        if str(ax.get_gid()).startswith("forecast:prospective:")
+        for line in ax.lines
+    ]
+    assert "median:foundation" in lines
+    assert "median:foundation_submitted" in lines
+    starts = {
+        str(line.get_gid())
+        for ax in fig.axes
+        if str(ax.get_gid()).startswith("forecast:")
+        for line in ax.lines
+        if str(line.get_gid()).startswith("start:")
+    }
+    # The walk's first submission is the first round, before any panel's
+    # dates; the fine-tuned model's is the split, inside them.
+    assert starts <= {
+        "start:foundation_submitted",
+        "start:randomwalknowcast_submitted",
+    }
+    plt.close(fig)
+
+
+def test_ebola_hub_ranks_real_time_rows_apart_from_retrospective() -> None:
+    data = _submitted()
+    fig = _hub("ebola", data)
+    ax = _axis(fig, "score:natural")
+    names = [t.get_text() for t in ax.get_yticklabels()]
+    retro = {
+        model_label(m, "ebola") for m in ("foundation", "randomwalknowcast")
+    }
+    first = names.index(next(n for n in names if n in retro))
+    # Every hub team and our submissions come before our final models.
+    real = {"Fine-tuned (submitted)", "Random walk nowcast (submitted)"}
+    assert real <= set(names[:first])
+    assert set(names[first : len(names) // 2]) <= retro | {
+        model_label("foundation_zeroshot_baselinenowcast")
+    }
+    assert _heads(fig)[:2] == ["Real time (submitted)", "Retrospective"]
+    plt.close(fig)

@@ -426,8 +426,8 @@ def _sent_walk(hub: Path, path: Path) -> Path:
 def test_ebola_takes_each_model_and_round_from_one_source(
     hub, tmp_path
 ) -> None:
-    # A model a round's release issued is scored on that forecast, not
-    # the backtest's, so no round's samples are pooled twice.
+    # A backtest model's retrospective forecast is the backtest's on every
+    # round; a model the backtest lacks is scored as the round issued it.
     sources = Sources(
         hub=hub,
         ebola_data=_data(tmp_path / "data"),
@@ -444,7 +444,7 @@ def test_ebola_takes_each_model_and_round_from_one_source(
         with_hub=False,
     )
     rw = fc.loc[fc["model"] == "randomwalknowcast"]
-    assert rw["value"].tolist() == [9.0]
+    assert rw["value"].tolist() == [4.0]
     renewal = fc.loc[fc["model"] == "renewal"]
     assert renewal["value"].tolist() == [5.0]
     assert set(fc.loc[fc["model"] == "team-a", "origin_date"]) == {
@@ -453,9 +453,8 @@ def test_ebola_takes_each_model_and_round_from_one_source(
 
 
 def test_ebola_scores_submitted_rounds_on_the_hub_copy(hub, tmp_path) -> None:
-    # A development run (no split): the 11-03 release feeds round 11-07,
-    # which the walk submitted, so the hub's copy replaces it under the
-    # model's name; the 10-20 release is before any issued round.
+    # The walk submitted round 11-07: the hub's copy is its own row, and
+    # the walk's retrospective row stays the backtest's on every round.
     ledger = _sent_walk(hub, tmp_path / "submissions.csv")
     sources = Sources(
         hub=hub,
@@ -472,7 +471,11 @@ def test_ebola_scores_submitted_rounds_on_the_hub_copy(hub, tmp_path) -> None:
     rw = fc.loc[fc["model"] == "randomwalknowcast"].set_index("origin_date")
     assert rw["value"].to_dict() == {
         pd.Timestamp("2026-10-20"): 4.0,
-        pd.Timestamp("2026-11-07"): 3.0,
+        pd.Timestamp("2026-11-07"): 4.0,
+    }
+    sent = fc.loc[fc["model"] == "randomwalknowcast_submitted"]
+    assert sent.set_index("origin_date")["value"].to_dict() == {
+        pd.Timestamp("2026-11-07"): 3.0
     }
     # Our hub ids are not hub models too: each forecast is scored once.
     assert "seabbs-rwnowcast" not in set(fc["model"])
@@ -484,7 +487,7 @@ def test_ebola_leaves_out_our_hub_ids_in_rounds_the_ledger_omits(
     hub, tmp_path
 ) -> None:
     # seabbs-rwnowcast also sent round 2026-10-31, which the ledger does
-    # not list: the walk stays on the backtest there, not a hub model.
+    # not list: it is neither a submission of ours nor a hub model.
     ledger = _sent_walk(hub, tmp_path / "submissions.csv")
     out = hub / "model-output" / "seabbs-rwnowcast"
     sent = pd.read_csv(out / "2026-11-07-seabbs-rwnowcast.csv")
@@ -499,11 +502,8 @@ def test_ebola_leaves_out_our_hub_ids_in_rounds_the_ledger_omits(
     )
     fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
     assert "seabbs-rwnowcast" not in set(fc["model"])
-    rw = fc.loc[fc["model"] == "randomwalknowcast"].set_index("origin_date")
-    assert rw["value"].to_dict() == {
-        pd.Timestamp("2026-10-20"): 4.0,
-        pd.Timestamp("2026-11-07"): 3.0,
-    }
+    sent = fc.loc[fc["model"] == "randomwalknowcast_submitted"]
+    assert set(sent["origin_date"]) == {pd.Timestamp("2026-11-07")}
 
 
 def test_hub_ids_are_the_ledgers_or_none(hub, tmp_path) -> None:
@@ -512,9 +512,11 @@ def test_hub_ids_are_the_ledgers_or_none(hub, tmp_path) -> None:
     assert ebola.hub_ids(None) == set()
 
 
-def test_ebola_fine_tuned_model_is_issued_only_from_its_start(
+def test_ebola_fine_tuned_final_is_the_backtest_on_every_round(
     hub, tmp_path
 ) -> None:
+    # The final checkpoint forecasts every round retrospectively; what
+    # the round released or submitted is not it.
     backtest = tmp_path / "q.csv"
     frame = pd.read_csv(_backtest_at(backtest, ["2026-11-03"]))
     frame.assign(model="foundation").to_csv(backtest, index=False)
@@ -526,17 +528,8 @@ def test_ebola_fine_tuned_model_is_issued_only_from_its_start(
             tmp_path / "r.csv.gz", {"foundation": 9.0}
         ),
     )
-    before = run_forecasts("ebola", sources=sources, source="real")
-    assert before.loc[before["model"] == "foundation", "value"].tolist() == [
-        4.0
-    ]
-    after = run_forecasts(
-        "ebola",
-        sources=sources,
-        source="real",
-        finetuned_from=pd.Timestamp("2026-11-07"),
-    )
-    assert after.loc[after["model"] == "foundation", "value"].tolist() == [9.0]
+    fc = run_forecasts("ebola", sources=sources, source="real")
+    assert fc.loc[fc["model"] == "foundation", "value"].tolist() == [4.0]
 
 
 def test_ebola_takes_its_own_models_from_the_draws_backtest(
@@ -561,7 +554,7 @@ def test_ebola_takes_its_own_models_from_the_draws_backtest(
     assert sorted(rw["sample_id"]) == [1, 2, 3, 4]
 
 
-def test_the_forecasts_step_passes_the_ledger_and_the_start() -> None:
+def test_the_forecasts_step_passes_the_ledger() -> None:
     from paperpipe.__main__ import _sources, build_parser
 
     a = build_parser().parse_args(
@@ -574,20 +567,17 @@ def test_the_forecasts_step_passes_the_ledger_and_the_start() -> None:
             "f.csv",
             "--submission-ledger",
             "s.csv",
-            "--finetuned-from",
-            "2026-12-05",
         ]
     )
     assert _sources(a).submission_ledger == Path("s.csv")
-    assert a.finetuned_from == "2026-12-05"
 
 
 def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
     hub, tmp_path
 ) -> None:
-    # No split (a development run): the fine-tuned model's backtest of
-    # round 11-07 (release 11-03) must share the round's date with the
-    # walk's issued forecast, or the two are never compared.
+    # No split: the fine-tuned model's backtest of round 11-07 (release
+    # 11-03) must share the round's date with the renewal model's issued
+    # forecast, or the two are never compared.
     backtest = tmp_path / "q.csv"
     frame = pd.read_csv(_backtest_at(backtest, ["2026-10-20", "2026-11-03"]))
     frame.assign(model="foundation").to_csv(backtest, index=False)
@@ -595,9 +585,7 @@ def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
         hub=hub,
         ebola_data=_data(tmp_path / "data"),
         ebola_backtest=backtest,
-        round_releases=_round_releases(
-            tmp_path / "r.csv.gz", {"randomwalknowcast": 9.0}
-        ),
+        round_releases=_round_releases(tmp_path / "r.csv.gz", {"renewal": 9.0}),
     )
     fc = run_forecasts("ebola", sources=sources, source="real")
     got = fc.groupby("model")["origin_date"].apply(set).to_dict()
@@ -606,4 +594,24 @@ def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
         pd.Timestamp("2026-10-20"),
         pd.Timestamp("2026-11-07"),
     }
-    assert got["randomwalknowcast"] == {pd.Timestamp("2026-11-07")}
+    assert got["renewal"] == {pd.Timestamp("2026-11-07")}
+
+
+def test_ebola_keeps_our_group_s_models_out_of_the_hub_ensemble(
+    hub, tmp_path
+) -> None:
+    team = hub / "model-output" / "team-a" / "2026-10-31-team-a.csv"
+    ours = hub / "model-output" / "epiforecasts-renewal"
+    ours.mkdir()
+    sent = pd.read_csv(team).assign(value=1000.0)
+    sent.to_csv(ours / "2026-10-31-epiforecasts-renewal.csv", index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=_backtest_at(tmp_path / "q.csv", ["2026-10-20"]),
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
+    assert "epiforecasts-renewal" not in set(fc["model"])
+    mine = fc.loc[fc["model"] == "epiforecasts_renewal_submitted"]
+    assert set(mine["value"]) == {1000.0}
+    assert 1000.0 not in set(fc.loc[fc["model"] == ENSEMBLE, "value"])

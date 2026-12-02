@@ -5,9 +5,11 @@ r"""A simulation's reported counts from its expected onsets.
 expected reports (`expectation.ReportingExpectation`), then for each
 observation draw the counts (`observation.ObservedReports`), any
 over-reporting bursts (`revisions.OverReportingBursts`) and the
-revisions (`revisions.Revisions`). `report_simulation` samples it forward
-and returns the counts in the simulator's long format, with the values
-the step adds.
+revisions (`revisions.Revisions`): reports filed under a nearby day
+(`revisions`) and over-reporting withdrawn over a segment of the series
+(`withdrawals`, `revisions.withdrawal_rates`). `report_simulation`
+samples it forward and returns the counts in the simulator's long
+format, with the values the step adds.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from numpyro import handlers
 from .effects import ReferenceFrame
 from .expectation import ReportingExpectation
 from .observation import ObservedReports, nb1_scale
-from .revisions import OverReportingBursts, Revisions
+from .revisions import OverReportingBursts, Revisions, withdrawal_rates
 
 __all__ = [
     "COUNT_COLUMNS",
@@ -136,6 +138,15 @@ def reporting_model(
             values["burst_mult"],
             values["burst_keep"],
         )
+    over = np.zeros((len(frame.place), len(frame.dates)))
+    if design.get("withdrawals", "none") == "some":
+        over = withdrawal_rates(
+            frame,
+            values["withdraw_share"],
+            values["withdraw_at"],
+            values["withdraw_span"],
+        )
+    move = values["revise_move"] if design["revisions"] == "yes" else 0.0
     for k in range(draws):
         with handlers.scope(prefix=f"draw_{k}", divider="::"):
             counts = observed(log_expected=log_expected)
@@ -144,11 +155,11 @@ def reporting_model(
                 if bursts is None
                 else bursts(counts=counts, log_expected=log_expected)
             )
-            if design["revisions"] == "yes":
+            if revising(design):
                 Revisions(
                     "revisions",
-                    values["revise_over"],
-                    values["revise_move"],
+                    over,
+                    move,
                     values["revise_keep"],
                     frame.observed,
                     reports=expected.reports,
@@ -156,6 +167,14 @@ def reporting_model(
             else:
                 reported = counts if extra is None else counts + extra
                 numpyro.deterministic("reported", reported)
+
+
+def revising(design: Mapping[str, Any]) -> bool:
+    """Whether reports are revised: `revisions` or `withdrawals`."""
+    return bool(
+        design["revisions"] == "yes"
+        or design.get("withdrawals", "none") == "some"
+    )
 
 
 def _location(place: str, age: str, multi_place: bool, multi_age: bool) -> str:
@@ -251,7 +270,7 @@ def tabulate(
     D = int(values["max_delay"])
     frames = []
     for k in range(draws):
-        if design["revisions"] == "yes":
+        if revising(design):
             revised = tr[f"draw_{k}::revisions::counts"]["value"]
             dense = np.asarray(revised)[:, :T, :T]
             g, t, r = np.nonzero(np.round(dense))

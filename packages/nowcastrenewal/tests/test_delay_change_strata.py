@@ -11,36 +11,44 @@ import pytest
 from numpyro import handlers
 from test_reporting_effects import VALUES
 
+from nowcastrenewal.components.temporal import own_pattern
 from nowcastrenewal.reporting.effects import (
+    SLOW_SETTINGS,
     ReferenceEffects,
     ReferenceFrame,
     change_kinds,
     change_path,
+    delay_pattern,
 )
 from nowcastrenewal.reporting.structure import switch_weight
 
 MAX_DELAY, N_DAYS, FIRST, G = 8, 70, "2026-01-05", 3
 
 
+KNOTS = [
+    [0.0, 0.2, -0.1, 0.3, 0.1, 0.0, 0.2, -0.2, 0.1, 0.0, 0.1, 0.0],
+    [0.1, -0.2, 0.0, 0.2, -0.1, 0.3, 0.0, 0.1, -0.2, 0.2, 0.0, 0.1],
+    [-0.1, 0.0, 0.3, -0.2, 0.0, 0.1, 0.2, 0.0, 0.1, -0.1, 0.2, 0.0],
+]
+
+
 def _values(**kw: Any) -> dict[str, Any]:
     own = {
-        "own_change": ["drift", "drift", "drift"],
-        "own_drift": [0.6, -0.6, 0.0],
-        "own_step": [0.5, 0.5, 0.5],
-        "own_step_at": [0.3, 0.5, 0.7],
-        "own_periodic": [0.2, 0.2, 0.2],
-        "own_periodic_weeks": [3.0, 4.0, 5.0],
-        "own_smooth_amp": [0.2, 0.2, 0.2],
-        "own_smooth_period": [30.0, 30.0, 30.0],
-        "own_smooth_phase": [0.0, 1.0, 2.0],
-        "own_slow_at": [0.5, 0.5, 0.5],
-        "own_slow_weeks": [1, 1, 1],
-        "own_slow_mult": [2.0, 2.0, 2.0],
+        "delay_own_change": ["trend", "trend", "trend"],
+        "delay_own_trend": [0.6, -0.6, 0.0],
+        "delay_own_smooth": KNOTS,
+        "delay_own_smooth_phase": [0.0, 2.0, 4.0],
+        "delay_own_step_at": [[0.3], [0.5], [0.7]],
+        "delay_own_step_size": [[0.5], [0.5], [0.5]],
+        "delay_own_periodic": [0.2, 0.2, 0.2],
+        "delay_own_period": [21.0, 28.0, 35.0],
+        "delay_own_phase": [0.0, 1.0, 2.0],
+        "delay_own_slow_at": [0.5, 0.5, 0.5],
+        "delay_own_slow_weeks": [1, 1, 1],
+        "delay_own_slow_mult": [2.0, 2.0, 2.0],
         "delay_change_rho": 0.6,
         "delay_switch_at": 0.5,
         "delay_switch_days": 7.0,
-        "delay_change_second": "none",
-        "walk_sd": 0.1,
     }
     return {**VALUES, "weeks": N_DAYS // 7, **own, **kw}
 
@@ -49,15 +57,20 @@ def _design(**kw: str) -> dict[str, str]:
     base = {
         "delay_form": "parametric",
         "delay_family": "lognormal",
-        "delay_change": "drift",
+        "delay_change": "trend",
         "shocks": "none",
         "delay_places": "shared",
         "delay_dow": "no",
         "delay_change_strata": "shared",
         "delay_change_switch": "none",
-        "delay_change_combine": "single",
     }
     return {**base, **kw}
+
+
+def _own(v: dict[str, Any], g: int) -> dict[str, Any]:
+    """Stratum `g`'s own change values, unprefixed."""
+    _, own = own_pattern(v, "delay_own_", g, SLOW_SETTINGS)
+    return {**own, "weeks": v["weeks"]}
 
 
 def _frame() -> ReferenceFrame:
@@ -84,17 +97,16 @@ def test_shared_strata_change_together() -> None:
     mu, tr = _mu(_design(), _values())
     assert np.allclose(mu, mu[:1])
     assert np.ptp(mu[0]) > 0
-    assert "ref::change::walk" not in tr
+    assert not any("walk" in k for k in tr)
 
 
 def test_independent_strata_each_follow_their_own_kind() -> None:
-    # One stratum steps, one is static, one drifts.
-    v = _values(own_change=["step", "static", "drift"])
+    # One stratum steps, one is static, one has a trend.
+    v = _values(delay_own_change=["steps", "static", "trend"])
     mu, _ = _mu(_design(delay_change_strata="independent"), v)
     frame = _frame()
-    for g, kinds in enumerate(v["own_change"]):
-        own = {k[4:]: v[k][g] for k in v if k.startswith("own_")}
-        want = change_path(frame, [kinds], {**v, **own}, 1.0)
+    for g, kinds in enumerate(v["delay_own_change"]):
+        want = change_path(frame, [kinds], _own(v, g), 1.0)
         got = mu[g] - mu[g].mean()
         # Centred jointly, so each stratum's own path up to a constant.
         np.testing.assert_allclose(got, _centred(want), atol=1e-6)
@@ -107,17 +119,15 @@ def test_related_strata_share_part_of_the_change() -> None:
     v = _values()
     mu, _ = _mu(_design(delay_change_strata="related"), v)
     frame = _frame()
-    shared = change_path(frame, ["drift"], v, 1.0)
+    shared = change_path(frame, ["trend"], delay_pattern(v), 1.0)
     rho = v["delay_change_rho"]
     for g in range(G):
-        own = change_path(
-            frame, ["drift"], {**v, "drift": v["own_drift"][g]}, 1
-        )
+        own = change_path(frame, ["trend"], _own(v, g), 1)
         want = rho * shared + (1 - rho) * own
         np.testing.assert_allclose(
             mu[g] - mu[g].mean(), _centred(want), atol=1e-6
         )
-    # Not identical: each stratum's drift is ordered as its own.
+    # Not identical: each stratum's trend is ordered as its own.
     assert not np.allclose(mu, mu[:1])
     slopes = np.polyfit(np.arange(N_DAYS), mu.T, 1)[0]
     assert slopes[0] > slopes[2] > slopes[1]
@@ -125,13 +135,10 @@ def test_related_strata_share_part_of_the_change() -> None:
 
 def test_related_strata_correlate_more_than_independent_ones() -> None:
     def spread(relation: str) -> float:
-        v = _values(own_change=["walk"] * G, delay_change_rho=0.9)
-        design = _design(delay_change="walk", delay_change_strata=relation)
-        out = []
-        for seed in range(20):
-            mu, _ = _mu(design, v, seed)
-            out.append(np.mean(np.std(mu, axis=0)))
-        return float(np.mean(out))
+        v = _values(delay_own_change=["smooth"] * G, delay_change_rho=0.9)
+        design = _design(delay_change="smooth", delay_change_strata=relation)
+        mu, _ = _mu(design, v)
+        return float(np.mean(np.std(mu, axis=0)))
 
     assert spread("related") < spread("independent")
 
@@ -144,7 +151,8 @@ def test_strata_switch_between_shared_and_own(switch: str) -> None:
     )
     mu, _ = _mu(design, v)
     gap = np.ptp(mu, axis=0)
-    early, late = gap[:21], gap[-21:]
+    # Day 0 is left out: every trend starts at 0, so strata meet there.
+    early, late = gap[1:21], gap[-21:]
     if switch == "diverge":
         assert early.max() < 1e-3 < late.min()
     else:
@@ -163,32 +171,38 @@ def test_switch_weight_is_centred_where_drawn() -> None:
     assert np.all(switch_weight(frame, "none", 0.5, 14.0) == 1)
 
 
-def test_two_kinds_combine() -> None:
-    v = _values(delay_change_second="step")
-    design = _design(delay_change_combine="combined")
-    assert change_kinds(design, v) == ("drift", "step")
-    assert change_kinds(_design(), v) == ("drift",)
+def test_components_combine() -> None:
+    design = _design(delay_change="trend+steps")
+    assert change_kinds(design) == ("trend", "steps")
+    assert change_kinds(_design(delay_change="static")) == ()
+    v = _values()
     mu, _ = _mu(design, v)
     frame = _frame()
-    want = change_path(frame, ["drift"], v, 1) + change_path(
-        frame, ["step"], v, 1
+    shared = delay_pattern(v)
+    want = change_path(frame, ["trend"], shared, 1) + change_path(
+        frame, ["steps"], shared, 1
     )
     np.testing.assert_allclose(mu[0] - mu[0].mean(), _centred(want), atol=1e-6)
     # Own changes combine too.
-    v = _values(own_change=["drift+step", "static", "walk+periodic"])
-    mu, tr = _mu(_design(delay_change_strata="independent"), v)
-    assert tr["ref::change::walk"]["value"].shape[0] == G
+    v = _values(delay_own_change=["trend+steps", "static", "smooth+periodic"])
+    mu, _ = _mu(_design(delay_change_strata="independent"), v)
     assert np.ptp(mu[1]) == pytest.approx(0, abs=1e-6)
+    for g in (0, 2):
+        kinds = v["delay_own_change"][g].split("+")
+        want = change_path(frame, kinds, _own(v, g), 1.0)
+        np.testing.assert_allclose(
+            mu[g] - mu[g].mean(), _centred(want), atol=1e-6
+        )
 
 
-def test_own_walks_are_reproducible_and_differ_by_stratum() -> None:
-    v = _values(own_change=["walk"] * G)
-    design = _design(delay_change="walk", delay_change_strata="independent")
+def test_own_smooth_patterns_are_fixed_and_differ_by_stratum() -> None:
+    """A stratum's smooth variation is its own drawn knots and phase, not
+    a sample site, so it is the same under any key."""
+    v = _values(delay_own_change=["smooth"] * G)
+    design = _design(delay_change="smooth", delay_change_strata="independent")
     a, _ = _mu(design, v, seed=4)
-    b, _ = _mu(design, v, seed=4)
-    c, _ = _mu(design, v, seed=5)
-    np.testing.assert_array_equal(a, b)
-    assert not np.allclose(a, c)
+    b, _ = _mu(design, v, seed=5)
+    np.testing.assert_allclose(a, b)
     assert not np.allclose(a[0], a[1])
 
 

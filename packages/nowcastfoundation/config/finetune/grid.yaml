@@ -44,16 +44,14 @@ floors:
 # exceed a stratum's population (without variants) is a simulator test.
 shares:
   controlled: 0.5      # early outbreaks brought towards R = 1
-  drift: 0.3           # non-endemic settings with a slow drift in R
   reactive: 0.4        # shifts that react to effective R (fewer spikes)
-  weekday_pattern: 0.5  # weekday effects with a structured pattern, not free
+  weekday_pattern: 0.6  # weekday effects with a structured pattern, not free
   weekday_pattern_part: 0.5 # each part of a structured pattern
   shift_up: 0.5        # non-reactive shifts that raise R
   mixing_switch_on: 0.5
   delay_counts_longer: 0.65 # delays longer, not shorter, when counts are high
   ascertainment_counts_lower: 0.6 # ascertainment lower, not higher, at peaks
 rates:
-  shifts: 0.7          # shifts in R per simulation (half have none)
   extra_waves: 0.5     # multi-wave: waves beyond 2
   variants_per_year: 1.5 # immune-escape variants (none in early outbreaks)
 counts:
@@ -81,11 +79,11 @@ counts:
 # How aggregates relate to their strata in training blocks (the trainer's
 # parents, finetune.country_counts): the exact sum, the sum less an
 # unallocated share reported only at the parent (cases of unknown place or
-# age), or a parent reported later than its children. Weights as factors.
+# age). None of our data report a parent later than its children, so no
+# parent is. Weights as factors.
 aggregation:
-  parents: {exact: 1, unallocated: 1, late_parent: 1}
+  parents: {exact: 1, unallocated: 1}
   unallocated_share: unallocated_share
-  parent_lag_days: parent_lag_days
 # Each factor's layer: strata (how many, how they nest and interact, and
 # how settings vary across them), infections, observation, delays or
 # reporting.
@@ -108,47 +106,83 @@ factor_layers:
   observation: observation
   delay_family: delays
   delay_form: delays
-  delay_change: delays
   delay_dow: delays
   reference_dow: reporting
   report_dow: reporting
   report_days: reporting
   shocks: reporting
   revisions: reporting
+  withdrawals: reporting
   delay_jitter: delays
   report_cap: reporting
   report_stop: reporting
   delay_strata_noise: delays
   delay_change_strata: strata
   delay_change_switch: delays
-  delay_change_combine: delays
   delay_counts: delays
   bursts: reporting
-  ascertainment_change: observation
   ascertainment_change_strata: strata
   ascertainment_change_switch: observation
+  incubation_change_strata: strata
+  incubation_change_switch: observation
   ascertainment_counts: observation
-  ascertainment_noise: observation
 # Structured weekday patterns: with `weekday_pattern`, a sim's reference
 # and report weekday effects each take a pattern drawn from these parts
 # (each in with `weekday_pattern_part`, at least one; which days and the
 # sizes drawn), scaled to unit sd, plus `weekday_noise` of free standard
 # normal noise, times their drawn sd; the other sims keep free profiles.
-# weekend_dip: Saturday, Sunday or both low; first_day_catch_up: the first
-# day after the low days (Monday without a dip) high; friday_surge: Friday
+# weekend_dip: Saturday, Sunday, both, Sunday and Monday, or Monday
+# low; first_day_catch_up: the first
+# day after the low days, read round the week, high; friday_surge: Friday
 # high; quiet_day: one day low; weekdays_high: Monday to Friday above the
-# weekend.
+# weekend; monday_dip: Sunday and Monday low, as German reports and
+# reference dates.
 weekday_patterns:
   - weekend_dip
+  - monday_dip
   - first_day_catch_up
   - friday_surge
   - quiet_day
   - weekdays_high
 weekday_noise: 0.3
 constants:
-  walk_ar: 0.7         # pull of the weekly log R walk back to R = 1
   expected_scale: 1000
   burst_keep_max: 7    # the most days an over-reporting burst stands
+# How R, ascertainment, the infection-to-reference delay (`incubation`)
+# and the reporting delay change over time: one menu for all four
+# (`components.temporal`) of a trend, smooth variation (an AR(1) on knots
+# a week apart at a drawn phase, `knot_phase`, with time scale
+# `smooth_days`, read through a 5-day kernel), steps on drawn days
+# (`step_at`; one plus a Poisson of mean `extra_steps`) and a periodic
+# term (`period`, `phase`). Each component is on independently with its
+# chance, so a process is fixed when none is on and any combination can
+# occur, steps with smooth variation included; the shares of the
+# combinations sum to one (`draws.temporal_shares`). Each process has its
+# own scales (`{process}_trend`, `_smooth_sd`, `_step`, `_periodic`). For
+# R the trend is the slow fall `r_drift` (none in endemic outbreaks,
+# which always vary smoothly, their walk around R = 1), the steps are the
+# shifts (`shift_*`, some reacting to the effective R, so they act in the
+# renewal), and the periodic term is the `oscillating` trajectory, so its
+# chance is 0. The reporting delay adds a slowdown (longer delays for a
+# few weeks). Fixed outside endemic outbreaks: R 25%, ascertainment 57%,
+# the infection-to-reference delay 69% and the reporting delay 40%.
+# Strata share a process's pattern, mix it with their own or follow
+# their own (`*_change_strata`; R's places by `place_rt`).
+temporal:
+  extra_steps: 0.4
+  rt:
+    chance: {trend: 0.3, smooth: 0.3, steps: 0.5, periodic: 0.0}
+  ascertainment:
+    chance: {trend: 0.1, smooth: 0.25, steps: 0.08, periodic: 0.08}
+  incubation:
+    chance: {trend: 0.1, smooth: 0.15, steps: 0.05, periodic: 0.05}
+  delay:
+    chance:
+      trend: 0.15
+      smooth: 0.35
+      steps: 0.1
+      periodic: 0.1
+      slowdown: 0.1
 factors:
   gt_family:
     gamma: 1
@@ -158,7 +192,9 @@ factors:
     lognormal: 1
   # Common shapes first: R settling slowly from 1.3-2.5 to
   # about 1 over weeks to months (controlled) in a quarter, and R
-  # oscillating around 1 in a sixth.
+  # oscillating around 1 in a sixth. A decline and then renewed growth
+  # (`fall_rise`) is twice the other shapes' weight, as forecasts after a
+  # trough were the fine-tuned model's weakest.
   trajectory:
     controlled: 3
     oscillating: 2
@@ -167,7 +203,7 @@ factors:
     flat: 1
     rise_fall_sharp: 1
     rise_fall_gradual: 1
-    fall_rise: 1
+    fall_rise: 2
     multi_wave: 1
   # Heavy-tailed families first: a short median with a long tail, as
   # Germany's 3 d median and 69 d 99th centile; exponential tails are thin.
@@ -181,17 +217,18 @@ factors:
     both: 1
   # Weekday effects on counts by reference date in two thirds, as most
   # daily surveillance shows one (BDBV and German daily counts both do);
-  # on the delay by reference weekday in a third, and on reports (daily
-  # reporting only) in half.
+  # on the delay by reference weekday in half, as Germany's range in its
+  # early-delay share sits at the sims' 95th centile; and on reports
+  # (daily reporting only) in two thirds, as Germany's.
   reference_dow:
     'no': 1
     'yes': 2
   delay_dow:
-    'no': 2
+    'no': 1
     'yes': 1
   report_dow:
     'no': 1
-    'yes': 1
+    'yes': 2
   observation:
     negbin1d: 4
     poisson: 1
@@ -246,16 +283,8 @@ factors:
     early: 5
     endemic: 7
     established: 8
-  delay_change:
-    static: 4
-    drift: 1
-    smooth: 1
-    step: 1
-    periodic: 1
-    walk: 1
-    slowdown: 1
   # Report days: every day in 45% (with a report-date weekday
-  # effect in half of these, `report_dow`), Monday to Friday in a quarter,
+  # effect in two thirds of these, `report_dow`), Monday to Friday in a quarter,
   # two or three fixed days a week in 15% (drawn from Monday to Friday) and
   # one day a week in 15% (any day), as BDBV's weekly releases of daily
   # onsets.
@@ -264,9 +293,25 @@ factors:
     weekdays: 5
     fixed_days: 3
     weekly: 3
+  # Revisions that file a few percent of reports under a nearby day and
+  # move them back later, in 30% of sims.
   revisions:
     'no': 7
     'yes': 3
+  # Over-reporting withdrawn later: none in half of sims; in the other
+  # half each stratum withdraws a share of its first reports
+  # (`withdraw_share`, mostly a few percent, tens of percent in some) over
+  # a segment of its observed days whose length (a share of them) and
+  # place are drawn (`withdraw_span`, `withdraw_at`), so it is tied to no
+  # weekday and mostly covers most of the series, after about one to
+  # five weeks (`revise_keep`). German hospitalisations in
+  # development (22 Nov 2021 to 9 Feb 2022) withdraw a median 1.6% of
+  # first reports by state and age (75% of strata above 1%), with Bremen
+  # 27% overall and 22-51% a week for five weeks; BDBV's vintages
+  # withdraw 0.5-2.5% in its main provinces (7.8% in one small one).
+  withdrawals:
+    none: 1
+    some: 1
   observation_strata:
     shared: 1
     pooled: 1
@@ -275,9 +320,11 @@ factors:
     shared: 1
     pooled: 1
     independent: 1
-  # Week-to-week jitter of every delay parameter (location and scale, or
-  # a non-parametric delay's level and shape), on top of the other delay
-  # settings, with no trend, in a third of sims.
+  # Noise over time on the delay's spread (its scale, or a non-parametric
+  # delay's shape) in a third of sims: daily noise smoothed over
+  # `noise_days`, so it moves a little every day and never jumps on a
+  # fixed weekday. The delay's location moves over time by the shared
+  # menu (`temporal`) alone.
   delay_jitter:
     'no': 2
     'yes': 1
@@ -292,37 +339,34 @@ factors:
   report_stop:
     'no': 9
     'yes': 1
-  # Noise on every delay parameter by stratum: static (`strata`), week to
-  # week in each stratum (`strata_time`) or both, on top of the week-to-
-  # week noise shared by all strata (`delay_jitter`); none in half.
+  # Noise on the delay by stratum: static on every parameter
+  # (`strata`), smooth over time on the spread in each stratum
+  # (`strata_time`) or both, on top of `delay_jitter`; none in half.
+  # Strata's locations differ over time by `delay_change_strata`.
   delay_strata_noise:
     none: 3
     strata: 1
     strata_time: 1
     both: 1
-  # How strata's delay changes relate: one change for all (`shared`), the
-  # shared change mixed with each stratum's own of the same kind
-  # (`related`, a share `delay_change_rho` shared), or each stratum's own
-  # change of a kind it draws (`independent`), so one place's delays can
-  # lengthen while the others stay the same.
+  # How strata's delay changes relate: one pattern for all (`shared`),
+  # the shared pattern mixed with each stratum's own of the same
+  # components (`related`, a share `delay_change_rho` shared), or each
+  # stratum's own pattern of components it draws (`independent`), so one
+  # place's delays can lengthen while the others stay the same. Related
+  # or independent strata follow the shared pattern until a switch and
+  # then their own (`diverge`), or the reverse (`converge`). The same for
+  # ascertainment and the infection-to-reference delay.
   delay_change_strata:
     shared: 4
     related: 2
     independent: 1
-  # Related or independent strata follow the shared change until a
-  # switch and then their own (`diverge`), or the reverse (`converge`).
   delay_change_switch:
     none: 3
     diverge: 1
     converge: 1
-  # A second kind of delay change added to the first (as drift and step,
-  # or walk and periodic) in a quarter of sims with a change.
-  delay_change_combine:
-    single: 3
-    combined: 1
   # The delay's location linear in the stratum's log expected counts by
   # reference date (not its infections): one slope for all strata, a
-  # static slope by stratum, or one that also moves week to week. Longer
+  # static slope by stratum, or one that also moves smoothly over time. Longer
   # delays when counts are high (reporting strain) in about two thirds,
   # shorter (more attention in a surge) in the rest, as the German states
   # show both.
@@ -335,22 +379,13 @@ factors:
   # 2022: for a few days to two weeks of reference dates in one stratum
   # (rarely more, or more bursts), the first report is 1.5 to 7 times
   # the final count and the excess is withdrawn 1 to 7 days later. The
-  # slow revisions (`revisions`) are separate.
+  # sustained withdrawals (`withdrawals`) and the revisions (`revisions`)
+  # are separate; bursts add the short, large first reports they lack.
   bursts:
     none: 19
     'yes': 1
-  # Ascertainment that changes over time on the logit scale, on top of
-  # each stratum's drawn ascertainment (static in half of sims), as
-  # testing or attention changes: a drift, a step, a periodic or smooth
-  # cycle, or a weekly walk.
-  ascertainment_change:
-    static: 5
-    drift: 1
-    step: 1
-    periodic: 1
-    smooth: 1
-    walk: 1
-  # How strata's ascertainment changes relate, as for the delay change.
+  # How strata's ascertainment and infection-to-reference delay changes
+  # relate, as for the delay change.
   ascertainment_change_strata:
     shared: 4
     related: 2
@@ -359,22 +394,22 @@ factors:
     none: 3
     diverge: 1
     converge: 1
+  incubation_change_strata:
+    shared: 4
+    related: 2
+    independent: 1
+  incubation_change_switch:
+    none: 3
+    diverge: 1
+    converge: 1
   # Ascertainment linear in the stratum's log expected counts by
   # reference date: lower at peaks as testing saturates (60% of slopes,
   # `ascertainment_counts_lower`) or higher with more attention.
   ascertainment_counts:
-    none: 3
+    none: 9
     shared: 1
     strata: 1
     strata_time: 1
-  # Noise on ascertainment's logit by week, by stratum, by stratum and
-  # week, or all three.
-  ascertainment_noise:
-    none: 4
-    time: 1
-    strata: 1
-    strata_time: 1
-    all: 1
 distributions:
   quiet:
     dist: beta
@@ -689,12 +724,12 @@ distributions:
     scale: 0.3
     layer: strata
     why: pooled strata within about x0.5 to x2 of the shared value
-  ascertainment_drift:
+  ascertainment_trend:
     dist: lognormal
     median: 0.5
     sdlog: 0.5
     layer: observation
-    why: ascertainment's log odds drift by 0.2 to 1.1 (5-95%) over the series, about x1.2 to x3 in the odds
+    why: ascertainment's log odds move by 0.2 to 1.1 (5-95%) over the series, about x1.2 to x3 in the odds
   ascertainment_step:
     dist: lognormal
     median: 0.5
@@ -707,18 +742,12 @@ distributions:
     sdlog: 0.5
     layer: observation
     why: a periodic change of 0.13 to 0.7 (5-95%) in ascertainment's log odds
-  ascertainment_smooth_amp:
+  ascertainment_smooth_sd:
     dist: lognormal
-    median: 0.3
+    median: 0.2
     sdlog: 0.5
     layer: observation
-    why: a smooth cycle of 0.13 to 0.7 (5-95%) in ascertainment's log odds
-  ascertainment_walk_sd:
-    dist: lognormal
-    median: 0.1
-    sdlog: 0.4
-    layer: observation
-    why: a weekly walk of ascertainment's log odds with steps of about 0.05 to 0.2
+    why: ascertainment's log odds vary smoothly with an sd of 0.09 to 0.45 (5-95%), as the weekly walk (0.1 a week) and noise by time (0.15) it replaces
   ascertainment_counts_slope:
     dist: lognormal
     median: 0.15
@@ -731,12 +760,6 @@ distributions:
     sdlog: 0.4
     layer: strata
     why: strata's slopes of ascertainment on their counts within about x0.6 to x1.7 of the shared slope
-  ascertainment_noise_sd:
-    dist: lognormal
-    median: 0.15
-    sdlog: 0.5
-    layer: observation
-    why: noise on ascertainment's log odds of about 0.07 to 0.35 (5-95%) in each layer
   ascertainment:
     dist: beta
     a: 1.8
@@ -761,48 +784,36 @@ distributions:
     scale: 0.075
     layer: delays
     why: small day-to-day hazard noise
-  drift:
+  delay_trend:
     dist: lognormal
     median: 0.2
     sdlog: 0.42
     layer: delays
-    why: a drift of 10% to 40% in the delay over the outbreak
-  step:
+    why: a trend of 10% to 40% in the delay over the outbreak
+  delay_step:
     dist: lognormal
     median: 0.32
     sdlog: 0.28
     layer: delays
     why: a step of 20% to 50% in the delay
-  periodic:
+  delay_periodic:
     dist: lognormal
     median: 0.2
     sdlog: 0.42
     layer: delays
     why: a periodic delay change of 10% to 40%
-  periodic_weeks:
+  delay_smooth_sd:
     dist: lognormal
-    median: 7.0
-    sdlog: 0.33
+    median: 0.12
+    sdlog: 0.5
     layer: delays
-    why: a period of 4 to 12 weeks
-  walk_sd:
-    dist: lognormal
-    median: 0.055
-    sdlog: 0.37
-    layer: delays
-    why: a weekly delay walk of 3% to 10%
+    why: the mean delay varies smoothly with an sd of 5% to 27% (5-95%), as the weekly walk (3-10% a week) and noise by time (4-23%) it replaces
   slow_mult:
     dist: lognormal
     median: 2.1
     sdlog: 0.21
     layer: delays
     why: a slowdown of x1.5 to x3 on the mean delay
-  walk_r_step:
-    dist: normal
-    mean: 0.0
-    sd: 0.1
-    layer: delays
-    why: endemic log R moves by about 0.1 a week around R = 1
   delay_mean:
     dist: lognormal
     median: 7.0
@@ -839,24 +850,6 @@ distributions:
     sdlog: 0.45
     layer: strata
     why: places' delays differ by up to about x2
-  walk_step:
-    dist: normal
-    mean: 0.0
-    sd: 1.0
-    layer: delays
-    why: the delay walk's weekly steps, scaled by walk_sd
-  smooth_amp:
-    dist: lognormal
-    median: 0.3
-    sdlog: 0.5
-    layer: delays
-    why: a smooth cycle of the mean delay by about x1.1 to x2
-  smooth_period:
-    dist: gamma
-    mean: 120.0
-    sd: 60.0
-    layer: delays
-    why: delay cycles of about 1 to 8 months
   step_at:
     dist: beta
     a: 3.0
@@ -864,7 +857,49 @@ distributions:
     lower: 0.0
     upper: 1.0
     layer: delays
-    why: a step in the delay away from the ends
+    why: a step on a drawn day, away from the ends
+  knot_phase:
+    dist: uniform
+    lower: 0.0
+    upper: 7.0
+    layer: delays
+    why: smooth variation's weekly knots fall on any day of the week
+  smooth_days:
+    dist: lognormal
+    median: 28.0
+    sdlog: 0.5
+    layer: delays
+    why: smooth variation's time scale of about 2 to 9 weeks (5-95%), its knots' AR(1) coefficient exp(-7 / days)
+  rt_smooth_sd:
+    dist: lognormal
+    median: 0.12
+    sdlog: 0.4
+    layer: infections
+    why: log R varies smoothly with an sd of 0.06 to 0.23 (5-95%), as the endemic weekly walk (about 0.14) it replaces
+  incubation_trend:
+    dist: lognormal
+    median: 0.15
+    sdlog: 0.5
+    layer: observation
+    why: a trend of about 7% to 35% in the mean infection-to-reference delay over the series
+  incubation_smooth_sd:
+    dist: lognormal
+    median: 0.1
+    sdlog: 0.5
+    layer: observation
+    why: the mean infection-to-reference delay varies smoothly with an sd of 4% to 23% (5-95%)
+  incubation_step:
+    dist: lognormal
+    median: 0.2
+    sdlog: 0.4
+    layer: observation
+    why: a step of about 10% to 40% in the mean infection-to-reference delay, as a change in testing or admission policy
+  incubation_periodic:
+    dist: lognormal
+    median: 0.1
+    sdlog: 0.5
+    layer: observation
+    why: a periodic change of 4% to 23% in the mean infection-to-reference delay
   slow_at:
     dist: beta
     a: 4.0
@@ -881,10 +916,10 @@ distributions:
     why: a backlog of x2 to x5 on the mean delay
   dow_sd:
     dist: lognormal
-    median: 0.3
-    sdlog: 0.5
+    median: 0.4
+    sdlog: 0.6
     layer: reporting
-    why: weekday effects on reports with a log weekday profile sd of 0.13-0.69 (5-95%), German-strength (0.3-0.4, German hospitalisations by place and age median 0.38) common and BDBV-mild (daily onsets 0.13) kept
+    why: weekday effects on reports with a log weekday profile sd of 0.15-1.07 (5-95%); realised report sd is about 0.9 times it, so Germany's 0.50 (by place and age) sits at the 71st centile and Berlin's 1.0 at the 95th, and BDBV-mild (daily onsets 0.13) is kept
   reference_dow_sd:
     dist: lognormal
     median: 0.3
@@ -916,19 +951,19 @@ distributions:
     median: 0.1
     sdlog: 0.5
     layer: delays
-    why: week-to-week jitter of the delay's parameters of about 4% to 23% (5-95%) on their log scale
+    why: noise over time on the delay's parameters of about 4% to 23% (5-95%) on their log scale
   delay_strata_sd:
     dist: lognormal
     median: 0.1
     sdlog: 0.5
     layer: delays
-    why: each stratum's static noise on the delay's parameters of about 4% to 23% (5-95%) on their log scale, as the week-to-week jitter
+    why: each stratum's static noise on the delay's parameters of about 4% to 23% (5-95%) on their log scale, as the noise over time
   delay_strata_jitter_sd:
     dist: lognormal
     median: 0.07
     sdlog: 0.5
     layer: delays
-    why: each stratum's own week-to-week noise on the delay's parameters of about 3% to 16% (5-95%) on their log scale
+    why: each stratum's own noise over time on the delay's parameters of about 3% to 16% (5-95%) on their log scale
   delay_change_rho:
     dist: beta
     a: 2.0
@@ -977,12 +1012,36 @@ distributions:
     upper: 1.0
     layer: reporting
     why: shocks away from the ends
-  revise_over:
-    dist: lognormal
-    median: 0.017
-    sdlog: 1.0
+  withdraw_share:
+    dist: beta
+    a: 0.5
+    b: 6.0
+    lower: 0.0
+    upper: 1.0
     layer: reporting
-    why: a few percent of counts reported in error (0.33% to 8.8%, 5-95%); a steady high rate across a stratum is rare (above 0.2 in about 1 in 150 strata), as large over-reporting is the bursts'
+    why: the share of first reports withdrawn over a segment, median 3.9% and up to 28% (95%), above 30% in about 1 in 25 (as Bremen's 22-51% a week); most German strata and BDBV withdraw a few percent
+  withdraw_at:
+    dist: beta
+    a: 1.0
+    b: 1.0
+    lower: 0.0
+    upper: 1.0
+    layer: reporting
+    why: a withdrawal segment may sit anywhere it fits in the series, to its last observed day
+  withdraw_span:
+    dist: beta
+    a: 1.0
+    b: 0.6
+    lower: 0.0
+    upper: 1.0
+    layer: reporting
+    why: the segment's share of the observed days, median 69%, over 90% in a quarter of sims (German strata withdraw a few percent over the whole series) and under 20% in 1 in 8 (as Bremen's five weeks)
+  noise_days:
+    dist: lognormal
+    median: 7.0
+    sdlog: 0.4
+    layer: observation
+    why: noise by time moves over days to weeks, the sd of its smoothing kernel about 3.6 to 13.5 days (5-95%)
   burst_at:
     dist: beta
     a: 2.0
@@ -1019,9 +1078,3 @@ distributions:
     upper: 1
     layer: strata
     why: about 5% to 35% of a parent's cases with no place or age
-  parent_lag_days:
-    dist: lognormal
-    median: 7
-    sdlog: 0.4
-    layer: strata
-    why: a parent reported about 3 to 15 days after its children

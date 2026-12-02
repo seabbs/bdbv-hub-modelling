@@ -28,22 +28,21 @@ DAYS = (*DAYS, "Sunday")
 
 VALUES: dict[str, Any] = {
     "weeks": 5,
-    "step_at": 0.5,
-    "periodic_weeks": 3.0,
-    "delay_walk": [0.0, 0.2, -0.1, 0.3, 0.1, 0.0],
-    "smooth_period": 10.0,
-    "smooth_phase": 0.3,
+    "delay_trend": 0.3,
+    "delay_smooth": [0.0, 0.2, -0.1, 0.3, 0.1, 0.0],
+    "delay_smooth_phase": 2.0,
+    "delay_step_at": [0.5],
+    "delay_step_size": [0.2],
+    "delay_periodic": 0.25,
+    "delay_period": 21.0,
+    "delay_phase": 0.3,
     "shock_places": [2, 1],
     "shock_at": [0.3, 0.7],
     "shock_weeks": [1, 2],
     "shock_mult": [2.0, 1.4],
-    "slow_at": 0.55,
-    "slow_weeks": 1,
-    "slow_mult": 1.5,
-    "drift": 0.3,
-    "step": 0.2,
-    "periodic": 0.25,
-    "smooth_amp": 0.2,
+    "delay_slow_at": 0.55,
+    "delay_slow_weeks": 1,
+    "delay_slow_mult": 1.5,
     "delay_place_sd": 0.2,
     "delay_age_sd": 0.1,
     "delay_dow_sd": 0.15,
@@ -72,7 +71,7 @@ CASES: list[dict[str, Any]] = [
     {
         "design": _design(
             delay_form="hybrid",
-            delay_change="drift",
+            delay_change="trend",
             shocks="backlog",
             delay_places="independent",
             delay_dow="yes",
@@ -82,7 +81,7 @@ CASES: list[dict[str, Any]] = [
     },
     {
         "design": _design(
-            delay_family="gamma", delay_change="step", delay_dow="yes"
+            delay_family="gamma", delay_change="steps", delay_dow="yes"
         ),
         "n_places": 3,
         "n_ages": 1,
@@ -90,7 +89,7 @@ CASES: list[dict[str, Any]] = [
     {
         "design": _design(
             delay_form="non_parametric",
-            delay_change="walk",
+            delay_change="smooth",
             delay_places="shifted",
             delay_dow="yes",
         ),
@@ -110,7 +109,7 @@ CASES: list[dict[str, Any]] = [
         "design": _design(
             delay_form="hybrid",
             delay_family="gamma",
-            delay_change="smooth",
+            delay_change="trend+periodic",
             shocks="backlog",
         ),
         "n_places": 2,
@@ -130,7 +129,7 @@ CASES: list[dict[str, Any]] = [
 CASES += [
     # Long window: ages and a shared weekday effect, places shared.
     {
-        "design": _design(delay_change="drift", delay_dow="yes"),
+        "design": _design(delay_change="trend", delay_dow="yes"),
         "n_places": 3,
         "n_ages": 2,
         "max_delay": 28,
@@ -139,7 +138,7 @@ CASES += [
     {
         "design": _design(
             delay_family="gamma",
-            delay_change="step",
+            delay_change="steps",
             delay_places="independent",
         ),
         "n_places": 2,
@@ -151,7 +150,7 @@ CASES += [
         "design": _design(
             delay_form="hybrid",
             delay_family="exponential",
-            delay_change="walk",
+            delay_change="smooth",
             delay_places="shifted",
             delay_dow="yes",
         ),

@@ -307,25 +307,22 @@ def _ebola_forecasts(
     with_hub: bool,
     before: pd.Timestamp | None = None,
     split: pd.Timestamp | None = None,
-    finetuned_from: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """Return our models' forecasts of each round and the hub's.
 
     The release backtest's table holds our models' forecasts from every
     past release, the stored fits' among them; `ebola_extra` adds further
-    models' samples in its layout. Where a round issued a model's
-    forecast, that is the one scored: the hub's copy of what the round
-    submitted, named by the model the ledger says went out, and the
-    round's release for the rest. The backtest gives the rounds before
-    the first issued round, the models no round issues, and the
-    fine-tuned model before `finetuned_from` (`ebola.choose_sources`).
-    Release-backtest forecasts are then kept by the round their release
-    feeds (`_by_round`), each round's last release dated by the round
-    from `split` or the first issued round, whichever is earlier, and
-    rounds before `before`. The hub's forecasts, less our hub ids, join
-    once the hub's baseline can be scored, and from `split` on in any
-    case, as they are the scored part. With them joins their equally
-    weighted ensemble (`paperpipe.ensemble.pool_trajectories`).
+    models' samples in its layout. They are our retrospective forecasts
+    of every round. Models the backtest lacks are scored as each round
+    issued them, and what our hub ids submitted is scored under its own
+    rows (`paperdata.ebola`). Release-backtest forecasts are then kept by
+    the round their release feeds (`_by_round`), each round's last
+    release dated by the round from `split` or the first issued or
+    submitted round, whichever is earliest, and rounds before `before`.
+    The hub's forecasts, less our hub ids, join once the hub's baseline
+    can be scored, and from `split` on in any case, as they are the
+    prospective part. With them joins their equally weighted ensemble
+    (`paperpipe.ensemble.pool_trajectories`).
     """
     assert sources.ebola_backtest is not None
     main = ebola.backtest_samples(sources.ebola_backtest)
@@ -348,23 +345,36 @@ def _ebola_forecasts(
         else hub.iloc[:0]
     )
     issued = ebola.as_issued(hub, released, sources.submission_ledger)
-    backtest, issued = ebola.choose_sources(backtest, issued, finetuned_from)
+    backtest, issued = ebola.choose_sources(backtest, issued)
+    sent = ebola.submitted_samples(hub, sources.submission_ledger)
     log.info(
         "Ebola sources by round:\n%s",
-        ebola.source_table(backtest, issued).to_string(index=False),
+        ebola.source_table(
+            backtest,
+            pd.concat(
+                [issued, sent.assign(source="submitted")], ignore_index=True
+            ),
+        ).to_string(index=False),
     )
-    # Issued forecasts are dated by round, so the backtest is too from
-    # the first issued round, or they would share no forecast.
-    starts = [d for d in (split, issued["origin_date"].min()) if pd.notna(d)]
+    # Issued and submitted forecasts are dated by round, so the backtest
+    # is too from the first of them, or they would share no forecast.
+    starts = [
+        d
+        for d in (
+            split,
+            issued["origin_date"].min(),
+            sent["origin_date"].min(),
+        )
+        if pd.notna(d)
+    ]
     out = [_by_round(backtest, before, min(starts) if starts else None)]
-    if not issued.empty:
-        issued = ebola.as_table(issued.drop(columns="source"))
-        out.append(_before(issued, "origin_date", before))
+    for rows in (issued.drop(columns="source"), sent):
+        if not rows.empty:
+            out.append(_before(ebola.as_table(rows), "origin_date", before))
     if with_hub or split is not None:
-        # Our hub ids' forecasts are scored under their models' names.
-        hub = hub.loc[
-            ~hub["model"].isin(ebola.hub_ids(sources.submission_ledger))
-        ]
+        # Our hub ids' forecasts are scored under our rows.
+        ours = set(ebola.SUBMITTED) | ebola.hub_ids(sources.submission_ledger)
+        hub = hub.loc[~hub["model"].isin(ours)]
         rounds = _before(ebola.as_table(hub), "origin_date", before)
         if not with_hub:
             rounds = rounds.loc[rounds["origin_date"] >= split]
@@ -475,7 +485,6 @@ def run_forecasts(
     source: str = "dummy",
     with_hub: bool = False,
     split: pd.Timestamp | None = None,
-    finetuned_from: pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     """Return every model's forecasts for a study, in the schema.
 
@@ -498,11 +507,8 @@ def run_forecasts(
         For Ebola, whether the hub's forecasts join (`hub_scorable`).
         Without them, the hub's forecasts before `split` are left out.
     split : pandas.Timestamp, optional
-        For Ebola, the first scored round: the release backtest is kept
-        before it and the prospective rounds from it.
-    finetuned_from : pandas.Timestamp, optional
-        For Ebola, the first round whose issued forecast of the
-        fine-tuned model counts; None keeps it on the release backtest.
+        For Ebola, the first prospective round: each release is kept
+        before it and each round's last release from it.
 
     Returns
     -------
@@ -530,7 +536,6 @@ def run_forecasts(
             with_hub=with_hub,
             before=before,
             split=split,
-            finetuned_from=finetuned_from,
         )
     fc, _ = dummy_study(study, n_samples=n_samples, targets=True)
     if study == "germany":

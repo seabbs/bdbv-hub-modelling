@@ -1,5 +1,7 @@
-"""Delay jitter (`reporting.effects.ReferenceEffects`): week-to-week noise on
-every delay parameter, on top of the other delay settings."""
+"""Delay jitter (`reporting.effects.ReferenceEffects`): smooth noise over
+time on the delay's spread (its scale, or a non-parametric delay's
+shape), on top of the other delay settings; the location moves over time
+by the shared menu (`delay_change`) alone."""
 
 from __future__ import annotations
 
@@ -49,18 +51,17 @@ def _run(design: dict[str, str]):
     return frame, tr, out
 
 
-def test_jitter_moves_location_and_scale_week_by_week() -> None:
-    frame, tr, _ = _run(_design())
+def test_jitter_moves_the_scale_smoothly_and_not_the_location() -> None:
+    _, tr, _ = _run(_design())
     mu = np.asarray(tr["ref::location"]["value"])[0]
     scale = np.asarray(tr["ref::scale"]["value"])[0]
-    week = np.asarray(frame.week)
-    for series in (mu, scale):
-        # Constant within a week, different between weeks.
-        for w in np.unique(week):
-            assert np.ptp(series[week == w]) == pytest.approx(0)
-        assert np.ptp(series) > 0
-    assert "ref::jitter_location" in tr
+    # A little every day, not in steps from week to week.
+    step = np.abs(np.diff(scale))
+    assert np.all(step > 0)
+    assert step.max() < np.ptp(scale)
+    assert np.ptp(mu) == pytest.approx(0)
     assert "ref::jitter_scale" in tr
+    assert "ref::jitter_location" not in tr
 
 
 def test_without_jitter_location_and_scale_are_as_before() -> None:
@@ -70,11 +71,11 @@ def test_without_jitter_location_and_scale_are_as_before() -> None:
     assert np.ptp(np.asarray(tr["ref::scale"]["value"])) == pytest.approx(0)
 
 
-def test_jitter_sits_on_top_of_a_delay_change_and_the_hazard() -> None:
-    # A non-parametric delay jitters its level and its shape by week.
+def test_jitter_sits_on_the_non_parametric_shape_only() -> None:
+    # A non-parametric delay jitters its shape over time, not its level.
     _, tr, (_, hazard) = _run(_design(delay_form="non_parametric"))
-    assert "ref::jitter_hazard" in tr
     assert "ref::jitter_shape" in tr
+    assert "ref::jitter_hazard" not in tr
     h = np.asarray(hazard)[0]
-    assert np.ptp(h[:7, 0] - h[7:14, 0]) == pytest.approx(0)
+    assert not np.allclose(h[0], h[1])
     assert not np.allclose(h[0], h[7])

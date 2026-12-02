@@ -41,14 +41,13 @@ def test_new_factors_have_a_layer_and_keep_todays_level(grid):
         "delay_strata_noise": "none",
         "delay_change_strata": "shared",
         "delay_change_switch": "none",
-        "delay_change_combine": "single",
         "delay_counts": "none",
         "bursts": "none",
-        "ascertainment_change": "static",
         "ascertainment_change_strata": "shared",
         "ascertainment_change_switch": "none",
         "ascertainment_counts": "none",
-        "ascertainment_noise": "none",
+        "incubation_change_strata": "shared",
+        "incubation_change_switch": "none",
     }
     for factor, level in keep.items():
         assert factor in grid["factor_layers"]
@@ -65,35 +64,30 @@ def test_stratum_noise_layers_follow_their_weights(grid, sims):
 
 
 def test_strata_draw_their_own_delay_changes(grid, sims):
-    kinds = set(grid["factors"]["delay_change"])
+    menu = set(grid["temporal"]["delay"]["chance"])
     seen = set()
     for d, v in sims:
         n_s = d["n_places"] * d["n_ages"]
-        own = v["own_change"]
+        own = v["delay_own_change"]
         assert len(own) == n_s
-        for key in ("own_drift", "own_step_at", "own_slow_weeks"):
-            assert len(v[key]) == n_s
-        first, second = d["delay_change"], v["delay_change_second"]
-        if d["delay_change_combine"] == "single" or first == "static":
-            assert second == "none"
-        else:
-            assert second in kinds - {"static", first}
-        shared = first if second == "none" else f"{first}+{second}"
+        shared = d["delay_change"]
         if d["delay_change_strata"] != "independent":
             assert set(own) == {shared}
+        if d["delay_change_strata"] != "shared" and n_s > 1:
+            for key in ("delay_own_trend", "delay_own_step_at"):
+                assert len(v[key]) == n_s
         for k in own:
-            parts = k.split("+")
-            assert set(parts) <= kinds
+            parts = [] if k == "static" else k.split("+")
+            assert set(parts) <= menu
             assert len(set(parts)) == len(parts)
             seen.add(len(parts))
         assert 0.3 <= v["delay_change_rho"] <= 0.9
         assert 0 <= v["delay_switch_at"] <= 1
         assert v["delay_switch_days"] > 0
-    assert seen == {1, 2}
+    assert {0, 1, 2} <= seen
     for factor in (
         "delay_change_strata",
         "delay_change_switch",
-        "delay_change_combine",
     ):
         for level in grid["factors"][factor]:
             want = _weight(grid, factor, level)
@@ -151,71 +145,62 @@ def test_bursts_are_rare_short_and_mostly_one_stratum(grid, sims):
     assert 6 < hi < 8
 
 
-def test_over_reporting_rates_are_lognormal_with_a_rare_tail(grid):
-    # A steady high error rate across a stratum is implausible, so the
-    # rate is a narrow lognormal: 0.33% to 8.8% (5-95%), above 0.2 in
-    # about 1 in 150 strata, above 0.5 in 1 in 2,800 and above 1 in 1 in
-    # 43,000. Large over-reporting comes from the bursts instead.
-    d = grid["distributions"]["revise_over"]
-    assert d["dist"] == "lognormal"
-    assert "upper" not in d
-    rate = stats.lognorm(s=d["sdlog"], scale=d["median"])
-    lo, mid, hi = rate.ppf([0.05, 0.5, 0.95])
-    assert mid == pytest.approx(0.017)
-    assert lo == pytest.approx(0.0033, abs=5e-5)
-    assert hi == pytest.approx(0.088, abs=5e-4)
-    assert 1 / rate.sf(0.2) == pytest.approx(150, rel=0.05)
-    assert 1 / rate.sf(0.5) == pytest.approx(2_800, rel=0.05)
-    assert 1 / rate.sf(1.0) == pytest.approx(43_000, rel=0.05)
-    # The sampler draws the same distribution.
-    x = draws.draw_setting(grid, "revise_over", draws.generator(2), 200_000)
+def test_withdrawn_shares_are_beta_with_a_tail_of_sustained_rates(grid):
+    # Mostly a few percent of first reports withdrawn, as most German
+    # strata and BDBV, with tens of percent in some, as Bremen's.
+    d = grid["distributions"]["withdraw_share"]
+    assert d["dist"] == "beta"
+    share = stats.beta(d["a"], d["b"], d["lower"], d["upper"] - d["lower"])
+    lo, mid, hi = share.ppf([0.05, 0.5, 0.95])
+    assert 0.01 < mid < 0.06
+    assert 0.2 < hi < 0.4
+    # The sampler draws the same distribution, within (0, 1).
+    x = draws.draw_setting(grid, "withdraw_share", draws.generator(2), 200_000)
     q = np.quantile(x, [0.05, 0.5, 0.95])
-    np.testing.assert_allclose(q, [lo, mid, hi], rtol=0.03)
-    assert np.mean(x > 0.2) == pytest.approx(rate.sf(0.2), rel=0.15)
+    np.testing.assert_allclose(q, [lo, mid, hi], rtol=0.05, atol=1e-4)
     assert x.min() > 0
+    assert x.max() < 1
 
 
-def test_pooled_over_reporting_rates_are_positive_and_unbounded(grid):
-    # Pooling multiplies the shared rate by each stratum's deviation: the
-    # rates stay positive, with no upper bound.
+def test_pooled_withdrawn_shares_stay_within_zero_and_one(grid):
+    # Pooling moves each stratum's share on the logit scale of its
+    # support, so the shares stay within it.
     rng = draws.generator(3)
-    rates = np.concatenate(
+    shares = np.concatenate(
         [
-            draws.stratum_values(grid, "pooled", 8, "revise_over", rng)
+            draws.stratum_values(grid, "pooled", 8, "withdraw_share", rng)
             for _ in range(5_000)
         ]
     )
-    assert rates.min() > 0
-    assert 0.014 < np.median(rates) < 0.02
-    assert rates.max() > 0.5
+    assert shares.min() > 0
+    assert shares.max() < 1
+    assert 0.02 < np.median(shares) < 0.06
 
 
 def test_ascertainment_changes_are_drawn_by_stratum(grid, sims):
-    kinds = set(grid["factors"]["ascertainment_change"])
+    menu = set(grid["temporal"]["ascertainment"]["chance"])
     lower = []
     for d, v in sims:
         n_s = d["n_places"] * d["n_ages"]
         own = v["asc_own_change"]
         assert len(own) == n_s
-        assert set(own) <= kinds
+        for k in own:
+            assert set([] if k == "static" else k.split("+")) <= menu
         if d["ascertainment_change_strata"] != "independent":
             assert set(own) == {d["ascertainment_change"]}
-        for key in ("asc_own_drift", "asc_own_step_at", "asc_counts_sign"):
-            assert len(v[key]) == n_s
-        span = d["weeks"] + max(grid["max_delay_days"]) // 7 + 6
-        assert len(v["asc_walk"]) == span
+        if d["ascertainment_change_strata"] != "shared" and n_s > 1:
+            for key in ("asc_own_trend", "asc_own_step_at"):
+                assert len(v[key]) == n_s
+        assert len(v["asc_counts_sign"]) == n_s
         if d["ascertainment_counts"] in ("none", "shared"):
             assert len(set(v["asc_counts_sign"])) == 1
         lower += [s < 0 for s in v["asc_counts_sign"]]
-        assert v["asc_noise_sd"] > 0
     share = grid["shares"]["ascertainment_counts_lower"]
     assert abs(np.mean(lower) - share) < 0.05
     for factor in (
-        "ascertainment_change",
         "ascertainment_change_strata",
         "ascertainment_change_switch",
         "ascertainment_counts",
-        "ascertainment_noise",
     ):
         for level in grid["factors"][factor]:
             want = _weight(grid, factor, level)

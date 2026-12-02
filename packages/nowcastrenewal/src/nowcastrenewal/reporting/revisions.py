@@ -4,8 +4,8 @@ r"""Revisions of a reporting triangle's counts.
 Each reported count $y$ of stratum $g$, reference day $t$ and report day
 $r$ may be revised:
 
-- cases reported in error, Poisson($o_g y$), are in the releases from $r$
-  and removed $k_g$ days later;
+- cases reported in error, Poisson($o_{g,t} y$), are in the releases
+  from $r$ and removed $k_g$ days later;
 - cases filed under a nearby reference day, Binomial($y$, $m_g$), moved
   $\pm(1 + \text{Poisson}(1))$ days (never after $r$, never before the
   first day), are moved back $k_g$ days later.
@@ -16,6 +16,13 @@ correction with no report day left falls on the last day, so the counts
 as of the last day are the unrevised ones. Corrections are not bound by
 the delay window: one may land past the longest delay, $D$, and is
 mostly negative, as real corrections often are.
+
+The error rate is over-reporting that is withdrawn (`withdrawal_rates`):
+a share $w_g$ of the first reports of stratum $g$ in error over a segment
+of its reference days, so $o_{g,t} = w_g / (1 - w_g)$ there and 0
+elsewhere. The segment starts at a drawn share of the way through and
+lasts a drawn number of days, so it is tied to no weekday; a segment
+longer than the series runs to its end.
 
 Over-reporting bursts (`OverReportingBursts`) are short and large: for a
 few reference days in one stratum, the first report is $m$ times the
@@ -46,7 +53,43 @@ from jax import Array
 from jax.typing import ArrayLike
 from pyrenew.metaclass import RandomVariable
 
-__all__ = ["OverReportingBursts", "Revisions", "revise"]
+__all__ = ["OverReportingBursts", "Revisions", "revise", "withdrawal_rates"]
+
+
+def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
+    """Return the error rate by stratum and reference day, `(G, T)`.
+
+    The rate is $w_g / (1 - w_g)$ on stratum $g$'s segment and 0
+    elsewhere, with $w_g$ capped at 0.99 so the rate stays finite. The
+    segment is `round(span_g * observed)` days, starting `at_g` of the
+    way into the observed days it leaves free.
+
+    Parameters
+    ----------
+    frame : object
+        The triangle's frame (`effects.ReferenceFrame`).
+    share, at, span : array_like
+        By stratum (or one for all): $w_g$, `at_g` and `span_g`.
+
+    Returns
+    -------
+    numpy.ndarray
+        `(G, T)`.
+    """
+    G, T = len(frame.place), len(frame.dates)
+    obs = int(frame.observed)
+
+    def by_stratum(x: Any) -> np.ndarray:
+        return np.broadcast_to(np.atleast_1d(np.asarray(x, float)), (G,))
+
+    w, a = by_stratum(share), by_stratum(at)
+    n = np.round(np.clip(by_stratum(span), 0.0, 1.0) * obs)
+    start = np.round(np.clip(a, 0.0, 1.0) * (obs - n))
+    day = np.arange(T)[None, :]
+    on = (day >= start[:, None]) & (day < (start + n)[:, None])
+    w = np.clip(w, 0.0, 0.99)
+    rate = w / (1 - w)
+    return np.where(on, rate[:, None], 0.0)
 
 
 def revise(
@@ -142,10 +185,12 @@ class Revisions(RandomVariable):
     ----------
     name : str
         Name of the component.
-    over, move, keep : array_like
-        By stratum: the error rate $o$, the share moved $m$ and the days
-        until a correction $k$ (`revise_over`, `revise_move`,
-        `revise_keep`).
+    over : array_like
+        The error rate $o$ by stratum, `(G,)`, or by stratum and
+        reference day, `(G, T)` (`withdrawal_rates`).
+    move, keep : array_like
+        By stratum: the share moved $m$ and the days until a correction
+        $k$ (`revise_move`, `revise_keep`).
     n_days : int, optional
         The triangle's days (`revise`).
     reports : array_like, optional
@@ -164,7 +209,8 @@ class Revisions(RandomVariable):
         super().__init__(name=name)
         self.n_days = n_days
         self.reports = None if reports is None else np.asarray(reports)
-        self.over = np.atleast_1d(np.asarray(over, dtype=float))
+        over = np.asarray(over, dtype=float)
+        self.over = over if over.ndim == 2 else np.atleast_1d(over)
         self.move = np.atleast_1d(np.asarray(move, dtype=float))
         self.keep = np.atleast_1d(np.asarray(keep, dtype=float))
 
@@ -193,7 +239,12 @@ class Revisions(RandomVariable):
         """
         y = jnp.asarray(counts)
         G = y.shape[0]
-        over = jnp.broadcast_to(jnp.asarray(self.over), (G,))[:, None, None]
+        if self.over.ndim == 2:
+            T = y.shape[1]
+            over = jnp.asarray(self.over[:, :T])[:, :, None]
+        else:
+            over = jnp.broadcast_to(jnp.asarray(self.over), (G,))
+            over = over[:, None, None]
         move = jnp.broadcast_to(jnp.asarray(self.move), (G,))[:, None, None]
         n = y.astype(int)
         errors = numpyro.sample(f"{self.name}::errors", dist.Poisson(over * y))

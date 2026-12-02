@@ -1,7 +1,7 @@
 """Ascertainment that changes over time
 (`reporting.ascertainment.AscertainmentChange`): a change shared,
 related or independent across strata, a link to the stratum's counts of
-either sign, and noise by week, stratum and both."""
+either sign."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ import numpy as np
 import pytest
 from numpyro import handlers
 from scipy.special import expit, logit
+from test_delay_change_strata import KNOTS, _frame, _values
 from test_delay_change_strata import _design as _delay_design
-from test_delay_change_strata import _frame, _values
 from test_delay_counts import _log_lambda
 from test_reporting_expectation import _report
 
@@ -26,32 +26,29 @@ LEVEL = [0.3, 0.5, 0.2]
 def _asc_values(**kw: Any) -> dict[str, Any]:
     v = {
         "ascertainment": LEVEL,
-        "asc_drift": 1.0,
-        "asc_step": 0.8,
-        "asc_step_at": 0.5,
+        "asc_trend": 1.0,
+        "asc_smooth": KNOTS[0],
+        "asc_smooth_phase": 3.0,
+        "asc_step_at": [0.5],
+        "asc_step_size": [0.8],
         "asc_periodic": 0.3,
-        "asc_periodic_weeks": 4.0,
-        "asc_smooth_amp": 0.3,
-        "asc_smooth_period": 40.0,
-        "asc_smooth_phase": 0.0,
-        "asc_walk": list(0.1 * np.arange(12.0)),
-        "asc_walk_sd": 0.1,
-        "asc_own_change": ["drift", "drift", "drift"],
-        "asc_own_drift": [1.0, -1.0, 0.0],
-        "asc_own_step": [0.8, 0.8, 0.8],
-        "asc_own_step_at": [0.3, 0.5, 0.7],
+        "asc_period": 28.0,
+        "asc_phase": 0.0,
+        "asc_own_change": ["trend", "trend", "trend"],
+        "asc_own_trend": [1.0, -1.0, 0.0],
+        "asc_own_smooth": KNOTS,
+        "asc_own_smooth_phase": [0.0, 2.0, 4.0],
+        "asc_own_step_at": [[0.3], [0.5], [0.7]],
+        "asc_own_step_size": [[0.8], [0.8], [0.8]],
         "asc_own_periodic": [0.3] * G,
-        "asc_own_periodic_weeks": [4.0] * G,
-        "asc_own_smooth_amp": [0.3] * G,
-        "asc_own_smooth_period": [40.0] * G,
-        "asc_own_smooth_phase": [0.0] * G,
+        "asc_own_period": [28.0] * G,
+        "asc_own_phase": [0.0] * G,
         "asc_rho": 0.6,
         "asc_switch_at": 0.5,
         "asc_switch_days": 2.0,
         "asc_counts_sign": [-1, -1, -1],
         "asc_counts_slope": 0.3,
         "asc_counts_sd": 0.3,
-        "asc_noise_sd": 0.3,
     }
     return {**_values(), **v, **kw}
 
@@ -62,7 +59,6 @@ def _asc_design(**kw: str) -> dict[str, str]:
         "ascertainment_change_strata": "shared",
         "ascertainment_change_switch": "none",
         "ascertainment_counts": "none",
-        "ascertainment_noise": "none",
     }
     return {**base, **kw}
 
@@ -84,11 +80,11 @@ def test_static_ascertainment_adds_nothing() -> None:
     assert ascertainment_change("a", _frame(), {}, {}) is None
 
 
-def test_a_shared_drift_moves_every_stratum_and_keeps_the_level() -> None:
-    a, _ = _ascertained(_asc_design(ascertainment_change="drift"))
+def test_a_shared_trend_moves_every_stratum_and_keeps_the_level() -> None:
+    a, _ = _ascertained(_asc_design(ascertainment_change="trend"))
     assert np.all((a > 0) & (a < 1))
-    # A weekly drift: up from week to week, flat within weeks.
-    assert np.all(np.diff(a, axis=1) > -1e-6)
+    # A trend: up a little every day.
+    assert np.all(np.diff(a, axis=1) > 0)
     assert np.all(a[:, -1] > a[:, 0])
     shift = logit(a) - logit(np.asarray(LEVEL))[:, None]
     # The same shift in every stratum, centred over the days.
@@ -98,10 +94,10 @@ def test_a_shared_drift_moves_every_stratum_and_keeps_the_level() -> None:
 
 def test_independent_strata_follow_their_own_change() -> None:
     v = _asc_values(
-        asc_own_change=["step", "static", "drift"], asc_own_drift=[1, 1, -1]
+        asc_own_change=["steps", "static", "trend"], asc_own_trend=[1, 1, -1]
     )
     design = _asc_design(
-        ascertainment_change="drift", ascertainment_change_strata="independent"
+        ascertainment_change="trend", ascertainment_change_strata="independent"
     )
     a, _ = _ascertained(design, v)
     shift = logit(a) - logit(np.asarray(LEVEL))[:, None]
@@ -114,12 +110,12 @@ def test_independent_strata_follow_their_own_change() -> None:
 
 def test_related_strata_share_part_of_their_change() -> None:
     design = _asc_design(
-        ascertainment_change="drift", ascertainment_change_strata="related"
+        ascertainment_change="trend", ascertainment_change_strata="related"
     )
     a, _ = _ascertained(design)
     shift = logit(a)
     slopes = np.polyfit(np.arange(N_DAYS), shift.T, 1)[0]
-    # The shared drift up, the strata's own 1, -1 and 0: 0.6 + 0.4 x own.
+    # The shared trend up, the strata's own 1, -1 and 0: 0.6 + 0.4 x own.
     assert slopes[0] > slopes[2] > slopes[1] > 0
 
 
@@ -153,48 +149,35 @@ def test_strata_counts_slopes_can_differ_in_sign() -> None:
     assert "asc::counts::strata_slope" in tr
 
 
-@pytest.mark.parametrize(
-    ("level", "sites"),
-    [
-        ("time", {"asc::jitter_ascertainment"}),
-        ("strata", {"asc::strata_ascertainment"}),
-        ("strata_time", {"asc::strata_jitter_ascertainment"}),
-        (
-            "all",
-            {
-                "asc::jitter_ascertainment",
-                "asc::strata_ascertainment",
-                "asc::strata_jitter_ascertainment",
-            },
-        ),
-    ],
-)
-def test_noise_layers_on_ascertainment(level: str, sites: set) -> None:
-    a, tr = _ascertained(_asc_design(ascertainment_noise=level))
-    assert {k for k in tr if "ascertainment" in k} == sites
+def test_smooth_ascertainment_moves_every_day_in_every_stratum() -> None:
+    """Smooth variation replaces the noise layers by time: shared, or each
+    stratum's own under independent strata."""
+    a, tr = _ascertained(_asc_design(ascertainment_change="smooth"))
     shift = logit(a) - logit(np.asarray(LEVEL))[:, None]
-    week = np.asarray(_frame().week)
-    for w in np.unique(week):
-        assert np.allclose(np.ptp(shift[:, week == w], axis=1), 0, atol=1e-5)
-    if level == "time":
-        np.testing.assert_allclose(shift, shift[:1].repeat(G, 0), atol=1e-5)
-    if level == "strata":
-        assert np.allclose(np.ptp(shift, axis=1), 0, atol=1e-5)
-        assert np.ptp(shift[:, 0]) > 0
+    assert np.all(np.abs(np.diff(shift, axis=1)) > 0)
+    np.testing.assert_allclose(shift, shift[:1].repeat(G, 0), atol=1e-5)
+    assert not [k for k in tr if "ascertainment" in k]
+    v = _asc_values(asc_own_change=["smooth"] * G)
+    design = _asc_design(
+        ascertainment_change="smooth",
+        ascertainment_change_strata="independent",
+    )
+    a, _ = _ascertained(design, v)
+    shift = logit(a) - logit(np.asarray(LEVEL))[:, None]
+    assert np.all(np.abs(np.diff(shift, axis=1)) > 0)
+    assert not np.allclose(shift[0], shift[1])
 
 
 def test_reproducible() -> None:
+    """The patterns are drawn values, so a run is the same under any key."""
     design = _asc_design(
-        ascertainment_change="walk",
+        ascertainment_change="smooth+steps",
         ascertainment_change_strata="independent",
-        ascertainment_noise="all",
     )
-    v = _asc_values(asc_own_change=["walk"] * G)
+    v = _asc_values(asc_own_change=["smooth"] * G)
     a, _ = _ascertained(design, v, seed=3)
-    b, _ = _ascertained(design, v, seed=3)
-    c, _ = _ascertained(design, v, seed=4)
+    b, _ = _ascertained(design, v, seed=4)
     np.testing.assert_array_equal(a, b)
-    assert not np.allclose(a, c)
     assert np.all(expit(logit(a)) < 1)
 
 

@@ -1,5 +1,5 @@
 """Noise layers on the delay terms (`reporting.structure.NoiseLayers`): by
-week, by stratum and by stratum and week, the same structure on every
+time, by stratum and by stratum and time, the same structure on every
 delay parameter."""
 
 from __future__ import annotations
@@ -36,16 +36,10 @@ def _layer(seed: int = 1, **sds: float) -> np.ndarray:
         return np.asarray(NoiseLayers("n", frame, **sds)(term="x"))
 
 
-def _blocks(x: np.ndarray, week: np.ndarray) -> np.ndarray:
-    return np.stack([x[:, week == w][:, 0] for w in np.unique(week)], 1)
-
-
-def test_time_layer_is_shared_by_strata_and_constant_within_weeks() -> None:
+def test_time_layer_is_shared_by_strata_and_moves_every_day() -> None:
     x = _layer(time_sd=0.2)
-    week = np.asarray(_frame().week)
     assert np.allclose(x, x[:1])
-    for w in np.unique(week):
-        assert np.ptp(x[:, week == w]) == pytest.approx(0)
+    assert np.all(np.abs(np.diff(x[0])) > 0)
     assert np.ptp(x) > 0
 
 
@@ -55,15 +49,11 @@ def test_strata_layer_is_static_and_differs_between_strata() -> None:
     assert np.ptp(x[:, 0]) > 0
 
 
-def test_strata_time_layer_moves_each_stratum_week_by_week() -> None:
+def test_strata_time_layer_moves_each_stratum_every_day() -> None:
     x = _layer(strata_time_sd=0.2)
-    week = np.asarray(_frame().week)
-    for w in np.unique(week):
-        assert np.allclose(np.ptp(x[:, week == w], axis=1), 0)
-    weekly = _blocks(x, week)
-    # Each stratum moves, and not together.
-    assert np.all(np.ptp(weekly, axis=1) > 0)
-    assert not np.allclose(weekly - weekly[:1], 0)
+    # Each stratum moves a little every day, and not together.
+    assert np.all(np.abs(np.diff(x, axis=1)) > 0)
+    assert not np.allclose(x - x[:1], 0)
 
 
 def test_layers_are_centred_and_reproducible() -> None:
@@ -77,7 +67,7 @@ def test_layers_are_centred_and_reproducible() -> None:
 def test_padded_frames_keep_the_triangle_s_noise() -> None:
     # A simulation's days are padded to a bucket (`outbreak.BUCKET`): the
     # padded run is the run without padding over the triangle's days, so
-    # every layer's draws are weeks first.
+    # every layer's draws are days first.
     sds = {"time_sd": 0.2, "strata_sd": 0.3, "strata_time_sd": 0.2}
     own = _frame()
     padded = ReferenceFrame(
@@ -153,10 +143,12 @@ def test_every_delay_parameter_takes_the_stratum_layers() -> None:
     _, tr = _effects(delay_strata_noise="both", delay_form="non_parametric")
     assert {
         "ref::strata_hazard",
-        "ref::strata_jitter_hazard",
         "ref::strata_shape",
         "ref::strata_jitter_shape",
     } <= set(tr)
+    # Over time by stratum on the spread only; the level moves by the
+    # shared menu (`delay_change`).
+    assert "ref::strata_jitter_hazard" not in tr
 
 
 def test_without_stratum_layers_strata_share_their_delay() -> None:

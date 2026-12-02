@@ -17,13 +17,14 @@ from collections.abc import Sequence
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 import numpyro
 from jax import Array
 from jax.typing import ArrayLike
 from pyrenew.convolve import compute_delay_ascertained_incidence
 from pyrenew.metaclass import RandomVariable
 
-__all__ = ["ReferenceEvents", "delayed_events"]
+__all__ = ["ReferenceEvents", "delayed_events", "varying_delayed_events"]
 
 
 def _one(x: Array, pmf: Array, asc: Array, before: Array) -> Array:
@@ -92,6 +93,48 @@ def delayed_events(
         for j, pmf in enumerate(pmfs)
     ]
     return jnp.stack(cols, axis=1)
+
+
+def varying_delayed_events(
+    infections: ArrayLike, pmfs: ArrayLike, before: float = 0.0
+) -> np.ndarray:
+    r"""Return one stratum's reference events with a delay by infection day.
+
+    With infections $I(s)$ and the delay pmf $f_s$ of infections on day
+    $s$,
+
+    $$E(t) = \sum_{d \ge 0} f_{t - d}(d) I(t - d),$$
+
+    where infections before the first day are $b$ a day and take the
+    first day's delay. With one pmf on every day this is
+    `delayed_events` at an ascertainment of 1.
+
+    Parameters
+    ----------
+    infections : array_like
+        Infections by day, `(S,)`.
+    pmfs : array_like
+        Each infection day's delay pmf on 0, 1, ... days, `(S, D)`.
+    before : float
+        Infections a day before the first.
+
+    Returns
+    -------
+    numpy.ndarray
+        `(S,)`.
+    """
+    x = np.asarray(infections, dtype=float)
+    p = np.asarray(pmfs, dtype=float)
+    S, D = p.shape
+    out = np.zeros(S)
+    for d in range(min(D, S)):
+        out[d:] += x[: S - d] * p[: S - d, d]
+    if before:
+        # Day t holds the history's infections at delays above t.
+        tail = np.cumsum(p[0, ::-1])[::-1]
+        k = min(S, D - 1)
+        out[:k] += before * tail[1 : k + 1]
+    return out
 
 
 class ReferenceEvents(RandomVariable):

@@ -22,7 +22,7 @@ from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
-from paperpipe.config import check_ebola_start, run_settings, run_studies
+from paperpipe.config import run_settings, run_studies
 from paperpipe.outputs import (
     DEVELOPMENT_FILES,
     FAIR_STUDIES,
@@ -839,12 +839,6 @@ class PaperFlow:
             if releases:
                 args.append(f"--round-releases {releases}")
                 args.append(f"--submission-ledger {self.submission_ledger()}")
-            # `heldout.ebola_from` is the prospective start, the fine-tuned
-            # model's first hub submission. Its issued forecasts count from
-            # then. Null until set, which keeps it on the release backtest.
-            start = run_settings(self.config, w.mode).ebola_from
-            if start is not None:
-                args.append(f"--finetuned-from {start:%Y-%m-%d}")
             return " ".join(args)
         return ""
 
@@ -898,8 +892,6 @@ class PaperFlow:
             return "--seeds " + " ".join(str(x) for x in s.synthetic_seeds)
         if w.study == "germany" and s.germany_before is not None:
             return f"--before {s.germany_before:%Y-%m-%d}"
-        if w.study == "ebola" and s.ebola_before is not None:
-            return f"--before {s.ebola_before:%Y-%m-%d}"
         return self.study_split(w.mode, w.study)
 
     def study_split(self, mode: str, study: str) -> str:
@@ -907,8 +899,6 @@ class PaperFlow:
         s = run_settings(self.config, mode)
         if study == "germany" and s.germany_split is not None:
             return f"--split {s.germany_split:%Y-%m-%d}"
-        if study == "ebola":
-            check_ebola_start(s)
         if study == "ebola" and s.ebola_split is not None:
             return f"--split {s.ebola_split:%Y-%m-%d}"
         return ""
