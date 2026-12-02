@@ -170,13 +170,9 @@ def reporting_model(
 
 
 def revising(design: Mapping[str, Any]) -> bool:
-    """Whether the design revises its reports (`revisions.Revisions`).
-
-    With reports filed under a nearby day (`revisions`) or over-reporting
-    that is withdrawn (`withdrawals`).
-    """
+    """Whether reports are revised: `revisions` or `withdrawals`."""
     return bool(
-        design.get("revisions", "no") == "yes"
+        design["revisions"] == "yes"
         or design.get("withdrawals", "none") == "some"
     )
 

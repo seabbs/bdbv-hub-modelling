@@ -358,8 +358,6 @@ class StructuredChange(RandomVariable):
             weekly[:, np.minimum(w, W - 1)] * (1 - f)
             + weekly[:, np.minimum(w + 1, W - 1)] * f
         )
-        # Read through a kernel of five days, so the walk bends a
-        # little every day rather than every seventh day.
         daily = smooth_path(daily, observed=self.frame.observed)
         return jnp.where(jnp.asarray(walking)[:, None], daily, 0.0)
 

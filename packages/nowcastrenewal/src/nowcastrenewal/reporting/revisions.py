@@ -59,21 +59,17 @@ __all__ = ["OverReportingBursts", "Revisions", "revise", "withdrawal_rates"]
 def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
     """Return the error rate by stratum and reference day, `(G, T)`.
 
-    Stratum $g$ withdraws a share $w_g$ of its first reports over its
-    segment: the error rate is $w_g / (1 - w_g)$ on the segment's
-    reference days and 0 on the others. The segment is
-    `round(span_g * observed)` days long and starts `at_g` of the way
-    into the observed days it leaves free, so it fits in the observed
-    days and may run to the last of them.
+    The rate is $w_g / (1 - w_g)$ on stratum $g$'s segment and 0
+    elsewhere, with $w_g$ capped at 0.99 so the rate stays finite. The
+    segment is `round(span_g * observed)` days, starting `at_g` of the
+    way into the observed days it leaves free.
 
     Parameters
     ----------
     frame : object
         The triangle's frame (`effects.ReferenceFrame`).
     share, at, span : array_like
-        By stratum (or one for all): the share withdrawn $w_g$, the
-        segment's start as a share of the observed days it leaves free,
-        and its length as a share of the observed days.
+        By stratum (or one for all): $w_g$, `at_g` and `span_g`.
 
     Returns
     -------
@@ -91,7 +87,8 @@ def withdrawal_rates(frame: Any, share: Any, at: Any, span: Any) -> np.ndarray:
     start = np.round(np.clip(a, 0.0, 1.0) * (obs - n))
     day = np.arange(T)[None, :]
     on = (day >= start[:, None]) & (day < (start + n)[:, None])
-    rate = np.clip(w, 0.0, 0.99) / (1 - np.clip(w, 0.0, 0.99))
+    w = np.clip(w, 0.0, 0.99)
+    rate = w / (1 - w)
     return np.where(on, rate[:, None], 0.0)
 
 
