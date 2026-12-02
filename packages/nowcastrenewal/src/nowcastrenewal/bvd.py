@@ -71,6 +71,7 @@ __all__ = [
     "HUB_TIMEZONE",
     "MAX_RHAT",
     "MODEL_ROW_COLUMNS",
+    "NATIONAL_CODE",
     "SITE_ASSET",
     "BvdPatch",
     "BvdRelease",
@@ -85,12 +86,15 @@ __all__ = [
     "load_release",
     "load_releases",
     "model_rows",
+    "national_summary",
     "parse_releases",
     "read_max_rhat",
     "refresh_cache",
     "release_as_of",
+    "rt_series",
     "save_releases",
     "select_release",
+    "series_rows",
 ]
 
 BVD_REPO: Final = "epiforecasts/BVDOutbreakSize"
@@ -716,6 +720,9 @@ class BvdRelease:
         Log median and log-scale SD of the national Rt at `as_of` in the
         same table as the patches (`province_timeseries.csv`), so patch
         deviations use one source. None if the release has no such row.
+    rt_series : pandas.DataFrame or None
+        The daily Rt of the country and each province up to `as_of`
+        (`rt_series`), or None if the release has no time series.
     choice : ReleaseChoice or None
         Why this release was chosen, when it was chosen for a vintage.
     """
@@ -725,6 +732,7 @@ class BvdRelease:
     national_log_rt: NDArray[np.float64]
     patches: dict[str, BvdPatch] = field(default_factory=dict)
     reference: tuple[float, float] | None = None
+    rt_series: pd.DataFrame | None = None
     choice: ReleaseChoice | None = None
 
 
@@ -817,12 +825,14 @@ def load_release(path: Path | str) -> BvdRelease:
         log_rt = k * np.log1p(draws["r"].to_numpy(dtype=float) * theta)
     est = path / "province_estimates.csv"
     patches = _patches(pd.read_csv(est)) if est.exists() else {}
+    ts = path / "province_timeseries.csv"
     return BvdRelease(
         tag=path.name,
         as_of=as_of,
         national_log_rt=log_rt,
         patches=patches,
-        reference=_reference(path / "province_timeseries.csv", as_of),
+        reference=_reference(ts, as_of),
+        rt_series=rt_series(pd.read_csv(ts), as_of) if ts.exists() else None,
     )
 
 
@@ -842,10 +852,112 @@ def _reference(path: Path, as_of: dt.date) -> tuple[float, float] | None:
     return float(np.log(float(r["median"]))), float(width / (2 * Z90))
 
 
+NATIONAL_CODE: Final = "CD"
+"""Location code of the whole country in `rt_series`."""
+
+
+def rt_series(timeseries: pd.DataFrame, as_of: dt.date | str) -> pd.DataFrame:
+    """Return the daily Rt of a release by hub location, up to `as_of`.
+
+    Reads the `rt` rows of `province_timeseries.csv`. The country is
+    `NATIONAL_CODE` and each province its hub code. Areas that are not a
+    known province are dropped.
+
+    Parameters
+    ----------
+    timeseries : pandas.DataFrame
+        The release's `province_timeseries.csv`.
+    as_of : datetime.date or str
+        The release's data cut-off. Later dates are dropped.
+
+    Returns
+    -------
+    pandas.DataFrame
+        `location`, `date` (ISO string), `log_mean` (log median) and
+        `log_sd` (log-scale SD from the 90% interval).
+    """
+    rt = timeseries.loc[timeseries["series"] == "rt"]
+    key = rt["area"].astype(str).str.lower().str.replace("-", "_")
+    codes = key.map({**BVD_PROVINCES, "national": NATIONAL_CODE})
+    dates = pd.to_datetime(rt["date"]).dt.date
+    keep = codes.notna() & (dates <= pd.Timestamp(as_of).date())
+    keep &= (rt["lower_90"] > 0) & (rt["median"] > 0)
+    rt = rt.loc[keep]
+    upper = rt["upper_90"].to_numpy(float)
+    width = np.log(upper / rt["lower_90"].to_numpy(float))
+    return pd.DataFrame(
+        {
+            "location": codes.loc[keep].to_numpy(),
+            "date": dates.loc[keep].map(dt.date.isoformat).to_numpy(),
+            "log_mean": np.log(rt["median"].to_numpy(float)),
+            "log_sd": width / (2 * Z90),
+        }
+    )
+
+
+def series_rows(
+    rows: pd.DataFrame, series: pd.DataFrame | None
+) -> pd.DataFrame:
+    """Spread the rows of the BVD term over every day of the Rt series.
+
+    The national row becomes one row per day of the national series. A
+    patch row becomes one row per day of its first member's series (the
+    members of a pooled patch share one Rt), each with the national
+    series of that day as its reference. A row with no series of its
+    own, or every row if there is no national series, is kept as it is,
+    on its `date`.
+
+    Parameters
+    ----------
+    rows : pandas.DataFrame
+        Columns `MODEL_ROW_COLUMNS`, one row per group.
+    series : pandas.DataFrame or None
+        From `rt_series`.
+
+    Returns
+    -------
+    pandas.DataFrame
+        Columns `MODEL_ROW_COLUMNS`.
+    """
+    cols = ["date", "log_mean", "log_sd"]
+    if series is None:
+        return rows
+    nat = series.loc[series["location"] == NATIONAL_CODE, cols]
+    if nat.empty:
+        return rows
+    out = []
+    for row in rows.to_dict("records"):
+        if row["group"] == "national":
+            code = NATIONAL_CODE
+        else:
+            code = str(row["members"]).split(";")[0]
+        own = series.loc[series["location"] == code, cols]
+        if own.empty:
+            out.append(pd.DataFrame([row]))
+            continue
+        both = own.merge(nat, on="date", suffixes=("", "_ref"))
+        out.append(
+            pd.DataFrame(
+                {
+                    "group": row["group"],
+                    "members": row["members"],
+                    "as_of": row["as_of"],
+                    "date": both["date"],
+                    "log_mean": both["log_mean"],
+                    "log_sd": both["log_sd"],
+                    "ref_log_mean": both["log_mean_ref"],
+                    "ref_log_sd": both["log_sd_ref"],
+                }
+            )
+        )
+    return pd.concat(out, ignore_index=True).loc[:, list(MODEL_ROW_COLUMNS)]
+
+
 MODEL_ROW_COLUMNS: Final = (
     "group",
     "members",
     "as_of",
+    "date",
     "log_mean",
     "log_sd",
     "ref_log_mean",
@@ -857,10 +969,14 @@ MODEL_ROW_COLUMNS: Final = (
 def model_rows(release: BvdRelease) -> pd.DataFrame:
     """Turn a release into the rows the model's BVD term reads.
 
-    The national row is the mean and SD of the national log `R_T` draws.
-    Each patch row is its log median and log-scale SD, with the national
-    row of the same table as its reference, so the deviation uses one
-    source. Without that table, the national draws are the reference.
+    Where the release has an Rt time series, the country and each patch
+    have one row per day of it, up to `as_of` (`series_rows`), each
+    patch with the national series of that day as its reference.
+    Otherwise there is one row per group at `as_of`: the national row is
+    the mean and SD of the national log `R_T` draws, and each patch row
+    is its log median and log-scale SD, with the national row of the
+    same table as its reference, so the deviation uses one source.
+    Without that table, the national draws are the reference.
 
     Parameters
     ----------
@@ -873,22 +989,40 @@ def model_rows(release: BvdRelease) -> pd.DataFrame:
         Columns `MODEL_ROW_COLUMNS`, the national row first.
     """
     as_of = release.as_of.isoformat()
-    log_rt = release.national_log_rt
-    nat = (float(log_rt.mean()), float(log_rt.std(ddof=1)))
+    nat = national_summary(release)
     ref = release.reference or nat
-    rows = [("national", "", as_of, *nat, *nat)]
+    rows = [("national", "", as_of, as_of, *nat, *nat)]
     for name, patch in release.patches.items():
         rows.append(
             (
                 name,
                 ";".join(patch.members),
                 as_of,
+                as_of,
                 patch.log_median,
                 patch.log_sd,
                 *ref,
             )
         )
-    return pd.DataFrame(rows, columns=list(MODEL_ROW_COLUMNS))
+    out = pd.DataFrame(rows, columns=list(MODEL_ROW_COLUMNS))
+    return series_rows(out, release.rt_series)
+
+
+def national_summary(release: BvdRelease) -> tuple[float, float]:
+    """Return the mean and SD of a release's national log `R_T` draws.
+
+    Parameters
+    ----------
+    release : BvdRelease
+        From `load_release`.
+
+    Returns
+    -------
+    tuple of float
+        The mean and SD, at the release's `as_of`.
+    """
+    log_rt = release.national_log_rt
+    return float(log_rt.mean()), float(log_rt.std(ddof=1))
 
 
 def bvd_for_vintage(

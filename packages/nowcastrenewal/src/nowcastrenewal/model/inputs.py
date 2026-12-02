@@ -21,6 +21,7 @@ import pandas as pd
 from nowcastutils.dates import epiweek_end
 from nowcastutils.releases import release_cutoff
 
+from ..bvd import MODEL_ROW_COLUMNS, rt_series, series_rows
 from ..components.mixing import distance_kernel, great_circle_km
 from .model import (
     MAIN,
@@ -161,11 +162,15 @@ def bvd_rows(
     """Tidy BVDOutbreakSize summaries of one release into model rows.
 
     Reads `province_estimates.csv`, `province_timeseries.csv` and,
-    optionally, `posterior_draws.csv`. The national term uses the draws
-    when given (mean and SD of log `R_T`), otherwise the `National` row
-    of the time series at `as_of`. Each patch carries the time series'
-    own national row as its reference, so the deviation uses one table.
-    Pooled patches (`pooled = 1`) share one row and list their members.
+    optionally, `posterior_draws.csv`. The country and each patch take
+    one row per day of the time series up to `as_of`
+    (`nowcastrenewal.bvd.series_rows`), each patch with the national
+    series of that day as its reference, so the deviation uses one
+    table. A patch with no series of its own keeps one row at `as_of`,
+    from its estimate. Without a national series every group has one
+    row at `as_of`, and the national row uses the draws when given
+    (mean and SD of log `R_T`). Pooled patches (`pooled = 1`) share one
+    row and list their members.
 
     Parameters
     ----------
@@ -179,8 +184,8 @@ def bvd_rows(
     Returns
     -------
     pandas.DataFrame
-        Columns `group`, `members`, `as_of`, `log_mean`, `log_sd`,
-        `ref_log_mean`, `ref_log_sd`.
+        Columns `group`, `members`, `as_of`, `date`, `log_mean`,
+        `log_sd`, `ref_log_mean`, `ref_log_sd`.
 
     Raises
     ------
@@ -200,7 +205,7 @@ def bvd_rows(
         nat_mean, nat_sd = float(log_rt.mean()), float(log_rt.std(ddof=1))
     else:
         nat_mean, nat_sd = ref_mean, ref_sd
-    rows = [("national", "", as_of, nat_mean, nat_sd, nat_mean, nat_sd)]
+    rows = [("national", "", as_of, as_of, nat_mean, nat_sd, nat_mean, nat_sd)]
     unknown = set(estimates["province"]) - set(BVD_PROVINCES)
     if unknown:
         raises = sorted(unknown)
@@ -214,24 +219,15 @@ def bvd_rows(
                 str(patch),
                 members,
                 as_of,
+                as_of,
                 float(np.log(row["R_T_median"])),
                 float(np.log(row["R_T_upper"] / row["R_T_lower"]) / (2 * Z90)),
                 ref_mean,
                 ref_sd,
             )
         )
-    return pd.DataFrame(
-        rows,
-        columns=[
-            "group",
-            "members",
-            "as_of",
-            "log_mean",
-            "log_sd",
-            "ref_log_mean",
-            "ref_log_sd",
-        ],
-    )
+    out = pd.DataFrame(rows, columns=list(MODEL_ROW_COLUMNS))
+    return series_rows(out, rt_series(timeseries, as_of))
 
 
 def bvd_inputs(
@@ -240,10 +236,15 @@ def bvd_inputs(
     start: dt.date,
     masked: tuple[str, ...] = (),
 ) -> dict[str, Any] | None:
-    """Map tidy BVD rows onto the modelled provinces.
+    """Map tidy BVD rows onto the modelled provinces and weeks.
 
-    Groups with no modelled member are dropped. Leaving a province out
-    drops the national term and its patch, since both carry its data.
+    Each row is a summary on its `date` (`as_of` for rows with no
+    `date`). Rows are grouped by group and by week of the model axis,
+    and the log-scale values and SDs of the days in a week are averaged,
+    so each group has one term per week of BVDOutbreakSize's Rt series.
+    Days before `start` are dropped. Groups with no modelled member are
+    dropped. Leaving a province out drops the national term and its
+    patch, since both carry its data.
 
     Parameters
     ----------
@@ -259,18 +260,21 @@ def bvd_inputs(
     Returns
     -------
     dict or None
-        `day`, `groups`, `values`, `scales` and `kinds` for
-        `RtPseudoObservation`, or None if nothing is left.
+        `weeks`, `groups`, `values`, `scales` and `kinds` for
+        `RtPseudoObservation`, one entry per group and week, or None if
+        nothing is left.
     """
-    day = (pd.Timestamp(rows["as_of"].iloc[0]).date() - start).days
-    groups, values, scales, kinds = [], [], [], []
-    for row in rows.to_dict("records"):
+    dates = rows["date"] if "date" in rows else rows["as_of"]
+    days = (pd.to_datetime(dates) - pd.Timestamp(start)).dt.days
+    terms: dict[tuple[str, str, int], list[tuple[float, float]]] = {}
+    for row, day in zip(rows.to_dict("records"), days, strict=True):
+        if day < 0:
+            continue
         log_mean, log_sd = float(row["log_mean"]), float(row["log_sd"])
         if row["group"] == "national":
             if masked:
                 continue
-            member = np.ones(len(names), bool)
-            value, scale, kind = log_mean, log_sd, 0
+            value, scale = log_mean, log_sd
         else:
             codes = str(row["members"]).split(";")
             if set(codes) & set(masked):
@@ -279,19 +283,27 @@ def bvd_inputs(
                 float(row["ref_log_mean"]),
                 float(row["ref_log_sd"]),
             )
-            member = np.array([p in codes for p in names])
             value = log_mean - ref_mean
             scale = float(np.sqrt(max(log_sd**2 - ref_sd**2, BVD_TAU_MIN**2)))
-            kind = 1
+        key = (str(row["group"]), str(row["members"]), int(day) // 7)
+        terms.setdefault(key, []).append((value, scale))
+    weeks, groups, values, scales, kinds = [], [], [], [], []
+    for (group, members, week), days_in in terms.items():
+        if group == "national":
+            member = np.ones(len(names), bool)
+        else:
+            member = np.array([p in members.split(";") for p in names])
         if member.any():
+            mean = np.mean(np.asarray(days_in), axis=0)
+            weeks.append(week)
             groups.append(member)
-            values.append(value)
-            scales.append(scale)
-            kinds.append(kind)
+            values.append(float(mean[0]))
+            scales.append(float(mean[1]))
+            kinds.append(0 if group == "national" else 1)
     if not groups:
         return None
     return {
-        "day": day,
+        "weeks": np.array(weeks, dtype=int),
         "groups": np.array(groups),
         "values": np.array(values),
         "scales": np.array(scales),

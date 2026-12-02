@@ -272,9 +272,11 @@ def zone_bvd_rows(
 
     Each zone in the release's `zone_estimates.csv` becomes a row like a
     patch row of `nowcastrenewal.bvd.model_rows`: its log median and the
-    log-scale SD of its 90% interval, relative to the release's national
-    reference. Its group is `ZONE_PREFIX` and its hub code, and its member
-    is that code. Zones are matched to hub codes by province and name
+    log-scale SD of its 90% interval, relative to the mean of the
+    release's national log `R_T` draws. The release has zone estimates
+    at `as_of` only, so each zone has one row, on that date. Its group
+    is `ZONE_PREFIX` and its hub code, and its member is that code.
+    Zones are matched to hub codes by province and name
     (`health_zones.csv`); zones with no hub case yet are not matched and
     are dropped, as they are not fitted.
 
@@ -326,13 +328,14 @@ def zone_bvd_rows(
         ).map(code)
     ).dropna(subset=["location", "R_T_median", "R_T_lower", "R_T_upper"])
     est = est.loc[(est["R_T_lower"] > 0) & (est["R_T_median"] > 0)]
-    nat = bvd.model_rows(release).iloc[0]
-    ref = (float(nat["ref_log_mean"]), float(nat["ref_log_sd"]))
+    ref = bvd.national_summary(release)
+    as_of = release.as_of.isoformat()
     rows = [
         (
             ZONE_PREFIX + str(r["location"]),
             str(r["location"]),
-            release.as_of.isoformat(),
+            as_of,
+            as_of,
             float(np.log(r["R_T_median"])),
             float(np.log(r["R_T_upper"] / r["R_T_lower"]) / (2 * bvd.Z90)),
             *ref,

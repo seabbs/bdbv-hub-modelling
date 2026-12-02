@@ -178,8 +178,9 @@ class ModelConfig:
         `None` (default) estimates it with a log-normal prior; a number
         fixes it.
     bvd : bool
-        Add BVDOutbreakSize Rt as a pseudo-observation
-        (`RtPseudoObservation`), when the vintage carries it.
+        Add BVDOutbreakSize's weekly Rt series as an SD-inflated prior on
+        each week's Rt (`RtPseudoObservation`), when the vintage carries
+        it.
     bvd_sd_inflation : float
         Factor $\kappa \ge 1$ on the SDs of the BVDOutbreakSize Rt
         estimates. It sets how much we trust an external estimate built
@@ -276,8 +277,9 @@ class Vintage:
         before the first case week for later ones, and `inf` (never) for
         provinces with no case.
     bvd : dict or None
-        External Rt summaries: `day` (index of $s_b$ from the first data
-        day), `groups` `(G, P)`, `values`, `scales` and `kinds` `(G,)`.
+        External Rt summaries, one per group and week: `weeks` (index
+        from the first data week), `groups` `(G, P)`, `values`, `scales`
+        and `kinds` `(G,)`.
     release_pairs : dict or None
         Rows of each earlier delay file and how many the file before it
         had (`nowcastutils.releases.release_pairs`), or None.
@@ -376,11 +378,11 @@ def _named_walk(
 
 
 def fit_weeks(data: Vintage, config: ModelConfig) -> int:
-    """Weeks on the fit axis: the data weeks, extended to the BVD day.
+    """Weeks on the fit axis: the data weeks, extended to the BVD weeks.
 
-    The BVD pseudo-observation sits on $s_b$, which can fall after the
-    cut-off; the fit axis then runs to the end of that week (with no
-    data) so the observation informs Rt there.
+    The BVD prior covers each week of BVDOutbreakSize's Rt series up to
+    its cut-off, which can fall after ours; the fit axis then runs to
+    the end of that week (with no data) so the prior informs Rt there.
 
     Parameters
     ----------
@@ -395,7 +397,7 @@ def fit_weeks(data: Vintage, config: ModelConfig) -> int:
         Number of weeks.
     """
     if config.bvd and data.bvd is not None:
-        return max(data.n_weeks, int(data.bvd["day"]) // 7 + 1)
+        return max(data.n_weeks, int(np.max(data.bvd["weeks"])) + 1)
     return data.n_weeks
 
 

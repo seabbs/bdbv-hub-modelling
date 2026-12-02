@@ -681,30 +681,34 @@ The likelihood has four terms.
 
 **BVDOutbreakSize-informed Rt.**
 BVDOutbreakSize fits a larger joint model to more data streams than the hub publishes [@BVDOutbreakSize].
-`renewalbvd` adds its Rt estimates as a down-weighted pseudo-observation of our own Rt, a form of approximate Markov melding [@Goudie2019].
+`renewalbvd` adds its weekly Rt estimates as a down-weighted prior on our own weekly Rt, a form of approximate Markov melding [@Goudie2019].
 
 - We take the newest BVDOutbreakSize release updated by the forecast's cut-off whose joint fit has a worst R-hat of at most 1.1.
   Its data must end by the forecast date, and the cut-off is the end of the Sunday that opens the round's submission window, Kinshasa time, or the end of the release date if that is later.
 - Early releases give only the growth rate $r$, which we turn into $R = (1 + r\theta)^a$ with the shape $a$ and scale $\theta$ of the generation interval [@Wallinga2007].
-- Both models date Rt by infection, so the estimates are aligned to the release's data cut-off $t_b$.
+- Both models date Rt by infection, so the release's daily Rt series is aligned to our weeks up to its data cut-off $t_b$.
   The fit axis extends to the end of the week of $t_b$ where that week is after the data.
-- For the country and each patch $k$, our Rt is the zone Rt before depletion weighted by infections over the data week that holds $t_b$,
+- For the country and each patch $k$, and each week $w$ of the series, our Rt is the zone Rt before depletion weighted by infections over that week,
   $$
-  R_{\mathcal{G}}(t_b) = \frac{\sum_{z \in \mathcal{G}} \Omega_z\, R_z(t_b)}{\sum_{z \in \mathcal{G}} \Omega_z}, \qquad \Omega_z = N_z \sum_{t \in \mathrm{week}(t_b)} x_z(t),
+  R_{\mathcal{G}}(w) = \frac{\sum_{z \in \mathcal{G}} \Omega_z(w)\, R_z(w)}{\sum_{z \in \mathcal{G}} \Omega_z(w)}, \qquad \Omega_z(w) = N_z \sum_{t \in w} x_z(t),
   $$
-  over the fitted zones $\mathcal{G}$ of the patch's provinces.
-- At $t_b$, our infection-weighted national Rt is matched to the release's national log Rt,
+  over the fitted zones $\mathcal{G}$ of the patch's provinces, with $R_z(w)$ the geometric mean of the zone's daily Rt over the week.
+  A week in which a group has no infections, before any of its zones is seeded, adds no term.
+- Each week, our infection-weighted national log Rt has the prior
   $$
-  \mu_\mathrm{CD} \sim \mathcal{N}\big(\log R_\mathrm{CD}(t_b),\ \kappa^2 \sigma_\mathrm{CD}^2\big),
+  \log R_\mathrm{CD}(w) \sim \mathcal{N}\big(\tilde\mu_\mathrm{CD}(w),\ \kappa^2 \tilde\sigma_\mathrm{CD}(w)^2\big).
   $$
-  with $\mu_\mathrm{CD}$ and $\sigma_\mathrm{CD}$ the mean and SD of the release's draws.
-- Each patch's Rt relative to national, and each fitted zone's where the release has a zone estimate, is matched in the same way,
+- Each patch's Rt relative to national has the prior
   $$
-  \tilde\mu_k - \tilde\mu_\mathrm{CD} \sim \mathcal{N}\big(\log R_k(t_b) - \log R_\mathrm{CD}(t_b),\ \kappa^2 \sigma_{\Delta,k}^2\big), \qquad \sigma_{\Delta,k}^2 = \max(\tilde\sigma_k^2 - \tilde\sigma_\mathrm{CD}^2,\ 0.05^2).
+  \log R_k(w) - \log R_\mathrm{CD}(w) \sim \mathcal{N}\big(\tilde\mu_k(w) - \tilde\mu_\mathrm{CD}(w),\ \kappa^2 \sigma_{\Delta,k}(w)^2\big), \qquad \sigma_{\Delta,k}^2 = \max(\tilde\sigma_k^2 - \tilde\sigma_\mathrm{CD}^2,\ 0.05^2).
   $$
-  $\tilde\mu$ and $\tilde\sigma$ are the log median and the SD from the 90% interval of each estimate.
+  $\tilde\mu$ and $\tilde\sigma$ are the log median and the SD from the 90% interval of each daily estimate, averaged over the days of the week.
+- Each fitted zone with a zone estimate in the release has the same prior on its deviation, in the week of $t_b$ only, as the release has zone estimates at $t_b$ alone.
+  Its reference is the mean of the release's national log Rt draws.
+- Releases with no Rt series give one term per group in the week of $t_b$, the national one from the mean and SD of the release's draws.
 - $\kappa = 1.5$ inflates the release's SDs, a power prior with tempering $1 / \kappa^2 \approx 0.44$ [@Ibrahim2000].
   It reflects that the external estimates are built partly on the same case data as ours.
+  The weekly terms are treated as independent, though the release's Rt is smooth over time, so $\kappa$ also stands in for that correlation.
   We set it by judgement, not by tuning on scores.
 - The term adds no parameters, and $\kappa = \infty$ or no qualifying release gives `renewal`.
 - Every renewal model also takes BVDOutbreakSize's generation interval, incubation period priors, deviation half-life prior and sum-to-zero basis.

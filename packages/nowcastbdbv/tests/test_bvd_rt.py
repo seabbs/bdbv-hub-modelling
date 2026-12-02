@@ -1,4 +1,4 @@
-"""The BVDOutbreakSize-informed variant (Rt pseudo-observation)."""
+"""The BVDOutbreakSize-informed variant (inflated weekly Rt prior)."""
 
 import datetime as dt
 import math
@@ -59,7 +59,8 @@ def test_bvd_inputs_map_and_mask(release):
     out = bvd_inputs(release, names, start)
     assert out["groups"].shape == (4, 3)  # national plus three patches
     assert out["kinds"].tolist() == [0, 1, 1, 1]
-    assert out["day"] == (dt.date(2026, 10, 20) - start).days
+    week = (dt.date(2026, 10, 20) - start).days // 7
+    assert out["weeks"].tolist() == [week] * 4
     assert np.all(out["scales"] >= 0.05)
     masked = bvd_inputs(release, names, start, masked=("CD-NK",))
     assert masked["kinds"].tolist() == [1, 1]
@@ -71,7 +72,7 @@ def test_pseudo_observation_density_is_analytic():
     obs = RtPseudoObservation(
         "bvd",
         2.0,
-        14,
+        [2, 2],
         [[True, True], [False, True]],
         [0.1, -0.3],
         [0.2, 0.25],
@@ -92,7 +93,7 @@ def with_bvd(tables, table, release, config):
     day = VINTAGES[-1]
     target, delays = tables[day]
     rows = release.copy()
-    rows["as_of"] = _shift(day, -4)
+    rows["as_of"] = rows["date"] = _shift(day, -4)
     return vintage_from_tables(
         target,
         delays,
@@ -133,30 +134,33 @@ def test_group_rt_weights_by_counts_not_per_resident():
     # resident it has ten times the onsets and dominates national Rt.
     rt = jnp.ones((70, 2)).at[:, 1].set(2.0)
     per_resident = jnp.ones((70, 2))
-    obs = RtPseudoObservation("bvd", 1.0, 14, [[True, True]], [0.0], [0.1], [0])
-    group, national = obs.log_group_rt(
+    obs = RtPseudoObservation(
+        "bvd", 1.0, [2], [[True, True]], [0.0], [0.1], [0]
+    )
+    group, national, _ = obs.log_group_rt(
         rt, per_resident, 14, jnp.array([10 / 11, 1 / 11])
     )
     expect = jnp.log((10 * 1.0 + 1 * 2.0) / 11)
     assert float(group[0]) == pytest.approx(float(expect), rel=1e-6)
-    assert float(national) == pytest.approx(float(expect), rel=1e-6)
+    assert float(national[0]) == pytest.approx(float(expect), rel=1e-6)
 
 
-def test_fit_axis_reaches_the_bvd_day(tables, table, release):
+def test_fit_axis_reaches_the_last_bvd_week(tables, table, release):
     from nowcastrenewal.model.model import fit_weeks
 
     day = VINTAGES[-1]
     target, delays = tables[day]
     rows = release.copy()
     # BVD's as_of a week after ours puts s_b in a later week.
-    rows["as_of"] = _shift(day, 7)
+    rows["as_of"] = rows["date"] = _shift(day, 7)
     data = vintage_from_tables(
         target, delays, day, PLACES, table,
         BVD, bvd=rows,
         imputation_delay=hub_delay_pmf(day),
     )  # fmt: skip
-    assert data.bvd["day"] // 7 + 1 > data.n_weeks
-    assert fit_weeks(data, BVD) == data.bvd["day"] // 7 + 1
+    last = int(data.bvd["weeks"].max()) + 1
+    assert last > data.n_weeks
+    assert fit_weeks(data, BVD) == last
     model = build_model(data, BVD)
     tr = trace(model, data)
     assert np.isfinite(np.asarray(tr["bvd_log_rt_model"]["value"])).all()
@@ -178,3 +182,29 @@ def test_the_bvd_weight_is_an_sd_inflation_of_one_and_a_half():
     # tempering 1 / 1.5^2.
     assert BVD.bvd_sd_inflation == 1.5
     assert not hasattr(BVD, "bvd_alpha")
+
+
+def test_bvd_inputs_give_one_term_per_group_and_week():
+    # Ten days of a national series: days in the same model week are
+    # averaged on the log scale into one term.
+    start = dt.date(2026, 10, 4)  # a Sunday
+    dates = [_shift("2026-10-04", d) for d in range(10)]
+    rows = pd.DataFrame(
+        {
+            "group": "national",
+            "members": "",
+            "as_of": dates[-1],
+            "date": dates,
+            "log_mean": np.arange(10) / 10,
+            "log_sd": 0.2,
+            "ref_log_mean": np.arange(10) / 10,
+            "ref_log_sd": 0.2,
+        }
+    )
+    out = bvd_inputs(rows, ["CD-IT", "CD-NK"], start)
+    assert out["weeks"].tolist() == [0, 1]
+    assert out["values"].tolist() == pytest.approx([0.3, 0.8])
+    assert out["scales"].tolist() == pytest.approx([0.2, 0.2])
+    # Days before the model axis are dropped.
+    late = bvd_inputs(rows, ["CD-IT", "CD-NK"], dt.date(2026, 10, 11))
+    assert late["weeks"].tolist() == [0]
