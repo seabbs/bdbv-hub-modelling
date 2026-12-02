@@ -1,25 +1,12 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-r"""Smooth paths over days, with no change tied to the calendar week.
+r"""Gaussian smoothing over days for the simulator's time-varying processes.
 
-The simulator's processes that vary over time (noise by time, the walks
-of R and of the delay and ascertainment changes) are smoothed with a
-Gaussian kernel over days, so they change a little every day and never
-jump or bend on a fixed weekday:
-
-- `smooth_noise`: daily standard normal noise smoothed with a kernel of
-  sd `scale` days, each day's weights scaled to unit sum of squares, so
-  the noise keeps unit variance on every day, including at the ends;
-- `smooth_path`: a path averaged over a kernel of sd `scale` days, each
-  day's weights summing to one, as a walk read between its weekly
-  values.
-
-Both work on the first `observed` days and hold the last of those on
-later (padded) days, so padding a frame keeps its days' values.
+So none jumps or bends on a fixed weekday.
 """
 
 from __future__ import annotations
 
-from functools import cache
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -40,13 +27,10 @@ NOISE_DAYS = 7.0
 """The default time scale of noise by time, the sd of its kernel in days."""
 
 WALK_DAYS = 5.0
-"""The sd in days of the kernel a walk is read through. At five days the
-bends from its weekly values overlap so much that they vary by about 1%
-over the week (at half a week, about 20%), so none falls every seventh
-day."""
+"""The sd in days of the kernel a walk is read through."""
 
 
-@cache
+@lru_cache(maxsize=64)
 def kernel(n: int, scale: float, unit: str = "variance") -> np.ndarray:
     """Return the `(n, n)` Gaussian weights of each day over the days.
 
@@ -69,15 +53,18 @@ def kernel(n: int, scale: float, unit: str = "variance") -> np.ndarray:
         return np.eye(n)
     d = np.arange(n)
     gap = d[:, None] - d[None, :]
-    # Cut at four sds, so a day's value depends only on days near it.
     k = np.where(
         np.abs(gap) <= RADIUS * scale, np.exp(-0.5 * (gap / scale) ** 2), 0
     )
     if unit == "variance":
-        return k / np.sqrt((k**2).sum(axis=1, keepdims=True))
-    if unit == "mean":
-        return k / k.sum(axis=1, keepdims=True)
-    raise ValueError(f"unknown unit {unit!r}")
+        out = k / np.sqrt((k**2).sum(axis=1, keepdims=True))
+    elif unit == "mean":
+        out = k / k.sum(axis=1, keepdims=True)
+    else:
+        raise ValueError(f"unknown unit {unit!r}")
+    # Cached and shared between calls, so read-only.
+    out.setflags(write=False)
+    return out
 
 
 def _smooth(x: Any, scale: float, observed: int | None, unit: str) -> Any:
