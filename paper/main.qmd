@@ -154,7 +154,7 @@ Teams without the capacity to set up specialist models could also use them direc
     The loss counts only the targets [@Ansari2025].
   - This set-up aims to let the model infer the structure of the forecasting problem from the series themselves, including which series are targets, which have known future values and how the series relate [@Ansari2025].
   - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
-  - In the Chronos-2 paper, giving the model related series and covariates improved its forecasts over forecasting each series alone, which supports this design, though the authors note that the gains can be limited [@Ansari2025].
+  - In the Chronos-2 paper, giving the model related series and covariates improved its forecasts over forecasting each series alone, though the authors note that the gains can be limited [@Ansari2025].
 
 - **Software.**
   - We ran Chronos-2 with chronos-forecasting 2.3.2, the Python package for the Chronos models, on PyTorch [@chronos_forecasting; @Paszke2019].
@@ -162,10 +162,12 @@ Teams without the capacity to set up specialist models could also use them direc
     chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
 
 - **Trajectories.**
-  - Chronos-2 gives quantiles for each series and step separately, not sample trajectories, so its output does not say how series and steps move together.
-  - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them, so drawn values lie within the 1% and 99% quantiles.
-  - A copula joins the draws across series and steps (@fig-pipeline E).
-    At each forecast we pick a Gaussian copula fitted to the model's past errors over the last 14, 28 or 56 days, the Schaake shuffle, or comonotone draws, by the energy score of each on forecasts at earlier releases [@Clark2004; @Schefzik2013; @gneitingStrictlyProperScoring2007].
+  - Chronos-2 gives quantiles for each series and step separately, not sample trajectories.
+  - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them.
+  - We then use a copula to join the draws across series and timesteps (@fig-pipeline E).
+  - At each forecast we choose the copula from five candidates: a Gaussian copula fitted to the model's errors on forecasts from the last 14, 28 or 56 days, the Schaake shuffle on the series' own history, and comonotone draws [@Clark2004; @Schefzik2013].
+    We use the candidate whose draws had the lowest energy score on the model's forecasts from earlier releases [@gneitingStrictlyProperScoring2007] (Supporting Information, *Correlated trajectories*).
+    The Gaussian copula was chosen for [X] of [X] forecasts, most often over [X] days.
 
 ### Model inputs
 
