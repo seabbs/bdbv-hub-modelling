@@ -36,7 +36,7 @@ A zone is fitted if it had a case in the 9 weeks to the cut-off, the random walk
 Places outside the fit have no Rt and add nothing to their province or the country.
 We submit every location in `rt.csv.gz`, for every week the round's `wk R_t` task takes up to the reference week that the file covers.
 For the country and each province, the weeks before the place's first fitted week take BVDOutbreakSize's Rt, so the submission switches to the fit in one round.
-They come from the release the vintage may use, as in `renewalbvd`.
+They come from the release the fit's BVD term used, recorded in its `diagnostics.json`; a fit with no BVD term takes the release chosen for the vintage's cut-off, as `renewalbvd` would.
 Each week is a log-normal with the mean of the daily log medians and the mean of the daily log-scale SDs from the 90% intervals, as the release gives only daily medians and intervals.
 Only weeks the release covers on all seven days are used.
 A province with no fitted zones takes every such week.

@@ -1494,32 +1494,48 @@ def _fit_store_archive(args: argparse.Namespace) -> int:
 
 
 def _bvd_weekly_rt(
-    cache: Path, vintage: str, levels: Sequence[float]
+    fit: Path, cache: Path, vintage: str, levels: Sequence[float]
 ) -> pd.DataFrame | None:
-    """Return the weekly Rt quantiles of the BVD release a vintage may use.
+    """Return the weekly Rt quantiles of the BVD release behind a fit.
 
-    The release is the one `nowcastrenewal.bvd.bvd_for_vintage` picks from
-    the cache `bdbvhub bvd` fills. None, with a warning, if the cache has
-    no release list, the release cannot be read, none qualifies or it has
+    A BVD-informed fit records the release its BVD term used in its
+    `diagnostics.json` (`nowcastrenewal.forecaster.bvd_record`), and that
+    release is read from the cache, so the weeks before the fit's Rt are
+    the Rt the fit was informed by. A fit with no BVD term takes the
+    release a vintage's BVD-informed fit uses (`bvd_for_vintage`, chosen by
+    the vintage's cut-off). None, with a warning, if the fit used no
+    release, the release is not in the cache or cannot be read, or it has
     no daily Rt series.
     """
     from nowcastrenewal import bvd
 
-    if bvd.load_releases(cache) is None:
-        print(f"WARNING: no BVDOutbreakSize cache in {cache}.", file=sys.stderr)
-        return None
-    try:
-        release = bvd.bvd_for_vintage(vintage, cache)
-    except (OSError, ValueError, LookupError) as err:
+    def warn(why: str) -> None:
         # The fit's own Rt is still submitted.
-        print(f"WARNING: BVDOutbreakSize release: {err}", file=sys.stderr)
+        print(f"WARNING: no BVDOutbreakSize Rt: {why}.", file=sys.stderr)
+
+    diagnostics = fit / bvd.DIAGNOSTICS_FILE
+    record = json.loads(diagnostics.read_text()) if diagnostics.exists() else {}
+    release: bvd.BvdRelease | None
+    try:
+        if "bvd" in record:
+            tag = record["bvd"].get("tag")
+            if tag is None:
+                warn("the fit used no release")
+                return None
+            if not (cache / tag).is_dir():
+                warn(f"the fit's release {tag} is not in {cache}")
+                return None
+            release = bvd.load_release(cache / tag)
+        elif bvd.load_releases(cache) is None:
+            warn(f"no release cache in {cache}")
+            return None
+        else:
+            release = bvd.bvd_for_vintage(vintage, cache)
+    except (OSError, ValueError, LookupError) as err:
+        warn(str(err))
         return None
     if release is None or release.rt_series is None:
-        print(
-            "WARNING: no BVDOutbreakSize Rt series for the weeks before the "
-            "fit's Rt.",
-            file=sys.stderr,
-        )
+        warn("the release has no daily Rt series")
         return None
     return bvd.weekly_rt_quantiles(release.rt_series, levels)
 
@@ -1540,8 +1556,8 @@ def _with_rt(
     reference week (`rt_end_dates`) that the file covers; with no such
     file, no tasks.json or no such weeks, `table` is returned as it is.
     With `bvd_cache` and `vintage`, the weeks before each place's first
-    fitted week take the Rt of the BVDOutbreakSize release the vintage
-    may use (`_bvd_weekly_rt`, `with_earlier_rt`).
+    fitted week take the Rt of the BVDOutbreakSize release the fit used
+    (`_bvd_weekly_rt`, `with_earlier_rt`).
     """
     from nowcastrenewal.forecaster import RT_FILE
 
@@ -1554,7 +1570,7 @@ def _with_rt(
     rt = pd.read_csv(rt_file, dtype={"target_end_date": str})
     if bvd_cache is not None and vintage is not None:
         levels = sorted(rt["output_type_id"].astype(float).unique())
-        earlier = _bvd_weekly_rt(bvd_cache, vintage, levels)
+        earlier = _bvd_weekly_rt(fit, bvd_cache, vintage, levels)
         if earlier is not None:
             rt = with_earlier_rt(rt, earlier)
     rows = rt_table(rt, reference_date, weeks, forecast_date)

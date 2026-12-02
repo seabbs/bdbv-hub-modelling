@@ -524,3 +524,59 @@ def test_nowcast_keeps_the_fits_rt_when_bvd_cannot_be_read(
     )  # fmt: skip
     rt = out.loc[out["target"] == "wk R_t"]
     assert min(rt["target_end_date"]) == "2026-10-17"
+
+
+def test_nowcast_takes_the_bvd_rt_the_fit_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A BVD-informed fit's earlier weeks come from the release in its
+    diagnostics, not the one the cache would pick at submission."""
+    import json
+
+    from bdbvhub.cli import _with_rt
+    from nowcastrenewal import bvd
+    from nowcastrenewal.forecaster import RT_FILE
+
+    days = [str(dt.date(2026, 4, 5) + dt.timedelta(days=i)) for i in range(200)]
+    read = []
+    release = _bvd_release(days)
+
+    def load(path: Path):
+        read.append(path.name)
+        return release
+
+    def newer(*_: object) -> None:
+        raise AssertionError("picked a release at submission")
+
+    monkeypatch.setattr(bvd, "load_release", load)
+    monkeypatch.setattr(bvd, "bvd_for_vintage", newer)
+    cache = tmp_path / "bvd"
+    (cache / "results-3151").mkdir(parents=True)
+    counts = _table(_samples(), "2026-11-28")
+    fit = tmp_path / "fit"
+    fit.mkdir()
+    _rt(_weeks("2026-10-17", "2026-11-28")).to_csv(fit / RT_FILE, index=False)
+    (fit / "diagnostics.json").write_text(
+        json.dumps({"bvd": {"tag": "results-3151"}})
+    )
+    out = _with_rt(
+        counts, fit, RT_ALL_TASKS, "2026-11-28", FORECAST_DATE,
+        bvd_cache=cache, vintage="2026-11-23",
+    )  # fmt: skip
+    assert read == ["results-3151"]
+    cd = out.loc[(out["target"] == "wk R_t") & (out["location"] == "CD")]
+    assert min(cd["target_end_date"]) == "2026-04-11"
+
+    # A fit that used no release, or whose release is not cached, adds
+    # no earlier weeks.
+    for record, name in (({"tag": None}, "none"), ({"tag": "x"}, "gone")):
+        other = tmp_path / name
+        other.mkdir()
+        (other / RT_FILE).write_bytes((fit / RT_FILE).read_bytes())
+        (other / "diagnostics.json").write_text(json.dumps({"bvd": record}))
+        out = _with_rt(
+            counts, other, RT_ALL_TASKS, "2026-11-28", FORECAST_DATE,
+            bvd_cache=cache, vintage="2026-11-23",
+        )  # fmt: skip
+        rt = out.loc[out["target"] == "wk R_t"]
+        assert min(rt["target_end_date"]) == "2026-10-17"
