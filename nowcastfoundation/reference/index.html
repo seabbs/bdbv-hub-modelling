@@ -27214,7 +27214,7 @@ sums are.</p>
   </span>
 
 <a href="#nowcastfoundation.finetune.PARENTS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENTS</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'exact'</span><span class="p">,</span> <span class="s1">'unallocated'</span><span class="p">,</span> <span class="s1">'late_parent'</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENTS</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'exact'</span><span class="p">,</span> <span class="s1">'unallocated'</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -27238,15 +27238,14 @@ sums are.</p>
   </span>
 
 <a href="#nowcastfoundation.finetune.PARENT_DRAWS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENT_DRAWS</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'unallocated_share'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'dist'</span><span class="p">:</span> <span class="s1">'uniform'</span><span class="p">,</span> <span class="s1">'lower'</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s1">'upper'</span><span class="p">:</span> <span class="mf">0.3</span><span class="p">},</span> <span class="s1">'parent_lag_days'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'dist'</span><span class="p">:</span> <span class="s1">'uniform'</span><span class="p">,</span> <span class="s1">'lower'</span><span class="p">:</span> <span class="mi">3</span><span class="p">,</span> <span class="s1">'upper'</span><span class="p">:</span> <span class="mi">15</span><span class="p">}}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENT_DRAWS</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'unallocated_share'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'dist'</span><span class="p">:</span> <span class="s1">'uniform'</span><span class="p">,</span> <span class="s1">'lower'</span><span class="p">:</span> <span class="mf">0.05</span><span class="p">,</span> <span class="s1">'upper'</span><span class="p">:</span> <span class="mf">0.3</span><span class="p">}}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>The draws of a parent that does not sum (<code>country_counts</code>): the share
-of cases with no place, and the days the parent is reported after its
-places, rounded down to whole days. A grid file's <code>aggregation</code> gives its
-own (<code>finetune.chronos.PARENTS</code>).</p>
+        <p>The draw of a parent that does not sum (<code>country_counts</code>): the share
+of cases with no place. A grid file's <code>aggregation</code> gives its own
+(<code>finetune.chronos.PARENTS</code>).</p>
 
     </div>
 
@@ -29146,7 +29145,9 @@ default) or <code>lognormal</code> (<code>median</code>, <code>sdlog</code>).</p
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">559</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">557</span>
+<span class="normal">558</span>
+<span class="normal">559</span>
 <span class="normal">560</span>
 <span class="normal">561</span>
 <span class="normal">562</span>
@@ -29164,9 +29165,7 @@ default) or <code>lognormal</code> (<code>median</code>, <code>sdlog</code>).</p
 <span class="normal">574</span>
 <span class="normal">575</span>
 <span class="normal">576</span>
-<span class="normal">577</span>
-<span class="normal">578</span>
-<span class="normal">579</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_named</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="normal">577</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_named</span><span class="p">(</span><span class="n">spec</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Draw one value from a named distribution, as a grid file names it.</span>
 
 <span class="sd">    `spec` is `{"dist": ..., &lt;parameters&gt;}`: `uniform` (`lower`, `upper`),</span>
@@ -29217,7 +29216,9 @@ count, which the country keeps whole.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">582</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">580</span>
+<span class="normal">581</span>
+<span class="normal">582</span>
 <span class="normal">583</span>
 <span class="normal">584</span>
 <span class="normal">585</span>
@@ -29250,9 +29251,7 @@ count, which the country keeps whole.</p>
 <span class="normal">612</span>
 <span class="normal">613</span>
 <span class="normal">614</span>
-<span class="normal">615</span>
-<span class="normal">616</span>
-<span class="normal">617</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">thin_reports</span><span class="p">(</span>
+<span class="normal">615</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">thin_reports</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">keep</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return each row's count with cases kept with probability `keep`.</span>
@@ -29311,10 +29310,7 @@ count, which the country keeps whole.</p>
 <p><code>exact</code>: both the outbreak's, so the country is the sum of its places.
 <code>unallocated</code>: a share of cases (<code>draws["unallocated_share"]</code>) has no
 place, so it is in the country's count only, as cases of unknown
-province or age.
-<code>late_parent</code>: the country is reported through its own stream, a
-drawn number of whole days (<code>draws["parent_lag_days"]</code>, at least one)
-after its places. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
+province or age. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
 
 
 <p><span class="doc-section-title">Raises:</span></p>
@@ -29342,7 +29338,9 @@ after its places. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">620</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">618</span>
+<span class="normal">619</span>
+<span class="normal">620</span>
 <span class="normal">621</span>
 <span class="normal">622</span>
 <span class="normal">623</span>
@@ -29364,16 +29362,7 @@ after its places. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
 <span class="normal">639</span>
 <span class="normal">640</span>
 <span class="normal">641</span>
-<span class="normal">642</span>
-<span class="normal">643</span>
-<span class="normal">644</span>
-<span class="normal">645</span>
-<span class="normal">646</span>
-<span class="normal">647</span>
-<span class="normal">648</span>
-<span class="normal">649</span>
-<span class="normal">650</span>
-<span class="normal">651</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">country_counts</span><span class="p">(</span>
+<span class="normal">642</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">country_counts</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">parent</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">,</span>
@@ -29384,10 +29373,7 @@ after its places. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
 <span class="sd">    `exact`: both the outbreak's, so the country is the sum of its places.</span>
 <span class="sd">    `unallocated`: a share of cases (`draws["unallocated_share"]`) has no</span>
 <span class="sd">    place, so it is in the country's count only, as cases of unknown</span>
-<span class="sd">    province or age.</span>
-<span class="sd">    `late_parent`: the country is reported through its own stream, a</span>
-<span class="sd">    drawn number of whole days (`draws["parent_lag_days"]`, at least one)</span>
-<span class="sd">    after its places. `draws` defaults to `PARENT_DRAWS`.</span>
+<span class="sd">    province or age. `draws` defaults to `PARENT_DRAWS`.</span>
 
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
@@ -29400,10 +29386,6 @@ after its places. <code>draws</code> defaults to <code>PARENT_DRAWS</code>.</p>
     <span class="k">if</span> <span class="n">parent</span> <span class="o">==</span> <span class="s2">"unallocated"</span><span class="p">:</span>
         <span class="n">keep</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">-</span> <span class="n">draw_named</span><span class="p">(</span><span class="n">draws</span><span class="p">[</span><span class="s2">"unallocated_share"</span><span class="p">],</span> <span class="n">rng</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">counts</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">count</span><span class="o">=</span><span class="n">thin_reports</span><span class="p">(</span><span class="n">counts</span><span class="p">,</span> <span class="n">keep</span><span class="p">,</span> <span class="n">rng</span><span class="p">)),</span> <span class="n">counts</span>
-    <span class="k">if</span> <span class="n">parent</span> <span class="o">==</span> <span class="s2">"late_parent"</span><span class="p">:</span>
-        <span class="n">lag</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">draw_named</span><span class="p">(</span><span class="n">draws</span><span class="p">[</span><span class="s2">"parent_lag_days"</span><span class="p">],</span> <span class="n">rng</span><span class="p">)))</span>
-        <span class="n">later</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_datetime</span><span class="p">(</span><span class="n">counts</span><span class="p">[</span><span class="s2">"report_date"</span><span class="p">])</span> <span class="o">+</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="n">lag</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">counts</span><span class="p">,</span> <span class="n">counts</span><span class="o">.</span><span class="n">assign</span><span class="p">(</span><span class="n">report_date</span><span class="o">=</span><span class="n">later</span><span class="p">)</span>
     <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"parent </span><span class="si">{</span><span class="n">parent</span><span class="si">!r}</span><span class="s2"> is none of </span><span class="si">{</span><span class="n">PARENTS</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -29705,7 +29687,16 @@ or if every step ahead is due after the simulation's last report.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">654</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">645</span>
+<span class="normal">646</span>
+<span class="normal">647</span>
+<span class="normal">648</span>
+<span class="normal">649</span>
+<span class="normal">650</span>
+<span class="normal">651</span>
+<span class="normal">652</span>
+<span class="normal">653</span>
+<span class="normal">654</span>
 <span class="normal">655</span>
 <span class="normal">656</span>
 <span class="normal">657</span>
@@ -29893,16 +29884,7 @@ or if every step ahead is due after the simulation's last report.</p>
 <span class="normal">839</span>
 <span class="normal">840</span>
 <span class="normal">841</span>
-<span class="normal">842</span>
-<span class="normal">843</span>
-<span class="normal">844</span>
-<span class="normal">845</span>
-<span class="normal">846</span>
-<span class="normal">847</span>
-<span class="normal">848</span>
-<span class="normal">849</span>
-<span class="normal">850</span>
-<span class="normal">851</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">training_block</span><span class="p">(</span>
+<span class="normal">842</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">training_block</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">places</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
@@ -30126,14 +30108,14 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">854</span>
-<span class="normal">855</span>
-<span class="normal">856</span>
-<span class="normal">857</span>
-<span class="normal">858</span>
-<span class="normal">859</span>
-<span class="normal">860</span>
-<span class="normal">861</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulations</span><span class="p">(</span><span class="n">outbreaks</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">845</span>
+<span class="normal">846</span>
+<span class="normal">847</span>
+<span class="normal">848</span>
+<span class="normal">849</span>
+<span class="normal">850</span>
+<span class="normal">851</span>
+<span class="normal">852</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulations</span><span class="p">(</span><span class="n">outbreaks</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the simulation `&lt;seed&gt;-&lt;index&gt;` of each outbreak.</span>
 
 <span class="sd">    The simulator names outbreaks `&lt;seed&gt;-&lt;index&gt;-&lt;draw&gt;`; the settings</span>
@@ -30235,7 +30217,16 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">864</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">855</span>
+<span class="normal">856</span>
+<span class="normal">857</span>
+<span class="normal">858</span>
+<span class="normal">859</span>
+<span class="normal">860</span>
+<span class="normal">861</span>
+<span class="normal">862</span>
+<span class="normal">863</span>
+<span class="normal">864</span>
 <span class="normal">865</span>
 <span class="normal">866</span>
 <span class="normal">867</span>
@@ -30245,16 +30236,7 @@ have one row per simulation.</p>
 <span class="normal">871</span>
 <span class="normal">872</span>
 <span class="normal">873</span>
-<span class="normal">874</span>
-<span class="normal">875</span>
-<span class="normal">876</span>
-<span class="normal">877</span>
-<span class="normal">878</span>
-<span class="normal">879</span>
-<span class="normal">880</span>
-<span class="normal">881</span>
-<span class="normal">882</span>
-<span class="normal">883</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">delay_quantile</span><span class="p">(</span><span class="n">by_delay</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="normal">874</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">delay_quantile</span><span class="p">(</span><span class="n">by_delay</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">,</span> <span class="n">q</span><span class="p">:</span> <span class="nb">float</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the first delay by which a share `q` of the count is reported.</span>
 
 <span class="sd">    Parameters</span>
@@ -30384,7 +30366,16 @@ have one row per simulation.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">886</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">877</span>
+<span class="normal">878</span>
+<span class="normal">879</span>
+<span class="normal">880</span>
+<span class="normal">881</span>
+<span class="normal">882</span>
+<span class="normal">883</span>
+<span class="normal">884</span>
+<span class="normal">885</span>
+<span class="normal">886</span>
 <span class="normal">887</span>
 <span class="normal">888</span>
 <span class="normal">889</span>
@@ -30395,16 +30386,7 @@ have one row per simulation.</p>
 <span class="normal">894</span>
 <span class="normal">895</span>
 <span class="normal">896</span>
-<span class="normal">897</span>
-<span class="normal">898</span>
-<span class="normal">899</span>
-<span class="normal">900</span>
-<span class="normal">901</span>
-<span class="normal">902</span>
-<span class="normal">903</span>
-<span class="normal">904</span>
-<span class="normal">905</span>
-<span class="normal">906</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_cutoffs</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">weekday</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="normal">897</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_cutoffs</span><span class="p">(</span><span class="n">first</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">last</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">weekday</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return weekly cut-offs on a weekday (Monday 0) from `first` to `last`.</span>
 
 <span class="sd">    Parameters</span>
@@ -30451,13 +30433,13 @@ here.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">909</span>
-<span class="normal">910</span>
-<span class="normal">911</span>
-<span class="normal">912</span>
-<span class="normal">913</span>
-<span class="normal">914</span>
-<span class="normal">915</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_weekday</span><span class="p">(</span><span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">900</span>
+<span class="normal">901</span>
+<span class="normal">902</span>
+<span class="normal">903</span>
+<span class="normal">904</span>
+<span class="normal">905</span>
+<span class="normal">906</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_weekday</span><span class="p">(</span><span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Draw a release weekday (Monday 0), Wednesday to Saturday as the hub's.</span>
 
 <span class="sd">    Training blocks and the paper's synthetic releases both draw theirs</span>
@@ -31365,14 +31347,15 @@ univariate series from the same outbreaks. All levels need nested strata
   </span>
 
 <a href="#nowcastfoundation.finetune.chronos.PARENT_MIX" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENT_MIX</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'exact'</span><span class="p">,</span> <span class="s1">'unallocated'</span><span class="p">,</span> <span class="s1">'late_parent'</span><span class="p">)</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">PARENT_MIX</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'exact'</span><span class="p">,</span> <span class="s1">'unallocated'</span><span class="p">)</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>How the country of a block with places relates to them, drawn evenly:
-their sum, more than their sum (cases with no place), or reported through
-a later stream (<code>finetune.country_counts</code>). A block of some of the
+their sum, or more than their sum (cases with no place)
+(<code>finetune.country_counts</code>). No data we use report a country later than
+its places. A block of some of the
 places is also not their sum. Parent means belongs to, not sums to.</p>
 
     </div>
@@ -32539,16 +32522,14 @@ the truth after it; the nowcast and forecast steps are as before.
     <div class="doc doc-contents ">
 
         <p>Return the grid file's parents, or None if it sets none.</p>
-<p>The share of blocks with places whose country is their exact sum,
-has unallocated cases, or is reported later (<code>aggregation.parents</code>,
-weights), and the named distributions of the unallocated share and
-the lag (<code>finetune.country_counts</code>).</p>
+<p>The share of blocks with places whose country is their exact sum or
+has unallocated cases (<code>aggregation.parents</code>, weights), and the named
+distribution of the unallocated share (<code>finetune.country_counts</code>).</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">598</span>
-<span class="normal">599</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">599</span>
 <span class="normal">600</span>
 <span class="normal">601</span>
 <span class="normal">602</span>
@@ -32567,14 +32548,12 @@ the lag (<code>finetune.country_counts</code>).</p>
 <span class="normal">615</span>
 <span class="normal">616</span>
 <span class="normal">617</span>
-<span class="normal">618</span>
-<span class="normal">619</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">grid_parents</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">618</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">grid_parents</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the grid file's parents, or None if it sets none.</span>
 
-<span class="sd">    The share of blocks with places whose country is their exact sum,</span>
-<span class="sd">    has unallocated cases, or is reported later (`aggregation.parents`,</span>
-<span class="sd">    weights), and the named distributions of the unallocated share and</span>
-<span class="sd">    the lag (`finetune.country_counts`).</span>
+<span class="sd">    The share of blocks with places whose country is their exact sum or</span>
+<span class="sd">    has unallocated cases (`aggregation.parents`, weights), and the named</span>
+<span class="sd">    distribution of the unallocated share (`finetune.country_counts`).</span>
 <span class="sd">    """</span>
     <span class="kn">import</span><span class="w"> </span><span class="nn">yaml</span>
 
@@ -32588,7 +32567,6 @@ the lag (<code>finetune.country_counts</code>).</p>
     <span class="k">return</span> <span class="p">{</span>
         <span class="s2">"shares"</span><span class="p">:</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">w</span> <span class="o">/</span> <span class="n">total</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">weights</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span>
         <span class="s2">"unallocated_share"</span><span class="p">:</span> <span class="n">dists</span><span class="p">[</span><span class="n">aggregation</span><span class="p">[</span><span class="s2">"unallocated_share"</span><span class="p">]],</span>
-        <span class="s2">"parent_lag_days"</span><span class="p">:</span> <span class="n">dists</span><span class="p">[</span><span class="n">aggregation</span><span class="p">[</span><span class="s2">"parent_lag_days"</span><span class="p">]],</span>
     <span class="p">}</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -32614,12 +32592,12 @@ the lag (<code>finetune.country_counts</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">632</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">631</span>
+<span class="normal">632</span>
 <span class="normal">633</span>
 <span class="normal">634</span>
 <span class="normal">635</span>
-<span class="normal">636</span>
-<span class="normal">637</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">regions</span><span class="p">(</span><span class="n">places</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="normal">636</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">regions</span><span class="p">(</span><span class="n">places</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return each place's id in a seeded grouping into 2 to 6 regions."""</span>
     <span class="n">k</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="n">integers</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">places</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
     <span class="n">order</span> <span class="o">=</span> <span class="n">rng</span><span class="o">.</span><span class="n">permutation</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">places</span><span class="p">))</span>
@@ -32650,7 +32628,8 @@ the lag (<code>finetune.country_counts</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">640</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">639</span>
+<span class="normal">640</span>
 <span class="normal">641</span>
 <span class="normal">642</span>
 <span class="normal">643</span>
@@ -32662,8 +32641,7 @@ the lag (<code>finetune.country_counts</code>).</p>
 <span class="normal">649</span>
 <span class="normal">650</span>
 <span class="normal">651</span>
-<span class="normal">652</span>
-<span class="normal">653</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">target_levels</span><span class="p">(</span><span class="n">places</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
+<span class="normal">652</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">target_levels</span><span class="p">(</span><span class="n">places</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return the level of each place of a block.</span>
 
 <span class="sd">    The levels are national, intermediate (a total of strata) or leaf.</span>
@@ -32707,7 +32685,8 @@ of the system they were simulated with.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">656</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">655</span>
+<span class="normal">656</span>
 <span class="normal">657</span>
 <span class="normal">658</span>
 <span class="normal">659</span>
@@ -32730,8 +32709,7 @@ of the system they were simulated with.</p>
 <span class="normal">676</span>
 <span class="normal">677</span>
 <span class="normal">678</span>
-<span class="normal">679</span>
-<span class="normal">680</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">whole_system</span><span class="p">(</span>
+<span class="normal">679</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">whole_system</span><span class="p">(</span>
     <span class="n">provinces</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return a block of a whole simulated system and its level mix.</span>
@@ -32787,7 +32765,8 @@ Totals are sums of what the system simulated, never estimates.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">697</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">696</span>
+<span class="normal">697</span>
 <span class="normal">698</span>
 <span class="normal">699</span>
 <span class="normal">700</span>
@@ -32826,8 +32805,7 @@ Totals are sums of what the system simulated, never estimates.</p>
 <span class="normal">733</span>
 <span class="normal">734</span>
 <span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">system_views</span><span class="p">(</span>
+<span class="normal">736</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">system_views</span><span class="p">(</span>
     <span class="n">places</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="n">cap</span><span class="p">:</span> <span class="nb">int</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]:</span>
 <span class="w">    </span><span class="sd">"""Return the views of a whole system that hold at most `cap` places.</span>
@@ -32895,7 +32873,8 @@ ages, the age groups' totals) and the leaves.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">740</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">739</span>
+<span class="normal">740</span>
 <span class="normal">741</span>
 <span class="normal">742</span>
 <span class="normal">743</span>
@@ -32947,8 +32926,7 @@ ages, the age groups' totals) and the leaves.</p>
 <span class="normal">789</span>
 <span class="normal">790</span>
 <span class="normal">791</span>
-<span class="normal">792</span>
-<span class="normal">793</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">choose_places</span><span class="p">(</span>
+<span class="normal">792</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">choose_places</span><span class="p">(</span>
     <span class="n">provinces</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">budget</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return a block's places and its level mix (`LEVEL_MIX`).</span>
@@ -33028,14 +33006,14 @@ weekly batches only from the grid's weekday reporting.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">801</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">800</span>
+<span class="normal">801</span>
 <span class="normal">802</span>
 <span class="normal">803</span>
 <span class="normal">804</span>
 <span class="normal">805</span>
 <span class="normal">806</span>
-<span class="normal">807</span>
-<span class="normal">808</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">block_options</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="normal">807</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">block_options</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return a block's period end, drawn from `rng`.</span>
 
 <span class="sd">    For a source with period totals, a random end day. Reports come in</span>
@@ -33080,7 +33058,8 @@ outbreak's one truth delay $T$, recorded as its <code>truth_delay</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 811</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 810</span>
+<span class="normal"> 811</span>
 <span class="normal"> 812</span>
 <span class="normal"> 813</span>
 <span class="normal"> 814</span>
@@ -33299,8 +33278,7 @@ outbreak's one truth delay $T$, recorded as its <code>truth_delay</code>.</p>
 <span class="normal">1027</span>
 <span class="normal">1028</span>
 <span class="normal">1029</span>
-<span class="normal">1030</span>
-<span class="normal">1031</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_blocks</span><span class="p">(</span>
+<span class="normal">1030</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_blocks</span><span class="p">(</span>
     <span class="n">counts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">provinces</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">,</span>
@@ -33545,9 +33523,9 @@ outbreak's one truth delay $T$, recorded as its <code>truth_delay</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1034</span>
-<span class="normal">1035</span>
-<span class="normal">1036</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">size_class</span><span class="p">(</span><span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1033</span>
+<span class="normal">1034</span>
+<span class="normal">1035</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">size_class</span><span class="p">(</span><span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a block's size class, by powers of two of its series."""</span>
     <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">log2</span><span class="p">(</span><span class="n">n</span><span class="p">)))</span>
 </code></pre></div></td></tr></table></div>
@@ -33579,7 +33557,8 @@ of several blocks holds more than <code>most</code> series (the trainer passes
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1039</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1038</span>
+<span class="normal">1039</span>
 <span class="normal">1040</span>
 <span class="normal">1041</span>
 <span class="normal">1042</span>
@@ -33610,8 +33589,7 @@ of several blocks holds more than <code>most</code> series (the trainer passes
 <span class="normal">1067</span>
 <span class="normal">1068</span>
 <span class="normal">1069</span>
-<span class="normal">1070</span>
-<span class="normal">1071</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_batches</span><span class="p">(</span>
+<span class="normal">1070</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_batches</span><span class="p">(</span>
     <span class="n">sizes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
     <span class="n">rng</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">Generator</span><span class="p">,</span>
@@ -33671,7 +33649,8 @@ the batches of every length are then shuffled together. Each batch is
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1074</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1073</span>
+<span class="normal">1074</span>
 <span class="normal">1075</span>
 <span class="normal">1076</span>
 <span class="normal">1077</span>
@@ -33688,8 +33667,7 @@ the batches of every length are then shuffled together. Each batch is
 <span class="normal">1088</span>
 <span class="normal">1089</span>
 <span class="normal">1090</span>
-<span class="normal">1091</span>
-<span class="normal">1092</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_by_length</span><span class="p">(</span>
+<span class="normal">1091</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plan_by_length</span><span class="p">(</span>
     <span class="n">lengths</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">sizes</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span>
     <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
