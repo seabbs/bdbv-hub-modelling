@@ -88,12 +88,22 @@ def test_withdrawal_segments_are_drawn_per_simulation(grid) -> None:
             continue
         v = draws.draw_values(grid, design, rng)
         n_s = int(design["n_places"]) * int(design["n_ages"])
-        for k in ("withdraw_share", "withdraw_at", "withdraw_days"):
+        for k in ("withdraw_share", "withdraw_at", "withdraw_span"):
             assert len(np.atleast_1d(v[k])) == n_s
-        seen.append(float(np.atleast_1d(v["withdraw_days"])[0]))
-    # Segment lengths in days, not whole weeks.
+        seen.append(float(np.atleast_1d(v["withdraw_span"])[0]))
     assert len(seen) > 50
-    assert np.mean([x % 7 != 0 for x in seen]) > 0.9
+    assert all(0 <= x <= 1 for x in seen)
+
+
+def test_withdrawal_segments_span_most_of_the_series_in_most_sims(grid):
+    """German strata withdraw a few percent over most of the series, so a
+    segment mostly covers most of the observed days; short episodes, as
+    Bremen's five weeks, are kept."""
+    d = grid["distributions"]["withdraw_span"]
+    prior = stats.beta(d["a"], d["b"])
+    assert prior.median() > 0.5
+    assert prior.sf(0.9) > 0.15
+    assert prior.cdf(0.2) > 0.05
 
 
 def test_smooth_noise_time_scale_is_weeks_not_days(grid) -> None:
