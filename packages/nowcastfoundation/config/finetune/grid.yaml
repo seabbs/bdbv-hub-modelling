@@ -82,11 +82,11 @@ counts:
 # How aggregates relate to their strata in training blocks (the trainer's
 # parents, finetune.country_counts): the exact sum, the sum less an
 # unallocated share reported only at the parent (cases of unknown place or
-# age), or a parent reported later than its children. Weights as factors.
+# age). None of our data report a parent later than its children, so no
+# parent is. Weights as factors.
 aggregation:
-  parents: {exact: 1, unallocated: 1, late_parent: 1}
+  parents: {exact: 1, unallocated: 1}
   unallocated_share: unallocated_share
-  parent_lag_days: parent_lag_days
 # Each factor's layer: strata (how many, how they nest and interact, and
 # how settings vary across them), infections, observation, delays or
 # reporting.
@@ -1067,9 +1067,3 @@ distributions:
     upper: 1
     layer: strata
     why: about 5% to 35% of a parent's cases with no place or age
-  parent_lag_days:
-    dist: lognormal
-    median: 7
-    sdlog: 0.4
-    layer: strata
-    why: a parent reported about 3 to 15 days after its children

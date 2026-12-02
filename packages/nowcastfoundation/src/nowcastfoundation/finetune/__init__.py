@@ -57,11 +57,11 @@ def releases(
     """Return the hub target of each release of a simulated outbreak.
 
     A release with cut-off $c$ counts every case reported by $c$. The
-    country is the sum of the places, and a single place is the country.
-    With `totals`, a place `P` whose strata are `P-<stratum>` also has its
-    own total, as a province has the total of its zones, and an age group
-    `A<k>` has its total across places. Every total is summed from the
-    same counts, by onset and report date.
+    country is the sum of the places. Each place in `counts` also has its
+    own rows. With `totals`, a place `P` whose strata are `P-<stratum>`
+    also has its own total, as a province has the total of its zones, and
+    an age group `A<k>` has its total across places. Every total is summed
+    from the same counts, by onset and report date.
 
     Parameters
     ----------
@@ -96,18 +96,16 @@ def releases(
     country = dated(counts if country is None else country).assign(
         location=NATIONAL
     )
-    if len(counts["location"].unique()) > 1:
-        frames = [country, counts]
-        if totals:
-            parts = counts["location"].str.split("-")
-            nested = counts["location"].str.contains("-")
-            frames.append(counts.loc[nested].assign(location=parts.str[0]))
-            # Strata that are age groups also total across places.
-            ages = nested & parts.str[1].str.fullmatch(r"A\d+").fillna(False)
-            frames.append(counts.loc[ages].assign(location=parts.str[1]))
-        counts = pd.concat(frames, ignore_index=True)
-    else:
-        counts = country
+    counts = counts.loc[counts["location"] != NATIONAL]
+    frames = [country, counts]
+    if totals:
+        parts = counts["location"].str.split("-")
+        nested = counts["location"].str.contains("-")
+        frames.append(counts.loc[nested].assign(location=parts.str[0]))
+        # Strata that are age groups also total across places.
+        ages = nested & parts.str[1].str.fullmatch(r"A\d+").fillna(False)
+        frames.append(counts.loc[ages].assign(location=parts.str[1]))
+    counts = pd.concat(frames, ignore_index=True)
     if source == "weekly":
         days = counts["reference_date"].dt.day_of_week
         counts["reference_date"] += pd.to_timedelta((5 - days) % 7, unit="D")
@@ -542,18 +540,16 @@ def release_days(
     return [d.isoformat() for d in out]
 
 
-PARENTS: Final = ("exact", "unallocated", "late_parent")
+PARENTS: Final = ("exact", "unallocated")
 """How a block's country relates to its places (`country_counts`)."""
 
 
 PARENT_DRAWS: Final = {
     "unallocated_share": {"dist": "uniform", "lower": 0.05, "upper": 0.3},
-    "parent_lag_days": {"dist": "uniform", "lower": 3, "upper": 15},
 }
-"""The draws of a parent that does not sum (`country_counts`): the share
-of cases with no place, and the days the parent is reported after its
-places, rounded down to whole days. A grid file's `aggregation` gives its
-own (`finetune.chronos.PARENTS`)."""
+"""The draw of a parent that does not sum (`country_counts`): the share
+of cases with no place. A grid file's `aggregation` gives its own
+(`finetune.chronos.PARENTS`)."""
 
 
 def draw_named(spec: dict[str, Any], rng: np.random.Generator) -> float:
@@ -628,10 +624,7 @@ def country_counts(
     `exact`: both the outbreak's, so the country is the sum of its places.
     `unallocated`: a share of cases (`draws["unallocated_share"]`) has no
     place, so it is in the country's count only, as cases of unknown
-    province or age.
-    `late_parent`: the country is reported through its own stream, a
-    drawn number of whole days (`draws["parent_lag_days"]`, at least one)
-    after its places. `draws` defaults to `PARENT_DRAWS`.
+    province or age. `draws` defaults to `PARENT_DRAWS`.
 
     Raises
     ------
@@ -644,10 +637,6 @@ def country_counts(
     if parent == "unallocated":
         keep = 1 - draw_named(draws["unallocated_share"], rng)
         return counts.assign(count=thin_reports(counts, keep, rng)), counts
-    if parent == "late_parent":
-        lag = max(1, int(draw_named(draws["parent_lag_days"], rng)))
-        later = pd.to_datetime(counts["report_date"]) + pd.Timedelta(days=lag)
-        return counts, counts.assign(report_date=later)
     raise ValueError(f"parent {parent!r} is none of {PARENTS}")
 
 

@@ -27,7 +27,7 @@ paper's reference values (`paper/data/reference-values.csv`):
         <reference-values.csv> <outbreaks.csv> [...]
     uv run python workflow/scripts/sim_report.py delays \
         <COVID-19_hospitalizations.csv> <split_date> <daily.csv> \
-        <max_delay> <out.json> [<sierra_leone_linelist.csv>]
+        <max_delay> <out.json> [<sierra_leone_ebola_data.csv>]
     uv run python workflow/scripts/sim_report.py render <out.html> <title> \
         <reference-values.csv> <germany.csv> <delays.json> \
         <name>=<sims_dir>:<outbreaks.csv> [...]
@@ -51,7 +51,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from bdbvhub.sierra_leone_blocks import read_linelist
+from bdbvhub.sierra_leone_blocks import (
+    check_sha256,
+    read_linelist,
+    realdata_sierra_leone,
+)
 from nowcastgermany.data import hub_changes
 from nowcastutils.releases import cumulative_first_release
 
@@ -1646,7 +1650,7 @@ def render(
         "* a disease with a median or serial interval among its rows; R "
         "rows mix R0 and Rt). "
         "Nesting is places crossed with ages (depth 2 at most) until the "
-        "nested strata land; aggregates (exact, unallocated, late parents) "
+        "nested strata land; aggregates (exact or unallocated) "
         "are made by the trainer, not the simulator, so are not here.</p>",
         "<h2>1. Example outbreaks</h2>",
         "<h3>Shares over the round</h3>",
@@ -1689,6 +1693,10 @@ def main(argv: list[str]) -> None:
         diseases(d, refs).to_csv(argv[1], index=False)
         print(f"diseases -> {argv[1]}")
     elif argv[0] == "delays":
+        if len(argv) > 6:
+            # The committed line list, as the fine-tune checks it.
+            sha256 = realdata_sierra_leone().sha256
+            check_sha256(Path(argv[6]).read_bytes(), sha256)
         got = delay_reference(
             Path(argv[1]),
             argv[2],

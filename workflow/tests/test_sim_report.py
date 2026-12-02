@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).parents[2]
 sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
@@ -316,20 +317,20 @@ def test_the_delay_reference_has_germany_and_bdbv(tmp_path):
 
 
 def _linelist(tmp_path: Path) -> Path:
-    # The Sierra Leone line list as published: two districts, each case
+    # The Sierra Leone line list as committed: two districts, each case
     # tested 2 days after onset in Bo and 4 in Kenema.
     days = pd.date_range("2014-06-01", periods=60)
     rows = [
-        f"{i},*****,30,F,{d:%-d-%b-%y},"
-        f"{d + pd.Timedelta(days=lag):%-d-%b-%y},{district},Chief"
+        f"{i},30,Female,{d:%Y-%m-%d},"
+        f"{d + pd.Timedelta(days=lag):%Y-%m-%d},{district},Chief"
         for i, (d, (district, lag)) in enumerate(
             (d, p) for d in days for p in (("Bo", 2), ("Kenema", 4))
         )
     ]
     path = tmp_path / "linelist.csv"
     path.write_text(
-        "\ufeffID,Name,Age,Sex,Date of symptom onset ,Date of sample tested,"
-        "District,Chiefdom\n" + "\n".join(rows) + "\n",
+        "id,age,sex,date_of_symptom_onset,date_of_sample_tested,district,"
+        "chiefdom\n" + "\n".join(rows) + "\n",
         encoding="utf-8",
     )
     return path
@@ -365,6 +366,24 @@ def test_the_delay_reference_has_sierra_leone_given_its_line_list(tmp_path):
     assert entry["structure"]["overall"]["mean"] == 3
     assert "sierra_leone" in sr.REF_STYLES
     json.dumps(got)
+
+
+def test_the_delays_command_refuses_a_line_list_of_another_checksum(
+    tmp_path,
+):
+    # Only the committed line list, checked as the fine-tune checks it.
+    with pytest.raises(ValueError, match="sha256"):
+        sr.main(
+            [
+                "delays",
+                str(tmp_path / "tri.csv"),
+                "2022-02-10",
+                str(tmp_path / "daily.csv"),
+                "42",
+                str(tmp_path / "out.json"),
+                str(_linelist(tmp_path)),
+            ]
+        )
 
 
 def test_the_delay_structure_factors_are_in_the_layers():

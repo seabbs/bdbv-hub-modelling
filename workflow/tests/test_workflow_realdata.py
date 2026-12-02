@@ -132,6 +132,8 @@ def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
     assert "--realdata" in blocks
     # Every real dataset's blocks: German, BDBV and Sierra Leone.
     assert all("real/sierra-leone.pkl" in s for s in shells)
+    cut = _jobs_of(out, "realdata_blocks_sierra_leone")[0]["shell"]
+    assert "blocks data/sierra-leone-ebola/sierra_leone_ebola_data.csv" in cut
     _, found = _found()
     assert runs.real_blocks(found["realdata"]).keys() == {
         "germany",

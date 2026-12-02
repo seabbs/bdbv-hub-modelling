@@ -2,7 +2,8 @@
 """Sierra Leone Ebola real-data training blocks, for the real-only checkpoint.
 
 The line list of Fang et al. (2016, PNAS, doi:10.1073/pnas.1518587113),
-at the commit and checksum of `[realdata_sierra_leone]` in
+committed in data/sierra-leone-ebola/ with its licence and checked
+against the SHA-256 of `[realdata_sierra_leone]` in
 packages/nowcastfoundation/config/finetune.toml. The sample test date is
 the report date. Its strata are laid out as the simulation grid lays out
 a simulated system (`SYSTEMS`), and its blocks are cut as the simulated
@@ -12,18 +13,14 @@ layout drawn at the grid's shares (`LAYOUTS`). The blocks of the last
 `validation_weeks` weeks of nowcast dates validate; earlier blocks whose
 targets reach them are dropped (`assign_roles`).
 
-    python -m bdbvhub.sierra_leone_blocks fetch DEST
     python -m bdbvhub.sierra_leone_blocks blocks LINELIST OUT
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
 import datetime as dt
 import hashlib
-import json
-import os
 import pickle
 import re
 import tomllib
@@ -47,21 +44,24 @@ from nowcastfoundation.finetune import realtasks as rt
 from nowcastgermany.finetune_blocks import cut_dates as german_cut_dates
 from nowcastutils.base import NATIONAL
 from nowcastutils.dates import epiweek_end
-from nowcastutils.web import download
 
 FINETUNE_CONFIG = ft.ROOT / "packages/nowcastfoundation/config/finetune.toml"
 """The fine-tuning settings, with the line list's source and cut
 `[realdata_sierra_leone]`."""
 
 COLUMNS = {
-    "Date of symptom onset": "onset_date",
-    "Date of sample tested": "report_date",
-    "District": "district",
-    "Chiefdom": "chiefdom",
-    "Age": "age",
-    "Sex": "sex",
+    "date_of_symptom_onset": "onset_date",
+    "date_of_sample_tested": "report_date",
+    "district": "district",
+    "chiefdom": "chiefdom",
+    "age": "age",
+    "sex": "sex",
 }
-"""The published columns read, by their names here."""
+"""The committed file's columns read (epidist's names), by their names
+here."""
+
+SEX_CODES = {"Female": "F", "Male": "M"}
+"""The committed file's sexes, by their codes here (`SEXES`)."""
 
 AGE_BANDS = (0, 15, 30, 45, 60)
 """The age groups' lower bounds in years: `A0` is 0 to 14 and `A4` 60 and
@@ -96,12 +96,12 @@ also depends on the days before it in its window."""
 
 @dataclass(frozen=True)
 class RealdataSierraLeone:
-    """The line list's source and the cut the real-data checkpoint trains on.
+    """The line list and the cut the real-data checkpoint trains on.
 
     Attributes
     ----------
-    repo, commit, path : str
-        The GitHub repository, commit and file of the line list.
+    path : Path
+        The committed line list.
     sha256 : str
         The file's SHA-256.
     truth_delay : int
@@ -111,9 +111,7 @@ class RealdataSierraLeone:
         checkpoint.
     """
 
-    repo: str
-    commit: str
-    path: str
+    path: Path
     sha256: str
     truth_delay: int
     validation_weeks: int
@@ -122,12 +120,13 @@ class RealdataSierraLeone:
 def realdata_sierra_leone(
     path: Path | str = FINETUNE_CONFIG,
 ) -> RealdataSierraLeone:
-    """Return the line list's source and cut (`[realdata_sierra_leone]`)."""
+    """Return the line list and its cut (`[realdata_sierra_leone]`).
+
+    The line list's `path` is relative to the repository root.
+    """
     raw = tomllib.loads(Path(path).read_text())["realdata_sierra_leone"]
     return RealdataSierraLeone(
-        repo=str(raw["repo"]),
-        commit=str(raw["commit"]),
-        path=str(raw["path"]),
+        path=ft.ROOT / str(raw["path"]),
         sha256=str(raw["sha256"]),
         truth_delay=int(raw["truth_delay"]),
         validation_weeks=int(raw["validation_weeks"]),
@@ -141,55 +140,8 @@ def check_sha256(data: bytes, expected: str) -> None:
         raise ValueError(f"the line list's sha256 is {got}, not {expected}")
 
 
-def contents_bytes(body: dict[str, Any]) -> bytes:
-    """Return the file a GitHub contents API reply holds.
-
-    Raises
-    ------
-    ValueError
-        If the reply has no base64 body, as for a file over 1 MB.
-    """
-    if body.get("encoding") != "base64" or not body.get("content"):
-        raise ValueError(
-            "the contents API gave no file body (files over 1 MB have "
-            "none): fetch the raw file instead"
-        )
-    return base64.b64decode(body["content"])
-
-
-def fetch_linelist(  # pragma: no cover - network
-    cfg: RealdataSierraLeone, dest: Path | str
-) -> Path:
-    """Download the line list at its commit into `dest` and check it.
-
-    Through the GitHub contents API, with `GH_TOKEN` or `GITHUB_TOKEN`
-    when set. The file goes to `dest` by its base name, with
-    `sources.json`.
-    """
-    out = Path(dest)
-    out.mkdir(parents=True, exist_ok=True)
-    url = (
-        f"https://api.github.com/repos/{cfg.repo}/contents/{cfg.path}"
-        f"?ref={cfg.commit}"
-    )
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    data = contents_bytes(json.loads(download(url, token)))
-    check_sha256(data, cfg.sha256)
-    file = out / Path(cfg.path).name
-    file.write_bytes(data)
-    sources = {
-        "repo": cfg.repo,
-        "commit": cfg.commit,
-        "path": cfg.path,
-        "sha256": cfg.sha256,
-        "accessed": dt.date.today().isoformat(),
-    }
-    (out / "sources.json").write_text(json.dumps(sources, indent=2) + "\n")
-    return file
-
-
 def read_linelist(path: Path | str) -> pd.DataFrame:
-    """Read the line list as published.
+    """Read the line list as committed (epidist's columns, ISO dates).
 
     Returns
     -------
@@ -199,19 +151,31 @@ def read_linelist(path: Path | str) -> pd.DataFrame:
         date) as ISO strings, `district`, `chiefdom`, `age` (NaN where
         unknown) and `sex` ("" where unknown).
     """
-    raw = pd.read_csv(
-        path, encoding="utf-8-sig", dtype=str, keep_default_na=False
-    )
-    raw.columns = raw.columns.str.strip()
+    raw = pd.read_csv(path, dtype=str, keep_default_na=False)
     out = raw.rename(columns=COLUMNS)[list(COLUMNS.values())].copy()
     for col in ("onset_date", "report_date"):
-        day = pd.to_datetime(out[col].str.strip(), format="%d-%b-%y")
+        day = pd.to_datetime(out[col], format="%Y-%m-%d")
         out[col] = day.dt.strftime("%Y-%m-%d")
     out["age"] = pd.to_numeric(out["age"], errors="coerce")
-    out["sex"] = out["sex"].str.strip()
+    out["sex"] = out["sex"].map(SEX_CODES).fillna("")
     dated = out["onset_date"].notna() & out["report_date"].notna()
     out = out.loc[dated & (out["report_date"] >= out["onset_date"])]
     return out.reset_index(drop=True)
+
+
+def load_linelist(
+    path: Path | str | None = None, sha256: str | None = None
+) -> pd.DataFrame:
+    """Read the line list after checking its SHA-256.
+
+    Both default to `[realdata_sierra_leone]`'s: the committed file.
+    """
+    if path is None or sha256 is None:
+        cfg = realdata_sierra_leone()
+        path = cfg.path if path is None else path
+        sha256 = cfg.sha256 if sha256 is None else sha256
+    check_sha256(Path(path).read_bytes(), sha256)
+    return read_linelist(path)
 
 
 def _code(name: str) -> str:
@@ -537,9 +501,7 @@ def make_blocks(
     workers: int = 4,
 ) -> int:
     """Cut the Sierra Leone blocks and pickle them, in date order."""
-    # Checked again here for a line list placed by hand, not fetched.
-    check_sha256(linelist.read_bytes(), cfg.sha256)
-    lines = read_linelist(linelist)
+    lines = load_linelist(linelist, cfg.sha256)
     as_of, truth_until = window(lines, cfg.truth_delay)
     dates = cuts(lines, truth_until)
     blocks = realdata_blocks(
@@ -563,11 +525,9 @@ def make_blocks(
 
 
 def main() -> None:  # pragma: no cover - command line
-    """Fetch the line list, or cut its blocks."""
+    """Cut the line list's blocks."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    fetch = sub.add_parser("fetch", help="Download the line list.")
-    fetch.add_argument("dest", type=Path)
     blocks = sub.add_parser("blocks", help="Cut the training blocks.")
     blocks.add_argument("linelist", type=Path)
     blocks.add_argument("out", type=Path)
@@ -576,9 +536,6 @@ def main() -> None:  # pragma: no cover - command line
     blocks.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     cfg = realdata_sierra_leone()
-    if args.command == "fetch":
-        fetch_linelist(cfg, args.dest)
-        return
     make_blocks(args.linelist, args.out, cfg, args.block_limit, args.workers)
 
 

@@ -9,11 +9,14 @@ never by their ids. Data keep the ids; names apply when drawing.
   `dotted`). Bars have no dashes, so the main models each have their
   own colour; the dashes keep fine-tuned solid, zero-shot on the
   reporting triangle dotted and zero-shot on complete data dashed in line plots.
+  A model's Ebola hub submissions (`<model>_submitted`) share its colour,
+  dotted.
+- `STUDY_LABELS`: names a study gives a model in place of its own.
 - `WIS_PART_STACK`, `WIS_PART_FILLS`: the order WIS parts stack in and
   how each fills (solid or hatched), so parts differ by more than shade.
 - `model_label`: the display name of any id, including checkpoints
   (`<id>@<outbreaks>`), models fine-tuned on real data (`<id>_real`) and
-  hub teams, which keep their own names.
+  hub teams, which keep their own names, in a study where given.
 """
 
 from __future__ import annotations
@@ -31,6 +34,7 @@ __all__ = [
     "NEUTRAL",
     "RELATION_COLOURS",
     "RUN_SHADES",
+    "STUDY_LABELS",
     "UI_COLOURS",
     "WIS_PART_FILLS",
     "WIS_PART_STACK",
@@ -66,7 +70,11 @@ MODEL_LABELS: Final[dict[str, str]] = {
     "randomwalknowcast": "Random walk nowcast",
     "randomwalk": "Random walk",
     "renewalbvd": "Renewal model",
-    "foundation_released": "Foundation model (as released)",
+    "foundation_submitted": "Fine-tuned (submitted)",
+    "renewal_submitted": "Renewal model (submitted)",
+    "randomwalknowcast_submitted": "Random walk nowcast (submitted)",
+    "epiforecasts_renewal_submitted": "Epiforecasts renewal (submitted)",
+    "epiforecasts_integral_submitted": "Epiforecasts integral (submitted)",
     "KIT-frozen_baseline": "Hub baseline (KIT)",
     "BDBVHub-baseline": "Hub baseline",
     "hub_ensemble": "Hub ensemble",
@@ -76,6 +84,13 @@ MODEL_LABELS: Final[dict[str, str]] = {
     "epinowcast": "epinowcast",
 }
 """Display name of each model id."""
+
+STUDY_LABELS: Final[dict[str, dict[str, str]]] = {
+    "ebola": {"foundation": "Fine-tuned (final)"},
+}
+"""Names a study gives a model in place of `MODEL_LABELS`'. The Ebola
+study's fine-tuned model is the checkpoint we have when the paper is
+finalised, scored on every round beside what we submitted."""
 
 HORIZON_PARTS: Final[dict[str, str]] = {
     "nowcast": "Nowcast (reference dates up to the nowcast date)",
@@ -114,13 +129,17 @@ _GREY: Final = "#5f5e5a"
 MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "KIT-frozen_baseline": (_GREY, "solid"),
     "BDBVHub-baseline": (_GREY, "solid"),
+    "randomwalknowcast_submitted": (_SLOT_ORANGE, "dotted"),
     "randomwalknowcast": (_SLOT_ORANGE, "solid"),
     "randomwalk": (_SLOT_RED, "solid"),
+    "renewal_submitted": (_BROWN, "dotted"),
+    "epiforecasts_renewal_submitted": (_BROWN, "dashed"),
+    "epiforecasts_integral_submitted": (_SLOT_VIOLET, "dashed"),
     "renewalbvd": (_BROWN, "solid"),
     "foundation_zeroshot_complete": (_COMPLETE_PURPLE, "dashed"),
     "foundation_zeroshot": (_ZERO_SHOT_GREEN, "dotted"),
+    "foundation_submitted": (_SLOT_BLUE, "dotted"),
     "foundation": (_SLOT_BLUE, "solid"),
-    "foundation_released": (_SLOT_BLUE, "dashed"),
     "foundation_complete": (_COMPLETE_PURPLE, "solid"),
     "foundation_zeroshot_baselinenowcast": (_COMPLETE_PURPLE, "dotted"),
     "foundation_baselinenowcast": (_SLOT_BLUE, "dashed"),
@@ -220,7 +239,7 @@ _CHECKPOINT: Final = "@"
 _REAL: Final = "_real"
 
 
-def model_label(model: str) -> str:
+def model_label(model: str, study: str | None = None) -> str:
     """Return a model's display name.
 
     Parameters
@@ -231,15 +250,19 @@ def model_label(model: str) -> str:
         fine-tuned on real data where `<id>`'s name has a variant in
         brackets. Ids without a name, such as hub teams, are returned
         unchanged.
+    study : str, optional
+        The study shown, whose `STUDY_LABELS` name replaces the model's.
 
     Returns
     -------
     str
         The display name.
     """
+    if model in STUDY_LABELS.get(study or "", {}):
+        return STUDY_LABELS[str(study)][model]
     name, sep, size = model.rpartition(_CHECKPOINT)
     if sep and size.isdigit():
-        return f"{model_label(name)}, {int(size):,} outbreaks"
+        return f"{model_label(name, study)}, {int(size):,} outbreaks"
     base = MODEL_LABELS.get(model.removesuffix(_REAL), "")
     if model.endswith(_REAL) and " (" in base:
         return f"Fine-tuned on real data ({base.split(' (', 1)[1]}"

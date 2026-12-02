@@ -317,20 +317,23 @@ def test_outputs_have_the_ebola_tables_in_both_runs() -> None:
     assert flow.ebola_real_finetune(_w("development", "germany"))
 
 
-def test_development_scores_every_ebola_round_so_far() -> None:
-    flow = _flow()
-    assert flow.limits(_w("development", "ebola")) == ""
-    assert flow.study_split("development", "ebola") == ""
-
-
-def test_a_paper_run_refuses_ebola_until_its_start_is_set() -> None:
-    with pytest.raises(ValueError, match="ebola_from"):
-        _flow().study_split("paper", "ebola")
+def test_every_run_scores_every_ebola_round_split_at_the_start() -> None:
+    # Nothing is held out of the Ebola study: both modes keep every round
+    # and split them at `ebola.prospective_from`.
     config = copy.deepcopy(CONFIG)
-    config["heldout"]["ebola_from"] = "2026-12-07"
+    config["ebola"] = {**config["ebola"], "prospective_from": "2026-12-05"}
     flow = PaperFlow(config, {}, "2026-08-01")
-    assert flow.study_split("paper", "ebola") == "--split 2026-12-07"
-    assert flow.limits(_w("development", "ebola")) == "--before 2026-12-07"
+    for mode in ("development", "paper"):
+        assert flow.limits(_w(mode, "ebola")) == "--split 2026-12-05"
+        assert flow.study_split(mode, "ebola") == "--split 2026-12-05"
+
+
+def test_an_unset_ebola_start_scores_one_part() -> None:
+    config = copy.deepcopy(CONFIG)
+    config["ebola"] = {**config["ebola"], "prospective_from": None}
+    flow = PaperFlow(config, {}, "2026-08-01")
+    for mode in ("development", "paper"):
+        assert flow.study_split(mode, "ebola") == ""
 
 
 def test_only_the_ebola_study_is_scored_by_fair_scores() -> None:
@@ -870,19 +873,14 @@ def test_a_run_publishes_the_simulation_figures() -> None:
     }
 
 
-def test_ebola_reads_the_ledger_and_the_fine_tuned_start() -> None:
-    # The ledger names our hub copies; the fine-tuned model counts as
-    # issued from `heldout.ebola_from`, the prospective start.
-    flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": "2026-12-05"})
+def test_ebola_reads_the_ledger_and_no_fine_tuned_start() -> None:
+    # The ledger names our hub copies. The fine-tuned model's final
+    # checkpoint is the release backtest's on every round, so no start
+    # switches it to the issued forecasts.
+    flow = _flow()
     ledger = flow.submission_ledger()
     assert ledger in flow.source_files(_w("paper", "ebola"))
-    sources = flow.sources(_w("development", "ebola"))
-    assert f"--submission-ledger {ledger}" in sources
-    assert "--finetuned-from 2026-12-05" in sources
-
-
-def test_ebola_keeps_the_fine_tuned_model_on_the_backtest_while_unset() -> None:
-    # `heldout.ebola_from` is null until the prospective start is set.
-    flow = _flow(heldout={**CONFIG["heldout"], "ebola_from": None})
     for mode in ("development", "paper"):
-        assert "--finetuned-from" not in flow.sources(_w(mode, "ebola"))
+        sources = flow.sources(_w(mode, "ebola"))
+        assert f"--submission-ledger {ledger}" in sources
+        assert "--finetuned-from" not in sources
