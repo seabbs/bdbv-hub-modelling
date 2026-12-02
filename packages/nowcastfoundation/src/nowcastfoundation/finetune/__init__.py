@@ -737,10 +737,18 @@ def training_block(
     # held-out scoring leaves it out.
     last_report = pd.Timestamp(counts["report_date"].max()).date()
 
-    def read(on: str, times: Sequence[str], k: int, delay: int) -> np.ndarray:
-        """Return `times`, `k` steps each, as reported `delay` days after.
+    def read(
+        on: str,
+        times: Sequence[str],
+        k: int,
+        delay: int,
+        rows_of: Sequence[str],
+    ) -> np.ndarray:
+        """Return `rows_of`'s `times`, `k` steps each, `delay` days after.
 
-        A step is masked if its $T$ days end after the last report.
+        A step is masked if its $T$ days end after the places' last
+        report, whatever `delay` is: a late country's stream reaches that
+        report's date plus its lag, so its reads are in it.
         """
         assert truth_delay is not None
         due = sorted(
@@ -751,9 +759,9 @@ def training_block(
             }
         )
         if not due:
-            return np.full((len(places), len(times)), np.nan)
+            return np.full((len(rows_of), len(times)), np.nan)
         rows = releases(counts, on, due, totals, country)
-        return rolling_counts(rows, on, places, times, delay, k)
+        return rolling_counts(rows, on, rows_of, times, delay, k)
 
     def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
         """Return `times`, `k` steps each, as reported $T$ days after.
@@ -762,16 +770,18 @@ def training_block(
         stream's reports, so it is as complete as its places.
         """
         assert truth_delay is not None
-        out = read(on, times, k, truth_delay)
+        out = read(on, times, k, truth_delay, places)
         if country_lag and NATIONAL in places:
             row = list(places).index(NATIONAL)
-            out[row] = read(on, times, k, truth_delay + country_lag)[row]
+            late = truth_delay + country_lag
+            out[row] = read(on, times, k, late, (NATIONAL,))[0]
         return out
 
     counts, country = country_counts(
         counts, parent, rng or np.random.default_rng(0), parent_draws
     )
-    # Days a late country's reports trail its places' (`country_counts`).
+    # Days a late country's reports trail its places': `country_counts`
+    # shifts every report by one lag.
     country_lag = 0
     if parent == "late_parent":
         country_lag = (

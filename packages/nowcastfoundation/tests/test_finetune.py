@@ -321,24 +321,31 @@ def test_a_late_country_s_truth_is_read_its_lag_later(source: str) -> None:
     days = [
         d.date().isoformat() for d in pd.date_range("2026-09-07", "2026-09-23")
     ]
-    block = training_block(
-        counts,
-        source,
-        places,
-        days,
-        max_lag=2 if source == "weekly" else 12,
-        parent="late_parent",
-        rng=np.random.default_rng(1),
-        parent_draws=late,
-        truth_delay=3,
-    )
-    assert block is not None
-    ahead = block["context"][: block["n_targets"], block["start"] :]
-    seen = np.isfinite(ahead[0])
+
+    def ahead(parent: str) -> np.ndarray:
+        block = training_block(
+            counts,
+            source,
+            places,
+            days,
+            max_lag=2 if source == "weekly" else 12,
+            parent=parent,
+            rng=np.random.default_rng(1),
+            parent_draws=late,
+            truth_delay=3,
+        )
+        assert block is not None
+        return block["context"][: block["n_targets"], block["start"] :]
+
+    late_truth, exact_truth = ahead("late_parent"), ahead("exact")
+    seen = np.isfinite(late_truth[0])
     assert seen.any()
-    assert np.array_equal(ahead[0, seen], ahead[1:3, seen].sum(axis=0))
-    if source == "daily+rolling7":
-        assert np.array_equal(ahead[3, seen], ahead[4:6, seen].sum(axis=0))
+    assert (late_truth[0, seen] > 0).all()
+    # The late country's truth is the exact country's: its places' sum.
+    assert np.array_equal(late_truth, exact_truth, equal_nan=True)
+    assert np.array_equal(
+        exact_truth[0, seen], exact_truth[1:3, seen].sum(axis=0)
+    )
 
 
 def test_a_late_country_keeps_its_late_reports_in_its_truth() -> None:
