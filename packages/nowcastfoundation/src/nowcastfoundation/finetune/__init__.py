@@ -673,7 +673,8 @@ def training_block(
     the horizon by the rolling truth (`rolling_counts`): each step's
     count as reported $T$ days after it ends, as the evaluations score
     it. A step summing several days (a 3-day bin, a period total or a
-    rolling sum) is its days as reported $T$ days after its last.
+    rolling sum) is its days as reported $T$ days after its last. A late
+    country (`country_counts`) is read its lag later than its places.
 
     Parameters
     ----------
@@ -736,12 +737,15 @@ def training_block(
     # held-out scoring leaves it out.
     last_report = pd.Timestamp(counts["report_date"].max()).date()
 
-    def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
-        """Return `times`, `k` steps each, as reported $T$ days after."""
+    def read(on: str, times: Sequence[str], k: int, delay: int) -> np.ndarray:
+        """Return `times`, `k` steps each, as reported `delay` days after.
+
+        A step is masked if its $T$ days end after the last report.
+        """
         assert truth_delay is not None
         due = sorted(
             {
-                (as_date(t) + dt.timedelta(days=truth_delay)).isoformat()
+                (as_date(t) + dt.timedelta(days=delay)).isoformat()
                 for t in times
                 if as_date(t) + dt.timedelta(days=truth_delay) <= last_report
             }
@@ -749,11 +753,31 @@ def training_block(
         if not due:
             return np.full((len(places), len(times)), np.nan)
         rows = releases(counts, on, due, totals, country)
-        return rolling_counts(rows, on, places, times, truth_delay, k)
+        return rolling_counts(rows, on, places, times, delay, k)
+
+    def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
+        """Return `times`, `k` steps each, as reported $T$ days after.
+
+        A late country is read its lag later, $T$ days after its own
+        stream's reports, so it is as complete as its places.
+        """
+        assert truth_delay is not None
+        out = read(on, times, k, truth_delay)
+        if country_lag and NATIONAL in places:
+            row = list(places).index(NATIONAL)
+            out[row] = read(on, times, k, truth_delay + country_lag)[row]
+        return out
 
     counts, country = country_counts(
         counts, parent, rng or np.random.default_rng(0), parent_draws
     )
+    # Days a late country's reports trail its places' (`country_counts`).
+    country_lag = 0
+    if parent == "late_parent":
+        country_lag = (
+            pd.Timestamp(country["report_date"].max())
+            - pd.Timestamp(counts["report_date"].max())
+        ).days
     period = MIXED.get(source)
     window = ROLLING.get(source)
     # Daily-based sources lay out the daily releases, so only those are
