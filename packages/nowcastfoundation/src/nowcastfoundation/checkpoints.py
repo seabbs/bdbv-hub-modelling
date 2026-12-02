@@ -6,8 +6,8 @@ main fine-tuning run's newest or a pinned one, and checks each adapter
 file against the release's `sha256sums.txt`. `forecast_triangle` gives a
 reporting triangle to Chronos-2 as the `foundation` model does and
 returns quantiles of each row's settled count, the count it was trained
-on (as reported by its 98% reporting delay), for the rows still being
-reported and for rows ahead.
+on (as reported by its 98% reporting delay, or by the cut-off where that
+is later), for the rows still being reported and for rows ahead.
 See the "Using the fine-tuned Chronos-2" docs page.
 Needs the Chronos-2 dependency group (`uv sync --group chronos`).
 

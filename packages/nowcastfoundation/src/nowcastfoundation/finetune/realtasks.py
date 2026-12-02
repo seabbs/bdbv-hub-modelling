@@ -12,8 +12,10 @@ count is scaled by a draw from Normal(1, sd), as the simulated blocks'
 lag jitter (`lag_jitter`). Each block's targets after its context hold
 the truth, each step's count as reported the study's truth delay $T$
 after it in a later task's releases (`finetune.rolling_counts`, the
-rule the simulated blocks and every evaluation use), masked step by step
-after the truth date.
+rule the simulated blocks and every evaluation use), or its count at the
+block's cut-off where $T$ days after it is earlier (`finetune.at_cutoff`,
+as the simulated blocks take it), masked step by step after the truth
+date.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from functools import cache
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 import nowcastfoundation.finetune as finetune
 from nowcastfoundation.finetune import chronos as ft
@@ -99,6 +102,8 @@ class Truth:
     sums : numpy.ndarray or None
         Each place's 7-day sum ending on each day as reported the truth
         delay after that day, for daily steps.
+    delay_days : int or None
+        The truth delay $T$ in days, which `task_blocks` needs.
     """
 
     places: tuple[str, ...]
@@ -106,6 +111,7 @@ class Truth:
     counts: np.ndarray
     until: str
     sums: np.ndarray | None = None
+    delay_days: int | None = None
 
     def rows(
         self, places: tuple[str, ...], times: list[str], sums: bool = False
@@ -155,7 +161,9 @@ def truth_of(
         sums = finetune.rolling_counts(
             rows, on, places, tri.times, delay_days, 7, first_after
         )
-    return Truth(tuple(places), list(tri.times), counts, until, sums)
+    return Truth(
+        tuple(places), list(tri.times), counts, until, sums, delay_days
+    )
 
 
 def lag_scale(rng: np.random.Generator, jitter: tuple[float, float]) -> float:
@@ -194,12 +202,21 @@ def task_blocks(
     `max_delay` days (scaled by `lag_scale`), or as many as its history
     holds (`FoundationModel._triangle`), and each view of its block
     becomes a training block, its targets after the context the truth's,
-    missing on each step after `truth.until`. `labels` (such as `data` and
-    `cut`) are added to each block. None if the task has under two steps
-    of context or no truth.
+    or a step's count at the task's cut-off where its truth date is
+    earlier (`finetune.at_cutoff`), missing on each step after
+    `truth.until`. `labels` (such as `data` and `cut`) are added to each
+    block. None if the task has under two steps of context or no truth.
+
+    Raises
+    ------
+    ValueError
+        If `truth` has no truth delay.
     """
+    if truth.delay_days is None:
+        raise ValueError("the truth has no delay_days")
     run = model.for_task(task)
     rows, places, weeks = run._rows(task)
+    cutoff = pd.Timestamp(pd.to_datetime(rows["cutoff"]).max()).date()
     scale = lag_scale(rng, lag_jitter() if jitter is None else jitter)
     run = replace(run, lags=max(1, round((max_delay + 1) * scale)))
     tri = run._triangle(rows, places, weeks[-1])
@@ -214,10 +231,18 @@ def task_blocks(
         period = run._period(sub)
         group = layout_block(sub, run.layout, view, start, period)
         counts = truth.rows(tuple(view), list(tri.times))
+        reported = sub.final
         if period is not None:
             sums = truth.rows(tuple(view), list(tri.times), sums=True)
             counts = np.concatenate([counts, sums])
-        ahead = counts[:, start:].copy()
+            reported = np.concatenate([reported, period.totals])
+        ahead = finetune.at_cutoff(
+            counts[:, start:],
+            reported[:, start:],
+            tri.times[start:],
+            cutoff.isoformat(),
+            truth.delay_days,
+        )
         ahead[:, late[start:]] = np.nan
         if np.isnan(ahead).all():
             continue

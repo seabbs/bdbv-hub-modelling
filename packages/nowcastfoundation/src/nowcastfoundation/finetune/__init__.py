@@ -32,6 +32,7 @@ __all__ = [
     "CADENCE_DAYS",
     "GAP_SHARE",
     "ROLLING",
+    "at_cutoff",
     "final_counts",
     "longest_delay_weeks",
     "release_days",
@@ -228,7 +229,8 @@ def rolling_counts(
     """Return each step's count as reported `delay_days` after it ends.
 
     The rolling truth every evaluation scores against, and the target
-    every training block, simulated or real, trains on. A step's count
+    every training block, simulated or real, trains on where the block's
+    cut-off is not later (`at_cutoff`). A step's count
     is read from the latest release whose cut-off is on or before the
     step's end plus $T$ (`delay_days`), or with `first_after` the first
     release on or after it. A step is missing when no release is that
@@ -311,6 +313,47 @@ def rolling_counts(
                 minlength=len(places),
             )
     return out
+
+
+def at_cutoff(
+    truth: np.ndarray,
+    reported: np.ndarray,
+    times: Sequence[str],
+    cutoff: str,
+    delay_days: int,
+) -> np.ndarray:
+    """Return the training targets: each step's count at $T$ or the cut-off.
+
+    A step's target is its count as of the later of its end plus $T$
+    (`delay_days`) and the block's cut-off. A step whose $T$ days end
+    before the cut-off takes its count as reported at the cut-off, so no
+    target is below what the block shows reported; any other step keeps
+    its rolling truth (`rolling_counts`). Only the training and
+    validation targets take this; the evaluations score against the
+    rolling truth.
+
+    Parameters
+    ----------
+    truth : numpy.ndarray
+        Each row's count of each step as reported $T$ days after it ends,
+        `[R, H]`.
+    reported : numpy.ndarray
+        Each row's count of each step as reported at the cut-off, `[R, H]`.
+    times : sequence of str
+        The steps, ISO format, each named by its last day.
+    cutoff : str
+        The block's cut-off, ISO format.
+    delay_days : int
+        $T$ in days.
+
+    Returns
+    -------
+    numpy.ndarray
+        `[R, H]`.
+    """
+    due = np.array(list(times), dtype="datetime64[D]") + int(delay_days)
+    early = due < np.datetime64(cutoff, "D")
+    return np.where(early, reported, truth)
 
 
 def truth_delay_days(counts: pd.DataFrame, level: float = TRUTH_LEVEL) -> int:
@@ -670,10 +713,13 @@ def training_block(
 
     The block is the ragged layout's group of series at the cut-off, from
     `hub_triangle` and the layout's block, with the target extended over
-    the horizon by the rolling truth (`rolling_counts`): each step's
-    count as reported $T$ days after it ends, as the evaluations score
-    it. A step summing several days (a 3-day bin, a period total or a
-    rolling sum) is its days as reported $T$ days after its last.
+    the horizon by each step's count as of the later of $T$ days after
+    it ends and the cut-off (`at_cutoff`): the rolling truth
+    (`rolling_counts`) the evaluations score against, or for a step whose
+    $T$ days end before the cut-off its count at the cut-off, so no target
+    is below what the block shows reported. A step summing several days
+    (a 3-day bin, a period total or a rolling sum) is its days as
+    reported then, from its last day.
 
     Parameters
     ----------
@@ -804,6 +850,9 @@ def training_block(
         ahead = truth(source, tri.times[tri.n_context :])
     start = tri.n_context
     horizon = len(tri.times) - start
+    ahead = at_cutoff(
+        ahead, tri.final[:, start:], tri.times[start:], cut, truth_delay
+    )
     group = layout_block(tri, "ragged", places, start)
     names = list(group["past_covariates"])
     lagged = np.stack(
@@ -821,14 +870,23 @@ def training_block(
         # totals (`MIXED`), after the daily counts; Chronos-2 scores a
         # period row only where it has a value. In the context they sum
         # the release's counts, as inference does. Ahead, each is its days
-        # as reported $T$ days after its last, as a 7-day sum's truth is.
+        # as reported $T$ days after its last, as a 7-day sum's truth is,
+        # or at the cut-off where that is later (`at_cutoff`).
         if window is not None:
             sums, k = rolling_totals(target, window), window
+            reported = rolling_totals(tri.final, window)
         else:
             assert period is not None
             sums = period_totals(target, tri.times, period, period_end)
+            reported = period_totals(tri.final, tri.times, period, period_end)
             k = 7 if period == "weekly" else BINNED[period]
-        late = truth("daily", tri.times[start:], k)
+        late = at_cutoff(
+            truth("daily", tri.times[start:], k),
+            reported[:, start:],
+            tri.times[start:],
+            cut,
+            truth_delay,
+        )
         sums[:, start:] = np.where(np.isfinite(sums[:, start:]), late, np.nan)
         target = np.concatenate([target, sums])
         target_places += target_places

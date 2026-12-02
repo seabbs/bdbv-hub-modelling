@@ -10,9 +10,10 @@ the joint block of the country, its provinces and the active zones, and a
 block per province of the province and its zones, each cut into views
 over the block limit. The truth is each step's count in the first of
 the cut's releases at least the BDBV truth delay after it
-(`finetune.rolling_counts`), as the Ebola scores take theirs, masked
-after `truth_until`, so no target the SI scores the model on is trained
-on.
+(`finetune.rolling_counts`), as the Ebola scores take theirs, or its
+count at the release's cut-off where that is later (`finetune.at_cutoff`),
+masked after `truth_until`, so no target the SI scores the model on is
+trained on.
 
     python -m bdbvhub.finetune_blocks DATA OUT
 

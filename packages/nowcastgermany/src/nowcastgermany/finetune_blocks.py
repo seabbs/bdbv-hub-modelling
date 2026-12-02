@@ -328,8 +328,9 @@ def realdata_blocks(
     states, and Germany with its age groups), from the triangle's first
     date by default, laid out as the fine-tuned model forecasts them
     (`finetune.realtasks.task_blocks`) at the truth delay's lags, with
-    each day's count as reported the truth delay after it, in the data as
-    available on `window.as_of`, as the truth, to `window.truth_until`.
+    each day's count as reported the truth delay after it, or at the
+    nowcast date where that is later, in the data as available on
+    `window.as_of`, as the truth, to `window.truth_until`.
     """
     horizons = task_horizons()
     model = rt.real_model(block_limit)

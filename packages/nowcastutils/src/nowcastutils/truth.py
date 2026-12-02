@@ -10,7 +10,9 @@ masked, since a later release could still change it.
 `truth_release` is that one rule. The fine-tune's training and
 validation targets (`nowcastfoundation.finetune.rolling_counts`), the
 paper's scoring truth (`paperfigs.truth.rolling_truth`) and the release
-backtest's (`nowcasteval.nowcast.rolling_truth`) all take it.
+backtest's (`nowcasteval.nowcast.rolling_truth`) all take it. A training
+or validation target whose $t + T$ is before its block's cut-off is
+instead its count at the cut-off (`nowcastfoundation.finetune.at_cutoff`).
 """
 
 from __future__ import annotations

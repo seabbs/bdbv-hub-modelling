@@ -45,7 +45,9 @@ CONTEXT = 364
 TRUTH_RULE: Final = (
     "each step's count as reported T days after it ends, T the "
     "simulation's 98% reporting delay, as the held-out scoring takes it "
-    "(nowcastfoundation.finetune.rolling_counts, truth_delay_days)"
+    "(nowcastfoundation.finetune.rolling_counts, truth_delay_days), or "
+    "its count at the block's cut-off where that is later "
+    "(nowcastfoundation.finetune.at_cutoff)"
 )
 """How a block's targets past its context are set (`training_block`)."""
 

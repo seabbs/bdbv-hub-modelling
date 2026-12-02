@@ -340,7 +340,8 @@ _USE: Final = (
     "and report date, in one or more places, with daily or weekly "
     "releases. It gives quantiles of each count as reported once its "
     "reporting has settled, the count it was trained on: as reported by "
-    "the outbreak's 98% reporting delay after its reference date.",
+    "the outbreak's 98% reporting delay after its reference date, or by "
+    "the data's cut-off where that is later.",
     "",
     "## Limitations",
     "",

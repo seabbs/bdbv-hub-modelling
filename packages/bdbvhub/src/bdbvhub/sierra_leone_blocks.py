@@ -509,7 +509,8 @@ def realdata_blocks(
     """Return the blocks of every nowcast date in `dates`, with roles.
 
     Each date and cadence's blocks (`cut_blocks`), each step's target its
-    count as reported `truth_delay` days later, the last
+    count as reported `truth_delay` days later or at the cut-off where
+    that is later (`finetune.at_cutoff`), the last
     `validation_weeks` weeks of the line list's nowcast dates validating
     (`assign_roles`). In date order.
     """
