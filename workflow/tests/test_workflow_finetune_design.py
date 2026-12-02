@@ -33,7 +33,7 @@ DESIGN = {
     "by_source_every": 200,
 }
 
-ABLATIONS = ("nobiases", "sameplace", "parentchild", "nodelays")
+ABLATIONS = ("nobiases", "withinplace", "parentchild", "nodelays")
 
 
 def test_every_setting_trains_on_one_fixed_count():
