@@ -134,9 +134,10 @@ def test_parts_starts_at_zero_and_gets_a_gradient():
         assert float(grad.abs().sum()) > 0, name
 
 
-def test_parts_moves_only_the_aggregate_rows_forecasts():
-    """A non-zero `parts` changes what an aggregate row reads, and so
-    the forecasts; at zero the model forecasts as without it."""
+def test_parts_is_inert_at_zero_and_changes_forecasts_once_learned():
+    """At zero the model forecasts as without `parts`; a non-zero
+    `parts` changes what an aggregate row reads, and so the forecasts
+    (later layers carry the change to the other rows too)."""
     block = toy_period_block()
     batch = batch_of(block)
     rows = sb.block_rows(block["target_places"], N_PLACES * LAG, [-1, 0, 0])

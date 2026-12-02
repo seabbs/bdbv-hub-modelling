@@ -61,8 +61,10 @@ def test_germany_pairs_by_name():
     parents = series_bias.parents_of(places)
     assert parents == [-1, 0, 0, 0, 0]
     rows = series_bias.block_rows(range(len(places)), 2 * len(places), parents)
-    same, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
+    same, up, down, _ = series_bias.pair_masks(
+        torch.as_tensor(rows[0]),
+        torch.as_tensor(rows[1]),
+        role=torch.as_tensor(rows[2]),
     ).values()
     place = rows[0]
     for q in range(len(place)):
@@ -104,8 +106,10 @@ def test_bdbv_pairs_by_name_beyond_128_places(n):
             assert parents[i] == at[p.rsplit("-", 1)[0]]
     rows = series_bias.block_rows(range(n), 0, parents)
     assert rows[0].max() == n - 1
-    same, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
+    same, up, down, _ = series_bias.pair_masks(
+        torch.as_tensor(rows[0]),
+        torch.as_tensor(rows[1]),
+        role=torch.as_tensor(rows[2]),
     ).values()
     assert not same.any()
     # Each place with a parent points up to it, and it down to the place.
@@ -138,8 +142,10 @@ def test_a_block_with_no_parents_links_nothing():
     parents = series_bias.parents_of(places)
     assert parents == [-1, -1, -1]
     rows = series_bias.block_rows(range(3), 6, parents)
-    _, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
+    _, up, down, _ = series_bias.pair_masks(
+        torch.as_tensor(rows[0]),
+        torch.as_tensor(rows[1]),
+        role=torch.as_tensor(rows[2]),
     ).values()
     assert not up.any()
     assert not down.any()
@@ -219,7 +225,7 @@ def test_inference_gives_a_bias_model_its_rows_by_name(monkeypatch, tmp_path):
         "places": places,
     }
     foundation.chronos_sampler([group], H, 5, 1)
-    place, parent = seen[-1]
+    place, parent, _ = seen[-1]
     assert list(place[:N_PLACES]) == [0, 1, 2]
     assert list(parent[:N_PLACES]) == [-1, 0, 1]
     # Lags in Chronos-2's sorted row order carry their own place.
@@ -304,11 +310,14 @@ def test_attach_for_gives_a_model_its_adapter_s_pairs(tmp_path):
 def test_masks_are_made_only_for_the_pairs_asked():
     place = torch.as_tensor([0, 0, 1])
     parent = torch.as_tensor([-1, -1, 0])
-    assert list(series_bias.pair_masks(place, parent)) == list(
+    role = torch.as_tensor(
+        [series_bias.COUNT, series_bias.LAG, series_bias.COUNT]
+    )
+    assert list(series_bias.pair_masks(place, parent, role=role)) == list(
         series_bias.PAIRS
     )
     pairs = (series_bias._SAVED_ONLY, *series_bias.PAIRS)
-    got = series_bias.pair_masks(place, parent, pairs)
+    got = series_bias.pair_masks(place, parent, pairs, role)
     assert torch.equal(
         got[series_bias._SAVED_ONLY], torch.eye(3, dtype=torch.bool)
     )

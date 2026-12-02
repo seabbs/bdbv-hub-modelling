@@ -58,7 +58,7 @@ def test_the_no_biases_run_is_the_recipe_without_the_attention_biases():
 
 
 @pytest.mark.parametrize(
-    ("name", "pairs"), [("sameplace", "same"), ("parentchild", "up down")]
+    ("name", "pairs"), [("sameplace", "same parts"), ("parentchild", "up down")]
 )
 def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
     cfg = runs.load_config()

@@ -66,13 +66,15 @@ def test_a_block_without_periods_names_one_row_per_place():
 def test_a_total_row_joins_its_places_bias_group():
     # Targets: CD, CD-NK, then their totals; then each place's 3 lags.
     rows = series_bias.block_rows([0, 1, 0, 1], 2 * 3, [-1, 0])
-    place, parent = rows
+    place, parent, role = rows
     assert list(place) == [0, 1, 0, 1, 0, 0, 0, 1, 1, 1]
     assert list(parent) == [-1, 0, -1, 0, -1, -1, -1, 0, 0, 0]
     torch = pytest.importorskip("torch")
 
-    same, up, _ = series_bias.pair_masks(
-        torch.as_tensor(place), torch.as_tensor(parent)
+    same, up, *_ = series_bias.pair_masks(
+        torch.as_tensor(place),
+        torch.as_tensor(parent),
+        role=torch.as_tensor(role),
     ).values()
     # CD's total is the same place as CD's counts and lags, CD-NK's total
     # points up to CD.
@@ -85,7 +87,7 @@ def test_a_total_row_joins_its_places_bias_group():
 def test_inference_rows_carry_the_total_rows_places():
     tri = daily_tri()
     group = layout_block(tri, "ragged", PLACES, 10, period=rolling_rows(tri, 7))
-    place, parent = chronos2._group_rows(group)
+    place, parent, _ = chronos2._group_rows(group)
     assert list(place[:4]) == [0, 1, 0, 1]
     assert list(parent[:4]) == [-1, 0, -1, 0]
     # The lags, in Chronos-2's sorted row order, keep their place.
@@ -141,7 +143,7 @@ def test_a_complete_block_names_its_places_for_the_series_bias():
     rows = foundation.rolling_rows(tri, 7)
     group = layout_block(tri, "complete", PLACES, start, period=rows)
     assert group["places"] == PLACES
-    place, parent = chronos2._group_rows(group)
+    place, parent, _ = chronos2._group_rows(group)
     par = series_bias.parents_of(PLACES)
     assert list(place) == [0, 1, 0, 1]
     assert list(parent) == [par[0], par[1], par[0], par[1]]

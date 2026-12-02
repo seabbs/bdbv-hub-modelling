@@ -43,9 +43,11 @@ def test_zero_bias_is_base_chronos_bit_for_bit():
     assert torch.equal(predict(model, block, toy_rows()), predict(base, block))
 
 
-def masks(place, parent):
+def masks(place, parent, role):
     return series_bias.pair_masks(
-        torch.as_tensor(place), torch.as_tensor(parent)
+        torch.as_tensor(place),
+        torch.as_tensor(parent),
+        role=torch.as_tensor(role),
     )
 
 
@@ -53,8 +55,10 @@ def test_pairs_mark_same_place_child_to_parent_and_back():
     # Any number of places.
     n = 300
     got = masks(*series_bias.block_rows(range(n), 0, [-1] + [0] * (n - 1)))
-    assert list(got) == list(series_bias.PAIRS) == ["same", "up", "down"]
-    same, up, down = got.values()
+    assert list(got) == list(series_bias.PAIRS)
+    assert list(series_bias.PAIRS) == ["same", "up", "down", "parts"]
+    same, up, down, parts = got.values()
+    assert not parts.any()  # no aggregate rows
     assert same.shape == up.shape == down.shape == (n, n)
     assert not same.any()  # one row per place: no other row of it
     assert bool(up[1, 0])  # a child's row attends to its parent's
@@ -66,7 +70,7 @@ def test_pairs_mark_same_place_child_to_parent_and_back():
     # Each place's lags are its own: same with each other and its count.
     par = series_bias.parents_of(HIER)
     rows = series_bias.row_places(len(HIER), 2 * len(HIER))
-    same, up, down = masks(
+    same, up, down, _ = masks(
         *series_bias.block_rows(range(len(HIER)), 2 * len(HIER), par)
     ).values()
     for i, p in enumerate(rows):
@@ -76,12 +80,12 @@ def test_pairs_mark_same_place_child_to_parent_and_back():
             assert bool(down[i, j]) == (par[q] == p)
 
 
-def test_the_three_biases_are_zero_fp32_scalars_per_layer_and_head():
+def test_the_four_biases_are_zero_fp32_scalars_per_layer_and_head():
     model = tiny_model().to(torch.bfloat16)
     series_bias.attach(model)
     module = getattr(model, series_bias.BIAS_MODULE)
     names = dict(module.named_parameters())
-    assert set(names) == {"same", "up", "down"}
+    assert set(names) == {"same", "up", "down", "parts"}
     for p in names.values():
         assert p.shape == (model.config.num_layers, model.config.num_heads)
         assert p.dtype == torch.float32
@@ -91,7 +95,7 @@ def test_the_three_biases_are_zero_fp32_scalars_per_layer_and_head():
 def test_blocks_batched_together_keep_their_own_places():
     a = series_bias.block_rows(range(2), 2, [-1, 0])
     rows = series_bias.batch_rows([a, a])
-    place, parent = rows
+    place, parent, _ = rows
     assert list(place) == [0, 1, 0, 1, 2, 3, 2, 3]
     assert list(parent) == [-1, 0, -1, 0, -1, 2, -1, 2]
 
@@ -157,7 +161,7 @@ def test_inference_rows_follow_chronos_order_by_name():
         "future_covariates": {n: np.zeros(2) for n in names},
         "places": HIER,
     }
-    place, parent = _group_rows(group)
+    place, parent, _ = _group_rows(group)
     par = series_bias.parents_of(HIER)
     at = {p: i for i, p in enumerate(HIER)}
     assert list(place[: len(HIER)]) == list(range(len(HIER)))

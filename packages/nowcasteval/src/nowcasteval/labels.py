@@ -172,9 +172,11 @@ RELATION_COLOURS: Final[dict[str, str]] = {
     "same": _SLOT_BLUE,
     "up": _SLOT_AQUA,
     "down": _SLOT_ORANGE,
+    "parts": _SLOT_VIOLET,
 }
 """Colour of each series-bias relation: a place's own series (same), a
-place to its parent (up) and a parent to its places (down)."""
+place to its parent (up), a parent to its places (down) and a place's
+aggregate row reading its daily count and lag rows (parts)."""
 
 LAYOUT_COLOURS: Final[dict[str, str]] = {
     "daily": _SLOT_BLUE,

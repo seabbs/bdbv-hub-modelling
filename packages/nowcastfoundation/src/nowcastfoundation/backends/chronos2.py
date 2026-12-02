@@ -228,12 +228,14 @@ def _chronos_input(group: Series) -> dict[str, Any]:
 
 
 def _group_rows(group: Series) -> np.ndarray:
-    """Return each of a group's rows' place and parent, `[2, rows]`.
+    """Return each of a group's rows' place, parent and role, `[3, rows]`.
 
     In Chronos-2's row order: the targets, then the covariates by sorted
     name, past-only ones before known-future ones. Places are numbered in
     the group's `places` order; a target row's place is its
-    `target_places` entry, one row per place by default.
+    `target_places` entry, one row per place by default. Roles are as in
+    training (`series_bias.row_roles`): a place's first target row is its
+    count row, a later one its aggregate row, and covariates are lags.
 
     Raises
     ------
@@ -260,7 +262,8 @@ def _group_rows(group: Series) -> np.ndarray:
         raise ValueError(f"covariate of no target place: {err}") from err
     place = np.concatenate([target_places, owner]).astype(int)
     parent = np.asarray(series_bias.parents_of(places), dtype=int)
-    return np.stack([place, parent[place]])
+    role = series_bias.row_roles(target_places, len(owner))
+    return np.stack([place, parent[place], role])
 
 
 def _schema(group: Series) -> tuple[Any, ...]:

@@ -182,9 +182,10 @@ runs:
   # The recipe without the attention biases (the paper's attention bias
   # setups, paper/workflow/config.yaml `comparisons`).
   nobiases: {series_bias: false}
-  # The recipe with only some of the attention biases: the same-place
-  # bias alone, and the parent and child biases alone.
-  sameplace: {bias_pairs: [same]}
+  # The recipe with only some of the attention biases: the biases within
+  # a place alone (same, and parts: a place's aggregate row reading its
+  # daily count and lag rows), and the parent and child biases alone.
+  sameplace: {bias_pairs: [same, parts]}
   parentchild: {bias_pairs: [up, down]}
   # The recipe on complete counts, without delay information.
   nodelays: {layout: complete}

@@ -7,7 +7,12 @@ This adds learned biases to the group attention scores of every encoder
 layer, per head, one for each kind of row pair (`pair_masks`): a row and
 another of its place (its count series and all its lag series),
 $b_\text{same}$; a child's row and its parent's (`parents_of`),
-$b_\text{up}$; and a parent's row and its child's, $b_\text{down}$. The
+$b_\text{up}$; a parent's row and its child's, $b_\text{down}$; and,
+directed, a place's aggregate row (its 7-day sums, weekly or 3-day
+totals) reading its daily count row and its lag rows, $b_\text{parts}$,
+added to $b_\text{same}$ on those pairs. Over the nowcast steps an
+aggregate row has no context of its own and its daily count row is a
+target too, so what has been reported so far is in the lag rows. The
 biases start at zero, so a model with them starts exactly as base
 Chronos-2, are kept in fp32, and need no codes, no table and no scale,
 for any number of places.
@@ -16,7 +21,8 @@ Chronos-2's encoder builds one additive group mask, `(time, 1, q, k)`
 over the batch axis (`Chronos2Encoder._construct_and_invert_group_time_mask`),
 which each layer's `GroupSelfAttention` adds to its scores. `attach`
 wraps each layer's group attention to add its layer's bias to that mask,
-from the rows' places and parents set by `assigned`, a few time steps at
+from the rows' places, parents and roles (`row_roles`) set by
+`assigned`, a few time steps at
 a time (`CHUNK_ELEMENTS`), so the `(time, heads, q, k)` sum is never held
 whole. Rows are the ragged
 layout's order: the targets, then each place's lags in turn
@@ -37,8 +43,11 @@ from typing import Any, Final
 import numpy as np
 
 __all__ = [
+    "AGGREGATE",
     "BIAS_MODULE",
+    "COUNT",
     "COUNTRIES",
+    "LAG",
     "PAIRS",
     "adapter_has_bias",
     "adapter_pairs",
@@ -55,6 +64,7 @@ __all__ = [
     "pairs_in",
     "parents_of",
     "row_places",
+    "row_roles",
 ]
 
 BIAS_MODULE: Final = "series_bias"
@@ -98,6 +108,35 @@ def row_places(n_targets: int, n_covariates: int) -> np.ndarray:
     )
 
 
+COUNT: Final = 0
+"""Role of a place's daily count row, its first target row."""
+
+AGGREGATE: Final = 1
+"""Role of a place's aggregate row (7-day sums, weekly or 3-day totals):
+any target row of a place after its first."""
+
+LAG: Final = 2
+"""Role of a lag series row."""
+
+
+def row_roles(target_places: Sequence[int], n_covariates: int) -> np.ndarray:
+    """Return the role of each row of a block (`COUNT`, `AGGREGATE`, `LAG`).
+
+    The targets are at `target_places`; a place's first target row is
+    its daily counts and any later one its period totals, as
+    `forecaster.layout_block` and `finetune.training_block` lay them out.
+    Then `n_covariates` lag rows.
+    """
+    seen: set[int] = set()
+    roles = []
+    for p in target_places:
+        roles.append(AGGREGATE if int(p) in seen else COUNT)
+        seen.add(int(p))
+    return np.concatenate(
+        [np.asarray(roles, dtype=int), np.full(n_covariates, LAG, dtype=int)]
+    )
+
+
 def parents_of(places: Sequence[str]) -> list[int]:
     """Return the index of each place's parent in `places`, -1 for none.
 
@@ -127,12 +166,12 @@ def parents_of(places: Sequence[str]) -> list[int]:
 def block_rows(
     target_places: Sequence[int], n_covariates: int, parents: Sequence[int]
 ) -> np.ndarray:
-    """Return each row's place and its place's parent, `[2, rows]`.
+    """Return each row's place, its place's parent and its role, `[3, rows]`.
 
     The targets are at `target_places` (indices into `parents`; a place
     may have more than one target row, as its daily counts and its period
     totals), then each place's lags in turn, `n_covariates` in all. A
-    parent is -1 for none.
+    parent is -1 for none; roles are `row_roles`.
 
     Raises
     ------
@@ -147,23 +186,33 @@ def block_rows(
     lags = np.repeat(np.arange(n_places), n_covariates // n_places)
     rows = np.concatenate([np.asarray(target_places, dtype=int), lags])
     parent = np.asarray(parents, dtype=int)
-    return np.stack([rows, parent[rows]])
+    role = row_roles(target_places, n_covariates)
+    return np.stack([rows, parent[rows], role])
 
 
 def batch_rows(blocks: Sequence[np.ndarray]) -> np.ndarray:
-    """Return the rows of blocks batched together, places kept apart."""
+    """Return the rows of blocks batched together, places kept apart.
+
+    Each block is `[place, parent, ...]`; any further rows (the roles)
+    are kept as they are.
+    """
     out, offset = [], 0
-    for place, parent in blocks:
+    for block in blocks:
+        place, parent = block[0], block[1]
         out.append(
             np.stack(
-                [place + offset, np.where(parent >= 0, parent + offset, -1)]
+                [
+                    place + offset,
+                    np.where(parent >= 0, parent + offset, -1),
+                    *block[2:],
+                ]
             )
         )
         offset += int(place.max()) + 1 if len(place) else 0
     return np.concatenate(out, axis=1)
 
 
-PAIRS: Final = ("same", "up", "down")
+PAIRS: Final = ("same", "up", "down", "parts")
 """The biases, one per kind of pair (`pair_masks`), in its order."""
 
 _SAVED_ONLY: Final = "self_"
@@ -195,13 +244,24 @@ def chosen(names: Iterable[str]) -> tuple[str, ...]:
 
 
 def pair_masks(
-    place: Any, parent: Any, pairs: Sequence[str] = PAIRS
+    place: Any,
+    parent: Any,
+    pairs: Sequence[str] = PAIRS,
+    role: Any | None = None,
 ) -> dict[str, Any]:
     """Return each kind of row pair in `pairs`, `[rows, rows]`, by name.
 
-    Query first. `same`, a row and another row of its place (its count
-    and lag series); `up`, a child's row and its parent's; and `down`, a
-    parent's row and its child's. A parent of -1 links nothing.
+    Query first. `same`, a row and another row of its place (its count,
+    aggregate and lag series); `up`, a child's row and its parent's;
+    `down`, a parent's row and its child's; and `parts`, a place's
+    aggregate row (query) and its daily count row or one of its lag rows
+    (key), never the other way round. A parent of -1 links nothing.
+    `parts` needs each row's `role` (`row_roles`); the others do not.
+
+    Raises
+    ------
+    ValueError
+        If `parts` is asked for without the rows' roles.
     """
     import torch
 
@@ -209,6 +269,11 @@ def pair_masks(
     same = (place[:, None] == place[None, :]) & ~me
     up = (parent[:, None] == place[None, :]) & (parent[:, None] >= 0)
     masks = {"same": same, "up": up, "down": up.T, _SAVED_ONLY: me}
+    if "parts" in pairs:
+        if role is None:
+            raise ValueError("the parts relation needs each row's role")
+        reads = (role[:, None] == AGGREGATE) & (role[None, :] != AGGREGATE)
+        masks["parts"] = same & reads
     return {k: masks[k] for k in pairs}
 
 
@@ -307,7 +372,10 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
                 n_rows // n, dim=-1
             )
             module = getattr(model, BIAS_MODULE)
-            bias = module(layer, pair_masks(rows[0], rows[1], module.pairs))
+            role = rows[2] if rows.shape[0] > 2 else None
+            bias = module(
+                layer, pair_masks(rows[0], rows[1], module.pairs, role)
+            )
             bias = bias[None].to(mask.dtype)
             steps = hidden_states.shape[0]
             size = max(1, CHUNK_ELEMENTS // bias[0].numel())
@@ -345,6 +413,9 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
 @contextmanager
 def assigned(model: Any, rows: Any, checkpoint: bool = True) -> Iterator[None]:
     """Give the next batches these rows' places; no-op without the bias.
+
+    `rows` is `[place, parent]` or, for the `parts` relation,
+    `[place, parent, role]` (`block_rows`).
 
     With `checkpoint`, the group attention's chunks are recomputed in
     backward rather than held (`attach`), which needs less memory for the

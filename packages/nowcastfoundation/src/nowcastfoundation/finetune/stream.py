@@ -215,8 +215,13 @@ PAIR_TEXT = {
     "same": "same place (count and lag series)",
     "up": "child to parent",
     "down": "parent to child",
+    "parts": "aggregate row reading its own daily count and lag series",
 }
 """Each kind of pair, as a subset's settings state it."""
+
+
+LEGACY_PAIRS: Final = ("same", "up", "down")
+"""The full set of pairs before `parts`, whose settings entry is kept."""
 
 
 def bias_settings(
@@ -226,14 +231,15 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    A run with only some of the kinds of pair (`pairs`) states those; the
-    full set's entry is as it was, so its checkpoints keep their hashes.
+    A run with only some of the kinds of pair (`pairs`) states those.
+    The set before `parts` (`LEGACY_PAIRS`) keeps the entry it had as the
+    full set, so its checkpoints keep their hashes.
     """
     if not bias:
         return {}
     text = (
         "same place (count and lag series); parent and child either way round"
-        if pairs == series_bias.PAIRS
+        if pairs == LEGACY_PAIRS
         else "; ".join(PAIR_TEXT[p] for p in pairs)
     )
     return {
@@ -998,10 +1004,10 @@ def _bias_range(summary: dict[str, Any]) -> str:
 
 
 def block_rows(blocks: list[dict[str, Any]]) -> np.ndarray:
-    """Return the places and parents of the rows of blocks batched together.
+    """Return the places, parents and roles of blocks' rows batched together.
 
-    A block's targets are at its `target_places` (a place's daily counts
-    and its period totals alike), then each place's lags
+    A block's targets are at its `target_places` (a place's daily counts,
+    then its period totals), then each place's lags
     (`series_bias.block_rows`); each block's places are its own
     (`series_bias.batch_rows`).
     """
@@ -2685,7 +2691,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     # The series bias (nowcastfoundation.series_bias): learned
-    # group attention bias for same-place and parent-child pairs.
+    # group attention bias for same-place, parent-child and
+    # aggregate-reads-its-parts pairs.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the

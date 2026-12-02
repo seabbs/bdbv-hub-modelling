@@ -34,6 +34,7 @@ PAIRS = (
     ("same", "same"),
     ("up", "up (child to parent)"),
     ("down", "down (parent to child)"),
+    ("parts", "parts (aggregate reads its daily rows)"),
 )
 """The trainer's relations and their labels, in its order. A run shows
 the relations it logged or saved, these first."""
