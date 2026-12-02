@@ -64,10 +64,10 @@ Chronos-2's group attention has no notion of which series is which, so on its ow
 ::: {#tbl-attention-biases}
 | Relation | Pairs of series | Parameters |
 |---|---|---|
-| Same place | A series attending to another series of its place, its count, its aggregate row or a lag | One scalar per layer and head, starting at zero |
+| Delays | A place's daily count or a lag attending to another of its place's daily count and lags | One scalar per layer and head, starting at zero |
+| Aggregate-of | A place's aggregate row attending to its place's daily count or a lag; not the reverse | One scalar per layer and head, starting at zero |
 | Up | A child place's series attending to its parent's series | One scalar per layer and head, starting at zero |
 | Down | A parent place's series attending to its children's series | One scalar per layer and head, starting at zero |
-| Parts | A place's aggregate row attending to its place's daily count or a lag, added to the same-place bias; not the reverse | One scalar per layer and head, starting at zero |
 
 The learned biases added to Chronos-2's group-attention scores.
 :::
@@ -83,16 +83,16 @@ with one scalar $b_r^{(l,h)}$ per relation $r$, layer $l$ and head $h$, and $b_r
 - The relations are the pairs of rows in @tbl-attention-biases:
 $$
 \begin{aligned}
-R_\text{same} &= \{(i, j) : i \neq j,\ P(i) = P(j)\},\\
+R_\text{delays} &= \{(i, j) : i \neq j,\ i \notin A,\ j \notin A,\ P(i) = P(j)\},\\
+R_\text{agg-of} &= \{(i, j) : i \in A,\ j \notin A,\ P(i) = P(j)\},\\
 R_\text{up} &= \{(i, j) : P(j) = \pi(P(i))\},\\
-R_\text{down} &= \{(i, j) : P(i) = \pi(P(j))\},\\
-R_\text{parts} &= \{(i, j) : i \in A,\ j \notin A,\ P(i) = P(j)\}.
+R_\text{down} &= \{(i, j) : P(i) = \pi(P(j))\}.
 \end{aligned}
 $$
 - A pair in no relation gets no bias, as in Moirai's any-variate attention [@Woo2024] and TableFormer's relation biases [@Yang2022].
-- $R_\text{parts}$ lies within $R_\text{same}$, so an aggregate row reading its place's daily count or a lag gets $b_\text{same} + b_\text{parts}$.
-- It is directed because over the nowcast an aggregate row and its place's daily count have no values, and what has been reported so far is in the lag series.
-- A daily count or lag series reading its aggregate row gets $b_\text{same}$ only.
+- A place's daily count and its lags are one daily series at different stages of reporting, with the same length, so $R_\text{delays}$ covers every pair of them either way round.
+- $R_\text{agg-of}$ is directed because over the nowcast an aggregate row and its place's daily count have no values, and what has been reported so far is in the lag series.
+- A daily count or lag series reading its place's aggregate row is in no relation, so it gets no bias.
 
 #### Mixed-frequency blocks
 
@@ -104,7 +104,7 @@ y^{(k)}_{p,t} = \begin{cases} \sum_{s=t-k+1}^{t} y_{p,s} & \text{if day } t \tex
 $$
 where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly or $k = 3$ for 3-day totals.
 - The aggregate row has no lag series of its own.
-- It belongs to its place, so it is in that place's same-place relation, and it reads its place's daily count and lag series through the parts relation.
+- It belongs to its place and reads its place's daily count and lag series through the aggregate-of relation.
 - The loss counts the aggregate row only on period-end days, where $m_{n,t} = 1$, and its missing days have $m_{n,t} = 0$.
 - Each block's periods end on a day drawn at random, so its totals can end on any weekday.
 - Other daily blocks instead have a row per place with its rolling 7-day or 3-day sum.
@@ -1375,15 +1375,15 @@ Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundat
 
 ### Attention bias setups
 
-- We compare four attention bias setups: all four biases (the fine-tuned model), no biases, the same-place and parts biases only, and the parent and child biases only.
+- We compare four attention bias setups: all four biases (the fine-tuned model), no biases, the within-place biases only (delays and aggregate-of), and the parent and child biases only.
 - All four runs share the grid, the data order, the LoRA recipe and the checkpoints.
 - @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of each run by checkpoint and level.
-- @fig-progress-nobiases, @fig-progress-sameplace and @fig-progress-parentchild give each other run's own progress, as @fig-progress-finetuned does for the fine-tuned model.
+- @fig-progress-nobiases, @fig-progress-withinplace and @fig-progress-parentchild give each other run's own progress, as @fig-progress-finetuned does for the fine-tuned model.
 - @tbl-slots-summary gives each run's scores at the most simulations every run has reached, which can differ from each run's reported checkpoint that the main text quotes.
 
 ![Progress of the run without attention biases (`nobiases`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nobiases.png){#fig-progress-nobiases}
 
-![Progress of the run with the same-place and parts biases only (`sameplace`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-sameplace.png){#fig-progress-sameplace}
+![Progress of the run with the within-place biases only (`withinplace`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-withinplace.png){#fig-progress-withinplace}
 
 ![Progress of the run with the parent and child biases only (`parentchild`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-parentchild.png){#fig-progress-parentchild}
 
