@@ -227,3 +227,50 @@ def test_realdata_blocks_are_the_german_tasks_as_forecast(tmp_path):
     groups = {frozenset(p for p in b["places"] if p != "CD") for b in blocks}
     assert frozenset({"CD-BW", "CD-BY"}) in groups
     assert frozenset({"CD-A0", "CD-A1"}) in groups
+
+
+def _old_cells(block: dict, delay: int) -> tuple[np.ndarray, np.ndarray]:
+    """Return a block's targets older than `delay` days at its cut-off.
+
+    With each the count reported at the cut-off: its lag series' value at
+    its age, from the cut-off's release.
+    """
+    from nowcastfoundation.finetune import chronos as ft
+
+    x, n, lags = block["context"], len(block["places"]), block["lag"]
+    last = ft.CONTEXT + block["nowcast"] - 1
+    got, at_cut = [], []
+    for j in range(ft.CONTEXT, last + 1):
+        d = last - j
+        if delay < d < lags:
+            got += list(x[:n, j])
+            at_cut += [
+                x[block["n_targets"] + p * lags + d, j] for p in range(n)
+            ]
+    return np.array(got), np.array(at_cut)
+
+
+@pytest.mark.slow
+def test_realdata_targets_older_than_t_are_the_cut_offs_counts(
+    tmp_path, monkeypatch
+):
+    # A report 42 days on, after the truth delay of 40, and lags to 45
+    # days: days 41 to 44 days before a cut-off have it by then, so their
+    # targets are their counts at the cut-off, not 40 days on.
+    from nowcastfoundation.finetune import realtasks as rt
+
+    wide = _wide(200)
+    wide["value_42d"] = 1.0
+    path = tmp_path / "triangle.csv"
+    wide.to_csv(path, index=False)
+    window = _window()
+    tri = fg.realdata_triangle(path, window.as_of)
+    cuts = window.cuts(fg.first_date(tri))
+    monkeypatch.setattr(rt, "lag_scale", lambda *_: 1.1)
+    blocks = fg.realdata_blocks(tri, window, [cuts[60]], block_limit=1000)
+    assert blocks
+    for b in blocks:
+        assert b["lag"] == 45
+        got, at_cut = _old_cells(b, window.truth_delay)
+        assert len(got)
+        np.testing.assert_array_equal(got, at_cut)

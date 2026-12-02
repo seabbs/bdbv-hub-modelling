@@ -299,3 +299,98 @@ def test_real_data_truth_can_take_the_first_release_after() -> None:
         _Run(rows, "daily"), None, "2026-10-25", 4, first_after=True
     )
     assert late.rows(("A",), ["2026-10-05"]).tolist() == [[3.0]]
+
+
+def _at_cut(source: str) -> dict:
+    """A block cut on 10-12 with lags back to 10-07 and $T$ of 2 days.
+
+    Days 10-07 to 10-09 are more than $T$ days before the cut-off, and
+    their 3-day reports, after $T$, are in by it.
+    """
+    return training_block(
+        _late(),
+        source,
+        (NATIONAL, "A", "B"),
+        _days("2026-10-05", 8),
+        max_lag=6,
+        truth_delay=2,
+    )
+
+
+@pytest.mark.parametrize("source", ["daily", "daily+rolling7", "daily+weekly"])
+def test_steps_older_than_t_target_what_the_cut_off_reports(source) -> None:
+    block = _at_cut(source)
+    start, x = block["start"], block["context"]
+    # 10-07 to 10-09 by the cut-off 10-12: the 0- and 3-day reports, 2
+    # in A and 4 in B, not the 1 and 2 reported 2 days on.
+    assert x[:3, start : start + 3].tolist() == [
+        [6.0] * 3,
+        [2.0] * 3,
+        [4.0] * 3,
+    ]
+    # 10-10 is due on the cut-off and 10-11 after it: as reported 2 days
+    # on, unchanged.
+    assert x[:3, start + 3 : start + 5].tolist() == [
+        [3.0, 3.0],
+        [1.0, 1.0],
+        [2.0, 2.0],
+    ]
+
+
+def test_old_targets_are_the_lag_series_at_the_cut_off() -> None:
+    block = _at_cut("daily")
+    start, x, n = block["start"], block["context"], 3
+    lags = block["n_covariates"] // n
+    last = start + block["nowcast"] - 1
+    for j in range(start, start + 3):
+        d = last - j
+        for p in range(n):
+            assert x[p, j] == x[block["n_targets"] + p * lags + d, j]
+
+
+def test_a_7_day_sum_older_than_t_is_its_days_at_the_cut_off() -> None:
+    places = (NATIONAL, "A", "B")
+    block = training_block(
+        _weeks(),
+        "daily+rolling7",
+        places,
+        _days("2026-09-01", 25),
+        max_lag=6,
+        truth_delay=2,
+    )
+    start, x, n = block["start"], block["context"], 3
+    days = _days("2026-09-01", x.shape[1])[start:]
+    # 09-20 to 09-22 are more than 2 days before the cut-off, 09-25.
+    assert days[:3] == ["2026-09-20", "2026-09-21", "2026-09-22"]
+    at_cut = rolling_counts(
+        releases(_weeks(), "daily", ["2026-09-25"]),
+        "daily",
+        places,
+        days[:3],
+        0,
+        7,
+        first_after=True,
+    )
+    np.testing.assert_allclose(x[n : 2 * n, start : start + 3], at_cut)
+    # 09-22's sum in A by the cut-off: 09-16 to 09-22 with their 0- and
+    # 3-day reports and 09-16's 9-day one; 2 days on it had 13 reports.
+    assert x[n + 1, start + 2] == 3 * 15.0
+
+
+def test_weeks_older_than_t_target_what_the_cut_off_reports() -> None:
+    block = training_block(
+        _weeks(),
+        "weekly",
+        (NATIONAL, "A", "B"),
+        ["2026-09-16", "2026-09-23", "2026-09-30"],
+        max_lag=3,
+        truth_delay=2,
+    )
+    start, x = block["start"], block["context"]
+    # Weeks to 09-19, 09-26 and 10-03, cut on 09-30. By then the week to
+    # 09-19 has every report (A: 3 cases x 3 reports x 7 days) and the
+    # week to 09-26 its 0- and 3-day reports and two 9-day ones.
+    assert x[1, start : start + 2].tolist() == [63.0, 48.0]
+    assert x[2, start : start + 2].tolist() == [105.0, 80.0]
+    # The week to 10-03 is due after the cut-off: as reported 2 days on.
+    assert x[1, start + 2] == 39.0
