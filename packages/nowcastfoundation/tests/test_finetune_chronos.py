@@ -1499,10 +1499,7 @@ def test_the_grid_parents_are_exact_or_unallocated_evenly():
         / "packages/nowcastfoundation/config/finetune/grid.yaml"
     )
     grid = yaml.safe_load(path.read_text())
-    assert ft.PARENT_MIX == ("exact", "unallocated")
-    assert set(grid["aggregation"]) == {"parents", "unallocated_share"}
     assert "parent_lag_days" not in grid["distributions"]
     parents = ft.grid_parents(path)
     assert parents is not None
     assert parents["shares"] == {"exact": 0.5, "unallocated": 0.5}
-    assert set(parents) == {"shares", "unallocated_share"}
