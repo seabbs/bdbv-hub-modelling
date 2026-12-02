@@ -250,7 +250,7 @@ def _with_subsets() -> pd.DataFrame:
 
 PAIRS = {
     "nobiases": "no-slots",
-    "sameplace": "same-only",
+    "withinplace": "same-only",
     "parentchild": "parent-only",
 }
 
@@ -263,7 +263,7 @@ def test_the_attention_bias_setups_are_compared_together() -> None:
     assert labels == (
         "Fine-tuned",
         "No attention biases",
-        "Same place only",
+        "Within place only",
         "Parent and child only",
     )
     out = comparison_rows(_with_subsets(), "one-model", others, labels)
@@ -302,9 +302,9 @@ def test_the_bias_setups_share_the_slots_figure_and_table(tmp_path) -> None:
         comparisons=PAIRS,
     )
     summary = (tmp_path / "si" / "slots-summary.md").read_text()
-    assert "Same place only" in summary
+    assert "Within place only" in summary
     assert "Parent and child only" in summary
-    assert not (tmp_path / "fig" / "compare-sameplace.png").exists()
+    assert not (tmp_path / "fig" / "compare-withinplace.png").exists()
     from paperpipe.evidence import COMPARISONS
 
     assert COMPARISONS["nobiases"][0] not in numbers["evidence"]["waiting"]

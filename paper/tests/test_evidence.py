@@ -762,10 +762,10 @@ def test_each_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
     # The no-delay run has only its first checkpoint scored yet.
     assert out["nodelays"] == "+20.0%"
     assert out["nodelays_simulations"] == "1,000"
-    assert out["sameplace"] == "(not yet available)"
+    assert out["withinplace"] == "(not yet available)"
     # Labelled, so the text cannot call it the reported checkpoint.
     assert out["nobiases_checkpoint"] == "last shared, not selected"
-    assert out["sameplace_checkpoint"] == "(not yet available)"
+    assert out["withinplace_checkpoint"] == "(not yet available)"
 
 
 def test_each_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:

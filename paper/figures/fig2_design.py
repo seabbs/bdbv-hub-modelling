@@ -13,7 +13,8 @@ The panels are:
   to zero-shot use and to LoRA fine-tunes on simulated or real data.
   The fine-tune on simulated data leads to its settings, all attention
   biases (the fine-tuned model) and, framed as ablations, no attention
-  biases, the same-place bias only, the parent and child biases only
+  biases, the biases within a place only (delays and aggregate-of), the
+  parent and child biases only
   and no delay information. Each fine-tuned model carries a small input
   block glyph;
 - B, our baselines: the random walk nowcast and the three renewal
@@ -131,7 +132,7 @@ def realdata_train_end() -> str:
     return (first_validation - dt.timedelta(days=1)).isoformat()
 
 
-ALL_BIASES = ("same", "parent")
+ALL_BIASES = ("place", "parent")
 
 
 def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
@@ -204,8 +205,9 @@ def mini(
     """Draw a small input block: a target row and, optionally, lag rows.
 
     Cells are shaded as in Figure 1. The bars to the left mark the
-    attention biases in Figure 1's colours, the same-place bias (`same`)
-    and the parent and child biases (`parent`). The block starts at `x`
+    attention biases in Figure 1's colours, the biases within a place
+    (`place`: the delays and aggregate-of biases) and the parent and child
+    biases (`parent`). The block starts at `x`
     plus room for the bars.
     """
     cols = 7
@@ -219,7 +221,7 @@ def mini(
     # Bars at least 7 points tall, centred on the block.
     h = bottom - y
     bh = max(h, 7.0)
-    bars = (("same", SLOTS[0]), ("parent", PARENT_SLOT))
+    bars = (("place", SLOTS[0]), ("parent", PARENT_SLOT))
     for k, (kind, colour) in enumerate(bars):
         if kind in biases:
             g.rect(x + 3 * k, y + (h - bh) / 2, 2.0, bh, fill=colour, rx=1.0)
@@ -341,7 +343,7 @@ SUBMITTED = (FT, RW, RN)
 SETTINGS = (
     (FT, "All attention biases", (True, ALL_BIASES)),
     (NB, "No attention biases", (True, ())),
-    (SP, "Same place only", (True, ("same",))),
+    (SP, "Within place only", (True, ("place",))),
     (PC, "Parent and child only", (True, ("parent",))),
     (ND, "No delay information", (False, ALL_BIASES)),
 )

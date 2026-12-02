@@ -90,3 +90,25 @@ def batch_of(block: dict) -> dict:
         mode=DatasetMode.VALIDATION,
     )
     return next(iter(data))
+
+
+def toy_period_block(seed: int = 0) -> dict:
+    """A ragged block whose places each have a 7-day sum row too.
+
+    The three places' counts, then their rolling 7-day sums (targets with
+    no lags of their own, missing over the nowcast steps), then each
+    place's two lags, as `finetune.training_block` lays out a block with
+    `ROLLING` sums.
+    """
+    block = toy_block(seed)
+    counts = block["context"][:N_PLACES]
+    sums = np.full_like(counts, np.nan)
+    for t in range(6, T):
+        sums[:, t] = counts[:, t - 6 : t + 1].sum(axis=1)
+    context = np.concatenate([counts, sums, block["context"][N_PLACES:]])
+    return {
+        **block,
+        "context": context,
+        "n_targets": 2 * N_PLACES,
+        "target_places": [*range(N_PLACES), *range(N_PLACES)],
+    }

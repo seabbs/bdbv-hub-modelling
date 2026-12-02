@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from nowcastfoundation import series_bias
 from nowcastfoundation.finetune import (
     delay_quantile,
     final_counts,
@@ -405,6 +406,10 @@ def test_a_mixed_block_adds_each_places_period_totals_on_daily_steps(
     # Daily counts, then one aggregate row per place, then daily lags.
     assert block["n_targets"] == 2 * n
     assert list(block["target_places"]) == [*range(n), *range(n)]
+    # The series bias reads each place's later target row, its sums, as
+    # its aggregate row (`agg_of`).
+    roles = series_bias.row_roles(block["target_places"], 0)
+    assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
     assert block["places"] == places
     assert block["n_covariates"] == daily["n_covariates"]
     x, d = block["context"], daily["context"]
@@ -482,6 +487,10 @@ def test_a_rolling_block_adds_each_places_rolling_sums_every_day(
     n = len(places)
     assert block["n_targets"] == 2 * n
     assert list(block["target_places"]) == [*range(n), *range(n)]
+    # The series bias reads each place's later target row, its sums, as
+    # its aggregate row (`agg_of`).
+    roles = series_bias.row_roles(block["target_places"], 0)
+    assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
     x, d = block["context"], daily["context"]
     assert np.array_equal(x[:n], d[:n], equal_nan=True)
     assert np.array_equal(x[2 * n :], d[n:], equal_nan=True)

@@ -212,11 +212,12 @@ def lora_config(bias: bool) -> Any:
 
 
 PAIR_TEXT = {
-    "same": "same place (count and lag series)",
+    "delays": "a place's daily count and lag series, either way round",
+    "agg_of": "a place's aggregate row reading its daily count and lag series",
     "up": "child to parent",
     "down": "parent to child",
 }
-"""Each kind of pair, as a subset's settings state it."""
+"""Each kind of pair, as the settings state it."""
 
 
 def bias_settings(
@@ -226,19 +227,13 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    A run with only some of the kinds of pair (`pairs`) states those; the
-    full set's entry is as it was, so its checkpoints keep their hashes.
+    It states the kinds of pair (`pairs`) by `PAIR_TEXT`.
     """
     if not bias:
         return {}
-    text = (
-        "same place (count and lag series); parent and child either way round"
-        if pairs == series_bias.PAIRS
-        else "; ".join(PAIR_TEXT[p] for p in pairs)
-    )
     return {
         "series_bias": {
-            "pairs": text,
+            "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
             "per": "encoder layer and head, added to the group attention "
             "scores",
             "relations": list(pairs),
@@ -998,10 +993,10 @@ def _bias_range(summary: dict[str, Any]) -> str:
 
 
 def block_rows(blocks: list[dict[str, Any]]) -> np.ndarray:
-    """Return the places and parents of the rows of blocks batched together.
+    """Return the places, parents and roles of blocks' rows batched together.
 
-    A block's targets are at its `target_places` (a place's daily counts
-    and its period totals alike), then each place's lags
+    A block's targets are at its `target_places` (a place's daily counts,
+    then its period totals), then each place's lags
     (`series_bias.block_rows`); each block's places are its own
     (`series_bias.batch_rows`).
     """
@@ -2683,7 +2678,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     # The series bias (nowcastfoundation.series_bias): learned
-    # group attention bias for same-place and parent-child pairs.
+    # group attention bias for a place's daily count and lag series, its
+    # aggregate row reading them, and parent-child pairs.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the

@@ -254,7 +254,7 @@ def test_dashboard_colour_maps_are_shared_and_distinct() -> None:
     from nowcasteval import labels
 
     # Every relation a run may train; layouts as the trainer's block design.
-    assert list(labels.RELATION_COLOURS) == ["same", "up", "down"]
+    assert list(labels.RELATION_COLOURS) == ["delays", "agg_of", "up", "down"]
     from nowcastfoundation.finetune import chronos as ft
 
     assert set(labels.LAYOUT_COLOURS) == set(ft.BLOCK_DESIGN["source_shares"])
