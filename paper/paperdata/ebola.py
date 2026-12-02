@@ -104,8 +104,12 @@ SUBMITTED: Final[dict[str, str]] = {
     "seabbs-foundation": "foundation_submitted",
     "seabbs-renewal": "renewal_submitted",
     "seabbs-rwnowcast": "randomwalknowcast_submitted",
+    "epiforecasts-renewal": "epiforecasts_renewal_submitted",
+    "epiforecasts-integral": "epiforecasts_integral_submitted",
 }
-"""Each of our hub ids and the row its submissions are scored as."""
+"""Each of our group's hub ids and the row its submissions are scored
+as: ours, and the epiforecasts models of our group, which our ledger does
+not record."""
 
 KEYS: Final = ["model", "location", "origin_date", "target_date"]
 SAMPLE_COLUMNS: Final = [*KEYS, "sample_id", "value"]
@@ -338,15 +342,17 @@ def submitted_samples(
 ) -> pd.DataFrame:
     """Return what our hub ids submitted, each as its `SUBMITTED` row.
 
-    `hub` is `hub_samples`. With a ledger, only the rounds it records as
-    submitted under each hub id are kept; without one, every file.
+    `hub` is `hub_samples`. A hub id the ledger records keeps only the
+    rounds it records as submitted; other ids, and every id without a
+    ledger, keep every file.
     """
     ours = hub.loc[hub["model"].isin(list(SUBMITTED))]
     if ledger is not None:
         sent = submitted(ledger)
         pairs = set(zip(sent["hub_id"], sent["origin_date"], strict=True))
+        kept = set(sent["hub_id"])
         keys = zip(ours["model"], ours["origin_date"], strict=True)
-        ours = ours.loc[[k in pairs for k in keys]]
+        ours = ours.loc[[k[0] not in kept or k in pairs for k in keys]]
     return ours.assign(model=ours["model"].map(SUBMITTED)).reset_index(
         drop=True
     )

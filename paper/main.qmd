@@ -419,7 +419,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Every model forecasts only some targets and places, so we compared models by pairwise relative skill on the forecasts each pair shares, and report scores overall and for the country, provinces and zones separately [@bosse2022scoringutils].
   - The hub publishes no ensemble of its submissions, so we built one and scored it as any other model.
     For each round, place and week that at least two hub models forecast, it pools their trajectories with equal weights, the same number from each (a linear pool).
-    The hub's baseline is in it, as the hub documents no rule for its ensembles, and our own submissions are not.
+    The hub's baseline is in it, as the hub documents no rule for its ensembles, and our group's submissions are not.
+  - Our group also submitted two models as epiforecasts-renewal and epiforecasts-integral, which we score as our real-time forecasts rather than as other teams'.
   - We scored each real-time forecast as submitted to the hub.
   - We scored our final models retrospectively on every round, each forecasting a round from the last release before the round closed: the fine-tuned model, zero-shot Chronos-2 and the random walk nowcast.
   - The renewal model variants were run only in the rounds, so we scored them as each round issued them from 7 November 2026: the submitted variant's hub submission and the others' forecasts in that round's release.
@@ -670,10 +671,10 @@ The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta re
 ![](build/figures/main/ebola-hub.png)
 
 Ebola forecasting hub, every hub submission with ours, scored by the fair CRPS of each model's sample trajectories, as the hub's teams submit 100 trajectories, for the retrospective rounds (before 5 December 2026; left column, upper rows) and the prospective rounds (from it; right column, lower rows).
-Our real-time rows are what we submitted each round: the random walk nowcast and the renewal model from 7 November 2026 and the fine-tuned model from 5 December 2026.
+Our real-time rows are what we submitted each round: the random walk nowcast and the renewal model from 7 November 2026, the fine-tuned model from 5 December 2026, and our group's epiforecasts-renewal and epiforecasts-integral models.
 They are ranked with the hub's teams, whose forecasts are also real-time submissions.
 Our retrospective rows, the final fine-tuned model, the random walk nowcast and zero-shot Chronos-2 given the random walk nowcast, forecast each round afterwards and are scored on the same forecasts but ranked apart, below.
-The hub publishes no ensemble, so the hub ensemble is ours: the hub teams' and the hub baseline's trajectories pooled with equal weights for each round, place and week that at least two of them forecast, without our submissions (Methods, *Case study 2*).
+The hub publishes no ensemble, so the hub ensemble is ours: the hub teams' and the hub baseline's trajectories pooled with equal weights for each round, place and week that at least two of them forecast, without our group's submissions (Methods, *Case study 2*).
 (A) Forecasts of the hub ensemble, our submissions and the final fine-tuned model for the places of @fig-ebola, on one time series at two rounds (dotted vertical lines): medians (lines, in the colours of the models' names in the rows below, our submissions dotted) and 50% and 90% intervals (shaded), with the truth (black, filled), the latest release for weeks without truth yet (dotted, open) and the counts reported by each round (grey).
 A tick at the top of a panel, in a submitted model's colour, marks its first submission where it falls in the panel's dates.
 The y axes show every model's 50% interval in full; wider intervals are cut at the axis edge.
