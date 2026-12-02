@@ -74,19 +74,18 @@ ROOT = Path(__file__).resolve().parents[2]
 GERMANY = ROOT / "packages" / "nowcastgermany" / "config" / "germany.toml"
 
 # The simulated data's sizes: the fine-tune trains on
-# `finetune.outbreaks` simulations of workflow/config.yaml (6,400, eight
+# `finetune.outbreaks` simulations of workflow/config.yaml (8,000, ten
 # rounds of 800); the trainer monitors its loss, and chooses the reported
 # checkpoint, on the first `finetune.holdout` simulations of the
 # validation set, which `score.validation.outbreaks` also scores; the
 # test set is the paper config's `heldout.synthetic_seeds`, 40 seeds of
 # `synthetic.simulations_per_seed` 20 (800), scored only for the final
 # model.
-TRAIN_SIMS = 6400
-VALIDATION_SIMS = int(
-    yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())["finetune"][
-        "holdout"
-    ]
-)
+_FINETUNE = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())[
+    "finetune"
+]
+TRAIN_SIMS = int(_FINETUNE["outbreaks"])
+VALIDATION_SIMS = int(_FINETUNE["holdout"])
 TEST_SIMS = 800
 
 # The Ebola study's split: the hub's rounds from its first, in October

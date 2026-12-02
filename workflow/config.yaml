@@ -24,10 +24,10 @@ endpoints:
 # monitored, and scored only for the final model. A round's number sets
 # its seeds and its release `sims-r<N>`, so a round is never simulated
 # twice (flowlib.grids): the grid validates on round 33, trains on 34 to
-# 37 and 39 to 42 and tests on 38.
+# 37 and 39 to 44 and tests on 38.
 grid_rounds:
-  # Eight rounds of 800 for 6,400 simulations, not the test round (38).
-  rounds: [34, 35, 36, 37, 39, 40, 41, 42]
+  # Ten rounds of 800 for 8,000 simulations, not the test round (38).
+  rounds: [34, 35, 36, 37, 39, 40, 41, 42, 43, 44]
   validation_round: 33
   test_round: 38
   topup_round: null
@@ -58,11 +58,12 @@ simulate:
 finetune:
   # The continuous run, one training
   # segment per prefix (`--until`), in <RUN>/train/n<N>/. Every
-  # fine-tuned setting trains on the same 6,400 simulations, its grid's
-  # eight training rounds, so they compare fairly, with checkpoints
-  # doubling from 100.
-  prefixes: [100, 200, 400, 800, 1600, 3200, 4800, 6400]
-  outbreaks: 6400
+  # fine-tuned setting trains on the same 8,000 simulations, its grid's
+  # ten training rounds, so they compare fairly, with checkpoints
+  # doubling from 100 to 3,200, then every 1,600. Each run's learning
+  # rate falls to zero over all 8,000 from the first step (`outbreaks`).
+  prefixes: [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000]
+  outbreaks: 8000
   # Training seeds: the rounds' batches in seed order, or a fixed list
   # from `seed_file` (one seed a line, in order). The validation round is
   # one whole grid block, and the grid's training rounds the blocks
@@ -168,7 +169,7 @@ finetune:
   # checkpoint n<N>.
   data: simulations
   # Part of the settings hash: changing it changes every checkpoint's hash.
-  note: 6,400 simulations, 32 cuts
+  note: 8,000 simulations, 32 cuts
   # The checkpoint checked against zero-shot on the held-out simulations.
   check_at: 800
 

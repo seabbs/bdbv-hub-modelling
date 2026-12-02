@@ -1,4 +1,4 @@
-"""The workflow's fine-tune settings: 6,400 simulations with 32 cuts each."""
+"""The workflow's fine-tune settings: 8,000 simulations with 32 cuts each."""
 
 import shlex
 import subprocess
@@ -13,9 +13,10 @@ CONFIG = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
 
 DESIGN = {
     "holdout": 80,
-    "outbreaks": 6400,
+    "outbreaks": 8000,
     # The checkpoints, then the end.
-    "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400],
+    "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000],
+    "note": "8,000 simulations, 32 cuts",
     # The whole horizon, to four weeks ahead.
     "loss_horizon_days": None,
     "quiet_min_cases": 10,
@@ -32,13 +33,16 @@ DESIGN = {
     "by_source_every": 200,
 }
 
+ABLATIONS = ("nobiases", "sameplace", "parentchild", "nodelays")
+
 
 def test_every_setting_trains_on_one_fixed_count():
     # A fixed number of simulations, not a time budget, ending a chunk.
-    assert DESIGN["outbreaks"] == DESIGN["prefixes"][-1] == 6400
-    # Checkpoints double from 100 to 3,200, then 4,800 and the end, each
-    # ending a chunk.
-    assert DESIGN["prefixes"][:-2] == [100 * 2**i for i in range(6)]
+    assert DESIGN["outbreaks"] == DESIGN["prefixes"][-1] == 8000
+    # Checkpoints double from 100 to 3,200, then every 1,600 to the end,
+    # each ending a chunk.
+    assert DESIGN["prefixes"][:6] == [100 * 2**i for i in range(6)]
+    assert DESIGN["prefixes"][5:] == list(range(3200, 8001, 1600))
     assert all(p % DESIGN["chunk"] == 0 for p in DESIGN["prefixes"])
     assert "hours" not in CONFIG["finetune"]
     # The rate falls to zero over the simulations, not a step count.
@@ -48,6 +52,14 @@ def test_every_setting_trains_on_one_fixed_count():
 @pytest.mark.parametrize("key", sorted(DESIGN))
 def test_finetune_config_is_the_agreed_design(key):
     assert CONFIG["finetune"][key] == DESIGN[key]
+
+
+@pytest.mark.parametrize("run", ["finetuned", *ABLATIONS])
+def test_no_run_trains_for_its_own_length(run):
+    # Every run takes `finetune`'s budget, checkpoints and schedule, so
+    # the fine-tuned model and its ablations compare like for like.
+    for key in ("outbreaks", "prefixes", "note", "rounds", "seed_file"):
+        assert key not in CONFIG["runs"][run]
 
 
 def test_the_validation_scores_use_the_validation_set():
@@ -88,13 +100,13 @@ def test_a_round_is_800_simulations():
     )
 
 
-def _trainer_args(tmp_path, finetune=None, machine=""):
-    """The trainer's arguments in the dry run of segment n100."""
+def _trainer_args(tmp_path, finetune=None, machine="", run="finetuned"):
+    """The trainer's arguments in the dry run of `run`'s segment n100."""
     pytest.importorskip("snakemake")
     snakemake = Path(sys.executable).parent / "snakemake"
     local = tmp_path / "local.env"
     local.write_text(f"ROOT={tmp_path}\nHOST_NAME=test-host\n{machine}")
-    target = tmp_path / "runs" / "finetuned" / "train" / "n100"
+    target = tmp_path / "runs" / run / "train" / "n100"
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text(yaml.safe_dump({"finetune": finetune or {}}))
     out = subprocess.run(
@@ -123,7 +135,13 @@ def _trainer_args(tmp_path, finetune=None, machine=""):
     )
     assert out.returncode == 0, out.stderr + out.stdout
     text = out.stdout.replace("\\\n", " ")
-    line = next(ln for ln in text.splitlines() if "finetune-stream" in ln)
+    # The run's own trainer: runs queue in `train_runs` order, so an
+    # ablation's dry run also plans the runs before it.
+    line = next(
+        ln
+        for ln in text.splitlines()
+        if "finetune-stream" in ln and f"/runs/{run}/sims " in ln
+    )
     words = shlex.split(line.split("finetune-stream", 1)[1])
     # Up to the output's redirect into the logs (`2>&1 | tee -a ...`).
     end = words.index("2>&1")
@@ -141,8 +159,10 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.grid_file == Path(CONFIG["simulate"]["grid_file"])
     assert args.held_out_seeds == [33300, 33339]
     assert args.holdout == 80
-    assert args.outbreaks == 6400
-    assert args.prefixes == [100, 200, 400, 800, 1600, 3200, 4800, 6400]
+    # The schedule runs over all 8,000 from the first segment.
+    assert args.outbreaks == 8000
+    assert args.prefixes == DESIGN["prefixes"]
+    assert args.note == DESIGN["note"]
     assert not hasattr(args, "stop_from")
     assert args.loss_horizon_days is None
     assert args.quiet_min_cases == 10
@@ -160,6 +180,31 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.by_source_every == CONFIG["finetune"]["by_source_every"]
     # Evaluation runs off the trainer, on the evaluate rules' machine.
     assert args.eval == CONFIG["finetune"]["eval"] == "offload"
+
+
+@pytest.mark.parametrize("run", ABLATIONS)
+def test_an_ablation_s_trainer_gets_the_same_schedule(tmp_path, run):
+    pytest.importorskip("pandas")
+    from nowcastfoundation.finetune import stream as fs
+
+    args = fs.build_parser().parse_args(_trainer_args(tmp_path, run=run))
+    assert args.until == 100
+    assert args.outbreaks == 8000
+    assert args.prefixes == DESIGN["prefixes"]
+    assert args.note == DESIGN["note"]
+    assert args.learning_rate == 1e-5
+
+
+def test_the_rate_reaches_zero_at_8000():
+    pytest.importorskip("pandas")
+    from nowcastfoundation.finetune import stream as fs
+
+    peak = DESIGN["learning_rate"]
+    n = DESIGN["outbreaks"]
+    assert fs.learning_rate(0, peak, n) == peak
+    # A fifth of the peak at 6,400, the last run's end.
+    assert fs.learning_rate(6400, peak, n) == pytest.approx(0.2 * peak)
+    assert fs.learning_rate(n, peak, n) == 0
 
 
 def test_the_loss_horizon_comes_from_the_config(tmp_path):
@@ -219,7 +264,7 @@ def test_a_machine_sets_the_checkpoint_threshold(tmp_path):
 
 
 def test_the_training_rounds_hold_the_run_s_outbreaks_beside_the_test_round():
-    # Eight rounds of 800 for 6,400 simulations; the paper's test round is
+    # Ten rounds of 800 for 8,000 simulations; the paper's test round is
     # never trained on.
     grid = CONFIG["grid_rounds"]
     assert len(grid["rounds"]) * 800 == DESIGN["outbreaks"]

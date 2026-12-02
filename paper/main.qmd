@@ -343,7 +343,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 ### Evaluation on held-out synthetic data
 
 - **Data splits.**
-  - Fine-tuning optimised the loss on the 6,400 training simulations, and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models (@fig-design C).
+  - Fine-tuning optimised the loss on the {{< meta results.training.simulations >}} training simulations, and the loss on the {{< meta results.training.validation >}} validation simulations chose the reported checkpoint and compared models (@fig-design C).
   - The 800 test simulations scored the final model (Supporting Information, *Grid settings and checks*).
 
 - **Scores.**
