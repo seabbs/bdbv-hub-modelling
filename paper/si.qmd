@@ -231,7 +231,8 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - Revisions are true of real data, so we apply them to the release triangle afterwards, in a drawn share of simulations.
   - Some cases are reported in error, appear in releases for a time and are then removed, so a release can exceed the final count.
   - In half of simulations no reports are withdrawn.
-  - In the other half each stratum withdraws a share of its first reports over a segment of its reference dates, with a drawn start and a length of 11 to 157 days (5% to 95%), so the segment is tied to no weekday.
+  - In the other half each stratum withdraws a share of its first reports over a segment of its observed reference dates, placed at a drawn point, so the segment is tied to no weekday.
+  - The segment's length is a share of the observed dates drawn from a Beta(1, 0.6) distribution, with median 69%, over 90% in a quarter of simulations and under 20% in 1 in 8.
   - The share withdrawn is drawn from a Beta(0.5, 6) distribution, with median 3.9% and above 30% in about 1 in 25 strata.
   - Most German states and age groups withdraw a few percent of their first reports over the development period (median 1.6%), as do the BDBV data (0.5% to 2.5% in the main provinces), but Bremen withdrew 22% to 51% each week for five weeks.
   - In 5% of simulations a short over-reporting burst, usually in one stratum, first reports a few days to two weeks of reference dates at 1.5 to 7 times their final count and withdraws the excess within 1 to 7 days, as Bremen's hospitalisations in January 2022.
