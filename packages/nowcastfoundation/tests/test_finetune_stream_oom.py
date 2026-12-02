@@ -1,9 +1,5 @@
-"""A block that runs out of GPU memory alone waits only for another process.
-
-nobiases n3200, step 26259: one block of 980 series ran out of an 8 GB
-GPU alone with its activations recomputed. The trainer was the only
-process on the GPU, yet it waited two hours for one, twice.
-"""
+"""A block that runs out of GPU memory alone waits only while another
+process holds the memory it needs, and otherwise stops the run."""
 
 import subprocess
 
@@ -42,6 +38,20 @@ def test_a_block_stops_when_others_hold_less_than_it_asked_for():
             others=lambda: 300 * 2**20,
         )
     assert waited == []
+
+
+def test_a_block_waits_while_others_and_free_memory_could_fit_it():
+    waited: list[int] = []
+    with pytest.raises(RuntimeError, match="too large for memory"):
+        fs.accumulate(
+            [9],
+            too_large,
+            lambda: None,
+            wait=waited.append,
+            others=lambda: 2**29,
+            free=lambda: 9 * 2**27,
+        )
+    assert waited == list(range(1, fs.OOM_WAITS + 1))
 
 
 def test_a_block_waits_while_another_process_holds_enough():
@@ -98,12 +108,17 @@ def smi(monkeypatch, stdout: str | None, pid: int = 100) -> None:
 
 
 def test_others_on_the_gpu_leave_out_the_trainer(monkeypatch):
-    smi(monkeypatch, "100, 644\n200, 1000\n300, 24\n")
+    smi(monkeypatch, "GPU-a, 100, 644\nGPU-a, 200, 1000\nGPU-a, 300, 24\n")
     assert fs.others_on_gpu() == 1024 * 2**20
 
 
+def test_others_on_another_gpu_are_left_out(monkeypatch):
+    smi(monkeypatch, "GPU-a, 100, 644\nGPU-b, 200, 4000\n")
+    assert fs.others_on_gpu() == 0
+
+
 def test_the_trainer_alone_on_the_gpu_has_no_others(monkeypatch):
-    smi(monkeypatch, "100, 644\n")
+    smi(monkeypatch, "GPU-a, 100, 644\n")
     assert fs.others_on_gpu() == 0
 
 
