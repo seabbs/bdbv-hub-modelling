@@ -33,8 +33,8 @@ from pyrenew.deterministic import DeterministicVariable
 from pyrenew.latent.temporal_processes import WeeklyTemporalProcess
 from pyrenew.metaclass import RandomVariable
 
+from ..components.smooth import RADIUS, WALK_DAYS, smooth_path
 from ..components.walks import NonCentredRandomWalk
-from ..smooth import RADIUS, WALK_DAYS, smooth_path
 
 __all__ = [
     "KINDS",

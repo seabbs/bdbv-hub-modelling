@@ -36,6 +36,8 @@ The nowcastrenewal API.
 
 ::: nowcastrenewal.components.draws
 
+::: nowcastrenewal.components.smooth
+
 ::: nowcastrenewal.model.delays
 
 ::: nowcastrenewal.model.observation
