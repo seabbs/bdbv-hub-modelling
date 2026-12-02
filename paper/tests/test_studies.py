@@ -595,3 +595,23 @@ def test_ebola_dates_the_backtest_by_round_from_the_first_issued_round(
         pd.Timestamp("2026-11-07"),
     }
     assert got["renewal"] == {pd.Timestamp("2026-11-07")}
+
+
+def test_ebola_keeps_our_group_s_models_out_of_the_hub_ensemble(
+    hub, tmp_path
+) -> None:
+    team = hub / "model-output" / "team-a" / "2026-10-31-team-a.csv"
+    ours = hub / "model-output" / "epiforecasts-renewal"
+    ours.mkdir()
+    sent = pd.read_csv(team).assign(value=1000.0)
+    sent.to_csv(ours / "2026-10-31-epiforecasts-renewal.csv", index=False)
+    sources = Sources(
+        hub=hub,
+        ebola_data=_data(tmp_path / "data"),
+        ebola_backtest=_backtest_at(tmp_path / "q.csv", ["2026-10-20"]),
+    )
+    fc = run_forecasts("ebola", sources=sources, source="real", with_hub=True)
+    assert "epiforecasts-renewal" not in set(fc["model"])
+    mine = fc.loc[fc["model"] == "epiforecasts_renewal_submitted"]
+    assert set(mine["value"]) == {1000.0}
+    assert 1000.0 not in set(fc.loc[fc["model"] == ENSEMBLE, "value"])
