@@ -239,7 +239,8 @@ def test_a_block_too_large_for_memory_stops_the_run():
             wait=waited.append,
             others=lambda: None,
         )
-    # With the GPU's other processes unknown, it waits for memory a set number of times before stopping.
+    # With the GPU's other processes unknown, it waits for memory a set
+    # number of times before stopping.
     assert waited == list(range(1, OOM_WAITS + 1))
 
 
