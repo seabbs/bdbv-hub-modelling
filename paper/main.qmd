@@ -662,7 +662,7 @@ The scores cover the horizons with truth, {{< meta results.ebola.scored_horizons
 (D) Coverage of the 50% interval (bar) and the 90% interval (outline), with the nominal levels dashed.
 (E) Forecast bias, from −1 (every forecast too low) to 1 (too high).
 (F) Relative WIS by horizon and (G) relative WIS of log counts by horizon, on log axes, for each set of rounds.
-In a development build the prospective panels (grey) are placeholders drawn from the retrospective rounds in the layout the prospective rounds will take, until they have truth.
+Until the prospective rounds have truth, their forecasts are drawn in (A) and every row keeps its place as a grey band, the fine-tuned model as submitted among them, with the panels by horizon empty.
 The scores by level are in @fig-ebola-si-breakdown.
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
@@ -685,7 +685,7 @@ A model without forecasts at a level has no bar there.
 (D) Coverage of the 50% interval (bar) and the 90% interval (outline), with the nominal levels dashed, and (E) forecast bias, from −1 to 1, both from the quantiles of each model's trajectories.
 (F) National pairwise relative CRPS by horizon and (G) the same for log counts, on log axes: the hub's teams in grey, our models in their colours and the hub ensemble heaviest.
 Every scored horizon is a nowcast horizon (below 0) so far, as weeks from the round's reference week on have no truth yet.
-In a development build the prospective panels (grey) are placeholders drawn from the retrospective rounds until they have truth.
+Until the prospective rounds have truth, their forecasts are drawn in (A) and our rows keep their place as grey bands, the fine-tuned model as submitted among them, with the panels by horizon empty.
 A model of ours without forecasts of these rounds keeps its row as a grey band.
 @fig-ebola-si-hub-development gives the relative scores pooled over levels and the rounds each model forecast.
 Truth is as in @fig-ebola, and the scores cover horizons of {{< meta results.ebola.scored_horizons >}} weeks. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
