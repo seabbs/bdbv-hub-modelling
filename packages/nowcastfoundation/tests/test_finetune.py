@@ -341,7 +341,7 @@ def test_a_mixed_block_adds_each_places_period_totals_on_daily_steps(
     assert block["n_targets"] == 2 * n
     assert list(block["target_places"]) == [*range(n), *range(n)]
     # The series bias reads each place's later target row, its sums, as
-    # its aggregate row (`parts`).
+    # its aggregate row (`agg_of`).
     roles = series_bias.row_roles(block["target_places"], 0)
     assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
     assert block["places"] == places
@@ -422,7 +422,7 @@ def test_a_rolling_block_adds_each_places_rolling_sums_every_day(
     assert block["n_targets"] == 2 * n
     assert list(block["target_places"]) == [*range(n), *range(n)]
     # The series bias reads each place's later target row, its sums, as
-    # its aggregate row (`parts`).
+    # its aggregate row (`agg_of`).
     roles = series_bias.row_roles(block["target_places"], 0)
     assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
     x, d = block["context"], daily["context"]

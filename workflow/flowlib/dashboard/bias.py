@@ -31,27 +31,32 @@ from .logs import CACHE, _size, checkpoints
 from .runs import Run
 
 PAIRS = (
-    ("same", "same"),
+    ("delays", "delays (a place's daily rows)"),
+    ("agg_of", "agg_of (aggregate reads its daily rows)"),
+    ("same", "same (read as delays)"),
     ("up", "up (child to parent)"),
     ("down", "down (parent to child)"),
-    ("parts", "parts (aggregate reads its daily rows)"),
 )
-"""The trainer's relations and their labels, in its order. A run shows
-the relations it logged or saved, these first."""
+"""The relations and their labels, in the trainer's order, with `same`,
+which runs trained before `delays` hold and which is read as `delays`. A
+run shows the relations it logged or saved, these first."""
 
-COLOURS = dict(labels.RELATION_COLOURS)
-"""Each relation's colour, from the shared map."""
+COLOURS = {
+    **labels.RELATION_COLOURS,
+    "same": labels.RELATION_COLOURS["delays"],
+}
+"""Each relation's colour, from the shared map; `same` takes `delays`'s."""
 
 OTHER = labels.NEUTRAL
 """The colour of a relation a run holds with no colour in the map."""
 
-NAME = re.compile(r"series_bias(?:\.\w+)*?\.([a-z]+)_?$")
+NAME = re.compile(r"series_bias(?:\.\w+)*?\.([a-z]+(?:_[a-z]+)?)_?$")
 """A relation's tensor of the bias module, by the end of its name."""
 
 
 def relation(name: str) -> str | None:
     """Return the relation a tensor or logged key names, if any."""
-    found = NAME.search(name) or re.fullmatch(r"([a-z]+)_?", name)
+    found = NAME.search(name) or re.fullmatch(r"([a-z]+(?:_[a-z]+)?)_?", name)
     return found.group(1) if found else None
 
 

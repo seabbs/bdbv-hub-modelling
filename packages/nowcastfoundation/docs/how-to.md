@@ -43,8 +43,8 @@ Both need the `chronos` group and the network, so they are not run here.
 
 ## Lay out the series bias
 
-The series bias ties each row of a block to the other rows of its place and to its parent place.
-A place's aggregate row (its 7-day sums, weekly or 3-day totals) also reads that place's daily count and lag rows, through the directed `parts` bias, so each row carries its role.
+The series bias ties a place's daily count and lag rows to each other (`delays`) and each place to its parent place (`up`, `down`).
+A place's aggregate row (its 7-day sums, weekly or 3-day totals) reads that place's daily count and lag rows through the directed `agg_of` bias, so each row carries its role.
 `parents_of` finds each place's parent from its code, and the country is the parent of a place with no nearer one.
 
 ```python

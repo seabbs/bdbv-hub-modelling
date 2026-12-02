@@ -260,6 +260,6 @@ def test_training_and_inference_build_the_same_relations_by_series():
         # an aggregate row and its repeat are in no within-place relation.
         twice = torch.as_tensor(infer).repeat_interleave(2, dim=-1)
         c = masks(twice)
-        agg = torch.flatnonzero(twice[2] == sb.AGGREGATE)
+        agg = torch.nonzero(twice[2] == sb.AGGREGATE).flatten()
         for name in ("delays", "agg_of"):
             assert not c[name][agg][:, agg].any()

@@ -212,17 +212,12 @@ def lora_config(bias: bool) -> Any:
 
 
 PAIR_TEXT = {
-    "same": "same place (count and lag series)",
+    "delays": "a place's daily count and lag series, either way round",
+    "agg_of": "a place's aggregate row reading its daily count and lag series",
     "up": "child to parent",
     "down": "parent to child",
-    "parts": "aggregate row reading its own daily count and lag series",
 }
-"""Each kind of pair, as a subset's settings state it."""
-
-
-LEGACY_PAIRS: Final = ("same", "up", "down")
-"""The same, up and down pairs, whose settings state them in one phrase
-(not `PAIR_TEXT`), so their checkpoints keep their hashes."""
+"""Each kind of pair, as the settings state it."""
 
 
 def bias_settings(
@@ -232,19 +227,13 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    It states the kinds of pair (`pairs`) by `PAIR_TEXT`, except
-    `LEGACY_PAIRS`, which it states in one phrase.
+    It states the kinds of pair (`pairs`) by `PAIR_TEXT`.
     """
     if not bias:
         return {}
-    text = (
-        "same place (count and lag series); parent and child either way round"
-        if pairs == LEGACY_PAIRS
-        else "; ".join(PAIR_TEXT[p] for p in pairs)
-    )
     return {
         "series_bias": {
-            "pairs": text,
+            "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
             "per": "encoder layer and head, added to the group attention "
             "scores",
             "relations": list(pairs),
@@ -2689,8 +2678,8 @@ def build_parser() -> argparse.ArgumentParser:
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     # The series bias (nowcastfoundation.series_bias): learned
-    # group attention bias for same-place, parent-child and
-    # aggregate-reads-its-parts pairs.
+    # group attention bias for a place's daily count and lag series, its
+    # aggregate row reading them, and parent-child pairs.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the

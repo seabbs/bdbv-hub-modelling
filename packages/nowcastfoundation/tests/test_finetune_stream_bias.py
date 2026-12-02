@@ -76,22 +76,19 @@ def test_bias_settings_enter_the_hash_only_when_on():
     assert on["learning_rate"] == 1e-3
     assert "nearest" in on["parent_rule"]
     # A checkpoint states its relations, so runs with others hash apart.
-    assert on["relations"] == ["same", "up", "down", "parts"]
+    assert on["relations"] == ["delays", "agg_of", "up", "down"]
 
 
 def test_a_subset_of_pairs_states_only_its_relations():
-    on = fs.bias_settings(True, 1e-3, ("same",))["series_bias"]
-    assert on["relations"] == ["same"]
-    assert on["pairs"] == "same place (count and lag series)"
-    # Same, up and down are stated in one phrase; the full set states
-    # `parts` too, so its checkpoints hash apart from theirs.
-    old = fs.bias_settings(True, 1e-3, fs.LEGACY_PAIRS)["series_bias"]
-    assert old["pairs"] == (
-        "same place (count and lag series); parent and child either way round"
+    on = fs.bias_settings(True, 1e-3, ("delays", "agg_of"))["series_bias"]
+    assert on["relations"] == ["delays", "agg_of"]
+    assert on["pairs"] == "; ".join(
+        fs.PAIR_TEXT[p] for p in ("delays", "agg_of")
     )
-    full = fs.bias_settings(True, 1e-3)["series_bias"]
-    assert full["pairs"] != old["pairs"]
-    assert full["pairs"].endswith(fs.PAIR_TEXT["parts"])
+    # The parent and child biases alone state what they always have, so
+    # those checkpoints keep their hashes.
+    pc = fs.bias_settings(True, 1e-3, ("up", "down"))["series_bias"]
+    assert pc["pairs"] == "child to parent; parent to child"
 
 
 def _args(*extra: str):
@@ -105,7 +102,7 @@ def test_the_bias_pairs_default_to_all_four():
 
 @pytest.mark.parametrize(
     ("given", "want"),
-    [(["same"], ("same",)), (["down", "up"], ("up", "down"))],
+    [(["delays"], ("delays",)), (["down", "up"], ("up", "down"))],
 )
 def test_a_run_with_bias_pairs_attaches_only_those(given, want):
     args = _args("--bias-pairs", *given)
@@ -121,7 +118,9 @@ def test_a_run_with_bias_pairs_attaches_only_those(given, want):
     assert names == set(want)
 
 
-@pytest.mark.parametrize("given", [["sideways"], ["self_"], ["same", "same"]])
+@pytest.mark.parametrize(
+    "given", [["sideways"], ["self_"], ["same"], ["up", "up"]]
+)
 def test_unknown_or_repeated_bias_pairs_are_refused(given, capsys):
     with pytest.raises(SystemExit):
         _args("--bias-pairs", *given)
@@ -177,16 +176,16 @@ def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     series_bias.attach(model)
     model = fs.lora_model(model, fs.lora_config(True))
     for n, p in model.named_parameters():
-        if n.endswith(".same") and p.requires_grad:
+        if n.endswith(".delays") and p.requires_grad:
             with torch.no_grad():
                 p.copy_(torch.arange(p.numel(), dtype=p.dtype).view_as(p))
     summary = fs.bias_summary(model)
     assert set(summary) == set(series_bias.PAIRS)
-    same = summary["same"]
-    n = len(same["values"]) * len(same["values"][0])
-    assert same["min"] == 0.0
-    assert same["max"] == float(n - 1)
-    assert same["mean"] == pytest.approx((n - 1) / 2)
+    delays = summary["delays"]
+    n = len(delays["values"]) * len(delays["values"][0])
+    assert delays["min"] == 0.0
+    assert delays["max"] == float(n - 1)
+    assert delays["mean"] == pytest.approx((n - 1) / 2)
     assert summary["up"]["max"] == 0.0
 
 

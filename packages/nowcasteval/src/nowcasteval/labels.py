@@ -188,14 +188,14 @@ the kinds of attention module), assigned by fixed position, never cycled
 past the end without a legend."""
 
 RELATION_COLOURS: Final[dict[str, str]] = {
-    "same": _SLOT_BLUE,
+    "delays": _SLOT_BLUE,
+    "agg_of": _SLOT_VIOLET,
     "up": _SLOT_AQUA,
     "down": _SLOT_ORANGE,
-    "parts": _SLOT_VIOLET,
 }
-"""Colour of each series-bias relation: a place's own series (same), a
-place to its parent (up), a parent to its places (down) and a place's
-aggregate row reading its daily count and lag rows (parts)."""
+"""Colour of each series-bias relation: a place's daily count and lag
+series (delays), its aggregate row reading them (agg_of), a place to its
+parent (up) and a parent to its places (down)."""
 
 LAYOUT_COLOURS: Final[dict[str, str]] = {
     "daily": _SLOT_BLUE,

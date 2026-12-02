@@ -5,14 +5,22 @@ Chronos-2's group attention has no series identity, so in the ragged
 layout's joint block it cannot tell which place a lag series belongs to.
 This adds learned biases to the group attention scores of every encoder
 layer, per head, one for each kind of row pair (`pair_masks`): a row and
-another of its place (its count series and all its lag series),
-$b_\text{same}$; a child's row and its parent's (`parents_of`),
-$b_\text{up}$; a parent's row and its child's, $b_\text{down}$; and,
+another of its place's delays group (its daily count row and its lag
+rows, one daily series at each stage of reporting), $b_\text{delays}$;
 directed, a place's aggregate row (its 7-day sums, weekly or 3-day
-totals) reading its daily count row and its lag rows, $b_\text{parts}$,
-added to $b_\text{same}$ on those pairs. The biases start at zero, so
-a model with them starts exactly as base Chronos-2, are kept in fp32,
-and need no codes, no table and no scale, for any number of places.
+totals) reading its delays group, $b_\text{agg\_of}$; a child's row and
+its parent's (`parents_of`), $b_\text{up}$; and a parent's row and its
+child's, $b_\text{down}$. A daily or lag row reading its aggregate row
+gets no bias. The biases start at zero, so a model with them starts
+exactly as base Chronos-2, are kept in fp32, and need no codes, no table
+and no scale, for any number of places.
+
+Checkpoints trained with one bias for every pair of rows of a place,
+`same`, load with it read as `delays` (`READ_AS`). Their `same` also
+covered the pairs of a place's aggregate row and its daily rows, either
+way round; read as `delays`, those pairs get no bias, so on blocks with
+aggregate rows such a checkpoint does not forecast as it did when it was
+trained. On blocks without them it does.
 
 Chronos-2's encoder builds one additive group mask, `(time, 1, q, k)`
 over the batch axis (`Chronos2Encoder._construct_and_invert_group_time_mask`),
@@ -45,6 +53,7 @@ __all__ = [
     "COUNTRIES",
     "LAG",
     "PAIRS",
+    "READ_AS",
     "adapter_has_bias",
     "adapter_pairs",
     "assigned",
@@ -189,18 +198,16 @@ def block_rows(
 def batch_rows(blocks: Sequence[np.ndarray]) -> np.ndarray:
     """Return the rows of blocks batched together, places kept apart.
 
-    Each block is `[place, parent, ...]`; any further rows (the roles)
-    are kept as they are.
+    Each block is `[place, parent, role]` (`block_rows`).
     """
     out, offset = [], 0
-    for block in blocks:
-        place, parent = block[0], block[1]
+    for place, parent, role in blocks:
         out.append(
             np.stack(
                 [
                     place + offset,
                     np.where(parent >= 0, parent + offset, -1),
-                    *block[2:],
+                    role,
                 ]
             )
         )
@@ -208,13 +215,18 @@ def batch_rows(blocks: Sequence[np.ndarray]) -> np.ndarray:
     return np.concatenate(out, axis=1)
 
 
-PAIRS: Final = ("same", "up", "down", "parts")
+PAIRS: Final = ("delays", "agg_of", "up", "down")
 """The biases, one per kind of pair (`pair_masks`), in its order."""
 
 _SAVED_ONLY: Final = "self_"
 """A row and itself: loaded with an adapter that holds it, never made."""
 
-_KNOWN: Final = (_SAVED_ONLY, *PAIRS)
+READ_AS: Final = {"same": "delays"}
+"""Biases loaded with an adapter that holds them, never made, and the
+pairs each is read on: `same`, of checkpoints with one bias for every
+pair of rows of a place, is read as `delays`."""
+
+_KNOWN: Final = (_SAVED_ONLY, *READ_AS, *PAIRS)
 
 
 def chosen(names: Iterable[str]) -> tuple[str, ...]:
@@ -240,37 +252,32 @@ def chosen(names: Iterable[str]) -> tuple[str, ...]:
 
 
 def pair_masks(
-    place: Any,
-    parent: Any,
-    pairs: Sequence[str] = PAIRS,
-    role: Any | None = None,
+    place: Any, parent: Any, role: Any, pairs: Sequence[str] = PAIRS
 ) -> dict[str, Any]:
     """Return each kind of row pair in `pairs`, `[rows, rows]`, by name.
 
-    Query first. `same`, a row and another row of its place (its count,
-    aggregate and lag series); `up`, a child's row and its parent's;
-    `down`, a parent's row and its child's; and `parts`, a place's
-    aggregate row (query) and its daily count row or one of its lag rows
-    (key), never the other way round. A parent of -1 links nothing.
-    `parts` needs each row's `role` (`row_roles`); the others do not.
-
-    Raises
-    ------
-    ValueError
-        If `parts` is asked for without the rows' roles.
+    Query first, from each row's place, parent and role (`row_roles`).
+    `delays`, two rows of a place's delays group, its daily count row and
+    its lag rows, either way round; `agg_of`, a place's aggregate row
+    (query) and a row of its delays group (key), never the other way
+    round; `up`, a child's row and its parent's; and `down`, a parent's
+    row and its child's. A parent of -1 links nothing. A name in
+    `READ_AS` gets the pairs it is read on.
     """
     import torch
 
     me = torch.eye(len(place), dtype=torch.bool, device=place.device)
-    same = (place[:, None] == place[None, :]) & ~me
+    own = (place[:, None] == place[None, :]) & ~me
+    daily = role != AGGREGATE
     up = (parent[:, None] == place[None, :]) & (parent[:, None] >= 0)
-    masks = {"same": same, "up": up, "down": up.T, _SAVED_ONLY: me}
-    if "parts" in pairs:
-        if role is None:
-            raise ValueError("the parts relation needs each row's role")
-        reads = (role[:, None] == AGGREGATE) & (role[None, :] != AGGREGATE)
-        masks["parts"] = same & reads
-    return {k: masks[k] for k in pairs}
+    masks = {
+        "delays": own & daily[:, None] & daily[None, :],
+        "agg_of": own & ~daily[:, None] & daily[None, :],
+        "up": up,
+        "down": up.T,
+        _SAVED_ONLY: me,
+    }
+    return {k: masks[READ_AS.get(k, k)] for k in pairs}
 
 
 def _bias_module(n_layers: int, n_heads: int, pairs: Sequence[str]) -> Any:
@@ -316,7 +323,7 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
     """Add a zero bias to a Chronos-2 model and wrap its group attention.
 
     One bias per kind of pair in `pairs` (`PAIRS`, or those an adapter
-    holds, `adapter_pairs`).
+    holds, `adapter_pairs`, which may be read as another, `READ_AS`).
 
     Each `GroupSelfAttention`'s attention adds its layer's bias to the
     group mask, from the rows set by `assigned`, over chunks of time steps
@@ -368,10 +375,8 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
                 n_rows // n, dim=-1
             )
             module = getattr(model, BIAS_MODULE)
-            role = rows[2] if rows.shape[0] > 2 else None
-            bias = module(
-                layer, pair_masks(rows[0], rows[1], module.pairs, role)
-            )
+            place, parent, role = rows
+            bias = module(layer, pair_masks(place, parent, role, module.pairs))
             bias = bias[None].to(mask.dtype)
             steps = hidden_states.shape[0]
             size = max(1, CHUNK_ELEMENTS // bias[0].numel())
@@ -410,8 +415,7 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
 def assigned(model: Any, rows: Any, checkpoint: bool = True) -> Iterator[None]:
     """Give the next batches these rows' places; no-op without the bias.
 
-    `rows` is `[place, parent]` or, for the `parts` relation,
-    `[place, parent, role]` (`block_rows`).
+    `rows` is each row's `[place, parent, role]` (`block_rows`).
 
     With `checkpoint`, the group attention's chunks are recomputed in
     backward rather than held (`attach`), which needs less memory for the
@@ -424,9 +428,15 @@ def assigned(model: Any, rows: Any, checkpoint: bool = True) -> Iterator[None]:
     if base is None or rows is None:
         yield
         return
+    rows = torch.as_tensor(np.asarray(rows), dtype=torch.long)
+    if rows.ndim != 2 or rows.shape[0] != 3:
+        raise ValueError(
+            f"rows of shape {tuple(rows.shape)}: give each row's place, "
+            "parent and role, [3, rows]"
+        )
     state = getattr(base, _STATE)
     before = state["rows"], state["checkpoint"]
-    state["rows"] = torch.as_tensor(np.asarray(rows), dtype=torch.long)
+    state["rows"] = rows
     state["checkpoint"] = checkpoint
     try:
         yield

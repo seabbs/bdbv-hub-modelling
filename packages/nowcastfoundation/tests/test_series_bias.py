@@ -51,31 +51,31 @@ def masks(place, parent, role):
     )
 
 
-def test_pairs_mark_same_place_child_to_parent_and_back():
+def test_pairs_mark_a_place_s_delays_child_to_parent_and_back():
     # Any number of places.
     n = 300
     got = masks(*series_bias.block_rows(range(n), 0, [-1] + [0] * (n - 1)))
     assert list(got) == list(series_bias.PAIRS)
-    assert list(series_bias.PAIRS) == ["same", "up", "down", "parts"]
-    same, up, down, parts = got.values()
-    assert not parts.any()  # no aggregate rows
-    assert same.shape == up.shape == down.shape == (n, n)
-    assert not same.any()  # one row per place: no other row of it
+    assert list(series_bias.PAIRS) == ["delays", "agg_of", "up", "down"]
+    delays, agg_of, up, down = got.values()
+    assert not agg_of.any()  # no aggregate rows
+    assert delays.shape == up.shape == down.shape == (n, n)
+    assert not delays.any()  # one row per place: no other row of it
     assert bool(up[1, 0])  # a child's row attends to its parent's
     assert bool(down[0, 1])  # and the parent's to its child's
     assert not bool(up[0, 1])
     assert not bool(down[1, 0])
     assert not bool(up[1, 2])
     assert not bool(down[1, 2])
-    # Each place's lags are its own: same with each other and its count.
+    # Each place's lags are its own: delays with each other and its count.
     par = series_bias.parents_of(HIER)
     rows = series_bias.row_places(len(HIER), 2 * len(HIER))
-    same, up, down, _ = masks(
+    delays, _, up, down = masks(
         *series_bias.block_rows(range(len(HIER)), 2 * len(HIER), par)
     ).values()
     for i, p in enumerate(rows):
         for j, q in enumerate(rows):
-            assert bool(same[i, j]) == (p == q and i != j)
+            assert bool(delays[i, j]) == (p == q and i != j)
             assert bool(up[i, j]) == (par[p] == q)
             assert bool(down[i, j]) == (par[q] == p)
 
@@ -85,7 +85,7 @@ def test_the_four_biases_are_zero_fp32_scalars_per_layer_and_head():
     series_bias.attach(model)
     module = getattr(model, series_bias.BIAS_MODULE)
     names = dict(module.named_parameters())
-    assert set(names) == {"same", "up", "down", "parts"}
+    assert set(names) == {"delays", "agg_of", "up", "down"}
     for p in names.values():
         assert p.shape == (model.config.num_layers, model.config.num_heads)
         assert p.dtype == torch.float32

@@ -63,7 +63,7 @@ def test_a_block_without_periods_names_one_row_per_place():
     assert list(group["target_places"]) == [0, 1]
 
 
-def test_a_total_row_joins_its_places_bias_group():
+def test_a_total_row_reads_its_places_delays_group():
     # Targets: CD, CD-NK, then their totals; then each place's 3 lags.
     rows = series_bias.block_rows([0, 1, 0, 1], 2 * 3, [-1, 0])
     place, parent, role = rows
@@ -71,15 +71,16 @@ def test_a_total_row_joins_its_places_bias_group():
     assert list(parent) == [-1, 0, -1, 0, -1, -1, -1, 0, 0, 0]
     torch = pytest.importorskip("torch")
 
-    same, up, *_ = series_bias.pair_masks(
+    delays, agg_of, up, _ = series_bias.pair_masks(
         torch.as_tensor(place),
         torch.as_tensor(parent),
         role=torch.as_tensor(role),
     ).values()
-    # CD's total is the same place as CD's counts and lags, CD-NK's total
-    # points up to CD.
-    assert bool(same[2, 0])
-    assert bool(same[2, 4])
+    # CD's total reads CD's counts and lags, not the other way round, and
+    # CD-NK's total points up to CD.
+    assert bool(agg_of[2, 0])
+    assert bool(agg_of[2, 4])
+    assert not bool(delays[0, 2] or agg_of[0, 2] or delays[4, 2])
     assert bool(up[3, 0])
     assert bool(up[3, 2])
 
