@@ -209,16 +209,20 @@ def test_the_one_place_with_cases_is_its_country(source: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("leaves", "totals"),
+    ("leaves", "totals", "with_cases"),
     [
         # Places nested in regions: only R1-P01 had cases.
-        (("R1-P01", "R1-P02"), ("R1",)),
+        (("R1-P01", "R1-P02"), ("R1",), {NATIONAL, "R1-P01", "R1"}),
         # A place by age: only P1-A1 had cases.
-        (("P1-A1", "P1-A2"), ("P1", "A1", "A2")),
+        (
+            ("P1-A1", "P1-A2"),
+            ("P1", "A1", "A2"),
+            {NATIONAL, "P1-A1", "P1", "A1"},
+        ),
     ],
 )
 def test_the_one_stratum_with_cases_and_its_totals_are_its_country(
-    leaves: tuple[str, str], totals: tuple[str, ...]
+    leaves: tuple[str, str], totals: tuple[str, ...], with_cases: set[str]
 ) -> None:
     counts = _counts().query("location == 'A'")
     counts = counts.assign(location=leaves[0])
@@ -236,9 +240,6 @@ def test_the_one_stratum_with_cases_and_its_totals_are_its_country(
     target = block["context"][: len(places)]
     seen = np.isfinite(target[0])
     assert target[0, seen].sum() > 0
-    with_cases = {NATIONAL, leaves[0], leaves[0].split("-")[0]}
-    if "A1" in totals:
-        with_cases.add("A1")
     for row, place in zip(target, places, strict=True):
         expected = target[0, seen] if place in with_cases else 0
         np.testing.assert_array_equal(row[seen], expected)

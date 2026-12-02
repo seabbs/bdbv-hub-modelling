@@ -58,12 +58,10 @@ def releases(
 
     A release with cut-off $c$ counts every case reported by $c$. The
     country is the sum of the places. Each place in `counts` also has its
-    own rows, so a system with cases in only one of its places has that
-    place's counts as well as the country's. With `totals`, a place `P`
-    whose strata are `P-<stratum>` also has its own total, as a province
-    has the total of its zones, and an age group `A<k>` has its total
-    across places. Every total is summed from the same counts, by onset
-    and report date.
+    own rows. With `totals`, a place `P` whose strata are `P-<stratum>`
+    also has its own total, as a province has the total of its zones, and
+    an age group `A<k>` has its total across places. Every total is summed
+    from the same counts, by onset and report date.
 
     Parameters
     ----------
