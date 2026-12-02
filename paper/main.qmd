@@ -197,7 +197,8 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Learned attention biases.**
   - To explore this, we added learned attention biases that shift the attention weights by how two series are related (the same place, a place's aggregate row and the daily series it sums, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (@fig-pipeline C; Supporting Information, *Attention biases*).
-  - The aggregate-row bias is directed: a place's aggregate row reads that place's daily count and lag series, because over the nowcast its own values and its count's are missing and what has been reported so far is in the lag series.
+  - The aggregate-row bias is directed, so a place's aggregate row reads that place's daily count and lag series but not the reverse.
+  - Over the nowcast, the aggregate row and its daily count have no values, and what has been reported so far is in the lag series.
   - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
   - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
