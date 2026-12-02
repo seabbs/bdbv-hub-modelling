@@ -18,8 +18,9 @@ The panels are:
   in its own colour as in C;
 - C, the attention biases (`nowcastfoundation.series_bias`) on a map of
   the places and in the group-attention grid (each place's target, lags
-  and 7-day sum; the 7-day row reads its own place's daily rows with the
-  same-place and parts biases), and each relation's bias
+  and 7-day sum; the target and lags read each other with the delays
+  bias, and the 7-day row reads them with the aggregate-of bias), and
+  each relation's bias
   added to the query by key scores before the softmax;
 - D, a training block cut from a simulated release history
   (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
@@ -62,9 +63,9 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The attention-bias colours: a place's own series, its aggregate row
-# reading its daily rows (parts), and a place and its parent (up) or its
-# children (down).
+# The attention-bias colours: a place's daily series (delays), its
+# aggregate row reading them (aggregate-of), and a place and its parent
+# (up) or its children (down).
 SLOTS = ("#6f42c1", "#c0397a")
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
@@ -596,8 +597,8 @@ def panel_b(g: Svg, oy: float) -> float:
 
 # The attention-bias relations (panel C), each with its colour.
 RELATIONS = (
-    ("same", "same place", SLOTS[0]),
-    ("parts", "same place + parts", SLOTS[1]),
+    ("delays", "delays", SLOTS[0]),
+    ("agg_of", "aggregate-of", SLOTS[1]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
     ("none", "no bias", CELL),
@@ -615,15 +616,15 @@ def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
     """Return the relation of a query row to a key column of the toy block.
 
     Places A and B are children of the country C. A series has no bias
-    to itself, as `series_bias.pair_masks` has it. A place's aggregate row
-    reading its target or a lag has the same-place and parts biases; the
-    reverse has the same-place bias only.
+    to itself, as `series_bias.pair_masks` has it. A place's target and
+    lags read each other (delays); its aggregate row reads them
+    (aggregate-of), and they do not read it.
     """
     (p, i), (q, j) = row, col
     if p == q:
-        if i == j:
+        if i == j or j == AGGREGATE:
             return "none"
-        return "parts" if i == AGGREGATE else "same"
+        return "agg_of" if i == AGGREGATE else "delays"
     if q == "C":
         return "up"
     if p == "C":
@@ -891,7 +892,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
                 rx=1.5,
             )
         if biased:
-            keys = ("same", "parts", "up", "down")
+            keys = ("delays", "agg_of", "up", "down")
             for k, key in enumerate(keys):
                 c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
                 g.rect(
