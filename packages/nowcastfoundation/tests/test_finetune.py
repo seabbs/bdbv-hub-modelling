@@ -180,11 +180,32 @@ def test_regions_of_places_total_their_places_exactly() -> None:
 
 
 def test_block_of_places_with_no_release_rows_is_none() -> None:
-    # Only place A had cases, so its releases hold the country alone.
+    # Only place A had cases, so B has no release rows.
     counts = _counts().query("location == 'A'")
     cutoffs = ["2026-10-17", "2026-10-24"]
-    assert training_block(counts, "daily", ("A",), cutoffs, max_lag=3) is None
     assert training_block(counts, "daily", ("B",), cutoffs, max_lag=3) is None
+
+
+@pytest.mark.parametrize("source", ["daily", "weekly", "daily+rolling7"])
+def test_the_one_place_with_cases_is_its_country(source: str) -> None:
+    # A system of places A and B where only A had cases: A is the country
+    # and B is zero, in the context and the truth ahead.
+    counts = _counts().query("location == 'A'")
+    cutoffs = ["2026-10-07", "2026-10-14"]
+    block = training_block(
+        counts,
+        source,
+        (NATIONAL, "A", "B"),
+        cutoffs,
+        max_lag=1,
+        truth_delay=2,
+    )
+    assert block is not None
+    target = block["context"][:3]
+    seen = np.isfinite(target[0])
+    assert target[0, seen].sum() > 0
+    np.testing.assert_array_equal(target[1, seen], target[0, seen])
+    np.testing.assert_array_equal(target[2, seen], 0)
 
 
 def _longer_counts() -> pd.DataFrame:
