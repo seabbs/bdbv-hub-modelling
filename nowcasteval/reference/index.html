@@ -1474,6 +1474,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#nowcasteval.labels.STUDY_LABELS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;STUDY_LABELS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nowcasteval.labels.HORIZON_PARTS" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3509,6 +3520,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;MODEL_LABELS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcasteval.labels.STUDY_LABELS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;STUDY_LABELS
       
     </span>
   </a>
@@ -19143,12 +19165,15 @@ never by their ids. Data keep the ids; names apply when drawing.</p>
 <li><code>MODEL_STYLES</code>: each model id's colour and dash (<code>solid</code>, <code>dashed</code> or
   <code>dotted</code>). Bars have no dashes, so the main models each have their
   own colour; the dashes keep fine-tuned solid, zero-shot on the
-  reporting triangle dotted and zero-shot on complete data dashed in line plots.</li>
+  reporting triangle dotted and zero-shot on complete data dashed in line plots.
+  A model's Ebola hub submissions (<code>&lt;model&gt;_submitted</code>) share its colour,
+  dotted.</li>
+<li><code>STUDY_LABELS</code>: names a study gives a model in place of its own.</li>
 <li><code>WIS_PART_STACK</code>, <code>WIS_PART_FILLS</code>: the order WIS parts stack in and
   how each fills (solid or hatched), so parts differ by more than shade.</li>
 <li><code>model_label</code>: the display name of any id, including checkpoints
   (<code>&lt;id&gt;@&lt;outbreaks&gt;</code>), models fine-tuned on real data (<code>&lt;id&gt;_real</code>) and
-  hub teams, which keep their own names.</li>
+  hub teams, which keep their own names, in a study where given.</li>
 </ul>
 
 
@@ -19232,12 +19257,38 @@ telling them apart.</p>
   </span>
 
 <a href="#nowcasteval.labels.MODEL_LABELS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_LABELS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="s1">'Zero-shot (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'Fine-tuned (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="s1">'Zero-shot (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="s1">'Fine-tuned (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Zero-shot (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Fine-tuned (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="s1">'Random walk nowcast'</span><span class="p">,</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="s1">'Random walk'</span><span class="p">,</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="s1">'Renewal model'</span><span class="p">,</span> <span class="s1">'foundation_released'</span><span class="p">:</span> <span class="s1">'Foundation model (as released)'</span><span class="p">,</span> <span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline (KIT)'</span><span class="p">,</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline'</span><span class="p">,</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble'</span><span class="p">,</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (mean)'</span><span class="p">,</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (median)'</span><span class="p">,</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="s1">'Epiforecasts (epinowcast)'</span><span class="p">,</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="s1">'epinowcast'</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_LABELS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="s1">'Zero-shot (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'Fine-tuned (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="s1">'Zero-shot (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="s1">'Fine-tuned (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Zero-shot (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Fine-tuned (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="s1">'Random walk nowcast'</span><span class="p">,</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="s1">'Random walk'</span><span class="p">,</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="s1">'Renewal model'</span><span class="p">,</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="s1">'Fine-tuned (submitted)'</span><span class="p">,</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="s1">'Renewal model (submitted)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="s1">'Random walk nowcast (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts renewal (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts integral (submitted)'</span><span class="p">,</span> <span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline (KIT)'</span><span class="p">,</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline'</span><span class="p">,</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble'</span><span class="p">,</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (mean)'</span><span class="p">,</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (median)'</span><span class="p">,</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="s1">'Epiforecasts (epinowcast)'</span><span class="p">,</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="s1">'epinowcast'</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Display name of each model id.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="nowcasteval.labels.STUDY_LABELS" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">STUDY_LABELS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#nowcasteval.labels.STUDY_LABELS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">STUDY_LABELS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'ebola'</span><span class="p">:</span> <span class="p">{</span><span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'Fine-tuned (final)'</span><span class="p">}}</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Names a study gives a model in place of <code>MODEL_LABELS</code>'. The Ebola
+study's fine-tuned model is the checkpoint we have when the paper is
+finalised, scored on every round beside what we submitted.</p>
 
     </div>
 
@@ -19330,7 +19381,7 @@ part cross-hatched, so it differs from the WIS parts' single hatches.</p>
   </span>
 
 <a href="#nowcasteval.labels.MODEL_STYLES" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLES</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_RED</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="n">_ZERO_SHOT_GREEN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_released'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">)}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLES</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_RED</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="n">_ZERO_SHOT_GREEN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">)}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19440,13 +19491,14 @@ past the end without a legend.</p>
   </span>
 
 <a href="#nowcasteval.labels.RELATION_COLOURS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">RELATION_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'same'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'up'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">,</span> <span class="s1">'down'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">RELATION_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'delays'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'agg_of'</span><span class="p">:</span> <span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'up'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">,</span> <span class="s1">'down'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Colour of each series-bias relation: a place's own series (same), a
-place to its parent (up) and a parent to its places (down).</p>
+        <p>Colour of each series-bias relation: a place's daily count and lag
+series (delays), its aggregate row reading them (agg_of), a place to its
+parent (up) and a parent to its places (down).</p>
 
     </div>
 
@@ -19573,9 +19625,9 @@ its good and critical). The dashboard writes them as CSS variables.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/labels.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">54</span>
-<span class="normal">55</span>
-<span class="normal">56</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">base_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">58</span>
+<span class="normal">59</span>
+<span class="normal">60</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">base_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's zero-shot counterpart if it is fine-tuned, else it."""</span>
     <span class="k">return</span> <span class="n">FINETUNED</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
@@ -19592,7 +19644,7 @@ its good and critical). The dashboard writes them as CSS variables.</p>
 
 
 <a href="#nowcasteval.labels.model_label" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">study</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19631,6 +19683,22 @@ unchanged.</p>
                 <em>required</em>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>study</code>
+            </td>
+            <td>
+                  <code><span title="str">str</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The study shown, whose <code>STUDY_LABELS</code> name replaces the model's.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -19660,30 +19728,34 @@ unchanged.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/labels.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">223</span>
-<span class="normal">224</span>
-<span class="normal">225</span>
-<span class="normal">226</span>
-<span class="normal">227</span>
-<span class="normal">228</span>
-<span class="normal">229</span>
-<span class="normal">230</span>
-<span class="normal">231</span>
-<span class="normal">232</span>
-<span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span>
-<span class="normal">236</span>
-<span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span>
-<span class="normal">240</span>
-<span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span>
-<span class="normal">244</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">244</span>
 <span class="normal">245</span>
-<span class="normal">246</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span>
+<span class="normal">256</span>
+<span class="normal">257</span>
+<span class="normal">258</span>
+<span class="normal">259</span>
+<span class="normal">260</span>
+<span class="normal">261</span>
+<span class="normal">262</span>
+<span class="normal">263</span>
+<span class="normal">264</span>
+<span class="normal">265</span>
+<span class="normal">266</span>
+<span class="normal">267</span>
+<span class="normal">268</span>
+<span class="normal">269</span>
+<span class="normal">270</span>
+<span class="normal">271</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">study</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's display name.</span>
 
 <span class="sd">    Parameters</span>
@@ -19694,15 +19766,19 @@ unchanged.</p>
 <span class="sd">        fine-tuned on real data where `&lt;id&gt;`'s name has a variant in</span>
 <span class="sd">        brackets. Ids without a name, such as hub teams, are returned</span>
 <span class="sd">        unchanged.</span>
+<span class="sd">    study : str, optional</span>
+<span class="sd">        The study shown, whose `STUDY_LABELS` name replaces the model's.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    str</span>
 <span class="sd">        The display name.</span>
 <span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">model</span> <span class="ow">in</span> <span class="n">STUDY_LABELS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">study</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="p">{}):</span>
+        <span class="k">return</span> <span class="n">STUDY_LABELS</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">study</span><span class="p">)][</span><span class="n">model</span><span class="p">]</span>
     <span class="n">name</span><span class="p">,</span> <span class="n">sep</span><span class="p">,</span> <span class="n">size</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">rpartition</span><span class="p">(</span><span class="n">_CHECKPOINT</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">sep</span> <span class="ow">and</span> <span class="n">size</span><span class="o">.</span><span class="n">isdigit</span><span class="p">():</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_label</span><span class="p">(</span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> outbreaks"</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">model_label</span><span class="p">(</span><span class="n">name</span><span class="p">,</span><span class="w"> </span><span class="n">study</span><span class="p">)</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">size</span><span class="p">)</span><span class="si">:</span><span class="s2">,</span><span class="si">}</span><span class="s2"> outbreaks"</span>
     <span class="n">base</span> <span class="o">=</span> <span class="n">MODEL_LABELS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">removesuffix</span><span class="p">(</span><span class="n">_REAL</span><span class="p">),</span> <span class="s2">""</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">model</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="n">_REAL</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">" ("</span> <span class="ow">in</span> <span class="n">base</span><span class="p">:</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"Fine-tuned on real data (</span><span class="si">{</span><span class="n">base</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s1">' ('</span><span class="p">,</span><span class="w"> </span><span class="mi">1</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
