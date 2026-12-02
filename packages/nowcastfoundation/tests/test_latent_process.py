@@ -128,7 +128,7 @@ def test_paths_take_their_closed_forms() -> None:
 
 
 def test_the_daily_walk_is_its_weekly_line_read_through_half_a_week() -> None:
-    from nowcastrenewal.smooth import smooth_path
+    from nowcastrenewal.components.smooth import smooth_path
 
     walk = [0.0, 0.7, -0.7]
     grid = np.arange(60)
@@ -142,7 +142,7 @@ def test_the_daily_walk_is_its_weekly_line_read_through_half_a_week() -> None:
 
 
 def test_weekly_noise_is_an_ar1_from_zero_smoothed_by_day() -> None:
-    from nowcastrenewal.smooth import smooth_path
+    from nowcastrenewal.components.smooth import smooth_path
 
     z = np.array([0.5, -1.0, 2.0, 0.3])
     out = np.asarray(

@@ -40,7 +40,7 @@ import numpyro.distributions as dist
 from jax import Array
 from pyrenew.metaclass import RandomVariable
 
-from ..smooth import NOISE_DAYS, smooth_noise, smooth_path
+from ..components.smooth import NOISE_DAYS, smooth_noise, smooth_path
 from .effects import CHANGE_TERMS, ReferenceFrame, change_path
 
 __all__ = [

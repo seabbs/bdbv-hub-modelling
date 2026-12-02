@@ -43,7 +43,7 @@ from jax import Array
 from pyrenew.metaclass import RandomVariable
 
 from ..components.pmfs import Delay, censored_log_pmf, censored_logit_hazard
-from ..smooth import NOISE_DAYS
+from ..components.smooth import NOISE_DAYS
 
 __all__ = [
     "CHANGE_TERMS",

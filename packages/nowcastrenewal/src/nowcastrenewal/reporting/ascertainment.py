@@ -36,7 +36,7 @@ from jax import Array
 from jax.scipy.special import logit
 from pyrenew.metaclass import RandomVariable
 
-from ..smooth import NOISE_DAYS
+from ..components.smooth import NOISE_DAYS
 from .effects import ReferenceFrame, change_path
 from .structure import CountCoupling, NoiseLayers, StructuredChange, own_change
 
