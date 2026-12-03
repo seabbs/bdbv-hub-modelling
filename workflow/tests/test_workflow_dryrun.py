@@ -111,7 +111,11 @@ def test_each_synthetic_validation_claims_a_synth_slot(tmp_path):
     )
     out = dry_run(tmp_path, str(target), config=FT, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
-    for rule in ("validation_synthetic", "validation_synthetic_base"):
+    # The shards run the validation; the jobs that join them claim none.
+    for rule in (
+        "validation_synthetic_shard",
+        "validation_synthetic_base_shard",
+    ):
         jobs = _jobs_of(out, rule)
         assert jobs
         assert all("synth_slots=1" in j["resources"] for j in jobs), rule
