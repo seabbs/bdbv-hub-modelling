@@ -53,6 +53,9 @@ rule fetch_batch:
         # can leave the counts older than the settings input, while
         # through a symbolic link it moves only the link's), a copy from
         # the rounds host, else the batch's assets of its round's release.
+        # A copy or download lands whole, so a trainer never reads part of
+        # one: rsync writes each file under a temporary name, and the
+        # download goes to a folder of its own and is moved in once checked.
         """
         exec >{log} 2>&1
         if [ "{params.source}" = local ]; then
@@ -62,9 +65,15 @@ rule fetch_batch:
             rsync -a {params.there}/counts-{wildcards.seed}.csv.gz \
                 {params.there}/settings-{wildcards.seed}.csv {params.sims}/
         else
-            gh release download {params.tag} -R {params.repo} --clobber \
-                -D {params.sims} -p counts-{wildcards.seed}.csv.gz \
+            tmp={params.sims}/.fetch-{wildcards.seed}
+            rm -rf "$tmp"
+            gh release download {params.tag} -R {params.repo} \
+                -D "$tmp" -p counts-{wildcards.seed}.csv.gz \
                 -p settings-{wildcards.seed}.csv
+            gzip -t "$tmp"/counts-{wildcards.seed}.csv.gz
+            mv "$tmp"/settings-{wildcards.seed}.csv {params.sims}/
+            mv "$tmp"/counts-{wildcards.seed}.csv.gz {params.sims}/
+            rmdir "$tmp"
         fi
         gzip -t {output.counts}
         """

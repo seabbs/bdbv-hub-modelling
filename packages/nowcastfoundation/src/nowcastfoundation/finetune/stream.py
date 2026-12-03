@@ -510,7 +510,27 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
-    """Move a bad batch's files aside, so the driver runs it again."""
+    """Move a bad batch's files aside, so the driver runs it again.
+
+    Raises
+    ------
+    RuntimeError
+        If the batch is linked to its round's files, naming them: moving
+        the links would leave them dangling and run nothing again.
+    """
+    linked = [
+        f
+        for f in (
+            sim_dir / f"counts-{seed}.csv.gz",
+            sim_dir / f"settings-{seed}.csv",
+        )
+        if f.is_symlink()
+    ]
+    if linked:
+        raise RuntimeError(
+            f"simulation batch {seed} {reason}: "
+            + ", ".join(str(f.resolve()) for f in linked)
+        )
     where = sim_dir / "bad" / f"{seed}-{int(time.time())}"
     where.mkdir(parents=True, exist_ok=True)
     for path in (
@@ -532,21 +552,20 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
     """Return whether a simulation batch has finished and is whole.
 
     A batch whose counts and settings hold different simulations is moved
-    aside (`quarantine`), so it counts as not done and is run again.
+    aside (`quarantine`), so it counts as not done and is run again. A
+    failed batch is not done; the trainer stops for it only once it waits
+    for it (`check_wait`).
 
     Raises
     ------
     RuntimeError
-        If the batch failed.
+        If the batch is bad and linked to its round's files (`quarantine`).
     """
     if (sim_dir, seed) in _READY:
         return True
     counts = sim_dir / f"counts-{seed}.csv.gz"
     settings = sim_dir / f"settings-{seed}.csv"
     if not (counts.exists() and settings.exists()):
-        log_file = sim_dir / "logs" / f"{seed}.log"
-        if log_file.exists() and "Execution halted" in log_file.read_text():
-            raise RuntimeError(f"simulation batch {seed} failed: {log_file}")
         return False
     a = set(simulations(read_ids(settings)))
     b = set(simulations(read_ids(counts)))
@@ -554,6 +573,69 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
         quarantine(sim_dir, seed, "has counts and settings that disagree")
         return False
     return True
+
+
+FAILED = ("Execution halted", "Traceback (most recent call last)")
+"""What a failed batch's log holds: R's error or Python's."""
+
+BATCH_WAIT_S = 6 * 3600.0
+"""Seconds the trainer waits for a batch before it stops (`check_wait`)."""
+
+
+def batch_logs(sim_dir: Path, seed: int) -> list[Path]:
+    """Return where batch `seed`'s log may be.
+
+    In the folder's own `logs/`, and in those of the round folders its
+    linked batches point to, as a run's folder holds only links.
+    """
+    places = {sim_dir}
+    for link in sim_dir.glob("counts-*.csv.gz"):
+        if link.is_symlink():
+            places.add(link.resolve().parent)
+    return [p / "logs" / f"{seed}.log" for p in sorted(places)]
+
+
+def batch_failed(sim_dir: Path, seed: int) -> Path | None:
+    """Return the log of batch `seed` if it shows the batch failed."""
+    for log_file in batch_logs(sim_dir, seed):
+        if log_file.exists():
+            text = log_file.read_text(errors="replace")
+            if any(f in text for f in FAILED):
+                return log_file
+    return None
+
+
+def check_wait(
+    sim_dir: Path,
+    seeds: Sequence[int],
+    since: float,
+    now: float | None = None,
+) -> None:
+    """Stop a wait for `seeds` that cannot end.
+
+    The wait is for the first batch of `seeds` not done, as the trainer
+    reads them in order. A batch still to come is waited for up to
+    `BATCH_WAIT_S` from `since`; with the workflow, a segment's batches
+    are its inputs, so it waits only for one moved aside or never fetched.
+
+    Raises
+    ------
+    RuntimeError
+        If that batch failed (`batch_failed`), or has not come in
+        `BATCH_WAIT_S`.
+    """
+    seed = next((s for s in seeds if not seed_done(sim_dir, s)), None)
+    if seed is None:
+        return
+    failed = batch_failed(sim_dir, seed)
+    if failed is not None:
+        raise RuntimeError(f"simulation batch {seed} failed: {failed}")
+    waited = (time.time() if now is None else now) - since
+    if waited > BATCH_WAIT_S:
+        raise RuntimeError(
+            f"simulation batch {seed} has not come in {waited / 3600:.1f} h"
+            f" ({sim_dir}); run the workflow again to fetch or simulate it"
+        )
 
 
 def batch_outbreaks(sim_dir: Path, seed: int) -> list[str] | None:
@@ -2977,11 +3059,13 @@ def main(root: Path | None = None) -> None:
 
     # Held-out outbreaks first.
     report(stage="waiting for held-out simulations")
+    since = time.time()
     while len(held := ready_outbreaks(sim_dir, held_seeds)) < args.holdout:
         if all(seed_done(sim_dir, s) for s in held_seeds):
             raise RuntimeError(
                 f"{len(held)} held-out outbreaks, fewer than {args.holdout}"
             )
+        check_wait(sim_dir, held_seeds, since)
         time.sleep(POLL)
     held = held[: args.holdout]
     (out / "outbreaks-held-out.txt").write_text("\n".join(held) + "\n")
@@ -3323,6 +3407,7 @@ def main(root: Path | None = None) -> None:
             waiting_since=time.time(),
         )
         free_memory()
+        since = time.time()
         while not chunk:
             ids = next_chunk(sim_dir, training_seeds(), trained, hi - done)
             if ids is not None:
@@ -3331,6 +3416,7 @@ def main(root: Path | None = None) -> None:
             done_all = all(seed_done(sim_dir, s) for s in training_seeds())
             if done_all:
                 raise RuntimeError(f"fewer than {hi} training outbreaks")
+            check_wait(sim_dir, training_seeds(), since)
             time.sleep(POLL)
         split["wait_s"] += time.perf_counter() - tick
         tick = time.perf_counter()
