@@ -225,6 +225,14 @@ def test_the_explorer_shows_each_model_s_final_count_forecast():
     assert one["reference_date"] == "2026-11-15"
 
 
+def _target(tasks, later=("2026-12-31",)):
+    """A target table with each task's release and the releases `later`."""
+    import pandas as pd
+
+    vintages = [t.vintage for t in tasks] + list(later)
+    return pd.DataFrame({"kind": "real", "vintage": vintages})
+
+
 def test_the_forecast_reads_the_backtest_config_it_is_given(monkeypatch):
     from bdbvhub import cli, ftcheck
 
@@ -267,7 +275,7 @@ def test_a_check_forecast_resumes_from_the_releases_it_wrote(
         for v in ("2026-10-01", "2026-10-08", "2026-10-15")
     ]
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, _target(tasks), None, None)
     )
     monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
     done = []
@@ -317,7 +325,7 @@ def test_a_check_forecast_s_shards_then_the_whole_write_what_one_does(
     vintages = ("2026-10-01", "2026-10-08", "2026-10-15", "2026-10-22")
     tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, _target(tasks), None, None)
     )
     monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
     done = []
@@ -377,7 +385,7 @@ def _stub_releases(monkeypatch, vintages, samples):
 
     tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda *_: (tasks, pd.DataFrame(), None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, _target(tasks), None, None)
     )
     monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
 
@@ -490,3 +498,96 @@ def test_the_cli_passes_a_hub_check_forecast(monkeypatch):
     assert seen["hub_only"] is False
     cli.main([*args, "--hub-only"])
     assert seen["hub_only"] is True
+
+
+def _one_release(task):
+    """A model's forecast of one release, as `forecast_releases` gives."""
+    import pandas as pd
+
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    row = {"model": "m", "origin": task.vintage}
+    return ReleaseForecasts(
+        pd.DataFrame([{**row, "status": "forecast", "reason": ""}]),
+        pd.DataFrame([{**row, "value": 1.0}]),
+        pd.DataFrame(columns=["model", "origin"]),
+        pd.DataFrame(columns=["model", "origin"]),
+    )
+
+
+def test_the_latest_release_is_forecast_once_a_later_one_comes(
+    tmp_path, monkeypatch
+):
+    # The latest release has nothing to score against, so it has no
+    # folder; once the data gain a later release, it is forecast.
+    from types import SimpleNamespace
+
+    from bdbvhub import ftcheck
+
+    vintages = ["2026-10-01", "2026-10-08", "2026-10-15"]
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    data = {"target": _target(tasks, later=())}
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda *_: (tasks, data["target"], None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
+    done = []
+
+    def forecast_releases(some, _target, _models):
+        (task,) = some
+        done.append(task.vintage)
+        return _one_release(task)
+
+    monkeypatch.setattr(ftcheck, "forecast_releases", forecast_releases)
+    out = tmp_path / "m@key"
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert done == vintages[:2]
+    assert list(got.runs["origin"]) == vintages[:2]
+    assert (
+        sorted(p.name for p in (out / ftcheck.RELEASES).iterdir())
+        == (vintages[:2])
+    )
+    tasks.append(SimpleNamespace(vintage="2026-10-22", kind="real"))
+    data["target"] = _target(tasks, later=())
+    done.clear()
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert done == ["2026-10-15"]
+    assert list(got.runs["origin"]) == vintages
+
+
+def test_an_empty_release_folder_is_forecast_again(tmp_path, monkeypatch):
+    # A folder written for a release when it had no later one holds no
+    # forecasts, so it is made again.
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    from bdbvhub import ftcheck
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    vintages = ["2026-10-01", "2026-10-08"]
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    monkeypatch.setattr(
+        ftcheck, "release_tasks", lambda *_: (tasks, _target(tasks), None, None)
+    )
+    monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
+    done = []
+
+    def forecast_releases(some, _target, _models):
+        (task,) = some
+        done.append(task.vintage)
+        return _one_release(task)
+
+    monkeypatch.setattr(ftcheck, "forecast_releases", forecast_releases)
+    out = tmp_path / "m@key"
+    _one_release(tasks[0]).write(out / ftcheck.RELEASES / vintages[0])
+    empty = pd.DataFrame(columns=["model", "origin"])
+    ReleaseForecasts(
+        pd.DataFrame(columns=["origin", "model", "status", "reason"]),
+        empty,
+        empty,
+        empty,
+    ).write(out / ftcheck.RELEASES / vintages[1])
+    got = ftcheck.forecast("m", tmp_path, out)
+    assert done == [vintages[1]]
+    assert list(got.runs["origin"]) == vintages
