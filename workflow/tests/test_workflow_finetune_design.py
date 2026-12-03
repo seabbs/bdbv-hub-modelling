@@ -168,7 +168,6 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.quiet_min_cases == 10
     assert args.draws_per_simulation == 1
     assert args.blocks_per_simulation == DESIGN["cuts"]
-    # The cut-off slots themselves, not only how many blocks are kept.
     assert args.cuts == DESIGN["cuts"]
     assert args.subset_seed == 1
     assert args.learning_rate == 1e-5

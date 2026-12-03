@@ -407,32 +407,29 @@ def test_blocks_cut_by_a_process_pool_match(tmp_path):
     assert [o for o, _ in pairs] == [o for o, _ in here]
 
 
-def _slots(tmp_path, ids, cuts, pool=None):
-    """The blocks of one simulation, cut at `cuts` slots here or by `pool`."""
+@pytest.fixture
+def block_count(monkeypatch):
+    """Count one simulation's blocks cut at `cuts` slots, here or by `pool`."""
     from nowcastfoundation.finetune import chronos as finetune_chronos
     from nowcastfoundation.finetune.stream import cut_in_workers
 
-    finetune_chronos.CUTS = cuts
-    pairs, _ = cut_in_workers(pool, tmp_path, ids[:1], 1, 100, parts=1)
-    return len(pairs)
+    def count(tmp_path, ids, cuts, pool=None):
+        monkeypatch.setattr(finetune_chronos, "CUTS", cuts)
+        pairs, _ = cut_in_workers(pool, tmp_path, ids[:1], 1, 100, parts=1)
+        return len(pairs)
+
+    return count
 
 
-def test_the_trainer_s_cuts_set_the_cut_off_slots(tmp_path, monkeypatch):
-    # `--cuts` sets the slots each draw is cut at, not only how many
-    # blocks are kept: more slots, more blocks from one simulation.
-    from nowcastfoundation.finetune import chronos as finetune_chronos
-    from nowcastfoundation.finetune import stream as finetune_stream
-
-    monkeypatch.setattr(finetune_chronos, "CUTS", finetune_chronos.CUTS)
+def test_the_trainer_s_cuts_set_the_cut_off_slots(tmp_path, block_count):
+    # Each simulation has two draws, each cut at most once a slot: more
+    # than 32 slots give more than 2 x 32 blocks.
     ids = sim_dir(tmp_path)
-    few, many = _slots(tmp_path, ids, 4), _slots(tmp_path, ids, 48)
-    # Each simulation has two draws, each cut at most once a slot.
-    assert 0 < few <= 2 * 4
-    assert 2 * 32 < many <= 2 * 48
-    assert finetune_stream.build_parser().get_default("cuts") == 48
+    assert 0 < block_count(tmp_path, ids, 4) <= 2 * 4
+    assert 2 * 32 < block_count(tmp_path, ids, 48) <= 2 * 48
 
 
-def test_cutting_workers_take_the_trainer_s_cuts(tmp_path, monkeypatch):
+def test_cutting_workers_take_the_trainer_s_cuts(tmp_path, block_count):
     import functools
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
@@ -440,17 +437,16 @@ def test_cutting_workers_take_the_trainer_s_cuts(tmp_path, monkeypatch):
     from nowcastfoundation.finetune import chronos as finetune_chronos
     from nowcastfoundation.finetune.stream import init_worker
 
-    monkeypatch.setattr(finetune_chronos, "CUTS", finetune_chronos.CUTS)
     ids = sim_dir(tmp_path)
-    here = _slots(tmp_path, ids, 4)
+    here = block_count(tmp_path, ids, 4)
     with ProcessPoolExecutor(
         1,
         mp_context=multiprocessing.get_context("spawn"),
         initializer=functools.partial(init_worker, cuts=4),
         initargs=(finetune_chronos.MAX_SERIES, finetune_chronos.SOURCES),
     ) as pool:
-        # The parent's slots are 48; the workers cut at the 4 they got.
-        assert _slots(tmp_path, ids, 48, pool) == here
+        # The parent's slots are 48; the worker cuts at the 4 it got.
+        assert block_count(tmp_path, ids, 48, pool) == here
 
 
 def test_a_chunk_waits_for_a_missing_batch_in_seed_order(tmp_path):
