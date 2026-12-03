@@ -84,7 +84,7 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     flow = PaperFlow.load(
         config, {}, tmp_path, lambda f: f.replace("$ROOT", str(root))
     )
-    sims = f"{root}/rounds/r38/sims"
+    sims = f"{root}/rounds/r62/sims"
     assert flow.synthetic["simulations"]["paper"] == sims
     # Steps passed the config read the same folders and checkpoint.
     assert config["synthetic"]["simulations"]["paper"] == sims
@@ -523,8 +523,8 @@ def test_an_example_round_out_of_training_is_refused(which: str) -> None:
 
 def test_an_example_from_another_round_is_refused() -> None:
     examples = copy.deepcopy(CONFIG["synthetic"]["examples"])
-    examples["picks"] = [*examples["picks"], ["35000-0001", "Test round"]]
-    with pytest.raises(ValueError, match="35000-0001"):
+    examples["picks"] = [*examples["picks"], ["36200-0001", "Test round"]]
+    with pytest.raises(ValueError, match="36200-0001"):
         _flow(synthetic__examples=examples).example_files()
 
 

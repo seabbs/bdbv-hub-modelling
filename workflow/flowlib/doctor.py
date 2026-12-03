@@ -15,7 +15,6 @@ would fail late on a node:
 - the hub's data is under ROOT, or GitHub answers here;
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
   Slurm lists it with GPUs, and each job's runtime and memory fit;
-- the `score` target's release listing has a gh login;
 - no GitHub token sits where jobs or other users can read it;
 - the dashboards' state can be written and their port is free here.
 
@@ -379,22 +378,6 @@ def check_partitions(
     return out
 
 
-def check_score_target(cfg: Mapping[str, str], logged_in: bool) -> Check:
-    """Check the `score` target, which lists releases with gh, can."""
-    if "score" not in (cfg.get("TARGETS") or "").split():
-        return Check("score target", OK, "not in TARGETS")
-    if logged_in:
-        return Check("score target", OK, "gh is logged in")
-    return Check(
-        "score target",
-        WARN,
-        "TARGETS has score, whose release listing reads GitHub with gh, "
-        "which is not logged in here",
-        'gh auth login here, or set TARGETS="simulate finetune" in '
-        "config/local.env (finetune scores its own checkpoints)",
-    )
-
-
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
 """The variables a GitHub token is read from."""
 
@@ -418,7 +401,8 @@ def check_tokens(
     On Slurm every job inherits the shell's environment, so a token set
     there sits in each job's environment on the nodes; one in the local
     config is read by every job too. A gh login is kept in
-    `~/.config/gh/hosts.yml`, which only its owner should read.
+    `hosts.yml` in its folder under the home folder, which only its
+    owner should read.
     """
     found = []
     if _slurm(cfg):
@@ -439,7 +423,8 @@ def check_tokens(
             "GitHub token",
             WARN,
             f"{hosts} (your gh login) can be read by other users",
-            f"chmod 600 {hosts}; chmod go-rwx ~ ~/.config ~/.config/gh",
+            f"chmod 600 {hosts}; chmod go-rwx ~ {hosts.parent.parent} "
+            f"{hosts.parent}",
         )
     return Check("GitHub token", OK, "none where jobs or others can read it")
 
@@ -580,13 +565,6 @@ def _gh_token() -> str | None:
         ["gh", "auth", "token"], capture_output=True, text=True
     )
     return got.stdout.strip() or None
-
-
-def _gh_logged_in() -> bool:
-    if not shutil.which("gh"):
-        return False
-    got = subprocess.run(["gh", "auth", "status"], capture_output=True)
-    return got.returncode == 0
 
 
 def check_disk(
@@ -859,8 +837,6 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
                 cfg, facts["partitions"], facts["profile"], _sinfo()
             )
             out.append(check_short_jobs(cfg, facts.get("grouped", ())))
-    if "score" in (cfg.get("TARGETS") or "").split():
-        out.append(check_score_target(cfg, _gh_logged_in()))
     out.append(check_tokens(cfg, path, env))
     out += check_dashboard(cfg)
     return out

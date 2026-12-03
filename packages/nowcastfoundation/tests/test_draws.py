@@ -75,13 +75,48 @@ def test_every_setting_follows_its_sampling_distribution(grid):
     assert isinstance(draws.draw_setting(grid, "gt_mean", rng), float)
 
 
-def test_counts_are_their_base_plus_a_poisson(grid):
+def test_counts_are_their_base_plus_a_poisson_or_negative_binomial(grid):
     rng = draws.generator(3)
     for name, k in grid["counts"].items():
         x = draws.draw_count(grid, name, rng, 5_000)
         assert x.min() >= k["base"], name
-        se = np.sqrt(max(k["mean"], 1e-9) / 5_000)
+        var = k["mean"] + k["mean"] ** 2 / k.get("size", np.inf)
+        se = np.sqrt(max(var, 1e-9) / 5_000)
         assert abs(x.mean() - k["base"] - k["mean"]) < 5 * se + 1e-9, name
+        # The variance is the Poisson's or the negative binomial's.
+        if k["mean"] > 0:
+            assert x.var() == pytest.approx(var, rel=0.15), name
+
+
+def test_a_count_with_a_size_is_a_negative_binomial():
+    grid = {"counts": {"n": {"base": 2, "mean": 10.0, "size": 1.5}}}
+    x = draws.draw_count(grid, "n", draws.generator(31), 20_000)
+    assert x.min() >= 2
+    expected = stats.nbinom(1.5, 1.5 / 11.5)
+    k = np.arange(60)
+    seen = (x[:, None] - 2 <= k).mean(axis=0)
+    assert np.abs(seen - expected.cdf(k)).max() < 0.02
+    assert x.var() == pytest.approx(10 + 100 / 1.5, rel=0.1)
+
+
+def test_the_strata_counts_reach_the_case_studies(grid):
+    # Germany is 16 states by 6 age groups; Ebola in the DRC 26 provinces
+    # of 519 health zones, a few provinces holding most of them.
+    rng = draws.generator(32)
+    n = 20_000
+
+    def share(name, at_least):
+        x = draws.draw_count(grid, name, rng, n)
+        return float((x >= at_least).mean())
+
+    assert share("places_by_ages", 16) > 0.05
+    assert share("ages_by_places", 6) > 0.2
+    assert share("places_concentrated", 60) > 0.2
+    assert share("places_even", 30) > 0.02
+    assert grid["regions"] >= 26
+    # Most systems stay small or medium.
+    assert share("places_even", 20) < 0.25
+    assert share("places_by_ages", 20) < 0.05
 
 
 def test_unknown_names_are_refused(grid):
@@ -393,7 +428,7 @@ def test_places_sit_in_one_or_several_uneven_regions(grid):
         sizes = np.bincount(region, minlength=k + 1)[1:]
         assert sizes.min() >= 1
         uneven += int(sizes.max() - sizes.min() > 1)
-    assert seen == {1, 2, 3, 4, 5, 6}
+    assert {1, 2, 3, 4, 5, 6, 10} <= seen
     assert uneven > 100
 
 

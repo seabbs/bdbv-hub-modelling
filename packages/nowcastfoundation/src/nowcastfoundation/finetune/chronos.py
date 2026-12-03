@@ -310,9 +310,11 @@ def check_package(root: Path) -> None:
         )
 
 
-MAX_SERIES = 2000
+MAX_SERIES = 10000
 """Most series in a block of sampled places, whose series count is drawn
-log-uniformly up to it, and in a batch of several blocks."""
+log-uniformly up to it, and in a batch of several blocks. It reaches the
+grid's largest systems, about 200 places and totals; a block over the
+block limit is cut into views."""
 
 CUTS = 48
 """Snapshots (cut-off slots) of each observation draw, spread over its
@@ -778,6 +780,58 @@ def system_views(
     return out
 
 
+ACTIVE_VIEW_SHARE: float = 0.0
+"""Share of whole systems over the block limit cut as forecasts cut a
+system with active zones (`active_views`) rather than by `system_views`
+(`finetune.active_view_share`)."""
+
+
+def recent_cases(counts: pd.DataFrame, cut_date: str) -> dict[str, float]:
+    """Return each place's cases in the `QUIET_WINDOW_DAYS` to a cut-off.
+
+    Onsets in the window up to `cut_date`, as reported by it, so what is
+    known at the cut-off.
+    """
+    cut = pd.Timestamp(cut_date)
+    since = cut - pd.Timedelta(days=QUIET_WINDOW_DAYS)
+    ref = pd.to_datetime(counts["reference_date"])
+    rep = pd.to_datetime(counts["report_date"])
+    known = counts[(rep <= cut) & (ref > since) & (ref <= cut)]
+    totals = known.groupby("location")["count"].sum()
+    return {str(k): float(v) for k, v in totals.items()}
+
+
+def active_views(
+    places: tuple[str, ...], cap: int, recent: Mapping[str, float]
+) -> list[tuple[str, tuple[str, ...], list[str]]]:
+    """Return the views of a whole system cut as forecasts cut it.
+
+    As the forecaster's active-zone split (`forecaster.active_views`):
+    one joint view of the country, every top-level place and as many of
+    the leaves with the most `recent` cases as fit `cap`, then each
+    top-level place with its leaves, as many as fit, so every leaf is in
+    a view of its own place. Flat places, or more top-level places than
+    fit with the country, are cut by `system_views`.
+    """
+    places = tuple(places)
+    leaves = [p for p in places if "-" in p]
+    groups = sorted({p.split("-")[0] for p in leaves})
+    if not leaves or len(places) <= cap or 1 + len(groups) > cap:
+        return system_views(places, cap)
+    room = cap - 1 - len(groups)
+    busiest = sorted(leaves, key=lambda p: (-recent.get(p, 0.0), p))[:room]
+    joint = (NATIONAL, *groups, *(p for p in leaves if p in busiest))
+    out = [("active", joint, [])]
+    step = max(1, cap - 1)
+    for g in groups:
+        members = [p for p in leaves if p.split("-")[0] == g]
+        out += [
+            ("subtree", (g, *members[i : i + step]), [])
+            for i in range(0, len(members), step)
+        ]
+    return out
+
+
 def choose_places(
     provinces: list[str], budget: int, rng: np.random.Generator
 ) -> tuple[tuple[str, ...], str]:
@@ -946,6 +1000,9 @@ def outbreak_blocks(
     # Each source's cut-offs, from a child generator, so a slot's cut-off
     # is the same whichever slots are picked.
     cut_rng = rng.spawn(1)[0]
+    # Whether a system over the block limit is cut as forecasts cut it,
+    # from its own child generator, so the other draws are as without it.
+    view_rng = rng.spawn(1)[0]
     cutoffs = {
         source: cut_days(
             first, last.isoformat(), DAYS_PER_STEP[source], cuts, cut_rng
@@ -1057,9 +1114,19 @@ def outbreak_blocks(
             if BLOCK_LIMIT is not None and series > BLOCK_LIMIT:
                 views = []
                 cap = max(1, int(BLOCK_LIMIT * len(places) // series))
+                recent = (
+                    recent_cases(counts, cut_date)
+                    if view_rng.random() < ACTIVE_VIEW_SHARE
+                    else None
+                )
                 while True:
                     views = []
-                    for kind, view, collapsed in system_views(places, cap):
+                    split = (
+                        system_views(places, cap)
+                        if recent is None
+                        else active_views(places, cap, recent)
+                    )
+                    for kind, view, collapsed in split:
                         has_country = len(view) > 1 and view[0] == NATIONAL
                         how = parent if has_country else "exact"
                         part = training_block(
@@ -1097,6 +1164,8 @@ def outbreak_blocks(
                             if view == (NATIONAL,)
                             else "leaves_national"
                             if kind == "top"
+                            else "all_levels"
+                            if kind == "active"
                             else "subtree"
                         )
                         views.append((part, view, view_mix, how, record))

@@ -63,6 +63,7 @@ $defs:
       block_limit:
         oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
       block_limit_cap: {$ref: "#/$defs/positive"}
+      active_view_share: {type: number, minimum: 0, maximum: 1}
       sources:
         oneOf: [{type: "null"}, {$ref: "#/$defs/sources"}]
       univariate_share: {type: number, minimum: 0, maximum: 1}
@@ -181,6 +182,7 @@ properties:
           - precision
           - block_limit
           - block_limit_cap
+          - active_view_share
           - sources
           - univariate_share
           - loss_horizon_days
@@ -216,6 +218,10 @@ properties:
     properties:
       device: {enum: [cpu, cuda, mps]}
       threads: {type: integer, minimum: 1}
+      block_limit:
+        oneOf:
+          - {const: none}
+          - {type: integer, minimum: 2}
 
   score:
     type: object

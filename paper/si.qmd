@@ -281,13 +281,16 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 - **Places and age groups.**
   - We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
+  - Each count is a base plus a negative binomial draw, so most systems are small or medium and a few reach the size of our case studies.
   - Places nest in one to three levels below the country, crossed with age groups.
   - Four or more places sit in regions, and a training block totals its places in the simulation's regions.
   - A fifth of these outbreaks put every place in one region, so its total is the sum of every place.
-  - The rest put places in 2 to 6 regions of uneven sizes, as provinces hold very different numbers of health zones.
+  - The rest put places in 2 to 26 regions of uneven sizes, at most one for every two places, as provinces hold very different numbers of health zones.
   - Each region has at least one place, and the other places are shared by a draw from a flat Dirichlet distribution.
   - Under nested place R(t) the places of a region share an R(t) deviation, and under the other levels a region shares only its total.
-  - Systems range up to several hundred leaves, so systems the size of Germany's 16 states by 6 age groups are common.
+  - Half of the systems have at most 6 leaves, and about one in eight has more than 50.
+  - About 3% are places by ages of at least 12 places and 5 age groups, near Germany's 16 states by 6 age groups.
+  - About 4% are at least 40 places in at least 10 regions, near the Ebola outbreak's health zones in 26 provinces.
   - Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
   - Each layer's settings are shared across strata, partially pooled or independent.
 
@@ -471,9 +474,10 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 
 - A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
+- In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
 - Places in different views then inform each other only through the aggregated totals.
-- Each view keeps the whole block's releases, steps and lag count, in training as at forecast time.
-- The same limit applies at forecast time, read from the checkpoint's settings, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
+- Each view keeps the whole block's releases, steps and lag count.
+- The limit applies to training only, and a forecast holds every series of its block in one pass, which can exceed it (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step with more series than the training GPU holds without recomputation recomputes its group attention layers in the backward pass rather than storing their activations, and a step that would not otherwise fit the GPU recomputes every layer.
   This changes memory and speed but not the trained model.
@@ -515,7 +519,7 @@ Training targets on any day a validation target covers, with the 6 days before e
 Each date was laid out as two blocks, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
-Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
+Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province, each cut into views over the block limit as a training block is.
 Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease cases from May 2014 to September 2015 collated by @Fang2016 and previously used to estimate delay distributions [@Park2024].
 A copy of the line list is included in the repository with its licence and citation [@abbott_bdbv_hub_modelling_2026].
@@ -870,7 +874,10 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 
 ### Ebola forecast layout
 
-- The main text gives the active and by-province forecasts and the rule for active zones (Methods, *Case study 2*).
+- Each nowcast date's places are the country, its 26 provinces and their 519 health zones (Methods, *Case study 2*).
+- Each place has a count row, a 7-day row and 43 lag series (lags 0 to 42 days), 45 series in all.
+- The fine-tuned model makes the active and by-province forecasts given in the main text, with no block limit, so neither is cut into views.
+- On the release of 22 November 2026 the joint block held the country, the provinces and 27 active zones, 2,430 series, and the largest province block 37 places, 1,665 series.
 - The threshold and both windows are set in the workflow configuration.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
 
@@ -911,7 +918,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
-- Zones outside the joint block take their draws from their province's block, so zones in different provinces are not drawn jointly.
+- Chronos-2 gives each view's quantiles on their own, and the coupling joins the draws of every place in the block.
 - We score the random walk nowcast's trajectories as submitted.
 - We score the national level, the provinces and the zones apart: the energy score over each level's places and all weeks, on counts and on $\log(x + 1)$ counts, and the CRPS and 90% coverage of each place's sum over its nowcast weeks ($h \le 0$), averaged within the level.
 - We score trajectories for the Ebola hub only.

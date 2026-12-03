@@ -129,8 +129,10 @@ def test_the_coupling_is_chosen_from_the_model_s_earlier_forecasts(
 
     monkeypatch.setattr(foundation, "choose_coupling", spy)
     model = get_model("foundation_zeroshot")
+    per = 2 + model.lag_count(task)
+    # A block limit under the fixture's block cuts it into views.
+    model = dataclasses.replace(model, block_limit=4 * per)
     n_views = len(_views(model, task))
-    # The active-zone rule cuts the fixture's block into views.
     assert n_views > 1
     model.forecast(task)
     # The task's views and the same views at earlier releases.

@@ -300,7 +300,7 @@ Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `f
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 
-A run validates on round 45, trains on rounds 46 to 49 and 51 to 56 and tests on round 50 (`grid_rounds`).
+A run validates on round 57, trains on rounds 58 to 61 and 63 to 68 and tests on round 62 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
@@ -421,7 +421,7 @@ Each unit caches one file per date and resumes from it.
 
 <details><summary>Rules</summary>
 
-- `release_list`: the repository's releases, the only rule that reads the network.
+- `release_list`: the repository's releases, over plain HTTPS with no login (`flowlib.releases`), the only rule that reads the network.
   `task workflow:score` and each tick run it first, in a run of its own.
   The checkpoints scored come from `published_from`, or `score.labels`.
 - `score_germany`, `score_release`: the `nowcastgermany.checkpoint` units for each checkpoint and the references, newest first.
@@ -701,7 +701,6 @@ SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml   # a copy of workflow/profiles
 DEVICE=cuda
 FORECAST_DEVICE=cpu
 HF_HOME=$HOME/hf
-TARGETS="simulate finetune"
 ```
 
 Then, from the laptop, at a pushed commit:
@@ -709,7 +708,7 @@ Then, from the laptop, at a pushed commit:
 ```sh
 task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-2, doctor
 task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
-task workflow:dashboard-remote # both dashboards, on 127.0.0.1 port 8765, at / and /sims/
+task workflow:dashboard-remote # both dashboards on this laptop, / and /sims/
 task workflow:hpc-status       # the run's jobs and newest checkpoints
 task workflow:hpc-stop         # stop the controller; running jobs finish
 task workflow:hpc-results      # copy checkpoints, scores and reports back

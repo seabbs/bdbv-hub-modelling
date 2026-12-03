@@ -72,7 +72,9 @@ def test_the_command_line_takes_a_number_or_auto():
         ft.block_limit_arg("big")
 
 
-def test_a_checkpoint_forecasts_at_its_recorded_limit(tmp_path, monkeypatch):
+def test_a_checkpoint_records_its_limit_and_forecasts_with_none(
+    tmp_path, monkeypatch
+):
     import hashlib
 
     from nowcastfoundation import forecaster as fc
@@ -90,8 +92,10 @@ def test_a_checkpoint_forecasts_at_its_recorded_limit(tmp_path, monkeypatch):
     assert checkpoint.sha256 == tuple(
         (n, hashlib.sha256(n.encode()).hexdigest()) for n in fc.ADAPTER_FILES
     )
+    assert fc.checkpoint_block_limit(checkpoint) == 1_650
+    # Training's limit does not apply to forecasts.
     model = fc.FoundationModel("ft", "daily", "ragged", checkpoint=checkpoint)
-    assert model.series_limit() == 1_650
+    assert model.series_limit() is None
     # An explicit limit still wins; a model without a checkpoint has none.
     given = fc.FoundationModel(
         "ft", "daily", "ragged", checkpoint=checkpoint, block_limit=500
@@ -114,3 +118,10 @@ def test_a_checkpoint_without_a_recorded_limit_has_none(tmp_path, monkeypatch):
         "ft", "daily", "ragged", checkpoint=fc.local_checkpoint(segment)
     )
     assert model.series_limit() is None
+
+
+def test_a_drawn_block_can_reach_the_largest_simulated_systems():
+    # A system of about 200 places and totals at about 45 rows each, as
+    # the grid's largest, fits a drawn block's size before it is cut
+    # into views over the block limit.
+    assert ft.MAX_SERIES >= 200 * 45

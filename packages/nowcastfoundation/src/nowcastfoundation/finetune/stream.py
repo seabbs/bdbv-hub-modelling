@@ -263,11 +263,19 @@ def horizon_settings(loss_days: int | None) -> dict[str, Any]:
     }
 
 
-def view_settings(limit: int | None) -> dict[str, Any]:
-    """Return the block limit's entry of a checkpoint's settings."""
+def view_settings(limit: int | None, active: float = 0.0) -> dict[str, Any]:
+    """Return the block limit's entry of a checkpoint's settings.
+
+    With `active`, the share of systems over the limit cut as forecasts
+    cut them (`finetune.chronos.active_views`).
+    """
     if limit is None:
         return {}
-    return {"block_limit": limit, "block_views": ft.VIEW_RULE}
+    return {
+        "block_limit": limit,
+        "block_views": ft.VIEW_RULE,
+        **({"active_view_share": active} if active else {}),
+    }
 
 
 VIEWS_FILE = "views.csv"
@@ -807,6 +815,7 @@ def init_worker(
     layout: str = "ragged",
     release_layer: dict[str, Any] | None = None,
     cuts: int = ft.CUTS,
+    active_view_share: float = 0.0,
 ) -> None:
     """Give a cutting worker the trainer's block settings."""
     global DRAWS_PER_PASS, SUBSET_SEED
@@ -819,6 +828,7 @@ def init_worker(
     ft.LAYOUT = layout
     ft.RELEASE_LAYER = release_layer
     ft.CUTS = cuts
+    ft.ACTIVE_VIEW_SHARE = active_view_share
     DRAWS_PER_PASS, SUBSET_SEED = draws, subset_seed
 
 
@@ -2813,6 +2823,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=ft.block_limit_arg,
         default=ft.workflow_finetune("block_limit"),
     )
+    # Share of systems over the block limit cut as forecasts cut them
+    # (`finetune.chronos.active_views`).
+    parser.add_argument(
+        "--active-view-share",
+        type=float,
+        default=ft.workflow_finetune("active_view_share"),
+    )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`chronos2.training_precision`): fp32, fp16,
     # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
@@ -3094,6 +3111,7 @@ def main(root: Path | None = None) -> None:
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
     ft.CUTS = args.cuts
+    ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
         ft.read_release_layer(args.release_layer)
@@ -3164,6 +3182,7 @@ def main(root: Path | None = None) -> None:
             ft.LAYOUT,
             ft.RELEASE_LAYER,
             ft.CUTS,
+            ft.ACTIVE_VIEW_SHARE,
         ),
     )
 
@@ -3195,6 +3214,7 @@ def main(root: Path | None = None) -> None:
         "loss_horizon_days": ft.LOSS_HORIZON_DAYS,
         "quiet_min_cases": ft.QUIET_MIN_CASES,
         "block_limit": ft.BLOCK_LIMIT,
+        "active_view_share": ft.ACTIVE_VIEW_SHARE,
         "truth": ft.TRUTH_RULE,
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
@@ -3299,7 +3319,7 @@ def main(root: Path | None = None) -> None:
         "context": ft.CONTEXT,
         **horizon_settings(ft.LOSS_HORIZON_DAYS),
         **quiet_settings(ft.QUIET_MIN_CASES),
-        **view_settings(ft.BLOCK_LIMIT),
+        **view_settings(ft.BLOCK_LIMIT, ft.ACTIVE_VIEW_SHARE),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
         "seed": args.seed,
