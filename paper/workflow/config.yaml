@@ -104,10 +104,10 @@ synthetic:
   # The simulations of each run's seeds, whose settings give the grid's
   # realised values.
   simulations:
-    development: $ROOT/rounds/r33/sims
+    development: $ROOT/rounds/r45/sims
     # The run's test round's folder under the rounds folder (ROOT in
     # config/local.env), held out whole (workflow config `grid_rounds`).
-    paper: $ROOT/rounds/r38/sims
+    paper: $ROOT/rounds/r50/sims
   # The synthetic runner's forecasts of them, with its
   # observations and factors beside them.
   forecasts:

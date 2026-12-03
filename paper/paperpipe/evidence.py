@@ -626,6 +626,7 @@ SIM_SETTINGS: Final = (
     "mixing",
     "spread",
     "place_rt",
+    "regions",
     "strata_link",
 )
 """The settings joined to the summaries, which the layer figures read.

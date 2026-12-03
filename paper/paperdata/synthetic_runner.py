@@ -239,6 +239,7 @@ FACTORS: Final = (
     "strata",
     "spread",
     "place_rt",
+    "regions",
     "seeding",
     "mixing",
     "imports",
