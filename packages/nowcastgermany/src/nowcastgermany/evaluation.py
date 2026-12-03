@@ -41,7 +41,7 @@ import pickle
 import time
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -564,7 +564,7 @@ def germany_forecasts(
     """
     if max_delay is not None:
         triangle = within_delay(triangle, max_delay)
-    built = [_with_limit(get_model(m)) for m in models]
+    built = [get_model(m) for m in models]
     # Chronos-2 is predicted for every date's tasks in a few batched passes,
     # so it needs them all at once. Each task holds its own copy of the
     # release history, so other models build one date's tasks at a time.
@@ -635,38 +635,6 @@ def germany_forecasts(
     return out.sort_values([*keys, "quantile"], kind="stable")[
         [*keys, "quantile", "value"]
     ].reset_index(drop=True)
-
-
-def _with_limit(model: Any) -> Any:
-    """Return a Chronos-2 model with training's block limit.
-
-    The joint block over it is cut into views as training cuts a block
-    (`FoundationModel.block_limit`). A fine-tuned model takes the limit
-    its checkpoint was trained with (its `settings.json`), a zero-shot
-    model the workflow's (`finetune.block_limit`). A limit the model
-    already has, as from `CHRONOS_BLOCK_LIMIT`, is kept.
-    """
-    if not isinstance(model, FoundationModel) or model.block_limit:
-        return model
-    return replace(model, block_limit=training_limit(model.checkpoint))
-
-
-def training_limit(checkpoint: Any) -> int:
-    """Return the block limit a checkpoint was trained with.
-
-    Read from its `settings.json`; the workflow's `finetune.block_limit`
-    for the pretrained model (None) or a checkpoint that records none.
-    """
-    from nowcastfoundation.finetune.chronos import workflow_finetune
-    from nowcastfoundation.forecaster import finetuned_adapter
-
-    if checkpoint is not None:
-        path = finetuned_adapter(checkpoint) / "settings.json"
-        if path.is_file():
-            limit = json.loads(path.read_text()).get("block_limit")
-            if limit:
-                return int(limit)
-    return int(workflow_finetune("block_limit"))
 
 
 def _takes(model: Any, task: ForecastTask) -> bool:
