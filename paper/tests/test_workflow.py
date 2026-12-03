@@ -1,5 +1,6 @@
 """The Snakemake DAG stays valid and the development target runs."""
 
+import json
 import os
 import re
 import subprocess
@@ -612,3 +613,108 @@ def test_the_german_development_table_reads_the_fine_tuning_units() -> None:
     assert "FLOW.germany_units()" in block
     assert "{params.germany} units " in block
     assert " backtest " not in block
+
+
+def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
+    """Runs whose reported checkpoints are saved and selected, as the
+    workflow's select_checkpoint leaves them."""
+    runs = tmp / "runs"
+    segments = {}
+    for run, n, layout in (
+        ("finetuned", 8000, None),
+        ("nobiases", 6400, None),
+        ("withinplace", 8000, None),
+        ("parentchild", 4800, None),
+        ("nodelays", 3200, "complete"),
+    ):
+        segment = runs / run / "train" / f"n{n}"
+        (segment / "finetuned-ckpt").mkdir(parents=True)
+        (segment / "finetuned-ckpt" / "adapter_model.safetensors").write_text("")
+        settings = {"hash": f"{run}123456"} | ({"layout": layout} if layout else {})
+        (segment / "settings.json").write_text(json.dumps(settings))
+        (segment / "published.json").write_text("{}")
+        (runs / run / "train" / "selected.json").write_text(
+            f'{{"n": {n}, "checkpoint": "n{n}", "held_out_loss": 0.1}}'
+        )
+        segments[run] = segment
+    return runs, segments
+
+
+def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
+    tmp_path: Path,
+) -> None:
+    # Each ablation run's reported checkpoint forecasts the held-out
+    # simulations, the German test period and every Ebola round, as the
+    # fine-tuned model does: the same runner, seeds, draws and caches,
+    # with only its own model and checkpoint. A development run never
+    # does.
+    runs, segments = _ablation_runs(tmp_path)
+    sims = tmp_path / "r38" / "sims"
+    sims.mkdir(parents=True)
+    for mode in ("development", "heldout"):
+        for seed in CONFIG[mode]["synthetic_seeds"]:
+            (sims / f"counts-{seed}.csv.gz").write_text("")
+            (sims / f"settings-{seed}.csv").write_text("")
+    (sims.parent / "READY").write_text("")
+    cfg = tmp_path / "ablations.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "results": str(tmp_path / "results"),
+                "build": str(tmp_path / "build"),
+                "final_run": str(runs / "finetuned"),
+                "runs_dir": str(runs),
+                "rounds_dir": None,
+                "evidence": None,
+                "germany": {
+                    "data": str(tmp_path / "germany"),
+                    "results": str(tmp_path / "germany-results"),
+                },
+                "ebola": {**CONFIG["ebola"], "hub": str(tmp_path / "hub")},
+                "synthetic": {
+                    **CONFIG["synthetic"],
+                    "simulations": {
+                        "development": str(sims),
+                        "paper": str(sims),
+                    },
+                    "forecasts": {
+                        "development": str(tmp_path / "out" / "synthetic-dev.csv.gz"),
+                        "paper": str(tmp_path / "out" / "synthetic.csv.gz"),
+                    },
+                },
+            }
+        )
+    )
+    base = str(PAPER / "workflow" / "config.yaml")
+    paper = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
+    assert paper.returncode == 0, paper.stderr
+    log = (paper.stdout + paper.stderr).splitlines()
+    for rule in ("synthetic_ablation", "germany_ablation", "ebola_ablation"):
+        assert sum(f"rule {rule}:" in ln for ln in log) == 4, rule
+    for name in ("nobiases", "withinplace", "parentchild", "nodelays"):
+        model = "foundation_complete" if name == "nodelays" else "foundation"
+        env = f"BDBV_CHRONOS_FT={segments[name]} "
+        mine = [ln for ln in log if env in ln]
+        runner = [ln for ln in mine if "run_synthetic.py" in ln]
+        german = [ln for ln in mine if "backtest" in ln and "--held-out" in ln]
+        ebola = [ln for ln in mine if "ebola_backtest.py" in ln]
+        assert len(runner) == len(german) == len(ebola) == 1, name
+        for line, flag in ((runner[0], "--models"), (ebola[0], "--models")):
+            assert line.split(flag)[-1].split()[0] == model, (name, line)
+        assert f"--models {model} " in german[0]
+        assert "teams" not in german[0]
+        # The held-out seeds and draws of the fine-tuned model's runs.
+        heldout = " ".join(str(s) for s in CONFIG["heldout"]["synthetic_seeds"])
+        assert f"--seeds {heldout}" in runner[0]
+        assert f"--samples {CONFIG['ebola']['n_samples']}" in ebola[0]
+        assert "BASELINENOWCAST_CACHE=" in ebola[0]
+        # Each study's paper table reads the ablation's forecasts.
+        for study in ("synthetic", "germany", "ebola"):
+            assert any(
+                f"paperpipe data {study}" in ln and f"--ablation {name}=" in ln
+                for ln in log
+            ), (study, name)
+    dev = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
+    assert dev.returncode == 0, dev.stderr
+    assert "_ablation" not in dev.stdout + dev.stderr
+    assert "--ablation" not in dev.stdout + dev.stderr
