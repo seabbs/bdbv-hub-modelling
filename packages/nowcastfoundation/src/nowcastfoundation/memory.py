@@ -32,6 +32,7 @@ from typing import Final
 __all__ = [
     "CHUNK_SHARE",
     "FORECAST",
+    "FORECAST_HELD",
     "MARGIN",
     "TRAIN_HELD",
     "TRAIN_RECOMPUTED",
@@ -41,6 +42,7 @@ __all__ = [
     "forecast_budget",
     "held_capacity",
     "room",
+    "series_chunk",
     "training_capacity",
 ]
 
@@ -71,6 +73,13 @@ class Cost:
 FORECAST: Final = Cost(fixed=100_000_000, per_token=27_500)
 """A forecast pass, without gradients (about 0.74 MB a series at 27
 tokens), besides its group attention chunks (`CHUNK_SHARE`)."""
+
+FORECAST_HELD: Final = 13_000
+"""Of `FORECAST`'s cost a series and token, what every encoder layer holds
+for all a pass's series at once: the hidden states and the group
+attention's queries, keys, values and output. The rest (time attention,
+feed-forward, layer norms) runs a chunk of series at a time when the
+pass would not fit whole (`series_chunk`)."""
 
 CHUNK_SHARE: Final = 0.25
 """Share of the spare memory a forecast's group attention chunks take
@@ -123,6 +132,23 @@ def held_capacity(
     (`finetune.checkpoint_above: auto`).
     """
     return TRAIN_HELD.at(precision).most(room(total), tokens)
+
+
+def series_chunk(
+    free: int, total: int, series: int, tokens: int, margin: float = 0.1
+) -> int | None:
+    """Return the series a forecast's per-series layers take at a time.
+
+    None when the pass fits whole (`forecast_budget`), so it runs as one;
+    else the most series whose per-series layers fit beside what every
+    layer holds for the whole pass (`FORECAST_HELD`), at least one.
+    """
+    spare = (free - margin * total) * (1 - CHUNK_SHARE) - FORECAST.fixed
+    if FORECAST.per_token * series * tokens <= spare:
+        return None
+    room = spare - FORECAST_HELD * series * tokens
+    per = (FORECAST.per_token - FORECAST_HELD) * tokens
+    return max(1, int(room // per))
 
 
 def forecast_budget(free: int, total: int, margin: float = 0.1) -> int:

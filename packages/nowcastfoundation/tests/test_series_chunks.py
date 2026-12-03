@@ -20,12 +20,13 @@ from nowcastfoundation import memory  # noqa: E402
 @pytest.mark.parametrize("chunk", [1, 4, 7])
 def test_series_chunks_forecast_as_one_pass(pairs, chunk):
     # Time attention, layer norms and feed-forward act on each series
-    # alone, so chunks of series change nothing.
+    # alone, so chunks of series change nothing beyond the rounding of
+    # matrix products over fewer rows.
     whole = forecast(installed_model(pairs, kernel="sdpa"), pairs)
     got = forecast(
         installed_model(pairs, kernel="sdpa", series_chunk=chunk), pairs
     )
-    torch.testing.assert_close(got, whole, rtol=0, atol=0)
+    torch.testing.assert_close(got, whole, rtol=1e-6, atol=1e-5)
 
 
 @pytest.mark.parametrize("pairs", [None, ("delays", "agg_of", "up", "down")])

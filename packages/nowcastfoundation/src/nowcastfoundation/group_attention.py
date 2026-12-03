@@ -44,6 +44,14 @@ size and the memory margin (`Settings`).
 Above `Settings.recompute_above` series, a training step recomputes
 each group attention layer in backward rather than holding its
 activations, the rest of the encoder block kept.
+
+A forecast pass too large to run whole runs each encoder layer's
+per-series steps (time attention, feed-forward and their layer norms) a
+chunk of series at a time (`series_chunk`), as transformers'
+`apply_chunking_to_forward` does for its feed-forward: each series'
+steps see only that series, so the outputs are the same. The chunk
+comes from the memory model (`memory.series_chunk`) or
+`Settings.series_chunk`; a pass that fits runs whole.
 """
 
 from __future__ import annotations
@@ -65,6 +73,7 @@ __all__ = [
     "installed",
     "kernel_for",
     "query_bias",
+    "series_chunk",
 ]
 
 log = logging.getLogger(__name__)
@@ -80,6 +89,9 @@ CHUNK_ENV: Final = "GROUP_ATTENTION_CHUNK"
 
 MARGIN_ENV: Final = "GROUP_ATTENTION_MARGIN"
 """The environment variable of `Settings.margin`."""
+
+SERIES_CHUNK_ENV: Final = "GROUP_ATTENTION_SERIES_CHUNK"
+"""The environment variable of `Settings.series_chunk`."""
 
 MEMORY_MARGIN: Final = 0.1
 """Share of the device's total memory a chunk leaves unused."""
@@ -131,13 +143,16 @@ class Settings:
     elements, or None to size it from the device (`chunk_elements`).
     `margin` is the share of the device's memory a chunk leaves unused.
     Above `recompute_above` series a training step recomputes the group
-    attention layers in backward (None: never).
+    attention layers in backward (None: never). `series_chunk` is the
+    series a forecast's per-series layers take at a time, or None to
+    size it from the device (`series_chunk`).
     """
 
     kernel: str = "auto"
     chunk: int | None = None
     margin: float = MEMORY_MARGIN
     recompute_above: int | None = None
+    series_chunk: int | None = None
 
     def __post_init__(self) -> None:  # noqa: D105
         if self.kernel not in KERNELS:
@@ -161,6 +176,8 @@ class Settings:
             env["chunk"] = int(os.environ[CHUNK_ENV])
         if os.environ.get(MARGIN_ENV):
             env["margin"] = float(os.environ[MARGIN_ENV])
+        if os.environ.get(SERIES_CHUNK_ENV):
+            env["series_chunk"] = int(os.environ[SERIES_CHUNK_ENV])
         env.update({k: v for k, v in overrides.items() if v is not None})
         return cls(**env)
 
@@ -174,6 +191,8 @@ class GroupMask:
     dense mask's dtype, whose most negative value masks a pair. `owner`
     is the Chronos-2 model, which holds the series bias if it has one,
     and `elements` the most mask elements of an `sdpa` chunk.
+    `series_chunk` is the series a forecast's per-series layers take at a
+    time, None for all at once.
     """
 
     groups: Any
@@ -182,6 +201,7 @@ class GroupMask:
     owner: Any
     settings: Settings
     elements: int
+    series_chunk: int | None = None
 
 
 def chunk_elements(device: Any, settings: Settings, grad: bool = False) -> int:
@@ -206,6 +226,62 @@ def chunk_elements(device: Any, settings: Settings, grad: bool = False) -> int:
     spare = free + cached - int(settings.margin * total)
     share = GRAD_SHARE if grad else CHUNK_SHARE
     return max(FEWEST_ELEMENTS, int(share * spare) // ELEMENT_BYTES)
+
+
+def series_chunk(
+    device: Any, settings: Settings, series: int, tokens: int
+) -> int | None:
+    """Return the series a forecast's per-series layers take at a time.
+
+    `settings.series_chunk` if set; on CUDA from the free memory
+    (`memory.series_chunk`), None when the pass fits whole; off CUDA
+    None.
+    """
+    import torch
+
+    from nowcastfoundation import memory
+
+    if settings.series_chunk:
+        return int(settings.series_chunk)
+    if getattr(device, "type", str(device).split(":")[0]) != "cuda":
+        return None
+    free, total = torch.cuda.mem_get_info(device)
+    cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(
+        device
+    )
+    return memory.series_chunk(
+        free + cached, total, series, tokens, settings.margin
+    )
+
+
+def _chunked_block(block: Any, hidden: Any, chunk: int, **kwargs: Any) -> Any:
+    """Run an encoder block with its per-series layers in series chunks.
+
+    Its time attention and feed-forward act on each series alone, so
+    they run `chunk` series at a time; its group attention runs whole.
+    """
+    import torch
+    from chronos.chronos2.model import Chronos2EncoderBlockOutput
+
+    time, group, feed = block.layer
+    mask = kwargs["attention_mask"]
+    position_ids = kwargs["position_ids"]
+    parts = []
+    for s0 in range(0, hidden.shape[0], chunk):
+        rows = slice(s0, s0 + chunk)
+        parts.append(
+            time(
+                hidden[rows],
+                position_ids=position_ids,
+                attention_mask=mask[rows] if mask.shape[0] > 1 else mask,
+            )[0]
+        )
+    hidden = torch.cat(parts)
+    hidden = group(hidden, attention_mask=kwargs["group_time_mask"])[0]
+    hidden = torch.cat(
+        [feed(hidden[s0 : s0 + chunk]) for s0 in range(0, len(hidden), chunk)]
+    )
+    return Chronos2EncoderBlockOutput(hidden_states=hidden)
 
 
 def flex_available(device: Any) -> bool:
@@ -547,7 +623,7 @@ def _patch() -> None:
     if _ORIGINAL:
         return
     from chronos.chronos2.layers import MHA, GroupSelfAttention
-    from chronos.chronos2.model import Chronos2Encoder
+    from chronos.chronos2.model import Chronos2Encoder, Chronos2EncoderBlock
 
     construct = Chronos2Encoder._construct_and_invert_group_time_mask
     sdpa, eager = MHA._sdpa_attention, MHA._eager_attention
@@ -577,6 +653,14 @@ def _patch() -> None:
             settings=state["settings"],
             elements=chunk_elements(
                 group_ids.device, state["settings"], torch.is_grad_enabled()
+            ),
+            series_chunk=None
+            if torch.is_grad_enabled()
+            else series_chunk(
+                group_ids.device,
+                state["settings"],
+                attention_mask.shape[0],
+                attention_mask.shape[1],
             ),
         )
 
@@ -623,6 +707,24 @@ def _patch() -> None:
             self, hidden_states, attention_mask, output_attentions
         )
 
+    block_forward = Chronos2EncoderBlock.forward
+    _ORIGINAL["block"] = block_forward
+
+    def block(self: Any, hidden_states: Any, **kwargs: Any) -> Any:
+        import torch
+
+        mask = kwargs.get("group_time_mask")
+        chunk = mask.series_chunk if isinstance(mask, GroupMask) else None
+        if (
+            chunk
+            and chunk < hidden_states.shape[0]
+            and not torch.is_grad_enabled()
+            and not kwargs.get("output_attentions")
+        ):
+            return _chunked_block(self, hidden_states, chunk, **kwargs)
+        return block_forward(self, hidden_states, **kwargs)
+
+    Chronos2EncoderBlock.forward = block
     Chronos2Encoder._construct_and_invert_group_time_mask = construct_mask
     MHA._sdpa_attention = with_mask(sdpa)
     MHA._eager_attention = with_mask(eager)
