@@ -1,0 +1,9 @@
+# Proven output-identical changes, and keys from before parts
+# (nowcastutils.stages).
+#
+# [[equivalence]]: a change that leaves a stage's outputs bit for bit as
+# they were, proven by `test` (run in CI). `parts` gives each part it
+# touched as [old digest, new digest], "" where the part did not exist.
+#
+# [[legacy]]: `value` (JSON) is what `stage` was keyed by before its key
+# was its parts, on the code whose parts give `key`.

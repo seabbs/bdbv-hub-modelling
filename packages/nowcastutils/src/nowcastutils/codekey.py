@@ -133,6 +133,9 @@ PURE_DECORATORS = frozenset(
 other decorator may be registered on import (a model registry), so it
 runs with its module's import part."""
 
+SKIPPED = frozenset({"nowcastutils.codekey", "nowcastutils.stages"})
+"""Modules no key follows: they name caches and never shape an output."""
+
 _DEFS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
@@ -310,8 +313,12 @@ class _Closure:
         # Definitions a decorator registers: (module, name), the decorator
         # and the registries (its module's constants) it writes to.
         self.pending: list[tuple[Target, str, set[str]]] = []
+        # What each registration call names, by its first argument.
+        self.registered: dict[str, list[Target]] = {}
 
     def module(self, name: str) -> _Module | None:
+        if name in SKIPPED:
+            return None
         if name not in self.modules:
             path = _find(self.root, name)
             if path is None:
@@ -324,6 +331,8 @@ class _Closure:
         return self.modules[name]
 
     def exists(self, name: str) -> bool:
+        if name in SKIPPED:
+            return False
         return self.module(name) is not None or (
             not name.endswith(".py") and _is_package(self.root, name)
         )
@@ -597,6 +606,9 @@ class _Closure:
             self.walk(mod, call.func, local, owner)
             args = [*call.args, *(k.value for k in call.keywords)]
             targets = [t for a in args for t in self.refs(mod, a, local)]
+            first = call.args[0] if call.args else None
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                self.registered[first.value] = targets
             self.register(mod, targets, call.func, local)
 
     def refs(
@@ -658,8 +670,33 @@ class _Closure:
         return out
 
 
+def closure(
+    roots: Iterable[str],
+    root: str | Path | None = None,
+    *,
+    registries: bool = True,
+) -> _Closure:
+    """Return the closure of roots in `root`'s checkout (`parts`)."""
+    base = Path(root).resolve() if root is not None else PACKAGES.parent
+    found = _Closure(base)
+    for r in roots:
+        mod, _, name = r.partition(":")
+        if found.module(mod) is None:
+            raise KeyError(r)
+        if name:
+            found.reach_part(mod, name)
+        else:
+            found.reach_whole(mod)
+    if registries:
+        found.settle()
+    return found
+
+
 def parts(
-    roots: Iterable[str], root: str | Path | None = None
+    roots: Iterable[str],
+    root: str | Path | None = None,
+    *,
+    registries: bool = True,
 ) -> dict[str, str]:
     """Return the parts roots reach, each named `module:name`, by digest.
 
@@ -669,23 +706,16 @@ def parts(
     code names are followed through the repository's modules, read from
     source in `root` (by default this checkout) without running them: a
     function, class or constant by its code, and each module reached by
-    what runs on its import (`MODULE_PART`, with any definition a
-    decorator may register). A module used as a value, or a name not
-    found in it, takes the whole module, so a key misses no part a
-    stage could run. Docstrings, comments and layout are not code.
+    what runs on its import (`MODULE_PART`). A module used as a value, or
+    a name not found in it, takes the whole module, so a key misses no
+    part a stage could run. Docstrings, comments and layout are not code.
+
+    What a registry holds (a model registered on import) is reached
+    where code reads the registry, unless `registries` is false: then
+    only what the roots name, as for one model of many.
     """
-    base = Path(root).resolve() if root is not None else PACKAGES.parent
-    closure = _Closure(base)
-    for r in roots:
-        mod, _, name = r.partition(":")
-        if closure.module(mod) is None:
-            raise KeyError(r)
-        if name:
-            closure.reach_part(mod, name)
-        else:
-            closure.reach_whole(mod)
-    closure.settle()
-    return dict(sorted(closure.parts.items()))
+    found = closure(roots, root, registries=registries)
+    return dict(sorted(found.parts.items()))
 
 
 def parts_digest(found: Mapping[str, str]) -> str:

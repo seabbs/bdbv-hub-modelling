@@ -32,6 +32,8 @@ truth level that sets T, the triangle and the layout."""
 
 
 def names(stage: str, variant: str = "") -> set[str]:
+    if not variant and stages.STAGES[stage].variants:
+        variant = "foundation_zeroshot"
     return set(stages.stage_parts(stage, variant=variant))
 
 
