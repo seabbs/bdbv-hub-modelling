@@ -100,6 +100,7 @@ def test_forecasting_jobs_run_through_the_launcher():
 
     s = scoring.Scoring.__new__(scoring.Scoring)
     s.local = {}
+    s.cache = "/score-cache"
     res = SimpleNamespace(mem_mb=4096)
     got = s._env(forecast.Forecast("cpu", 2), 3, res)
     assert got.startswith(f"{machine.LAUNCH} --threads 3 --mem 4096 ")

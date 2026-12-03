@@ -111,7 +111,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 - The Site workflow (`.github/workflows/pages.yml`) runs the backtests for the site and then this workflow with `--rerun-triggers mtime`, so the paper reuses their forecasts rather than running them again.
   It renders the paper into the site at `/paper/`.
 - It runs on changes to `paper/`, the package, `config/` and the data, and when the hub data change.
-- The Paper tests workflow runs ruff, the tests, a dry run of both targets and a development run on dummy data.
+- The Tests workflow's Paper tests job runs the tests, a dry run of both targets and a development run on dummy data.
 
 </details>
 

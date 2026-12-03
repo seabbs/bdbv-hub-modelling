@@ -342,3 +342,27 @@ def test_a_run_finds_each_job_s_code_once(tmp_path, monkeypatch):
     assert sc.evaluator_key_input() == first
     # Once, or not at all if an earlier test in this process followed them.
     assert len(walks) <= 1
+
+
+def test_a_run_hashes_unchanged_code_once(tmp_path, monkeypatch):
+    # Each job's key hashes its code; unchanged files are hashed once a
+    # process, and an edited file is hashed again.
+    from nowcastutils import codekey
+
+    monkeypatch.setattr(codekey, "PACKAGES", tmp_path / "packages")
+    code = tmp_path / "packages" / "mod.py"
+    code.parent.mkdir()
+    code.write_text("x = 1\n")
+    hashed = []
+    digest = codekey.digest
+
+    def counted(files, root=None):
+        hashed.append(list(files))
+        return digest(files, root)
+
+    monkeypatch.setattr(codekey, "digest", counted)
+    one = scoring._digest(["packages/mod.py"])
+    assert scoring._digest(["packages/mod.py"]) == one
+    assert len(hashed) == 1
+    code.write_text("x = 2\n")
+    assert scoring._digest(["packages/mod.py"]) != one
