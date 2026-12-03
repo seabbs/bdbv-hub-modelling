@@ -46,7 +46,7 @@ rule evaluate_base_shard:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [
             f"{train_dir(wc.run)}/evals/step-0000000/",
             f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}",
@@ -121,7 +121,7 @@ rule evaluate_checkpoint_shard:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         copy_in=evaluate_inputs_from,
         shards=EVAL_SHARDS,
     shell:
@@ -194,7 +194,7 @@ rule seven_day_check:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
@@ -234,7 +234,7 @@ rule validation_forecasts:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
@@ -272,7 +272,7 @@ rule validation_forecasts_base:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
@@ -372,7 +372,7 @@ rule validation_synthetic_base_shard:
     params:
         env=checkpoint_env,
         device=synthetic_device(CHECKPOINT_FORECAST.device),
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         sims=lambda wc: f"{RUNS[zero_shot_run(wc.key)].dir}/sims",
         seeds=lambda wc: " ".join(
             map(str, validation_scored_seeds(zero_shot_run(wc.key)))
@@ -446,7 +446,7 @@ rule validation_synthetic_shard:
     params:
         env=checkpoint_env,
         device=synthetic_device(CHECKPOINT_FORECAST.device),
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         where=lambda wc, input: Path(input.settings).parent,
         sims=lambda wc: f"{RUNS[wc.run].dir}/sims",
         seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),

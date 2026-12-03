@@ -132,7 +132,7 @@ rule train_real:
         note=ft("note"),
         device=machine.device(LOCAL),
         claim=machine.CLAIM,
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
     shell:
         "{params.claim} DEVICE={params.device} HF_HOME={params.hf_home} "
         'HF_HUB_OFFLINE=1 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" '

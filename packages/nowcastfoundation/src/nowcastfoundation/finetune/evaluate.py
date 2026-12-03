@@ -32,7 +32,7 @@ from typing import Any
 import numpy as np
 
 from nowcastfoundation import series_bias, sidecar
-from nowcastfoundation.finetune import ROLLING
+from nowcastfoundation.finetune import MIXED, ROLLING
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
 from nowcastfoundation.forecaster import (
@@ -1129,6 +1129,15 @@ VALIDATION_ROWS = 12
 VALIDATION_TAIL = 28
 """Context steps before the horizon a validation forecast keeps."""
 
+SECOND_SERIES = {
+    "daily+weekly": "weekly totals",
+    "daily+3day": "3-day totals",
+    "daily+rolling7": "7-day sums",
+    "daily+rolling3": "3-day sums",
+}
+"""The series of a mixed block's second half of rows (`finetune.MIXED`,
+`finetune.ROLLING`): each place's daily row comes first, then this one."""
+
 
 def validation_sample(
     n_blocks: int, most: int = VALIDATION_BLOCKS
@@ -1159,8 +1168,11 @@ def forecast_record(
     `q` is the block's quantiles at `VALIDATION_LEVELS`, `[rows, 7,
     steps]`, and `target` its truth, `[rows, steps]`. Each kept row
     (`VALIDATION_ROWS`, national rows first) has its name and level, its
-    last `tail` context steps before the horizon, its truth and its
-    quantiles over the block's prediction length.
+    series, its last `tail` context steps before the horizon, its truth
+    and its quantiles over the block's prediction length. A mixed block's
+    rows are each place's daily counts, then its period totals or rolling
+    sums (`SECOND_SERIES`); `period_ends` marks the period totals, which
+    have values on period-end days only. Other blocks' series is empty.
     """
     h = int(block["prediction_length"])
     n = int(block["n_targets"])
@@ -1177,10 +1189,18 @@ def forecast_record(
     def level(r: int) -> str:
         return str(levels[r]) if r < len(levels) else ""
 
+    source = str(block.get("source", ""))
+    second = SECOND_SERIES.get(source)
+
+    def series(r: int) -> str:
+        if second is None:
+            return ""
+        return second if r >= n // 2 else "daily"
+
     order = sorted(range(n), key=lambda r: level(r) != "national")
     return {
         "block": int(index),
-        "source": str(block.get("source", "")),
+        "source": source,
         "cut": block.get("cut_date"),
         "mix": str(block.get("mix", "")),
         "nowcast": int(block.get("nowcast", 0)),
@@ -1188,6 +1208,8 @@ def forecast_record(
             {
                 "name": name(r),
                 "level": level(r),
+                "series": series(r),
+                "period_ends": source in MIXED and r >= n // 2,
                 "history": _values(past[r]),
                 "truth": _values(target[r, :h]),
                 "q": [_values(q[r, k, :h]) for k in range(q.shape[1])],

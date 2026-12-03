@@ -5,7 +5,9 @@ the same blocks, so a store shared by them (`--block-store`) holds one
 copy: `<kind>-<hash>.pkl.gz` beside its key, `<kind>-<hash>.json`, where
 the hash is of the key. Blocks are pickled through gzip at level 1,
 which shrinks them many times over, and load as a stream, so loading
-needs no more memory than the blocks themselves.
+needs no more memory than the blocks themselves. A run cutting blocks
+claims them first (`claim`, `<kind>-<hash>.lock`), so runs started
+together cut each once.
 """
 
 from __future__ import annotations
@@ -15,6 +17,9 @@ import hashlib
 import json
 import os
 import pickle
+import re
+import socket
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -67,8 +72,16 @@ def has(store: Path, kind: str, key: dict[str, Any]) -> bool:
 
 
 def get(store: Path, kind: str, key: dict[str, Any]) -> Any | None:
-    """Return `key`'s blocks of `kind` from `store`, None if not there."""
-    return load(paths(store, kind, key)[0]) if has(store, kind, key) else None
+    """Return `key`'s blocks of `kind` from `store`, None if not there.
+
+    Blocks that do not read in full are not there, so they are cut again.
+    """
+    if not has(store, kind, key):
+        return None
+    try:
+        return load(paths(store, kind, key)[0])
+    except (EOFError, OSError, pickle.UnpicklingError, zlib.error):
+        return None
 
 
 def put(store: Path, kind: str, key: dict[str, Any], obj: Any) -> Path:
@@ -82,4 +95,83 @@ def put(store: Path, kind: str, key: dict[str, Any], obj: Any) -> Path:
     tmp = saved.with_name(f"{saved.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(canonical(key)))
     tmp.replace(saved)
+    unclaim(store, kind, key)
     return path
+
+
+def lock_path(store: Path, kind: str, key: dict[str, Any]) -> Path:
+    """Return the claim file of `key`'s blocks of `kind` in `store`."""
+    return store / f"{kind}-{digest(key)}.lock"
+
+
+def _owner() -> str:
+    return f"{socket.gethostname()} {os.getpid()}"
+
+
+def _alive(owner: str) -> bool:
+    """Return whether the run named in a claim may still be cutting.
+
+    A run on another host is taken to be alive.
+    """
+    host, _, pid = owner.partition(" ")
+    if host != socket.gethostname() or not pid.isdigit():
+        return host != socket.gethostname()
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def claim(store: Path, kind: str, key: dict[str, Any]) -> bool:
+    """Claim the cutting of `key`'s blocks; return whether this run has it.
+
+    A claim of a run that has exited on this host is taken over.
+    """
+    store.mkdir(parents=True, exist_ok=True)
+    lock = lock_path(store, kind, key)
+    for _ in range(2):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                owner = lock.read_text().strip()
+            except FileNotFoundError:
+                continue
+            if owner == _owner():
+                return True
+            if _alive(owner):
+                return False
+            lock.unlink(missing_ok=True)
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(_owner())
+        return True
+    return False
+
+
+def unclaim(store: Path, kind: str, key: dict[str, Any]) -> None:
+    """End this run's claim of `key`'s blocks of `kind`, if it holds one."""
+    lock = lock_path(store, kind, key)
+    try:
+        if lock.read_text().strip() == _owner():
+            lock.unlink()
+    except FileNotFoundError:
+        pass
+
+
+TMP = re.compile(r"\.(\d+)\.tmp$")
+"""A file being written by the run with that pid (`dump`, `put`)."""
+
+
+def sweep(store: Path) -> None:
+    """Remove files left part-written by runs that have exited."""
+    if not store.is_dir():
+        return
+    host = socket.gethostname()
+    for path in store.iterdir():
+        found = TMP.search(path.name)
+        if found and not _alive(f"{host} {found[1]}"):
+            path.unlink(missing_ok=True)

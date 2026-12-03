@@ -25,13 +25,13 @@ endpoints:
 # validation round; the test round is fresh seeds, never trained on or
 # monitored, and scored only for the final model. A round's number sets
 # its seeds and its release `sims-r<N>`, so a round is never simulated
-# twice (flowlib.grids): the grid validates on round 33, trains on 34 to
-# 37 and 39 to 44 and tests on 38.
+# twice (flowlib.grids): the grid validates on round 45, trains on 46 to
+# 49 and 51 to 56 and tests on 50.
 grid_rounds:
-  # Ten rounds of 800 for 8,000 simulations, not the test round (38).
-  rounds: [34, 35, 36, 37, 39, 40, 41, 42, 43, 44]
-  validation_round: 33
-  test_round: 38
+  # Ten rounds of 800 for 8,000 simulations, not the test round (50).
+  rounds: [46, 47, 48, 49, 51, 52, 53, 54, 55, 56]
+  validation_round: 45
+  test_round: 50
   topup_round: null
   sources: [daily, weekly, 3day, daily+weekly, daily+rolling7, daily+3day,
     daily+rolling3]
@@ -39,7 +39,7 @@ grid_rounds:
 # Rounds of earlier versions of the grid, first to last: their seeds and
 # sims-r<N> releases are never reused (flowlib.grids). When the grid
 # changes, its rounds join these and it takes new ones.
-retired_rounds: {first: 9, last: 32}
+retired_rounds: {first: 9, last: 44}
 
 simulate:
   # The grid the simulator runs: its factors, sampling distributions,
@@ -116,15 +116,20 @@ finetune:
   # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
   # 60 steps a minute against fp32's 45, with held-out loss 0.0003 from
   # fp32's on the same seed, against 0.0027 between two fp32 seeds,
-  # so auto is the default.
+  # so auto is the default. The resolved precision is recorded in each
+  # checkpoint's settings.
   precision: auto
-  # Most series in a training or held-out block: the block capacity of
-  # the smallest GPU that trains, measured with every block checkpointed,
-  # with a margin. A whole system over it is cut into views that each fit
-  # (finetune.chronos.system_views). Part of the recipe and the settings
-  # hash. A machine with more GPU memory may set it higher (BLOCK_LIMIT
-  # in config/local.env), which changes its checkpoints' hash.
-  block_limit: 1000
+  # Most series in a training or held-out block. auto is the most the
+  # training GPU fits with every block recomputed, from its memory less
+  # a margin, at up to block_limit_cap (finetune.chronos.
+  # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
+  # config/local.env overrides it on one machine). A whole system over it
+  # is cut into views that each fit (finetune.chronos.system_views). The
+  # resolved limit and precision are recorded in each checkpoint's
+  # settings and hash, forecasts with a checkpoint use its limit, and
+  # every run of the chain must share them (flowlib.chain).
+  block_limit: auto
+  block_limit_cap: 6000
   sources: null
   univariate_share: 0.2
   # Days after the cut-off a training block's horizon, and so the loss,

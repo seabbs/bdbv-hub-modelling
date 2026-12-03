@@ -523,8 +523,8 @@ def test_an_example_round_out_of_training_is_refused(which: str) -> None:
 
 def test_an_example_from_another_round_is_refused() -> None:
     examples = copy.deepcopy(CONFIG["synthetic"]["examples"])
-    examples["picks"] = [*examples["picks"], ["33800-0001", "Test round"]]
-    with pytest.raises(ValueError, match="33800-0001"):
+    examples["picks"] = [*examples["picks"], ["35000-0001", "Test round"]]
+    with pytest.raises(ValueError, match="35000-0001"):
         _flow(synthetic__examples=examples).example_files()
 
 

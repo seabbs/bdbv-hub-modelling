@@ -144,7 +144,7 @@ rule train_segment:
         batch_size=ft("batch_size"),
         # The block capacity: this machine's, if set, else the config's.
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         watermark=LOCAL.get("MPS_HIGH_WATERMARK", "0.85"),
         # The run's folders, as functions: they hold the outputs.
         train=lambda wc: train_dir(wc.run),
@@ -241,9 +241,15 @@ rule select_checkpoint:
     params:
         train=lambda wc: train_dir(wc.run),
         prefixes=lambda wc: " ".join(str(n) for n in run_of(wc).ft["prefixes"]),
+        final=lambda wc: TRAINING.final_settings(wc.run),
+        chain_ref=lambda wc: TRAINING.chain_reference(wc.run),
     shell:
+        # The run trained on the chain's first run's code and precision,
+        # once that run's final checkpoint is saved (flowlib.chain).
+        "python3 workflow/scripts/check_chain.py {params.final} "
+        "'{params.chain_ref}' > {log} 2>&1 && "
         "uv run python -m nowcastfoundation.selection {params.train} "
-        "{params.prefixes} --out {output} > {log} 2>&1"
+        "{params.prefixes} --out {output} >> {log} 2>&1"
 
 
 rule block_combinations:

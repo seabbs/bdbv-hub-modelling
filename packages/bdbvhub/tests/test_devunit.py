@@ -405,12 +405,11 @@ def test_the_check_forecasts_no_release_of_the_test_part(tmp_path, monkeypatch):
 
     from bdbvhub import ftcheck
 
-    tasks = [
-        SimpleNamespace(vintage=v, kind="other")
-        for v in ("2026-10-24", "2026-11-01")
-    ]
+    vintages = ("2026-10-24", "2026-11-01", "2026-11-08")
+    tasks = [SimpleNamespace(vintage=v, kind="real") for v in vintages]
+    target = pd.DataFrame({"vintage": vintages, "kind": "real"})
     monkeypatch.setattr(
-        ftcheck, "release_tasks", lambda *_: (tasks, None, None, None)
+        ftcheck, "release_tasks", lambda *_: (tasks, target, None, None)
     )
     monkeypatch.setattr(ftcheck, "check_model", lambda *_: object())
     made = []

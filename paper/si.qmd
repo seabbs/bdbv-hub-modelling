@@ -281,7 +281,12 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 - **Places and age groups.**
   - We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
-  - Places nest in one to three levels below the country, crossed with age groups, and R(t), mixing and delays share structure within a region.
+  - Places nest in one to three levels below the country, crossed with age groups.
+  - Four or more places sit in regions, and a training block totals its places in the simulation's regions.
+  - A fifth of these outbreaks put every place in one region, so its total is the sum of every place.
+  - The rest put places in 2 to 6 regions of uneven sizes, as provinces hold very different numbers of health zones.
+  - Each region has at least one place, and the other places are shared by a draw from a flat Dirichlet distribution.
+  - Under nested place R(t) the places of a region share an R(t) deviation, and under the other levels a region shares only its total.
   - Systems range up to several hundred leaves, so systems the size of Germany's 16 states by 6 age groups are common.
   - Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
   - Each layer's settings are shared across strata, partially pooled or independent.
@@ -382,7 +387,7 @@ $$
 where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablations' runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
 - $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
-- On our GPU the forward pass runs in fp16 autocast with a gradient scaler, while the LoRA and bias weights, their gradients and the loss stay in fp32.
+- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
 - Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
@@ -402,7 +407,11 @@ The releases before the start are dropped, so the first kept release fills in th
 Lag series start at that release, and the counts keep the whole history.
 In 5% of blocks there are no lag series, and the block holds counts to the last complete step, as the complete layout does.
 Release starts, cadences and blocks without lag series are drawn per block at fine-tuning time from the simulated releases, and every view of a block shares them.
-Each simulation gives one observation draw, cut at 48 cut-offs, one drawn at random within each of 48 equal stretches of its weekly cut-offs, so one simulation gives up to 48 blocks.
+Each simulation gives one observation draw, cut at up to 48 cut-offs, each with a layout drawn at its share, so one simulation gives up to 48 blocks.
+A layout's candidate cut-offs are every day from three of its steps after the first report, so a block has two steps of context before one lag, to the longest reporting delay in whole weeks plus five weeks before the last report.
+The cut-offs are distinct days, one drawn at random within each of 48 equal stretches of these days, so they fall in the outbreak's rising, peak and falling phases.
+A simulation with fewer than 48 candidate days is cut once on each of them, so it gives fewer blocks.
+Weekly releases step back from the cut-off, so they fall on its weekday.
 Each block has up to 364 steps of context, and its prediction length is its nowcast steps and the steps to the end of the fourth week after the cut-off's week, rounded up to whole output patches of 16 steps.
 A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off.
 Each day counts once, at its latest report, in the block's busiest level.
@@ -426,6 +435,8 @@ The layouts of the training blocks and their shares.
 - In outbreaks with more than one stratum, 20% of the blocks hold the country alone.
 - Outbreaks with a single stratum give only blocks of the country.
 - The other blocks hold the whole system, which is the country, every group total, every age group total across places and every leaf.
+- In outbreaks of places by ages, 20% of these blocks hold the margins instead: the country, each place's total and each age group's total, without the place-by-age leaves.
+- The margins are two breakdowns that each sum to the country, as Germany's states and national age groups are.
 - Where a block holds the country and its places, half have a country equal to the sum of its places and half above it (with cases not assigned to a place).
 - Non-summing parents apply only where a block holds both the country and its places.
 - @tbl-block-combinations gives the realised share of each combination.
@@ -458,18 +469,19 @@ Each step is filled until it holds 256 series or more, so one large block can ma
 
 We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.
 
-- A block holds at most 1,000 series, a limit set to fit the smallest GPU that trains, with a margin.
+- A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count, in training as at forecast time.
-- The same limit applies at forecast time, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
+- The same limit applies at forecast time, read from the checkpoint's settings, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step whose series exceed 733 recomputes its group attention layers in the backward pass rather than storing their activations, and a step that would not otherwise fit the GPU recomputes every layer.
   This changes memory and speed but not the trained model.
 - Group attention builds its mask and series bias for each pair of series as it uses them, rather than holding them for every pair, so its memory grows linearly rather than quadratically with a block's series.
   This changes memory and speed but not the trained model.
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
-- A machine with more GPU memory can raise the block limit, which changes the trained model.
+- The block limit and the training precision follow the GPU, so a GPU with more memory cuts fewer views and changes the trained model.
+- Both are recorded in each checkpoint's settings, and every run we compare trained with the same values.
 
 - A table lists the trainer's memory and speed settings at the values the paper run used, read from the workflow configuration.
 - A machine can override them for its own runs, and the table gives the committed defaults.
