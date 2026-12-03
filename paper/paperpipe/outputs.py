@@ -490,8 +490,9 @@ def _hub_results(
     is scored by the fair CRPS of the draws, and its scores are empty
     without them. The forecast panels draw the models named by
     `nowcasts.hub_drawn` (the hub's ensemble and ours), at the dates
-    they share (`paperfigs.results.shared_origins`). A model of ours the
-    study lists has a row even without scores, marked pending.
+    they share within each chunk (`paperfigs.results.shared_origins`).
+    A model of ours the study lists has a row even without scores,
+    marked pending.
     """
     if study in FAIR_STUDIES:
         scores = scores.iloc[:0] if crps is None else drop_checkpoints(crps)
@@ -499,7 +500,12 @@ def _hub_results(
     every = drop_checkpoints(forecasts)
     pool = every.loc[every["model"].isin(drawn)]
     shown = pick_shown(
-        shared_origins(pool),
+        shared_origins(
+            pool,
+            study=study,
+            split=parts["split"],
+            held_out_run=parts["held_out_run"],
+        ),
         study=study,
         split=parts["split"],
         held_out_run=parts["held_out_run"],

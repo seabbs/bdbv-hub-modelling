@@ -288,13 +288,19 @@ def _spread(forecasts: pd.DataFrame, n: int) -> tuple[pd.Timestamp, ...]:
 
 
 def shared_origins(
-    forecasts: pd.DataFrame, reference: str = REFERENCE
+    forecasts: pd.DataFrame,
+    reference: str = REFERENCE,
+    *,
+    study: str | None = None,
+    split: pd.Timestamp | None = None,
+    held_out_run: bool = False,
 ) -> pd.DataFrame:
     """Keep the forecasts from origins the models share, to pick dates from.
 
     The origins every model forecast from where there are at least two.
     Else those the reference forecast from (a model with a single round
-    would leave one date), else every origin.
+    would leave one date), else every origin. Given `study`, origins are
+    chosen within each chunk of `paperfigs.rows.label_chunks`.
 
     Parameters
     ----------
@@ -302,12 +308,24 @@ def shared_origins(
         The forecasts of the models to draw.
     reference : str
         The model whose origins are kept where the models share too few.
+    study, split, held_out_run
+        As `paperfigs.rows.label_chunks` takes them.
 
     Returns
     -------
     pandas.DataFrame
         The rows of `forecasts` from those origins.
     """
+    if study is not None and not forecasts.empty:
+        # A model of one chunk alone (the fine-tuned model as submitted)
+        # then takes no dates from the other.
+        chunk = label_chunks(forecasts, study, split, held_out_run)["chunk"]
+        return pd.concat(
+            [
+                shared_origins(forecasts.loc[chunk == c], reference)
+                for c in CHUNKS[study]
+            ]
+        )
     by_model = forecasts.groupby("model", observed=True)["origin_date"].agg(set)
     if by_model.empty:
         return forecasts
@@ -1148,6 +1166,31 @@ def _fit(
     return [lo + share * (hi - lo) for _, lo, hi in sizes]
 
 
+def _empty_rows(
+    scored: Mapping[str, set[str]],
+    order: Sequence[str],
+    every: set[str],
+    stand_ins: Mapping[str, str],
+    drawn: Sequence[str],
+) -> dict[str, dict[str, str]]:
+    """Return each chunk's grey-band rows, mapped to `heldout` or `pending`.
+
+    A drawn chunk with no scores has every row `pending`.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for c in dict.fromkeys([*scored, *stand_ins, *drawn]):
+        source = stand_ins.get(c, c)
+        if source in scored:
+            out[c] = {
+                m: "pending" if m not in every else "heldout"
+                for m in order
+                if m not in scored[source]
+            }
+        elif c in drawn:
+            out[c] = dict.fromkeys(order, "pending")
+    return out
+
+
 def _has_reference(scores: pd.DataFrame) -> bool:
     return bool((scores["model"] == REFERENCE).any())
 
@@ -1640,7 +1683,8 @@ def ours_results(
     band (pending). In a development build a held-out chunk is drawn
     from the development chunk's data, in greys on a grey face
     (`_stand_ins`), to show the room it takes; the paper run never draws
-    that, and a chunk it has nothing for is blank.
+    that, and a chunk it has nothing for is blank. A chunk with forecasts
+    but no scores keeps every row as a pending band.
 
     Parameters
     ----------
@@ -1694,15 +1738,13 @@ def ours_results(
     }
     by_h = {c: _by_horizon(parts[c], "ratio", study) for c in scored}
     every = set(sc["model"])
-    empty = {
-        c: {
-            m: "pending" if m not in every else "heldout"
-            for m in order
-            if m not in set(parts[stand_ins.get(c, c)]["model"])
-        }
-        for c in chunks
-        if stand_ins.get(c, c) in scored
-    }
+    empty = _empty_rows(
+        {c: set(parts[c]["model"]) for c in scored},
+        order,
+        every,
+        stand_ins,
+        drawn,
+    )
     name = metric_of(parts[scored[0]]).upper() if scored else "WIS"
     # Layout, in inches from the top. The forecast panels, the rows and
     # the panels by horizon grow to fill the page.
@@ -1916,7 +1958,8 @@ def hub_results(
     scores is pending: its row is a grey band and its name grey. In a
     development build a held-out chunk without any scores is drawn from
     the development chunk's, in greys (`_stand_ins`); the paper run
-    never draws that.
+    never draws that. A chunk with forecasts but no scores keeps every
+    row of ours as a pending band.
 
     Parameters
     ----------
@@ -2006,16 +2049,13 @@ def hub_results(
         for c in scored
     }
     every = set(sc["model"])
-    empty = {
-        c: {
-            m: "pending" if m not in every else "heldout"
-            for m in order
-            if (_is_ours(m) or m in expected)
-            and m not in set(compared[stand_ins.get(c, c)]["model"])
-        }
-        for c in chunks
-        if stand_ins.get(c, c) in scored
-    }
+    empty = _empty_rows(
+        {c: set(compared[c]["model"]) for c in scored},
+        [m for m in order if _is_ours(m) or m in expected],
+        every,
+        stand_ins,
+        [c for c in chunks if shown.get(c)],
+    )
     national = {
         c: _by_horizon(levels[c].get("national", sc.iloc[:0]), how, study)
         for c in scored

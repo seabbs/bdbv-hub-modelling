@@ -1506,3 +1506,112 @@ def test_ebola_hub_ranks_real_time_rows_apart_from_retrospective() -> None:
     }
     assert _heads(fig)[:2] == ["Real time (submitted)", "Retrospective"]
     plt.close(fig)
+
+
+def _first_round_untruthed() -> dict:
+    """`_submitted` as on 2 Dec 2026: the fine-tuned model submitted to the
+    first prospective round only, which has no truth, so nothing from the
+    split on is scored."""
+    data = _submitted()
+    split = SPLITS["ebola"]
+    fc = data["forecasts"]
+    first = fc.loc[fc["origin_date"] >= split, "origin_date"].min()
+    sent = fc["model"] == "foundation_submitted"
+    fc = fc.loc[~sent | (fc["origin_date"] == first)]
+    fc = fc.loc[fc["origin_date"] <= first]
+    sc = data["scores"]
+    return data | {
+        "forecasts": fc.reset_index(drop=True),
+        "scores": sc.loc[sc["origin_date"] < split],
+    }
+
+
+_DRAWN_EBOLA = [
+    "hub_ensemble",
+    "randomwalknowcast_submitted",
+    "foundation_submitted",
+    "foundation",
+]
+
+
+def _ebola_hub_drawn(data: dict):
+    pool = data["forecasts"].loc[data["forecasts"]["model"].isin(_DRAWN_EBOLA)]
+    split = SPLITS["ebola"]
+    shown = pick_shown(
+        shared_origins(pool, study="ebola", split=split),
+        study="ebola",
+        split=split,
+        national="CD",
+        seed=1,
+    )
+    with theme():
+        return hub_results(
+            data["scores"],
+            data["forecasts"],
+            data["truth"],
+            study="ebola",
+            split=split,
+            shown=shown,
+            drawn=_DRAWN_EBOLA,
+            observations=data["observations"],
+            expected=EBOLA_ROWS,
+        )
+
+
+@pytest.mark.parametrize("figure", ["ours", "hub"])
+def test_ebola_rows_without_truth_yet_keep_a_pending_band(figure) -> None:
+    data = _first_round_untruthed()
+    fig = _ebola_ours(data) if figure == "ours" else _ebola_hub_drawn(data)
+    # The prospective round is drawn, not a stand-in.
+    assert not _stand_in_axes(fig)
+    ax = _axis(fig, "score:natural")
+    assert not any(":prospective:" in g for g in _bars(ax))
+    # Every prospective row is a grey band, the fine-tuned model as
+    # submitted among them, and its name is muted.
+    pending = _bars(ax, "pending:")
+    assert "pending:foundation_submitted" in pending
+    assert "pending:randomwalknowcast_submitted" in pending
+    names = ax.get_yticklabels()
+    label = model_label("foundation_submitted", "ebola")
+    assert [t.get_color() for t in names if t.get_text() == label] == [
+        INK["muted"],
+        INK["muted"],
+    ]
+    plt.close(fig)
+
+
+def test_ebola_hub_keeps_retrospective_dates_beside_a_one_round_model() -> None:
+    data = _first_round_untruthed()
+    fig = _ebola_hub_drawn(data)
+    for part in ("retrospective", "prospective"):
+        lines = {
+            str(line.get_gid())
+            for ax in fig.axes
+            if str(ax.get_gid()).startswith(f"forecast:{part}:")
+            for line in ax.lines
+        }
+        assert "median:randomwalknowcast_submitted" in lines
+    assert "median:foundation_submitted" in {
+        str(line.get_gid())
+        for ax in fig.axes
+        if str(ax.get_gid()).startswith("forecast:prospective:")
+        for line in ax.lines
+    }
+    plt.close(fig)
+
+
+def test_shared_origins_are_shared_within_each_ebola_part() -> None:
+    data = _first_round_untruthed()
+    fc = data["forecasts"]
+    pool = fc.loc[
+        fc["model"].isin(
+            ["randomwalknowcast_submitted", "foundation_submitted"]
+        )
+    ]
+    split = SPLITS["ebola"]
+    kept = shared_origins(pool, study="ebola", split=split)
+    origins = set(kept["origin_date"])
+    # The fine-tuned model's one round does not take the earlier rounds
+    # away from the walk.
+    assert any(o < split for o in origins)
+    assert set(pool.loc[pool["origin_date"] >= split, "origin_date"]) <= origins

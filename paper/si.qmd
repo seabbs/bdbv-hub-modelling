@@ -1219,6 +1219,7 @@ German nowcast hub scores by target and level, with WIS, coverage and the number
 - We compare their scores pairwise on the same zones and weeks, as WIS on natural and log scales by horizon.
 - This shows what the active block adds for a zone over its province's block.
 - The hub model `seabbs-renewal` (Renewal model) scored [X] against the other hub submissions, and submitted `renewalbvd` in [X] of [X] rounds.
+- The hub model `seabbs-foundation` (Fine-tuned (submitted)), first submitted to the round of 5 December 2026, scored [X] against the other hub submissions over [X] rounds.
 
 ::::: {.content-visible when-meta="results.ebola.shown"}
 
