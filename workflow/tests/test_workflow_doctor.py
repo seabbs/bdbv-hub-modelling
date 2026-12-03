@@ -11,6 +11,7 @@ SLURM = {
     "DEVICE": "cuda",
     "FORECAST_DEVICE": "cpu",
     "TARGETS": "simulate finetune",
+    "SLURM_PARTITIONS": "/site/partitions.yaml",
 }
 
 PARTITIONS = {
@@ -42,7 +43,7 @@ def test_a_misspelt_setting_fails_naming_it(tmp_path):
     assert "COMPUT" in got.detail
 
 
-def test_on_a_cluster_the_device_must_be_set(tmp_path):
+def test_on_a_cluster_the_device_must_be_set():
     assert doctor.check_device({**SLURM, "DEVICE": "auto"}).status == (
         doctor.FAIL
     )
