@@ -28,10 +28,11 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nowcasteval.labels import model_label
 
-from paperfigs.style import _DASHES, INK, TYPE, WIDTH_IN, model_style
+from paperfigs.style import DASHES, INK, TRUTH, TYPE, WIDTH_IN, model_style
 
 __all__ = [
     "INTERVAL",
+    "data_as_of",
     "forecast_quantiles",
     "nowcast_overlay",
     "overlay_quantiles",
@@ -47,8 +48,8 @@ _SIZE: Final = {
     "head": TYPE["text"],
     "letter": TYPE["letter"],
 }
-_TRUTH: Final = "#111111"
 _DATA: Final = "#8a8984"
+"""Colour of the data as of the origin, a dashed line."""
 
 _CLIP: Final = 2.0
 """How far above the truth and the data a panel's y axis may run to hold
@@ -91,6 +92,34 @@ def forecast_quantiles(
     )
 
 
+def data_as_of(
+    observations: pd.DataFrame,
+    origin: pd.Timestamp,
+    first: pd.Timestamp,
+    last: pd.Timestamp,
+) -> pd.DataFrame:
+    """Return the latest release on or before `origin`, `first` to `last`.
+
+    Parameters
+    ----------
+    observations : pandas.DataFrame
+        One series' releases, with `as_of_date` and `target_date`.
+    origin : pandas.Timestamp
+        The forecast date.
+    first, last : pandas.Timestamp
+        The target dates kept.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The release's rows of those dates, by target date.
+    """
+    before = observations.loc[observations["as_of_date"] <= origin]
+    seen = before.loc[before["as_of_date"] == before["as_of_date"].max()]
+    seen = seen.loc[seen["target_date"].between(first, last)]
+    return seen.sort_values("target_date")
+
+
 def overlay_quantiles(one: pd.DataFrame) -> pd.DataFrame:
     """Return a forecast's median and `INTERVAL` bounds by target date.
 
@@ -122,14 +151,11 @@ def _series(
     tr = truth.loc[
         (truth["location"] == location) & (truth["stratum"] == stratum)
     ].dropna(subset=["truth"])
-    # The latest release on or before the origin.
-    before = obs.loc[obs["as_of_date"] <= origin]
-    seen = before.loc[before["as_of_date"] == before["as_of_date"].max()]
     span = fc["target_date"] if not fc.empty else pd.Series([origin])
     lo, hi = span.min(), span.max()
-    seen = seen.loc[seen["target_date"].between(lo, hi)]
+    seen = data_as_of(obs, origin, lo, hi)
     tr = tr.loc[tr["target_date"].between(lo, hi)]
-    return fc, tr.sort_values("target_date"), seen.sort_values("target_date")
+    return fc, tr.sort_values("target_date"), seen
 
 
 def _draw(
@@ -176,7 +202,7 @@ def _draw(
             q["median"],
             color=colour,
             lw=1.1,
-            ls=_DASHES[dash],
+            ls=DASHES[dash],
             zorder=4 + 0.01 * k,
             gid=f"median:{model}",
         )
@@ -192,7 +218,7 @@ def _draw(
     ax.plot(
         tr["target_date"],
         tr["truth"],
-        color=_TRUTH,
+        color=TRUTH,
         lw=1.1,
         zorder=6,
         gid="truth",
@@ -204,7 +230,7 @@ def _draw(
 def _key(fig: Figure, models: Sequence[str]) -> None:
     """Name the truth, the data and each model once, above the panels."""
     handles = [
-        Line2D([], [], color=_TRUTH, lw=1.1, label="Truth"),
+        Line2D([], [], color=TRUTH, lw=1.1, label="Truth"),
         Line2D(
             [],
             [],
@@ -222,7 +248,7 @@ def _key(fig: Figure, models: Sequence[str]) -> None:
                 [],
                 color=colour,
                 lw=1.3,
-                ls=_DASHES[dash],
+                ls=DASHES[dash],
                 label=model_label(model),
             )
         )

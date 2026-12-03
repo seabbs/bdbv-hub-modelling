@@ -404,7 +404,8 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
     (`logs.timed`), the training time is scaled up from them and marked
     ≈. The wall time runs from the
     previous checkpoint's save to this one's, restarts and idle time
-    included.
+    included. The GPU idle time is the wall time less the chunks' train
+    and eval time.
     """
     if folder is None:
         return ""
@@ -421,7 +422,7 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
         "<tr><th>checkpoint</th><th>simulations</th><th>steps</th>"
         "<th>steps timed</th><th>training time</th>"
         "<th>simulations/h</th><th>wall time</th><th>saved</th>"
-        "<th>released</th></tr>"
+        "<th>released</th><th>GPU idle</th></tr>"
     )
     body = []
     prev_sims, prev_steps, prev_saved = 0, 0, None
@@ -453,10 +454,19 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
             when = "training" if training else "not saved"
         else:
             when = _when(saved) or "not logged"
-        wall = (
-            _dur(saved - prev_saved)
+        wall_s = (
+            saved - prev_saved
             if saved is not None and prev_saved is not None
-            else "n/a"
+            else None
+        )
+        wall = "n/a" if wall_s is None else _dur(wall_s)
+        # The GPU trains in the chunks' train and eval time; the rest of
+        # the wall time it waits for simulations, cuts or restarts.
+        busy = sum(r[k] for r in rs for k in ("train", "eval"))
+        idle = (
+            "n/a"
+            if not wall_s or busy > wall_s
+            else f"{_dur(wall_s - busy)} ({(wall_s - busy) / wall_s:.0%})"
         )
         rel = _when(logs.released(folder, name))
         if not rel and s is not None:
@@ -468,7 +478,7 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
             f"<td>{'n/a' if seg is None else f'{seg:,}'}</td>"
             f"<td>{'n/a' if share is None else f'{share:.0%}'}</td>"
             f"<td>{train}</td><td>{rate}</td><td>{wall}</td>"
-            f"<td>{when}</td><td>{rel}</td></tr>"
+            f"<td>{when}</td><td>{rel}</td><td>{idle}</td></tr>"
         )
         prev_sims, prev_saved = sims, saved
         if steps is not None:

@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import gc
-import hashlib
 import inspect
 import json
 import multiprocessing
@@ -74,7 +73,7 @@ from nowcastfoundation.forecaster import (
     checkpoint_spec,
     release_tag,
 )
-from nowcastutils import endpoints, pointers
+from nowcastutils import endpoints, pointers, stages
 
 CHUNK = 500
 """Outbreaks per chunk."""
@@ -174,29 +173,25 @@ LORA_TARGETS = (
 """Modules the LoRA adapter trains."""
 
 
-BIAS_CODE = {
-    "packages/nowcastfoundation/src/nowcastfoundation/series_bias.py": (
-        "packages/nowcastfoundation/src/nowcastfoundation/series_bias.py"
-    ),
-}
-"""The series bias's code and its parent rule, hashed into its settings,
-by name then path as `finetune.chronos.CODE`."""
+def code_variant(bias: bool, grid_file: Path | str) -> str:
+    """Return the trainer's code-key variant (`stages` "trainer").
 
-
-def code_paths(bias: bool) -> dict[str, str]:
-    """Return where each name in `code_sha256` is now.
-
-    The trainer's own file is named `finetune.chronos.TRAINER`, and the
-    `foundation.<function>` entries are read from `foundation`.
+    Whether the series bias trains, and the grid file the parents are
+    read from (`ft.use_grid`), by content.
     """
-    paths = {
-        **ft.CODE,
-        ft.TRAINER: Path(__file__).resolve().relative_to(ft.ROOT).as_posix(),
-        "foundation": ft.FOUNDATION_PATH,
-    }
-    if bias:
-        paths.update(BIAS_CODE)
-    return paths
+    kind = "bias" if bias else "plain"
+    return f"{kind}-grid-{ft._sha256(Path(grid_file))[:12]}"
+
+
+def code_value(bias: bool, grid_file: Path | str) -> Any:
+    """Return a checkpoint's `code_sha256`: the trainer's code key.
+
+    The parts of the repository's code the trainer reaches
+    (`nowcastutils.stages`, stage "trainer"), so an edit to code it
+    never runs, or a change proven to leave training as it was, keeps
+    the key.
+    """
+    return stages.stage_value("trainer", ft.ROOT, code_variant(bias, grid_file))
 
 
 def lora_config(bias: bool) -> Any:
@@ -510,7 +505,27 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
-    """Move a bad batch's files aside, so the driver runs it again."""
+    """Move a bad batch's files aside, so the driver runs it again.
+
+    Raises
+    ------
+    RuntimeError
+        If the batch is linked to its round's files, naming them: moving
+        the links would leave them dangling and run nothing again.
+    """
+    linked = [
+        f
+        for f in (
+            sim_dir / f"counts-{seed}.csv.gz",
+            sim_dir / f"settings-{seed}.csv",
+        )
+        if f.is_symlink()
+    ]
+    if linked:
+        raise RuntimeError(
+            f"simulation batch {seed} {reason}: "
+            + ", ".join(str(f.resolve()) for f in linked)
+        )
     where = sim_dir / "bad" / f"{seed}-{int(time.time())}"
     where.mkdir(parents=True, exist_ok=True)
     for path in (
@@ -532,21 +547,20 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
     """Return whether a simulation batch has finished and is whole.
 
     A batch whose counts and settings hold different simulations is moved
-    aside (`quarantine`), so it counts as not done and is run again.
+    aside (`quarantine`), so it counts as not done and is run again. A
+    failed batch is not done; the trainer stops for it only once it waits
+    for it (`check_wait`).
 
     Raises
     ------
     RuntimeError
-        If the batch failed.
+        If the batch is bad and linked to its round's files (`quarantine`).
     """
     if (sim_dir, seed) in _READY:
         return True
     counts = sim_dir / f"counts-{seed}.csv.gz"
     settings = sim_dir / f"settings-{seed}.csv"
     if not (counts.exists() and settings.exists()):
-        log_file = sim_dir / "logs" / f"{seed}.log"
-        if log_file.exists() and "Execution halted" in log_file.read_text():
-            raise RuntimeError(f"simulation batch {seed} failed: {log_file}")
         return False
     a = set(simulations(read_ids(settings)))
     b = set(simulations(read_ids(counts)))
@@ -554,6 +568,55 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
         quarantine(sim_dir, seed, "has counts and settings that disagree")
         return False
     return True
+
+
+FAILED = ("Execution halted", "Traceback (most recent call last)")
+"""Errors in a failed batch's log."""
+
+BATCH_WAIT_S = 6 * 3600.0
+"""Seconds the trainer waits for a batch before it stops (`check_wait`)."""
+
+
+def batch_logs(sim_dir: Path, seed: int) -> list[Path]:
+    """Return batch `seed`'s log paths here and in linked round folders."""
+    places = {sim_dir}
+    for link in sim_dir.glob("counts-*.csv.gz"):
+        if link.is_symlink():
+            places.add(link.resolve().parent)
+    return [p / "logs" / f"{seed}.log" for p in sorted(places)]
+
+
+def batch_failed(sim_dir: Path, seed: int) -> Path | None:
+    """Return the log of batch `seed` if it shows the batch failed."""
+    for log_file in batch_logs(sim_dir, seed):
+        if log_file.exists():
+            text = log_file.read_text(errors="replace")
+            if any(f in text for f in FAILED):
+                return log_file
+    return None
+
+
+def check_wait(sim_dir: Path, seeds: Sequence[int], since: float) -> None:
+    """Stop a wait, begun at `since`, for the first of `seeds` not done.
+
+    Raises
+    ------
+    RuntimeError
+        If that batch failed (`batch_failed`), or has not come in
+        `BATCH_WAIT_S`.
+    """
+    seed = next((s for s in seeds if not seed_done(sim_dir, s)), None)
+    if seed is None:
+        return
+    failed = batch_failed(sim_dir, seed)
+    if failed is not None:
+        raise RuntimeError(f"simulation batch {seed} failed: {failed}")
+    waited = time.time() - since
+    if waited > BATCH_WAIT_S:
+        raise RuntimeError(
+            f"simulation batch {seed} has not come in {waited / 3600:.1f} h"
+            f" ({sim_dir}); run the workflow again to fetch or simulate it"
+        )
 
 
 def batch_outbreaks(sim_dir: Path, seed: int) -> list[str] | None:
@@ -701,33 +764,17 @@ def cut(
     return out
 
 
-def cut_code_sha256() -> dict[str, str]:
-    """Return the hashes of the code that decides the cut blocks.
+def cut_code_value() -> Any:
+    """Return the key of the code that decides the cut blocks.
 
-    The block-design files (`ft.CODE` without the simulator's), and the
-    sources of the trainer's sampling (`snapshots`, `cut`) and the
-    foundation's layout (`ft.FOUNDATION_CODE`). Not the whole trainer
-    file: an edit to training, evaluation or status leaves saved blocks
-    valid (`held_out_blocks`). Not the simulator's source: the blocks are
-    cut from sims already on disk, whose own files the key hashes
-    (`sims_sha256`), so a simulator edit re-keys only new sims.
+    The parts of the repository's code the cut reaches (`stages`
+    "blocks"): the sampling, the block design, the lag rule, the truth
+    and the layout. Not training, evaluation or status, so an edit to
+    those leaves saved blocks valid (`held_out_blocks`). Not the
+    simulator: the blocks are cut from sims already on disk, whose own
+    files the key hashes (`sims_sha256`).
     """
-    sources: dict[str, Callable[..., Any]] = {
-        f"stream.{f.__name__}": f for f in (snapshots, cut)
-    }
-    sources |= {f"foundation.{f.__name__}": f for f in ft.FOUNDATION_CODE}
-    simulator = set(ft.SIMULATOR)
-    return {
-        **{
-            n: ft.code_sha256(p)
-            for n, p in ft.CODE.items()
-            if n not in simulator
-        },
-        **{
-            n: hashlib.sha256(inspect.getsource(f).encode()).hexdigest()
-            for n, f in sources.items()
-        },
-    }
+    return stages.stage_value("blocks", ft.ROOT)
 
 
 def sims_sha256(sim_dir: Path, ids: Sequence[str]) -> dict[str, str]:
@@ -2977,11 +3024,13 @@ def main(root: Path | None = None) -> None:
 
     # Held-out outbreaks first.
     report(stage="waiting for held-out simulations")
+    since = time.time()
     while len(held := ready_outbreaks(sim_dir, held_seeds)) < args.holdout:
         if all(seed_done(sim_dir, s) for s in held_seeds):
             raise RuntimeError(
                 f"{len(held)} held-out outbreaks, fewer than {args.holdout}"
             )
+        check_wait(sim_dir, held_seeds, since)
         time.sleep(POLL)
     held = held[: args.holdout]
     (out / "outbreaks-held-out.txt").write_text("\n".join(held) + "\n")
@@ -3034,7 +3083,7 @@ def main(root: Path | None = None) -> None:
         "truth": ft.TRUTH_RULE,
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
-        "code_sha256": cut_code_sha256(),
+        "code_sha256": cut_code_value(),
         "sims_sha256": sims_sha256(sim_dir, held),
     }
     val = held_out_blocks(out, key, cut_held_out, args.block_store)
@@ -3069,22 +3118,7 @@ def main(root: Path | None = None) -> None:
     accepted = inspect.signature(Chronos2Model.forward).parameters
     base = {
         "chronos_revision": CHRONOS_REVISION,
-        "code_sha256": {
-            **{n: ft.code_sha256(p) for n, p in ft.CODE.items()},
-            ft.TRAINER: ft._sha256(Path(__file__)),
-            # The bias's code shapes a bias checkpoint, so it is hashed.
-            **(
-                {n: ft.code_sha256(p) for n, p in BIAS_CODE.items()}
-                if args.series_bias
-                else {}
-            ),
-            **{
-                f"foundation.{f.__name__}": hashlib.sha256(
-                    inspect.getsource(f).encode()
-                ).hexdigest()
-                for f in ft.FOUNDATION_CODE
-            },
-        },
+        "code_sha256": code_value(args.series_bias, args.grid_file),
         "lags": ft.LAG_RULE,
         "truth": ft.TRUTH_RULE,
         "held_out_sha256": ft._sha256(out / "outbreaks-held-out.txt"),
@@ -3323,6 +3357,7 @@ def main(root: Path | None = None) -> None:
             waiting_since=time.time(),
         )
         free_memory()
+        since = time.time()
         while not chunk:
             ids = next_chunk(sim_dir, training_seeds(), trained, hi - done)
             if ids is not None:
@@ -3331,6 +3366,7 @@ def main(root: Path | None = None) -> None:
             done_all = all(seed_done(sim_dir, s) for s in training_seeds())
             if done_all:
                 raise RuntimeError(f"fewer than {hi} training outbreaks")
+            check_wait(sim_dir, training_seeds(), since)
             time.sleep(POLL)
         split["wait_s"] += time.perf_counter() - tick
         tick = time.perf_counter()
@@ -3546,9 +3582,11 @@ def main(root: Path | None = None) -> None:
             # The commit the trainer ran from, outside the hash: the
             # checkpoint is rebuilt from it to the same hash.
             settings["code_commit"] = commit
-            # Where each hashed name is at that commit, also outside the
-            # hash, so a moved file keeps its checkpoints' hashes.
-            settings["code_paths"] = code_paths(args.series_bias)
+            # The code key's variant, also outside the hash, so the key
+            # recomputes from that commit (`verify`).
+            settings["code_variant"] = code_variant(
+                args.series_bias, args.grid_file
+            )
             settings["device"] = device
             entry = {"step": step, "n_outbreaks": done}
             if offload:

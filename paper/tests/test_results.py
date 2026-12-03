@@ -35,10 +35,10 @@ from paperfigs.rows import (
     HUB_OURS,
     OURS,
     REFERENCE,
-    _colour,
     hub_models,
     hub_rows,
     location_level,
+    row_colour,
 )
 from paperfigs.scores import (
     STUDY_COVERAGE,
@@ -1017,8 +1017,8 @@ def test_the_german_epinowcast_team_has_a_name_and_colour_of_its_own() -> None:
     assert "Epiforecasts" in hub_models(["Epiforecasts", "KIT"])
     assert "epinowcast" in model_label("Epiforecasts")
     order = ["Epiforecasts", "KIT", REFERENCE]
-    assert _colour("Epiforecasts", order) != NEUTRAL
-    assert _colour("KIT", order) == NEUTRAL
+    assert row_colour("Epiforecasts", order) != NEUTRAL
+    assert row_colour("KIT", order) == NEUTRAL
     assert "foundation_zeroshot_baselinenowcast" in HUB_OURS
 
 

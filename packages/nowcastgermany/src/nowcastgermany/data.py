@@ -13,16 +13,25 @@ with the count reported by then, the layout of epinowcast's
 
 `nowcast_tasks` makes the tasks of one nowcast date in the
 `ForecastTask` form, so every registered model runs on them unchanged.
+`joint_task` makes the one task Chronos-2 forecasts it from.
 
 - Each report date up to the nowcast date is a release with that date as
   its cut-off, and the Meldedatum is the onset date.
-- Germany is the country. The states are provinces in one task and the age
-  groups provinces in another, each summing to Germany (`place_code`).
+- Germany is the country. In `nowcast_tasks` the states are provinces in
+  one task and the age groups provinces in another, each summing to
+  Germany (`place_code`): each task is a tree.
+- `joint_task` holds Germany, the states and the national age groups as
+  its places, and each state's age groups as zones of their state, so
+  Chronos-2 forecasts every series of a nowcast date in one block, cut
+  into views only over the block limit
+  (`nowcastfoundation.forecaster.block_views`). Its places are two
+  breakdowns of Germany, so they are not a tree, and Germany is its own
+  series.
 - The hub's targets are the 7-day sums ending on every day from the
   nowcast date to 28 days before it, and the days after it to forecast
-  (`HORIZONS`). A nowcast date gives one pair of tasks whose target dates
-  are all of them, so every sum comes from one forecast with one context
-  end. Dates are real: the nowcast date is the cut-off, whatever its
+  (`HORIZONS`). A nowcast date's tasks have all of them as target
+  dates, so every sum comes from one forecast with one context end.
+  Dates are real: the nowcast date is the cut-off, whatever its
   weekday, and every model forecasts every target date.
 
 `hub_forecasts` moves the forecasts back and names the places as the hub
@@ -34,6 +43,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Final
 
@@ -53,6 +63,8 @@ __all__ = [
     "hub_forecasts",
     "hub_target",
     "hub_triangle",
+    "is_joint",
+    "joint_task",
     "level",
     "nowcast_tasks",
     "place_code",
@@ -117,24 +129,39 @@ def place_code(location: str, age_group: str = ALL_AGES) -> str:
     Returns
     -------
     str
-        `CD` for Germany, `CD-<state>` for a state and `CD-A<i>` for the
-        i-th of `AGE_GROUPS`.
+        `CD` for Germany, `CD-<state>` for a state, `CD-A<i>` for
+        Germany's i-th of `AGE_GROUPS` and `CD-<state>-A<i>` for a
+        state's, a zone of the state.
     """
+    state = location.removeprefix(f"{GERMANY}-")
     if age_group != ALL_AGES:
-        return f"{NATIONAL}-A{AGE_GROUPS.index(age_group)}"
+        age = f"A{AGE_GROUPS.index(age_group)}"
+        if location == GERMANY:
+            return f"{NATIONAL}-{age}"
+        return f"{NATIONAL}-{state}-{age}"
     if location == GERMANY:
         return NATIONAL
-    return f"{NATIONAL}-{location.removeprefix(f'{GERMANY}-')}"
+    return f"{NATIONAL}-{state}"
 
 
 def _place(code: str) -> str:
-    """Return the place, as in `PLACE_NAMES`, of a task location code."""
+    """Return the place, as in `PLACE_NAMES`, of a task location code.
+
+    A state's age group, which the hub does not score, is
+    `<state> <age group>`.
+    """
     if code == NATIONAL:
         return GERMANY
-    suffix = code.removeprefix(f"{NATIONAL}-")
-    if suffix.startswith("A"):
-        return AGE_GROUPS[int(suffix[1:])]
-    return f"{GERMANY}-{suffix}"
+    parts = code.split("-")[1:]
+    if parts[-1].startswith("A"):
+        age = AGE_GROUPS[int(parts[-1][1:])]
+        return age if len(parts) == 1 else f"{GERMANY}-{parts[0]} {age}"
+    return f"{GERMANY}-{parts[0]}"
+
+
+def _is_state_age(code: str) -> bool:
+    """Return whether a task location code is a state's age group."""
+    return code.count("-") >= 2
 
 
 def level(place: str) -> str:
@@ -308,18 +335,119 @@ def nowcast_tasks(
         cut-off are the nowcast date, and the target dates are every
         horizon's day, so one forecast gives every 7-day sum.
     """
-    # The hub has age groups for every state, but only Germany's are
-    # nowcast.
-    rows = triangle.loc[
-        (triangle["report_date"] <= nowcast_date)
-        & (
-            (triangle["age_group"] == ALL_AGES)
-            | (triangle["location"] == GERMANY)
+    # The hub has age groups for every state; these tasks keep Germany's.
+    daily, weekly, days = _releases(triangle, nowcast_date, horizons)
+    present = set(daily["location"].unique())
+    groups = (
+        tuple(place_code(s) for s in STATES if place_code(s) in present),
+        tuple(
+            place_code(GERMANY, a)
+            for a in AGE_GROUPS
+            if place_code(GERMANY, a) in present
+        ),
+    )
+    tasks = []
+    for places in groups:
+        keep = {NATIONAL, *places}
+        tasks.append(
+            _task(
+                daily.loc[daily["location"].isin(keep)],
+                weekly.loc[weekly["location"].isin(keep)],
+                nowcast_date,
+                places,
+                days,
+                (n_samples, seed, max_delay),
+            )
         )
-    ]
+    return tasks
+
+
+def joint_task(
+    triangle: pd.DataFrame,
+    nowcast_date: str,
+    n_samples: int,
+    seed: int,
+    horizons: Sequence[int] = HORIZONS,
+    max_delay: int | None = None,
+) -> ForecastTask:
+    """Return the one task of a nowcast date that Chronos-2 forecasts.
+
+    Its places are the states and Germany's age groups, with Germany as
+    the country, and its zones each state's age groups: every series of
+    the hub's triangle in one block. The states and the age groups each
+    sum to Germany, so the places are not a tree, and Germany is its own
+    series, forecast once. Only the models that forecast every place as
+    its own series (Chronos-2) take it; the others take `nowcast_tasks`.
+    The parameters are those of `nowcast_tasks`.
+
+    Returns
+    -------
+    ForecastTask
+        As a task of `nowcast_tasks`, with the states then the age groups
+        as `locations`, and the states' age groups as `zone_codes`, with
+        their releases in `zone_daily_history` and `zone_history`.
+    """
+    daily, weekly, days = _releases(
+        triangle, nowcast_date, horizons, every_age=True
+    )
+    present = set(daily["location"].unique())
+    places = tuple(
+        c
+        for c in (
+            *(place_code(s) for s in STATES),
+            *(place_code(GERMANY, a) for a in AGE_GROUPS),
+        )
+        if c in present
+    )
+    zones = tuple(
+        c
+        for s in STATES
+        for a in AGE_GROUPS
+        if (c := place_code(s, a)) in present
+    )
+    in_daily = daily["location"].isin(set(zones))
+    in_weekly = weekly["location"].isin(set(zones))
+    task = _task(
+        daily.loc[~in_daily],
+        weekly.loc[~in_weekly],
+        nowcast_date,
+        places,
+        days,
+        (n_samples, seed, max_delay),
+    )
+    return replace(
+        task,
+        zone_codes=zones,
+        zone_daily_history=daily.loc[in_daily].reset_index(drop=True),
+        zone_history=weekly.loc[in_weekly].reset_index(drop=True),
+    )
+
+
+def is_joint(task: ForecastTask) -> bool:
+    """Return whether `task` holds both the states and the age groups."""
+    codes = set(task.locations)
+    states = {place_code(s) for s in STATES}
+    ages = {place_code(GERMANY, a) for a in AGE_GROUPS}
+    return bool(codes & states) and bool(codes & ages)
+
+
+def _releases(
+    triangle: pd.DataFrame,
+    nowcast_date: str,
+    horizons: Sequence[int],
+    every_age: bool = False,
+) -> tuple[pd.DataFrame, pd.DataFrame, tuple[str, ...]]:
+    """Return a nowcast date's daily and weekly releases and target dates.
+
+    Of the age groups, only Germany's are kept, unless `every_age`.
+    """
+    rows = triangle.loc[triangle["report_date"] <= nowcast_date]
+    if not every_age:
+        rows = rows.loc[
+            (rows["age_group"] == ALL_AGES) | (rows["location"] == GERMANY)
+        ]
     rows = _carried(rows)
     rows = rows.loc[rows["confirm"] != 0]
-    ref = as_date(nowcast_date)
     vintage = rows["report_date"]
     daily = pd.DataFrame(
         {
@@ -331,44 +459,43 @@ def nowcast_tasks(
             "cutoff": vintage,
         }
     )[_DAILY]
-    weekly = _weekly(daily)
-    present = set(daily["location"].unique())
-    groups = (
-        tuple(place_code(s) for s in STATES if place_code(s) in present),
-        tuple(
-            place_code(GERMANY, a)
-            for a in AGE_GROUPS
-            if place_code(GERMANY, a) in present
-        ),
-    )
+    ref = as_date(nowcast_date)
     days = tuple(
         (ref + dt.timedelta(days=h)).isoformat() for h in sorted(horizons)
     )
-    tasks = []
-    for places in groups:
-        keep = {NATIONAL, *places}
-        own = daily.loc[daily["location"].isin(keep)].reset_index(drop=True)
-        history = weekly.loc[weekly["location"].isin(keep)]
-        tasks.append(
-            ForecastTask(
-                vintage=ref.isoformat(),
-                reference_date=ref,
-                kind="real",
-                cutoff=ref.isoformat(),
-                target=history.loc[
-                    history["vintage"] == ref.isoformat()
-                ].reset_index(drop=True),
-                delays=None,
-                locations=places,
-                target_end_dates=days,
-                n_samples=n_samples,
-                seed=seed,
-                target_history=history.reset_index(drop=True),
-                daily_history=own,
-                max_delay=max_delay,
-            )
-        )
-    return tasks
+    return daily, _weekly(daily), days
+
+
+def _task(
+    daily: pd.DataFrame,
+    weekly: pd.DataFrame,
+    nowcast_date: str,
+    places: tuple[str, ...],
+    days: tuple[str, ...],
+    draws: tuple[int, int, int | None],
+) -> ForecastTask:
+    """Return the task of `places` from a nowcast date's releases.
+
+    `draws` is the task's samples, seed and `max_delay`.
+    """
+    n_samples, seed, max_delay = draws
+    ref = as_date(nowcast_date).isoformat()
+    history = weekly.reset_index(drop=True)
+    return ForecastTask(
+        vintage=ref,
+        reference_date=as_date(nowcast_date),
+        kind="real",
+        cutoff=ref,
+        target=history.loc[history["vintage"] == ref].reset_index(drop=True),
+        delays=None,
+        locations=places,
+        target_end_dates=days,
+        n_samples=n_samples,
+        seed=seed,
+        target_history=history,
+        daily_history=daily.reset_index(drop=True),
+        max_delay=max_delay,
+    )
 
 
 def _place_codes(locations: pd.Series, ages: pd.Series) -> np.ndarray:
@@ -417,7 +544,8 @@ def _weekly(daily: pd.DataFrame) -> pd.DataFrame:
     out["total"] = out["observed"] + out["imputed"]
     out["cutoff"] = out["vintage"]
     codes, unique = pd.factorize(out["location"])
-    out["location_name"] = np.array([PLACE_NAMES[_place(c)] for c in unique])[
+    names = [_place(c) for c in unique]
+    out["location_name"] = np.array([PLACE_NAMES.get(n, n) for n in names])[
         codes
     ]
     out.insert(0, "kind", "real")
@@ -441,8 +569,9 @@ def hub_forecasts(
 ) -> pd.DataFrame:
     """Return one task's forecasts on the hub's dates and places.
 
-    Germany is taken from the states task, as the sum of the states, and
-    left out of the age groups task.
+    Germany is taken from the states task or the joint task
+    (`joint_task`), and left out of the age groups task. The states' age
+    groups, which the hub does not score, are left out.
 
     Parameters
     ----------
@@ -462,7 +591,8 @@ def hub_forecasts(
     """
     ages = any(_place(c) in AGE_GROUPS for c in task.locations)
     rows = samples.loc[samples["as_of"].isna()]
-    if ages:
+    rows = rows.loc[~rows["location"].map(_is_state_age).astype(bool)]
+    if ages and not is_joint(task):
         rows = rows.loc[rows["location"] != NATIONAL]
     end = pd.to_datetime(rows["target_end_date"])
     return pd.DataFrame(

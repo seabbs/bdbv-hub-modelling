@@ -52,12 +52,16 @@ from paperfigs.style import (
 __all__ = [
     "DAILY",
     "HUB_TARGETS",
+    "RATIO_TICKS",
     "STUDY_HORIZON_BIN",
+    "pad_log_limits",
+    "part_style",
     "rows_of_target",
     "si_place_dots",
     "si_scores_by_factor",
     "si_scores_by_location_horizon",
     "si_wis_over_time",
+    "tint",
 ]
 
 HATCHES: Final[dict[str, str | None]] = {
@@ -68,7 +72,7 @@ HATCHES: Final[dict[str, str | None]] = {
 """Matplotlib hatch of each WIS part fill (`labels.WIS_PART_FILLS`)."""
 
 
-def _part_style(colour: str, part: str) -> dict:
+def part_style(colour: str, part: str) -> dict:
     """Return a WIS part segment's style: solid, or hatched on white."""
     hatch = HATCHES[WIS_PART_FILLS[part]]
     return {
@@ -79,7 +83,8 @@ def _part_style(colour: str, part: str) -> dict:
     }
 
 
-_RATIO_TICKS: Final = (0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10)
+RATIO_TICKS: Final = (0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10)
+"""The ticks of a log axis of ratios."""
 
 STUDY_HORIZON_BIN: Final[dict[str, int]] = {"synthetic": 7}
 """Studies whose horizons, in days, are binned to weeks for the panels.
@@ -107,14 +112,15 @@ def _log_ratio_axis(ax: Axes, axis: str = "y") -> None:
     """Log axis for ratios with plain tick labels and a line at 1."""
     which = ax.yaxis if axis == "y" else ax.xaxis
     (ax.set_yscale if axis == "y" else ax.set_xscale)("log")
-    which.set_major_locator(FixedLocator(_RATIO_TICKS))
+    which.set_major_locator(FixedLocator(RATIO_TICKS))
     which.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
     which.set_minor_formatter(NullFormatter())
     line = ax.axhline if axis == "y" else ax.axvline
     line(1, color=INK["muted"], linestyle="--", linewidth=1, zorder=0)
 
 
-def _pad_log_limits(ax: Axes, values: np.ndarray, axis: str = "y") -> None:
+def pad_log_limits(ax: Axes, values: np.ndarray, axis: str = "y") -> None:
+    """Pad a log axis to hold 1 and the positive finite `values`."""
     v = values[np.isfinite(values) & (values > 0)]
     if v.size == 0:
         return
@@ -141,7 +147,7 @@ def _pick(df: pd.DataFrame, period: str | None) -> pd.DataFrame:
     return df if period is None else df.loc[df["period"] == period]
 
 
-def _tint(colour: str, share: float) -> tuple[float, float, float]:
+def tint(colour: str, share: float) -> tuple[float, float, float]:
     """Mix `share` of `colour` with white."""
     rgb = np.asarray(mpl.colors.to_rgb(colour))
     return tuple(share * rgb + (1 - share))
@@ -196,7 +202,7 @@ def _points_by(
             ax.set_xticklabels([str(c) for c in cats])
         ax.grid(axis="x", visible=False)
     _log_ratio_axis(ax, "y")
-    _pad_log_limits(ax, rel[col].to_numpy(dtype=float), "y")
+    pad_log_limits(ax, rel[col].to_numpy(dtype=float), "y")
 
 
 def _split_line(ax: Axes, split: pd.Timestamp | None) -> None:
@@ -335,7 +341,7 @@ def si_scores_by_location_horizon(
             lines=True,
         )
         ax.set_title(loc)
-    _pad_log_limits(flat[0], rel[col].to_numpy(dtype=float))
+    pad_log_limits(flat[0], rel[col].to_numpy(dtype=float))
     scale = "log scale" if col == "rel_log_score" else "natural scale"
     fig.supylabel(f"Relative {name} ({scale})", fontsize=9)
     for ax in flat[max(0, len(locs) - ncol) : len(locs)]:
@@ -467,7 +473,7 @@ def si_scores_by_factor(
         order = _level_order(one["level"].unique())
         _points_by(ax, one, "level", models, col, rotate=True, order=order)
         ax.set_title(factor_label(f))
-    _pad_log_limits(flat[0], rel[col].to_numpy(dtype=float))
+    pad_log_limits(flat[0], rel[col].to_numpy(dtype=float))
     scale = "log scale" if col == "rel_log_score" else "natural scale"
     fig.supylabel(f"Relative {name} ({scale})", fontsize=9)
     _legend_models(fig, models, split)

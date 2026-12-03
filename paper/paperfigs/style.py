@@ -25,10 +25,12 @@ from matplotlib.figure import Figure
 from nowcasteval.labels import MODEL_STYLES
 
 __all__ = [
+    "DASHES",
     "DPI",
     "FONTS",
     "INK",
     "MODEL_ORDER",
+    "TRUTH",
     "TYPE",
     "WIDTH_IN",
     "bar_style",
@@ -50,6 +52,9 @@ INK: Final[dict[str, str]] = {
     "asof": "#b4b2a9",
 }
 """Ink colours of the light theme; `asof` is data as of the origin."""
+
+TRUTH: Final = "#111111"
+"""Colour of the truth in every figure of forecasts."""
 
 _PALETTE: Final = (
     "#2a78d6",
@@ -88,11 +93,12 @@ DPI: Final = 300
 
 _GREYS: Final = ("#3d3c39", "#a3a198", "#c3c2b7")
 
-_DASHES: Final = {
+DASHES: Final = {
     "solid": "-",
     "dashed": (0, (5, 2.5)),
     "dotted": (0, (1.2, 1.8)),
 }
+"""Matplotlib line style of each dash name."""
 
 _MARKERS: Final = {"solid": "o", "dashed": "o", "dotted": "s"}
 
@@ -154,7 +160,7 @@ def model_style(name: str, models: Sequence[str]) -> tuple[str, str]:
 def line_style(name: str, models: Sequence[str]) -> dict[str, Any]:
     """Return line keywords for a model."""
     colour, dash = model_style(name, models)
-    return {"color": colour, "linestyle": _DASHES[dash]}
+    return {"color": colour, "linestyle": DASHES[dash]}
 
 
 def bar_style(name: str, models: Sequence[str]) -> dict[str, Any]:

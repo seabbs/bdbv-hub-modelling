@@ -314,10 +314,12 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   When the grid changes, its rounds join `retired_rounds` and it takes new ones.
 - `fetch_batch`: a batch into `<ROOT>/runs/<run>/sims/`.
   It is a relative symbolic link to local rounds, so the runs share one copy, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
+  A copy or download lands whole, so the trainer never reads part of a batch.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).
   A segment is planned only once its batches are listed, and nothing trains before the whole validation round is listed.
 - `train_segment`: one segment on the GPU.
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
+  The trainer stops if a batch it waits for failed, is linked to round files that disagree, or has not come in six hours.
   A finished checkpoint is never retrained.
   Its cut blocks are kept in `<ROOT>/blocks/` (`--block-store`), compressed and keyed by everything the cut depends on.
   Runs that cut the same simulations with the same settings and code cut each held-out set and chunk once.

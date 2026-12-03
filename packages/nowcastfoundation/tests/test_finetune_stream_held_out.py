@@ -39,31 +39,14 @@ def test_held_out_blocks_are_cut_once_per_key(tmp_path):
     assert other[0]["tag"] == "other"
 
 
-def test_the_held_out_key_hashes_the_cutting_code_not_the_trainer():
-    # A trainer edit outside the cut must not re-key the saved held-out
-    # blocks.
-    import hashlib
-    import inspect
-
-    from nowcastfoundation.finetune import stream as fs
-
-    code = fs.cut_code_sha256()
-    assert fs.ft.TRAINER not in code
-    want = hashlib.sha256(inspect.getsource(fs.cut).encode()).hexdigest()
-    assert code["stream.cut"] == want
-    assert "stream.snapshots" in code
-    assert "foundation.layout_block" in code
-    assert set(fs.ft.CODE) - set(fs.ft.SIMULATOR) <= set(code)
-
-
 def test_the_saved_blocks_are_keyed_on_the_sims_not_the_simulator(tmp_path):
     # A change to the simulator's source alone must not recut the
     # held-out blocks at a restart. The blocks depend on the sims' files,
     # which the key hashes instead.
     from nowcastfoundation.finetune import stream as fs
+    from nowcastutils import stages
 
-    code = fs.cut_code_sha256()
-    assert not set(fs.ft.SIMULATOR) & set(code)
+    assert not [n for n in stages.stage_parts("blocks") if ".simulator" in n]
     for seed in (7001, 7002):
         (tmp_path / f"counts-{seed}.csv.gz").write_bytes(b"c%d" % seed)
         (tmp_path / f"settings-{seed}.csv").write_bytes(b"s%d" % seed)
@@ -98,3 +81,13 @@ def test_each_trainer_constant_has_its_own_docstring():
             doc = body[i + 1]
             assert isinstance(doc, ast.Expr), node.targets[0].id
             assert isinstance(doc.value, ast.Constant), node.targets[0].id
+
+
+def test_the_held_out_key_is_the_cut_s_stage_value_not_the_trainer_s():
+    # A trainer edit outside the cut must not re-key the saved held-out
+    # blocks: the key is the code the cut reaches (stage "blocks").
+    from nowcastfoundation.finetune import stream as fs
+    from nowcastutils import stages
+
+    assert fs.cut_code_value() == stages.stage_value("blocks", fs.ft.ROOT)
+    assert f"{fs.__name__}:main" not in stages.stage_parts("blocks")

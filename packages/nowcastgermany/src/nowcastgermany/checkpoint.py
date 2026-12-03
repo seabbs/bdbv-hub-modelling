@@ -60,7 +60,7 @@ import pandas as pd
 
 from nowcasteval.labels import FINETUNED, FINETUNED_OF, base_model
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
-from nowcastutils import codekey, endpoints, workers
+from nowcastutils import endpoints, stages, workers
 
 RULE: Final = "own-quantile-wis_crps-1000-common"
 """The scoring rule: WIS and CRPS on each model's own quantiles, from
@@ -536,21 +536,28 @@ def _record(root: Path, date: str, keys: Mapping[str, str]) -> None:
 
 
 def model_key(model: str) -> str:
-    """Return a digest of what a model's forecasts depend on, past its tasks.
+    """Return the code key of a model's forecasts, past its tasks.
 
-    The repository's modules the model's own module and the German
-    forecasting code (`nowcastgermany.evaluation`) import
-    (`nowcastutils.codekey`), so a change to a module neither imports
-    keeps the key, and the German config.
+    The parts of the repository's code the German unit and the model's
+    own factory reach, and the German config (`nowcastutils.stages`,
+    "german-model"), so an edit to another model, or a change proven to
+    leave forecasts as they were, keeps it. "" where a model's rows were
+    keyed on their tasks alone before code keys, on the same code.
     """
-    from nowcastutils.base import list_models
+    return str(stages.stage_value("german-model", variant=model))
 
-    spec = next(s for s in list_models() if s.name == model)
-    factory = getattr(spec.factory, "func", spec.factory)
-    files = codekey.module_files(
-        [factory.__module__, "nowcastgermany.evaluation"]
-    )
-    return codekey.digest([*files, Path(GERMANY_CONFIG).resolve()])
+
+def unit_code_value(label: str, layout: str = "ragged") -> str:
+    """Return the code key of a unit's rows: its models' (`model_key`).
+
+    The workflow's German unit rules read it as a file, so a unit reruns
+    when a model it runs moves; within it, only that model's rows are
+    redone (`unit_keys`).
+    """
+    models = label_models(label, layout=layout)
+    kind = REFERENCE if label == REFERENCE else "checkpoint"
+    keys = {m: model_key(m) for m in models}
+    return str(stages.combined_value("german-unit", keys, variant=kind))
 
 
 MODEL_REVISIONS: Final[Mapping[str, int]] = {
@@ -564,17 +571,17 @@ cut-off are the sample quantiles of all nowcast draws, not one draw per
 level."""
 
 
-def unit_keys(label: str, models: Sequence[str], tasks: str) -> dict[str, str]:
+def unit_keys(models: Sequence[str], tasks: str) -> dict[str, str]:
     """Return the key each model's rows of a unit are written with.
 
-    The task store's name (`german_tasks_dir`); for the reference, whose
-    rows do not depend on a checkpoint, also the model's code key
-    (`model_key`); and the model's revision, if it has one
-    (`MODEL_REVISIONS`).
+    The task store's name (`german_tasks_dir`), the model's code key
+    (`model_key`) where it has one, and the model's revision, if it has
+    one (`MODEL_REVISIONS`).
     """
     out = {}
     for m in models:
-        key = f"{tasks}-{model_key(m)}" if label == REFERENCE else tasks
+        code = model_key(m)
+        key = f"{tasks}-{code}" if code else tasks
         if m in MODEL_REVISIONS:
             key = f"{key}-r{MODEL_REVISIONS[m]}"
         out[m] = key
@@ -775,7 +782,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     # reference's do not depend on a checkpoint, so each model's are also
     # keyed on its own code and the German config (`model_key`), and a
     # change redoes that model's rows alone.
-    want = unit_keys(label, models, tasks_dir.name)
+    want = unit_keys(models, tasks_dir.name)
     have = written(root)
     groups: dict[tuple[str, ...], list[str]] = {}
     for d in dates:
