@@ -407,6 +407,52 @@ def test_blocks_cut_by_a_process_pool_match(tmp_path):
     assert [o for o, _ in pairs] == [o for o, _ in here]
 
 
+def _slots(tmp_path, ids, cuts, pool=None):
+    """The blocks of one simulation, cut at `cuts` slots here or by `pool`."""
+    from nowcastfoundation.finetune import chronos as finetune_chronos
+    from nowcastfoundation.finetune.stream import cut_in_workers
+
+    finetune_chronos.CUTS = cuts
+    pairs, _ = cut_in_workers(pool, tmp_path, ids[:1], 1, 100, parts=1)
+    return len(pairs)
+
+
+def test_the_trainer_s_cuts_set_the_cut_off_slots(tmp_path, monkeypatch):
+    # `--cuts` sets the slots each draw is cut at, not only how many
+    # blocks are kept: more slots, more blocks from one simulation.
+    from nowcastfoundation.finetune import chronos as finetune_chronos
+    from nowcastfoundation.finetune import stream as finetune_stream
+
+    monkeypatch.setattr(finetune_chronos, "CUTS", finetune_chronos.CUTS)
+    ids = sim_dir(tmp_path)
+    few, many = _slots(tmp_path, ids, 4), _slots(tmp_path, ids, 48)
+    # Each simulation has two draws, each cut at most once a slot.
+    assert 0 < few <= 2 * 4
+    assert 2 * 32 < many <= 2 * 48
+    assert finetune_stream.build_parser().get_default("cuts") == 48
+
+
+def test_cutting_workers_take_the_trainer_s_cuts(tmp_path, monkeypatch):
+    import functools
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    from nowcastfoundation.finetune import chronos as finetune_chronos
+    from nowcastfoundation.finetune.stream import init_worker
+
+    monkeypatch.setattr(finetune_chronos, "CUTS", finetune_chronos.CUTS)
+    ids = sim_dir(tmp_path)
+    here = _slots(tmp_path, ids, 4)
+    with ProcessPoolExecutor(
+        1,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=functools.partial(init_worker, cuts=4),
+        initargs=(finetune_chronos.MAX_SERIES, finetune_chronos.SOURCES),
+    ) as pool:
+        # The parent's slots are 48; the workers cut at the 4 they got.
+        assert _slots(tmp_path, ids, 48, pool) == here
+
+
 def test_a_chunk_waits_for_a_missing_batch_in_seed_order(tmp_path):
     from nowcastfoundation.finetune.stream import next_chunk
 
@@ -771,10 +817,10 @@ def test_each_draw_is_cut_at_every_snapshot_once():
 
     draws = [f"9001-0001-{d}" for d in range(1, 11)]
     picks = snapshots(draws, np.random.default_rng(0))
-    # 10 draws x 32 cut-offs: 320 blocks, one source each.
-    assert CUTS == 32
-    assert len(picks) == 320
-    assert len({(o, j) for o, _, j in picks}) == 320
+    # 10 draws x 48 cut-offs: 480 blocks, one source each.
+    assert CUTS == 48
+    assert len(picks) == 480
+    assert len({(o, j) for o, _, j in picks}) == 480
     assert {s for _, s, _ in picks} <= set(SOURCES)
 
 
@@ -806,10 +852,10 @@ def test_a_pass_samples_draws_across_every_snapshot():
     a = snapshots(draws, np.random.default_rng(0), n_draws=2, subset_seed=7)
     b = snapshots(draws, np.random.default_rng(5), n_draws=2, subset_seed=7)
     c = snapshots(draws, np.random.default_rng(0), n_draws=2, subset_seed=8)
-    # 32 snapshots, two draws each: 64 blocks, spread over the 10 draws.
-    assert len(a) == 64
-    assert len({(o, j) for o, _, j in a}) == 64
-    assert all(sum(j == k for _, _, j in a) == 2 for k in range(32))
+    # 48 snapshots, two draws each: 96 blocks, spread over the 10 draws.
+    assert len(a) == 96
+    assert len({(o, j) for o, _, j in a}) == 96
+    assert all(sum(j == k for _, _, j in a) == 2 for k in range(48))
     assert len({o for o, _, _ in a}) > 2
     # The subset seed alone picks the draws, so a later pass can take others.
     assert {(o, j) for o, _, j in b} == {(o, j) for o, _, j in a}
@@ -972,14 +1018,14 @@ def test_block_options_vary_the_period_end_and_never_batch_reports():
     assert block_options("weekly", rng)["period_end"] is None
 
 
-def test_one_draw_of_a_simulation_gives_32_blocks_of_a_year_s_context():
+def test_one_draw_of_a_simulation_gives_48_blocks_of_a_year_s_context():
     from nowcastfoundation.finetune.chronos import CONTEXT, CUTS
     from nowcastfoundation.finetune.stream import snapshots
 
     picks = snapshots(["9001-0001-1"], np.random.default_rng(0))
     assert CONTEXT == 364
-    assert CUTS == 32
-    assert len(picks) == 32
+    assert CUTS == 48
+    assert len(picks) == 48
 
 
 def test_a_batch_that_fits_is_not_cleared_first():
