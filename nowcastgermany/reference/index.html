@@ -1577,6 +1577,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#nowcastgermany.checkpoint.unit_code_value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;unit_code_value
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nowcastgermany.checkpoint.unit_keys" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3334,6 +3345,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;model_key
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastgermany.checkpoint.unit_code_value" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;unit_code_value
       
     </span>
   </a>
@@ -13839,11 +13861,12 @@ of the date (<code>EVERY</code>); a later line replaces an earlier one.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Return a digest of what a model's forecasts depend on, past its tasks.</p>
-<p>The repository's modules the model's own module and the German
-forecasting code (<code>nowcastgermany.evaluation</code>) import
-(<code>nowcastutils.codekey</code>), so a change to a module neither imports
-keeps the key, and the German config.</p>
+        <p>Return the code key of a model's forecasts, past its tasks.</p>
+<p>The parts of the repository's code the German unit and the model's
+own factory reach, and the German config (<code>nowcastutils.stages</code>,
+"german-model"), so an edit to another model, or a change proven to
+leave forecasts as they were, keeps it. "" where a model's rows were
+keyed on their tasks alone before code keys, on the same code.</p>
 
 
             <details class="mkdocstrings-source">
@@ -13857,28 +13880,64 @@ keeps the key, and the German config.</p>
 <span class="normal">544</span>
 <span class="normal">545</span>
 <span class="normal">546</span>
-<span class="normal">547</span>
-<span class="normal">548</span>
-<span class="normal">549</span>
-<span class="normal">550</span>
+<span class="normal">547</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_key</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the code key of a model's forecasts, past its tasks.</span>
+
+<span class="sd">    The parts of the repository's code the German unit and the model's</span>
+<span class="sd">    own factory reach, and the German config (`nowcastutils.stages`,</span>
+<span class="sd">    "german-model"), so an edit to another model, or a change proven to</span>
+<span class="sd">    leave forecasts as they were, keeps it. "" where a model's rows were</span>
+<span class="sd">    keyed on their tasks alone before code keys, on the same code.</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">stages</span><span class="o">.</span><span class="n">stage_value</span><span class="p">(</span><span class="s2">"german-model"</span><span class="p">,</span> <span class="n">variant</span><span class="o">=</span><span class="n">model</span><span class="p">))</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="nowcastgermany.checkpoint.unit_code_value" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">unit_code_value</span>
+
+
+<a href="#nowcastgermany.checkpoint.unit_code_value" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">unit_code_value</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">layout</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'ragged'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the code key of a unit's rows: its models' (<code>model_key</code>).</p>
+<p>The workflow's German unit rules read it as a file, so a unit reruns
+when a model it runs moves; within it, only that model's rows are
+redone (<code>unit_keys</code>).</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">550</span>
 <span class="normal">551</span>
 <span class="normal">552</span>
-<span class="normal">553</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_key</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return a digest of what a model's forecasts depend on, past its tasks.</span>
+<span class="normal">553</span>
+<span class="normal">554</span>
+<span class="normal">555</span>
+<span class="normal">556</span>
+<span class="normal">557</span>
+<span class="normal">558</span>
+<span class="normal">559</span>
+<span class="normal">560</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">unit_code_value</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">layout</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ragged"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the code key of a unit's rows: its models' (`model_key`).</span>
 
-<span class="sd">    The repository's modules the model's own module and the German</span>
-<span class="sd">    forecasting code (`nowcastgermany.evaluation`) import</span>
-<span class="sd">    (`nowcastutils.codekey`), so a change to a module neither imports</span>
-<span class="sd">    keeps the key, and the German config.</span>
+<span class="sd">    The workflow's German unit rules read it as a file, so a unit reruns</span>
+<span class="sd">    when a model it runs moves; within it, only that model's rows are</span>
+<span class="sd">    redone (`unit_keys`).</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">nowcastutils.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">list_models</span>
-
-    <span class="n">spec</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">list_models</span><span class="p">()</span> <span class="k">if</span> <span class="n">s</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="n">model</span><span class="p">)</span>
-    <span class="n">factory</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">spec</span><span class="o">.</span><span class="n">factory</span><span class="p">,</span> <span class="s2">"func"</span><span class="p">,</span> <span class="n">spec</span><span class="o">.</span><span class="n">factory</span><span class="p">)</span>
-    <span class="n">files</span> <span class="o">=</span> <span class="n">codekey</span><span class="o">.</span><span class="n">module_files</span><span class="p">(</span>
-        <span class="p">[</span><span class="n">factory</span><span class="o">.</span><span class="vm">__module__</span><span class="p">,</span> <span class="s2">"nowcastgermany.evaluation"</span><span class="p">]</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">codekey</span><span class="o">.</span><span class="n">digest</span><span class="p">([</span><span class="o">*</span><span class="n">files</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="n">GERMANY_CONFIG</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()])</span>
+    <span class="n">models</span> <span class="o">=</span> <span class="n">label_models</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="n">layout</span><span class="o">=</span><span class="n">layout</span><span class="p">)</span>
+    <span class="n">kind</span> <span class="o">=</span> <span class="n">REFERENCE</span> <span class="k">if</span> <span class="n">label</span> <span class="o">==</span> <span class="n">REFERENCE</span> <span class="k">else</span> <span class="s2">"checkpoint"</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">{</span><span class="n">m</span><span class="p">:</span> <span class="n">model_key</span><span class="p">(</span><span class="n">m</span><span class="p">)</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">models</span><span class="p">}</span>
+    <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">stages</span><span class="o">.</span><span class="n">combined_value</span><span class="p">(</span><span class="s2">"german-unit"</span><span class="p">,</span> <span class="n">keys</span><span class="p">,</span> <span class="n">variant</span><span class="o">=</span><span class="n">kind</span><span class="p">))</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -13893,45 +13952,44 @@ keeps the key, and the German config.</p>
 
 
 <a href="#nowcastgermany.checkpoint.unit_keys" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">unit_keys</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">tasks</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">unit_keys</span><span class="p">(</span><span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">tasks</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
         <p>Return the key each model's rows of a unit are written with.</p>
-<p>The task store's name (<code>german_tasks_dir</code>); for the reference, whose
-rows do not depend on a checkpoint, also the model's code key
-(<code>model_key</code>); and the model's revision, if it has one
-(<code>MODEL_REVISIONS</code>).</p>
+<p>The task store's name (<code>german_tasks_dir</code>), the model's code key
+(<code>model_key</code>) where it has one, and the model's revision, if it has
+one (<code>MODEL_REVISIONS</code>).</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">567</span>
-<span class="normal">568</span>
-<span class="normal">569</span>
-<span class="normal">570</span>
-<span class="normal">571</span>
-<span class="normal">572</span>
-<span class="normal">573</span>
-<span class="normal">574</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">574</span>
 <span class="normal">575</span>
 <span class="normal">576</span>
 <span class="normal">577</span>
 <span class="normal">578</span>
 <span class="normal">579</span>
 <span class="normal">580</span>
-<span class="normal">581</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">unit_keys</span><span class="p">(</span><span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">tasks</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="normal">581</span>
+<span class="normal">582</span>
+<span class="normal">583</span>
+<span class="normal">584</span>
+<span class="normal">585</span>
+<span class="normal">586</span>
+<span class="normal">587</span>
+<span class="normal">588</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">unit_keys</span><span class="p">(</span><span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">tasks</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return the key each model's rows of a unit are written with.</span>
 
-<span class="sd">    The task store's name (`german_tasks_dir`); for the reference, whose</span>
-<span class="sd">    rows do not depend on a checkpoint, also the model's code key</span>
-<span class="sd">    (`model_key`); and the model's revision, if it has one</span>
-<span class="sd">    (`MODEL_REVISIONS`).</span>
+<span class="sd">    The task store's name (`german_tasks_dir`), the model's code key</span>
+<span class="sd">    (`model_key`) where it has one, and the model's revision, if it has</span>
+<span class="sd">    one (`MODEL_REVISIONS`).</span>
 <span class="sd">    """</span>
     <span class="n">out</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">models</span><span class="p">:</span>
-        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tasks</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">model_key</span><span class="p">(</span><span class="n">m</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">label</span> <span class="o">==</span> <span class="n">REFERENCE</span> <span class="k">else</span> <span class="n">tasks</span>
+        <span class="n">code</span> <span class="o">=</span> <span class="n">model_key</span><span class="p">(</span><span class="n">m</span><span class="p">)</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">tasks</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">code</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">code</span> <span class="k">else</span> <span class="n">tasks</span>
         <span class="k">if</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">MODEL_REVISIONS</span><span class="p">:</span>
             <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">-r</span><span class="si">{</span><span class="n">MODEL_REVISIONS</span><span class="p">[</span><span class="n">m</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
         <span class="n">out</span><span class="p">[</span><span class="n">m</span><span class="p">]</span> <span class="o">=</span> <span class="n">key</span>
@@ -13962,16 +14020,16 @@ rows do not depend on a checkpoint, also the model's code key
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">604</span>
-<span class="normal">605</span>
-<span class="normal">606</span>
-<span class="normal">607</span>
-<span class="normal">608</span>
-<span class="normal">609</span>
-<span class="normal">610</span>
-<span class="normal">611</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">611</span>
 <span class="normal">612</span>
-<span class="normal">613</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">triangle_path</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
+<span class="normal">613</span>
+<span class="normal">614</span>
+<span class="normal">615</span>
+<span class="normal">616</span>
+<span class="normal">617</span>
+<span class="normal">618</span>
+<span class="normal">619</span>
+<span class="normal">620</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">triangle_path</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the German triangle a unit reads.</span>
 
 <span class="sd">    `TRIANGLE_ENV` when set (the workflow's fetched file), else</span>
@@ -14012,14 +14070,7 @@ none, failing if any is not done.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span>
-<span class="normal">738</span>
-<span class="normal">739</span>
-<span class="normal">740</span>
-<span class="normal">741</span>
-<span class="normal">742</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">742</span>
 <span class="normal">743</span>
 <span class="normal">744</span>
 <span class="normal">745</span>
@@ -14114,7 +14165,14 @@ none, failing if any is not done.</p>
 <span class="normal">834</span>
 <span class="normal">835</span>
 <span class="normal">836</span>
-<span class="normal">837</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">germany_unit</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">segment</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">837</span>
+<span class="normal">838</span>
+<span class="normal">839</span>
+<span class="normal">840</span>
+<span class="normal">841</span>
+<span class="normal">842</span>
+<span class="normal">843</span>
+<span class="normal">844</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">germany_unit</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">segment</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forecast each German development date, own quantiles with truth.</span>
 
 <span class="sd">    Each date is forecast at the German config's horizons (`horizons`):</span>
@@ -14157,7 +14215,7 @@ none, failing if any is not done.</p>
     <span class="c1"># reference's do not depend on a checkpoint, so each model's are also</span>
     <span class="c1"># keyed on its own code and the German config (`model_key`), and a</span>
     <span class="c1"># change redoes that model's rows alone.</span>
-    <span class="n">want</span> <span class="o">=</span> <span class="n">unit_keys</span><span class="p">(</span><span class="n">label</span><span class="p">,</span> <span class="n">models</span><span class="p">,</span> <span class="n">tasks_dir</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
+    <span class="n">want</span> <span class="o">=</span> <span class="n">unit_keys</span><span class="p">(</span><span class="n">models</span><span class="p">,</span> <span class="n">tasks_dir</span><span class="o">.</span><span class="n">name</span><span class="p">)</span>
     <span class="n">have</span> <span class="o">=</span> <span class="n">written</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
     <span class="n">groups</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">dates</span><span class="p">:</span>
@@ -14243,14 +14301,7 @@ release, as the output source says (<code>nowcastutils.endpoints</code>).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">840</span>
-<span class="normal">841</span>
-<span class="normal">842</span>
-<span class="normal">843</span>
-<span class="normal">844</span>
-<span class="normal">845</span>
-<span class="normal">846</span>
-<span class="normal">847</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">847</span>
 <span class="normal">848</span>
 <span class="normal">849</span>
 <span class="normal">850</span>
@@ -14273,7 +14324,14 @@ release, as the output source says (<code>nowcastutils.endpoints</code>).</p>
 <span class="normal">867</span>
 <span class="normal">868</span>
 <span class="normal">869</span>
-<span class="normal">870</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_unit</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">870</span>
+<span class="normal">871</span>
+<span class="normal">872</span>
+<span class="normal">873</span>
+<span class="normal">874</span>
+<span class="normal">875</span>
+<span class="normal">876</span>
+<span class="normal">877</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">release_unit</span><span class="p">(</span><span class="n">cache</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Write a checkpoint's settings.json, with its held-out sidecar if any.</span>
 
 <span class="sd">    From the checkpoint staged under the local root first, else its</span>
@@ -14332,14 +14390,7 @@ default the hub's, as the paper scores the teams.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">899</span>
-<span class="normal">900</span>
-<span class="normal">901</span>
-<span class="normal">902</span>
-<span class="normal">903</span>
-<span class="normal">904</span>
-<span class="normal">905</span>
-<span class="normal">906</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">906</span>
 <span class="normal">907</span>
 <span class="normal">908</span>
 <span class="normal">909</span>
@@ -14378,7 +14429,14 @@ default the hub's, as the paper scores the teams.</p>
 <span class="normal">942</span>
 <span class="normal">943</span>
 <span class="normal">944</span>
-<span class="normal">945</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">germany_rows</span><span class="p">(</span>
+<span class="normal">945</span>
+<span class="normal">946</span>
+<span class="normal">947</span>
+<span class="normal">948</span>
+<span class="normal">949</span>
+<span class="normal">950</span>
+<span class="normal">951</span>
+<span class="normal">952</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">germany_rows</span><span class="p">(</span>
     <span class="n">folders</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span>
     <span class="n">target</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"7day"</span><span class="p">,</span>
     <span class="n">baseline</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">BASELINE</span><span class="p">,</span>
@@ -14450,46 +14508,46 @@ default the hub's, as the paper scores the teams.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">954</span>
-<span class="normal">955</span>
-<span class="normal">956</span>
-<span class="normal">957</span>
-<span class="normal">958</span>
-<span class="normal">959</span>
-<span class="normal">960</span>
-<span class="normal">961</span>
-<span class="normal">962</span>
-<span class="normal">963</span>
-<span class="normal">964</span>
-<span class="normal">965</span>
-<span class="normal">966</span>
-<span class="normal">967</span>
-<span class="normal">968</span>
-<span class="normal">969</span>
-<span class="normal">970</span>
-<span class="normal">971</span>
-<span class="normal">972</span>
-<span class="normal">973</span>
-<span class="normal">974</span>
-<span class="normal">975</span>
-<span class="normal">976</span>
-<span class="normal">977</span>
-<span class="normal">978</span>
-<span class="normal">979</span>
-<span class="normal">980</span>
-<span class="normal">981</span>
-<span class="normal">982</span>
-<span class="normal">983</span>
-<span class="normal">984</span>
-<span class="normal">985</span>
-<span class="normal">986</span>
-<span class="normal">987</span>
-<span class="normal">988</span>
-<span class="normal">989</span>
-<span class="normal">990</span>
-<span class="normal">991</span>
-<span class="normal">992</span>
-<span class="normal">993</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">table</span><span class="p">(</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 961</span>
+<span class="normal"> 962</span>
+<span class="normal"> 963</span>
+<span class="normal"> 964</span>
+<span class="normal"> 965</span>
+<span class="normal"> 966</span>
+<span class="normal"> 967</span>
+<span class="normal"> 968</span>
+<span class="normal"> 969</span>
+<span class="normal"> 970</span>
+<span class="normal"> 971</span>
+<span class="normal"> 972</span>
+<span class="normal"> 973</span>
+<span class="normal"> 974</span>
+<span class="normal"> 975</span>
+<span class="normal"> 976</span>
+<span class="normal"> 977</span>
+<span class="normal"> 978</span>
+<span class="normal"> 979</span>
+<span class="normal"> 980</span>
+<span class="normal"> 981</span>
+<span class="normal"> 982</span>
+<span class="normal"> 983</span>
+<span class="normal"> 984</span>
+<span class="normal"> 985</span>
+<span class="normal"> 986</span>
+<span class="normal"> 987</span>
+<span class="normal"> 988</span>
+<span class="normal"> 989</span>
+<span class="normal"> 990</span>
+<span class="normal"> 991</span>
+<span class="normal"> 992</span>
+<span class="normal"> 993</span>
+<span class="normal"> 994</span>
+<span class="normal"> 995</span>
+<span class="normal"> 996</span>
+<span class="normal"> 997</span>
+<span class="normal"> 998</span>
+<span class="normal"> 999</span>
+<span class="normal">1000</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">table</span><span class="p">(</span>
     <span class="n">cache</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">evidence</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">checkpoints</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">hashes</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Score the caches of `hashes` and the reference into the tables.</span>
@@ -14557,14 +14615,7 @@ config's <code>baseline</code>) and on the daily counts (against its
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1012</span>
-<span class="normal">1013</span>
-<span class="normal">1014</span>
-<span class="normal">1015</span>
-<span class="normal">1016</span>
-<span class="normal">1017</span>
-<span class="normal">1018</span>
-<span class="normal">1019</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1019</span>
 <span class="normal">1020</span>
 <span class="normal">1021</span>
 <span class="normal">1022</span>
@@ -14598,7 +14649,14 @@ config's <code>baseline</code>) and on the daily counts (against its
 <span class="normal">1050</span>
 <span class="normal">1051</span>
 <span class="normal">1052</span>
-<span class="normal">1053</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">daily_table</span><span class="p">(</span>
+<span class="normal">1053</span>
+<span class="normal">1054</span>
+<span class="normal">1055</span>
+<span class="normal">1056</span>
+<span class="normal">1057</span>
+<span class="normal">1058</span>
+<span class="normal">1059</span>
+<span class="normal">1060</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">daily_table</span><span class="p">(</span>
     <span class="n">train</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">scores</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">reference</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">run</span><span class="p">:</span> <span class="nb">str</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a run's checkpoints on both German views, for the SI.</span>
@@ -14668,14 +14726,7 @@ its checkpoint's outbreaks (0 for zero-shot) and the run's name.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1056</span>
-<span class="normal">1057</span>
-<span class="normal">1058</span>
-<span class="normal">1059</span>
-<span class="normal">1060</span>
-<span class="normal">1061</span>
-<span class="normal">1062</span>
-<span class="normal">1063</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1063</span>
 <span class="normal">1064</span>
 <span class="normal">1065</span>
 <span class="normal">1066</span>
@@ -14697,7 +14748,14 @@ its checkpoint's outbreaks (0 for zero-shot) and the run's name.</p>
 <span class="normal">1082</span>
 <span class="normal">1083</span>
 <span class="normal">1084</span>
-<span class="normal">1085</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">horizon_table</span><span class="p">(</span>
+<span class="normal">1085</span>
+<span class="normal">1086</span>
+<span class="normal">1087</span>
+<span class="normal">1088</span>
+<span class="normal">1089</span>
+<span class="normal">1090</span>
+<span class="normal">1091</span>
+<span class="normal">1092</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">horizon_table</span><span class="p">(</span>
     <span class="n">train</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">scores</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">reference</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">run</span><span class="p">:</span> <span class="nb">str</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a run's checkpoints on each part of the German horizons.</span>
@@ -14755,14 +14813,7 @@ settings and sidecar. Rows carry the run's name as <code>run</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1088</span>
-<span class="normal">1089</span>
-<span class="normal">1090</span>
-<span class="normal">1091</span>
-<span class="normal">1092</span>
-<span class="normal">1093</span>
-<span class="normal">1094</span>
-<span class="normal">1095</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1095</span>
 <span class="normal">1096</span>
 <span class="normal">1097</span>
 <span class="normal">1098</span>
@@ -14793,7 +14844,14 @@ settings and sidecar. Rows carry the run's name as <code>run</code>.</p>
 <span class="normal">1123</span>
 <span class="normal">1124</span>
 <span class="normal">1125</span>
-<span class="normal">1126</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_table</span><span class="p">(</span>
+<span class="normal">1126</span>
+<span class="normal">1127</span>
+<span class="normal">1128</span>
+<span class="normal">1129</span>
+<span class="normal">1130</span>
+<span class="normal">1131</span>
+<span class="normal">1132</span>
+<span class="normal">1133</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run_table</span><span class="p">(</span>
     <span class="n">train</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">scores</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">reference</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">run</span><span class="p">:</span> <span class="nb">str</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Score a run's own saved checkpoints into the tables' rows.</span>
@@ -14856,14 +14914,14 @@ settings and sidecar. Rows carry the run's name as <code>run</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1129</span>
-<span class="normal">1130</span>
-<span class="normal">1131</span>
-<span class="normal">1132</span>
-<span class="normal">1133</span>
-<span class="normal">1134</span>
-<span class="normal">1135</span>
-<span class="normal">1136</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison</span><span class="p">(</span><span class="n">tables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1136</span>
+<span class="normal">1137</span>
+<span class="normal">1138</span>
+<span class="normal">1139</span>
+<span class="normal">1140</span>
+<span class="normal">1141</span>
+<span class="normal">1142</span>
+<span class="normal">1143</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison</span><span class="p">(</span><span class="n">tables</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the runs' tables as one, with zero-shot's rows once."""</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">tables</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">zero</span> <span class="o">=</span> <span class="n">rows</span><span class="p">[</span><span class="s2">"run"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"zero-shot"</span>
@@ -14895,14 +14953,7 @@ settings and sidecar. Rows carry the run's name as <code>run</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastgermany/src/nowcastgermany/checkpoint.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1139</span>
-<span class="normal">1140</span>
-<span class="normal">1141</span>
-<span class="normal">1142</span>
-<span class="normal">1143</span>
-<span class="normal">1144</span>
-<span class="normal">1145</span>
-<span class="normal">1146</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1146</span>
 <span class="normal">1147</span>
 <span class="normal">1148</span>
 <span class="normal">1149</span>
@@ -14921,7 +14972,14 @@ settings and sidecar. Rows carry the run's name as <code>run</code>.</p>
 <span class="normal">1162</span>
 <span class="normal">1163</span>
 <span class="normal">1164</span>
-<span class="normal">1165</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">1165</span>
+<span class="normal">1166</span>
+<span class="normal">1167</span>
+<span class="normal">1168</span>
+<span class="normal">1169</span>
+<span class="normal">1170</span>
+<span class="normal">1171</span>
+<span class="normal">1172</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Run one unit, or rebuild the tables."""</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">argv</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">3</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">SystemExit</span><span class="p">(</span><span class="vm">__doc__</span><span class="p">)</span>
