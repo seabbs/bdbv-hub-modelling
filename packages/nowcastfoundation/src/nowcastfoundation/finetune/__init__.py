@@ -9,6 +9,7 @@ models methods page for the training data.
 from __future__ import annotations
 
 import datetime as dt
+import re
 from collections.abc import Sequence
 from typing import Any, Final
 
@@ -86,32 +87,48 @@ def releases(
         `target_end_date` and `total` (weekly) or `onset_date`, `observed`
         and `imputed` (daily).
     """
-
-    def dated(frame: pd.DataFrame) -> pd.DataFrame:
-        return frame.assign(
-            reference_date=pd.to_datetime(frame["reference_date"]),
-            report_date=pd.to_datetime(frame["report_date"]),
-        )
-
-    counts = dated(counts)
-    country = dated(counts if country is None else country).assign(
-        location=NATIONAL
+    counts = counts.assign(
+        reference_date=_timestamps(counts["reference_date"]),
+        report_date=_timestamps(counts["report_date"]),
     )
+    if country is not None:
+        country = country.assign(
+            reference_date=_timestamps(country["reference_date"]),
+            report_date=_timestamps(country["report_date"]),
+        )
+    country = (counts if country is None else country).assign(location=NATIONAL)
     counts = counts.loc[counts["location"] != NATIONAL]
     frames = [country, counts]
     if totals:
-        parts = counts["location"].str.split("-")
-        nested = counts["location"].str.contains("-")
-        frames.append(counts.loc[nested].assign(location=parts.str[0]))
+        # Each distinct location is parsed once, not each row.
+        codes, names = pd.factorize(counts["location"])
+        split = [str(name).split("-") for name in names]
+        nested = np.array([len(p) > 1 for p in split], dtype=bool)[codes]
+        place = np.array([p[0] for p in split], dtype=object)[codes]
+        frames.append(counts.loc[nested].assign(location=place[nested]))
         # Strata that are age groups also total across places.
-        ages = nested & parts.str[1].str.fullmatch(r"A\d+").fillna(False)
-        frames.append(counts.loc[ages].assign(location=parts.str[1]))
+        ages = np.array(
+            [
+                len(p) > 1 and re.fullmatch(r"A\d+", p[1]) is not None
+                for p in split
+            ],
+            dtype=bool,
+        )[codes]
+        age = np.array(
+            [p[1] if len(p) > 1 else "" for p in split], dtype=object
+        )
+        frames.append(counts.loc[ages].assign(location=age[codes][ages]))
     counts = pd.concat(frames, ignore_index=True)
     if source == "weekly":
         days = counts["reference_date"].dt.day_of_week
         counts["reference_date"] += pd.to_timedelta((5 - days) % 7, unit="D")
     out = _release_rows(counts, cutoffs)
-    out["reference_date"] = out["reference_date"].dt.strftime("%Y-%m-%d")
+    # Each distinct date is formatted once.
+    codes, dates = pd.factorize(out["reference_date"])
+    out["reference_date"] = pd.Series(
+        pd.DatetimeIndex(dates).strftime("%Y-%m-%d").to_numpy()[codes],
+        index=out.index,
+    )
     if source == "weekly":
         return out.rename(
             columns={"reference_date": "target_end_date", "count": "total"}
@@ -119,6 +136,14 @@ def releases(
     out["imputed"] = 0
     return out.rename(
         columns={"reference_date": "onset_date", "count": "observed"}
+    )
+
+
+def _timestamps(dates: pd.Series) -> pd.Series:
+    """Return dates as timestamps, each distinct date parsed once."""
+    codes, unique = pd.factorize(dates)
+    return pd.Series(
+        pd.to_datetime(unique).to_numpy()[codes], index=dates.index
     )
 
 
@@ -145,30 +170,65 @@ def _release_rows(counts: pd.DataFrame, cutoffs: Sequence[str]) -> pd.DataFrame:
         `vintage`, `cutoff`, `location`, `reference_date` and `count`,
         by cut-off and then by place and reference date.
     """
-    keys = ["location", "reference_date"]
-    rows = pd.DataFrame(
-        counts.groupby([*keys, "report_date"], as_index=False)["count"].sum()
-    ).sort_values([*keys, "report_date"], kind="stable")
-    cell = rows.groupby(keys, sort=False).ngroup().to_numpy()
-    cells = rows.drop_duplicates(keys)[keys].reset_index(drop=True)
-    cumulative = rows.groupby(keys, sort=False)["count"].cumsum().to_numpy()
-    day = rows["report_date"].to_numpy().astype("datetime64[D]").astype(int)
+    place, places = pd.factorize(counts["location"], sort=True)
+    onset, onsets = pd.factorize(counts["reference_date"].to_numpy(), sort=True)
+    report = counts["report_date"].to_numpy().astype("datetime64[D]")
+    report = report.astype(np.int64)
+    order = np.lexsort((report, onset, place))
+    place, onset, report = place[order], onset[order], report[order]
+    count = counts["count"].to_numpy()[order]
+    # The reports of a place, reference date and day, summed.
+    new = np.ones(len(order), dtype=bool)
+    new[1:] = (
+        (place[1:] != place[:-1])
+        | (onset[1:] != onset[:-1])
+        | (report[1:] != report[:-1])
+    )
+    starts = np.flatnonzero(new)
+    count = np.add.reduceat(count, starts)
+    place, onset, day = place[starts], onset[starts], report[starts]
+    # Each place and reference date is a cell; its count accumulates
+    # over its report days.
+    first = np.ones(len(starts), dtype=bool)
+    first[1:] = (place[1:] != place[:-1]) | (onset[1:] != onset[:-1])
+    cell = np.cumsum(first) - 1
+    if np.issubdtype(count.dtype, np.integer):
+        total = np.cumsum(count)
+        before = np.concatenate([[0], total[np.flatnonzero(first)[1:] - 1]])
+        cumulative = total - before[cell]
+    else:
+        cumulative = pd.Series(count).groupby(cell).cumsum().to_numpy()
+    cells = pd.DataFrame(
+        {
+            "location": places.to_numpy()[place[first]],
+            "reference_date": onsets[onset[first]],
+        }
+    )
     span = int(day.max() - day.min()) + 2
     # One sorted key per report: its cell, then its day.
     key = cell * span + (day - day.min())
-    frames = []
-    for cutoff in cutoffs:
+    ids = np.arange(len(cells))
+    picked, which, values = [], [], []
+    for i, cutoff in enumerate(cutoffs):
         at = np.datetime64(cutoff, "D").astype(int) - day.min()
         at = np.clip(at, -1, span - 1)
-        wanted = np.arange(len(cells)) * span + at
-        last = np.searchsorted(key, wanted, side="right") - 1
-        seen = (last >= 0) & (cell[np.maximum(last, 0)] == cells.index)
-        part = cells.loc[seen].copy()
-        part["count"] = cumulative[last[seen]]
-        part.insert(0, "vintage", cutoff)
-        part.insert(1, "cutoff", cutoff)
-        frames.append(part)
-    return pd.DataFrame(pd.concat(frames, ignore_index=True))
+        last = np.searchsorted(key, ids * span + at, side="right") - 1
+        seen = np.flatnonzero((last >= 0) & (cell[np.maximum(last, 0)] == ids))
+        picked.append(seen)
+        which.append(np.full(len(seen), i))
+        values.append(cumulative[last[seen]])
+    # One frame of every cut-off's rows, from index arrays.
+    at_cell = np.concatenate(picked)
+    label = pd.Series(list(cutoffs)).to_numpy()[np.concatenate(which)]
+    return pd.DataFrame(
+        {
+            "vintage": label,
+            "cutoff": label,
+            "location": cells["location"].to_numpy()[at_cell],
+            "reference_date": cells["reference_date"].to_numpy()[at_cell],
+            "count": np.concatenate(values),
+        }
+    )
 
 
 def final_counts(
