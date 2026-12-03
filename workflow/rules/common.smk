@@ -296,6 +296,11 @@ def zero_shot(run):
     return f"{ZERO_SHOT.format(key=zero_shot_key(run))}/zero-shot.csv.gz"
 
 
+def zero_shot_shards(key):
+    """Zero-shot's shard forecasts of the runs keyed `key`."""
+    return synthetic_shards(f"{ZERO_SHOT.format(key=key)}/shards")
+
+
 def synthetic_shards(folder):
     """The runner's shard forecasts in `folder`, `VALIDATION_SHARDS` of
     them (rules validation_synthetic_shard, _base_shard)."""
