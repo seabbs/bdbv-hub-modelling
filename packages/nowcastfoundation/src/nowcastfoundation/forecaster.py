@@ -71,7 +71,7 @@ from nowcastutils.base import (
     register_model,
 )
 from nowcastutils.dates import as_date, epiweek_end
-from nowcastutils.hierarchy import parent, province_of
+from nowcastutils.hierarchy import is_zone, parent, province_of
 from nowcastutils.trajectories import (
     choose_coupling,
     couple,
@@ -1847,11 +1847,13 @@ def baselinenowcast_draws(
     from nowcastbaselines.baselinenowcast import baselinenowcast
     from nowcastbaselines.baselinenowcast.triangle import daily_triangle
 
-    history = task.daily_history
-    if history is None or history.empty:
+    if task.daily_history is None or task.daily_history.empty:
         raise ModelUnavailableError(
             "the baselinenowcast model needs daily releases"
         )
+    # A zone is nowcast from its own releases.
+    history = _rows(task.daily_history, task.zone_daily_history)
+    assert history is not None
     cutoff = as_date(str(task.cutoff)[:10])
     at = tri.times.index(cutoff.isoformat())
     have = (cutoff - as_date(str(history["onset_date"].min()))).days + 1
@@ -1875,12 +1877,43 @@ def baselinenowcast_draws(
             )
         except ValueError as err:
             # Too sparse to fill the chain ladder (only 0s reported
-            # recently): unavailable for this task, as a backtest skips.
+            # recently): a zone keeps its reported counts; otherwise
+            # unavailable for this task, as a backtest skips.
+            if is_zone(place):
+                continue
             raise ModelUnavailableError(f"baselinenowcast: {err}") from err
         drawn = np.asarray(nowcast, np.float64)
         draws[:, i, at - rows + 1 : at + 1] = drawn
         final[i, at - rows + 1 : at + 1] = np.median(drawn, axis=0)
     return replace(tri, final=final), draws
+
+
+BREAKDOWN_MARGIN: Final = 1.05
+"""How many times the country's count its provinces' must exceed to be
+more than one breakdown of it (`_breakdowns`). A tree's provinces sum to
+at most the country, which may hold cases with no province; two
+breakdowns sum to about twice it."""
+
+
+def _breakdowns(task: ForecastTask) -> bool:
+    """Return whether the task's provinces count the country more than once.
+
+    So they are not a tree: Germany's joint task holds its states and its
+    age groups, each summing to it. Read from the latest release, where
+    the provinces' counts sum to more than the country's own by over
+    `BREAKDOWN_MARGIN`.
+    """
+    daily = task.daily_history
+    if daily is None or daily.empty:
+        return False
+    last = daily.loc[daily["vintage"] == daily["vintage"].max()]
+    counts = last.groupby("location")["observed"].sum()
+    country = float(counts.get(NATIONAL, 0))
+    kids = [loc for loc in task.locations if parent(loc) == NATIONAL]
+    return (
+        country > 0
+        and float(counts.reindex(kids).sum()) > BREAKDOWN_MARGIN * country
+    )
 
 
 def seven_day_nowcast(
@@ -1894,7 +1927,9 @@ def seven_day_nowcast(
     it gives them: of those sums, or of hub weeks
     (`RandomWalkNowcast.weekly_nowcast`) where every target is a hub
     week. The country, where not a task place, is the sum of its
-    provinces by sample. A zone has none (NaN).
+    provinces by sample, unless the provinces are more than one
+    breakdown of it (`_breakdowns`): then it is walked as its own
+    series. A zone has none (NaN).
 
     Returns
     -------
@@ -1905,6 +1940,8 @@ def seven_day_nowcast(
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
+    if NATIONAL in places and _breakdowns(task):
+        task = replace(task, locations=(NATIONAL, *task.locations))
     walk = RandomWalkNowcast()
     days, draws = walk.rolling_nowcast(task)
     ends = pd.to_datetime(list(task.target_end_dates))
