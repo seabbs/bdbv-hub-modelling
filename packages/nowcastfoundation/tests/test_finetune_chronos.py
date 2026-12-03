@@ -134,14 +134,19 @@ def test_no_batch_holds_more_series_than_the_budget_allows():
 def test_flat_places_can_nest_in_regions_with_levels_recorded():
     import pandas as pd
 
-    from nowcastfoundation.finetune.chronos import regions, target_levels
+    from nowcastfoundation.finetune.chronos import (
+        simulation_regions,
+        target_levels,
+    )
 
-    rng = np.random.default_rng(4)
     places = [f"P{i:02d}" for i in range(1, 9)]
-    mapping = regions(places, rng)
+    row = pd.Series(
+        {"n_places": 8, "n_ages": 1, "place_region": "1;2;1;1;3;1;1;2"}
+    )
+    mapping = simulation_regions(row)
     assert set(mapping) == set(places)
-    parents = {m.split("-")[0] for m in mapping.values()}
-    assert 2 <= len(parents) <= 6
+    assert mapping["P05"] == "R3-P05"
+    assert simulation_regions(pd.Series({"n_places": 3, "n_ages": 1})) is None
     assert target_levels(("CD", "R1", "R1-P01", "A1")) == (
         "national",
         "intermediate",
@@ -149,7 +154,6 @@ def test_flat_places_can_nest_in_regions_with_levels_recorded():
         "intermediate",
     )
     assert target_levels(("CD", "P01", "P02")) == ("national", "leaf", "leaf")
-    del pd
 
 
 def test_ages_are_not_grouped_into_regions():

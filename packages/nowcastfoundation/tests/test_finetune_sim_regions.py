@@ -1,6 +1,7 @@
 """Training blocks total places in the regions the simulation drew."""
 
 import pandas as pd
+import pytest
 
 PLACES = [f"P{i:02d}" for i in range(1, 7)]
 REGION = [1, 2, 1, 2, 3, 3]
@@ -74,24 +75,20 @@ def test_blocks_group_places_by_the_simulated_regions(tmp_path):
                 assert region == f"R{REGION[PLACES.index(place)]}"
 
 
-def test_a_simulation_without_its_regions_has_one_grouping(tmp_path):
-    # Independent strata record their first stratum's values, so no region
-    # per place: every draw and pass takes one seeded grouping.
+def test_one_region_is_a_total_of_every_place(tmp_path):
+    simulation = _write(tmp_path, "correlated", ";".join(["1"] * len(PLACES)))
+    blocks = _cut(tmp_path, simulation, 1)
+    assert set(_grouping(blocks).values()) == {"R1"}
+    assert any("R1" in b["places"] for b in blocks)
+
+
+def test_the_trainer_takes_regions_only_from_the_simulation(tmp_path):
+    # Four or more flat places with no region each are not trained on.
     from nowcastfoundation.finetune.chronos import simulation_regions
 
     simulation = _write(tmp_path, "independent", 1)
     row = pd.read_csv(tmp_path / "settings-7001.csv").iloc[0]
-    nest = simulation_regions(row, simulation)
-    assert set(nest) == set(PLACES)
-    assert 2 <= len({v.split("-")[0] for v in nest.values()}) <= 3
-    assert simulation_regions(row, simulation) == nest
-    for seed in (1, 2, 3):
-        grouping = _grouping(_cut(tmp_path, simulation, seed))
-        assert grouping
-        for place, region in grouping.items():
-            assert nest[place] == f"{region}-{place}"
-    others = {
-        tuple(sorted(simulation_regions(row, f"7001-{i:04d}").items()))
-        for i in range(2, 12)
-    }
-    assert len(others) > 1
+    with pytest.raises(ValueError, match="regions"):
+        simulation_regions(row)
+    with pytest.raises(ValueError, match="regions"):
+        _cut(tmp_path, simulation, 1)
