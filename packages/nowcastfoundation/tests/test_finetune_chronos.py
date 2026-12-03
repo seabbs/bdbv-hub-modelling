@@ -1503,3 +1503,48 @@ def test_the_grid_parents_are_exact_or_unallocated_evenly():
     parents = ft.grid_parents(path)
     assert parents is not None
     assert parents["shares"] == {"exact": 0.5, "unallocated": 0.5}
+
+
+def _one_case():
+    """A simulation with one case reported two days after onset."""
+    import pandas as pd
+
+    return pd.DataFrame(
+        {
+            "location": ["P1"],
+            "reference_date": ["2026-01-03"],
+            "report_date": ["2026-01-05"],
+            "count": [1],
+        }
+    )
+
+
+def test_a_simulation_too_short_to_see_its_delays_gives_no_blocks():
+    # As 33404-0013-1 of the v3 run: one case over nine days, so no
+    # onset is a longest delay before the last report and its truth
+    # delay T is undefined. It is skipped, not an error.
+    from nowcastfoundation.finetune.chronos import outbreak_blocks
+
+    empty: list[str] = []
+    blocks = outbreak_blocks(
+        _one_case(), ["P1"], np.random.default_rng(0), 3, empty=empty
+    )
+    assert blocks == []
+    assert any("truth delay" in e for e in empty)
+
+
+def test_a_simulation_with_no_seen_cases_gives_no_blocks():
+    # Long enough for cut-offs, but every case has its onset within the
+    # longest delay of the last report, so none is seen and T is
+    # undefined.
+    from nowcastfoundation.finetune.chronos import outbreak_blocks
+
+    counts = _counts_of(["P1"])
+    late = counts["reference_date"] >= "2026-05-21"
+    counts.loc[~late, "count"] = 0
+    empty: list[str] = []
+    blocks = outbreak_blocks(
+        counts, ["P1"], np.random.default_rng(0), 3, empty=empty
+    )
+    assert blocks == []
+    assert any("truth delay" in e for e in empty)
