@@ -5,6 +5,7 @@ import io
 import json
 import shutil
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -201,6 +202,7 @@ def test_model_rows_use_one_table_for_patch_deviations() -> None:
         "group",
         "members",
         "as_of",
+        "date",
         "log_mean",
         "log_sd",
         "ref_log_mean",
@@ -208,9 +210,12 @@ def test_model_rows_use_one_table_for_patch_deviations() -> None:
     ]
     nat = rows.iloc[0]
     assert nat["group"] == "national"
-    assert nat["log_mean"] == pytest.approx(rel.national_log_rt.mean())
+    assert nat["date"] == "2026-10-20"
+    # With a time series, the national row is its national Rt.
+    assert nat["log_mean"] == pytest.approx(np.log(1.109))
     ituri = rows.set_index("group").loc["Ituri"]
     assert ituri["members"] == "CD-IT"
+    assert ituri["log_mean"] == pytest.approx(np.log(1.043))
     # The reference is the time series' own national row at as_of.
     assert ituri["ref_log_mean"] == pytest.approx(np.log(1.109))
     width = np.log(1.459 / 0.78) / (2 * 1.6448536)
@@ -221,6 +226,50 @@ def test_model_rows_national_only() -> None:
     rows = bvd.model_rows(bvd.load_release(FIXTURES / "results-3086"))
     assert list(rows["group"]) == ["national"]
     assert rows["as_of"].iloc[0] == "2026-10-15"
+
+
+def _series(dates: list[str]) -> pd.DataFrame:
+    rows = []
+    for i, day in enumerate(dates):
+        for area, median in (("National", 1.0), ("Ituri", 1.2)):
+            rows.append((area, day, median + i / 10, 0.5, 2.0, "rt"))
+        rows.append(("Ituri", day, 5.0, 1.0, 9.0, "cases"))
+    return pd.DataFrame(
+        rows,
+        columns=["area", "date", "median", "lower_90", "upper_90", "series"],
+    )
+
+
+def test_rt_series_keeps_rt_rows_up_to_as_of() -> None:
+    ts = _series(["2026-10-01", "2026-10-02", "2026-10-03"])
+    out = bvd.rt_series(ts, "2026-10-02")
+    assert out["location"].tolist() == ["CD", "CD-IT"] * 2
+    assert out["date"].tolist() == ["2026-10-01"] * 2 + ["2026-10-02"] * 2
+    assert out["log_mean"].iloc[3] == pytest.approx(np.log(1.3))
+    assert out["log_sd"].iloc[0] == pytest.approx(np.log(4.0) / (2 * bvd.Z90))
+
+
+def test_series_rows_spread_each_group_over_the_series() -> None:
+    rel = bvd.load_release(FIXTURES / "results-3151")
+    series = bvd.rt_series(_series(["2026-10-19", "2026-10-20"]), rel.as_of)
+    rows = bvd.model_rows(replace(rel, rt_series=series))
+    nat = rows.loc[rows["group"] == "national"]
+    assert nat["date"].tolist() == ["2026-10-19", "2026-10-20"]
+    ituri = rows.loc[rows["group"] == "Ituri"]
+    assert ituri["log_mean"].tolist() == pytest.approx(np.log([1.2, 1.3]))
+    # Each day's reference is the national series of that day.
+    assert ituri["ref_log_mean"].tolist() == pytest.approx(np.log([1.0, 1.1]))
+    # A patch with no series of its own keeps its one estimate and the
+    # release's own reference.
+    tshopo = rows.loc[rows["group"] == "Tshopo"]
+    assert tshopo["date"].tolist() == ["2026-10-20"]
+    assert tshopo["ref_log_mean"].iloc[0] == pytest.approx(np.log(1.109))
+    # No series: one row per group, at as_of.
+    plain = bvd.model_rows(replace(rel, rt_series=None))
+    assert plain["group"].is_unique
+    assert plain["log_mean"].iloc[0] == pytest.approx(
+        rel.national_log_rt.mean()
+    )
 
 
 def test_releases_round_trip_through_the_cache(
@@ -482,3 +531,35 @@ def test_refresh_cache_records_the_limit_for_later_fits(
     rel = bvd.bvd_for_vintage("2026-10-24", tmp_path, download=offline)
     assert rel is not None
     assert rel.tag == "results-3151"
+
+
+def test_weekly_rt_quantiles_take_whole_weeks_as_log_normals() -> None:
+    # 2026-10-04 is a Sunday: one whole week to 2026-10-10, then a part
+    # week that is left out.
+    days = [f"2026-10-{d:02d}" for d in range(4, 13)]
+    series = bvd.rt_series(_series(days), "2026-10-12")
+    levels = [0.05, 0.5, 0.95]
+    out = bvd.weekly_rt_quantiles(series, levels)
+    assert set(out["target_end_date"]) == {"2026-10-10"}
+    assert sorted(set(out["location"])) == ["CD", "CD-IT"]
+    nat = out.loc[out["location"] == "CD"].set_index("output_type_id")
+    # The median is the geometric mean of the daily medians.
+    medians = 1.0 + np.arange(7) / 10
+    assert nat.loc[0.5, "value"] == pytest.approx(
+        np.exp(np.log(medians).mean())
+    )
+    # Every day's 90% interval is 0.5 to 2, so the week's has that width.
+    assert nat.loc[0.95, "value"] / nat.loc[0.05, "value"] == pytest.approx(4)
+
+
+def test_weekly_rt_quantiles_of_no_series_is_empty() -> None:
+    out = bvd.weekly_rt_quantiles(
+        bvd.rt_series(_series([]), "2026-10-12"), [0.5]
+    )
+    assert out.empty
+    assert list(out.columns) == [
+        "location",
+        "target_end_date",
+        "output_type_id",
+        "value",
+    ]

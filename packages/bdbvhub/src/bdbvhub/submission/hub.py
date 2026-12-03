@@ -7,6 +7,8 @@ and `value`.
 Every count row (`wk inc confirmed cases`) is one week of one sample
 trajectory. A renewal model also gives the optional `wk R_t` target as
 quantiles (`rt_table`) for the weeks the round takes (`rt_end_dates`).
+Weeks before a place's first fitted week take BVDOutbreakSize's Rt
+(`with_earlier_rt`), so the submission switches to the fit in one round.
 `forecast_date` is the day the PR is opened.
 A resubmission in the same week keeps the file on the hub's main branch
 unchanged and appends rows with one new `forecast_date`.
@@ -51,6 +53,7 @@ __all__ = [
     "run_date",
     "submission_path",
     "to_hub_table",
+    "with_earlier_rt",
     "write_model_metadata",
     "write_submission",
     "zones_need_not_sum",
@@ -508,6 +511,35 @@ def rt_table(
     return out.sort_values(
         ["location", "target_end_date", "output_type_id"]
     ).reset_index(drop=True)[list(HUB_COLUMNS)]
+
+
+def with_earlier_rt(rt: pd.DataFrame, earlier: pd.DataFrame) -> pd.DataFrame:
+    """Return a fit's Rt with another source's Rt for the weeks before it.
+
+    For each place, the weeks of `earlier` before the fit's first week for
+    that place are added; a place the fit has no Rt for takes every week
+    of `earlier`. From its first week on, a place's Rt is the fit's alone.
+
+    Parameters
+    ----------
+    rt : pandas.DataFrame
+        A fit's Rt quantiles: `location`, `target_end_date`,
+        `output_type_id` and `value`.
+    earlier : pandas.DataFrame
+        The other source's Rt quantiles, in the same columns and levels
+        (`nowcastrenewal.bvd.weekly_rt_quantiles`).
+
+    Returns
+    -------
+    pandas.DataFrame
+        `rt` with the earlier rows added.
+    """
+    rt = rt.astype({"target_end_date": str})
+    earlier = earlier.astype({"target_end_date": str})
+    first = rt.groupby("location")["target_end_date"].min()
+    start = earlier["location"].map(first)
+    keep = start.isna() | (earlier["target_end_date"] < start)
+    return pd.concat([earlier.loc[keep], rt], ignore_index=True)
 
 
 def write_submission(

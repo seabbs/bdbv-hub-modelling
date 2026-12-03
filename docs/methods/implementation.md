@@ -21,7 +21,7 @@ The model is configured by `ModelConfig`.
 | Known and imputed onsets | `BaseObservationProcess` with `temporal_pmf_rv` for the infection-to-onset pmf (the incubation period, a `CensoredPMF` with a random mean and SD), `NegativeBinomialNoise`, `compute_prop_already_reported` for the publication lag | `OnsetStreams`. |
 | Publication lag | None | A Dirichlet simplex fitted to consecutive releases by `ReleasePairLikelihood`. |
 | Delays of known-onset cases | None | `DirichletMultinomialNoise`, a noise model in the form of PyRenew's `CountNoise` for counts by delay given weekly totals. |
-| BVDOutbreakSize Rt | None | `RtPseudoObservation`, a `RandomVariable` the latent process calls, as it holds both $R$ and infections. |
+| BVDOutbreakSize weekly Rt | None | `RtPseudoObservation`, an inflated prior on each week's $R$, a `RandomVariable` the latent process calls, as it holds both $R$ and infections. |
 
 PyRenew pieces that give a different model, sample less well, or would only rename one line, are not used.
 

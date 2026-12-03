@@ -55,7 +55,7 @@ assert np.allclose(np.exp(log_p), pmf, atol=1e-6)
 ## Look up the model variants
 
 The hub models are variants of one configuration (`ModelConfig`).
-`renewalbvd` adds the BVDOutbreakSize reproduction numbers as a pseudo-observation.
+`renewalbvd` adds the BVDOutbreakSize weekly reproduction numbers as a prior with inflated SDs.
 
 ```python
 from nowcastrenewal.forecaster import VARIANTS, model_config

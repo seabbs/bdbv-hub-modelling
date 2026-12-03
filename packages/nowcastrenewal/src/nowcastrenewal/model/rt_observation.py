@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""External Rt estimates as a pseudo-observation of a latent Rt."""
+"""External Rt estimates as an inflated prior on a latent Rt."""
 
 from __future__ import annotations
 
@@ -42,23 +42,29 @@ def group_rt(rt: ArrayLike, weight: ArrayLike, members: ArrayLike) -> Array:
 
 
 class RtPseudoObservation(RandomVariable):
-    r"""External Rt estimates as a pseudo-observation with inflated SDs.
+    r"""External Rt estimates as an inflated prior on each week's Rt.
 
     For groups $G$ of provinces (the nation, or BVDOutbreakSize patches)
-    and the day $s_b$ of the external estimate, the model's group Rt is
-    infection weighted over the week of $s_b$,
+    and each week $w$ of the external Rt series, the model's group Rt is
+    infection weighted over that week,
 
-    $$R_G(s_b) = \frac{\sum_{p \in G} I_p R_p(s_b)}{\sum_{p \in G} I_p},$$
+    $$R_G(w) = \frac{\sum_{p \in G} I_p(w) R_p(w)}{\sum_{p \in G} I_p(w)},$$
 
-    and the summaries enter as
+    with $R_p(w)$ the geometric mean of a place's daily Rt over the
+    week and $I_p(w)$ its infections in the week. The renewal passes
+    effective Rt (Rt times the susceptible share), as external estimates
+    fit cases with no susceptible pool. The weekly summaries
+    enter as
 
-    $$\mu_N \sim N(\log R_N(s_b), \kappa \sigma_N), \qquad
-    d_k \sim N(\log R_k(s_b) - \log R_N(s_b), \kappa \tau_k).$$
+    $$\log R_N(w) \sim N(\mu_N(w), \kappa \sigma_N(w)), \qquad
+    \log R_k(w) - \log R_N(w) \sim N(d_k(w), \kappa \tau_k(w)).$$
 
     The SD inflation $\kappa \ge 1$ says how far we trust an external
     estimate built partly on the same data: its SDs are widened by
     $\kappa$. It is a power prior with tempering $1 / \kappa^2$. With
-    $\kappa = \infty$ nothing is added, so the model is unchanged.
+    $\kappa = \infty$ nothing is added, so the model is unchanged. A
+    term whose group has no infections in its week (a place not yet
+    seeded) is masked out, as the group has no Rt there.
     PyRenew routes only infections to observation processes, so this is
     a `RandomVariable` that the latent process calls, as it holds both
     Rt and infections. Its sites are `{name}_log_rt_model`,
@@ -69,13 +75,13 @@ class RtPseudoObservation(RandomVariable):
         self,
         name: str,
         sd_inflation: float,
-        day: int,
+        weeks: ArrayLike,
         groups: ArrayLike,
         values: ArrayLike,
         scales: ArrayLike,
         kinds: ArrayLike,
     ) -> None:
-        r"""Initialize the pseudo-observation.
+        r"""Initialize the inflated prior.
 
         Parameters
         ----------
@@ -83,10 +89,11 @@ class RtPseudoObservation(RandomVariable):
             Prefix for the sites.
         sd_inflation
             $\kappa$, at least 1; `math.inf` adds no term.
-        day
-            $s_b$ as a day index from the first data day.
+        weeks
+            Week of each term as an index from the first data week,
+            `(G,)`.
         groups
-            Boolean membership, `(G, P)`.
+            Boolean membership of each term, `(G, P)`.
         values
             Log-scale summaries, `(G,)`.
         scales
@@ -97,10 +104,11 @@ class RtPseudoObservation(RandomVariable):
         Raises
         ------
         ValueError
-            If `sd_inflation` is below 1 or NaN, `day` is negative, the
+            If `sd_inflation` is below 1 or NaN, a week is negative, the
             shapes do not match, a scale is not positive or a kind is not
             0 or 1.
         """
+        weeks = jnp.asarray(weeks, dtype=int)
         groups = jnp.asarray(groups, dtype=float)
         values = jnp.asarray(values, dtype=float)
         scales = jnp.asarray(scales, dtype=float)
@@ -109,14 +117,13 @@ class RtPseudoObservation(RandomVariable):
             raise ValueError(
                 f"sd_inflation must be at least 1, got {sd_inflation}."
             )
-        if int(day) < 0:
-            raise ValueError(f"day must be non-negative, got {day}.")
         if groups.ndim != 2:
             raise ValueError(
                 f"groups must have shape (G, P), got {groups.shape}."
             )
         n_groups = groups.shape[0]
         for label, x in (
+            ("weeks", weeks),
             ("values", values),
             ("scales", scales),
             ("kinds", kinds),
@@ -125,13 +132,16 @@ class RtPseudoObservation(RandomVariable):
                 raise ValueError(
                     f"{label} must have shape ({n_groups},), got {x.shape}."
                 )
+        if bool(jnp.any(weeks < 0)):
+            raise ValueError("weeks must be non-negative.")
         if bool(jnp.any(scales <= 0)):
             raise ValueError("scales must be positive.")
         if not bool(jnp.all((kinds == 0) | (kinds == 1))):
             raise ValueError("kinds must be 0 (national) or 1 (deviation).")
         super().__init__(name=name)
         self.sd_inflation = float(sd_inflation)
-        self.day = int(day)
+        self.weeks = weeks
+        self.n_weeks = int(weeks.max()) + 1 if n_groups else 0
         self.groups = groups
         self.values = values
         self.scales = scales
@@ -142,7 +152,7 @@ class RtPseudoObservation(RandomVariable):
         return (
             f"RtPseudoObservation(name={self.name!r}, "
             f"sd_inflation={self.sd_inflation}, "
-            f"day={self.day}, n_groups={self.groups.shape[0]})"
+            f"n_weeks={self.n_weeks}, n_terms={self.groups.shape[0]})"
         )
 
     def log_group_rt(
@@ -151,8 +161,8 @@ class RtPseudoObservation(RandomVariable):
         infections: Array,
         n_init: int,
         fractions: Array | None = None,
-    ) -> tuple[Array, Array]:
-        """Return log $R_G(s_b)$ for each group and for the nation.
+    ) -> tuple[Array, Array, Array]:
+        """Return log $R_G(w)$ of each term and the national log Rt.
 
         Infections are per resident, so the weights are scaled by the
         population `fractions` to be proportional to counts.
@@ -170,18 +180,31 @@ class RtPseudoObservation(RandomVariable):
 
         Returns
         -------
-        tuple[Array, Array]
-            `(G,)` group values and the national scalar.
+        tuple[Array, Array, Array]
+            `(G,)` group values, `(G,)` national values in each term's
+            week, and `(G,)` whether both have infections to weight by.
+            Terms with no infections take 0.
         """
-        week = n_init + 7 * (self.day // 7)
-        w = infections[week : week + 7].sum(axis=0)
+        days = slice(n_init, n_init + 7 * self.n_weeks)
+        n_places = rt.shape[-1]
+        log_r = jnp.log(rt[days]).reshape(self.n_weeks, 7, n_places)
+        r = jnp.exp(log_r.mean(axis=1))[self.weeks]
+        w = infections[days].reshape(self.n_weeks, 7, n_places).sum(axis=1)
         if fractions is not None:
             w = w * fractions
-        r = rt[n_init + self.day]
+        w = w[self.weeks]
+        w = jnp.where(w > 0, w, 0.0)
+        wr = w * r
 
-        group = jnp.log(group_rt(r, w, self.groups))
-        national = jnp.log(group_rt(r, w, jnp.ones((1, w.shape[-1]))))[0]
-        return group, national
+        num = (wr * self.groups).sum(axis=-1)
+        den = (w * self.groups).sum(axis=-1)
+        nat_num, nat_den = wr.sum(axis=-1), w.sum(axis=-1)
+        valid = (den > 0) & (nat_den > 0)
+        group = jnp.log(jnp.where(valid, num, 1.0) / jnp.where(valid, den, 1.0))
+        national = jnp.log(
+            jnp.where(valid, nat_num, 1.0) / jnp.where(valid, nat_den, 1.0)
+        )
+        return group, national, valid
 
     def sample(
         self,
@@ -191,7 +214,7 @@ class RtPseudoObservation(RandomVariable):
         fractions: Array | None = None,
         **kwargs: object,
     ) -> None:
-        """Add the pseudo-likelihood and record its diagnostics.
+        """Add the inflated prior and record its diagnostics.
 
         Parameters
         ----------
@@ -206,7 +229,9 @@ class RtPseudoObservation(RandomVariable):
         **kwargs
             Ignored, for the PyRenew interface.
         """
-        group, national = self.log_group_rt(rt, infections, n_init, fractions)
+        group, national, valid = self.log_group_rt(
+            rt, infections, n_init, fractions
+        )
         model = jnp.where(self.kinds == 0, group, group - national)
         numpyro.deterministic(f"{self.name}_log_rt_model", model)
         numpyro.deterministic(
@@ -215,6 +240,6 @@ class RtPseudoObservation(RandomVariable):
         if math.isfinite(self.sd_inflation):
             numpyro.sample(
                 f"{self.name}_rt_obs",
-                dist.Normal(model, self.sd_inflation * self.scales),
+                dist.Normal(model, self.sd_inflation * self.scales).mask(valid),
                 obs=self.values,
             )

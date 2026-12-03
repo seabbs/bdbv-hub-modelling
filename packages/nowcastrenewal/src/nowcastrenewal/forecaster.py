@@ -232,8 +232,8 @@ VARIANTS: Final[dict[str, Variant]] = {
         ),
         Variant(
             "renewalbvd",
-            "Zone renewal informed by BVDOutbreakSize Rt, as a "
-            "pseudo-observation with inflated SDs; provinces are zone sums.",
+            "Zone renewal informed by BVDOutbreakSize's weekly Rt, as a "
+            "prior with inflated SDs; provinces are zone sums.",
             base="BVD",
         ),
     )

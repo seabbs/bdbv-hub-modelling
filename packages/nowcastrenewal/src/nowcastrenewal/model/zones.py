@@ -582,7 +582,7 @@ def zone_bvd_inputs(
         return None
     out = dict(found[0])
     for part in found[1:]:
-        for key in ("groups", "values", "scales", "kinds"):
+        for key in ("weeks", "groups", "values", "scales", "kinds"):
             out[key] = np.concatenate([out[key], part[key]])
     return out
 
