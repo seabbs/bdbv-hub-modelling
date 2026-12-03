@@ -55,6 +55,7 @@ def test_parse_reads_the_segment_s_resume_options(tmp_path):
         train,
         f"{train}/n3200/state",
         3200,
+        None,
     )
     assert updaterun.resume_args(jobs[2]) is None
 
@@ -271,3 +272,138 @@ def test_check_refuses_a_candidate_that_retrains_a_checkpoint(
         "REFUSED: finished training job planned again"
         in capsys.readouterr().out
     )
+
+
+def _state(where: Path, done: int) -> Path:
+    where.mkdir(parents=True, exist_ok=True)
+    (where / "state.json").write_text(json.dumps({"done": done}))
+    return where
+
+
+def _prepare(train: Path, *args: str) -> str:
+    out = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "workflow" / "scripts" / "prepare_segment.py"),
+            str(train),
+            *args,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return out.stdout.strip()
+
+
+def test_resume_kind_reads_the_state_a_save_left_in_old(tmp_path):
+    prev = _state(tmp_path / "n3200" / "state", 3200)
+    _state(tmp_path / "state.old", 4000)
+    assert segments.resume_kind(tmp_path / "state", prev, 3200) == "kept"
+    assert updaterun._done(tmp_path / "state") == 4000
+
+
+def test_a_segment_whose_state_is_at_its_prefix_without_it_retrains(
+    tmp_path,
+):
+    train = tmp_path / "train"
+    prev = _state(train / "n3200" / "state", 3200)
+    _state(train / "state", 4800)
+    _state(train / "state.old", 4700)
+    args = ("--prev", str(prev), "--prev-n", "3200", "--n", "4800")
+    assert _prepare(train, *args, "--check") == "state: retrain"
+    assert updaterun._done(train / "state") == 4800
+    assert _prepare(train, *args) == "state: retrain"
+    assert updaterun._done(train / "state") == 3200
+    assert not (train / "state.old").exists()
+    # The unsaved state is kept aside, never deleted.
+    assert updaterun._done(train / "state.n4800-unsaved") == 4800
+    # The trainer then resumes from it as from any copied state.
+    assert _prepare(train, *args) == "state: kept"
+
+
+def test_the_first_segment_without_its_prefix_retrains_from_the_base(
+    tmp_path,
+):
+    train = tmp_path / "train"
+    _state(train / "state", 100)
+    assert _prepare(train, "--n", "100") == "state: retrain"
+    assert not (train / "state").exists()
+    assert updaterun._done(train / "state.n100-unsaved") == 100
+    assert _prepare(train, "--n", "100") == "state: base"
+
+
+def test_a_state_at_its_saved_prefix_is_kept(tmp_path):
+    train = tmp_path / "train"
+    prev = _state(train / "n3200" / "state", 3200)
+    _state(train / "state", 4800)
+    (train / "n4800").mkdir()
+    (train / "n4800" / "settings.json").write_text("{}")
+    args = ("--prev", str(prev), "--prev-n", "3200", "--n", "4800")
+    assert _prepare(train, *args) == "state: kept"
+    assert updaterun._done(train / "state") == 4800
+
+
+def test_a_second_unsaved_state_does_not_replace_the_first(tmp_path):
+    train = tmp_path / "train"
+    _state(train / "state", 100)
+    _prepare(train, "--n", "100")
+    _state(train / "state", 100)
+    _prepare(train, "--n", "100")
+    aside = sorted(p.name for p in train.glob("state.n100-unsaved*"))
+    assert aside == ["state.n100-unsaved", "state.n100-unsaved-2"]
+
+
+def test_resume_args_read_the_segment_s_own_prefix():
+    shell = (
+        "uv run python workflow/scripts/prepare_segment.py /r/train "
+        "--prev /r/train/n3200/state --prev-n 3200 --n 4800 2>&1 | tee"
+    )
+    job = updaterun.Job("train_segment", ("/r/train/n4800/settings.json",))
+    job = updaterun.Job(job.rule, job.outputs, shell=shell)
+    assert updaterun.resume_args(job) == (
+        "/r/train",
+        "/r/train/n3200/state",
+        3200,
+        4800,
+    )
+    first = updaterun.Job(
+        "train_segment",
+        shell="uv run python workflow/scripts/prepare_segment.py /r/train "
+        "  --n 100 2>&1",
+    )
+    assert updaterun.resume_args(first) == ("/r/train", None, None, 100)
+
+
+def test_a_segment_that_must_retrain_is_not_refused(tmp_path):
+    train = tmp_path / "train"
+    _state(train / "state", 4800)
+    shell = (
+        f"prepare_segment.py {train} --prev {train}/n3200/state "
+        "--prev-n 3200 --n 4800"
+    )
+    job = updaterun.Job("train_segment", (f"{train}/n4800/s",), shell=shell)
+    asked = []
+
+    def kind(*args):
+        asked.append(args)
+        return "retrain"
+
+    assert updaterun.restarts([job], kind) == []
+    assert asked == [(f"{train}/state", f"{train}/n3200/state", 3200, 4800)]
+
+
+def test_the_candidate_s_check_is_given_the_segment_s_prefix(tmp_path):
+    sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
+    import update_run
+
+    train = tmp_path / "train"
+    prev = _state(train / "n3200" / "state", 3200)
+    _state(train / "state", 4800)
+    kind = update_run.kind_at(ROOT)
+    assert kind(f"{train}/state", str(prev), 3200, 4800) == "retrain"
+    assert kind(f"{train}/state", str(prev), 3200) == "kept"
+
+
+def test_the_segment_rule_tells_prepare_segment_its_prefix():
+    text = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
+    assert "{params.prev_args} --n {wildcards.n}" in text

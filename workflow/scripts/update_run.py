@@ -99,11 +99,18 @@ def dry_run(where: Path, log: Path) -> tuple[int, str]:
 def kind_at(where: Path) -> updaterun.Kind:
     """Ask the candidate's code what a segment's resume would do."""
 
-    def kind(train_state: str, prev: str | None, prev_n: int | None) -> str:
+    def kind(
+        train_state: str,
+        prev: str | None,
+        prev_n: int | None,
+        n: int | None = None,
+    ) -> str:
         train = str(Path(train_state).parent)
         cmd = [sys.executable, "workflow/scripts/prepare_segment.py", train]
         if prev_n is not None:
             cmd += ["--prev", str(prev), "--prev-n", str(prev_n)]
+        if n is not None:
+            cmd += ["--n", str(n)]
         out = subprocess.run(
             [*cmd, "--check"], cwd=where, capture_output=True, text=True
         )

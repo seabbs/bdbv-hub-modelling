@@ -111,17 +111,40 @@ def batch_outbreaks(settings: Path | str) -> int:
     return len({r.split(",")[0] for r in rows if r.strip()})
 
 
-def _done(state: Path) -> int:
-    return int(json.loads((state / "state.json").read_text())["done"])
+def saved_state(state: Path) -> Path | None:
+    """Return the folder the trainer would load its state from, if any.
+
+    A save that stopped between its renames leaves the last state in
+    `.old` (`stream.save_state`), and the trainer loads it from there.
+    """
+    for where in (state, state.with_suffix(".old")):
+        if (where / "state.json").exists():
+            return where
+    return None
+
+
+def _done(state: Path) -> int | None:
+    where = saved_state(state)
+    if where is None:
+        return None
+    return int(json.loads((where / "state.json").read_text())["done"])
 
 
 def resume_kind(
-    run: Path | str, prev: Path | str | None, prev_n: int | None
+    run: Path | str,
+    prev: Path | str | None,
+    prev_n: int | None,
+    n: int | None = None,
 ) -> str:
     """Return what `resume_state` would do, changing nothing.
 
     "base" (first segment), "kept" (the run's own state has reached
-    `prev_n`) or "copied" (the state kept with that prefix replaces it).
+    `prev_n`), "copied" (the state kept with that prefix replaces it) or
+    "retrain". A segment retrains when its state has reached its own
+    prefix `n` but checkpoint n is missing, as when the trainer stopped
+    after its last save but before Snakemake recorded the job. That state
+    cannot make the checkpoint again, so the segment resumes from the
+    prefix before, or from the base model.
 
     Raises
     ------
@@ -129,20 +152,55 @@ def resume_kind(
         If there is no state at or past the prefix before.
     """
     run = Path(run)
+    done = _done(run)
+    saved = n is not None and (run.parent / f"n{n}" / "settings.json").exists()
+    if n is not None and done is not None and done >= n and not saved:
+        _check_prev(run, prev, prev_n)
+        return "retrain"
     if prev_n is None:
         return "base"
-    if (run / "state.json").exists() and _done(run) >= prev_n:
+    if done is not None and done >= prev_n:
         return "kept"
+    _check_prev(run, prev, prev_n)
+    return "copied"
+
+
+def _check_prev(run: Path, prev: Path | str | None, prev_n: int | None) -> None:
+    if prev_n is None:
+        return
     if prev is None or not (Path(prev) / "state.json").exists():
         raise ValueError(
             f"no state at or past n{prev_n} to resume from: neither {run} "
             f"nor {prev}"
         )
-    return "copied"
+
+
+def set_aside(run: Path, n: int) -> Path:
+    """Move a state that cannot make checkpoint n beside the run's folder.
+
+    It goes to `state.n<N>-unsaved` (then `-2`, `-3`, ...), never
+    deleted, with any `.old` left by an interrupted save.
+    """
+    aside = run.with_name(f"{run.name}.n{n}-unsaved")
+    i = 1
+    while aside.exists():
+        i += 1
+        aside = run.with_name(f"{run.name}.n{n}-unsaved-{i}")
+    old = run.with_suffix(".old")
+    if run.exists():
+        run.rename(aside)
+        if old.exists():
+            old.rename(aside / "old")
+    elif old.exists():
+        old.rename(aside)
+    return aside
 
 
 def resume_state(
-    run: Path | str, prev: Path | str | None, prev_n: int | None
+    run: Path | str,
+    prev: Path | str | None,
+    prev_n: int | None,
+    n: int | None = None,
 ) -> str:
     """Put the state a segment resumes from in the trainer's `run` folder.
 
@@ -150,24 +208,33 @@ def resume_state(
     has reached the prefix before, `prev_n`, as a segment that stopped
     part way, or a live run whose checkpoints kept no state, resumes
     from its own saves. Otherwise the state kept with that prefix
-    (`prev`, `n<P>/state`) is copied in.
+    (`prev`, `n<P>/state`) is copied in. A state at the segment's own
+    prefix `n` without checkpoint n is set aside (`set_aside`) and the
+    segment retrains from the prefix before, or from the base model.
 
     Returns
     -------
     str
-        "base" (first segment), "kept" or "copied".
+        "base" (first segment), "kept", "copied" or "retrain".
 
     Raises
     ------
     ValueError
         If there is no state at or past the prefix before.
     """
-    kind = resume_kind(run, prev, prev_n)
-    if kind != "copied":
+    run = Path(run)
+    kind = resume_kind(run, prev, prev_n, n)
+    if kind in ("base", "kept"):
         return kind
+    if kind == "retrain":
+        assert n is not None
+        set_aside(run, n)
+        if prev_n is None:
+            return kind
     shutil.rmtree(run, ignore_errors=True)
+    shutil.rmtree(run.with_suffix(".old"), ignore_errors=True)
     shutil.copytree(prev, run)
-    return "copied"
+    return kind
 
 
 def reachable(n: int, seeds: Sequence[int], kept: Callable[[int], int]) -> bool:
