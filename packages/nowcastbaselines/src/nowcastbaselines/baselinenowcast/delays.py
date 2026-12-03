@@ -14,6 +14,7 @@ below `MIN_LEVEL` cases a week.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
@@ -41,6 +42,7 @@ __all__ = [
     "DelayFit",
     "NoDelayPair",
     "Settings",
+    "ancestor_sums",
     "apply_delay",
     "delay_sums",
     "estimate_and_apply_delay",
@@ -387,7 +389,12 @@ def pair_sums(
     return np.asarray(num)[:, : pairs.size], np.asarray(den)[:, : pairs.size]
 
 
-def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
+def log_factors(
+    num: Any,
+    den: Any,
+    gaps: Any,
+    parents: Sequence[tuple[Any, Any]] = (),
+) -> np.ndarray:
     r"""Daily log development factors shared by all pairs (extension E1).
 
     A day of age $a$ at release $r$ is age $a + s$ at release $r + 1$,
@@ -401,6 +408,12 @@ def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
     weighted by $\sum \mathrm{den}$, and $g \ge 0$ is the
     non-negative least squares fit.
     With a gap of 1 only, $g(a)$ is the log of the chain ladder factor.
+    A gap and age whose $\sum \mathrm{den}$ is 0 but whose
+    $\sum \mathrm{num}$ is not has no ratio of its own.
+    It takes the ratio of the same gap and age in the first of
+    ``parents`` whose sum there is above 0, weighted by the denominator
+    that ratio implies, $\sum \mathrm{num}$ over the ratio.
+    With no such parent it gives no equation.
 
     Parameters
     ----------
@@ -408,6 +421,10 @@ def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
         ``(n_loc, n_pair, max_delay)``, from `pair_sums`.
     gaps : array_like of int
         Each pair's gap in days.
+    parents : sequence of tuple of array_like
+        ``(num, den)`` of each place's parent, then grandparent and so
+        on, each the shape of ``num``: their pooled pair sums, or 0
+        where a place has no ancestor at that depth.
 
     Returns
     -------
@@ -421,6 +438,18 @@ def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
     member = (gaps[:, None] == uniq[None, :]).astype(float)
     n_sum = np.einsum("lpa,ps->lsa", num, member)
     d_sum = np.einsum("lpa,ps->lsa", den, member)
+    # A cell shown as 0 that gained cases takes its nearest ancestor's
+    # ratio, as the denominator that ratio implies for its own cases.
+    ratio = np.ones_like(n_sum)
+    lost = (d_sum == 0) & (n_sum > 0)
+    for p_num, p_den in parents:
+        pn = np.einsum("lpa,ps->lsa", np.asarray(p_num, float), member)
+        pd_ = np.einsum("lpa,ps->lsa", np.asarray(p_den, float), member)
+        take = lost & (pd_ > 0) & (pn > 0)
+        ratio = np.where(take, pn / np.where(take, pd_, 1), ratio)
+        lost &= ~take
+    borrowed = (d_sum == 0) & (n_sum > 0) & ~lost
+    d_sum = np.where(borrowed, n_sum / ratio, d_sum)
     age = np.arange(d)
     j = np.arange(d)[None, None, :]
     lo = age[None, :, None]
@@ -702,6 +731,35 @@ def delay_sums(
     return pairs, np.asarray(num), np.asarray(den), gaps
 
 
+def ancestor_sums(
+    parent: np.ndarray, num: np.ndarray, den: np.ndarray
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Return each place's ancestors' pooled pair sums, nearest first.
+
+    Parameters
+    ----------
+    parent : numpy.ndarray
+        Index of each place's parent, or -1, `[L]`.
+    num, den : numpy.ndarray
+        Each place's pooled pair sums, `[L, P, D]`.
+
+    Returns
+    -------
+    list of tuple of numpy.ndarray
+        For depth 1 (the parent), 2 and on, `(num, den)` of each place's
+        ancestor at that depth, `[L, P, D]`, and 0 where it has none.
+    """
+    parent = np.asarray(parent, dtype=int)
+    out: list[tuple[np.ndarray, np.ndarray]] = []
+    up = parent.copy()
+    while (up >= 0).any():
+        has = (up >= 0)[:, None, None]
+        idx = np.clip(up, 0, None)
+        out.append((np.where(has, num[idx], 0.0), np.where(has, den[idx], 0.0)))
+        up = np.where(up >= 0, parent[idx], -1)
+    return out
+
+
 def fit_delay(
     snap: SnapshotArrays, r: int, settings: Settings, longer: bool = False
 ) -> DelayFit | None:
@@ -730,12 +788,13 @@ def fit_delay(
     pairs, num, den, gaps = sums
     level = levels(snap, r, settings)
     pool = pool_matrix(level, snap.parent, settings.min_level)
-    own_g = log_factors(num, den, gaps)
-    pooled_g = log_factors(
+    pooled = (
         np.einsum("nm,mpa->npa", pool, num),
         np.einsum("nm,mpa->npa", pool, den),
-        gaps,
     )
+    parents = ancestor_sums(snap.parent, *pooled)
+    own_g = log_factors(num, den, gaps, parents)
+    pooled_g = log_factors(*pooled, gaps, parents)
     source = source_index(level, snap.parent, min_level=settings.min_level)
     g = np.concatenate([own_g, pooled_g])[source]
     own = np.broadcast_to((source == np.arange(level.size))[:, None], g.shape)

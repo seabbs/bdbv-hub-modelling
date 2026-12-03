@@ -94,13 +94,13 @@ def test_10_24_point_nowcasts_use_one_daily_delay(origin24) -> None:
 
 def test_provinces_use_own_delay_with_10_cases_a_week(origin24) -> None:
     assert _weeks(origin24, "CD-IT") == pytest.approx(
-        [206.7, 181.3, 282.6, 253.1], abs=0.06
+        [210.8, 181.3, 282.6, 253.1], abs=0.06
     )
     assert _weeks(origin24, "CD-NK") == pytest.approx(
-        [105.7, 149.5, 154.6, 214.2], abs=0.06
+        [107.6, 149.5, 154.6, 214.2], abs=0.06
     )
     assert _weeks(origin24, "CD-HU") == pytest.approx(
-        [10.3, 33.0, 26.5, 29.7], abs=0.06
+        [14.3, 33.0, 26.5, 29.7], abs=0.06
     )
 
 
@@ -198,12 +198,14 @@ def test_a_delay_is_own_with_10_cases_a_week_else_the_pooled_parents(
     gaps = snap.cut[fit.pairs[:, 1]] - snap.cut[fit.pairs[:, 0]]
     level = levels(snap, 3, settings)
     pool = pool_matrix(level, snap.parent)
-    own_g = log_factors(num, den, gaps)
-    pooled_g = log_factors(
+    pooled = (
         np.einsum("nm,mpa->npa", pool, num),
         np.einsum("nm,mpa->npa", pool, den),
-        gaps,
     )
+    # A cell shown as 0 takes the ratio of its parent's pooled sums.
+    parents = delays.ancestor_sums(snap.parent, *pooled)
+    own_g = log_factors(num, den, gaps, parents)
+    pooled_g = log_factors(*pooled, gaps, parents)
     # The same rule as the walk spread: own with 10 cases a week, else
     # the pooled estimate of the nearest parent that has them.
     src = source_index(level, snap.parent)

@@ -535,6 +535,7 @@ $$
 summed over pairs of gap $s$ and days $t$ of age $x$ at $r$.
 
 - $\Delta_p$ is the non-negative least squares fit of these equations, weighted by their denominators.
+- A gap and age whose denominator is 0 but whose numerator is not takes the ratio of the same gap and age in its parent's pooled counts, or the next ancestor's where that is also 0, weighted by the denominator that ratio implies.
 - With gaps of one day only, $\exp \Delta_p(x)$ is baselinenowcast's chain-ladder factor.
 - As in baselinenowcast, only onset days within $1.5 D$ of the cut-off contribute, and a downward revision is taken from the day's earlier increments.
 - The growth from age $a$ to final is $\Gamma_p(a) = \exp \sum_{j=a}^{D-1} \Delta_p(j)$, and $1 / \Gamma_p(a)$ is the share reported.
