@@ -418,7 +418,7 @@ Each unit caches one file per date and resumes from it.
 
 <details><summary>Rules</summary>
 
-- `release_list`: the repository's releases, the only rule that reads the network.
+- `release_list`: the repository's releases, over plain HTTPS with no login (`flowlib.releases`), the only rule that reads the network.
   `task workflow:score` and each tick run it first, in a run of its own.
   The checkpoints scored come from `published_from`, or `score.labels`.
 - `score_germany`, `score_release`: the `nowcastgermany.checkpoint` units for each checkpoint and the references, newest first.
@@ -673,7 +673,6 @@ SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml   # a copy of workflow/profiles
 DEVICE=cuda
 FORECAST_DEVICE=cpu
 HF_HOME=$HOME/hf
-TARGETS="simulate finetune"
 ```
 
 Then, from the laptop, at a pushed commit:

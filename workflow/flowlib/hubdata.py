@@ -35,7 +35,10 @@ touched the delay data, and a few more)."""
 Opener = Callable[..., Any]
 
 
-def _get(url: str, token: str | None, opener: Opener) -> Any:
+def get_json(
+    url: str, token: str | None, opener: Opener = urllib.request.urlopen
+) -> Any:
+    """Return a GitHub API answer, with `token` if one is given."""
     headers = {
         "User-Agent": "bdbv-hub-modelling",
         "Accept": "application/vnd.github+json",
@@ -51,14 +54,16 @@ def head(
     token: str | None = None, opener: Opener = urllib.request.urlopen
 ) -> str:
     """Return the hub's data commit: the last to change its target data."""
-    return str(_get(HEAD_URL, token, opener)[0]["sha"])
+    return str(get_json(HEAD_URL, token, opener)[0]["sha"])
 
 
 def reads_left(
     token: str | None = None, opener: Opener = urllib.request.urlopen
 ) -> int:
     """Return the GitHub API reads left this hour."""
-    return int(_get(RATE_URL, token, opener)["resources"]["core"]["remaining"])
+    return int(
+        get_json(RATE_URL, token, opener)["resources"]["core"]["remaining"]
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

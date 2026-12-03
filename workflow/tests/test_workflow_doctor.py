@@ -120,16 +120,6 @@ def test_an_unreadable_partitions_file_fails_with_the_reader_s_error():
     assert "bad yaml" in checks[0].detail
 
 
-def test_the_score_target_needs_a_gh_login():
-    with_score = {**SLURM, "TARGETS": "simulate finetune score"}
-    got = doctor.check_score_target(with_score, logged_in=False)
-    assert got.status == doctor.WARN
-    assert "gh auth login" in got.fix
-    assert doctor.check_score_target(SLURM, logged_in=False).status == (
-        doctor.OK
-    )
-
-
 def test_a_taken_dashboard_port_warns_with_a_free_one(tmp_path):
     taken = socket.socket()
     taken.bind(("127.0.0.1", 0))
