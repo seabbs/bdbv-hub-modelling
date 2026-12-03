@@ -79,6 +79,7 @@ SHARED_FACTORS = (
     "mixing",
     "strata_link",
     "observation",
+    "regions",
 )
 """The design factors an independent outbreak's strata share: its own."""
 
@@ -230,6 +231,9 @@ class _Batch:
         ]
         values["stratum_location"] = [labels[s] for s in active]
         values["quiet_places"] = sorted(quiet)
+        # The outbreak's regions, not its first stratum's one.
+        values["n_regions"] = shared["n_regions"]
+        values["place_region"] = shared["place_region"]
         own: dict[str, Any] = {}
         for k in stratum_factors(design):
             levels = [d[k] for d in designs]
