@@ -72,9 +72,17 @@ def wait_for_room(state: Path, jid: str, rec: dict) -> str:
         time.sleep(poll)
 
 
-def rsync(src: str, dst: str, missing_ok: bool = False) -> int:
-    """Copy one file or folder; return rsync's exit code."""
+def rsync(
+    src: str, dst: str, missing_ok: bool = False, follow: bool = False
+) -> int:
+    """Copy one file or folder; return rsync's exit code.
+
+    With `follow`, a symbolic link is copied as the file it points to,
+    as a job's inputs are (a run's batches link to its round's).
+    """
     cmd = ["rsync", "-a", "-e", " ".join(compute.SSH)]
+    if follow:
+        cmd.append("--copy-links")
     if missing_ok:
         cmd.extend(compute.RSYNC_FLAGS)
     return subprocess.run([*cmd, src, dst]).returncode
@@ -132,7 +140,7 @@ def elsewhere(cfg: dict, worker: compute.Worker, rec: dict) -> int:
         src, dst = path, at(path)
         if Path(path).is_dir():
             src, dst = path.rstrip("/") + "/", dst.rstrip("/") + "/"
-        if rsync(src, addr(dst)):
+        if rsync(src, addr(dst), follow=True):
             say(f"cannot push {path} to {worker.name}")
             return 1
     env = compute.job_env(cfg, worker)
