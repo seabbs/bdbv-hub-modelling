@@ -431,6 +431,8 @@ The layouts of the training blocks and their shares.
 - In outbreaks with more than one stratum, 20% of the blocks hold the country alone.
 - Outbreaks with a single stratum give only blocks of the country.
 - The other blocks hold the whole system, which is the country, every group total, every age group total across places and every leaf.
+- In outbreaks of places by ages, 20% of these blocks hold the margins instead: the country, each place's total and each age group's total, without the place-by-age leaves.
+- The margins are two breakdowns that each sum to the country, as Germany's states and national age groups are.
 - Where a block holds the country and its places, half have a country equal to the sum of its places and half above it (with cases not assigned to a place).
 - Non-summing parents apply only where a block holds both the country and its places.
 - @tbl-block-combinations gives the realised share of each combination.

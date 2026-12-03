@@ -34,15 +34,19 @@ def test_univariate_blocks_are_about_their_share():
             "leaves": {"leaf"},
             "national": {"national"},
             "single": {"leaf"},
+            "margins": {"national", "intermediate"},
         }[mix]
         assert levels == expected
         mixes.append(mix)
     univariate = sum(m in ("national", "single") for m in mixes) / len(mixes)
     assert finetune_chronos.UNIVARIATE_SHARE == 0.2
     assert abs(univariate - 0.2) < 0.03
-    # The multivariate mixes share the rest about evenly.
+    # Margins take a share of the rest; the other multivariate mixes share
+    # what is left about evenly.
+    margins = mixes.count("margins") / len(mixes)
+    assert 0 < margins < 0.8 * finetune_chronos.MARGINS_SHARE + 0.03
     for m in ("all_levels", "leaves_national", "leaves"):
-        assert abs(mixes.count(m) / len(mixes) - 0.8 / 3) < 0.04
+        assert abs(mixes.count(m) / len(mixes) - (0.8 - margins) / 3) < 0.04
 
 
 def test_flat_strata_have_no_intermediate_level():
