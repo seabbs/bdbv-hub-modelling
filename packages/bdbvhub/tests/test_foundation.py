@@ -27,12 +27,12 @@ from nowcasteval.backtest import BacktestConfig
 from nowcasteval.labels import base_model
 from nowcastfoundation import forecaster as foundation
 from nowcastfoundation.forecaster import (
-    BLOCK_LIMIT,
     LAYOUTS,
     MAX_LAG,
     SOURCES,
     FoundationModel,
     chronos_sampler,
+    configured_block_limit,
     hub_triangle,
 )
 from nowcastutils import base
@@ -1318,7 +1318,7 @@ def test_a_release_under_the_limit_is_one_block_of_every_place(
     # the block is within the limit.
     places = {NATIONAL, *task.locations, *_zones(task)}
     registered = get_model(name)
-    assert registered.block_limit == BLOCK_LIMIT
+    assert registered.resolved_block_limit() == configured_block_limit()
     per = 2 + registered.lag_count(task) * (name == "foundation_zeroshot")
     store: list = []
     model = dataclasses.replace(

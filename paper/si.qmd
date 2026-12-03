@@ -858,6 +858,7 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 - Each place has a count row, a 7-day row and 43 lag series (lags 0 to 42 days), 45 series in all, so the block holds 24,570 series.
 - This is far over the block limit of 1,000 series, so the block is cut into views as a simulated system is (Fitting in GPU memory).
 - The country and its provinces hold 1,215 series, so the country is a view of its own.
+- A fine-tuned checkpoint forecasts with the block limit it was trained with, so with a limit of 1,215 series or more the country and its provinces share one view.
 - Each province with up to 21 of its zones is a view, and a province with more zones has several, 35 province views in all.
 - The country's view forecasts the country, each province's first view forecasts the province, and each view forecasts its zones, so every place is forecast once.
 - The complete layout has 2 series a place, 1,092 in all, so its views are the country with its provinces and each province with all its zones.

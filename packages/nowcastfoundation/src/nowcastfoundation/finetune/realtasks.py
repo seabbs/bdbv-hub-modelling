@@ -28,7 +28,6 @@ from typing import Any
 import numpy as np
 
 import nowcastfoundation.finetune as finetune
-from nowcastfoundation import forecaster
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.forecaster import (
     FROM_DATA,
@@ -57,9 +56,9 @@ def lag_jitter() -> tuple[float, float]:
     return float(raw["share"]), float(raw["sd"])
 
 
-BLOCK_LIMIT = forecaster.BLOCK_LIMIT
+BLOCK_LIMIT = 1000
 """Most series in a block: the workflow's `finetune.block_limit`, over
-which the model cuts a block into views, as its forecasts do."""
+which the model cuts a block into views."""
 
 
 def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:

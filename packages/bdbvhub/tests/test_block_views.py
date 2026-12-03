@@ -82,21 +82,70 @@ def test_a_flat_block_is_the_country_and_chunks_under_it():
     assert block_views(places, 6) == [(places, places)]
 
 
-def test_the_forecast_block_limit_is_the_workflow_s():
-    import yaml
+def test_zero_shot_forecasts_with_the_workflow_s_block_limit(monkeypatch):
+    from nowcastfoundation.finetune.chronos import workflow_finetune
+    from nowcastfoundation.forecaster import BLOCK_LIMIT_ENV
 
-    from nowcastfoundation.finetune.chronos import ROOT
-    from nowcastfoundation.forecaster import BLOCK_LIMIT
+    monkeypatch.delenv(BLOCK_LIMIT_ENV, raising=False)
+    model = FoundationModel("x", "daily", "ragged")
+    assert model.block_limit is None
+    assert model.resolved_block_limit() == workflow_finetune("block_limit")
 
-    config = yaml.safe_load((ROOT / "workflow/config.yaml").read_text())
-    assert config["finetune"]["block_limit"] == BLOCK_LIMIT
 
-
-def test_the_environment_sets_the_block_limit(monkeypatch):
+def test_the_environment_sets_the_zero_shot_block_limit(monkeypatch):
     from nowcastfoundation.forecaster import BLOCK_LIMIT_ENV
 
     monkeypatch.setenv(BLOCK_LIMIT_ENV, "4000")
-    assert FoundationModel("x", "daily", "ragged").block_limit == 4000
+    model = FoundationModel("x", "daily", "ragged")
+    assert model.resolved_block_limit() == 4000
+
+
+def test_an_auto_block_limit_is_resolved_for_the_machine(monkeypatch):
+    from nowcastfoundation.finetune import chronos as ft
+    from nowcastfoundation.forecaster import (
+        BLOCK_LIMIT_ENV,
+        configured_block_limit,
+    )
+
+    monkeypatch.delenv(BLOCK_LIMIT_ENV, raising=False)
+    monkeypatch.setattr(ft, "workflow_finetune", lambda _key: "auto")
+    monkeypatch.delattr(ft, "resolve_block_limit", raising=False)
+    with pytest.raises(ValueError, match="resolve_block_limit"):
+        configured_block_limit()
+    monkeypatch.setattr(ft, "resolve_block_limit", lambda _v: 2500, False)
+    assert configured_block_limit() == 2500
+
+
+def _segment(tmp_path, settings):
+    import json
+
+    adapter = tmp_path / "train" / "n1000" / "finetuned-ckpt"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter_config.json").write_text("{}")
+    (adapter / "adapter_model.safetensors").write_bytes(b"weights")
+    (adapter.parent / "settings.json").write_text(json.dumps(settings))
+    return adapter.parent
+
+
+def test_a_checkpoint_forecasts_with_the_block_limit_it_trained_with(
+    tmp_path, monkeypatch
+):
+    from nowcastfoundation.forecaster import (
+        BLOCK_LIMIT_ENV,
+        configured_block_limit,
+        local_checkpoint,
+    )
+
+    monkeypatch.setenv(BLOCK_LIMIT_ENV, "4000")
+    trained = local_checkpoint(
+        _segment(tmp_path / "a", {"hash": "a", "block_limit": 1215})
+    )
+    model = FoundationModel("x", "daily", "ragged", trained)
+    assert model.resolved_block_limit() == 1215
+    # A checkpoint trained with no limit forecasts with the configured one.
+    untrained = local_checkpoint(_segment(tmp_path / "b", {"hash": "b"}))
+    model = FoundationModel("x", "daily", "ragged", untrained)
+    assert model.resolved_block_limit() == configured_block_limit() == 4000
 
 
 def _own_sampler(seen):
