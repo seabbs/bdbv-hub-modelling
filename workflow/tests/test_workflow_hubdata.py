@@ -43,9 +43,11 @@ def test_the_reads_left_this_hour_come_from_the_rate_limit():
 
 def test_no_rule_needs_gh_for_the_hub_data():
     # Neither a login nor gh on the cluster: the head and the data come
-    # over plain HTTPS, with GITHUB_TOKEN if one is set.
+    # over plain HTTPS. A token, from GITHUB_TOKEN or a logged-in gh where
+    # there is one, only raises GitHub's limit; none is needed.
     text = (ROOT / "workflow" / "rules" / "report.smk").read_text()
     for rule in ("hub_head", "hub_data"):
         body = re.search(rf"rule {rule}:\n(.*?)\n\n\n", text, re.S)[1]
         assert "gh api" not in body, rule
-        assert "gh auth" not in body, rule
+        assert "gh auth token 2>/dev/null" in body, rule
+        assert "hubdata.py head" in body or rule == "hub_data", rule
