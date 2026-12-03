@@ -14,6 +14,7 @@ def loaded(monkeypatch):
     import chronos
 
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation import group_attention
 
     seen: dict[str, Any] = {}
 
@@ -27,7 +28,7 @@ def loaded(monkeypatch):
 
     monkeypatch.setattr(chronos, "Chronos2Pipeline", Pipeline)
     monkeypatch.setattr(
-        foundation.group_attention,
+        group_attention,
         "install",
         lambda model: seen.setdefault("installed", model),
     )
