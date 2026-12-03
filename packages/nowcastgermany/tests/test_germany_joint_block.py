@@ -159,3 +159,28 @@ def test_the_7_day_nowcast_of_germany_is_its_own(
     # to Germany: its nowcast is near theirs, not theirs and the states'.
     ratio = germany[have] / context[ages].sum(axis=0)[have]
     assert 0.9 < np.median(ratio) < 1.1
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("torch") is None, reason="needs torch"
+)
+def test_the_joint_block_has_training_s_block_limit(
+    triangle: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Over the limit the block is cut into views, as training cuts it.
+    from nowcastfoundation.finetune import realtasks
+
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: _Pipeline())
+    monkeypatch.delenv(foundation.BLOCK_LIMIT_ENV, raising=False)
+    limits = []
+    real = de.forecast_quantiles
+
+    def record(model, task, *args, **kwargs):
+        limits.append(model.block_limit)
+        return real(model, task, *args, **kwargs)
+
+    monkeypatch.setattr(de, "forecast_quantiles", record)
+    de.germany_forecasts(
+        ["foundation_zeroshot"], triangle, [DATE], 20, 1, horizons=HORIZONS
+    )
+    assert limits == [realtasks.BLOCK_LIMIT]
