@@ -11,6 +11,7 @@ printshellcmds: true
 keep-going: true
 # A job that runs out of memory runs again with twice its memory
 # (flowlib.memory: each rule's mem_mb doubles with the attempt).
+# This doesn't hold for the simulations
 retries: 2
 # A shared filesystem shows a node's outputs late.
 latency-wait: 120
@@ -20,7 +21,7 @@ set-threads:
 set-resources:
   # A batch is run by count elsewhere and claims no memory there; a
   # Slurm job must, or it gets the whole node or the partition default.
-  - simulate_batch:mem_mb=4096
+  - simulate_batch:mem_mb=8192
   - simulate_batch:runtime=120
   - train_segment:runtime=720
   # The forecasting units load Chronos-2 and score a block of tasks; their
