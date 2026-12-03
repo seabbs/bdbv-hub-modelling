@@ -692,6 +692,13 @@ Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has j
 
 ### What runs where
 
+On the LSHTM cluster (14 CPU nodes of 20 to 64 cores and 320 GB to 1 TB, and one GPU node with two A40s of 48 GB):
+
+- Simulation batches go 16 to a job and scoring shards 4 to a job, on the CPU nodes; the plugin keeps CPU jobs off the GPU partition while a CPU partition fits them.
+- Only the trainers (and evaluation with `FORECAST_DEVICE=cuda`) take a GPU: one A40 each, so two runs in `train_runs` train at once, each with its 8 cores on the GPU node; cutting runs in the trainer's own job.
+- Precision `auto` picks bf16 on the A40s (compute capability 8.6).
+- `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
+
 The login node checks the code with git once per submit and passes the commit to the controller and every job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from it.
 The hub's data and the German triangle are fetched on the login node over HTTPS with no login (`task workflow:fetch`); every job running Chronos-2 reads it from `HF_HOME`.
 The nodes need neither git, gh, a GitHub login nor the internet.
