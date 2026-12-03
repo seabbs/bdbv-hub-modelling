@@ -35,7 +35,14 @@ if __package__ in (None, ""):
 
 from flowlib import hubdata
 
-API = "https://api.github.com/repos"
+API_ENV = "BDBV_GITHUB_API"
+"""The GitHub API's base, if not GitHub's own (a test's file:// folder)."""
+
+
+def _api() -> str:
+    return os.environ.get(API_ENV, "https://api.github.com") + "/repos"
+
+
 LIMIT = 500
 """The most releases listed, as the workflow listed them with gh."""
 
@@ -106,7 +113,7 @@ def release_seeds(
 
     None for a round not released yet, or when GitHub does not answer.
     """
-    url = f"{API}/{repo}/releases/tags/sims-r{round_}"
+    url = f"{_api()}/{repo}/releases/tags/sims-r{round_}"
     try:
         found = hubdata.get_json(url, token or _token(), opener)
     except (urllib.error.URLError, OSError, ValueError):
@@ -128,7 +135,7 @@ def listing(
     rows: list[dict[str, str]] = []
     page = 1
     while len(rows) < limit:
-        url = f"{API}/{repo}/releases?per_page=100&page={page}"
+        url = f"{_api()}/{repo}/releases?per_page=100&page={page}"
         got = hubdata.get_json(url, token or _token(), opener)
         rows += [
             {

@@ -74,6 +74,12 @@ def dry_run(tmp_path, *targets, config=None, extra=(), quiet=True, dry=True):
             "HOME": str(tmp_path),
             "LOCAL_CONFIG": str(local),
             "MPLCONFIGDIR": MPLCONFIGDIR,
+            # A stand-in GitHub API, where a test made one (`_released`).
+            **(
+                {"BDBV_GITHUB_API": f"file://{tmp_path}/api"}
+                if (tmp_path / "api").is_dir()
+                else {}
+            ),
         },
         capture_output=True,
         text=True,
@@ -505,27 +511,20 @@ RELEASE = {**FT, "finetune": {**FT["finetune"], "sims_from": "release"}}
 
 
 def _released(tmp_path, seeds):
-    """Release `seeds`: a stand-in `gh` lists them as sims-r<N> assets."""
-    bin_ = tmp_path / "bin"
-    bin_.mkdir(exist_ok=True)
+    """Release `seeds`: a stand-in GitHub API (file://, `dry_run`) lists
+    them as sims-r<N> assets; another round is not found."""
+    repo = yaml.safe_load(CONFIG.read_text())["simulate"]["repo"]
+    tags = tmp_path / "api" / "repos" / repo / "releases" / "tags"
+    tags.mkdir(parents=True, exist_ok=True)
     rounds = {}
     for s in seeds:
         rounds.setdefault((s - 30000) // 100, []).append(s)
     for r, got in rounds.items():
         names = [f"counts-{s}.csv.gz" for s in got]
         names += [f"settings-{s}.csv" for s in got]
-        (tmp_path / f"sims-r{r}.json").write_text(
+        (tags / f"sims-r{r}").write_text(
             json.dumps({"assets": [{"name": n} for n in names]})
         )
-    gh = bin_ / "gh"
-    # `gh release view sims-r<N> ...`: the round's assets, or not found.
-    gh.write_text(
-        "#!/bin/sh\n"
-        f'f="{tmp_path}/$3.json"\n'
-        '[ -f "$f" ] && exec cat "$f"\n'
-        "echo 'release not found' >&2; exit 1\n"
-    )
-    gh.chmod(0o755)
 
 
 def _stale_list(tmp_path, seeds):
