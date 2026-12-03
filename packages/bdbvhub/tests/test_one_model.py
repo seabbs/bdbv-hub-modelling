@@ -230,10 +230,7 @@ def test_one_forecast_gives_daily_draws_from_the_count_rows_too(
     ft: FoundationModel, task: ForecastTask
 ) -> None:
     store: list = []
-    # A block limit that holds the block: one view.
-    model = dataclasses.replace(
-        ft, sample=_aggregate_sampler(store), block_limit=10**6
-    )
+    model = dataclasses.replace(ft, sample=_aggregate_sampler(store))
     weekly, daily = model.forecast_both(task)
     assert len(store) == 1  # one draw gives both
     pd.testing.assert_frame_equal(weekly, model.forecast(task))

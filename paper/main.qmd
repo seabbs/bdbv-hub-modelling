@@ -263,8 +263,9 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Fitting in GPU memory.**
   - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
-  - Each block can hold up to 1,000 series.
-    If a set of places exceeds this limit then the block is split into views, in training and at forecast time alike.
+  - Each training block can hold up to 1,000 series.
+    If a set of places exceeds this limit then the block is split into views.
+  - The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed 1,000 series.
   - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces.
     Places in different views cannot inform each other except through aggregated totals.
 
@@ -373,7 +374,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Data.**
   - We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models.
   - Chronos-2 forecasts each nowcast date as one block holding Germany, its states, its age groups and each state's age groups, which the hub did not target.
-    Over the block limit used in training it is cut into views as training cuts it: Germany with its states and age groups, and each state with its age groups.
+    It is not cut into views, as the training block limit does not apply to forecasts.
   - The other models forecast Germany with its states and Germany with its age groups as two tasks, as each needs places that sum to the country.
   - Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
   - We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).
@@ -419,12 +420,11 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Forecasting.**
   - When we began submitting to the hub, too few onset dates had settled to estimate the maximum delay.
     We therefore set it to 42 days for every model, from our experience modelling the outbreak [@BVDOutbreakSize] and inspection of the hub's data, as in our submissions, so all are compared as the hub scores them (Supporting Information, *Lag count*).
-  - Each nowcast date is one block of the country, its provinces and all their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums, as in the other studies (Model inputs).
-  - Unlike in the other studies, this block exceeds the block limit, so the fine-tuned model makes two forecasts at each nowcast date (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
+  - Each nowcast date's places are the country, its provinces and all their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums, as in the other studies (Model inputs).
+  - Unlike in the other studies, the fine-tuned model makes two forecasts at each nowcast date (Supporting Information, *Ebola forecast layout*).
   - One is a single block of the country, all provinces and the active health zones.
     A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
-    Only the most active zones that fit within the block limit join it, and the block is cut into views as in training if the country and provinces alone exceed it.
-  - The other is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
+  - The other is one block per province, of the province and all its zones.
   - The country, provinces and active zones take their forecast from the single block, and every other zone from its province's block.
   - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
   - The hub does not require forecasts to add up across levels, so Chronos-2 submitted its own national forecast, while the random walk nowcast's is the sum of its paired province draws (Baselines).

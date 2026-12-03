@@ -1686,58 +1686,36 @@ def layout_block(
 
 
 BLOCK_LIMIT_ENV: Final = "CHRONOS_BLOCK_LIMIT"
-"""The environment variable that sets the block limit of a model without a
-checkpoint in place of the workflow's (`configured_block_limit`), for a
-machine with more memory."""
+"""The environment variable that sets the forecasts' block limit in place
+of the workflow's `forecast.block_limit` (`forecast_block_limit`)."""
 
 
-def configured_block_limit() -> int | None:
-    """Return the block limit a model without a checkpoint forecasts with.
+def forecast_block_limit() -> int | None:
+    """Return the block limit forecasts use, None for none.
 
     `CHRONOS_BLOCK_LIMIT` when set, else the workflow's
-    `finetune.block_limit` (workflow/config.yaml), the limit training
-    cuts its systems by (`finetune.chronos.system_views`). A limit of
-    `auto` is resolved for this machine by
-    `finetune.chronos.resolve_block_limit`. None, no limit, when there is
-    no workflow configuration to read, as in an installed package.
-
-    Raises
-    ------
-    ValueError
-        If the limit is `auto` and nothing can resolve it.
+    `forecast.block_limit` (workflow/config.yaml), `none` by default:
+    forecasts hold every series in one block, as memory allows, whatever
+    training's `finetune.block_limit`. A number cuts a block over it into
+    training's views (`block_views`). None too with no workflow
+    configuration to read, as in an installed package.
     """
     env = os.environ.get(BLOCK_LIMIT_ENV)
     if env:
-        return int(env)
+        return None if env.lower() == "none" else int(env)
     from nowcastfoundation.finetune import chronos as ft
 
-    if not (ft.ROOT / "workflow" / "config.yaml").is_file():
+    path = ft.ROOT / "workflow" / "config.yaml"
+    if not path.is_file():
         return None
-    value = ft.workflow_finetune("block_limit")
-    if isinstance(value, int):
-        return value
-    resolve = getattr(ft, "resolve_block_limit", None)
-    if resolve is None:
-        raise ValueError(
-            f"block limit {value!r} needs `finetune.chronos."
-            "resolve_block_limit`, or CHRONOS_BLOCK_LIMIT"
-        )
-    return int(resolve(value))
+    import yaml
 
-
-@cache
-def checkpoint_settings(checkpoint: Checkpoint) -> dict[str, Any]:
-    """Return a fine-tuned checkpoint's training settings.
-
-    Its `settings.json`, beside the adapter of a release or a Hub
-    revision, or in the training segment above a run's own adapter
-    folder (`local_checkpoint`).
-    """
-    adapter = finetuned_adapter(checkpoint)
-    for where in (adapter, adapter.parent):
-        if (where / "settings.json").is_file():
-            return dict(json.loads((where / "settings.json").read_text()))
-    raise FileNotFoundError(f"no settings.json with the adapter {adapter}")
+    value = (yaml.safe_load(path.read_text()).get("forecast") or {}).get(
+        "block_limit"
+    )
+    if value is None or str(value).lower() == "none":
+        return None
+    return int(value)
 
 
 def _zones(places: Sequence[str]) -> list[str]:
@@ -2423,23 +2401,19 @@ class FoundationModel:
         it forecasts after the cut-off. Complete layout, daily source
         only.
     block_limit : int or None
-        Most series in one block Chronos-2 predicts. A task is one block
-        of all its places; over the limit it is cut into views
-        (`block_views`), as training cuts a system over its limit. None
-        (the default) takes the limit the checkpoint trained with (its
-        settings' `block_limit`), and for the pretrained weights, or a
-        checkpoint trained without one, `configured_block_limit`
-        (`resolved_block_limit`).
+        Most series in one block Chronos-2 predicts. None (the default)
+        takes `forecast_block_limit`, by default none: every block is
+        whole, whatever training's block limit. With a limit, a block
+        over it is cut into training's views (`block_views`).
     active_zone_cases : int or None
-        With a value, a block over the block limit is split: the
-        joint block holds the country, every province
-        and the active zones: at least this many cases in the last
-        `active_zone_weeks` weeks and one in the last
-        `active_zone_recent_weeks` (`active_places`). Every other zone
-        takes its forecast from its province's block, the province and
-        all its zones (`active_views`). The active zones are capped
-        so the joint block fits the limit. None (the default): over
-        the limit, training's views (`block_views`).
+        With a value, the task is two forecasts: a joint block of the
+        country, every province and the active zones (at least this many
+        cases in the last `active_zone_weeks` weeks and one in the last
+        `active_zone_recent_weeks`, `active_places`), and a block per
+        province of the province and all its zones, from which every
+        other zone takes its forecast (`active_views`). With a block
+        limit, the active zones are capped so the joint block fits it.
+        None (the default): one block of every place.
     active_zone_weeks : int
         The weeks to the cut-off `active_zone_cases` counts over.
     active_zone_recent_weeks : int
@@ -2853,21 +2827,20 @@ class FoundationModel:
     def _views(
         self, places: Sequence[str], tri: HubTriangle
     ) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
-        """Return the block's views under `resolved_block_limit`.
+        """Return the block's views.
 
-        A block within the limit is one view. Over it, with an active-zone
-        rule, `active_views` with as many active zones as fit in the joint
-        block, else `block_views`. A place's series are its count row, its
-        aggregate row (`period`) and, for `ragged`, its lag series, so a
-        view holds at most the limit's series.
+        With an active-zone rule, the joint and province blocks
+        (`active_views`); else one block. With a block limit
+        (`resolved_block_limit`), a block over it is cut into training's
+        views and the joint block holds the most active zones that fit.
+        A place's series are its count row, its aggregate row (`period`)
+        and, for `ragged`, its lag series.
         """
         per = 1 + (self.period is not None)
         if self.layout == "ragged":
             per += int(tri.partial.shape[2])
         limit = self.resolved_block_limit()
-        if limit is None or per * len(places) <= limit:
-            return [(tuple(places), tuple(places))]
-        cap = max(2, limit // per)
+        cap = None if limit is None else max(2, limit // per)
         if self.active_zone_cases is not None:
             tops = len(places) - len(_zones(places))
             active = active_places(
@@ -2877,39 +2850,22 @@ class FoundationModel:
                 self.active_zone_weeks,
                 self.active_zone_recent_weeks,
                 self.source,
-                most=max(0, cap - tops),
+                most=None if cap is None else max(0, cap - tops),
             )
             return active_views(places, active, cap)
+        if cap is None or len(places) <= cap:
+            return [(tuple(places), tuple(places))]
         return block_views(places, cap)
 
     def resolved_block_limit(self) -> int | None:
-        """Return the block limit the model forecasts with.
+        """Return the block limit the model forecasts with, None for none.
 
-        `block_limit` when set; else a fine-tuned checkpoint's own, from
-        its settings, so Chronos-2 forecasts in the views it trained on;
-        else `configured_block_limit`. None is no limit. A stand-in
-        sampler (`sample`) never loads the checkpoint, and a checkpoint
-        whose settings cannot be read (loading it then fails), so both
-        take the configured limit.
+        `block_limit` when set, else `forecast_block_limit`. Training's
+        block limit, which a checkpoint's settings record, does not apply.
         """
         if self.block_limit is not None:
             return self.block_limit
-        if self.checkpoint is not None and self.sample is None:
-            try:
-                settings = checkpoint_settings(self.checkpoint)
-            except FileNotFoundError as err:
-                # Loading the checkpoint fails on its own if it is missing.
-                log.warning(
-                    "%s: no settings of %s (%s); the configured block limit",
-                    self.name,
-                    self.checkpoint.tag,
-                    err,
-                )
-                settings = {}
-            trained = settings.get("block_limit")
-            if trained is not None:
-                return int(trained)
-        return configured_block_limit()
+        return forecast_block_limit()
 
     def lag_count(self, task: ForecastTask) -> int:
         """Return the lag count the model gives `task`'s block."""

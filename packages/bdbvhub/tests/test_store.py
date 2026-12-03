@@ -1064,9 +1064,8 @@ def test_a_live_run_forecasts_the_provinces_as_the_stored_fit(
             zones=zones,
         )[0],
     ]
-    # A block limit that holds every block, so each task is one block.
     model = dataclasses.replace(
-        get_model("foundation_zeroshot"), sample=_block_size, block_limit=10**6
+        get_model("foundation_zeroshot"), sample=_block_size
     )
 
     def provinces(task: ForecastTask) -> pd.Series:

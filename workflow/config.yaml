@@ -238,6 +238,11 @@ train_runs: [finetuned, nobiases, withinplace, parentchild, nodelays]
 forecast:
   device: cpu
   threads: 2
+  # Most series in one forecast block: none, every block whole (as
+  # memory allows), whatever finetune.block_limit, which applies to
+  # training only. A number cuts a block over it into training's views.
+  # CHRONOS_BLOCK_LIMIT overrides it.
+  block_limit: none
 
 score:
   # Checkpoints to score, as labels (`<hash>`, `slots-<hash>`); null takes

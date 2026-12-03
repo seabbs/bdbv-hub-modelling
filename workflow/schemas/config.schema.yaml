@@ -205,6 +205,10 @@ properties:
     properties:
       device: {enum: [cpu, cuda, mps]}
       threads: {type: integer, minimum: 1}
+      block_limit:
+        oneOf:
+          - {const: none}
+          - {type: integer, minimum: 2}
 
   score:
     type: object

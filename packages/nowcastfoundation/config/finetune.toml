@@ -26,15 +26,13 @@ hash = "latest"
 # A training segment folder, `<run>/train/n<N>`, for `source = "local"`.
 local = ""
 
-# The Chronos-2 models' blocks over the block limit (a block within it is
-# one block of every place): one joint block of the country, every
+# The Ebola forecasts' two blocks: one joint block of the country, every
 # province and the active zones (at least `active_zone_cases` cases in the
 # `active_zone_weeks` weeks to the cut-off and one in the last
-# `active_zone_recent_weeks`, as reported then; the most active only, so
-# the joint block fits the limit), and one block per province of the
-# province and all its zones, from which every other zone takes its
-# forecast (`nowcastfoundation.forecaster.active_views`). Leave
-# `active_zone_cases` out for training's views (`block_views`).
+# `active_zone_recent_weeks`, as reported then), and one block per
+# province of the province and all its zones, from which every other zone
+# takes its forecast (`nowcastfoundation.forecaster.active_views`). Leave
+# `active_zone_cases` out for one block of every place.
 active_zone_cases = 20
 active_zone_weeks = 8
 active_zone_recent_weeks = 4
