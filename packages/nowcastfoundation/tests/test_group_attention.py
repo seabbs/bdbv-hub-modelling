@@ -177,6 +177,18 @@ def forecast(model, pairs, device="cpu"):
 
 
 @pytest.mark.parametrize("pairs", BIASES)
+@pytest.mark.parametrize("chunk", [None, 1, 7, 4 * 18 * 5])
+def test_sdpa_forecasts_as_the_dense_mask(pairs, chunk):
+    # Without gradients each query chunk's bias serves all its steps.
+    got = forecast(installed_model(pairs, kernel="sdpa", chunk=chunk), pairs)
+    want = forecast(reference_model(pairs), pairs)
+    if chunk is None:
+        torch.testing.assert_close(got, want, rtol=0, atol=0)
+    else:
+        torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("pairs", BIASES)
 def test_flex_attention_forecasts_as_the_dense_mask(pairs):
     pytest.importorskip("torch.nn.attention.flex_attention")
     torch.testing.assert_close(

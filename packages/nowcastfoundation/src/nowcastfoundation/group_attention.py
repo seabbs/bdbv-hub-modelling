@@ -27,13 +27,15 @@ Two kernels compute it (`KERNELS`):
   series and time steps, each chunk's mask built just before its call.
   A chunk is at most `chunk_elements` mask elements, sized to the
   device's free memory, so peak memory grows linearly with the series.
-  While training, a chunk is recomputed in backward rather than held.
+  While training, a chunk is recomputed in backward rather than held;
+  without gradients, each query chunk's bias serves all its time steps.
 
 `auto` (the default) takes `flex` where the device can run it (a CUDA
-GPU with Triton) and the call needs neither attention dropout nor
-gradients, and `sdpa` elsewhere, found at run time, never from the
-device's name. A device whose FlexAttention fails to compile falls back
-to `sdpa` for the rest of the process. The `GROUP_ATTENTION`,
+GPU with Triton, of compute capability `FLEX_CAPABILITY` or above) and
+the call needs neither attention dropout nor gradients, and `sdpa`
+elsewhere, found at run time, never from the device's name. A device
+whose FlexAttention fails to compile falls back to `sdpa` for the rest
+of the process. The `GROUP_ATTENTION`,
 `GROUP_ATTENTION_CHUNK` and `GROUP_ATTENTION_MARGIN` environment
 variables, or the trainer's settings, override the kernel, the chunk
 size and the memory margin (`Settings`).
@@ -57,6 +59,7 @@ __all__ = [
     "chunk_elements",
     "chunk_mask",
     "flex_available",
+    "flex_preferred",
     "install",
     "installed",
     "kernel_for",
@@ -80,7 +83,13 @@ MEMORY_MARGIN: Final = 0.1
 """Share of the device's total memory a chunk leaves unused."""
 
 CHUNK_SHARE: Final = 0.5
-"""Share of the free memory, after the margin, one `sdpa` chunk takes."""
+"""Share of the free memory, after the margin, one `sdpa` chunk takes
+without gradients."""
+
+GRAD_SHARE: Final = 0.05
+"""Share of the free memory, after the margin, one `sdpa` chunk takes
+when the pass needs gradients: the free memory is read before the pass's
+activations and its backward take theirs."""
 
 ELEMENT_BYTES: Final = 16
 """Bytes one `sdpa` chunk element is taken to cost: its mask value, its
@@ -97,6 +106,9 @@ FLEX_BLOCK: Final = 128
 
 FLEX_HEAD: Final = 16
 """Smallest head dimension FlexAttention compiles for."""
+
+FLEX_CAPABILITY: Final = (8, 0)
+"""Lowest CUDA compute capability `auto` takes FlexAttention on."""
 
 _STATE: Final = "_group_attention"
 """Attribute of an encoder with the group attention installed."""
@@ -169,13 +181,14 @@ class GroupMask:
     elements: int
 
 
-def chunk_elements(device: Any, settings: Settings) -> int:
+def chunk_elements(device: Any, settings: Settings, grad: bool = False) -> int:
     """Return an `sdpa` chunk's most mask elements on `device`.
 
-    `settings.chunk` if set; off CUDA `CPU_ELEMENTS`; on CUDA
-    `CHUNK_SHARE` of the free memory (with what PyTorch caches but does
-    not use) less `settings.margin` of the total, over `ELEMENT_BYTES`,
-    and at least `FEWEST_ELEMENTS`.
+    `settings.chunk` if set; off CUDA `CPU_ELEMENTS`; on CUDA a share of
+    the free memory (with what PyTorch caches but does not use) less
+    `settings.margin` of the total, over `ELEMENT_BYTES`, and at least
+    `FEWEST_ELEMENTS`. The share is `CHUNK_SHARE`, or `GRAD_SHARE` for a
+    pass that needs gradients (`grad`).
     """
     import torch
 
@@ -188,7 +201,8 @@ def chunk_elements(device: Any, settings: Settings) -> int:
         device
     )
     spare = free + cached - int(settings.margin * total)
-    return max(FEWEST_ELEMENTS, int(CHUNK_SHARE * spare) // ELEMENT_BYTES)
+    share = GRAD_SHARE if grad else CHUNK_SHARE
+    return max(FEWEST_ELEMENTS, int(share * spare) // ELEMENT_BYTES)
 
 
 def flex_available(device: Any) -> bool:
@@ -209,6 +223,20 @@ def flex_available(device: Any) -> bool:
     except ImportError:
         return False
     return bool(torch.cuda.is_available() and has_triton())
+
+
+def flex_preferred(device: Any) -> bool:
+    """Return whether `auto` takes FlexAttention on `device`.
+
+    Where it runs (`flex_available`) on a GPU of compute capability
+    `FLEX_CAPABILITY` or above. Below it FlexAttention's compiled kernel
+    ran slower than the `sdpa` chunks.
+    """
+    import torch
+
+    if not flex_available(device):
+        return False
+    return torch.cuda.get_device_capability(device) >= FLEX_CAPABILITY
 
 
 def kernel_for(
@@ -238,7 +266,7 @@ def kernel_for(
         return "flex"
     if dropout or grad:
         return "sdpa"
-    return "flex" if flex_available(device) else "sdpa"
+    return "flex" if flex_preferred(device) else "sdpa"
 
 
 def _owner_rows(mask: GroupMask, layer: int | None, n_rows: int) -> Any:
@@ -342,6 +370,10 @@ def _sdpa(
             return checkpoint(one, *args, use_reentrant=False)
         return one(*args)
 
+    if not torch.is_grad_enabled():
+        return _sdpa_held(
+            attention, run, query, key, value, mask, bias, n_queries, n_steps
+        )
     out = []
     for t0 in range(0, steps, n_steps):
         t = slice(t0, t0 + n_steps)
@@ -351,6 +383,59 @@ def _sdpa(
         ]
         out.append(parts[0] if len(parts) == 1 else torch.cat(parts, dim=2))
     return out[0] if len(out) == 1 else torch.cat(out)
+
+
+def _sdpa_held(
+    attention: Any,
+    run: Any,
+    query: Any,
+    key: Any,
+    value: Any,
+    mask: GroupMask,
+    bias: Any,
+    n_queries: int,
+    n_steps: int,
+) -> Any:
+    """Return `_sdpa`'s output without gradients, query chunk by chunk.
+
+    Each query chunk's bias is built once for all its time steps. The
+    mask at a step is the bias where the pair is allowed (in the query's
+    group and the key observed at the step) and the dtype's most negative
+    value plus the bias elsewhere, as `chunk_mask` gives it.
+    """
+    import torch
+
+    from nowcastfoundation import series_bias
+
+    steps, rows = query.shape[0], query.shape[2]
+    groups = mask.groups
+    low = torch.finfo(mask.dtype).min
+    out = []
+    for q0 in range(0, rows, n_queries):
+        q = slice(q0, q0 + n_queries)
+        same = groups[q, None] == groups[None, :]
+        if bias is None:
+            on = torch.zeros((), dtype=mask.dtype, device=groups.device)
+            off = torch.full((), low, dtype=mask.dtype, device=groups.device)
+        else:
+            rows_, weights, pairs = bias
+            pair = series_bias.pair_block(rows_[:, q], rows_, pairs)
+            extra: Any = 0
+            for i, name in enumerate(pairs):
+                extra = extra + weights[i][:, None, None] * pair[name]
+            on = extra.to(mask.dtype)
+            off = low + on
+            del pair, extra
+        parts = []
+        for t0 in range(0, steps, n_steps):
+            t = slice(t0, t0 + n_steps)
+            allowed = (same[None] & mask.valid[t, None, :])[:, None]
+            chunk = torch.where(allowed, on, off)
+            parts.append(
+                run(attention, query[t, :, q], key[t], value[t], chunk)[0]
+            )
+        out.append(parts[0] if len(parts) == 1 else torch.cat(parts))
+    return out[0] if len(out) == 1 else torch.cat(out, dim=2)
 
 
 def _block_mask(groups: Any) -> Any:
@@ -519,7 +604,9 @@ def _patch() -> None:
             dtype=dtype,
             owner=state["owner"],
             settings=state["settings"],
-            elements=chunk_elements(group_ids.device, state["settings"]),
+            elements=chunk_elements(
+                group_ids.device, state["settings"], torch.is_grad_enabled()
+            ),
         )
 
     def with_mask(run: Any) -> Any:
