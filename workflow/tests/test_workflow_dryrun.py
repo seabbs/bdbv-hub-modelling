@@ -103,7 +103,11 @@ def test_each_synthetic_validation_claims_a_synth_slot(tmp_path):
     )
     out = dry_run(tmp_path, str(target), config=FT, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
-    for rule in ("validation_synthetic", "validation_synthetic_base"):
+    # The shards run the forecasts; the rules after them only gather.
+    for rule in (
+        "validation_synthetic_shard",
+        "validation_synthetic_base_shard",
+    ):
         jobs = _jobs_of(out, rule)
         assert jobs
         assert all("synth_slots=1" in j["resources"] for j in jobs), rule
@@ -119,8 +123,8 @@ def _sim_commands(out):
 
 def test_batches_run_by_count_not_a_cap(tmp_path):
     # SIM_SLOTS sets how many batches run at once: each claims its rule's
-    # memory, so the slots fit the machine's budget, and runs under no
-    # prefix.
+    # memory, so the slots fit the machine's budget, and runs under the
+    # launcher alone, off the trainer's cores (flowlib.launch).
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\n"
     )
@@ -136,7 +140,10 @@ def test_batches_run_by_count_not_a_cap(tmp_path):
     rule = (ROOT / "workflow" / "rules" / "simulate.smk").read_text()
     claim = re.search(r"rule simulate_batch:.*?mem_mb=(\d+)", rule, re.S)
     assert all(f"mem_mb={claim.group(1)}," in c for c in claims)
-    bare = re.compile(r"eigen=false\s+workflow/scripts/timed\.sh")
+    bare = re.compile(
+        r"eigen=false\s+python3 workflow/flowlib/launch\.py --threads 1 "
+        r"--mem 0 workflow/scripts/timed\.sh"
+    )
     assert all(bare.search(x) for x in lines)
 
 
