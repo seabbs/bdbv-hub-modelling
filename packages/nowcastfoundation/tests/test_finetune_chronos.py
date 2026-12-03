@@ -1590,3 +1590,100 @@ def test_a_simulation_with_no_seen_cases_gives_no_blocks():
     )
     assert blocks == []
     assert any("truth delay" in e for e in empty)
+
+
+def _stretch_bounds(n, k):
+    return [(i * n) // k for i in range(k + 1)]
+
+
+def test_cut_days_are_distinct_days_one_in_each_stretch():
+    import datetime as dt
+
+    from nowcastfoundation.finetune.chronos import cut_days
+
+    first, last = "2026-01-03", "2026-05-02"
+    for width in (1, 3, 7):
+        candidates = [
+            dt.date(2026, 1, 3) + dt.timedelta(days=3 * width + i)
+            for i in range(
+                (dt.date(2026, 5, 2) - dt.date(2026, 1, 3)).days - 3 * width + 1
+            )
+        ]
+        n = len(candidates)
+        for seed in range(20):
+            days = cut_days(first, last, width, 12, np.random.default_rng(seed))
+            assert len(days) == 12
+            assert len(set(days)) == 12
+            assert days == sorted(days)
+            # One cut-off in each of 12 equal stretches of the days that
+            # leave at least two steps of context before one lag.
+            b = _stretch_bounds(n, 12)
+            for j, day in enumerate(days):
+                i = candidates.index(dt.date.fromisoformat(day))
+                assert b[j] <= i < b[j + 1]
+
+
+def test_a_short_outbreak_gives_one_cut_day_a_day_never_repeats():
+    from nowcastfoundation.finetune.chronos import cut_days
+
+    # 10 candidate days, from the 4th to the 13th after the first report.
+    days = cut_days("2026-01-01", "2026-01-13", 1, 48, np.random.default_rng(0))
+    assert days == [f"2026-01-{d:02d}" for d in range(4, 14)]
+    # No day at all leaves enough history: no cut-offs.
+    assert (
+        cut_days("2026-01-01", "2026-01-15", 7, 48, np.random.default_rng(0))
+        == []
+    )
+
+
+def _daily_blocks(monkeypatch, days, cuts, seed=0, cadence=None):
+    from nowcastfoundation.finetune.chronos import outbreak_blocks
+
+    monkeypatch.setattr(ft, "SOURCES", ("daily",))
+    monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 1.0)
+    monkeypatch.setattr(ft, "RELEASE_LAYER", None)
+    if cadence is not None:
+        monkeypatch.setitem(ft.CADENCES, "daily", {cadence: 1.0})
+    counts = _counts_of(["P1", "P2"], days=days)
+    return outbreak_blocks(
+        counts, ["P1", "P2"], np.random.default_rng(seed), 1, cuts
+    )
+
+
+def test_an_outbreak_s_cut_offs_are_distinct_and_on_any_weekday(monkeypatch):
+    import datetime as dt
+
+    blocks = _daily_blocks(monkeypatch, 200, 24)
+    dates = [b["cut_date"] for b in blocks]
+    assert len(blocks) >= 20
+    assert len(set(dates)) == len(dates)
+    # The cut-offs are not pinned to one release weekday.
+    weekdays = {dt.date.fromisoformat(d).weekday() for d in dates}
+    assert len(weekdays) >= 4
+
+
+def test_a_short_outbreak_gives_fewer_blocks_never_repeated_cut_offs(
+    monkeypatch,
+):
+    # 63 days of onsets reported up to 9 days late, a week's longest
+    # delay: cut-offs from day 3 to 13 weeks before the last report, 27
+    # days, fewer than the 48 slots.
+    blocks = _daily_blocks(monkeypatch, 63, 48)
+    dates = [b["cut_date"] for b in blocks]
+    assert 20 <= len(blocks) <= 27
+    assert len(set(dates)) == len(dates)
+
+
+def test_weekly_releases_end_on_the_cut_off_s_own_weekday(monkeypatch):
+    import datetime as dt
+
+    weekdays = set()
+    for seed in range(3):
+        for b in _daily_blocks(monkeypatch, 200, 12, seed, cadence="weekly"):
+            cut = dt.date.fromisoformat(b["cut_date"])
+            first = dt.date.fromisoformat(b["first_release"])
+            assert first.weekday() == cut.weekday()
+            assert (cut - first).days % 7 == 0
+            assert b["releases"] == (cut - first).days // 7 + 1
+            weekdays.add(cut.weekday())
+    assert len(weekdays) >= 4
