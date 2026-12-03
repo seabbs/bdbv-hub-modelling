@@ -102,13 +102,13 @@ def test_a_task_is_nowcast_once_when_prefetched_then_forecast(
     triangle: pd.DataFrame, counted: list[str]
 ) -> None:
     # The prefetch's pass over every date's tasks, then each task's 7-day
-    # and daily quantiles, read one nowcast of each task.
+    # and daily quantiles, read one nowcast of each date's one task
+    # (`joint_task`).
     dates = ("2021-10-11", DATE, "2021-10-15")
-    tasks = [t for d in dates for t in nowcast_tasks(triangle, d, N_SAMPLES, 1)]
     out = _forecast(triangle, dates)
     assert not out.empty
-    assert counted.count("draws") == len(tasks)
-    assert counted.count("seven") == len(tasks)
+    assert counted.count("draws") == len(dates)
+    assert counted.count("seven") == len(dates)
 
 
 def test_cached_and_uncached_rows_are_identical(
