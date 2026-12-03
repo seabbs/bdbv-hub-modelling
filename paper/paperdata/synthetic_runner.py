@@ -239,6 +239,7 @@ FACTORS: Final = (
     "strata",
     "spread",
     "place_rt",
+    "regions",
     "seeding",
     "mixing",
     "imports",
@@ -298,7 +299,7 @@ def release_cutoffs(counts: pd.DataFrame, outbreak: str) -> list[str]:
     """Return an outbreak's weekly release cut-offs to its last report.
 
     Releases fall on one weekday from Wednesday to Saturday, drawn from
-    the outbreak's id, as the training blocks' do.
+    the outbreak's id, as the hub's do.
 
     Parameters
     ----------

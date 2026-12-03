@@ -993,7 +993,6 @@ def weekly_cutoffs(first: str, last: str, weekday: int) -> list[str]:
 def release_weekday(rng: np.random.Generator) -> int:
     """Draw a release weekday (Monday 0), Wednesday to Saturday as the hub's.
 
-    Training blocks and the paper's synthetic releases both draw theirs
-    here.
+    The paper's synthetic releases draw theirs here.
     """
     return int(rng.integers(2, 6))

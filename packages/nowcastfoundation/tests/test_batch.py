@@ -308,6 +308,25 @@ def test_independent_strata_record_their_own_designs():
     assert {"revisions", "bursts", "report_days"} <= mixed
 
 
+def test_independent_strata_record_the_outbreaks_regions():
+    grid = draws.read_grid(GRID_FILE)
+    for seed in range(1, 400):
+        rng = draws.generator(seed, 1)
+        design = draws.draw_design(grid, rng, weeks=8)
+        if design["strata_link"] != "independent" or design["n_ages"] > 1:
+            continue
+        if design["n_places"] < 4:
+            continue
+        out, _ = _run_strata(sb._Batch(grid, seed, 1, 8), design)
+        shared = draws.draw_values(
+            grid, design, draws.generator(seed, 1, 1, sb.SHARED)
+        )
+        assert out.vals["place_region"] == shared["place_region"]
+        assert len(out.vals["place_region"]) == design["n_places"]
+        return
+    raise AssertionError("no independent design of four or more places")
+
+
 def test_the_settings_row_records_the_strata_designs(tmp_path, stand_in):
     stand_in()
     files = simulate_batch(GRID_FILE, 33406, 12, tmp_path, weeks=8)

@@ -176,4 +176,5 @@ def test_the_real_data_trainer_chunks_group_attention():
     from nowcastfoundation.finetune import realdata
 
     source = inspect.getsource(realdata.main)
-    assert "fs.attach_attention(pipeline.model, args.series_bias)" in source
+    assert "fs.attach_attention(" in source
+    assert "settings=fs.attention_settings(args)" in source

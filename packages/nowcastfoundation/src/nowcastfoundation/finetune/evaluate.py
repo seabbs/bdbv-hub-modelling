@@ -1250,9 +1250,13 @@ def load_base(device: str) -> Any:
     """Return base Chronos-2 on `device`."""
     from chronos import Chronos2Pipeline
 
-    return Chronos2Pipeline.from_pretrained(
+    model = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     ).model
+    from nowcastfoundation import group_attention
+
+    group_attention.install(model)
+    return model
 
 
 def score(

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 pytest.importorskip("chronos")
@@ -12,16 +14,24 @@ def loaded(monkeypatch):
     import chronos
 
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation import group_attention
 
-    seen: dict[str, str] = {}
+    seen: dict[str, Any] = {}
 
     class Pipeline:
+        model = "model"
+
         @classmethod
         def from_pretrained(cls, *_args, device_map=None, **_kw):
             seen["device"] = device_map
-            return "pipeline"
+            return cls()
 
     monkeypatch.setattr(chronos, "Chronos2Pipeline", Pipeline)
+    monkeypatch.setattr(
+        group_attention,
+        "install",
+        lambda model: seen.setdefault("installed", model),
+    )
     foundation._chronos.cache_clear()
     yield foundation, seen
     foundation._chronos.cache_clear()
@@ -31,8 +41,10 @@ def test_chronos_loads_on_the_device_setting(loaded, monkeypatch):
     foundation, seen = loaded
     # A device auto-detection never gives, so the setting must be read.
     monkeypatch.setenv("DEVICE", "cuda:1")
-    assert foundation._chronos(None) == "pipeline"
+    pipeline = foundation._chronos(None)
     assert seen["device"] == "cuda:1"
+    # Its group attention computes the mask as it uses it.
+    assert seen["installed"] == pipeline.model == "model"
 
 
 def test_auto_or_unset_is_refused_at_load(loaded, monkeypatch):

@@ -204,6 +204,7 @@ LAYERS: Final[
             ("reporting_strata", "Reporting by stratum"),
             ("spread", "Spread between places"),
             ("place_rt", "Place R relation"),
+            ("regions", "Regions"),
         ),
     ),
 }

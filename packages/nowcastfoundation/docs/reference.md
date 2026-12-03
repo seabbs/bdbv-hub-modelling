@@ -14,6 +14,8 @@ The nowcastfoundation API.
 
 ::: nowcastfoundation.series_bias
 
+::: nowcastfoundation.group_attention
+
 ::: nowcastfoundation.simulator.draws
 
 ::: nowcastfoundation.simulator.batch

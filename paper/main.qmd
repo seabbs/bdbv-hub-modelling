@@ -263,9 +263,9 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Fitting in GPU memory.**
   - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
-  - Each training block can hold up to 1,000 series.
+  - Each training block can hold up to {{< meta results.recipe.block_limit >}} series, the most our GPU fits.
     If a set of places exceeds this limit then the block is split into views.
-  - The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed 1,000 series.
+  - The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed it.
   - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces.
     Places in different views cannot inform each other except through aggregated totals.
 

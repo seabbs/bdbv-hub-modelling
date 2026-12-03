@@ -5,7 +5,7 @@ name: Tests
 # - each package's job (installed alone, ruff, mypy, its own tests), for
 #   the packages the change reaches and those that import them;
 # - the submission scripts' job (packages/bdbvsubmission/), when they change;
-# - the workflow, paper and repo tests (integration);
+# - the workflow and repo tests (integration), and the paper's (paper);
 # - the slow tiers (model fits and backtests, the torch tests, the live R
 #   checks): nightly, on dispatch, with the `full-tests` label, and on a
 #   pull request whose change reaches them; the live R checks also on
@@ -260,7 +260,7 @@ jobs:
         run: ./run_dry.sh
 
   integration:
-    name: Workflow, paper and repo tests
+    name: Workflow and repo tests
     needs: plan
     if: ${{ needs.plan.outputs.integration == 'true' }}
     runs-on: ubuntu-latest
@@ -290,10 +290,6 @@ jobs:
           uv run --group paper pytest -q -n auto --dist worksteal \
             --durations=30 --junitxml=pytest-durations.xml tests workflow/tests \
             experiments/ebola-ablation/tests
-      - name: Paper tests
-        if: ${{ !cancelled() }}
-        working-directory: paper
-        run: uv run --group paper pytest -q -n auto --dist worksteal --durations=10 tests
       # Every test's time, to find the slow ones.
       - name: Keep the test durations
         if: ${{ !cancelled() }}
@@ -303,6 +299,26 @@ jobs:
           path: pytest-durations.xml
           if-no-files-found: ignore
           retention-days: 7
+
+  # The paper's tests, beside the workflow's: together they ran past one
+  # job's limit on the runner's two cores.
+  paper:
+    name: Paper tests
+    needs: plan
+    if: ${{ needs.plan.outputs.integration == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BDBV_DATA_DIR: tests/fixtures/data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-forecast-env
+        with:
+          jax-scope: integration
+      - run: uv sync --frozen --group paper
+      - name: Paper tests
+        working-directory: paper
+        run: uv run --group paper pytest -q -n auto --dist worksteal --durations=10 tests
 
   # The full tier: every test marked slow (model fits, Chronos-2
   # inference, backtests) and the smoke runs. Nightly,

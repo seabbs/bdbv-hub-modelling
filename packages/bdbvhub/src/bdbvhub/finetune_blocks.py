@@ -210,7 +210,9 @@ def main() -> None:
     parser.add_argument("data", type=Path, help="The tidy hub data.")
     parser.add_argument("out", type=Path)
     # Most series in a block (the run's `finetune.block_limit`).
-    parser.add_argument("--block-limit", type=int, default=BLOCK_LIMIT)
+    parser.add_argument(
+        "--block-limit", type=rt.block_limit, default=BLOCK_LIMIT
+    )
     args = parser.parse_args()
     make_blocks(args.data, args.out, realdata_cut(), args.block_limit)
 

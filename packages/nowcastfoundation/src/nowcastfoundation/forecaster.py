@@ -111,6 +111,7 @@ __all__ = [
     "Sampler",
     "aggregates",
     "cached_nowcast",
+    "checkpoint_block_limit",
     "checkpoint_spec",
     "chronos_sampler",
     "clear_nowcasts",
@@ -1397,6 +1398,41 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     return out
 
 
+@cache
+def checkpoint_block_limit(checkpoint: Checkpoint) -> int | None:
+    """Return the block limit a checkpoint trained at, from its settings.
+
+    A run's own checkpoint reads the `settings.json` beside its adapter,
+    a Hub checkpoint its revision's, and a release's its release's, which
+    must hold the checkpoint's settings hash. None if it recorded no
+    limit.
+
+    Raises
+    ------
+    ValueError
+        If the release's settings are another checkpoint's.
+    """
+    if checkpoint.path is not None:
+        settings = json.loads(
+            (Path(checkpoint.path).parent / "settings.json").read_text()
+        )
+    elif checkpoint.hub is not None:
+        settings = json.loads(
+            _hub_file(*checkpoint.hub, "settings.json").read_text()
+        )
+    else:
+        url = f"{FINETUNED_URL}/{checkpoint.tag}/settings.json"
+        settings = json.loads(_get(url))
+        found = settings.get("hash")
+        if found != checkpoint.hash.removeprefix(SLOTS_PREFIX):
+            raise ValueError(
+                f"The release {checkpoint.tag} holds the checkpoint with "
+                f"settings hash {found}."
+            )
+    limit = settings.get("block_limit")
+    return None if limit is None else int(limit)
+
+
 def _settings_hash(where: Path) -> str | None:
     """Return the settings hash in `where`/settings.json, None if unread."""
     try:
@@ -1449,6 +1485,10 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
         pipeline = Chronos2Pipeline(
             model=series_bias.load_adapter(pipeline.model, adapter)
         )
+    # The group mask computed as it is used, not held whole.
+    from nowcastfoundation import group_attention
+
+    group_attention.install(pipeline.model)
     log.info(
         "Chronos-2 loaded on %s%s in %.1f s",
         device,
@@ -2467,6 +2507,14 @@ class FoundationModel:
                 and self.aggregate != aggregates("daily")[0]
             ):
                 raise ValueError("baselinenowcast needs the 7-day rows")
+
+    def series_limit(self) -> int | None:
+        """Return the most series in one block this model predicts.
+
+        As `resolved_block_limit`: the checkpoint's training limit
+        (`checkpoint_block_limit`) does not apply to forecasts.
+        """
+        return self.resolved_block_limit()
 
     @property
     def period(self) -> str | None:

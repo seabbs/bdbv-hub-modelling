@@ -72,7 +72,12 @@ from paperpipe.studies import (
     missing,
     run_forecasts,
 )
-from paperpipe.summary import finetuned_spec, study_summary, write_summary
+from paperpipe.summary import (
+    finetuned_recipe,
+    finetuned_spec,
+    study_summary,
+    write_summary,
+)
 
 log = logging.getLogger(__name__)
 
@@ -398,6 +403,9 @@ def _summary(a: argparse.Namespace) -> None:
         if a.finetuned_record
         else None,
         realdata_after=a.realdata_after,
+        recipe=finetuned_recipe(a.finetuned_record)
+        if a.finetuned_record
+        else None,
         prefixes=a.prefixes,
         validation=a.validation,
         selections={

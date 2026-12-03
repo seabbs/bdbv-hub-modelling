@@ -279,6 +279,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Series above which a step recomputes activations in backward, off
     # CUDA (memory only: not in the hash).
     parser.add_argument("--checkpoint-above", type=int, default=733)
+    fs.attention_options(parser)
     parser.add_argument("--device", default=None)
     # Training precision, as the simulation trainer's (`fs.build_parser`):
     # fp32 unless given, the workflow passing `finetune.precision`.
@@ -343,7 +344,11 @@ def main() -> None:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    fs.attach_attention(pipeline.model, args.series_bias)
+    fs.attach_attention(
+        pipeline.model,
+        args.series_bias,
+        settings=fs.attention_settings(args),
+    )
     model = fs.lora_model(pipeline.model, fs.lora_config(args.series_bias))
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
