@@ -312,3 +312,12 @@ def test_a_unit_s_shell_names_its_shard_or_its_check():
     assert "SCORE_SHARD={wildcards.shard}/{params.shards} " in each
     assert "SCORE_SHARD=check " in scoring.unit_shell("germany", shard="check")
     assert "SCORE_SHARD" not in scoring.unit_shell("germany")
+
+
+def test_scoring_jobs_share_the_baselinenowcast_nowcasts(tmp_path):
+    # Every checkpoint's German and Ebola jobs read the baselinenowcast
+    # models' nowcasts from one folder of the score cache.
+    s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
+    folder = f"{s.cache}/{scoring.NOWCAST_CACHE}"
+    for env in (s.germany_env(None, 3, None), s.unit_env(None, 3, None)):
+        assert f"BASELINENOWCAST_CACHE={folder}" in env
