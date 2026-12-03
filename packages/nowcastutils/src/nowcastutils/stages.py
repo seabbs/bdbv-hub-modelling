@@ -83,6 +83,8 @@ STAGES: dict[str, Stage] = {
     "chronos-quantiles": Stage(
         (
             "nowcastfoundation.forecaster:_chronos",
+            "nowcastfoundation.forecaster:_whole_patches",
+            "nowcastfoundation.forecaster:_widened",
             "nowcastfoundation.backends.chronos2:_predict",
         ),
         registries=False,

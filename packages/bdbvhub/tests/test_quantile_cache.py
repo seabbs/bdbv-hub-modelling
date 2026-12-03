@@ -100,6 +100,8 @@ def test_weights_horizons_and_levels_are_kept_apart() -> None:
     group = _group(1.0)
     foundation._native(a, [group], 3)
     foundation._native(b, [group], 3)
+    # 20 steps take another output patch than 3; 4 take the same.
+    foundation._native(a, [group], 20)
     foundation._native(a, [group], 4)
     foundation._native(a, [group], 3, levels=[0.5])
     assert a.rows == 6

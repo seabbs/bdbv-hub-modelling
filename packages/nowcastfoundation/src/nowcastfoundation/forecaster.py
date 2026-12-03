@@ -58,6 +58,7 @@ from nowcastfoundation.backends.chronos2 import (
     CHRONOS_KEYS,
     CHRONOS_MODEL,
     CHRONOS_REVISION,
+    OUTPUT_PATCH,
     _predict,
     apply_threads,
     torch_device,
@@ -1687,6 +1688,39 @@ def cached_quantiles(identity: str) -> KeptQuantiles:
     return KeptQuantiles(identity, Path(root) / _quantile_code() / weights)
 
 
+def _whole_patches(pipeline: Any, horizon: int) -> int:
+    """Return the steps of the output patches Chronos-2 predicts `horizon` in.
+
+    The model predicts whole patches of `output_patch_size` steps and
+    keeps the first `horizon`, so a group's quantiles at any horizon in
+    the same patches are those at the whole patches' steps, cut, bit for
+    bit.
+    """
+    config = getattr(getattr(pipeline, "model", None), "chronos_config", None)
+    patch = int(getattr(config, "output_patch_size", OUTPUT_PATCH))
+    return patch * -(-horizon // patch)
+
+
+def _widened(group: Series, steps: int) -> Series:
+    """Return the group with its known-future covariates to `steps` steps.
+
+    Padded with NaN, as Chronos-2 pads them to its output patches itself.
+    """
+    future = group.get("future_covariates")
+    if not future:
+        return group
+    wide = {}
+    for name, values in future.items():
+        values = np.asarray(values, dtype=float)
+        pad = steps - values.shape[-1]
+        wide[name] = (
+            np.concatenate([values, np.full(pad, np.nan)])
+            if pad > 0
+            else values
+        )
+    return {**group, "future_covariates": wide}
+
+
 def _native(
     pipeline: Any,
     groups: Sequence[Series],
@@ -1699,33 +1733,39 @@ def _native(
 
     At Chronos-2's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
-    `known` are read from it, and groups the pipeline's weights have
-    predicted before are read from the quantiles kept
+    `known` are read from it. The rest are predicted to the end of their
+    output patches (`_whole_patches`) and cut to `horizon`, which gives
+    the same quantiles, so a block another forecast asks for at another
+    horizon in the same patches is the same entry. Groups the pipeline's
+    weights have predicted before are read from the quantiles kept
     (`cached_quantiles`); the rest are predicted together, each distinct
     group once, and kept.
     """
-    keys = [group_key(g, horizon, levels) for g in groups]
     at = np.asarray(
         pipeline.quantiles if levels is None else levels, dtype=float
     )
     out: list[np.ndarray | None] = [
-        None if known is None else known.get(k) for k in keys
+        None if known is None else known.get(group_key(g, horizon, levels))
+        for g in groups
     ]
+    steps = _whole_patches(pipeline, horizon)
+    wide = {
+        i: _widened(g, steps) for i, g in enumerate(groups) if out[i] is None
+    }
+    keys = {i: group_key(g, steps, levels) for i, g in wide.items()}
     identity = getattr(pipeline, "cache_identity", None)
     kept = None if identity is None else cached_quantiles(identity)
     if kept is not None:
-        out = [
-            q if q is not None else kept.get(k)
-            for q, k in zip(out, keys, strict=True)
-        ]
+        for i, k in keys.items():
+            out[i] = kept.get(k)
     # The first place of each group still wanted, and every place of it.
     todo: dict[str, list[int]] = {}
-    for i, q in enumerate(out):
-        if q is None:
-            todo.setdefault(keys[i], []).append(i)
+    for i, k in keys.items():
+        if out[i] is None:
+            todo.setdefault(k, []).append(i)
     if todo:
-        first = [groups[where[0]] for where in todo.values()]
-        got = _predict(pipeline, first, horizon, at, report)
+        first = [wide[where[0]] for where in todo.values()]
+        got = _predict(pipeline, first, steps, at, report)
         for (key, where), q in zip(todo.items(), got, strict=True):
             value = q.float().cpu().numpy()
             if kept is not None:
@@ -1738,7 +1778,7 @@ def _native(
             len(todo),
             len(groups),
         )
-    return [np.array(q) for q in out]
+    return [np.array(np.asarray(q)[:, :horizon]) for q in out]
 
 
 def _passes_logged(what: str) -> Callable[[int, int], None]:
