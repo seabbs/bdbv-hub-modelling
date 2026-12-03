@@ -70,11 +70,11 @@ from nowcasteval.labels import (
 )
 
 from paperfigs.plots import (
-    _RATIO_TICKS,
+    RATIO_TICKS,
     STUDY_HORIZON_BIN,
-    _pad_log_limits,
-    _part_style,
-    _tint,
+    pad_log_limits,
+    part_style,
+    tint,
 )
 from paperfigs.scores import (
     STUDY_COVERAGE,
@@ -95,26 +95,36 @@ __all__ = [
     "CHUNKS",
     "DEVELOPMENT",
     "HELD_OUT",
+    "HIERARCHY_ORDER",
     "HUB_METHODS",
     "HUB_OURS",
+    "MINUS",
     "NATIONALS",
     "OURS",
     "REFERENCE",
     "SUBMITTED_SUFFIX",
     "VARIANTS",
+    "categories",
+    "drawn_horizons",
     "group_rows",
     "hub_figure",
     "hub_models",
     "hub_rows",
+    "is_ours",
     "is_submitted",
     "joint_figure",
     "label_chunks",
     "location_level",
     "ours_figure",
+    "relative_to_reference",
     "round_cover",
+    "row_colour",
     "row_group",
     "row_order",
+    "series_level",
     "shown_chunks",
+    "text_width_in",
+    "with_levels",
 ]
 
 REFERENCE: Final = "randomwalknowcast"
@@ -269,7 +279,8 @@ _STEPS: Final = (0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0)
 _FRACTIONS: Final = {1.5: "2/3"}
 """How the foot of a within-row scale is written where not `1/<limit>`."""
 
-_MINUS: Final = "\N{MINUS SIGN}"
+MINUS: Final = "\N{MINUS SIGN}"
+"""The sign negative tick labels are written with."""
 
 
 def label_chunks(
@@ -345,7 +356,7 @@ def row_group(model: str, study: str) -> str | None:
     groups = ROW_GROUPS.get(study)
     if groups is None:
         return None
-    real = is_submitted(model) or not _is_ours(model)
+    real = is_submitted(model) or not is_ours(model)
     return groups[0] if real else groups[1]
 
 
@@ -386,7 +397,8 @@ def row_order(score: pd.Series, models: Sequence[str]) -> list[str]:
     return [*scored.index, *[m for m in models if m not in scored.index]]
 
 
-def _level(study: str, location: str, stratum: str) -> str:
+def series_level(study: str, location: str, stratum: str) -> str:
+    """Return the level of one series in its study's hierarchy."""
     if study == "synthetic":
         # `<simulation>_<country>[-<place>][-<age group>]`.
         parts = location.split("_", 1)[-1].split("-")[1:]
@@ -420,7 +432,7 @@ def location_level(scores: pd.DataFrame) -> pd.Series:
     )
     return pd.Series(
         [
-            _level(str(s), str(loc), str(st))
+            series_level(str(s), str(loc), str(st))
             for s, loc, st in zip(
                 study,
                 scores["location"],
@@ -433,7 +445,7 @@ def location_level(scores: pd.DataFrame) -> pd.Series:
     )
 
 
-_LEVEL_ORDER: Final = (
+HIERARCHY_ORDER: Final = (
     "national",
     "states",
     "provinces",
@@ -442,9 +454,11 @@ _LEVEL_ORDER: Final = (
     "age groups",
     "places by age",
 )
+"""The levels of every study's hierarchy, from the top."""
 
 
-def _is_ours(model: str) -> bool:
+def is_ours(model: str) -> bool:
+    """Return whether a model is one of ours rather than a hub's."""
     if model in HUB_SHARED:
         return False
     base = model.split("@", 1)[0].removesuffix("_real")
@@ -457,7 +471,7 @@ def hub_models(models: Sequence[str]) -> list[str]:
     Every hub model (teams, the hub's baseline and ensembles) and our
     `HUB_OURS`, in `MODEL_ORDER` and then by name.
     """
-    keep = {str(m) for m in models if m in HUB_OURS or not _is_ours(str(m))}
+    keep = {str(m) for m in models if m in HUB_OURS or not is_ours(str(m))}
     known = [m for m in MODEL_ORDER if m in keep]
     return known + sorted(keep - set(known))
 
@@ -503,11 +517,9 @@ def round_cover(scores: pd.DataFrame) -> pd.DataFrame:
     return wide / every.reindex(wide.columns)
 
 
-def _colour(model: str, models: Sequence[str]) -> str:
+def row_colour(model: str, models: Sequence[str]) -> str:
     """Return a model's colour; hub teams and baselines are neutral."""
-    from paperfigs.style import _STYLE
-
-    if model in _STYLE and model not in _HUB_BASELINES:
+    if model in MODEL_ORDER and model not in _HUB_BASELINES:
         return model_style(model, models)[0]
     return NEUTRAL
 
@@ -529,7 +541,7 @@ class _Panel:
     keyed: bool = False
 
 
-def _text_in(text: str, size: float, weight: str = "normal") -> float:
+def text_width_in(text: str, size: float, weight: str = "normal") -> float:
     """Return the width of `text` in inches at `size` points."""
     prop = FontProperties(family="sans-serif", weight=weight)
     return (
@@ -588,7 +600,7 @@ def _dots(
         [v.reindex(list(order)).to_numpy(dtype=float) for v in values]
     ).reshape(len(values), len(order))
     for i, m in enumerate(order):
-        colour = _colour(m, order)
+        colour = row_colour(m, order)
         row = table[:, i]
         ys = [i + _dodge(k, len(row)) for k in range(len(row))]
         ok = np.isfinite(row)
@@ -614,9 +626,9 @@ def _dots(
         return
     if log:
         ax.set_xscale("log")
-        _pad_log_limits(ax, seen, "x")
+        pad_log_limits(ax, seen, "x")
         lo, hi = ax.get_xlim()
-        ticks = [t for t in _RATIO_TICKS if lo <= t <= hi]
+        ticks = [t for t in RATIO_TICKS if lo <= t <= hi]
         ax.xaxis.set_major_locator(FixedLocator(_thin(ticks, 1.0)))
         ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
         ax.xaxis.set_minor_locator(NullLocator())
@@ -629,7 +641,7 @@ def _dots(
         ax.set_xlim(-1.25 * reach, 1.25 * reach)
         ax.xaxis.set_major_locator(FixedLocator([-reach, 0.0, reach]))
         ax.xaxis.set_major_formatter(
-            FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+            FuncFormatter(lambda v, _: f"{v:g}".replace("-", MINUS))
         )
         return
     lo, hi = float(seen.min()), float(seen.max())
@@ -649,7 +661,7 @@ def _dots(
     ticks = [t for t in (at - step, at, at + step) if lo <= t <= hi]
     ax.xaxis.set_major_locator(FixedLocator(ticks))
     ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda v, _: f"{v:.3g}".replace("-", _MINUS))
+        FuncFormatter(lambda v, _: f"{v:.3g}".replace("-", MINUS))
     )
 
 
@@ -667,7 +679,7 @@ def _few_ticks(ax: Axes) -> None:
         MaxNLocator(nbins=2, min_n_ticks=2, steps=[1, 2, 2.5, 5, 10])
     )
     ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+        FuncFormatter(lambda v, _: f"{v:g}".replace("-", MINUS))
     )
 
 
@@ -689,12 +701,12 @@ def _stack(
         value = _col(t, total)[i]
         if not np.isfinite(value):
             continue
-        colour = _colour(m, order)
+        colour = row_colour(m, order)
         if stacked:
             left = 0.0
             for part, column in zip(WIS_PART_STACK, parts, strict=True):
                 width = _col(t, column)[i]
-                style = _part_style(colour, part) | {"linewidth": 0.5}
+                style = part_style(colour, part) | {"linewidth": 0.5}
                 ax.barh(i, width, left=left, height=0.62, **style)
                 left += width
         else:
@@ -764,7 +776,7 @@ def _spark(
             ok = np.isfinite(v) & (v > 0)
             if not ok.any():
                 continue
-            colour = _colour(m, order)
+            colour = row_colour(m, order)
             y = i - _SWING * np.clip(np.log(v[ok]) / np.log(limit), -1, 1)
             x = xs[ok] + shift
             if line:
@@ -791,7 +803,7 @@ def _spark(
         ends = sorted({float(xs.min()), 0.0, float(xs.max())})
         ticks = [x for x in ends if xs.min() <= x <= xs.max()]
         ax.xaxis.set_major_locator(FixedLocator(ticks))
-        ax.set_xticklabels([f"{x:g}".replace("-", _MINUS) for x in ticks])
+        ax.set_xticklabels([f"{x:g}".replace("-", MINUS) for x in ticks])
     else:
         ax.set_xlim(-0.6, len(cats) - 0.4)
         ax.xaxis.set_major_locator(FixedLocator(list(xs)))
@@ -854,7 +866,7 @@ def _tiles(
     rounds = list(cover.columns)
     t = cover.reindex(index=list(order)).to_numpy(dtype=float)
     for i, m in enumerate(order):
-        colour = _colour(m, order)
+        colour = row_colour(m, order)
         for j, share in enumerate(t[i]):
             if not np.isfinite(share) or share <= 0:
                 continue
@@ -863,7 +875,7 @@ def _tiles(
                     (j - 0.42, i - 0.31),
                     0.84,
                     0.62,
-                    facecolor=_tint(colour, 0.2 + 0.8 * min(share, 1.0)),
+                    facecolor=tint(colour, 0.2 + 0.8 * min(share, 1.0)),
                     edgecolor="none",
                     zorder=3,
                 )
@@ -922,7 +934,7 @@ def _grid_figure(
     names = [model_label(m, study) for m in order]
     name_in = max(
         (
-            _text_in(s, _SIZE["name"], "bold" if m in bold else "normal")
+            text_width_in(s, _SIZE["name"], "bold" if m in bold else "normal")
             for s, m in zip(names, order, strict=True)
         ),
         default=0.5,
@@ -940,7 +952,7 @@ def _grid_figure(
     # Each panel is at least as wide as its label, less the gap beside
     # it; what is left is shared by the panels' weights.
     least = [
-        max(_text_in(p.label, _SIZE["head"]) + 0.17 - 0.6 * _GAP_IN, 0.3)
+        max(text_width_in(p.label, _SIZE["head"]) + 0.17 - 0.6 * _GAP_IN, 0.3)
         for p in panels
     ]
     weights = [p.width for p in panels]
@@ -978,8 +990,8 @@ def _grid_figure(
         ax.set_yticklabels(names if k == 0 else [])
         if k == 0:
             for tick, m in zip(ax.get_yticklabels(), order, strict=True):
-                known = _colour(m, order) != NEUTRAL
-                tick.set_color(_colour(m, order) if known else INK["ink"])
+                known = row_colour(m, order) != NEUTRAL
+                tick.set_color(row_colour(m, order) if known else INK["ink"])
                 tick.set_fontsize(_SIZE["name"])
                 tick.set_fontweight("bold" if m in bold else "normal")
         letter = "ABCDEFGHIJ"[k]
@@ -1070,7 +1082,7 @@ def _clear_ticks(fig: Figure, drop: bool = False) -> None:
                 t.set_visible(False)
 
 
-def _horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:
+def drawn_horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:
     """Return each row's horizon, as drawn, and its unit.
 
     The synthetic study's day horizons are weeks from the origin's week
@@ -1082,7 +1094,8 @@ def _horizons(scores: pd.DataFrame, study: str) -> tuple[pd.Series, str]:
     return h, "weeks" if study == "ebola" else "days"
 
 
-def _levels(scores: pd.DataFrame, study: str) -> pd.DataFrame:
+def with_levels(scores: pd.DataFrame, study: str) -> pd.DataFrame:
+    """Return the scores with each row's `level` (`location_level`)."""
     return scores.assign(level=location_level(scores.assign(study=study)))
 
 
@@ -1091,14 +1104,15 @@ def _wide(rel: pd.DataFrame, by: str, col: str, cats: Sequence) -> pd.DataFrame:
     return wide.reindex(columns=list(cats))
 
 
-def _cats(parts: Sequence[pd.DataFrame], column: str) -> list:
+def categories(parts: Sequence[pd.DataFrame], column: str) -> list:
+    """Return the values of `column` in any of `parts`, levels in order."""
     seen = set().union(*[set(p[column].unique()) for p in parts])
     if column == "level":
-        return [lv for lv in _LEVEL_ORDER if lv in seen]
+        return [lv for lv in HIERARCHY_ORDER if lv in seen]
     return sorted(seen)
 
 
-def _relative(
+def relative_to_reference(
     one: pd.DataFrame, method: str, by: Sequence[str] = ()
 ) -> pd.DataFrame:
     """Return each model's scores against the reference by `method`.
@@ -1161,19 +1175,21 @@ def _by_panels(
     with_h = []
     unit = "weeks" if study == "ebola" else "days"
     for p in parts:
-        h, unit = _horizons(p, study)
+        h, unit = drawn_horizons(p, study)
         with_h.append(p.assign(hz=h))
-    hcats = _cats(with_h, "hz") if with_h else []
+    hcats = categories(with_h, "hz") if with_h else []
     htables = [
-        _wide(_relative(p, method, ["hz"]), "hz", "value", hcats)
+        _wide(relative_to_reference(p, method, ["hz"]), "hz", "value", hcats)
         for p in with_h
     ]
 
-    with_l = [_levels(p, study) for p in parts]
-    lcats = _cats(with_l, "level") if with_l else []
+    with_l = [with_levels(p, study) for p in parts]
+    lcats = categories(with_l, "level") if with_l else []
     levels = len(lcats) > 1
     ltables = [
-        _wide(_relative(p, method, ["level"]), "level", "value", lcats)
+        _wide(
+            relative_to_reference(p, method, ["level"]), "level", "value", lcats
+        )
         for p in (with_l if levels else [])
     ]
 
@@ -1229,7 +1245,7 @@ def _chunk_parts(
 def _part_handles() -> list[Patch]:
     """Return the WIS parts' swatches, the only legend a figure has."""
     return [
-        Patch(**_part_style(INK["text"], p), label=p.capitalize())
+        Patch(**part_style(INK["text"], p), label=p.capitalize())
         for p in WIS_PART_STACK
     ]
 
@@ -1291,7 +1307,7 @@ def ours_figure(
     scored = set().union(*[set(p["model"]) for p in parts])
     order = [m for m in models if m in scored] if parts else list(models)
     name = metric_of(parts[0]).upper() if parts else "WIS"
-    rel = [_relative(p, "ratio") for p in parts]
+    rel = [relative_to_reference(p, "ratio") for p in parts]
     by_model = [r.set_index("model") for r in rel]
     summaries = [summarise_scores(p).set_index("model") for p in parts]
 
@@ -1389,13 +1405,15 @@ def hub_figure(
     if parts:
         pooled = pd.concat(parts, ignore_index=True)
         models = hub_models(list(pooled["model"].unique()))
-        rank = _relative(pooled, how).set_index("model")["value"]
+        rank = relative_to_reference(pooled, how).set_index("model")["value"]
         order, _ = group_rows(row_order(rank, models), study)
         name = metric_of(pooled).upper()
     else:
         order, _ = group_rows(list(HUB_OURS)[::-1], study)
         name = "WIS"
-    main = [_relative(p, how).set_index("model")["value"] for p in parts]
+    main = [
+        relative_to_reference(p, how).set_index("model")["value"] for p in parts
+    ]
 
     def relative(ax: Axes) -> None:
         _dots(ax, main, order, at=1.0, log=True)
@@ -1507,7 +1525,7 @@ def joint_figure(
         t.loc[t["horizon"].isna()].set_index("model")["value"] for t in tables
     ]
     by_h = [t.loc[t["horizon"].notna()] for t in tables]
-    hcats = _cats(by_h, "horizon") if by_h else []
+    hcats = categories(by_h, "horizon") if by_h else []
     htables = [_wide(t, "horizon", "value", hcats) for t in by_h]
     unit = "weeks" if study == "ebola" else "days"
 
