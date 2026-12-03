@@ -2763,9 +2763,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
-    # over it is cut into views that fit.
+    # over it is cut into views that fit. `auto` is what the GPU fits
+    # (`finetune.chronos.resolve_block_limit`).
     parser.add_argument(
-        "--block-limit", type=int, default=ft.workflow_finetune("block_limit")
+        "--block-limit",
+        type=ft.block_limit_arg,
+        default=ft.workflow_finetune("block_limit"),
     )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`chronos2.training_precision`): fp32, fp16,
@@ -3039,7 +3042,10 @@ def main(root: Path | None = None) -> None:
     ft.UNIVARIATE_SHARE = args.univariate_share
     ft.LOSS_HORIZON_DAYS = args.loss_horizon_days
     ft.QUIET_MIN_CASES = args.quiet_min_cases
-    ft.BLOCK_LIMIT = args.block_limit
+    ft.BLOCK_LIMIT = ft.resolve_block_limit(
+        args.block_limit, torch_device(args.device)
+    )
+    log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
     ft.CUTS = args.cuts
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (

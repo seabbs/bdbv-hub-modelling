@@ -1,8 +1,8 @@
-"""Every run of a chain trains on the same code and precision.
+"""Every run of a chain trains on the same code, precision and block limit.
 
 The runs of `workflow/config.yaml` train one after another and differ
-only in their options. A run trained after a code change, or on another
-machine's precision, would differ from the others in more than its
+only in their options. A run trained after a code change, or at another
+GPU's precision or block limit, would differ from the others in more than its
 options, so each run's final checkpoint is checked against the chain's
 first (`workflow/scripts/check_chain.py`, before `select_checkpoint`).
 The series bias's code is left out: runs without biases do not hash it.
@@ -22,7 +22,8 @@ def problems(
 ) -> list[str]:
     """Return how a run's settings differ from the chain's first.
 
-    In code (bias code aside) or precision; empty if they agree.
+    In code (bias code aside), precision or block limit, both resolved
+    for the GPU each trained on; empty if they agree.
     """
     a = {
         k: v
@@ -44,5 +45,10 @@ def problems(
         out.append(
             f"training precision differs: {settings.get('training_precision')}"
             f", not {reference.get('training_precision')}"
+        )
+    if reference.get("block_limit") != settings.get("block_limit"):
+        out.append(
+            f"block limit differs: {settings.get('block_limit')}, not "
+            f"{reference.get('block_limit')}"
         )
     return out

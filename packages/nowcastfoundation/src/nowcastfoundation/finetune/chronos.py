@@ -643,9 +643,85 @@ def whole_system(
 
 
 BLOCK_LIMIT: int | None = None
-"""Most series in a block (`finetune.block_limit`), the training machine's
-block capacity, or None for no limit. A whole system over it is cut into
-views (`system_views`)."""
+"""Most series in a block (`finetune.block_limit`, `resolve_block_limit`),
+the training GPU's block capacity, or None for no limit. A whole system
+over it is cut into views (`system_views`)."""
+
+STEP_FIXED_BYTES: Final = 350_000_000
+"""GPU memory a training step with every block recomputed holds above
+the model's weights whatever its series (`auto_block_limit`)."""
+
+STEP_SERIES_TOKEN_BYTES: Final = 65_000
+"""GPU memory such a step holds per series and token."""
+
+STEP_PAIR_TOKEN_BYTES: Final = 20.7
+"""GPU memory such a step holds per pair of series and token: the group
+attention's mask and series bias over the block's series."""
+
+WEIGHTS_BYTES: Final = 500_000_000
+"""GPU memory of the model's weights, LoRA adapters and their optimiser
+state."""
+
+LIMIT_TOKENS: Final = 36
+"""Tokens a training block is taken to run over when sizing the limit:
+above the 27 of a 364-step context with three output patches, for
+longer horizons."""
+
+LIMIT_MARGIN: Final = 0.15
+"""Share of the GPU's memory the block limit leaves free: the CUDA
+context, the allocator's fragmentation and the display."""
+
+LIMIT_STEP: Final = 50
+"""The block limit is a whole number of these series."""
+
+
+def auto_block_limit(total: int, cap: int, tokens: int = LIMIT_TOKENS) -> int:
+    """Return the most series a GPU with `total` bytes trains in a block.
+
+    A training step with every block recomputed holds about
+    `STEP_FIXED_BYTES` plus `STEP_SERIES_TOKEN_BYTES` per series and token
+    plus `STEP_PAIR_TOKEN_BYTES` per pair of series and token, above the
+    weights. The limit is the most series whose step fits in the memory
+    left after `LIMIT_MARGIN` and the weights, at `tokens` tokens, rounded
+    down to `LIMIT_STEP`, at least `LIMIT_STEP` and at most `cap`.
+    """
+    free = total * (1 - LIMIT_MARGIN) - WEIGHTS_BYTES - STEP_FIXED_BYTES
+    a = STEP_SERIES_TOKEN_BYTES * tokens
+    b = STEP_PAIR_TOKEN_BYTES * tokens
+    series = (-a + np.sqrt(a * a + 4 * b * free)) / (2 * b) if free > 0 else 0
+    fits = int(series) // LIMIT_STEP * LIMIT_STEP
+    return int(min(cap, max(LIMIT_STEP, fits)))
+
+
+def resolve_block_limit(
+    value: int | str | None, device: str, cap: int | None = None
+) -> int | None:
+    """Return the block limit `value` gives on `device`.
+
+    A number is kept and None is no limit. `auto` is `auto_block_limit`
+    of the CUDA GPU's memory: `device` when it is a CUDA device, else the
+    first GPU found, so the real-data blocks cut beside the trainer get
+    its limit. Without a GPU it is `cap`. `cap` defaults to the workflow's
+    `finetune.block_limit_cap`.
+    """
+    if value is None:
+        return None
+    if value != "auto":
+        return int(value)
+    import torch
+
+    cap = int(workflow_finetune("block_limit_cap")) if cap is None else cap
+    if not torch.cuda.is_available():
+        return cap
+    gpu = device if str(device).startswith("cuda") else "cuda:0"
+    total = int(torch.cuda.get_device_properties(gpu).total_memory)
+    return auto_block_limit(total, cap)
+
+
+def block_limit_arg(text: str) -> int | str:
+    """Read a `--block-limit`: a number of series or `auto`."""
+    return "auto" if text == "auto" else int(text)
+
 
 VIEW_RULE: Final = (
     "a whole system over the block limit becomes views that each fit: its "

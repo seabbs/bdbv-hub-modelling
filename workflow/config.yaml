@@ -103,15 +103,20 @@ finetune:
   # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
   # 60 steps a minute against fp32's 45, with held-out loss 0.0003 from
   # fp32's on the same seed, against 0.0027 between two fp32 seeds,
-  # so auto is the default.
+  # so auto is the default. The resolved precision is recorded in each
+  # checkpoint's settings.
   precision: auto
-  # Most series in a training or held-out block: the block capacity of
-  # the smallest GPU that trains, measured with every block checkpointed,
-  # with a margin. A whole system over it is cut into views that each fit
-  # (finetune.chronos.system_views). Part of the recipe and the settings
-  # hash. A machine with more GPU memory may set it higher (BLOCK_LIMIT
-  # in config/local.env), which changes its checkpoints' hash.
-  block_limit: 1000
+  # Most series in a training or held-out block. auto is the most the
+  # training GPU fits with every block recomputed, from its memory less
+  # a margin, at up to block_limit_cap (finetune.chronos.
+  # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
+  # config/local.env overrides it on one machine). A whole system over it
+  # is cut into views that each fit (finetune.chronos.system_views). The
+  # resolved limit and precision are recorded in each checkpoint's
+  # settings and hash, forecasts with a checkpoint use its limit, and
+  # every run of the chain must share them (flowlib.chain).
+  block_limit: auto
+  block_limit_cap: 6000
   sources: null
   univariate_share: 0.2
   # Days after the cut-off a training block's horizon, and so the loss,

@@ -111,6 +111,7 @@ __all__ = [
     "Sampler",
     "aggregates",
     "cached_nowcast",
+    "checkpoint_block_limit",
     "checkpoint_spec",
     "chronos_sampler",
     "clear_nowcasts",
@@ -1397,6 +1398,41 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     return out
 
 
+@cache
+def checkpoint_block_limit(checkpoint: Checkpoint) -> int | None:
+    """Return the block limit a checkpoint trained at, from its settings.
+
+    A run's own checkpoint reads the `settings.json` beside its adapter,
+    a Hub checkpoint its revision's, and a release's its release's, which
+    must hold the checkpoint's settings hash. None if it recorded no
+    limit.
+
+    Raises
+    ------
+    ValueError
+        If the release's settings are another checkpoint's.
+    """
+    if checkpoint.path is not None:
+        settings = json.loads(
+            (Path(checkpoint.path).parent / "settings.json").read_text()
+        )
+    elif checkpoint.hub is not None:
+        settings = json.loads(
+            _hub_file(*checkpoint.hub, "settings.json").read_text()
+        )
+    else:
+        url = f"{FINETUNED_URL}/{checkpoint.tag}/settings.json"
+        settings = json.loads(_get(url))
+        found = settings.get("hash")
+        if found != checkpoint.hash.removeprefix(SLOTS_PREFIX):
+            raise ValueError(
+                f"The release {checkpoint.tag} holds the checkpoint with "
+                f"settings hash {found}."
+            )
+    limit = settings.get("block_limit")
+    return None if limit is None else int(limit)
+
+
 def _settings_hash(where: Path) -> str | None:
     """Return the settings hash in `where`/settings.json, None if unread."""
     try:
@@ -2367,8 +2403,10 @@ class FoundationModel:
         Most series in one block Chronos-2 predicts, the machine's block
         capacity; a task's block over it is cut into views
         (`block_views`), as training cuts a system over its limit. None
-        (the default) reads `CHRONOS_BLOCK_LIMIT` from the environment,
-        else no limit.
+        (the default) takes the limit the checkpoint trained at, from its
+        settings (`checkpoint_block_limit`), so views are as in training;
+        without a checkpoint it reads `CHRONOS_BLOCK_LIMIT` from the
+        environment, else no limit (`series_limit`).
     active_zone_cases : int or None
         With a value, the joint block holds the country, every province
         and the active zones: at least this many cases in the last
@@ -2430,8 +2468,24 @@ class FoundationModel:
                 and self.aggregate != aggregates("daily")[0]
             ):
                 raise ValueError("baselinenowcast needs the 7-day rows")
-        if self.block_limit is None and os.environ.get(BLOCK_LIMIT_ENV):
+        if (
+            self.block_limit is None
+            and self.checkpoint is None
+            and os.environ.get(BLOCK_LIMIT_ENV)
+        ):
             self.block_limit = int(os.environ[BLOCK_LIMIT_ENV])
+
+    def series_limit(self) -> int | None:
+        """Return the most series in one block this model predicts.
+
+        `block_limit`, else the checkpoint's own (`checkpoint_block_limit`),
+        else none.
+        """
+        if self.block_limit is not None:
+            return self.block_limit
+        if self.checkpoint is not None:
+            return checkpoint_block_limit(self.checkpoint)
+        return None
 
     @property
     def period(self) -> str | None:
@@ -2801,7 +2855,8 @@ class FoundationModel:
         per = 1 + (self.period is not None)
         if self.layout == "ragged":
             per += int(tri.partial.shape[2])
-        cap = max(2, self.block_limit // per) if self.block_limit else None
+        limit = self.series_limit()
+        cap = max(2, limit // per) if limit else None
         if self.active_zone_cases is not None:
             active = active_places(
                 places,

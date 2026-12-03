@@ -39,7 +39,7 @@ def test_a_number_is_kept_and_auto_reads_the_gpu(monkeypatch):
         total_memory = int(8.36 * GB)
 
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda d: Props)
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: Props)
     assert ft.resolve_block_limit("auto", "cuda", cap=6_000) == (
         ft.auto_block_limit(Props.total_memory, 6_000)
     )
@@ -60,7 +60,7 @@ def test_the_workflow_resolves_the_limit_and_caps_it():
 def test_the_command_line_takes_a_number_or_auto():
     assert ft.block_limit_arg("auto") == "auto"
     assert ft.block_limit_arg("900") == 900
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="invalid literal"):
         ft.block_limit_arg("big")
 
 

@@ -59,8 +59,20 @@ def lag_jitter() -> tuple[float, float]:
 
 
 BLOCK_LIMIT = 1000
-"""Most series in a block: the workflow's `finetune.block_limit`, over
-which the model cuts a block into views."""
+"""Most series in a block when none is given, over which the model cuts a
+block into views. The workflow passes its `finetune.block_limit`."""
+
+
+def block_limit(text: str) -> int:
+    """Read a `--block-limit` and resolve it as the trainer does.
+
+    A number of series, or `auto`: what this machine's GPU fits
+    (`chronos.resolve_block_limit`), so real-data blocks cut beside the
+    trainer have its limit.
+    """
+    limit = ft.resolve_block_limit(ft.block_limit_arg(text), "cuda")
+    assert limit is not None
+    return limit
 
 
 def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:
