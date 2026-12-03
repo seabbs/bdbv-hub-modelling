@@ -416,8 +416,8 @@ def plain_grads(monkeypatch, chunked: bool):
     calls = spy_checkpoints(monkeypatch, None)
     model = tiny_model()
     if chunked:
-        # Six time steps of 9 rows x 9 rows: chunks of two steps.
-        fs.attach_attention(model, False, settings=ga.Settings(chunk=2 * 81))
+        # 9 rows x 9 rows: chunks of three query rows.
+        fs.attach_attention(model, False, settings=ga.Settings(chunk=3 * 9))
     model.train()
     batch = batch_of(toy_block())
     accepted = inspect.signature(Chronos2Model.forward).parameters
@@ -426,7 +426,7 @@ def plain_grads(monkeypatch, chunked: bool):
     return loss, grads, len(calls)
 
 
-def test_a_model_without_the_bias_runs_group_attention_in_time_chunks(
+def test_a_model_without_the_bias_runs_group_attention_in_chunks(
     monkeypatch,
 ):
     # Group attention is independent across time steps, so the chunks
@@ -436,7 +436,7 @@ def test_a_model_without_the_bias_runs_group_attention_in_time_chunks(
     assert chunked_loss == pytest.approx(loss, rel=1e-6)
     for a, b in zip(grads, chunked, strict=True):
         assert torch.allclose(a, b, atol=1e-6)
-    # Each of the three chunks of each of the two layers is recomputed.
+    # Each of the three query chunks of each of the two layers is recomputed.
     assert calls == 2 * 3
 
 
@@ -467,12 +467,12 @@ def bias_grads(elements: int):
     return loss, grads
 
 
-def test_a_model_with_the_bias_runs_its_own_time_chunks(monkeypatch):
+def test_a_model_with_the_bias_runs_its_own_chunks(monkeypatch):
     calls = spy_checkpoints(monkeypatch, None)
     loss, grads = bias_grads(2**24)
     one = len(calls)
-    chunked_loss, chunked = bias_grads(2 * 4 * 81)
-    # Three chunks a layer, not one, each recomputed in backward.
+    chunked_loss, chunked = bias_grads(3 * 4 * 9)
+    # Three query chunks a layer, not one, each recomputed in backward.
     assert len(calls) - one == 2 * 3
     assert one == 2
     assert chunked_loss == pytest.approx(loss, rel=1e-6)

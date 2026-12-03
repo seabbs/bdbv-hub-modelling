@@ -27,8 +27,9 @@ Two kernels compute it (`KERNELS`):
   series and time steps, each chunk's mask built just before its call.
   A chunk is at most `chunk_elements` mask elements, sized to the
   device's free memory, so peak memory grows linearly with the series.
-  While training, a chunk is recomputed in backward rather than held;
-  without gradients, each query chunk's bias serves all its time steps.
+  Each chunk of query series builds its bias once for all its time
+  steps, and while training it is recomputed in backward rather than
+  held.
 
 `auto` (the default) takes `flex` where the device can run it (a CUDA
 GPU with Triton, of compute capability `FLEX_CAPABILITY` or above) and
@@ -63,6 +64,7 @@ __all__ = [
     "install",
     "installed",
     "kernel_for",
+    "query_bias",
 ]
 
 log = logging.getLogger(__name__)
@@ -82,7 +84,7 @@ MARGIN_ENV: Final = "GROUP_ATTENTION_MARGIN"
 MEMORY_MARGIN: Final = 0.1
 """Share of the device's total memory a chunk leaves unused."""
 
-CHUNK_SHARE: Final = 0.5
+CHUNK_SHARE: Final = 0.25
 """Share of the free memory, after the margin, one `sdpa` chunk takes
 without gradients."""
 
@@ -91,9 +93,10 @@ GRAD_SHARE: Final = 0.05
 when the pass needs gradients: the free memory is read before the pass's
 activations and its backward take theirs."""
 
-ELEMENT_BYTES: Final = 16
+ELEMENT_BYTES: Final = 24
 """Bytes one `sdpa` chunk element is taken to cost: its mask value, its
-fp32 bias and the kernel's scores and weights."""
+bias and its masked bias in the mask's dtype, their copies at the
+kernel's precision and the kernel's scores."""
 
 CPU_ELEMENTS: Final = 2**24
 """Mask elements of an `sdpa` chunk off CUDA (64 MB in fp32)."""
@@ -295,38 +298,55 @@ def _owner_rows(mask: GroupMask, layer: int | None, n_rows: int) -> Any:
     return torch.cat([rows, index[None]]), weights, tuple(module.pairs)
 
 
+def query_bias(mask: GroupMask, queries: slice, bias: Any = None) -> Any:
+    """Return the mask values of query rows `queries`, allowed or not.
+
+    `(on, off)`: on a pair in the query's group whose key is observed,
+    the layer's bias of the pair's kind (`bias` as `_owner_rows` gives
+    it), summed in fp32 and cast to the mask's dtype; elsewhere the
+    dtype's most negative value plus that bias. Each is
+    `(heads, queries, series)`, or a scalar without the bias.
+    """
+    import torch
+
+    from nowcastfoundation import series_bias
+
+    device = mask.groups.device
+    low = torch.finfo(mask.dtype).min
+    if bias is None:
+        on = torch.zeros((), dtype=mask.dtype, device=device)
+        return on, torch.full((), low, dtype=mask.dtype, device=device)
+    rows, weights, pairs = bias
+    pair = series_bias.pair_block(rows[:, queries], rows, pairs)
+    extra: Any = 0
+    for i, name in enumerate(pairs):
+        extra = extra + weights[i][:, None, None] * pair[name]
+    on = extra.to(mask.dtype)
+    return on, low + on
+
+
 def chunk_mask(
     mask: GroupMask,
     steps: slice,
     queries: slice,
     bias: Any = None,
+    values: Any = None,
 ) -> Any:
     """Return the dense mask plus bias at `steps` and query rows `queries`.
 
     `(steps, 1 or heads, queries, series)` in the mask's dtype, the values
     the dense mask plus the series bias has there: zero, or the dtype's
     most negative value for a key series outside the query's group or
-    unobserved at the step, plus the layer's bias of the pair's kind
-    (`bias` as `_owner_rows` gives it), summed in fp32 and cast.
+    unobserved at the step, plus the layer's bias of the pair's kind.
+    `values` are the rows' `query_bias`, built from `bias` if not given.
     """
     import torch
 
-    from nowcastfoundation import series_bias
-
     groups = mask.groups
+    on, off = values if values is not None else query_bias(mask, queries, bias)
     same = groups[queries, None] == groups[None, :]
-    allowed = same[None] & mask.valid[steps, None, :]
-    low = torch.finfo(mask.dtype).min
-    zero = torch.zeros((), dtype=mask.dtype, device=groups.device)
-    base = torch.where(allowed, zero, low)[:, None]
-    if bias is None:
-        return base
-    rows, weights, pairs = bias
-    pair = series_bias.pair_block(rows[:, queries], rows, pairs)
-    out: Any = 0
-    for i, name in enumerate(pairs):
-        out = out + weights[i][:, None, None] * pair[name]
-    return base + out[None].to(mask.dtype)
+    allowed = (same[None] & mask.valid[steps, None, :])[:, None]
+    return torch.where(allowed, on, off)
 
 
 def _sdpa(
@@ -338,10 +358,14 @@ def _sdpa(
     mask: GroupMask,
     bias: Any,
 ) -> Any:
-    """Return group attention over chunks of steps and query series.
+    """Return group attention over chunks of query series and time steps.
 
     `run` is Chronos-2's own attention call (`MHA._sdpa_attention` or
-    `_eager_attention`), given each chunk's mask (`chunk_mask`).
+    `_eager_attention`), given each chunk's mask (`chunk_mask`). A chunk
+    of query series builds its bias once (`query_bias`) for all its
+    time steps; while training it is recomputed in backward rather than
+    held, unless the bias's rows are assigned to be kept
+    (`series_bias.assigned`).
     """
     import torch
     from torch.utils.checkpoint import checkpoint
@@ -360,81 +384,28 @@ def _sdpa(
         recompute = chunks > 1
     recompute = recompute and torch.is_grad_enabled()
 
-    def part(t: slice, q: slice) -> Any:
-        def one(qc: Any, kc: Any, vc: Any) -> Any:
-            return run(attention, qc, kc, vc, chunk_mask(mask, t, q, bias))[0]
-
-        args = (query[t, :, q], key[t], value[t])
-        if recompute:
-            # Backward rebuilds the chunk's mask rather than keeping it.
-            return checkpoint(one, *args, use_reentrant=False)
-        return one(*args)
-
-    if not torch.is_grad_enabled():
-        return _sdpa_held(
-            attention, run, query, key, value, mask, bias, n_queries, n_steps
-        )
-    out = []
-    for t0 in range(0, steps, n_steps):
-        t = slice(t0, t0 + n_steps)
-        parts = [
-            part(t, slice(q0, q0 + n_queries))
-            for q0 in range(0, rows, n_queries)
-        ]
-        out.append(parts[0] if len(parts) == 1 else torch.cat(parts, dim=2))
-    return out[0] if len(out) == 1 else torch.cat(out)
-
-
-def _sdpa_held(
-    attention: Any,
-    run: Any,
-    query: Any,
-    key: Any,
-    value: Any,
-    mask: GroupMask,
-    bias: Any,
-    n_queries: int,
-    n_steps: int,
-) -> Any:
-    """Return `_sdpa`'s output without gradients, query chunk by chunk.
-
-    Each query chunk's bias is built once for all its time steps. The
-    mask at a step is the bias where the pair is allowed (in the query's
-    group and the key observed at the step) and the dtype's most negative
-    value plus the bias elsewhere, as `chunk_mask` gives it.
-    """
-    import torch
-
-    from nowcastfoundation import series_bias
-
-    steps, rows = query.shape[0], query.shape[2]
-    groups = mask.groups
-    low = torch.finfo(mask.dtype).min
-    out = []
-    for q0 in range(0, rows, n_queries):
-        q = slice(q0, q0 + n_queries)
-        same = groups[q, None] == groups[None, :]
-        if bias is None:
-            on = torch.zeros((), dtype=mask.dtype, device=groups.device)
-            off = torch.full((), low, dtype=mask.dtype, device=groups.device)
-        else:
-            rows_, weights, pairs = bias
-            pair = series_bias.pair_block(rows_[:, q], rows_, pairs)
-            extra: Any = 0
-            for i, name in enumerate(pairs):
-                extra = extra + weights[i][:, None, None] * pair[name]
-            on = extra.to(mask.dtype)
-            off = low + on
-            del pair, extra
+    def unit(q: slice, qc: Any, kc: Any, vc: Any) -> Any:
+        values = query_bias(mask, q, bias)
         parts = []
         for t0 in range(0, steps, n_steps):
             t = slice(t0, t0 + n_steps)
-            allowed = (same[None] & mask.valid[t, None, :])[:, None]
-            chunk = torch.where(allowed, on, off)
-            parts.append(
-                run(attention, query[t, :, q], key[t], value[t], chunk)[0]
+            chunk = chunk_mask(mask, t, q, values=values)
+            parts.append(run(attention, qc[t], kc[t], vc[t], chunk)[0])
+        return parts[0] if len(parts) == 1 else torch.cat(parts)
+
+    out = []
+    for q0 in range(0, rows, n_queries):
+        q = slice(q0, q0 + n_queries)
+        args = (query[:, :, q], key, value)
+        if recompute:
+            # Backward rebuilds the chunk's mask rather than keeping it.
+            out.append(
+                checkpoint(
+                    lambda *a, q=q: unit(q, *a), *args, use_reentrant=False
+                )
             )
-        out.append(parts[0] if len(parts) == 1 else torch.cat(parts))
+        else:
+            out.append(unit(q, *args))
     return out[0] if len(out) == 1 else torch.cat(out, dim=2)
 
 

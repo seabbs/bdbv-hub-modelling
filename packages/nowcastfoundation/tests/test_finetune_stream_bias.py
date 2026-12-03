@@ -273,14 +273,14 @@ def test_the_bias_added_in_time_chunks_trains_alike(monkeypatch, checkpointed):
     batch = batch_of(toy_block())
     rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
     calls = []
-    built = ga.chunk_mask
+    built = ga.query_bias
 
     def counted(*args, **kwargs):
         calls.append(1)
         return built(*args, **kwargs)
 
-    # Each chunk's mask plus bias, built once a call.
-    monkeypatch.setattr(ga, "chunk_mask", counted)
+    # Each query chunk's bias, built once for all its steps.
+    monkeypatch.setattr(ga, "query_bias", counted)
 
     def step(chunk: int):
         ga.configure(model, chunk=chunk)
@@ -329,14 +329,14 @@ def test_each_chunk_s_attention_is_recomputed_in_backward(monkeypatch):
     batch = batch_of(toy_block())
     rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
     calls = []
-    built = ga.chunk_mask
+    built = ga.query_bias
 
     def counted(*args, **kwargs):
         calls.append(1)
         return built(*args, **kwargs)
 
-    # Each chunk's mask plus bias, built once a call.
-    monkeypatch.setattr(ga, "chunk_mask", counted)
+    # Each query chunk's bias, built once for all its steps.
+    monkeypatch.setattr(ga, "query_bias", counted)
     ga.configure(model, chunk=1)
 
     def step(checkpointed: bool):
