@@ -30,6 +30,7 @@ __all__ = [
     "FONTS",
     "INK",
     "MODEL_ORDER",
+    "TRUTH",
     "TYPE",
     "WIDTH_IN",
     "bar_style",
@@ -51,6 +52,9 @@ INK: Final[dict[str, str]] = {
     "asof": "#b4b2a9",
 }
 """Ink colours of the light theme; `asof` is data as of the origin."""
+
+TRUTH: Final = "#111111"
+"""Colour of the truth in every figure of forecasts."""
 
 _PALETTE: Final = (
     "#2a78d6",

@@ -72,7 +72,7 @@ from matplotlib.ticker import (
 )
 from nowcasteval.labels import NEUTRAL, model_label
 
-from paperfigs.overlay import forecast_quantiles
+from paperfigs.overlay import data_as_of, forecast_quantiles
 from paperfigs.plots import tint
 from paperfigs.rows import (
     CHUNKS,
@@ -108,6 +108,7 @@ from paperfigs.scores import (
 from paperfigs.style import (
     DASHES,
     INK,
+    TRUTH,
     TYPE,
     WIDTH_IN,
     model_style,
@@ -167,8 +168,9 @@ so the rounds of a panel overlap: the other models are their medians."""
 
 _TEXT: Final = TYPE["text"]
 _LETTER: Final = TYPE["letter"]
-_TRUTH: Final = "#111111"
 _DATA: Final = "#9a9892"
+"""Colour of the data as of each forecast date, a thin solid line."""
+
 _EMPTY: Final = "#f3f2ee"
 """Face of a panel whose chunk has nothing yet."""
 
@@ -561,7 +563,7 @@ def _latest(
 
 
 _LATEST: Final = {
-    "color": _TRUTH,
+    "color": TRUTH,
     "lw": 0.6,
     "ls": (0, (1, 1.5)),
     "marker": "o",
@@ -757,10 +759,7 @@ def _overlay(
         first, last = span.min(), span.max()
         lo_date = first if lo_date is None else min(lo_date, first)
         hi_date = last if hi_date is None else max(hi_date, last)
-        before = observations.loc[observations["as_of_date"] <= origin]
-        seen = before.loc[before["as_of_date"] == before["as_of_date"].max()]
-        seen = seen.loc[seen["target_date"].between(first, origin)]
-        seen = seen.sort_values("target_date")
+        seen = data_as_of(observations, origin, first, origin)
         ax.plot(
             x_of(seen["target_date"]),
             seen["value"],
@@ -814,7 +813,7 @@ def _overlay(
         ax.plot(
             x_of(tr["target_date"]),
             tr["truth"],
-            color=tone(_TRUTH),
+            color=tone(TRUTH),
             lw=1.0,
             marker="o" if len(tr) <= 30 else None,
             ms=1.8,
@@ -824,7 +823,7 @@ def _overlay(
         held += list(tr["truth"])
         late = _latest(observations, tr, lo_date, hi_date)
         if len(late):
-            style = _LATEST | {"color": tone(_TRUTH)}
+            style = _LATEST | {"color": tone(TRUTH)}
             ax.plot(x_of(late["target_date"]), late["value"], **style)
             held += list(late["value"].dropna())
     finite = [v for v in held if np.isfinite(v)] or [0.0, 1.0]
@@ -1112,7 +1111,7 @@ def _key(fig: Figure, widths: Sequence[float]) -> list:
     wide, narrow = widths[-1], widths[0]
     grey = INK["text"]
     handles: list = [
-        Line2D([], [], color=_TRUTH, lw=1.0, marker="o", ms=1.8, label="Truth"),
+        Line2D([], [], color=TRUTH, lw=1.0, marker="o", ms=1.8, label="Truth"),
     ]
     lines = {ln.get_gid() for ax in fig.axes for ln in ax.lines}
     if "latest" in lines:
