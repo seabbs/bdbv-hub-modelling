@@ -57,8 +57,13 @@ import pandas as pd
 from nowcastfoundation import series_bias, sidecar
 from nowcastfoundation.backends import chronos2
 from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
+from nowcastfoundation.finetune import (
+    blockstore,
+    combinations,
+    simulations,
+    verify,
+)
 from nowcastfoundation.finetune import chronos as ft
-from nowcastfoundation.finetune import combinations, simulations, verify
 from nowcastfoundation.forecaster import (
     CHRONOS_MODEL,
     CHRONOS_REVISION,
@@ -136,15 +141,15 @@ def load_blocks(path: Path) -> list[dict[str, Any]]:
     """Return the blocks pickled at `path`, refusing stale ones.
 
     A block cut by older code may lack a key the trainer reads only at a
-    checkpoint, hours later; this fails at once instead.
+    checkpoint, hours later; this fails at once instead. Blocks saved
+    through gzip (`blockstore`) load as well.
 
     Raises
     ------
     ValueError
         If a block lacks one of `BLOCK_KEYS`.
     """
-    with path.open("rb") as f:
-        blocks: list[dict[str, Any]] = pickle.load(f)
+    blocks: list[dict[str, Any]] = blockstore.load(path)
     for i, block in enumerate(blocks):
         missing = [k for k in BLOCK_KEYS if k not in block]
         if missing:
@@ -2677,6 +2682,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
+    parser.add_argument(
+        "--block-store",
+        type=Path,
+        default=None,
+        help=(
+            "folder of cut blocks shared by runs (`blockstore`): each "
+            "held-out set and chunk is cut once for every run that cuts "
+            "the same; without it the run keeps its own in OUT"
+        ),
+    )
     # The series bias (nowcastfoundation.series_bias): learned
     # group attention bias for a place's daily count and lag series, its
     # aggregate row reading them, and parent-child pairs.
@@ -2757,15 +2772,24 @@ def _saved_key(saved: Path) -> Any:
 
 
 def save_chunk(
-    out: Path, key: dict[str, Any], pairs: list[Any], empty: list[str]
+    out: Path,
+    key: dict[str, Any],
+    pairs: list[Any],
+    empty: list[str],
+    store: Path | None = None,
 ) -> None:
     """Save a cut chunk's blocks with their key, keeping the last saved.
 
     `key` holds the chunk's outbreaks and everything the cut depends on,
-    as the held-out key does (`held_out_blocks`). The chunk takes its own
-    slot if saved before, else an empty one, else the oldest, so the
-    `CHUNK_SLOTS` chunks saved last stay.
+    as the held-out key does (`held_out_blocks`). With a `store` the
+    chunk is kept there under its key, beside every other chunk, for any
+    run that cuts the same. Else it takes its own slot in `out` if saved
+    before, else an empty one, else the oldest, so the `CHUNK_SLOTS`
+    chunks saved last stay.
     """
+    if store is not None:
+        blockstore.put(store, "chunk", key, (pairs, empty))
+        return
     want = json.loads(json.dumps(key))
     slots = _chunk_slots(out)
     same = [s for s in slots if _saved_key(s[1]) == want]
@@ -2783,9 +2807,15 @@ def save_chunk(
 
 
 def load_chunk(
-    out: Path, key: dict[str, Any]
+    out: Path, key: dict[str, Any], store: Path | None = None
 ) -> tuple[list[Any], list[Any]] | None:
-    """Return a saved chunk's blocks and skipped blocks if `key` matches."""
+    """Return a saved chunk's blocks and skipped blocks if `key` matches.
+
+    With a `store`, from the store (`save_chunk`).
+    """
+    if store is not None:
+        got = blockstore.get(store, "chunk", key)
+        return None if got is None else (got[0], got[1])
     want = json.loads(json.dumps(key))
     for path, saved in _chunk_slots(out):
         if path.is_file() and _saved_key(saved) == want:
@@ -2795,8 +2825,16 @@ def load_chunk(
     return None
 
 
+def chunk_stored(store: Path | None, key: dict[str, Any]) -> bool:
+    """Return whether a chunk's blocks are in `store` (`save_chunk`)."""
+    return store is not None and blockstore.has(store, "chunk", key)
+
+
 def held_out_blocks(
-    out: Path, key: dict[str, Any], cut: Callable[[], list[dict[str, Any]]]
+    out: Path,
+    key: dict[str, Any],
+    cut: Callable[[], list[dict[str, Any]]],
+    store: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Return the held-out blocks, cut once for each `key`.
 
@@ -2804,9 +2842,14 @@ def held_out_blocks(
     settings and code. Blocks saved under the same key are loaded, so a
     restart or the next segment skips the cut (about 20 minutes on the
     CPU for the held-out set); otherwise `cut()`'s are saved with the key.
+    With a `store` they are saved there, once for every run that cuts
+    the same, and `out`'s held-out file, which its evaluators read, is a
+    relative link to them.
     """
     key = json.loads(json.dumps(key))
     path, saved = out / HELD_OUT_BLOCKS, out / HELD_OUT_KEY
+    if store is not None:
+        return _stored_held_out(out, key, cut, store)
     if (
         path.is_file()
         and saved.is_file()
@@ -2817,6 +2860,36 @@ def held_out_blocks(
     saved.unlink(missing_ok=True)
     save_blocks(blocks, path)
     saved.write_text(json.dumps(key))
+    return blocks
+
+
+def _stored_held_out(
+    out: Path,
+    key: dict[str, Any],
+    cut: Callable[[], list[dict[str, Any]]],
+    store: Path,
+) -> list[dict[str, Any]]:
+    """Return `held_out_blocks` kept in `store`, linked from `out`.
+
+    Files already as they should be are left alone, so evaluations that
+    read them are not run again.
+    """
+    path, saved = out / HELD_OUT_BLOCKS, out / HELD_OUT_KEY
+    stored = blockstore.paths(store, "held-out", key)[0]
+    if blockstore.has(store, "held-out", key):
+        blocks = load_blocks(stored)
+    else:
+        blocks = cut()
+        blockstore.put(store, "held-out", key, blocks)
+    target = Path(os.path.relpath(stored, out))
+    if not (path.is_symlink() and path.readlink() == target):
+        saved.unlink(missing_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(target)
+        tmp.replace(path)
+    if not (saved.is_file() and json.loads(saved.read_text()) == key):
+        saved.write_text(json.dumps(key))
     return blocks
 
 
@@ -2957,7 +3030,7 @@ def main(root: Path | None = None) -> None:
         "code_sha256": cut_code_sha256(),
         "sims_sha256": sims_sha256(sim_dir, held),
     }
-    val = held_out_blocks(out, key, cut_held_out)
+    val = held_out_blocks(out, key, cut_held_out, args.block_store)
 
     cut_key = dict(key)
 
@@ -3195,6 +3268,8 @@ def main(root: Path | None = None) -> None:
     ahead: dict[tuple[str, ...], list[Future[Any]]] = {}
 
     saved_ahead: set[tuple[str, ...]] = set()
+    # Chunks found in the block store, which no run cuts again.
+    stored: set[tuple[str, ...]] = set()
 
     def cut_ahead(after: list[str]) -> None:
         """Start cutting the chunk after outbreaks `after` if it is ready."""
@@ -3202,7 +3277,11 @@ def main(root: Path | None = None) -> None:
         if size <= 0:
             return
         ids = next_chunk(sim_dir, training_seeds(), after, size)
-        if ids is not None and tuple(ids) not in ahead:
+        if ids is None or tuple(ids) in ahead or tuple(ids) in stored:
+            return
+        if chunk_stored(args.block_store, chunk_key(ids)):
+            stored.add(tuple(ids))
+        else:
             ahead[tuple(ids)] = submit_cut(
                 pool, sim_dir, ids, args.seed, k, args.cut_workers
             )
@@ -3251,7 +3330,7 @@ def main(root: Path | None = None) -> None:
             stage=f"cutting blocks of outbreaks {done + 1}-{hi}",
             waiting_since=None,
         )
-        cached = load_chunk(out, chunk_key(chunk))
+        cached = load_chunk(out, chunk_key(chunk), args.block_store)
         if cached is not None:
             ahead.pop(tuple(chunk), None)
             pairs, empty = cached
@@ -3267,7 +3346,9 @@ def main(root: Path | None = None) -> None:
             pairs, empty = _join(ahead.pop(tuple(chunk)))
             # Saved too, so a restart within this chunk loads it.
             if tuple(chunk) not in saved_ahead:
-                save_chunk(out, chunk_key(chunk), pairs, empty)
+                save_chunk(
+                    out, chunk_key(chunk), pairs, empty, args.block_store
+                )
         log(
             f"outbreaks {done + 1}-{hi}: "
             f"{record_views(out, pairs, f'{done + 1}-{hi}')}"
@@ -3350,7 +3431,12 @@ def main(root: Path | None = None) -> None:
                     if ahead_ids not in saved_ahead and all(
                         f.done() for f in futures
                     ):
-                        save_chunk(out, chunk_key(ahead_ids), *_join(futures))
+                        save_chunk(
+                            out,
+                            chunk_key(ahead_ids),
+                            *_join(futures),
+                            args.block_store,
+                        )
                         saved_ahead.add(ahead_ids)
                 history.append({"step": step, "loss": value})
                 report(
