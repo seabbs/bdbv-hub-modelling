@@ -9,6 +9,7 @@ import shlex
 import tomllib
 
 from flowlib import (
+    codestate,
     compute,
     evaluations,
     runs,
@@ -128,6 +129,16 @@ summary_sources = ROUNDS.summary_sources
 write_record = ROUNDS.write_record
 mark_ready = ROUNDS.mark_ready
 push_record = ROUNDS.push_record
+
+# The code every job runs: read with git here, where the run plans the
+# jobs (the login node on a cluster), once per invocation, and passed to
+# each job in its environment, so a node needs no git (flowlib.codestate).
+CODE = codestate.resolve(
+    workflow.is_main_process, Path(workflow.basedir).parent, GRID_FILE
+)
+if CODE is not None:
+    os.environ.update(CODE.env())
+    workflow.register_envvars(*codestate.NAMES)
 
 
 # From finetune.smk and evaluate.smk (flowlib.training): the fine-tuning
