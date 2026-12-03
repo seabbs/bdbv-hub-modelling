@@ -131,8 +131,8 @@ def _sim_commands(out):
 
 def test_batches_run_by_count_not_a_cap(tmp_path):
     # SIM_SLOTS sets how many batches run at once: each claims its rule's
-    # memory, so the slots fit the machine's budget, and runs under no
-    # prefix.
+    # memory, so the slots fit the machine's budget, and runs under the
+    # launcher alone, off the trainer's cores (flowlib.launch).
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\n"
     )
@@ -148,7 +148,10 @@ def test_batches_run_by_count_not_a_cap(tmp_path):
     rule = (ROOT / "workflow" / "rules" / "simulate.smk").read_text()
     claim = re.search(r"rule simulate_batch:.*?mem_mb=(\d+)", rule, re.S)
     assert all(f"mem_mb={claim.group(1)}," in c for c in claims)
-    bare = re.compile(r"eigen=false\s+workflow/scripts/timed\.sh")
+    bare = re.compile(
+        r"eigen=false\s+python3 workflow/flowlib/launch\.py --threads 1 "
+        r"--mem 0 workflow/scripts/timed\.sh"
+    )
     assert all(bare.search(x) for x in lines)
 
 
