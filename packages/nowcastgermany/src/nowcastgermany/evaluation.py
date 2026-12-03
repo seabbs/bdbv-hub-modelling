@@ -12,10 +12,12 @@ The nowcast dates are split in two halves at `GermanyConfig.split_date`.
 The first half is for developing and checking our setup; the second is
 held out for the paper (`nowcast_dates`).
 
-`germany_forecasts` runs our models on the tasks of each nowcast date
-(`nowcastgermany.data.nowcast_tasks`), for the sums ending on
-every day from 0 to 28 days back (`HORIZONS`, one task pair per date, so
-one forecast with one context end gives every sum), and keeps their
+`germany_forecasts` runs our models on the tasks of each nowcast date,
+for the sums ending on every day from 0 to 28 days back (`HORIZONS`, so
+one forecast with one context end gives every sum): Chronos-2 on the
+date's one joint task (`nowcastgermany.data.joint_task`), the other
+models on its states and age groups tasks
+(`nowcastgermany.data.nowcast_tasks`). It keeps their
 quantiles at
 `QUANTILE_LEVELS`: a model's own where it gives them, else those of its
 samples (`nowcasteval.marginals.forecast_quantiles`).
@@ -59,6 +61,8 @@ from nowcastgermany.data import (
     STATES,
     hub_forecasts,
     hub_target,
+    is_joint,
+    joint_task,
     level,
     nowcast_tasks,
     within_delay,
@@ -442,16 +446,19 @@ def _tasks(
 ) -> list[ForecastTask]:
     """Return a date's tasks, from the store `root` if it holds them.
 
-    The store holds each date's tasks (states, ages) as a gzip-compressed
-    pickle (level 1: about 40 times smaller, and fast to read). Tasks of
-    other horizons than the hub's are kept in a folder named by them, and
-    tasks with a `max_delay` in a folder named by it.
+    The store holds each date's tasks (states, ages, then the joint task
+    `joint_task`) as a gzip-compressed pickle (level 1: about 40 times
+    smaller, and fast to read). Tasks of other horizons than the hub's are
+    kept in a folder named by them, and tasks with a `max_delay` in a
+    folder named by it.
     """
 
     def build() -> list[ForecastTask]:
-        return nowcast_tasks(
-            triangle, date, n_samples, seed, horizons, max_delay=max_delay
-        )
+        args = (triangle, date, n_samples, seed, horizons)
+        return [
+            *nowcast_tasks(*args, max_delay=max_delay),
+            joint_task(*args, max_delay=max_delay),
+        ]
 
     if root is None:
         return build()
@@ -569,7 +576,7 @@ def germany_forecasts(
             )
             for d in dates
         }
-        every = [t for ts in tasks.values() for t in ts]
+        every = [t for ts in tasks.values() for t in ts if is_joint(t)]
         built = [
             _timed_prefetch(name, m, every, timings)
             if isinstance(m, FoundationModel)
@@ -593,6 +600,8 @@ def germany_forecasts(
         spent = dict.fromkeys(models, 0.0)
         for task in mine:
             for name, model in zip(models, built, strict=True):
+                if not _takes(model, task):
+                    continue
                 start = time.perf_counter()
                 at = forecast_quantiles(
                     model, task, FORECAST_LEVELS, n_samples, seed
@@ -628,6 +637,15 @@ def germany_forecasts(
     ].reset_index(drop=True)
 
 
+def _takes(model: Any, task: ForecastTask) -> bool:
+    """Return whether `model` forecasts `task` of a date's tasks.
+
+    Chronos-2 takes the joint task, every other model the states and age
+    groups tasks, so each hub place has one forecast of each model.
+    """
+    return isinstance(model, FoundationModel) == is_joint(task)
+
+
 def _daily_rows(
     models: Sequence[str],
     built: Sequence[Any],
@@ -641,6 +659,8 @@ def _daily_rows(
         if own is None:
             continue
         for task in tasks:
+            if not _takes(model, task):
+                continue
             at = own(task, FORECAST_LEVELS)
             if at is None or at.empty:
                 continue
