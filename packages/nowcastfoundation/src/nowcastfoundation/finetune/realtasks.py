@@ -5,7 +5,7 @@ A real-data block is a forecast task (`ForecastTask`, built by the study's
 own task builder) laid out by `FoundationModel` exactly as its forecast
 is: the source the task gives (`for_task`), the ragged triangle with each
 place's lag series and 7-day rows, and the model's views
-(`block_views` over the block limit). Its lags are
+(`active_views`, or `block_views` over the block limit). Its lags are
 those of the study's maximum delay, as its forecasts fix them, or as
 many as the history holds when it is shorter; in a share of blocks the
 count is scaled by a draw from Normal(1, sd), as the simulated blocks'
@@ -30,9 +30,11 @@ import numpy as np
 import nowcastfoundation.finetune as finetune
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.forecaster import (
+    FINETUNED_CONFIG,
     FROM_DATA,
     FoundationModel,
     _sub,
+    active_zone_rule,
     hub_triangle,
     layout_block,
 )
@@ -64,10 +66,18 @@ which the model cuts a block into views."""
 def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:
     """Return the fine-tuned model's layout for the real-data blocks.
 
-    Ragged, its source read from each task, and `block_limit`.
+    Ragged, its source read from each task, its active-zone rule
+    (packages/nowcastfoundation/config/finetune.toml) and `block_limit`.
     """
+    cases, weeks, recent = active_zone_rule(ft.ROOT / FINETUNED_CONFIG)
     return FoundationModel(
-        "realdata", FROM_DATA, "ragged", block_limit=block_limit
+        "realdata",
+        FROM_DATA,
+        "ragged",
+        block_limit=block_limit,
+        active_zone_cases=cases,
+        active_zone_weeks=weeks,
+        active_zone_recent_weeks=recent,
     )
 
 

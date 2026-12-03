@@ -92,23 +92,20 @@ def test_the_lags_are_the_ebola_maximum_delay(blocks):
 
 @pytest.mark.slow
 def test_blocks_are_laid_out_as_the_ebola_forecast(blocks):
-    # The forecasting path's layout: daily with 7-day rows, one block of
-    # every place cut into views over the block limit (the country's, and
-    # each province with its zones); no weekly-only blocks.
+    # The forecasting path's layout: daily with 7-day rows, the joint block
+    # of the country, provinces and active zones, and a block per province
+    # of the province and its zones; no weekly-only blocks.
     assert {b["source"] for b in blocks} == {"daily+rolling7"}
-    top = [b for b in blocks if b["view"] == "joint"]
+    joint = [b for b in blocks if b["view"] == "joint"]
     provinces = [b for b in blocks if b["view"] == "province"]
-    assert top
+    assert joint
     assert provinces
-    for b in top:
+    for b in joint:
         assert b["places"][0] == "CD"
+        assert any(p.count("-") == 1 for p in b["places"])
     for b in provinces:
         assert b["places"][0].count("-") == 1
         assert all(p.startswith(b["places"][0]) for p in b["places"])
-    # Each release forecasts every place once.
-    for cut in {b["cut"] for b in blocks}:
-        owned = [p for b in blocks if b["cut"] == cut for p in b["forecasts"]]
-        assert len(owned) == len(set(owned))
     for b in blocks:
         assert b["n_targets"] == 2 * len(b["places"])
         assert b["context"].shape[0] <= fb.BLOCK_LIMIT

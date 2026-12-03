@@ -275,7 +275,7 @@ def test_ft_check_forecasts_are_keyed_by_their_code(tmp_path):
     config = {"ft_check": {"checkpoint": "slots-abcdef"}}
     out = dry_run(tmp_path, "ft_check", config=config, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
-    key = scoring.ft_check_key()
+    key = scoring.ft_check_key(ROOT)
     assert f"forecasts/ft-slots-abcdef@{key}.done" in out.stdout
     assert f"forecasts/randomwalknowcast@{key}.done" in out.stdout
     jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", out.stdout, re.M))

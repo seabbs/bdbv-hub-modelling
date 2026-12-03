@@ -12,6 +12,7 @@ import os
 import shlex
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -43,13 +44,22 @@ def _code(entries: Sequence[str], extra: Sequence[str]) -> list[str]:
     """Return the files modules `entries` import, and `extra`, repo-relative.
 
     Only the repository's modules the job imports (`codekey.module_files`),
-    so a change to one it never imports keeps its key.
+    so a change to one it never imports keeps its key. The imports are
+    followed once a process (`_imports`), as a run asks for a key per job;
+    `_digest` still reads the files each time.
     """
+    return list(_imports(tuple(entries), tuple(extra)))
+
+
+@cache
+def _imports(
+    entries: tuple[str, ...], extra: tuple[str, ...]
+) -> tuple[str, ...]:
     repo = codekey.PACKAGES.parent
     files = [
         str(Path(f).relative_to(repo)) for f in codekey.module_files(entries)
     ]
-    return sorted([*files, *extra])
+    return tuple(sorted([*files, *extra]))
 
 
 def _digest(files: Sequence[str]) -> str:
@@ -108,8 +118,9 @@ modules it imports (the models, the release tasks), past the data."""
 
 FT_CHECK_FILES = ("packages/nowcastbdbv/config/backtest.toml",)
 """What else the BDBV check's forecasts depend on: the backtest config.
-packages/nowcastfoundation/config/finetune.toml is left out, so a new
-checkpoint pinned there reruns only the fine-tuned model."""
+The active-zone rule in packages/nowcastfoundation/config/finetune.toml
+is keyed by its values (`ft_check_key`), so a new checkpoint pinned there
+reruns only the fine-tuned model."""
 
 
 def ft_check_code() -> list[str]:
@@ -117,15 +128,24 @@ def ft_check_code() -> list[str]:
     return _code([FT_CHECK_ENTRY], FT_CHECK_FILES)
 
 
-def ft_check_key() -> str:
-    """Return a digest of `ft_check_code`.
+def ft_check_key(root: Path | str = ".") -> str:
+    """Return a digest of `ft_check_code` and the active-zone rule.
 
     The check's forecasts read it as a file (`key_file`), so they rerun
-    when it changes, not on a checkout.
+    when it changes, not on a checkout. The rule is read from `root`.
     """
     import hashlib
+    import tomllib
 
-    return hashlib.sha256(_digest(ft_check_code()).encode()).hexdigest()[:12]
+    conf = tomllib.loads(
+        (
+            Path(root) / "packages/nowcastfoundation/config/finetune.toml"
+        ).read_text()
+    )
+    rule = {k: v for k, v in conf.items() if k.startswith("active_zone")}
+    h = hashlib.sha256(_digest(ft_check_code()).encode())
+    h.update(repr(sorted(rule.items())).encode())
+    return h.hexdigest()[:12]
 
 
 EVALUATOR_ENTRY = "nowcastfoundation.finetune.evaluate"

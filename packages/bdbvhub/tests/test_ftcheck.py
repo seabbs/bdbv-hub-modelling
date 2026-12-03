@@ -1,19 +1,26 @@
-"""The BDBV foundation-model check runs each model as registered."""
+"""The BDBV foundation-model check runs Chronos-2 with the active-zone rule."""
 
 import pytest
 
 pytest.importorskip("jax")
 
 
-def test_the_check_runs_each_model_as_registered():
+def test_chronos_models_take_the_active_zone_rule_and_others_do_not():
     from bdbvhub.ftcheck import check_model
-    from bdbvhub.models import get_model
+    from nowcastfoundation.forecaster import active_zone_rule
 
-    for name in ("foundation_zeroshot", "randomwalknowcast"):
-        assert check_model(name) == get_model(name)
+    cases, weeks, recent = active_zone_rule()
+    zero = check_model("foundation_zeroshot")
+    assert (
+        zero.active_zone_cases,
+        zero.active_zone_weeks,
+        zero.active_zone_recent_weeks,
+    ) == (cases, weeks, recent)
+    walk = check_model("randomwalknowcast")
+    assert not hasattr(walk, "active_zone_cases")
 
 
-def test_the_check_key_is_the_check_s_code():
+def test_the_check_key_moves_with_the_active_zone_rule(tmp_path):
     import sys
     from pathlib import Path
 
@@ -21,7 +28,16 @@ def test_the_check_key_is_the_check_s_code():
     sys.path.insert(0, str(root / "workflow"))
     from flowlib import scoring
 
-    assert scoring.ft_check_key() == scoring.ft_check_key()
+    conf = (
+        tmp_path / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
+    )
+    conf.parent.mkdir(parents=True, exist_ok=True)
+    conf.write_text('hash = "a"\nactive_zone_cases = 20\n')
+    one = scoring.ft_check_key(tmp_path)
+    conf.write_text('hash = "b"\nactive_zone_cases = 20\n')
+    assert scoring.ft_check_key(tmp_path) == one
+    conf.write_text('hash = "b"\nactive_zone_cases = 10\n')
+    assert scoring.ft_check_key(tmp_path) != one
     # The check's code is what bdbvhub.ftcheck imports, with the config.
     files = scoring.ft_check_code()
     assert "packages/nowcastbdbv/config/backtest.toml" in files
