@@ -418,12 +418,11 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Forecasting.**
   - When we began submitting to the hub, too few onset dates had settled to estimate the maximum delay.
     We therefore set it to 42 days for every model, from our experience modelling the outbreak [@BVDOutbreakSize] and inspection of the hub's data, as in our submissions, so all are compared as the hub scores them (Supporting Information, *Lag count*).
-  - Each block holds the country, its provinces and their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums, as in the other studies (Model inputs).
-  - Unlike in the other studies, the fine-tuned model makes two forecasts at each nowcast date, as all zones together exceed the block size that fits in GPU memory (Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
-  - One is a single block of the country, all provinces and the active health zones.
-    A zone is active with at least 20 cases in the last 8 weeks and at least 1 case in the last 4 weeks, as reported by the nowcast date.
-  - The other is one block per province, of the province and all its zones, cut into views as in training when over the block limit.
-  - The country, provinces and active zones take their forecast from the single block, and every other zone from its province's block.
+  - Each nowcast date is one block of the country, its provinces and all their health zones, each with daily counts, daily lagged series and a series of 7-day rolling sums, as in the other studies (Model inputs).
+  - Unlike in the other studies, this block exceeds the block limit, so it is cut into views as in training (Fine-tuning; Supporting Information, *Ebola forecast layout*; *Fitting in GPU memory*).
+  - The country and its provinces together also exceed the limit, so the country is a view on its own.
+  - Each province is one or more views of the province and as many of its zones as fit.
+    Its first view forecasts the province, and each view forecasts its zones.
   - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
   - The hub does not require forecasts to add up across levels, so Chronos-2 submitted its own national forecast, while the random walk nowcast's is the sum of its paired province draws (Baselines).
 
@@ -772,7 +771,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - We could only fine-tune and forecast with blocks that fit in the memory of our available GPUs, which forced several approximations (Methods; Supporting Information, *Fitting in GPU memory*).
     We fine-tuned on blocks of at most 364 steps of history but forecast with all available data, and did not test whether this affects Chronos-2's handling of longer histories, which matters most for long series such as the German daily data.
     Views of systems too large for one block inform each other only through aggregated totals (Methods, *Fine-tuning*).
-    For the Ebola case study we combine two forecasts, so zones outside the active block are forecast with their own province only, not with the country or zones in other provinces.
+    For the Ebola case study the country is forecast on its own, and each zone only with its province and the other zones in its view, not with the country or zones in other provinces.
   - We used one layout, daily counts and daily lagged series, with an aggregate row per place in both reporting-triangle models, and could also have included weekly lagged series in the block.
   - The BDBV hub imputes missing onset dates from reporting delays, which can over-smooth its data (Methods, Data) [@bdbv_modeling_hub_2026].
     Smoothed release histories mismatch the epinowcast reporting structure our simulations assume, which may disadvantage the fine-tuned Chronos-2.
