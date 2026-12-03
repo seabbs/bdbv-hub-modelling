@@ -32,8 +32,16 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import localconfig, runs
-from flowlib.dashboard import context, nowcasts, page, serve, sims, validation
+from flowlib import localconfig, runs, runstatus
+from flowlib.dashboard import (
+    alerts,
+    context,
+    nowcasts,
+    page,
+    serve,
+    sims,
+    validation,
+)
 from flowlib.dashboard.runs import Run
 
 CHECKOUT = Path(__file__).parents[2]
@@ -393,6 +401,32 @@ def simulations(
     return index, layer_of
 
 
+def watch_alerts(pages: Pages, local: dict[str, str], every: float) -> None:
+    """Post new alerts on the runs shown and the ticks, every `every` s.
+
+    `flowlib.dashboard.alerts`; the alerts holding now are kept in
+    `<ROOT>/status/alerts-<host>.txt`.
+    """
+    root = serve.root(local)
+    seen = root / "status" / f"alerts-{runstatus.host(local)}.txt"
+
+    def loop() -> None:
+        while True:
+            try:
+                found = [
+                    a
+                    for run in pages.ctx.runs
+                    if run.folder
+                    for a in alerts.run_alerts(run.folder)
+                ]
+                alerts.post_new(found + alerts.host_alerts(root), local, seen)
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+            time.sleep(every)
+
+    threading.Thread(target=loop, daemon=True).start()
+
+
 def read_config(path: Path, paper: Path = PAPER_CONFIG) -> dict:
     """Return the workflow config at `path` with the paper's beside it.
 
@@ -425,6 +459,7 @@ def main() -> None:
     )
     every = float(config["dashboard"]["refresh_every"])
     pages.start(every)
+    watch_alerts(pages, local, every)
     host, port = address(local)
     server = ThreadingHTTPServer(
         (host, port),
