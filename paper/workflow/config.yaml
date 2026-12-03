@@ -86,21 +86,21 @@ synthetic:
   # `rounds_dir`). Each is `<seed>-<n>` of that round's seeds; `main` is
   # the main figure's example and each pick has its label.
   examples:
-    round: 34
-    main: 33439-0012
+    round: 46
+    main: 34639-0012
     picks:
-      - [33402-0007, Multi-wave]
-      - [33439-0010, Large endemic outbreak]
-      - [33402-0019, Small sharp outbreak]
-      - [33439-0013, Most reported on the day]
-      - [33402-0003, Long delays]
-      - [33402-0011, Delay slowdown]
-      - [33439-0016, Walking delay with revisions]
-      - [33402-0006, Strong weekday effect]
-      - [33402-0013, Outages and withdrawals]
-      - [33402-0010, Over-reporting bursts]
-      - [33439-0015, Weekly reporting]
-      - [33402-0002, Fixed report days by place]
+      - [34602-0007, Multi-wave]
+      - [34639-0010, Large endemic outbreak]
+      - [34602-0019, Small sharp outbreak]
+      - [34639-0013, Most reported on the day]
+      - [34602-0003, Long delays]
+      - [34602-0011, Delay slowdown]
+      - [34639-0016, Walking delay with revisions]
+      - [34602-0006, Strong weekday effect]
+      - [34602-0013, Outages and withdrawals]
+      - [34602-0010, Over-reporting bursts]
+      - [34639-0015, Weekly reporting]
+      - [34602-0002, Fixed report days by place]
   # The simulations of each run's seeds, whose settings give the grid's
   # realised values.
   simulations:
@@ -268,25 +268,25 @@ evidence:
 
 # Data the development runs use.
 development:
-  # The run's validation round 33, 40 batches of 20 (seeds 33300 to
-  # 33339), for checking the setup.
+  # The run's validation round 45, 40 batches of 20 (seeds 34500 to
+  # 34539), for checking the setup.
   synthetic_seeds: [
-    33300, 33301, 33302, 33303, 33304, 33305, 33306, 33307, 33308, 33309,
-    33310, 33311, 33312, 33313, 33314, 33315, 33316, 33317, 33318, 33319,
-    33320, 33321, 33322, 33323, 33324, 33325, 33326, 33327, 33328, 33329,
-    33330, 33331, 33332, 33333, 33334, 33335, 33336, 33337, 33338, 33339,
+    34500, 34501, 34502, 34503, 34504, 34505, 34506, 34507, 34508, 34509,
+    34510, 34511, 34512, 34513, 34514, 34515, 34516, 34517, 34518, 34519,
+    34520, 34521, 34522, 34523, 34524, 34525, 34526, 34527, 34528, 34529,
+    34530, 34531, 34532, 34533, 34534, 34535, 34536, 34537, 34538, 34539,
   ]
 
 # Data kept out of every development run.
 # Only the `paper` target reads them.
 heldout:
   # Outbreaks simulated with seeds the fine-tune never saw: the run's
-  # test round 38, 40 batches of 20 (seeds 33800 to 33839).
+  # test round 50, 40 batches of 20 (seeds 35000 to 35039).
   synthetic_seeds: [
-    33800, 33801, 33802, 33803, 33804, 33805, 33806, 33807, 33808, 33809,
-    33810, 33811, 33812, 33813, 33814, 33815, 33816, 33817, 33818, 33819,
-    33820, 33821, 33822, 33823, 33824, 33825, 33826, 33827, 33828, 33829,
-    33830, 33831, 33832, 33833, 33834, 33835, 33836, 33837, 33838, 33839,
+    35000, 35001, 35002, 35003, 35004, 35005, 35006, 35007, 35008, 35009,
+    35010, 35011, 35012, 35013, 35014, 35015, 35016, 35017, 35018, 35019,
+    35020, 35021, 35022, 35023, 35024, 35025, 35026, 35027, 35028, 35029,
+    35030, 35031, 35032, 35033, 35034, 35035, 35036, 35037, 35038, 35039,
   ]
   # First held-out German nowcast date.
   # The benchmark's dates run from 2021-11-22 to 2022-04-29.

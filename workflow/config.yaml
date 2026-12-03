@@ -25,13 +25,13 @@ endpoints:
 # validation round; the test round is fresh seeds, never trained on or
 # monitored, and scored only for the final model. A round's number sets
 # its seeds and its release `sims-r<N>`, so a round is never simulated
-# twice (flowlib.grids): the grid validates on round 33, trains on 34 to
-# 37 and 39 to 44 and tests on 38.
+# twice (flowlib.grids): the grid validates on round 45, trains on 46 to
+# 49 and 51 to 56 and tests on 50.
 grid_rounds:
-  # Ten rounds of 800 for 8,000 simulations, not the test round (38).
-  rounds: [34, 35, 36, 37, 39, 40, 41, 42, 43, 44]
-  validation_round: 33
-  test_round: 38
+  # Ten rounds of 800 for 8,000 simulations, not the test round (50).
+  rounds: [46, 47, 48, 49, 51, 52, 53, 54, 55, 56]
+  validation_round: 45
+  test_round: 50
   topup_round: null
   sources: [daily, weekly, 3day, daily+weekly, daily+rolling7, daily+3day,
     daily+rolling3]
@@ -39,7 +39,7 @@ grid_rounds:
 # Rounds of earlier versions of the grid, first to last: their seeds and
 # sims-r<N> releases are never reused (flowlib.grids). When the grid
 # changes, its rounds join these and it takes new ones.
-retired_rounds: {first: 9, last: 32}
+retired_rounds: {first: 9, last: 44}
 
 simulate:
   # The grid the simulator runs: its factors, sampling distributions,
