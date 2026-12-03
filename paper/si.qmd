@@ -402,7 +402,11 @@ The releases before the start are dropped, so the first kept release fills in th
 Lag series start at that release, and the counts keep the whole history.
 In 5% of blocks there are no lag series, and the block holds counts to the last complete step, as the complete layout does.
 Release starts, cadences and blocks without lag series are drawn per block at fine-tuning time from the simulated releases, and every view of a block shares them.
-Each simulation gives one observation draw, cut at 48 cut-offs, one drawn at random within each of 48 equal stretches of its weekly cut-offs, so one simulation gives up to 48 blocks.
+Each simulation gives one observation draw, cut at up to 48 cut-offs, each with a layout drawn at its share, so one simulation gives up to 48 blocks.
+A layout's candidate cut-offs are every day from three of its steps after the first report, so a block has two steps of context before one lag, to the longest reporting delay in whole weeks plus five weeks before the last report.
+The cut-offs are distinct days, one drawn at random within each of 48 equal stretches of these days, so they fall in the outbreak's rising, peak and falling phases.
+A simulation with fewer than 48 candidate days is cut once on each of them, so it gives fewer blocks.
+Weekly releases step back from the cut-off, so they fall on its weekday.
 Each block has up to 364 steps of context, and its prediction length is its nowcast steps and the steps to the end of the fourth week after the cut-off's week, rounded up to whole output patches of 16 steps.
 A block with fewer than 10 cases reported across its places in the 28 days up to its cut-off is dropped, from what is known at the cut-off.
 Each day counts once, at its latest report, in the block's busiest level.
