@@ -118,3 +118,10 @@ def test_a_checkpoint_without_a_recorded_limit_has_none(tmp_path, monkeypatch):
         "ft", "daily", "ragged", checkpoint=fc.local_checkpoint(segment)
     )
     assert model.series_limit() is None
+
+
+def test_a_drawn_block_can_reach_the_largest_simulated_systems():
+    # A system of about 200 places and totals at about 45 rows each, as
+    # the grid's largest, fits a drawn block's size before it is cut
+    # into views over the block limit.
+    assert ft.MAX_SERIES >= 200 * 45
