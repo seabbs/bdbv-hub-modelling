@@ -67,6 +67,7 @@ rule all:
 
 
 onstart:
+    record_variant()
     # The dashboard of the runs and simulations under ROOT, served with a
     # run that fine-tunes or simulates (`dashboard.serve`) until the
     # coordinator, or this run, ends; and the machine's monitor, which

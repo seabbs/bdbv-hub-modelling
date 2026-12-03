@@ -7,6 +7,10 @@ version: "3"
 
 vars:
   SNAKEMAKE: uv run --group paper snakemake
+  # Every target, tick and run takes the same options (flowlib.variants):
+  # VARIANT=<name> runs workflow/variants/<name>.yaml, its runs named
+  # <name>-<run>; RUNS="<run> ..." limits the runs that train.
+  RUN_ENV: '{{if .VARIANT}}VARIANT={{.VARIANT}} {{end}}{{if .RUNS}}RUNS="{{.RUNS}}" {{end}}'
 
 tasks:
 
@@ -21,7 +25,7 @@ tasks:
     internal: true
     cmds:
       - >-
-        {{.SNAKEMAKE}} {{.WF_TARGET}}
+        {{.RUN_ENV}}{{.SNAKEMAKE}} {{.WF_TARGET}}
         $(python3 workflow/flowlib/compute.py)
         {{.CLI_ARGS}}
 
@@ -60,16 +64,16 @@ tasks:
 
   tick:
     dir: ..
-    desc: Run this machine's scheduled workflow targets once (SCHEDULE_TARGETS in config/local.env), with the lock and room checks the coordinator run uses
+    desc: Run this machine's scheduled workflow targets once (SCHEDULE_TARGETS in config/local.env, or TARGET=), with the lock and room checks the coordinator run uses; VARIANT= and RUNS= as every target
     cmds:
-      - python3 workflow/scripts/tick.py
+      - '{{.RUN_ENV}}{{if .TARGET}}SCHEDULE_TARGETS="{{.TARGET}}" {{end}}python3 workflow/scripts/tick.py'
 
 
   run:
     dir: ..
-    desc: The persistent coordinator run, one tick after another until `touch output/coordinator.stop` (run it once, under nohup or tmux)
+    desc: The persistent coordinator run, one tick after another until `touch output/coordinator.stop` (run it once, under nohup or tmux); TARGET=, VARIANT= and RUNS= as a tick
     cmds:
-      - python3 workflow/scripts/coordinate.py
+      - '{{.RUN_ENV}}{{if .TARGET}}SCHEDULE_TARGETS="{{.TARGET}}" {{end}}python3 workflow/scripts/coordinate.py'
 
 
   update-run:
@@ -325,7 +329,7 @@ tasks:
     dir: ..
     desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default); SHARE=large for two nodes' cores and both GPUs"
     cmds:
-      - python3 workflow/scripts/hpc.py submit {{.TARGET | default "finetune"}} {{.SHARE}}
+      - python3 workflow/scripts/hpc.py submit --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --runs "{{.RUNS}}" --share "{{.SHARE}}"
 
 
   hpc-status:
@@ -339,7 +343,7 @@ tasks:
     dir: ..
     desc: "From a laptop: stop the cluster run's controller; running work jobs finish"
     cmds:
-      - python3 workflow/scripts/hpc.py stop
+      - python3 workflow/scripts/hpc.py stop --variant "{{.VARIANT}}"
 
 
   hpc-results:

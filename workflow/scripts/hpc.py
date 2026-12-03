@@ -9,10 +9,15 @@ On the laptop (`task workflow:hpc-<command>`):
 
     hpc.py setup     clone or update the cluster's checkout to this commit,
                      uv sync, fetch the data and Chronos-2, run the doctor
-    hpc.py submit [TARGET]  update the checkout, then submit (below)
+    hpc.py submit [--target T] [--ref R] [--variant V] [--runs "A B"]
+                     [--share S]  update the checkout (REF: a worktree of its
+                     own), then submit (below), with the same options the
+                     local tasks take (flowlib.variants)
     hpc.py dashboard copy the dashboards every 5 minutes and serve them here
-    hpc.py status    the run's Slurm jobs and its newest checkpoints
-    hpc.py stop      stop the controller; work jobs already running finish
+    hpc.py status    the controllers by variant, the jobs, and each run's
+                     variant, commit and newest checkpoint
+    hpc.py stop [--variant V]  stop the controller (of one variant); work
+                     jobs already running finish
     hpc.py results   copy back what a run keeps (not simulations or caches)
 
 On the cluster's login node:
@@ -31,6 +36,9 @@ and `login-submit` says so.
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 import os
 import shlex
 import shutil
@@ -113,15 +121,32 @@ def _git(*args: str) -> str:
     ).stdout.strip()
 
 
-def pushed_commit() -> tuple[str, str]:
-    """Return this checkout's HEAD and its https remote, once pushed."""
-    head = _git("rev-parse", "HEAD")
+def pushed_commit(ref: str = "HEAD") -> tuple[str, str]:
+    """Return `ref`'s commit and the https remote, once pushed."""
+    head = _git("rev-parse", f"{ref}^{{commit}}")
     if not _git("branch", "-r", "--contains", head):
         raise SystemExit(f"push {head[:12]} first: the cluster fetches it")
     url = _git("remote", "get-url", "origin")
     if url.startswith("git@github.com:"):
         url = "https://github.com/" + url.removeprefix("git@github.com:")
     return head, url
+
+
+def worktree_command(path: str, commit: str) -> str:
+    """Return the shell readying `commit` in a worktree of its own.
+
+    `<path>-<commit[:12]>`, beside the checkout, with its environment
+    synced, so several refs run side by side and nothing running moves.
+    It reads the checkout's config/local.env (flowlib.localconfig).
+    """
+    q = shlex.quote
+    where = f"{path}-{commit[:12]}"
+    return (
+        f"cd {q(path)} && git fetch -q origin"
+        f" && {{ [ -d {q(where)} ] || git worktree add -q --detach"
+        f" {q(where)} {q(commit)}; }}"
+        f" && cd {q(where)} && uv sync --all-groups"
+    )
 
 
 def update_command(path: str, url: str, commit: str) -> str:
@@ -165,17 +190,34 @@ def setup() -> int:
     ).returncode
 
 
-def submit(target: str, share: str = "") -> int:
-    """Bring the cluster to this commit and submit the run (laptop).
+def submit(
+    target: str,
+    share: str = "",
+    ref: str = "",
+    variant: str = "",
+    runs: str = "",
+) -> int:
+    """Bring the cluster to a commit and submit the run (laptop).
 
-    `share` names the run's share of the cluster (`HPC_SHARE`; empty: the
-    cluster's local config's).
+    This checkout's HEAD in the cluster's checkout, or `ref` in a worktree
+    of its own (`worktree_command`). `share` names the run's share of the
+    cluster (`HPC_SHARE`), and `variant` and `runs` are the local tasks'
+    VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
     """
     host, path = cluster(localconfig.read())
-    commit, url = pushed_commit()
-    env = f"HPC_SHARE={shlex.quote(share)} " if share else ""
+    commit, url = pushed_commit(ref or "HEAD")
+    ready = (
+        worktree_command(path, commit)
+        if ref
+        else update_command(path, url, commit)
+    )
+    env = "".join(
+        f"{k}={shlex.quote(v)} "
+        for k, v in (("HPC_SHARE", share), ("VARIANT", variant), ("RUNS", runs))
+        if v
+    )
     command = (
-        f"{update_command(path, url, commit)} && {env}"
+        f"{ready} && {env}"
         f"python3 workflow/scripts/hpc.py login-submit {shlex.quote(target)}"
     )
     return subprocess.run(
@@ -183,13 +225,33 @@ def submit(target: str, share: str = "") -> int:
     ).returncode
 
 
-def sbatch_command(cfg: Mapping[str, str], target: str) -> list[str]:
-    """Return the sbatch line of the controller job running `target`."""
+def controller_name(root: str) -> str:
+    """Return the job name of the controller of the runs under `root`."""
+    key = hashlib.sha256(str(Path(root).expanduser()).encode()).hexdigest()
+    return f"{JOB_PREFIX}-controller-{key[:8]}"
+
+
+def sbatch_command(
+    cfg: Mapping[str, str],
+    target: str,
+    variant: str = "",
+    commit: str = "",
+) -> list[str]:
+    """Return the sbatch line of the controller job running `target`.
+
+    One controller runs per ROOT at a time (`singleton` on a name per
+    ROOT): two Snakemake runs from different checkouts each lock only
+    their own, so on one ROOT they could write the same shared file (a
+    round, the hub data, a score cache) at once. A second waits for the
+    first. Its comment names its variant and commit, for status and stop.
+    """
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     account = cfg.get("SLURM_ACCOUNT")
     return [
         "sbatch",
-        f"--job-name={JOB_PREFIX}-controller",
+        f"--job-name={controller_name(cfg['ROOT'])}",
+        "--dependency=singleton",
+        f"--comment=variant={variant or '-'};commit={commit[:12] or '-'}",
         *CONTROLLER,
         *([f"--account={account}"] if account else []),
         f"--output={logs}/controller-%j.log",
@@ -237,7 +299,8 @@ def login_submit(target: str) -> int:
     logs.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **state.env()}
     if jobs_can_submit(cfg):
-        return subprocess.run(sbatch_command(cfg, target), env=env).returncode
+        line = sbatch_command(cfg, target, cfg.get("VARIANT", ""), state.commit)
+        return subprocess.run(line, env=env).returncode
     log = logs / f"controller-login-{int(time.time())}.log"
     print(
         "A job here cannot submit jobs, so the controller runs on this login "
@@ -295,27 +358,54 @@ def dashboard(every: float = 300) -> int:
         server.terminate()
 
 
-def status_command(root: str) -> str:
-    """Return the shell summarising the run's jobs and checkpoints."""
-    q = shlex.quote(root)
+def status_command() -> str:
+    """Return the shell summarising the controllers, jobs and runs."""
+    controller = f"{JOB_PREFIX}-controller"
     return (
-        'squeue -u "$USER" -h -o "%j %T" | '
-        f'grep "^{JOB_PREFIX}" | sort | uniq -c; '
-        f"ls -1dt {q}/runs/*/train/n*/ 2>/dev/null | head -n 3"
+        f'squeue -u "$USER" -h -o "%j %T %k" | grep "^{controller}"; '
+        f'squeue -u "$USER" -h -o "%j %T" | grep "^{JOB_PREFIX}" | '
+        "grep -v controller | sort | uniq -c; "
+        "python3 workflow/scripts/hpc.py runs"
     )
 
 
-def stop_command() -> str:
-    """Return the shell stopping the controller and nothing else.
+def runs_summary(root: Path | str) -> str:
+    """Return each run under ROOT: variant, commit, newest checkpoint."""
+    lines = []
+    for run in sorted(Path(root).expanduser().glob("runs/*/")):
+        found = {}
+        record = run / "variant.json"
+        if record.is_file():
+            found = json.loads(record.read_text())
+        saved = [
+            int(p.parent.name[1:])
+            for p in (run / "train").glob("n*/settings.json")
+            if p.parent.name[1:].isdigit()
+        ]
+        newest = f"n{max(saved)}" if saved else "none"
+        commit = (found.get("commit") or "-")[:12]
+        lines.append(
+            f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
+        )
+    return "\n".join(lines)
 
-    The coordinator stops at its next tick; the controller job is
-    cancelled by name. Snakemake does not cancel its jobs when killed,
-    so work jobs already running (a trainer) finish.
+
+def stop_command(variant: str = "") -> str:
+    """Return the shell stopping a controller and nothing else.
+
+    Every controller, the coordinator at its next tick too, or the one
+    whose comment names `variant`. Snakemake does not cancel its jobs
+    when killed, so work jobs already running (a trainer) finish.
     """
-    return (
-        "mkdir -p output && touch output/coordinator.stop && "
-        f'scancel -u "$USER" -n {JOB_PREFIX}-controller'
+    pick = f'grep "variant={variant};"' if variant else "cat"
+    stop = (
+        f'squeue -u "$USER" -h -o "%i %j %k" | '
+        f'grep " {JOB_PREFIX}-controller" | '
+        f"{pick} | cut -d' ' -f1 | xargs -r scancel"
     )
+    if variant:
+        return stop
+    return f"mkdir -p output && touch output/coordinator.stop && {stop}"
 
 
 def clean_paths(root: Path) -> list[Path]:
@@ -346,6 +436,13 @@ def _remote(command_of_root: str | None, command: str = "") -> int:
     return subprocess.run(on_cluster(host, path, command)).returncode
 
 
+def _options(rest: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(prog="hpc.py")
+    for name in ("target", "ref", "variant", "runs", "share"):
+        p.add_argument(f"--{name}", default="")
+    return p.parse_args(rest)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one subcommand."""
     args = list(sys.argv[1:] if argv is None else argv)
@@ -354,19 +451,22 @@ def main(argv: list[str] | None = None) -> int:
     if what == "setup":
         return setup()
     if what == "submit":
-        return submit(target, rest[1] if len(rest) > 1 else "")
+        o = _options(rest)
+        return submit(o.target or "finetune", o.share, o.ref, o.variant, o.runs)
+    if what == "runs":
+        print(runs_summary(localconfig.read()["ROOT"]))
+        return 0
     if what == "login-submit":
         return login_submit(target)
     if what == "dashboard":
         return dashboard()
     if what == "status":
         host, path = cluster(localconfig.read())
-        root = remote_value(host, path, "ROOT")
         return subprocess.run(
-            on_cluster(host, path, status_command(root))
+            on_cluster(host, path, status_command())
         ).returncode
     if what == "stop":
-        return _remote(None, stop_command())
+        return _remote(None, stop_command(_options(rest).variant))
     if what == "results":
         host, path = cluster(localconfig.read())
         root = remote_value(host, path, "ROOT")
