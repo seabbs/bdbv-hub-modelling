@@ -137,3 +137,23 @@ def test_the_gather_script_joins_the_shards(tmp_path, monkeypatch):
     )
     runpy.run_path(str(GATHER), run_name="__main__")
     assert _text(gathered) == _text(whole)
+
+
+def test_each_outbreak_keeps_its_own_quantile_memo(tmp_path, monkeypatch):
+    # One memo per outbreak: its layouts and origins share Chronos-2's
+    # groups, and the store is freed before the next outbreak.
+    import contextlib
+
+    from nowcastfoundation import forecaster
+
+    opened: list[int] = []
+
+    @contextlib.contextmanager
+    def memo():
+        opened.append(len(opened))
+        yield
+
+    monkeypatch.setattr(forecaster, "quantile_memo", memo)
+    sims = _sims(tmp_path / "sims")
+    _run(monkeypatch, sims, tmp_path / "out.csv.gz")
+    assert len(opened) == sum(len(v) for v in OUTBREAKS.values())
