@@ -27,7 +27,7 @@ numbers and `curves` its fixed-length curves, for comparing many series.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import numpy as np
@@ -85,14 +85,27 @@ def _quantile(by_delay: pd.Series, q: float) -> int | None:
 
 def _summary(rows: pd.DataFrame) -> dict[str, Any]:
     """Return the count, mean and 10, 50 and 90% delays of `rows`."""
-    by = _by_delay(rows)
-    n = float(by.sum())
+    return _summary_of(_by_delay(rows))
+
+
+def _summary_of(by: pd.Series) -> dict[str, Any]:
+    """Return `_summary` of the net counts by delay `by` (`_by_delay`)."""
+    return _summary_arrays(by.index.to_numpy(), by.to_numpy())
+
+
+def _summary_arrays(delay: np.ndarray, net: np.ndarray) -> dict[str, Any]:
+    """Return `_summary` of net counts `net` by increasing `delay`."""
+    n = float(net.sum())
     if n < MIN_COUNT:
         return {"n": n, "mean": None, "q10": None, "q50": None, "q90": None}
+    cum = net.cumsum() / net.sum()
     return {
         "n": n,
-        "mean": _r(float((by.index * by).sum()) / n),
-        **{f"q{int(q * 100)}": _quantile(by, q) for q in (0.1, 0.5, 0.9)},
+        "mean": _r(float((delay * net).sum()) / n),
+        **{
+            f"q{int(q * 100)}": int(delay[np.searchsorted(cum, q - 1e-9)])
+            for q in (0.1, 0.5, 0.9)
+        },
     }
 
 
@@ -113,19 +126,37 @@ def _weekly(rows: pd.DataFrame, key: str, first: pd.Timestamp) -> dict:
     }
     if rows.empty:
         return out
-    for w in range(int(week.min()), int(week.max()) + 1):
-        s = _summary(rows[week == w])
+    weeks = range(int(week.min()), int(week.max()) + 1)
+    for w, s in zip(weeks, _summaries(rows, week, weeks), strict=True):
         out["week"].append((first + pd.Timedelta(weeks=w)).strftime("%Y-%m-%d"))
         for k in ("n", "mean", "q10", "q50", "q90"):
             out[k].append(s[k])
     return out
 
 
-def _weekday_mean(rows: pd.DataFrame) -> list[float | None]:
+def _summaries(
+    rows: pd.DataFrame, group: pd.Series, labels: Iterable[int]
+) -> list[dict[str, Any]]:
+    """Return `_summary` of the rows of each of `labels` of `group`.
+
+    One grouped sum by label and delay gives what `_summary` of each
+    label's rows alone gives.
+    """
+    by = rows.groupby([group.rename("_group"), "delay"])["count"].sum()
+    label = by.index.get_level_values(0).to_numpy()
+    delay = by.index.get_level_values(1).to_numpy()
+    net = by.to_numpy().clip(min=0)
     out = []
-    for k in range(7):
-        out.append(_summary(rows[rows["ref"].dt.day_of_week == k])["mean"])
+    for g in labels:
+        lo = int(np.searchsorted(label, g))
+        hi = int(np.searchsorted(label, g, side="right"))
+        out.append(_summary_arrays(delay[lo:hi], net[lo:hi]))
     return out
+
+
+def _weekday_mean(rows: pd.DataFrame) -> list[float | None]:
+    day = rows["ref"].dt.day_of_week
+    return [s["mean"] for s in _summaries(rows, day, range(7))]
 
 
 def _profile(rows: pd.DataFrame, key: str) -> list[float]:
@@ -598,7 +629,7 @@ def structure(
     if not complete.empty:
         span = (complete["ref"].max() - first).days + 1
         part = ((complete["ref"] - first).dt.days * TIME_BINS) // span
-        time = [_summary(complete[part == b])["mean"] for b in range(TIME_BINS)]
+        time = [s["mean"] for s in _summaries(complete, part, range(TIME_BINS))]
     wd = _weekday_mean(complete)
     known = [v for v in wd if v is not None]
     centre = float(np.mean(known)) if known else None
