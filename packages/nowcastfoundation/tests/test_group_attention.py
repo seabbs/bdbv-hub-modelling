@@ -63,7 +63,7 @@ def dense_reference(model) -> None:
             rows = state["rows"]
             if rows is None:
                 return _f(hidden, mask, *args, **kwargs)
-            place, parent, role = rows
+            place, parent, role = rows.to(mask.device)
             module = getattr(model, series_bias.BIAS_MODULE)
             masks = series_bias.pair_masks(place, parent, role, module.pairs)
             weights = module(_l)
@@ -85,9 +85,9 @@ def with_bias(model, pairs, seed: int = 0):
     return model
 
 
-def reference_model(pairs=None):
+def reference_model(pairs=None, d_kv=8):
     """Chronos-2 with its dense mask, and the bias added to it whole."""
-    model = tiny_model()
+    model = tiny_model(d_kv=d_kv)
     if pairs is None:
         return model
     # The bias module and its state, without the `GroupMask` path.
@@ -102,8 +102,8 @@ def reference_model(pairs=None):
     return model
 
 
-def installed_model(pairs=None, **settings):
-    model = tiny_model()
+def installed_model(pairs=None, d_kv=8, **settings):
+    model = tiny_model(d_kv=d_kv)
     if pairs is None:
         ga.install(model, ga.Settings(**settings))
         return model
@@ -192,12 +192,21 @@ CUDA = pytest.mark.skipif(not torch.cuda.is_available(), reason="no CUDA")
 
 @CUDA
 @pytest.mark.parametrize("pairs", BIASES)
-@pytest.mark.parametrize("kernel", ["flex", "sdpa"])
-def test_on_cuda_each_kernel_matches_the_dense_mask(pairs, kernel):
+def test_on_cuda_flex_attention_forecasts_as_the_dense_mask(pairs):
     pytest.importorskip("torch.nn.attention.flex_attention")
-    if kernel == "flex" and not ga.flex_available(torch.device("cuda")):
+    if not ga.flex_available(torch.device("cuda")):
         pytest.skip("no FlexAttention on this device")
+    torch.testing.assert_close(
+        forecast(installed_model(pairs, d_kv=16, kernel="flex"), pairs, "cuda"),
+        forecast(reference_model(pairs, d_kv=16), pairs, "cuda"),
+        rtol=1e-4,
+        atol=1e-4,
+    )
 
+
+@CUDA
+@pytest.mark.parametrize("pairs", BIASES)
+def test_on_cuda_sdpa_chunks_train_as_the_dense_mask(pairs):
     def step(model):
         model.to("cuda").train()
         inputs = {
@@ -216,7 +225,7 @@ def test_on_cuda_each_kernel_matches_the_dense_mask(pairs, kernel):
         return out.loss.detach().cpu(), out.quantile_preds.detach().cpu(), grads
 
     assert_same(
-        step(installed_model(pairs, kernel=kernel, chunk=7)),
+        step(installed_model(pairs, kernel="sdpa", chunk=7)),
         step(reference_model(pairs)),
         rtol=1e-4,
         atol=1e-5,
@@ -305,6 +314,9 @@ def test_the_kernel_follows_the_device_and_dropout():
     assert ga.kernel_for(ga.Settings(), cpu, dropout=False) == "sdpa"
     assert ga.kernel_for(ga.Settings("sdpa"), cpu, dropout=False) == "sdpa"
     assert ga.kernel_for(ga.Settings("flex"), cpu, dropout=False) == "flex"
+    # Gradients take sdpa unless flex is asked for.
+    assert ga.kernel_for(ga.Settings(), cpu, False, grad=True) == "sdpa"
+    assert ga.kernel_for(ga.Settings("flex"), cpu, False, grad=True) == "flex"
     with pytest.raises(ValueError, match="dropout"):
         ga.kernel_for(ga.Settings("flex"), cpu, dropout=True)
     assert not ga.flex_available(cpu)

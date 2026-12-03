@@ -10,7 +10,7 @@ HIER = ("CD", "R2", "R1", "R2-P01", "R1-P03", "A1", "P05", "P05-A1")
 """Places of a training block over several levels (the trainer's names)."""
 
 
-def tiny_model(seed: int = 0):
+def tiny_model(seed: int = 0, d_kv: int = 8):
     """A small, randomly initialised Chronos-2 with no dropout."""
     from chronos.chronos2.config import Chronos2CoreConfig
     from chronos.chronos2.model import Chronos2Model
@@ -18,7 +18,7 @@ def tiny_model(seed: int = 0):
     torch.manual_seed(seed)
     config = Chronos2CoreConfig(
         d_model=32,
-        d_kv=8,
+        d_kv=d_kv,
         d_ff=64,
         num_layers=2,
         num_heads=4,

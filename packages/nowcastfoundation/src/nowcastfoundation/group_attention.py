@@ -21,7 +21,8 @@ Two kernels compute it (`KERNELS`):
   blocks of series in different groups are skipped (`block_mask`), and
   the bias's gradient is accumulated there too, so memory grows only
   linearly with the series. FlexAttention has no attention dropout, so
-  it runs where dropout is off: forecasting and held-out scoring.
+  it runs where dropout is off and no gradients are needed: forecasting
+  and held-out scoring.
 - `sdpa`: PyTorch's scaled dot-product attention over chunks of query
   series and time steps, each chunk's mask built just before its call.
   A chunk is at most `chunk_elements` mask elements, sized to the
@@ -29,8 +30,10 @@ Two kernels compute it (`KERNELS`):
   While training, a chunk is recomputed in backward rather than held.
 
 `auto` (the default) takes `flex` where the device can run it (a CUDA
-GPU with Triton, no attention dropout) and `sdpa` elsewhere, found at
-run time, never from the device's name. The `GROUP_ATTENTION`,
+GPU with Triton) and the call needs neither attention dropout nor
+gradients, and `sdpa` elsewhere, found at run time, never from the
+device's name. A device whose FlexAttention fails to compile falls back
+to `sdpa` for the rest of the process. The `GROUP_ATTENTION`,
 `GROUP_ATTENTION_CHUNK` and `GROUP_ATTENTION_MARGIN` environment
 variables, or the trainer's settings, override the kernel, the chunk
 size and the memory margin (`Settings`).
@@ -91,6 +94,9 @@ FEWEST_ELEMENTS: Final = 2**20
 
 FLEX_BLOCK: Final = 128
 """Series in one of FlexAttention's blocks."""
+
+FLEX_HEAD: Final = 16
+"""Smallest head dimension FlexAttention compiles for."""
 
 _STATE: Final = "_group_attention"
 """Attribute of an encoder with the group attention installed."""
@@ -205,11 +211,16 @@ def flex_available(device: Any) -> bool:
     return bool(torch.cuda.is_available() and has_triton())
 
 
-def kernel_for(settings: Settings, device: Any, dropout: bool) -> str:
+def kernel_for(
+    settings: Settings, device: Any, dropout: bool, grad: bool = False
+) -> str:
     """Return the kernel a group attention call runs, `flex` or `sdpa`.
 
     `dropout` is whether attention dropout is on (a module training with
-    a dropout rate), which only `sdpa` has.
+    a dropout rate), which only `sdpa` has. `grad` is whether the call
+    needs gradients: `auto` then takes `sdpa`, as FlexAttention's
+    compiled backward does not build on every device that runs its
+    forward.
 
     Raises
     ------
@@ -225,7 +236,9 @@ def kernel_for(settings: Settings, device: Any, dropout: bool) -> str:
                 "dropout off, or the sdpa or auto group attention"
             )
         return "flex"
-    return "flex" if not dropout and flex_available(device) else "sdpa"
+    if dropout or grad:
+        return "sdpa"
+    return "flex" if flex_available(device) else "sdpa"
 
 
 def _owner_rows(mask: GroupMask, layer: int | None, n_rows: int) -> Any:
@@ -382,7 +395,8 @@ def _flex_kernel(device: Any) -> Any:
     if getattr(device, "type", "cpu") != "cuda":
         return flex_attention
     if _FLEX["compiled"] is None:
-        _FLEX["compiled"] = torch.compile(flex_attention, dynamic=True)
+        # Shapes become dynamic after the first recompile.
+        _FLEX["compiled"] = torch.compile(flex_attention)
     return _FLEX["compiled"]
 
 
@@ -441,8 +455,15 @@ def _attend(
     """Return a group attention layer's output from its `GroupMask`."""
     rows = query.shape[2]
     bias = _owner_rows(mask, getattr(attention, _LAYER, None), rows)
+    import torch
+
     dropout = attention.training and attention.dropout > 0
-    kernel = kernel_for(mask.settings, query.device, dropout)
+    grad = torch.is_grad_enabled() and (
+        query.requires_grad or (bias is not None and bias[1].requires_grad)
+    )
+    kernel = kernel_for(mask.settings, query.device, dropout, grad)
+    if mask.settings.kernel == "auto" and query.shape[-1] < FLEX_HEAD:
+        kernel = "sdpa"
     if kernel == "flex":
         try:
             return _flex(query, key, value, mask, bias)
