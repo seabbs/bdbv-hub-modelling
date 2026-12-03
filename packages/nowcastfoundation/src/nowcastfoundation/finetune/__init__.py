@@ -8,6 +8,7 @@ models methods page for the training data.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import re
 from collections.abc import Sequence
@@ -728,6 +729,7 @@ def training_block(
     parent_draws: dict[str, dict[str, Any]] | None = None,
     lag_scale: float = 1.0,
     truth_delay: int | None = None,
+    system: Sequence[str] | None = None,
 ) -> dict[str, Any] | None:
     """Return one training block, cut at the last of `cutoffs`.
 
@@ -777,6 +779,11 @@ def training_block(
     truth_delay : int, optional
         $T$ in days. By default the held-out scoring's rule on `counts`
         (`truth_delay_days`); a real-data block takes its study's.
+    system : sequence of str, optional
+        For a view of a larger block, the block's places, `places` among
+        them. The releases, steps and lag count are the block's, and the
+        view takes its places' rows, as a forecast slices its views from
+        the block's triangle. By default `places`.
 
     Returns
     -------
@@ -827,13 +834,25 @@ def training_block(
     )
     if not rows["location"].isin(places).any():
         return None
+    laid = list(places if system is None else system)
+    missing = set(places) - set(laid)
+    if missing:
+        raise ValueError(f"places {sorted(missing)} are not in the system")
+
+    def view(tri: HubTriangle) -> HubTriangle:
+        """Return the rows of `places` of a triangle of `laid`."""
+        at = [laid.index(p) for p in places]
+        return dataclasses.replace(
+            tri, final=tri.final[at], partial=tri.partial[at]
+        )
+
     if max_lag is None:
         # The rule a forecast uses, on the releases up to the cut.
         lag_source = "daily" if on_days else source
         full = hub_triangle(
             rows,
             lag_source,
-            places,
+            laid,
             end.isoformat(),
             all_lags=True,
         )
@@ -847,22 +866,24 @@ def training_block(
         bins_last = (full.last + 1) // k - 1
         max_lag = max(1, min(-(-lag_steps // k), bins_last - 1))
     if period is not None or window is not None:
-        tri = hub_triangle(
-            rows, "daily", places, end.isoformat(), max_lag=max_lag
+        tri = view(
+            hub_triangle(rows, "daily", laid, end.isoformat(), max_lag=max_lag)
         )
         ahead = truth("daily", tri.times[tri.n_context :])
     elif source in BINNED:
         k = BINNED[source]
-        daily = hub_triangle(
-            rows, "daily", places, end.isoformat(), max_lag=k * max_lag
+        daily = view(
+            hub_triangle(
+                rows, "daily", laid, end.isoformat(), max_lag=k * max_lag
+            )
         )
         if daily.last < k - 1:
             return None
         tri = aggregate_triangle(daily, k, max_lag)
         ahead = truth("daily", tri.times[tri.n_context :], k)
     else:
-        tri = hub_triangle(
-            rows, source, places, end.isoformat(), max_lag=max_lag
+        tri = view(
+            hub_triangle(rows, source, laid, end.isoformat(), max_lag=max_lag)
         )
         ahead = truth(source, tri.times[tri.n_context :])
     start = tri.n_context

@@ -976,6 +976,7 @@ def outbreak_blocks(
                             parent_draws=parents,
                             lag_scale=lag_scale,
                             truth_delay=truth_delay,
+                            system=places,
                             **options,
                         )
                         if part is None or part["start"] < 2:
@@ -1002,8 +1003,8 @@ def outbreak_blocks(
                             else "subtree"
                         )
                         views.append((part, view, view_mix, how, record))
-                    # A view's lags can differ from the whole's: one still
-                    # over the limit takes fewer places.
+                    # Views take the whole's lags, as a forecast's do; a view
+                    # still over the limit takes fewer places.
                     fits = all(
                         v[0]["context"].shape[0] <= BLOCK_LIMIT for v in views
                     )
