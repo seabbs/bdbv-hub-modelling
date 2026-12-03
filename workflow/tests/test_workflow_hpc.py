@@ -47,9 +47,60 @@ def test_the_controller_is_a_small_long_job_with_the_target():
 def test_stop_cancels_the_controller_alone():
     got = hpc.stop_command()
     assert "coordinator.stop" in got
-    assert "-n bdbv-controller" in got
-    assert "scancel -u" in got
+    assert "bdbv-controller" in got
+    assert "scancel" in got
     assert got.count("scancel") == 1
+
+
+def test_one_controller_runs_per_root_and_names_its_variant():
+    # Two controllers on one ROOT could write the same shared file at
+    # once (their Snakemake locks are each checkout's), so Slurm runs
+    # them one after another: one job name per ROOT, `singleton`.
+    cfg = {"ROOT": "/r"}
+    got = hpc.sbatch_command(
+        cfg, "finetune", variant="half-lr", commit="a" * 40
+    )
+    assert "--dependency=singleton" in got
+    name = next(a for a in got if a.startswith("--job-name="))
+    other = hpc.sbatch_command({"ROOT": "/s"}, "finetune")
+    assert name != next(a for a in other if a.startswith("--job-name="))
+    assert name.startswith("--job-name=bdbv-controller-")
+    assert "--comment=variant=half-lr;commit=aaaaaaaaaaaa" in got
+
+
+def test_stop_can_stop_one_variant():
+    got = hpc.stop_command("half-lr")
+    assert "variant=half-lr;" in got
+    assert got.count("scancel") == 1
+    # A variant's stop leaves the coordinator of the others running.
+    assert "coordinator.stop" not in got
+
+
+def test_a_ref_runs_in_its_own_worktree_beside_the_checkout():
+    got = hpc.worktree_command("repo", "a" * 40)
+    assert "git worktree add" in got
+    assert "repo-aaaaaaaaaaaa" in got
+    assert "uv sync --all-groups" in got
+    # Nothing running moves: the worktree is new or already at the commit.
+    assert "squeue" not in got
+
+
+def test_runs_are_listed_with_their_variant_commit_and_newest_checkpoint(
+    tmp_path,
+):
+    import json
+
+    run = tmp_path / "runs" / "half-lr-finetuned"
+    (run / "train" / "n100").mkdir(parents=True)
+    (run / "train" / "n100" / "settings.json").write_text("{}")
+    (run / "train" / "n200").mkdir(parents=True)
+    (run / "variant.json").write_text(
+        json.dumps({"variant": "half-lr", "commit": "b" * 40, "overlay": ""})
+    )
+    (tmp_path / "runs" / "finetuned" / "train").mkdir(parents=True)
+    got = hpc.runs_summary(tmp_path)
+    assert "half-lr-finetuned  half-lr  bbbbbbbbbbbb  n100" in got
+    assert "finetuned  -  -  none" in got
 
 
 def test_results_leave_what_can_be_remade(tmp_path):
