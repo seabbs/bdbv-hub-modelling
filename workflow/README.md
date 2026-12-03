@@ -681,7 +681,7 @@ Then, from the laptop, at a pushed commit:
 ```sh
 task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-2, doctor
 task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
-task workflow:dashboard-remote # both dashboards at http://127.0.0.1:8765/ and /sims/
+task workflow:dashboard-remote # both dashboards on this laptop, / and /sims/
 task workflow:hpc-status       # the run's jobs and newest checkpoints
 task workflow:hpc-stop         # stop the controller; running jobs finish
 task workflow:hpc-results      # copy checkpoints, scores and reports back
