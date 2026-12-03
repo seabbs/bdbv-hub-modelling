@@ -34,6 +34,7 @@ from nowcastfoundation.finetune import (
     release_weekday,
     training_block,
     truth_delay_days,
+    truth_delay_defined,
     weekly_cutoffs,
 )
 from nowcastutils.base import NATIONAL
@@ -830,8 +831,16 @@ def outbreak_blocks(
     described there. Each block's releases run up to its cut at a cadence
     drawn for its source (`draw_cadence`), recorded as its `cadence`.
     Every block's targets past its context follow `TRUTH_RULE`, with the
-    outbreak's one truth delay $T$, recorded as its `truth_delay`.
+    outbreak's one truth delay $T$, recorded as its `truth_delay`. An
+    outbreak with no truth delay (`truth_delay_defined`) gives no blocks
+    and, with `empty`, is described there.
     """
+    if not truth_delay_defined(counts):
+        # No case is seen at every delay (`truth_delay_days`), as in a
+        # simulation of a few days with one case: no target has a truth.
+        if empty is not None:
+            empty.append("truth delay undefined: no case seen at every delay")
+        return []
     truth_delay = truth_delay_days(counts)
     weekday = release_weekday(rng)
     first = str(counts["report_date"].min())

@@ -39,6 +39,7 @@ __all__ = [
     "rolling_counts",
     "training_block",
     "truth_delay_days",
+    "truth_delay_defined",
     "weekly_cutoffs",
 ]
 
@@ -334,13 +335,26 @@ def truth_delay_days(counts: pd.DataFrame, level: float = TRUTH_LEVEL) -> int:
     int
         $T$, in days.
     """
+    return int(delay_quantile(_seen_by_delay(counts), level))
+
+
+def truth_delay_defined(counts: pd.DataFrame) -> bool:
+    """Return whether a simulation has a truth delay (`truth_delay_days`).
+
+    It has none when no case has its onset its longest delay before the
+    last report, as in a simulation of a few days with one case.
+    """
+    return bool(_seen_by_delay(counts).sum() > 0)
+
+
+def _seen_by_delay(counts: pd.DataFrame) -> pd.Series:
+    """Return the count at each delay of the cases whose delays are seen."""
     ref = pd.to_datetime(counts["reference_date"])
     rep = pd.to_datetime(counts["report_date"])
     longest = pd.Timedelta(weeks=longest_delay_weeks(counts))
     seen = ref <= rep.max() - longest
     delay = (rep - ref).dt.days[seen]
-    by_delay = counts.loc[seen, "count"].groupby(delay).sum()
-    return int(delay_quantile(by_delay, level))
+    return counts.loc[seen, "count"].groupby(delay).sum()
 
 
 def longest_delay_weeks(counts: pd.DataFrame) -> int:
