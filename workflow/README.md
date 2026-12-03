@@ -619,6 +619,31 @@ With `-- --switch` it then moves the run:
 A running trainer is never stopped, and nothing is deleted.
 Each step is appended to `UPDATE_NOTES` if set.
 
+### Testing a branch or variant
+
+Every target, `task workflow:tick` and `task workflow:run` take the same options (`flowlib.variants`):
+
+- `VARIANT=<name>` applies `workflow/variants/<name>.yaml`, a committed overlay of `workflow/config.yaml` holding only the keys it changes. Its runs are named `<name>-<run>` (`<ROOT>/runs/<name>-<run>/`), and each records its variant, commit and overlay in `variant.json`. Everything else under `ROOT` (rounds, blocks, scores) is shared, and the code keys decide what reruns.
+- `RUNS="<run> ..."` trains only those runs of `train_runs`, named as `workflow/config.yaml` names them.
+- `TARGET="<target> ..."` (for `tick` and `run`) runs those scheduled targets in place of `SCHEDULE_TARGETS`: `simulate`, `push`, `finetune`, `score`, `land`, `publish` (`flowlib.schedule.TARGETS`). The other tasks are each a target already: `task workflow:simulate`, `finetune`, `finetune-realdata`, `score`, `paper` and the rest in [Tasks](#tasks); a single output file or rule after `--` builds only that part, for example `task workflow:finetune -- <ROOT>/runs/finetuned/train/n100/settings.json`.
+
+For example, a half learning rate on one run, against the repository's:
+
+```sh
+task workflow:finetune VARIANT=half-lr RUNS=finetuned
+```
+
+On a cluster, the same options go to `task workflow:hpc-submit`, with `REF=<branch or commit>` to run a pushed ref:
+
+```sh
+task workflow:hpc-submit REF=my-branch VARIANT=half-lr RUNS=finetuned
+task workflow:hpc-status            # controllers by variant, each run's variant, commit and newest checkpoint
+task workflow:hpc-stop VARIANT=half-lr
+```
+
+A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.
+One controller runs per `ROOT` at a time: two Snakemake runs from different checkouts each lock only their own, so on one `ROOT` they could write the same shared file at once. A second submit waits for the first (Slurm's `singleton`); give a ref its own `ROOT` to run it alongside.
+
 ## Scheduled runs
 
 Each machine runs its targets in one long-lived coordinator run (`task workflow:run`), one tick after another.
@@ -684,7 +709,7 @@ Then, from the laptop, at a pushed commit:
 ```sh
 task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-2, doctor
 task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
-task workflow:dashboard-remote # both dashboards at http://127.0.0.1:8765/ and /sims/
+task workflow:dashboard-remote # both dashboards, on 127.0.0.1 port 8765, at / and /sims/
 task workflow:hpc-status       # the run's jobs and newest checkpoints
 task workflow:hpc-stop         # stop the controller; running jobs finish
 task workflow:hpc-results      # copy checkpoints, scores and reports back

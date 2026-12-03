@@ -108,6 +108,11 @@ DEFAULTS = (
     # Scheduled runs (workflow/scripts/tick.py): the targets each tick runs
     # (empty: none; flowlib.schedule).
     ("SCHEDULE_TARGETS", ""),
+    # A variant of the workflow config to run (workflow/variants/<name>.yaml;
+    # empty: the repository's) and the runs to train (empty: `train_runs`),
+    # usually given as task options (flowlib.variants).
+    ("VARIANT", ""),
+    ("RUNS", ""),
     # Where `hub_rounds` copies the hub rounds report (empty: nowhere).
     ("REVIEW_DIR", ""),
     # The status each tick writes, every how many seconds

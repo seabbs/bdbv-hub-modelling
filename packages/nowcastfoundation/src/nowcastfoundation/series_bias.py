@@ -22,13 +22,11 @@ way round; read as `delays`, those pairs get no bias, so on blocks with
 aggregate rows such a checkpoint does not forecast as it did when it was
 trained. On blocks without them it does.
 
-Chronos-2's encoder builds one additive group mask, `(time, 1, q, k)`
-over the batch axis (`Chronos2Encoder._construct_and_invert_group_time_mask`),
-which each layer's `GroupSelfAttention` adds to its scores. `attach`
-wraps each layer's group attention to add its layer's bias to that mask,
-from the rows' places, parents and roles (`row_roles`) set by
-`assigned`, a few time steps at a time (`CHUNK_ELEMENTS`), so the
-`(time, heads, q, k)` sum is never held whole. Rows are the ragged
+Chronos-2's group attention adds each layer's bias to its group mask
+(`nowcastfoundation.group_attention`), which computes both as it uses
+them, from the rows' places, parents and roles (`row_roles`) set by
+`assigned`, so neither the mask nor the bias is held for every pair of
+rows. Rows are the ragged
 layout's order: the targets, then each place's lags in turn
 (`row_places`); rows that Chronos-2 repeats for long horizons
 repeat their place. The biases train beside the LoRA adapter as one of
@@ -39,7 +37,7 @@ adapter's files.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Final
@@ -54,6 +52,7 @@ __all__ = [
     "LAG",
     "PAIRS",
     "READ_AS",
+    "STATE",
     "adapter_has_bias",
     "adapter_pairs",
     "assigned",
@@ -65,6 +64,7 @@ __all__ = [
     "has_bias",
     "load_adapter",
     "model_pairs",
+    "pair_block",
     "pair_masks",
     "pairs_in",
     "parents_of",
@@ -75,15 +75,7 @@ __all__ = [
 BIAS_MODULE: Final = "series_bias"
 """Name of the bias module, PEFT's `modules_to_save` entry."""
 
-CHUNK_ELEMENTS = 2**24
-"""Most elements of the mask plus bias built at once in a layer's group
-attention (64 MB in fp32): the time steps are taken in chunks of this
-many `heads x rows x rows`. Group attention is independent across time
-steps, so the chunks give the same outputs, and each chunk's mask is one
-contiguous tensor, which lets PyTorch's memory-efficient attention
-kernel run where the device has one."""
-
-_STATE: Final = "_series_bias_state"
+STATE: Final = "_series_bias_state"
 """Attribute of a model with the bias holding the next batch's rows."""
 
 
@@ -266,18 +258,39 @@ def pair_masks(
     """
     import torch
 
-    me = torch.eye(len(place), dtype=torch.bool, device=place.device)
-    own = (place[:, None] == place[None, :]) & ~me
-    daily = role != AGGREGATE
-    up = (parent[:, None] == place[None, :]) & (parent[:, None] >= 0)
+    index = torch.arange(len(place), device=place.device)
+    rows = torch.stack([place, parent, role, index])
+    return pair_block(rows, rows, pairs)
+
+
+def pair_block(
+    queries: Any, keys: Any, pairs: Sequence[str] = PAIRS
+) -> dict[str, Any]:
+    """Return each kind of pair in `pairs` of some query and key rows.
+
+    `[queries, keys]` by name, as `pair_masks` gives them for every pair
+    of rows; each of `queries` and `keys` is its rows' place, parent,
+    role and index among all the rows, `[4, rows]`, so a row is told
+    from the others of its place by its index.
+    """
+    q_place, q_parent, q_role, q_index = queries
+    k_place, k_parent, k_role, k_index = keys
+    me = q_index[:, None] == k_index[None, :]
+    own = (q_place[:, None] == k_place[None, :]) & ~me
+    q_daily = (q_role != AGGREGATE)[:, None]
+    k_daily = (k_role != AGGREGATE)[None, :]
     masks = {
-        "delays": own & daily[:, None] & daily[None, :],
-        "agg_of": own & ~daily[:, None] & daily[None, :],
-        "up": up,
-        "down": up.T,
-        _SAVED_ONLY: me,
+        "delays": lambda: own & q_daily & k_daily,
+        "agg_of": lambda: own & ~q_daily & k_daily,
+        "up": lambda: (
+            (q_parent[:, None] == k_place[None, :]) & (q_parent[:, None] >= 0)
+        ),
+        "down": lambda: (
+            (k_parent[None, :] == q_place[:, None]) & (k_parent[None, :] >= 0)
+        ),
+        _SAVED_ONLY: lambda: me,
     }
-    return {k: masks[READ_AS.get(k, k)] for k in pairs}
+    return {k: masks[READ_AS.get(k, k)]() for k in pairs}
 
 
 def _bias_module(n_layers: int, n_heads: int, pairs: Sequence[str]) -> Any:
@@ -294,22 +307,16 @@ def _bias_module(n_layers: int, n_heads: int, pairs: Sequence[str]) -> Any:
                 zero = torch.zeros(n_layers, n_heads, dtype=torch.float32)
                 setattr(self, name, nn.Parameter(zero))
 
-        def forward(self, layer: int, masks: dict[str, Any]) -> Any:
-            """Return layer `layer`'s bias, `[heads, rows, rows]`, fp32."""
-            out = 0
-            for name in self.pairs:
-                out = (
-                    out
-                    + getattr(self, name)[layer][:, None, None] * masks[name]
-                )
-            return out
+        def forward(self, layer: int) -> Any:
+            """Return layer `layer`'s bias of each pair, `[pairs, heads]`."""
+            return torch.stack([getattr(self, n)[layer] for n in self.pairs])
 
     return SeriesBias()
 
 
 def _base(model: Any) -> Any | None:
     for module in model.modules():
-        if hasattr(module, _STATE):
+        if hasattr(module, STATE):
             return module
     return None
 
@@ -320,22 +327,23 @@ def has_bias(model: Any) -> bool:
 
 
 def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
-    """Add a zero bias to a Chronos-2 model and wrap its group attention.
+    """Add a zero bias to a Chronos-2 model's group attention.
 
     One bias per kind of pair in `pairs` (`PAIRS`, or those an adapter
     holds, `adapter_pairs`, which may be read as another, `READ_AS`).
 
-    Each `GroupSelfAttention`'s attention adds its layer's bias to the
-    group mask, from the rows set by `assigned`, over chunks of time steps
-    (`CHUNK_ELEMENTS`). A block recomputed in backward (gradient
-    checkpointing) recomputes the bias from the same rows, so they must
-    stay assigned until backward is done; the bias is then never held per
-    layer between forward and backward. While training, each chunk is
-    recomputed in backward (`torch.utils.checkpoint`) unless `assigned`
-    is told to keep it, so autograd holds only its inputs and not the
-    chunk's mask plus bias; the gradients are the same either way.
+    Each group attention layer adds its layer's bias to the group mask,
+    from the rows set by `assigned` (`group_attention.install`, which
+    this installs with the model's settings, or the environment's). A
+    block recomputed in backward (gradient checkpointing) recomputes the
+    bias from the same rows, so they must stay assigned until backward
+    is done. While training, the `sdpa` kernel's chunks are recomputed
+    in backward unless `assigned` is told to keep them, so autograd
+    holds only their inputs; the gradients are the same either way.
     """
-    from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
+    from chronos.chronos2.layers import GroupSelfAttention
+
+    from nowcastfoundation import group_attention
 
     if has_bias(model):
         raise ValueError("the model already has the series bias")
@@ -344,71 +352,16 @@ def attach(model: Any, pairs: Sequence[str] = PAIRS) -> None:
     unknown = set(pairs) - set(_KNOWN)
     if unknown:
         raise ValueError(f"unknown series bias pairs: {sorted(unknown)}")
-    module = _bias_module(config.num_layers, config.num_heads, pairs)
-    # Kept in fp32 whatever the model's dtype; cast where it is added.
-    setattr(model, BIAS_MODULE, module.to(weight.device))
-    setattr(model, _STATE, {"rows": None, "checkpoint": True})
     groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
     if len(groups) != config.num_layers:
         raise ValueError(
             f"{len(groups)} group attention layers, not {config.num_layers}"
         )
-
-    def wrap(layer: int, attention: Any) -> Callable[..., Any]:
-        forward = attention.forward
-
-        def biased(
-            hidden_states: Any, mask: Any, *args: Any, **kwargs: Any
-        ) -> Any:
-            import torch
-            from torch.utils.checkpoint import checkpoint
-
-            state = getattr(model, _STATE)
-            rows = state["rows"]
-            if rows is None:
-                return forward(hidden_states, mask, *args, **kwargs)
-            # Group attention runs along the rows: (time, rows, d_model).
-            n_rows, n = hidden_states.shape[1], rows.shape[-1]
-            if n_rows % n:
-                raise ValueError(f"{n_rows} rows but places for {n}")
-            rows = rows.to(hidden_states.device).repeat_interleave(
-                n_rows // n, dim=-1
-            )
-            module = getattr(model, BIAS_MODULE)
-            place, parent, role = rows
-            bias = module(layer, pair_masks(place, parent, role, module.pairs))
-            bias = bias[None].to(mask.dtype)
-            steps = hidden_states.shape[0]
-            size = max(1, CHUNK_ELEMENTS // bias[0].numel())
-
-            def run(hidden: Any, chunk: Any) -> Any:
-                return forward(hidden, chunk + bias, *args, **kwargs)
-
-            def part(t: int) -> Any:
-                hidden = hidden_states[t : t + size]
-                chunk = mask[t : t + size] if mask.shape[0] > 1 else mask
-                if state["checkpoint"] and torch.is_grad_enabled():
-                    # Backward rebuilds the chunk's mask plus bias rather
-                    # than keeping it.
-                    return checkpoint(run, hidden, chunk, use_reentrant=False)
-                return run(hidden, chunk)
-
-            if size >= steps:
-                return part(0)
-            parts = [part(t) for t in range(0, steps, size)]
-            weights = [p.attn_weights for p in parts]
-            return AttentionOutput(
-                hidden_states=torch.cat([p.hidden_states for p in parts]),
-                attn_weights=(
-                    torch.cat(weights) if weights[0] is not None else None
-                ),
-            )
-
-        return biased
-
-    for layer, group in enumerate(groups):
-        attention = group.self_attention
-        attention.forward = wrap(layer, attention)
+    module = _bias_module(config.num_layers, config.num_heads, pairs)
+    # Kept in fp32 whatever the model's dtype; cast where it is added.
+    setattr(model, BIAS_MODULE, module.to(weight.device))
+    setattr(model, STATE, {"rows": None, "checkpoint": True})
+    group_attention.install(model, group_attention.installed(model))
 
 
 @contextmanager
@@ -417,9 +370,9 @@ def assigned(model: Any, rows: Any, checkpoint: bool = True) -> Iterator[None]:
 
     `rows` is each row's `[place, parent, role]` (`block_rows`).
 
-    With `checkpoint`, the group attention's chunks are recomputed in
-    backward rather than held (`attach`), which needs less memory for the
-    same gradients. The rows must stay assigned through backward, which
+    With `checkpoint`, the group attention's `sdpa` chunks are recomputed
+    in backward rather than held (`attach`), which needs less memory for
+    the same gradients. The rows must stay assigned through backward, which
     recomputes a checkpointed block's bias from them.
     """
     import torch
@@ -434,7 +387,7 @@ def assigned(model: Any, rows: Any, checkpoint: bool = True) -> Iterator[None]:
             f"rows of shape {tuple(rows.shape)}: give each row's place, "
             "parent and role, [3, rows]"
         )
-    state = getattr(base, _STATE)
+    state = getattr(base, STATE)
     before = state["rows"], state["checkpoint"]
     state["rows"] = rows
     state["checkpoint"] = checkpoint

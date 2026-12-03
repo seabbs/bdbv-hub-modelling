@@ -1485,6 +1485,10 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
         pipeline = Chronos2Pipeline(
             model=series_bias.load_adapter(pipeline.model, adapter)
         )
+    # The group mask computed as it is used, not held whole.
+    from nowcastfoundation import group_attention
+
+    group_attention.install(pipeline.model)
     log.info(
         "Chronos-2 loaded on %s%s in %.1f s",
         device,

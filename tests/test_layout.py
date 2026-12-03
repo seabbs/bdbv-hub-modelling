@@ -182,10 +182,12 @@ def test_config_holds_only_machine_settings():
     def before(hit: str) -> str:
         return hit[: hit.rfind("config/")]
 
-    # The hub's own `hub-config/` is its folder, not ours.
+    # The hub's own `hub-config/` is its folder, not ours, and a home
+    # folder's `.config/` (`~/.config/gh`) is the user's.
     stray = sorted(
         h
         for h in hits
-        if not before(h).endswith((*beside, "-")) and name(h) not in allowed
+        if not before(h).endswith((*beside, "-", "."))
+        and name(h) not in allowed
     )
     assert stray == []

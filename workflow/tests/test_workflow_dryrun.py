@@ -2,9 +2,11 @@
 
 import gzip
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
@@ -15,6 +17,11 @@ from flowlib import compute, scoring
 pytest.importorskip("snakemake")
 
 ROOT = Path(__file__).parents[2]
+MPLCONFIGDIR = os.environ.get(
+    "MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "bdbv-tests-mpl")
+)
+"""Where a dry run's matplotlib keeps its font cache: one for every run,
+so each run's fresh HOME does not rebuild it."""
 CONFIG = ROOT / "workflow" / "config.yaml"
 SNAKEMAKE = Path(sys.executable).parent / "snakemake"
 
@@ -66,6 +73,7 @@ def dry_run(tmp_path, *targets, config=None, extra=(), quiet=True, dry=True):
             "PATH": f"{tmp_path}/bin:{SNAKEMAKE.parent}:/usr/bin:/bin",
             "HOME": str(tmp_path),
             "LOCAL_CONFIG": str(local),
+            "MPLCONFIGDIR": MPLCONFIGDIR,
         },
         capture_output=True,
         text=True,
@@ -103,7 +111,7 @@ def test_each_synthetic_validation_claims_a_synth_slot(tmp_path):
     )
     out = dry_run(tmp_path, str(target), config=FT, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
-    # The shards run the forecasts; the rules after them only gather.
+    # The shards run the validation; the jobs that join them claim none.
     for rule in (
         "validation_synthetic_shard",
         "validation_synthetic_base_shard",

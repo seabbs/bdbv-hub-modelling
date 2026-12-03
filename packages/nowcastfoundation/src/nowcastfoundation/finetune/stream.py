@@ -1154,8 +1154,8 @@ def tensors(block: dict[str, Any]) -> dict[str, Any]:
 def checkpoint_large_batches(above: int | None) -> None:
     """Recompute encoder activations in backward for large batches.
 
-    Chronos-2's group attention runs over every series of a batch, so its
-    memory grows with their square. Above `above` series, if given, each
+    A step's activations grow with its series and tokens. Above `above`
+    series, if given, each
     encoder block is checkpointed (`torch.utils.checkpoint`), and every
     encoder block is while `recompute_every_block` is open.
     """
@@ -1190,67 +1190,66 @@ def attach_attention(
     model: Any,
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
+    settings: Any = None,
 ) -> None:
-    """Attach the series bias, or chunk group attention without it."""
+    """Run the group attention from per-series tables, with the bias if on.
+
+    `group_attention.install` with `settings` (by default the
+    environment's), then the series bias if `bias`. Either way the
+    outputs and gradients are those of the dense group mask.
+    """
+    from nowcastfoundation import group_attention
+
+    group_attention.install(model, settings)
     if bias:
         series_bias.attach(model, pairs)
-    else:
-        chunk_group_attention(model)
 
 
-def chunk_group_attention(model: Any) -> None:
-    """Run a model's group attention in time chunks while training.
+def attention_settings(args: Any) -> Any:
+    """Return the trainer's group attention settings from its arguments.
 
-    Chunks of `series_bias.CHUNK_ELEMENTS`, as `series_bias.attach` runs
-    for a model with the bias. Every chunk is recomputed in backward, so
-    backward holds one chunk's scores at a time, at the cost of one more
-    forward pass inside a block that is itself recomputed. The outputs
-    and gradients are the same.
+    The kernel, chunk and margin (`--attention`, `--attention-chunk`,
+    `--attention-margin`), and above `--checkpoint-above` series the
+    group attention layers recompute in backward.
     """
-    from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
+    from nowcastfoundation import group_attention
 
-    heads = model.config.num_heads
-    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
+    return group_attention.Settings(
+        kernel=args.attention,
+        chunk=args.attention_chunk,
+        margin=args.attention_margin,
+        recompute_above=args.checkpoint_above,
+    )
 
-    def wrap(attention: Any) -> Callable[..., Any]:
-        forward = attention.forward
 
-        def chunked(
-            hidden_states: Any, mask: Any, *args: Any, **kwargs: Any
-        ) -> Any:
-            import torch
-            from torch.utils.checkpoint import checkpoint
+def attention_options(parser: argparse.ArgumentParser) -> None:
+    """Add the group attention options (`group_attention.Settings`).
 
-            steps, rows = hidden_states.shape[0], hidden_states.shape[1]
-            size = max(1, series_bias.CHUNK_ELEMENTS // (heads * rows * rows))
-            if size >= steps or not torch.is_grad_enabled():
-                return forward(hidden_states, mask, *args, **kwargs)
+    Each defaults to its environment variable, else the workflow's
+    `finetune.attention`, `finetune.attention_chunk` and
+    `finetune.attention_margin`. Memory and speed only: the outputs are
+    the same.
+    """
+    from nowcastfoundation import group_attention
 
-            def run(hidden: Any, chunk: Any) -> Any:
-                return forward(hidden, chunk, *args, **kwargs)
+    def default(env: str, key: str) -> Any:
+        return os.environ.get(env) or ft.workflow_finetune(key)
 
-            parts = [
-                checkpoint(
-                    run,
-                    hidden_states[t : t + size],
-                    mask[t : t + size] if mask.shape[0] > 1 else mask,
-                    use_reentrant=False,
-                )
-                for t in range(0, steps, size)
-            ]
-            weights = [p.attn_weights for p in parts]
-            return AttentionOutput(
-                hidden_states=torch.cat([p.hidden_states for p in parts]),
-                attn_weights=(
-                    torch.cat(weights) if weights[0] is not None else None
-                ),
-            )
-
-        return chunked
-
-    for group in groups:
-        attention = group.self_attention
-        attention.forward = wrap(attention)
+    parser.add_argument(
+        "--attention",
+        choices=group_attention.KERNELS,
+        default=default(group_attention.KERNEL_ENV, "attention"),
+    )
+    parser.add_argument(
+        "--attention-chunk",
+        type=int,
+        default=default(group_attention.CHUNK_ENV, "attention_chunk"),
+    )
+    parser.add_argument(
+        "--attention-margin",
+        type=float,
+        default=default(group_attention.MARGIN_ENV, "attention_margin"),
+    )
 
 
 @contextmanager
@@ -2804,6 +2803,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=ft.workflow_finetune("checkpoint_above"),
     )
+    # How the group attention runs (`group_attention.Settings`).
+    attention_options(parser)
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     parser.add_argument(
@@ -3187,7 +3188,12 @@ def main(root: Path | None = None) -> None:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    attach_attention(pipeline.model, args.series_bias, args.bias_pairs)
+    attach_attention(
+        pipeline.model,
+        args.series_bias,
+        args.bias_pairs,
+        attention_settings(args),
+    )
     lora = lora_config(args.series_bias)
     model = lora_model(pipeline.model, lora)
     model.train()
