@@ -5,7 +5,8 @@ the same blocks, so a store shared by them (`--block-store`) holds one
 copy: `<kind>-<hash>.pkl.gz` beside its key, `<kind>-<hash>.json`, where
 the hash is of the key. Blocks are pickled through gzip at level 1,
 which shrinks them many times over, and load as a stream, so loading
-needs no more memory than the blocks themselves.
+needs no more memory than the blocks themselves. Nothing is deleted:
+blocks of older code or sims stay until the folder is cleared by hand.
 """
 
 from __future__ import annotations
@@ -19,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 GZIP_MAGIC = b"\x1f\x8b"
-"""The first bytes of a gzip file."""
 
 
 def canonical(key: dict[str, Any]) -> Any:
@@ -59,16 +59,29 @@ def paths(store: Path, kind: str, key: dict[str, Any]) -> tuple[Path, Path]:
 
 
 def has(store: Path, kind: str, key: dict[str, Any]) -> bool:
-    """Return whether `store` holds `key`'s blocks of `kind`."""
+    """Return whether `store` holds `key`'s blocks of `kind`.
+
+    An unreadable key file counts as none, so the blocks are cut again.
+    """
     path, saved = paths(store, kind, key)
-    if not (path.is_file() and saved.is_file()):
+    if not path.is_file():
         return False
-    return bool(json.loads(saved.read_text()) == canonical(key))
+    try:
+        stored = json.loads(saved.read_text())
+    except (OSError, ValueError):
+        return False
+    same: bool = stored == canonical(key)
+    return same
 
 
 def get(store: Path, kind: str, key: dict[str, Any]) -> Any | None:
     """Return `key`'s blocks of `kind` from `store`, None if not there."""
-    return load(paths(store, kind, key)[0]) if has(store, kind, key) else None
+    if not has(store, kind, key):
+        return None
+    try:
+        return load(paths(store, kind, key)[0])
+    except (OSError, EOFError, pickle.UnpicklingError):
+        return None
 
 
 def put(store: Path, kind: str, key: dict[str, Any], obj: Any) -> Path:

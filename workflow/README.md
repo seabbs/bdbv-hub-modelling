@@ -318,6 +318,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   Its cut blocks are kept in `<ROOT>/blocks/` (`--block-store`), compressed and keyed by everything the cut depends on.
   Runs that cut the same simulations with the same settings and code cut each held-out set and chunk once.
   A run's `train/held-out-blocks.pkl` links there.
+  Nothing in it is deleted: after a change to the cutting code or settings, move the old blocks aside by hand.
 - `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): held-out losses, with `finetune.eval: offload`.
   - The trainer only trains and saves an adapter snapshot at step 0.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.

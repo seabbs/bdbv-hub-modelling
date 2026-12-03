@@ -89,6 +89,26 @@ def test_stored_blocks_are_compressed_and_load_as_saved(tmp_path):
     fs.save_chunk(tmp_path, key, [("x-1", _blocks("a")[0])], [], store)
     (saved,) = store.glob("chunk-*.pkl.gz")
     assert saved.read_bytes()[:2] == b"\x1f\x8b"
-    raw = fs.save_blocks(_blocks("a"), tmp_path / "plain.pkl")
-    assert raw is None
-    assert saved.stat().st_size < (tmp_path / "plain.pkl").stat().st_size
+    assert fs.load_chunk(tmp_path, key, store)[0][0][1]["tag"] == "a"
+
+
+def test_plain_pickled_blocks_still_load(tmp_path):
+    # Runs cut before the store keep plain held-out files.
+    plain = tmp_path / "held-out-blocks.pkl"
+    fs.save_blocks(_blocks("a"), plain)
+    assert plain.read_bytes()[:2] != b"\x1f\x8b"
+    assert fs.load_blocks(plain)[0]["tag"] == "a"
+
+
+def test_a_broken_stored_key_or_file_cuts_again(tmp_path):
+    store = tmp_path / "blocks"
+    key = {"outbreaks": ["x"], "seed": 1}
+    fs.save_chunk(tmp_path, key, [("x-1", _blocks("a")[0])], [], store)
+    (saved,) = store.glob("chunk-*.json")
+    saved.write_text("{")
+    assert not fs.chunk_stored(store, key)
+    assert fs.load_chunk(tmp_path, key, store) is None
+    fs.save_chunk(tmp_path, key, [("x-1", _blocks("a")[0])], [], store)
+    (blocks,) = store.glob("chunk-*.pkl.gz")
+    blocks.write_bytes(blocks.read_bytes()[:20])
+    assert fs.load_chunk(tmp_path, key, store) is None
