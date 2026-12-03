@@ -9,6 +9,7 @@ a package is missing).
 from __future__ import annotations
 
 import itertools
+import logging
 from typing import Any
 
 import jax
@@ -26,6 +27,7 @@ from nowcastrenewal.components.pmfs import (
     FAMILIES,
     CensoredPMF,
     Delay,
+    _censored_mass,
     censored_log_pmf,
     censored_logit_hazard,
     censored_pmf,
@@ -330,3 +332,60 @@ def test_ci_runs_the_pmf_checks() -> None:
     assert "packages/nowcastrenewal/tests/test_pmfs.py" in runs
     for pkg in ("primarycensored@", "flexsurv"):
         assert pkg in packages, pkg
+
+
+# Windows that take every residue of a vector's width, and longer ones.
+WINDOWS_BITWISE = (*range(2, 10), 23, 33, 64, 101)
+
+
+def _indexed_mass(delay: Delay, n: int) -> jax.Array:
+    """`_censored_mass` with its differences taken by index arrays."""
+    delay = Delay(
+        delay.family,
+        **{
+            k: jnp.asarray(getattr(delay, k))[..., None]
+            for k in ["mu", "sigma", "q"]
+        },
+    )
+    t = jnp.arange(1, n + 1, dtype=float)
+    f, s = delay.cdf_and_survival(t)
+    lower, upper = delay.partial_means(t)
+    g, u = t * f - lower, upper - t * s
+    zero = jnp.zeros((*g.shape[:-1], 1), g.dtype)
+    g = jnp.concatenate([zero, zero, g], axis=-1)
+    u0 = jnp.broadcast_to(delay.mean(), (*u.shape[:-1], 1))
+    u = jnp.concatenate([u0 + 1, u0, u], axis=-1)
+    d = jnp.arange(n)
+    below = g[..., d + 2] - 2 * g[..., d + 1] + g[..., d]
+    above = u[..., d] - 2 * u[..., d + 1] + u[..., d + 2]
+    mass = jnp.where((d == 0) | (f[..., :n] < 0.5), below, above)
+    return jnp.maximum(mass, 1e-30 if mass.dtype == jnp.float32 else 1e-300)
+
+
+@pytest.mark.parametrize("x64", [True, False])
+def test_the_mass_is_the_indexed_second_difference_bitwise(x64: bool) -> None:
+    # However the differences are taken, each cell is the same bits.
+    for r, n in itertools.product(CASES, WINDOWS_BITWISE):
+        d = _delay({"q": 1.0, **r})
+        with jax.enable_x64(x64):
+            want = np.asarray(_indexed_mass(d, n))
+            got = np.asarray(_censored_mass(d, n))
+        assert got.dtype == want.dtype
+        assert np.array_equal(got, want), (r, n)
+
+
+def test_a_new_pmf_length_compiles_no_index_arithmetic(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    d = Delay.from_mean_cv("gamma", 6.3, 0.5)
+    delay_pmf(d, 40)
+    caplog.clear()
+    with jax.log_compiles(True), caplog.at_level(logging.WARNING, "jax"):
+        for n in range(41, 44):
+            delay_pmf(d, n)
+    compiled = [
+        r.getMessage() for r in caplog.records if "Compiling" in r.getMessage()
+    ]
+    assert compiled, "a new length compiles its own operations"
+    for op in ("gather", "iota"):
+        assert not [m for m in compiled if f"jit({op})" in m], op
