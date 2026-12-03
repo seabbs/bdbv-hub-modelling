@@ -321,3 +321,24 @@ def test_scoring_jobs_share_the_baselinenowcast_nowcasts(tmp_path):
     folder = f"{s.cache}/{scoring.NOWCAST_CACHE}"
     for env in (s.germany_env(None, 3, None), s.unit_env(None, 3, None)):
         assert f"BASELINENOWCAST_CACHE={folder}" in env
+
+
+def test_a_run_finds_each_job_s_code_once(tmp_path, monkeypatch):
+    # The workflow asks for the evaluator's key file once per evaluation
+    # job, hundreds in a run; its imports are followed once, and its files
+    # are still read each time, so an edit still moves the key.
+    from nowcastutils import codekey
+
+    walks = []
+    module_files = codekey.module_files
+
+    def counted(entries):
+        walks.append(tuple(entries))
+        return module_files(entries)
+
+    monkeypatch.setattr(codekey, "module_files", counted)
+    sc = _scoring(tmp_path)
+    first = sc.evaluator_key_input()
+    assert sc.evaluator_key_input() == first
+    # Once, or not at all if an earlier test in this process followed them.
+    assert len(walks) <= 1

@@ -59,15 +59,47 @@ def test_the_site_s_account_and_partitions_come_from_the_local_config():
     ]
 
 
-def test_a_cluster_run_has_no_one_machine_gpu_or_core_caps():
-    # Slurm queues GPU jobs across nodes, so several runs train at once;
-    # the trainer's kept cores (side_cores) are one machine's.
+def _caps(cfg):
+    args = compute.args({"COMPUTE": "slurm", **cfg})
+    return dict(r.split("=") for r in _option(args, "--resources"))
+
+
+def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
+    tmp_path,
+):
+    # Runs train one after another on one GPU; the trainer's kept cores
+    # (side_cores) are one machine's.
     args = compute.args({"COMPUTE": "slurm", "TRAINER_CORES": "4"})
     flat = " ".join(args)
     assert "side_cores" not in flat
-    assert "gpu=" not in flat
-    caps = dict(r.split("=") for r in _profile()["resources"])
-    assert "gpu" not in caps
+    assert "--nice" not in flat
+    assert "cluster_cores=threads" in _option(args, "--default-resources")
+    assert _caps({}) == {"cluster_cores": "64", "gpu": "1"}
+    # One node is the partitions file's CPU partition's cores.
+    parts = tmp_path / "partitions.yaml"
+    parts.write_text(
+        "partitions:\n  normal:\n    max_threads: 40\n"
+        "  gpu:\n    max_threads: 32\n    max_gpu: 2\n"
+    )
+    assert _caps({"SLURM_PARTITIONS": str(parts)}) == {
+        "cluster_cores": "40",
+        "gpu": "1",
+    }
+    # A larger share, named; or set outright.
+    assert _caps({"SLURM_PARTITIONS": str(parts), "HPC_SHARE": "large"}) == {
+        "cluster_cores": "80",
+        "gpu": "2",
+    }
+    assert _caps({"MAX_CORES": "16", "MAX_GPUS": "2"}) == {
+        "cluster_cores": "16",
+        "gpu": "2",
+    }
+    with pytest.raises(ValueError, match="HPC_SHARE"):
+        _caps({"HPC_SHARE": "huge"})
+    nice = compute.args({"COMPUTE": "slurm", "SLURM_NICE": "50"})
+    assert "slurm_extra='--nice=50'" in nice
+    profile_caps = dict(r.split("=") for r in _profile()["resources"])
+    assert "gpu" not in profile_caps
 
 
 def test_a_site_profile_replaces_the_one_compute_gives():
@@ -146,7 +178,7 @@ def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
     assert out.returncode == 0, out.stderr + out.stdout
     batches = out.stdout.split("rule simulate_batch:")[1:]
     assert len(batches) == 40
-    assert all("mem_mb=4096" in b and "runtime=120" in b for b in batches)
+    assert all("mem_mb=8192" in b and "runtime=120" in b for b in batches)
 
 
 def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):

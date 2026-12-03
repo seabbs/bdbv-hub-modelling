@@ -24,9 +24,14 @@ from nowcastfoundation.simulator.draws import (
     generator,
     read_grid,
 )
+from nowcastrenewal.latent.simulate import round_up
 from nowcastrenewal.reporting.expectation import ReportingExpectation
 from nowcastrenewal.reporting.simulate import COUNT_COLUMNS, reporting_frame
-from nowcastrenewal.simulation.outbreak import outbreak_model, simulate_outbreak
+from nowcastrenewal.simulation.outbreak import (
+    BUCKET,
+    outbreak_model,
+    simulate_outbreak,
+)
 
 GRID = read_grid(
     Path(__file__).parents[3]
@@ -71,21 +76,27 @@ def test_one_trace_holds_the_latent_step_and_the_reporting(sim) -> None:
     assert "expected::log_expected" in names
     assert {"draw_0::reports::counts", "draw_1::reports::counts"} <= names
     # The reporting reads the latent step's expected onsets: its expected
-    # reports are those onsets through its own sites.
+    # reports are those onsets through its own sites, over the model's
+    # frame padded to a multiple of `BUCKET` days.
     frame = reporting_frame(
-        values, n_days, list(strata["place"]), list(strata["age"])
+        values,
+        n_days,
+        list(strata["place"]),
+        list(strata["age"]),
+        days=round_up(n_days, BUCKET),
     )
     model = ReportingExpectation(
         "expected", frame, design, values, int(values["max_delay"])
     )
     sites = {k: v["value"] for k, v in tr.items() if v["type"] == "sample"}
     with jax.enable_x64(True):
-        log_lambda = jnp.log(jnp.maximum(jnp.asarray(latent.onsets), 1e-8)).T
+        x = jnp.asarray(latent.onsets, dtype=float)
+        x = jnp.pad(x, ((0, len(frame.dates) - x.shape[0]), (0, 0)))
+        log_lambda = jnp.log(jnp.maximum(x, 1e-8)).T
         again = handlers.substitute(model, data=sites)(log_lambda=log_lambda)
     np.testing.assert_allclose(
         np.asarray(again),
-        # The model's frame is padded past the triangle's days.
-        np.asarray(tr["expected::log_expected"]["value"])[:, :n_days],
+        np.asarray(tr["expected::log_expected"]["value"]),
         rtol=1e-12,
     )
 

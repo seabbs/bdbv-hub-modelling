@@ -511,9 +511,9 @@ def test_models_without_chronos_hold_one_dates_tasks_at_a_time(
         return pd.DataFrame()
 
     monkeypatch.setattr(de, "_tasks", tasks)
+    monkeypatch.setattr(de, "is_joint", lambda _task: False)
     monkeypatch.setattr(de, "get_model", lambda name: name)
     monkeypatch.setattr(de, "forecast_quantiles", quantiles)
-    monkeypatch.setattr(de, "is_joint", lambda _task: False)
     dates = ["2021-10-04", "2021-10-05", "2021-10-06"]
     de.germany_forecasts(["randomwalknowcast"], pd.DataFrame(), dates, 10, 1)
     assert events == [e for d in dates for e in (("build", d), ("forecast", d))]
@@ -543,9 +543,8 @@ def test_chronos_is_prefetched_at_the_levels_it_forecasts(
     monkeypatch.setattr(de, "get_model", lambda _name: Chronos())
     monkeypatch.setattr(de, "prefetch", prefetch)
     monkeypatch.setattr(de, "_tasks", lambda *_a: ["task"])
-    monkeypatch.setattr(de, "forecast_quantiles", quantiles)
-    # Chronos-2 forecasts a date's joint task.
     monkeypatch.setattr(de, "is_joint", lambda _task: True)
+    monkeypatch.setattr(de, "forecast_quantiles", quantiles)
     de.germany_forecasts(["chronos2"], pd.DataFrame(), ["2021-10-04"], 10, 1)
     assert seen["prefetch"] == seen["forecast"]
 
@@ -600,9 +599,13 @@ def test_forecasts_pass_their_horizons_and_store_them_apart(
         seen.append(tuple(horizons))
         return []
 
+    def joint(_triangle, _date, _n, _seed, horizons=HORIZONS, **_kwargs):
+        seen.append(tuple(horizons))
+        return "joint"
+
     monkeypatch.setattr(de, "nowcast_tasks", tasks)
-    monkeypatch.setattr(de, "joint_task", lambda *_a, **_k: "joint")
-    monkeypatch.setattr(de, "is_joint", lambda _task: True)
+    monkeypatch.setattr(de, "joint_task", joint)
+    monkeypatch.setattr(de, "is_joint", lambda task: task == "joint")
     monkeypatch.setattr(de, "get_model", lambda name: name)
     wide = tuple(range(28, -29, -1))
     for h in (wide, HORIZONS):
@@ -610,7 +613,7 @@ def test_forecasts_pass_their_horizons_and_store_them_apart(
             ["randomwalknowcast"], pd.DataFrame(), ["2021-10-04"], 10, 1,
             tmp_path, horizons=h,
         )  # fmt: skip
-    assert seen == [wide, tuple(HORIZONS)]
+    assert seen == [wide, wide, tuple(HORIZONS), tuple(HORIZONS)]
     # Each set of horizons has its own stored tasks.
     assert len(list(tmp_path.rglob("*.pkl.gz"))) == 2
 
@@ -706,6 +709,7 @@ def test_daily_rows_are_each_tasks_own_daily_quantiles(
         )
 
     monkeypatch.setattr(de, "_tasks", lambda *_a, **_k: list(tasks))
+    monkeypatch.setattr(de, "is_joint", lambda _task: False)
     monkeypatch.setattr(
         de, "get_model", lambda name: Own() if name == "own" else object()
     )
@@ -713,7 +717,6 @@ def test_daily_rows_are_each_tasks_own_daily_quantiles(
         de, "forecast_quantiles", lambda *_a, **_k: pd.DataFrame()
     )
     monkeypatch.setattr(de, "hub_forecasts", moved)
-    monkeypatch.setattr(de, "is_joint", lambda _task: False)
     out = de.germany_forecasts(
         ["own", "none"], pd.DataFrame(), ["2021-10-04"], 10, 1,
         targets=("7day", "daily"),
