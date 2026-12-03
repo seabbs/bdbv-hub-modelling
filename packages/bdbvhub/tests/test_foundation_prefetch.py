@@ -142,6 +142,75 @@ def test_a_group_s_key_holds_its_rows_places() -> None:
     assert len(keys) == 3
 
 
+def _rows_predicted(pipe: _Pipeline) -> int:
+    return sum(n for _, n in pipe.calls)
+
+
+def test_native_predicts_each_distinct_group_once() -> None:
+    pipe = _Pipeline()
+    groups = [_group(1.0), _group(2.0), _group(1.0)]
+    out = foundation._native(pipe, groups, 3)
+    # The repeated group is predicted once and given to both places.
+    assert _rows_predicted(pipe) == 8
+    np.testing.assert_array_equal(out[0], out[2])
+    for g, q in zip(groups, out, strict=True):
+        np.testing.assert_array_equal(
+            q, foundation._native(_Pipeline(), [g], 3)[0]
+        )
+
+
+def test_the_quantile_memo_serves_a_group_again_without_predicting() -> None:
+    pipe = _Pipeline()
+    groups = [_group(1.0), _group(2.0)]
+    with foundation.quantile_memo():
+        first = foundation._native(pipe, groups, 3)
+        before = len(pipe.calls)
+        again = foundation._native(pipe, [_group(2.0), _group(3.0)], 3)
+    # Only the new group is predicted, and the kept one is as it was.
+    assert _rows_predicted(pipe) - 8 == 4
+    assert len(pipe.calls) == before + 1
+    np.testing.assert_array_equal(again[0], first[1])
+    # Outside the memo nothing is kept.
+    foundation._native(pipe, groups, 3)
+    assert _rows_predicted(pipe) == 8 + 4 + 8
+
+
+def test_the_quantile_memo_keeps_checkpoints_and_horizons_apart() -> None:
+    a, b = _Pipeline(), _Pipeline()
+    group = _group(1.0)
+    with foundation.quantile_memo():
+        foundation._native(a, [group], 3)
+        foundation._native(b, [group], 3)
+        foundation._native(a, [group], 4)
+        foundation._native(a, [group], 3, levels=[0.5])
+    # Another pipeline (checkpoint), horizon or level set predicts again.
+    assert _rows_predicted(a) == 12
+    assert _rows_predicted(b) == 4
+
+
+@pytest.mark.parametrize("name", ["foundation_zeroshot"])
+def test_the_quantile_memo_draws_as_without_it(
+    monkeypatch: pytest.MonkeyPatch, tasks: list[ForecastTask], name: str
+) -> None:
+    # The online coupling's earlier blocks and the task's own, kept and
+    # served again, give the same draws as predicting them each time.
+    pipe = _Pipeline()
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: pipe)
+    model = get_model(name)
+    alone = [model.forecast(t) for t in tasks]
+    each_time = _rows_predicted(pipe)
+    pipe.calls.clear()
+    with foundation.quantile_memo():
+        kept = [model.forecast(t) for t in tasks]
+        once = _rows_predicted(pipe)
+        again = [model.forecast(t) for t in tasks]
+    assert once == each_time
+    assert _rows_predicted(pipe) == once
+    for want, got, twice in zip(alone, kept, again, strict=True):
+        pd.testing.assert_frame_equal(got, want)
+        pd.testing.assert_frame_equal(twice, want)
+
+
 @pytest.fixture(scope="module")
 def tasks(
     target: pd.DataFrame,

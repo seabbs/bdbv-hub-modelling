@@ -359,3 +359,69 @@ def test_the_online_coupling_has_earlier_three_day_blocks(aggregation):
     per = 1 if aggregation == "3day_steps" else 2
     for g, _ in collected:
         assert g["target"].shape[0] == per * len(g["places"])
+
+
+class _Pipeline:
+    """Chronos-2's quantiles from each group's own values; counts rows."""
+
+    quantiles = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+    def __init__(self) -> None:
+        self.rows = 0
+
+    def predict_quantiles(
+        self,
+        inputs,
+        prediction_length,
+        quantile_levels,
+        batch_size=256,  # noqa: ARG002
+    ):
+        import torch
+
+        out = []
+        for g in inputs:
+            target = np.atleast_2d(g["target"])
+            self.rows += target.shape[0]
+            own = np.nan_to_num(target[:, -7:]).mean(axis=1) + 1.0
+            step = 1.0 + 0.1 * np.arange(prediction_length)
+            z = np.asarray(quantile_levels) - 0.5
+            q = own[:, None, None] * step[None, :, None] * (1 + z)[None, None]
+            out.append(torch.tensor(q, dtype=torch.float32))
+        return out, None
+
+
+def test_one_outbreak_s_kept_quantiles_give_the_same_forecasts(monkeypatch):
+    # Daily releases' 7-day rolling sums take the very blocks of their
+    # weekly totals, so with the quantile memo they are predicted once,
+    # and every forecast is as it is with none.
+    pytest.importorskip("torch")
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    pipe = _Pipeline()
+    monkeypatch.setattr(forecaster, "_chronos", lambda *_: pipe)
+    counts = _counts(("P01", "P02"))
+    chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
+    layouts = ("weekly_daily_releases", "7day")
+
+    def run():
+        return [
+            synthetic.evaluate(
+                counts,
+                [synthetic.aggregation_model(chronos, a)],
+                2,
+                20,
+                aggregation=a,
+            )
+            for a in layouts
+        ]
+
+    alone = run()
+    each_time = pipe.rows
+    pipe.rows = 0
+    with forecaster.quantile_memo():
+        kept = run()
+    assert 0 < pipe.rows < each_time
+    for want, got in zip(alone, kept, strict=True):
+        assert not want.empty
+        pd.testing.assert_frame_equal(got, want)
