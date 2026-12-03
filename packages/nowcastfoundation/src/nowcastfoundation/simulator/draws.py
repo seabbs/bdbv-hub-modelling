@@ -135,11 +135,21 @@ def draw_setting(
 def draw_count(
     grid: Grid, name: str, rng: np.random.Generator, n: int | None = None
 ) -> Any:
-    """Draw a count: its base plus a Poisson with the grid's mean."""
+    """Draw a count: its base plus a Poisson with the grid's mean.
+
+    A count with a `size` is its base plus a negative binomial with that
+    mean and size, whose variance is mean + mean^2 / size.
+    """
     k = grid["counts"].get(name)
     if k is None:
         raise KeyError(f"no count for {name}")
-    x = int(k["base"]) + rng.poisson(k["mean"], 1 if n is None else n)
+    m = 1 if n is None else n
+    if "size" in k:
+        size = float(k["size"])
+        extra = rng.negative_binomial(size, size / (size + k["mean"]), m)
+    else:
+        extra = rng.poisson(k["mean"], m)
+    x = int(k["base"]) + extra
     return int(x[0]) if n is None else x.astype(int)
 
 

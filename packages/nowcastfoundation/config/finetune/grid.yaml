@@ -14,7 +14,9 @@
 #   mean, sd; beta: a, b on its support lower to upper; uniform: only the
 #   cyclic phase), none truncated, with its layer and reason.
 # - `shares`: Bernoulli chances; `counts`: counts at least `base` by
-#   definition, base plus a Poisson with `mean`; `rates`: Poisson means.
+#   definition, base plus a Poisson with `mean`, or with a `size` a
+#   negative binomial with that mean and size (variance mean +
+#   mean^2 / size); `rates`: Poisson means.
 # - `floors`: the only floors on drawn values, and the fewest reported
 #   cases a simulation may have before it is drawn again.
 # The simulator's memory: a simulation's reporting triangle has at most
@@ -23,7 +25,7 @@
 # memory and time. A design's strata must fit at the shortest delay; a
 # delay whose longest delay does not fit takes the longest that does. Independent strata are each a simulation of their
 # own, so at most `max_independent` of them.
-max_triangle_cells: 1600000
+max_triangle_cells: 3200000
 max_independent: 8
 # The longest delay a simulation reports, in days: the first of these at
 # or above its delay's 99th centile, else the last. The R(t) and delay
@@ -34,7 +36,7 @@ max_delay_days: [21, 28, 42, 56, 84, 126]
 tries: 5
 designs: 20
 # The most regions a simulation's places are grouped into (`regions`).
-regions: 6
+regions: 26
 floors:
   seed: 1
   weeks: 4
@@ -70,12 +72,14 @@ counts:
   active_places: {base: 1, mean: 1}
   late_places: {base: 1, mean: 0.5}
   # Strata: places and ages, drawn again until the system fits the
-  # simulator's memory (max_triangle_cells).
-  places_even: {base: 2, mean: 6}
-  places_concentrated: {base: 15, mean: 5}
-  places_by_ages: {base: 4, mean: 2}
-  ages: {base: 2, mean: 2}
-  ages_by_places: {base: 3, mean: 1}
+  # simulator's memory (max_triangle_cells). Mostly small or medium
+  # systems, with tails to the case studies: Germany's 16 states by 6
+  # age groups, and Ebola's many health zones in 26 provinces.
+  places_even: {base: 2, mean: 8, size: 1.2}
+  places_concentrated: {base: 15, mean: 40, size: 2}
+  places_by_ages: {base: 4, mean: 6, size: 3}
+  ages: {base: 2, mean: 3, size: 3}
+  ages_by_places: {base: 3, mean: 2, size: 4}
 # How aggregates relate to their strata in training blocks (the trainer's
 # parents, finetune.country_counts): the exact sum, the sum less an
 # unallocated share reported only at the parent (cases of unknown place or
