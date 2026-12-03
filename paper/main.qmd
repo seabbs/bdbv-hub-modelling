@@ -373,6 +373,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Data.**
   - We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models.
   - Chronos-2 forecasts each nowcast date as one block holding Germany, its states, its age groups and each state's age groups, which the hub did not target.
+    Over the block limit used in training it is cut into views as training cuts it: Germany with its states and age groups, and each state with its age groups.
   - The other models forecast Germany with its states and Germany with its age groups as two tasks, as each needs places that sum to the country.
   - Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
   - We split the nowcast dates into a development period, from 22 November 2021 to 9 February 2022, and a test period, from 10 February to 29 April 2022 (Evaluation on held-out synthetic data).
