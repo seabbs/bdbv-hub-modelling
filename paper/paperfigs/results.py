@@ -1977,6 +1977,130 @@ def _hub_levels(
     return out
 
 
+_SIDE_IN: Final = 1.12
+"""Width of the panels by horizon beside the hub's rows, in inches."""
+
+
+def _hub_scores(
+    scores: pd.DataFrame,
+    study: str,
+    split: pd.Timestamp | None,
+    held_out_run: bool,
+    method: str,
+) -> tuple[pd.DataFrame, dict[str, dict[str, pd.DataFrame]]]:
+    """Return the hub figure's rows by chunk and each chunk's levels.
+
+    Where the hub targets one part of the horizons (`_HUB_TARGETS`),
+    that part alone is kept. Each chunk's levels are `_hub_levels`.
+    """
+    if study in _HUB_TARGETS:
+        targeted = horizon_part(scores, study) == _HUB_TARGETS[study]
+        scores = scores.loc[targeted]
+    sc = _chunked(hub_rows(scores), study, split, held_out_run)
+    levels = {
+        c: _hub_levels(sc.loc[sc["chunk"] == c], study, method)
+        for c in CHUNKS[study]
+    }
+    return sc, levels
+
+
+def _hub_order(
+    compared: Mapping[str, pd.DataFrame],
+    expected: Sequence[str],
+    how: str,
+) -> tuple[list[str], str]:
+    """Return the hub figure's rows and the name of its score.
+
+    Every model scored and of `expected` (`paperfigs.rows.hub_models`),
+    ranked by the relative score over the levels and chunks of
+    `compared`. Without scores, the rows are `expected` (or
+    `paperfigs.rows.HUB_OURS`) under WIS.
+    """
+    if not compared:
+        return list(expected or HUB_OURS)[::-1], "WIS"
+    pooled = pd.concat(list(compared.values()), ignore_index=True)
+    models = hub_models([*pooled["model"].unique(), *expected])
+    ranked = [rows for rows in compared.values() if _has_reference(rows)]
+    rank = pd.Series(dtype=float)
+    if ranked:
+        both = pd.concat(ranked, ignore_index=True)
+        rank = relative_to_reference(both, how).set_index("model")["value"]
+    return row_order(rank, models), metric_of(pooled).upper()
+
+
+def _hub_look(
+    order: Sequence[str],
+    marked: Sequence[str],
+    drawn: Sequence[str],
+    colours: Mapping[str, str],
+) -> dict[str, dict]:
+    """Return each row's line keywords by horizon.
+
+    The hub's teams grey and thin, ours and the drawn models in their
+    colours, the first of `drawn` (the hub's ensemble) heaviest.
+    """
+    return {
+        m: {
+            "color": colours[m],
+            "lw": 1.9 if m == (drawn or [None])[0] else 1.2,
+            "zorder": 4 if m in marked else 2,
+        }
+        if m in marked
+        else {"color": NEUTRAL, "lw": 0.7, "alpha": 0.75, "zorder": 2}
+        for m in order
+    }
+
+
+def _hub_horizons(
+    axes_at: Callable[[float, float, float, float], Axes],
+    spans: Mapping[str, tuple[float, float]],
+    *,
+    study: str,
+    order: Sequence[str],
+    look: Mapping[str, Mapping],
+    national: Mapping[str, pd.DataFrame],
+    stand_ins: Mapping[str, str],
+    name: str,
+    unit: str,
+    letters: tuple[str, str],
+) -> None:
+    """Draw the national relative score by horizon beside each chunk's rows.
+
+    Within each chunk's `spans`, the natural scale over the log counts.
+    A chunk without scores is blank.
+    """
+    chunks = CHUNKS[study]
+    x = WIDTH_IN - _RIGHT - _SIDE_IN
+    scales = [("value", name), ("value_log", f"{name},\nlog counts")]
+    for c, chunk in enumerate(chunks):
+        y0, y1 = spans[chunk]
+        each = (y1 - y0 - 0.2) / 2
+        for s, (column, scale) in enumerate(scales):
+            ax = axes_at(x, y0 + s * (each + 0.2), _SIDE_IN, each)
+            ax.set_gid(f"horizon:{column}:{chunk}")
+            if c == 0:
+                _letter(ax, letters[s], dy=1)
+            source = stand_ins.get(chunk, chunk)
+            if source not in national:
+                _blank(ax)
+                continue
+            _horizon_panel(
+                ax,
+                national[source],
+                column,
+                order,
+                look,
+                height_in=each,
+                edge=None,
+                grey=chunk in stand_ins,
+            )
+            ax.set_ylabel(f"Relative {scale}", fontsize=_TEXT, labelpad=2)
+            last = c == len(chunks) - 1 and s == 1
+            ax.tick_params(axis="x", labelbottom=last)
+            if last:
+                ax.set_xlabel(f"Horizon ({unit})", fontsize=_TEXT, labelpad=1)
+
+
 def hub_results(
     scores: pd.DataFrame,
     forecasts: pd.DataFrame | None = None,
@@ -2067,14 +2191,7 @@ def hub_results(
         raise ValueError(f"Unknown hub scoring method {method}.")
     how = "pairwise" if method == "pairwise" else "ratio"
     chunks = CHUNKS[study]
-    if study in _HUB_TARGETS:
-        # The hub targets one part of the horizons: score it alone.
-        targeted = horizon_part(scores, study) == _HUB_TARGETS[study]
-        scores = scores.loc[targeted]
-    sc = _chunked(hub_rows(scores), study, split, held_out_run)
-    levels = {
-        c: _hub_levels(sc.loc[sc["chunk"] == c], study, method) for c in chunks
-    }
+    sc, levels = _hub_scores(scores, study, split, held_out_run, method)
     scored = [c for c in chunks if levels[c]]
     groups = (
         categories([with_levels(sc, study)], "level")
@@ -2085,19 +2202,7 @@ def hub_results(
         c: pd.concat(list(levels[c].values()), ignore_index=True)
         for c in scored
     }
-    ranked = [compared[c] for c in scored if _has_reference(compared[c])]
-    if scored:
-        pooled = pd.concat(list(compared.values()), ignore_index=True)
-        models = hub_models([*pooled["model"].unique(), *expected])
-        rank = pd.Series(dtype=float)
-        if ranked:
-            both = pd.concat(ranked, ignore_index=True)
-            rank = relative_to_reference(both, how).set_index("model")["value"]
-        order = row_order(rank, models)
-        name = metric_of(pooled).upper()
-    else:
-        order = list(expected or HUB_OURS)[::-1]
-        name = "WIS"
+    order, name = _hub_order(compared, expected, how)
     # In a study of `ROW_GROUPS`, the real-time rows over the
     # retrospective ones, each group ranked on the same cells.
     order, sections = group_rows(order, study)
@@ -2120,35 +2225,30 @@ def hub_results(
         c: {lv: _table(rows, how, study) for lv, rows in levels[c].items()}
         for c in scored
     }
-    every = set(sc["model"])
     empty = _empty_rows(
         {c: set(compared[c]["model"]) for c in scored},
         [m for m in order if is_ours(m) or m in expected],
-        every,
+        set(sc["model"]),
         stand_ins,
         [c for c in chunks if shown.get(c)],
     )
-    national = {
-        c: _by_horizon(levels[c].get("national", sc.iloc[:0]), how, study)
-        for c in scored
-    }
     # Layout, in inches. The forecast panels and the rows grow to fill
     # the page.
-    n = max(len(order), 1)
     head = 0.1
     labels = _score_labels(study, name, how)
     n_rows = max([len(shown.get(c, ())) for c in chunks] + [1]) if strip else 0
-    foot = _legend_rows(5 if strip else 0, 5)
-    rows = _block_height(study, _row_places(sections, n)[2], 1.0)
-    fixed = (
-        (head + _forecast_fixed(study, n_rows) if strip else 0.0)
-        + _BLOCK_HEAD
-        + _block_foot(labels)
-        + foot
+    page = _page(
+        study,
+        sections,
+        len(order),
+        labels,
+        top=head + _forecast_fixed(study, n_rows) if strip else 0.0,
+        below=(_legend_rows(5 if strip else 0, 5),),
+        forecast=(n_rows, 0.7, 1.2),
+        pitch=(0.142, 0.2),
     )
-    panel_h, pitch = _fit(fixed, [(n_rows, 0.7, 1.2), (rows, 0.142, 0.2)])
-    height = fixed + n_rows * panel_h + rows * pitch
-    fig, axes_at = _figure(height)
+    panel_h, pitch = page.sizes
+    fig, axes_at = _figure(page.height)
     letters = iter("ABCDEFG")
     y = 0.0
     if strip:
@@ -2172,7 +2272,6 @@ def hub_results(
             scale=count_scale,
             starts=_starts(forecasts, drawn),
         )
-    side = _SIDE_IN
     spans = _score_block(
         fig,
         axes_at,
@@ -2190,56 +2289,24 @@ def hub_results(
         letters=[next(letters) for _ in SCORE_PANELS],
         pitch=pitch,
         x0=0.06,
-        x1=WIDTH_IN - _RIGHT - side - 0.56,
+        x1=WIDTH_IN - _RIGHT - _SIDE_IN - 0.56,
         sections=sections,
     )
-    # The relative score by horizon at the national level, beside each
-    # chunk's rows: the natural scale over the log counts.
-    look = {
-        m: {
-            "color": colours[m],
-            "lw": 1.9 if m == (drawn or [None])[0] else 1.2,
-            "zorder": 4 if m in marked else 2,
-        }
-        if m in marked
-        else {"color": NEUTRAL, "lw": 0.7, "alpha": 0.75, "zorder": 2}
-        for m in order
-    }
-    _, unit = drawn_horizons(sc, study)
-    x = WIDTH_IN - _RIGHT - side
-    tags = [next(letters), next(letters)]
-    scales = [("value", name), ("value_log", f"{name},\nlog counts")]
-    for c, chunk in enumerate(chunks):
-        y0, y1 = spans[chunk]
-        each = (y1 - y0 - 0.2) / 2
-        for s, (column, scale) in enumerate(scales):
-            ax = axes_at(x, y0 + s * (each + 0.2), side, each)
-            ax.set_gid(f"horizon:{column}:{chunk}")
-            if c == 0:
-                _letter(ax, tags[s], dy=1)
-            source = stand_ins.get(chunk, chunk)
-            if source not in scored:
-                _blank(ax)
-                continue
-            _horizon_panel(
-                ax,
-                national[source],
-                column,
-                order,
-                look,
-                height_in=each,
-                edge=None,
-                grey=chunk in stand_ins,
-            )
-            ax.set_ylabel(f"Relative {scale}", fontsize=_TEXT, labelpad=2)
-            last = c == len(chunks) - 1 and s == 1
-            ax.tick_params(axis="x", labelbottom=last)
-            if last:
-                ax.set_xlabel(f"Horizon ({unit})", fontsize=_TEXT, labelpad=1)
+    _hub_horizons(
+        axes_at,
+        spans,
+        study=study,
+        order=order,
+        look=_hub_look(order, marked, drawn, colours),
+        national={
+            c: _by_horizon(levels[c].get("national", sc.iloc[:0]), how, study)
+            for c in scored
+        },
+        stand_ins=stand_ins,
+        name=name,
+        unit=drawn_horizons(sc, study)[1],
+        letters=(next(letters), next(letters)),
+    )
     if strip:
         _legend_below(fig, _key(fig, widths), ncol=5)
     return fig
-
-
-_SIDE_IN: Final = 1.12
-"""Width of the panels by horizon beside the hub's rows, in inches."""
