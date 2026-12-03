@@ -461,6 +461,19 @@ def check_dashboard(cfg: Mapping[str, str]) -> list[Check]:
             "set DASHBOARD_ROOT (or ROOT) to a folder you own",
         )
     ]
+    if _slurm(cfg):
+        # The run writes the dashboards as files; a laptop serves them.
+        snap = root / "reports" / "dashboard-snapshot" / "index.html"
+        seen = "written" if snap.is_file() else "not written yet"
+        out.append(
+            Check(
+                "dashboard snapshot",
+                OK,
+                f"{snap.parent} {seen}; view it from a laptop with "
+                "task workflow:dashboard-remote",
+            )
+        )
+        return out
     host = cfg.get("DASHBOARD_HOST") or "127.0.0.1"
     if host not in LOOPBACK:
         out.append(
@@ -511,7 +524,9 @@ def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     import yaml
 
     facts: dict[str, Any] = {"partitions": None, "profile": {}}
-    for line in yaml.safe_load(PROFILE.read_text()).get("set-resources", []):
+    profile = yaml.safe_load(PROFILE.read_text())
+    facts["grouped"] = [g.split("=")[0] for g in profile.get("groups", [])]
+    for line in profile.get("set-resources", []):
         rule, value = line.split(":", 1)
         key, got = value.split("=", 1)
         facts["profile"].setdefault(rule, {})[key] = got
@@ -574,6 +589,217 @@ def _gh_logged_in() -> bool:
     return got.returncode == 0
 
 
+def check_disk(
+    cfg: Mapping[str, str],
+    usage: Callable[[Any], Any] = shutil.disk_usage,
+    home: Path | str | None = None,
+) -> Check:
+    """Check the home folder and ROOT are not nearly full.
+
+    Under a tenth free, or under 20 GB, of either warns: a quota hit mid
+    run fails jobs late.
+    """
+    tight = []
+    for where in dict.fromkeys(
+        [str(Path(home or Path.home())), str(Path(cfg["ROOT"]).expanduser())]
+    ):
+        probe = Path(where)
+        while not probe.exists() and probe != probe.parent:
+            probe = probe.parent
+        total, _used, free = usage(probe)
+        if free < 0.1 * total or free < 20 * 2**30:
+            tight.append(f"{where} ({free / 2**30:.0f} GB free)")
+    if tight:
+        return Check(
+            "disk",
+            WARN,
+            "nearly full: " + ", ".join(tight),
+            "put ROOT, HF_HOME and UV_CACHE_DIR on the project or scratch "
+            "filesystem, and remove what can be remade "
+            "(task workflow:hpc-clean)",
+        )
+    return Check("disk", OK, "home and ROOT have room")
+
+
+def check_root_use(cfg: Mapping[str, str]) -> Check:
+    """Report how much ROOT holds (`du`, given a minute at most)."""
+    root = Path(cfg["ROOT"]).expanduser()
+    if not root.exists():
+        return Check("ROOT use", OK, "nothing yet")
+    try:
+        got = subprocess.run(
+            ["du", "-sh", str(root)], capture_output=True, text=True, timeout=60
+        )
+        size = got.stdout.split()[0] if got.stdout else "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        size = "over a minute to count"
+    return Check(
+        "ROOT use",
+        OK,
+        f"{root} holds {size}; copy results back and clean when a run is "
+        "done (task workflow:hpc-results, task workflow:hpc-clean)",
+    )
+
+
+def footprint(dry_run: str) -> dict[str, Any]:
+    """Return a dry run's planned cluster jobs and what they ask for.
+
+    Each `rule` block is a Slurm job (a `localrule` runs where the
+    controller is): its threads times its runtime limit gives core-hours,
+    its `gpu` times the limit GPU-hours, both upper bounds, and the
+    largest `disk_mb` the most one job may write.
+    """
+    out = {"jobs": 0, "local": 0, "core_hours": 0.0, "gpu_hours": 0.0}
+    out["disk_mb"] = 0
+    for block in dry_run.split("\n\n"):
+        head = block.strip().split("\n", 1)[0]
+        if head.startswith("localrule "):
+            out["local"] += 1
+            continue
+        if not head.startswith("rule "):
+            continue
+        threads = int(_field(block, "threads") or 1)
+        res = dict(
+            kv.split("=", 1)
+            for kv in (_field(block, "resources") or "").split(", ")
+            if "=" in kv
+        )
+        hours = float(res.get("runtime", 60)) / 60
+        out["jobs"] += 1
+        out["core_hours"] += threads * hours
+        out["gpu_hours"] += float(res.get("gpu", 0)) * hours
+        disk = res.get("disk_mb", "0")
+        out["disk_mb"] = max(out["disk_mb"], int(disk) if disk.isdigit() else 0)
+    return out
+
+
+def _field(block: str, name: str) -> str:
+    for line in block.splitlines():
+        key, sep, value = line.strip().partition(": ")
+        if sep and key == name:
+            return value
+    return ""
+
+
+def footprint_check(found: Mapping[str, Any]) -> Check:
+    """Report the planned footprint, to hold against the site's rules."""
+    return Check(
+        "planned footprint",
+        OK,
+        f"{found['jobs']} jobs ({found['local']} local steps on the "
+        f"controller), at most {found['core_hours']:.0f} core-hours and "
+        f"{found['gpu_hours']:.0f} GPU-hours (runtime limits, so upper "
+        f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written by one "
+        "job; the simulation batches and scoring shards go in groups",
+    )
+
+
+def plan(cfg: Mapping[str, str], target: str) -> Check:
+    """Dry-run `target` with this machine's profile; report its footprint."""
+    from flowlib import compute
+
+    got = subprocess.run(
+        [
+            "uv", "run", "--no-sync", "--group", "paper", "snakemake", target,
+            "-s", "workflow/Snakefile", "-n", *compute.args(cfg),
+        ],
+        cwd=CHECKOUT, capture_output=True, text=True,
+    )  # fmt: skip
+    if got.returncode:
+        tail = (got.stderr.strip().splitlines() or ["failed"])[-1]
+        return Check(
+            "planned footprint",
+            FAIL,
+            f"the dry run of {target} failed: {tail}",
+            f"task workflow:{target} -- -n shows the whole error",
+        )
+    return footprint_check(footprint(got.stdout))
+
+
+SHORT_S = 300
+"""Seconds under which a Slurm job is too short to be its own job."""
+
+
+def check_short_jobs(
+    cfg: Mapping[str, str], grouped: Iterable[str] = ()
+) -> Check:
+    """Flag rules whose measured median runtime is under `SHORT_S`.
+
+    From the benchmark files under ROOT (Snakemake's `benchmark:`, the
+    `s` column), for rules the profile does not group.
+    """
+    root = Path(cfg["ROOT"]).expanduser()
+    times: dict[str, list[float]] = {}
+    for tsv in root.glob("**/benchmarks/*/*.tsv"):
+        rows = tsv.read_text().splitlines()
+        if len(rows) > 1 and rows[0].split("\t")[0] == "s":
+            try:
+                times.setdefault(tsv.parent.name, []).append(
+                    float(rows[1].split("\t")[0])
+                )
+            except ValueError:
+                continue
+    skip = set(grouped)
+    short = sorted(
+        rule
+        for rule, ts in times.items()
+        if rule not in skip and sorted(ts)[len(ts) // 2] < SHORT_S
+    )
+    if short:
+        return Check(
+            "short jobs",
+            WARN,
+            f"{', '.join(short)} took under {SHORT_S // 60} minutes a job",
+            "group them in a copy of the slurm profile (`groups`, "
+            "`group-components`; SNAKEMAKE_PROFILE)",
+        )
+    return Check("short jobs", OK, "no measured rule runs under 5 minutes")
+
+
+def gpu_report(smi: str) -> Check:
+    """Report a GPU node's GPU and what the training's `auto` picks there.
+
+    `smi` is `nvidia-smi --query-gpu=name,memory.total,compute_cap
+    --format=csv,noheader` run there.
+    """
+    name, mem, cc = (f.strip() for f in smi.strip().splitlines()[0].split(","))
+    mem_gb = float(mem.split()[0]) / 1024
+    precision = "bf16" if float(cc) >= 8 else "fp16"
+    return Check(
+        "GPU",
+        OK,
+        f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
+        f"{precision}; block_limit auto: set by the trainer from the "
+        f"{mem_gb:.0f} GB",
+        "speed settings only: CHECKPOINT_ABOVE changes nothing on CUDA (the "
+        "trainer recomputes from its measured memory), and Slurm gives each "
+        "trainer a whole GPU, so train_runs sets how many train at once",
+    )
+
+
+def query_gpu(cfg: Mapping[str, str], partition: str) -> Check:
+    """Run `nvidia-smi` in a two-minute job on `partition` (`gpu_report`)."""
+    account = cfg.get("SLURM_ACCOUNT")
+    got = subprocess.run(
+        [
+            "srun", f"--partition={partition}", "--gpus=1",
+            "--cpus-per-task=1", "--mem=1G", "--time=2",
+            *([f"--account={account}"] if account else []),
+            "nvidia-smi", "--query-gpu=name,memory.total,compute_cap",
+            "--format=csv,noheader",
+        ],
+        capture_output=True, text=True,
+    )  # fmt: skip
+    if got.returncode or not got.stdout.strip():
+        return Check(
+            "GPU",
+            WARN,
+            f"no answer from a GPU job on {partition}: {got.stderr.strip()}",
+            "check the GPU partition's name and your account",
+        )
+    return gpu_report(got.stdout)
+
+
 def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
     """Return every check of this machine."""
     env = os.environ if environ is None else environ
@@ -591,6 +817,8 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
         check_chronos(cfg, CHECKOUT),
         check_offline_env(cfg, env),
         check_hub_data(cfg),
+        check_disk(cfg),
+        check_root_use(cfg),
     ]
     if _slurm(cfg):
         if not shutil.which("sbatch"):
@@ -613,6 +841,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
             out += check_partitions(
                 cfg, facts["partitions"], facts["profile"], _sinfo()
             )
+            out.append(check_short_jobs(cfg, facts.get("grouped", ())))
     if "score" in (cfg.get("TARGETS") or "").split():
         out.append(check_score_target(cfg, _gh_logged_in()))
     out.append(check_tokens(cfg, path, env))
@@ -636,12 +865,34 @@ def report(found: Iterable[Check]) -> tuple[str, int]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print every check; exit 1 if any failed (`--env`: the env facts)."""
+    """Print every check; exit 1 if any failed.
+
+    `--plan TARGET` adds a dry run of TARGET and its footprint; `--gpu`
+    asks a GPU node for its GPU in a two-minute job; `--env` prints the
+    facts read in the project's environment.
+    """
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--env"]:
         print(json.dumps(env_facts(localconfig.read())))
         return 0
-    text, code = report(checks())
+    found = checks()
+    cfg = localconfig.read()
+    if "--plan" in args and not any(c.status == FAIL for c in found):
+        found.append(plan(cfg, args[args.index("--plan") + 1]))
+    if "--gpu" in args and _slurm(cfg):
+        parts = _env_facts_from_uv()
+        gpus = (
+            [
+                n
+                for n, p in (parts.get("partitions") or {}).items()
+                if not isinstance(parts, str) and _limit(p, "max_gpu") >= 1
+            ]
+            if isinstance(parts, dict)
+            else []
+        )
+        if gpus:
+            found.append(query_gpu(cfg, gpus[0]))
+    text, code = report(found)
     print(text)
     return code
 
