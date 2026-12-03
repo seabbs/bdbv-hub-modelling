@@ -103,6 +103,29 @@ def test_one_block_has_each_model_s_quantiles_beside_the_truth(tmp_path):
     assert validation.block(_run(tmp_path), 9) is None
 
 
+def _mixed_run(tmp_path):
+    train = tmp_path / "mixed" / "train"
+    train.mkdir(parents=True)
+    row = {"level": "leaf", "history": [1.0], "truth": [2.0], "q": [[1.0]] * 7}
+    rows = [
+        row | {"name": "P03", "series": "daily", "period_ends": False},
+        row | {"name": "P03", "series": "weekly totals", "period_ends": True},
+    ]
+    rec = {"block": 2, "source": "daily+weekly", "mix": "subtree", "rows": rows}
+    with gzip.open(train / validation.BASE_FILE, "wt") as f:
+        json.dump({"model": "base", "blocks": [rec]}, f)
+    return runs.make_run("mixed", str(tmp_path / "mixed"), live=True)
+
+
+def test_a_mixed_block_s_rows_name_their_series(tmp_path):
+    run = _mixed_run(tmp_path)
+    got = validation.index(run)["blocks"][0]["rows"]
+    assert got == ["P03 · daily", "P03 · weekly totals"]
+    rows = validation.block(run, 2)["rows"]
+    assert [r["label"] for r in rows] == got
+    assert [r["period_ends"] for r in rows] == [False, True]
+
+
 def test_a_run_with_none_has_an_empty_index(tmp_path):
     run = runs.make_run("nobiases", str(tmp_path / "nobiases"), live=False)
     assert validation.index(run) == {"models": [], "blocks": []}

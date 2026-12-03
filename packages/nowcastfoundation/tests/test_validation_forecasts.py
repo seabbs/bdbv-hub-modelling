@@ -79,3 +79,40 @@ def test_a_large_block_keeps_its_national_row_first_and_a_few_others():
 def test_the_levels_are_the_page_s_seven():
     seven = (0.025, 0.1, 0.25, 0.5, 0.75, 0.9, 0.975)
     assert tuple(fe.VALIDATION_LEVELS) == seven
+
+
+def _mixed(source):
+    block = _block(rows=2, levels=("leaf", "leaf"))
+    block["n_targets"] = 4
+    block["context"] = np.ones((4, 20), dtype=np.float32)
+    block["levels"] = ("leaf",) * 4
+    block["places"] = ("P01", "P02")
+    block["target_places"] = [0, 1, 0, 1]
+    block["source"] = source
+    return block
+
+
+def test_a_mixed_block_names_each_row_s_series():
+    q = np.ones((4, 7, H))
+    got = fe.forecast_record(0, _mixed("daily+weekly"), q, np.ones((4, H)))
+    assert [r["name"] for r in got["rows"]] == ["P01", "P02"] * 2
+    assert [r["series"] for r in got["rows"]] == [
+        "daily",
+        "daily",
+        "weekly totals",
+        "weekly totals",
+    ]
+    ends = [r["period_ends"] for r in got["rows"]]
+    assert ends == [False, False, True, True]
+    sums = fe.forecast_record(0, _mixed("daily+rolling7"), q, np.ones((4, H)))
+    assert [r["series"] for r in sums["rows"]][2:] == ["7-day sums"] * 2
+    assert not any(r["period_ends"] for r in sums["rows"])
+    three = fe.forecast_record(0, _mixed("daily+3day"), q, np.ones((4, H)))
+    assert three["rows"][3]["series"] == "3-day totals"
+
+
+def test_a_single_series_block_names_no_series():
+    q = np.ones((3, 7, H))
+    got = fe.forecast_record(0, _block(), q, np.ones((3, H)))
+    assert [r["series"] for r in got["rows"]] == [""] * 3
+    assert not any(r["period_ends"] for r in got["rows"])
