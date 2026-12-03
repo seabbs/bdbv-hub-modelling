@@ -30,11 +30,9 @@ from nowcastfoundation.finetune import (
     ROLLING,
     draw_named,
     release_days,
-    release_weekday,
     training_block,
     truth_delay_days,
     truth_delay_defined,
-    weekly_cutoffs,
 )
 from nowcastutils.base import NATIONAL
 
@@ -317,7 +315,8 @@ log-uniformly up to it, and in a batch of several blocks."""
 
 CUTS = 48
 """Snapshots (cut-off slots) of each observation draw, spread over its
-course: 48 blocks from one draw. The trainer's `--cuts` sets it."""
+course: up to 48 blocks a source from one draw, fewer from a draw with
+fewer candidate days (`cut_days`). The trainer's `--cuts` sets it."""
 
 
 def workflow_finetune(key: str) -> Any:
@@ -720,6 +719,46 @@ def block_options(source: str, rng: np.random.Generator) -> dict[str, Any]:
     return {"period_end": end if source in MIXED else None}
 
 
+def cut_days(
+    first: str, last: str, width: int, cuts: int, rng: np.random.Generator
+) -> list[str]:
+    """Return a source's cut-offs, one day in each of `cuts` equal stretches.
+
+    The candidates are every day from `3 * width` days after `first`, so
+    a block has two steps of context before one lag, to `last`. They are
+    split into `cuts` stretches of as equal a length as whole days allow,
+    and one day is drawn uniformly in each, so the cut-offs are distinct
+    and fall in the outbreak's rising, peak and falling phases. With fewer
+    candidates than `cuts`, each is a stretch: every candidate is a
+    cut-off, none repeated.
+
+    Parameters
+    ----------
+    first, last : str
+        The first report and the last day a cut-off may fall on, ISO.
+    width : int
+        Days in a step of the source.
+    cuts : int
+        The most cut-offs.
+    rng : numpy.random.Generator
+        Draws the day in each stretch.
+
+    Returns
+    -------
+    list of str
+        The cut-offs in order, ISO format; at most `cuts`, none if no day
+        leaves enough history.
+    """
+    start = dt.date.fromisoformat(first[:10]) + dt.timedelta(days=3 * width)
+    n = (dt.date.fromisoformat(last[:10]) - start).days + 1
+    k = min(cuts, max(n, 0))
+    if k == 0:
+        return []
+    bounds = (np.arange(k + 1) * n) // k
+    picked = rng.integers(bounds[:-1], bounds[1:])
+    return [(start + dt.timedelta(days=int(i))).isoformat() for i in picked]
+
+
 def outbreak_blocks(
     counts: pd.DataFrame,
     provinces: list[str],
@@ -732,9 +771,13 @@ def outbreak_blocks(
     """Return the training blocks of one outbreak.
 
     Each source is cut at `cuts` (`CUTS`) forecast origins spread over the
-    outbreak's course, one in each of `cuts` equal stretches of its
-    cut-offs, so they fall in its rising, peak and falling phases. With
-    `picks`, only those (source, slot) blocks are cut. A block's series
+    outbreak's course (`cut_days`): distinct days, one in each of `cuts`
+    equal stretches of the days from enough history for one lag to
+    `delay_weeks` + 5 weeks before the last report, so they fall in its
+    rising, peak and falling phases. An outbreak with fewer such days
+    than `cuts` is cut once on each, so it gives fewer blocks. Slot $j$
+    is the $j$th cut-off in date order. With `picks`, only those
+    (source, slot) blocks are cut. A block's series
     count is drawn log-uniformly from 1 to `MAX_SERIES`,
     and its places (`choose_places`) are about that many series at its
     lag, with the country first. Its release lags follow `LAG_RULE`, the
@@ -755,11 +798,18 @@ def outbreak_blocks(
             empty.append("truth delay undefined: no case seen at every delay")
         return []
     truth_delay = truth_delay_days(counts)
-    weekday = release_weekday(rng)
     first = str(counts["report_date"].min())
     end = pd.Timestamp(counts["report_date"].max()).date()
     last = end - dt.timedelta(weeks=delay_weeks + 5)
-    cutoffs = weekly_cutoffs(first, last.isoformat(), weekday)
+    # Each source's cut-offs, from a child generator, so a slot's cut-off
+    # is the same whichever slots are picked.
+    cut_rng = rng.spawn(1)[0]
+    cutoffs = {
+        source: cut_days(
+            first, last.isoformat(), DAYS_PER_STEP[source], cuts, cut_rng
+        )
+        for source in SOURCES
+    }
     # Flat places may nest in regions, each a total of its places.
     # Only places nest in regions; age groups total across places.
     flat = len(provinces) >= 4 and all(
@@ -774,21 +824,16 @@ def outbreak_blocks(
         for j in range(cuts):
             if picks is not None and (source, j) not in picks:
                 continue
-            width = DAYS_PER_STEP[source]
-            # At least two steps of context before one lag.
-            least = -(-3 * width // 7)
-            if len(cutoffs) <= least:
+            if j >= len(cutoffs[source]):
                 continue
-            share = (j + rng.random()) / cuts
-            cut = least + int(share * (len(cutoffs) - least))
+            width = DAYS_PER_STEP[source]
+            cut_date = cutoffs[source][j]
             # The most lags the history before the cut-off allows, with
             # two steps of context: the block's lags are at most this.
             history = (
-                dt.date.fromisoformat(cutoffs[cut])
+                dt.date.fromisoformat(cut_date)
                 - dt.date.fromisoformat(first[:10])
             ).days // width
-            if history - 2 < 1:
-                continue
             places: tuple[str, ...] = (NATIONAL,)
             mix = "national"
             # A place's rows at most: its counts, its lags and, with period
@@ -819,7 +864,7 @@ def outbreak_blocks(
             # The releases follow the source's cadence (`CADENCES`), up to
             # the slot's cut.
             cadence = draw_cadence(source, option_rng)
-            days = release_days(first, cutoffs[cut], cadence, option_rng)
+            days = release_days(first, cut_date, cadence, option_rng)
             # A late start to the releases (`RELEASE_LAYER`), from a child
             # generator, so the other draws are as without it.
             start_days, no_lags, lag_scale = 0, False, 1.0
