@@ -278,18 +278,19 @@ OTHER_MEM = "other_mem_mb"
 share (`other_mem`)."""
 
 
-def other_mem(side: int | None, slots: int) -> int | None:
-    """Return the side memory (MB) jobs other than the batches share.
+def sim_slots(cfg: Mapping[str, str]) -> int:
+    """Return the simulation batches run at once (`SIM_SLOTS`, default 2)."""
+    return int(cfg.get("SIM_SLOTS") or 2)
 
-    The side memory `side` less a batch's (`BATCH_MB`) for each of
-    `slots` simulation slots. Snakemake starts whatever fits in the memory
-    a finished job frees, so without this smaller scoring jobs take the
-    memory a batch the trainer waits on needs, and hold it for hours.
-    None where there is no side memory or none would be left.
+
+def other_mem(side: int | None, slots: int) -> int | None:
+    """Return `side` less `BATCH_MB` for each of `slots`, or None.
+
+    The memory the side jobs other than the batches share (why:
+    flowlib.compute). None with no side memory or none left.
     """
-    if side is None or side - slots * BATCH_MB < 1:
-        return None
-    return side - slots * BATCH_MB
+    left = None if side is None else side - slots * BATCH_MB
+    return left if left is not None and left >= 1 else None
 
 
 def share_side_memory(
@@ -298,13 +299,11 @@ def share_side_memory(
     """Have each rule's jobs claim their `mem_mb` of `SIDE_MEM` too.
 
     Called on `workflow.rules` once every rule is defined. A rule that
-    sets `SIDE_MEM` itself (the trainer, 0) keeps its own. Where no
-    `SIDE_MEM` pool is given (Slurm, or nothing trains) the claim is
-    unbounded and changes nothing. With `reserve` (a batch the trainers
-    read is still to simulate) each also claims it of `OTHER_MEM`, so the
-    simulation slots keep their memory, unless it sets that itself (the
-    batches, 0) or its fixed priority is `above` or higher (the quick
-    hand-offs the trainer waits on).
+    sets `SIDE_MEM` itself (the trainer, 0) keeps its own. With no pool
+    given (Slurm) the claim changes nothing.
+
+    With `reserve`, each also claims it of `OTHER_MEM`, except rules that
+    set it (the batches, 0) or whose fixed priority is `above` or higher.
     """
     for rule in rules:
         res = rule.resources  # type: ignore[attr-defined]
@@ -337,7 +336,7 @@ def args(
     got = budget(cfg, cores, total_mb)
     side = side_cores(cfg, got["cores"], path)
     mem = side_mem(cfg, got["mem_mb"], gpu_slots(cfg, path))
-    slots = int(cfg.get("SIM_SLOTS") or 2)
+    slots = sim_slots(cfg)
     other = other_mem(mem, slots)
     return [
         "--cores",

@@ -823,8 +823,7 @@ def test_the_trainer_goes_first_then_simulation_then_scoring(tmp_path):
     others = [p for r, ps in got.items() if r != "train_segment" for p in ps]
     assert max(others) < compute.HANDOFF_PRIORITY + 2
     # Every batch a segment still to train reads ranks above the side
-    # jobs, not only the first segment's (13 batches, a spare and the
-    # held-out round's 40), in the order training reads them.
+    # jobs, in the order training reads them.
     batches = batch_priorities(tmp_path, "finetune", config=FT)
     first = {*range(30200, 30214), *range(30100, 30140)}
     nxt = compute.NEXT_BATCH_PRIORITY

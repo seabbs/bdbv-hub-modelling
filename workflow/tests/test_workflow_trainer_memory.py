@@ -154,8 +154,20 @@ def test_every_job_but_the_trainer_claims_its_memory_of_the_side_share(
     assert {o for _, o in other["simulate_batch"]} == {0}
     assert {o for _, o in other["train_segment"]} == {None}
     unclaimed = {r for r, c in other.items() if None in {o for _, o in c}}
-    handoffs = {"fetch_batch", "hub_head", "hub_data"}
-    assert unclaimed == {"train_segment", *handoffs}
+    # The hand-offs: priorities at the batches' band or above.
+    ahead = {
+        rule
+        for rule, prio in re.findall(
+            r"^(?:local)?rule (\w+):\n(?:    .*\n)*?    priority: ([\d.]+)",
+            out.stdout,
+            re.M,
+        )
+        if float(prio) >= compute.NEXT_BATCH_PRIORITY
+    }
+    assert "fetch_batch" in ahead
+    assert unclaimed == {"train_segment"} | (
+        ahead - {"simulate_batch", "train_segment"}
+    )
     for rule, claims in other.items():
         if rule not in ("simulate_batch", *unclaimed):
             assert all(o == mem for mem, o in claims), rule

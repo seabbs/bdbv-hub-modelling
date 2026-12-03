@@ -694,7 +694,7 @@ def _profile_args(
     total = {k: sum(b[k] for b in budgets.values()) for k in keys}
     # A trainer's memory kept for each pooled GPU (`machine.side_mem`).
     side = machine.side_mem(cfg, total["mem_mb"], total["gpu"])
-    slots = int(cfg.get("SIM_SLOTS") or 2)
+    slots = machine.sim_slots(cfg)
     # A batch's memory kept for each simulation slot (`machine.other_mem`).
     other = machine.other_mem(side, slots)
     sets = [
