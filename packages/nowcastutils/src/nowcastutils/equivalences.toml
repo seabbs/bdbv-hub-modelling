@@ -12,3 +12,23 @@
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_finetune_chronos.py::test_the_code_commit_the_workflow_passes_is_the_checkouts_head"
 parts = { "nowcastfoundation.finetune.stream:code_commit" = ["c623b7a0ea353afe", "c15955fc18c73c94"] }
+
+# Chronos-2's quantiles of each group kept and read again, predicted at
+# their whole output patches and cut: every forecast as it was.
+[[equivalence]]
+test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_draw_and_couple_as_predicting_them"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:KeptQuantiles" = ["", "2b3de32cab70e67d"]
+"nowcastfoundation.forecaster:QUANTILE_CACHE_ENV" = ["", "70b5fd3a55061abb"]
+"nowcastfoundation.forecaster:QUANTILE_MEMORY" = ["", "4fc765926e15c7c1"]
+"nowcastfoundation.forecaster:_QUANTILES" = ["", "51322bf8ccb09412"]
+"nowcastfoundation.forecaster:_chronos" = ["bdb3bfb0f9123aac", "93902375d7778477"]
+"nowcastfoundation.forecaster:_native" = ["f811d6d98d8f3987", "8ad5d9d7096c827d"]
+"nowcastfoundation.forecaster:_quantile_code" = ["", "ae70de94172249d7"]
+"nowcastfoundation.forecaster:_read_quantiles" = ["", "0557fee257985f12"]
+"nowcastfoundation.forecaster:_remember_quantiles" = ["", "65d610155467d116"]
+"nowcastfoundation.forecaster:_whole_patches" = ["", "e9d3f618dd667d40"]
+"nowcastfoundation.forecaster:_widened" = ["", "adcf249dfd0aaf2b"]
+"nowcastfoundation.forecaster:_write_quantiles" = ["", "8ebf5fd851e01ebf"]
+"nowcastfoundation.forecaster:cached_quantiles" = ["", "1d48c45594af8f10"]
