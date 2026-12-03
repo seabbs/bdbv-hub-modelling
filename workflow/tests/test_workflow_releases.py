@@ -1,5 +1,7 @@
 """Checkpoint labels from the repository's releases."""
 
+from pathlib import Path
+
 from flowlib import releases
 
 LISTING = [
@@ -66,21 +68,65 @@ def test_only_r7_checkpoints_are_scored():
     assert releases.labels([*LISTING, last_r6], config["published_from"]) == []
 
 
-def test_a_release_s_batches_and_none_before_it_is_made(monkeypatch):
-    import json
-    import subprocess
+class _Opener:
+    """Answers each URL from `answers`, else 404, recording the requests."""
 
+    def __init__(self, answers):
+        self.answers = answers
+        self.urls = []
+
+    def __call__(self, request, timeout):  # noqa: ARG002
+        import io
+        import json
+        import urllib.error
+
+        self.urls.append(request.full_url)
+        if request.full_url not in self.answers:
+            raise urllib.error.HTTPError(request.full_url, 404, "", {}, None)
+        return io.BytesIO(json.dumps(self.answers[request.full_url]).encode())
+
+
+API = "https://api.github.com/repos/o/r"
+
+
+def test_a_release_s_batches_and_none_before_it_is_made():
+    # Over plain HTTPS, with no gh or login: the repository is public.
     assets = ["counts-9801.csv.gz", "settings-9801.csv", "counts-9802.csv.gz"]
+    found = {"assets": [{"name": a} for a in assets]}
+    opener = _Opener({f"{API}/releases/tags/sims-r98": found})
+    assert releases.release_seeds("o/r", 98, opener=opener) == {9801}
+    assert releases.release_seeds("o/r", 97, opener=opener) == set()
 
-    def view(args, **_):
-        if "sims-r98" not in args:
-            return subprocess.CompletedProcess(args, 1, "", "not found")
-        out = json.dumps({"assets": [{"name": a} for a in assets]})
-        return subprocess.CompletedProcess(args, 0, out, "")
 
-    monkeypatch.setattr(releases.subprocess, "run", view)
-    assert releases.release_seeds("o/r", 98) == {9801}
-    assert releases.release_seeds("o/r", 97) == set()
+def test_the_release_list_comes_over_https_as_gh_listed_it():
+    page = [
+        {
+            "tag_name": f"chronos-ft-{i:04d}",
+            "published_at": f"2026-11-{i % 28 + 1:02d}T00:00:00Z",
+        }
+        for i in range(100)
+    ]
+    last = [{"tag_name": "sims-r1", "published_at": None}]
+    opener = _Opener(
+        {
+            f"{API}/releases?per_page=100&page=1": page,
+            f"{API}/releases?per_page=100&page=2": last,
+        }
+    )
+    got = releases.listing("o/r", opener=opener)
+    assert len(got) == 101
+    assert got[0] == {
+        "tagName": "chronos-ft-0000",
+        "publishedAt": "2026-11-01T00:00:00Z",
+    }
+    # A draft has no publication time, as gh lists it.
+    assert got[-1] == {"tagName": "sims-r1", "publishedAt": ""}
+    assert len(opener.urls) == 2
+
+
+def test_no_rule_lists_releases_with_gh():
+    rules = Path(__file__).parents[1] / "rules" / "score.smk"
+    assert "gh release" not in rules.read_text()
 
 
 def _cfg(**over):
