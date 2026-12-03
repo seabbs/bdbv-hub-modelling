@@ -418,7 +418,8 @@ def check_tokens(
     On Slurm every job inherits the shell's environment, so a token set
     there sits in each job's environment on the nodes; one in the local
     config is read by every job too. A gh login is kept in
-    `~/.config/gh/hosts.yml`, which only its owner should read.
+    `hosts.yml` in its folder under the home folder, which only its
+    owner should read.
     """
     found = []
     if _slurm(cfg):
@@ -439,7 +440,8 @@ def check_tokens(
             "GitHub token",
             WARN,
             f"{hosts} (your gh login) can be read by other users",
-            f"chmod 600 {hosts}; chmod go-rwx ~ ~/.config ~/.config/gh",
+            f"chmod 600 {hosts}; chmod go-rwx ~ {hosts.parent.parent} "
+            f"{hosts.parent}",
         )
     return Check("GitHub token", OK, "none where jobs or others can read it")
 
