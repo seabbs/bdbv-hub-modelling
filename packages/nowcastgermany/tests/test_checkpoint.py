@@ -488,7 +488,7 @@ def test_a_german_unit_redoes_dates_without_the_forecast_days(
             "target": list(config.targets),
         }
     ).to_csv(root / f"{second}.csv.gz", index=False)
-    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
+    keys = ck.unit_keys(ck.label_models("n100"), TASKS)
     (root / ck.WRITTEN_FILE).write_text(
         "".join(f"{second}\t{m}\t{k}\n" for m, k in keys.items())
     )
@@ -672,7 +672,7 @@ def test_a_german_unit_redoes_dates_forecast_from_other_tasks(
                 "target": list(config.targets),
             }
         ).to_csv(root / f"{date}.csv.gz", index=False)
-    keys = ck.unit_keys("n100", ck.label_models("n100"), TASKS)
+    keys = ck.unit_keys(ck.label_models("n100"), TASKS)
     (root / ck.WRITTEN_FILE).write_text(
         f"{old}\ttasks-ffffffffffff\n"
         + "".join(f"{current}\t{m}\t{k}\n" for m, k in keys.items())
@@ -1114,8 +1114,10 @@ def test_a_model_revision_redoes_only_that_model_s_rows(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # A checkpoint date written before a model's revision redoes that
-    # model's rows alone.
+    # model's rows alone (rows keyed on their tasks and no code key).
     from nowcastgermany import evaluation as de
+
+    monkeypatch.setattr(ck, "model_key", lambda _m: "")
 
     config = de.load_germany_config(
         "packages/nowcastgermany/config/germany.toml"

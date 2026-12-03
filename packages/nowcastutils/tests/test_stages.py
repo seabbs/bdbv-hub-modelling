@@ -126,9 +126,18 @@ def test_every_equivalence_names_a_test_that_exists():
 
 def test_every_legacy_value_is_json():
     for entry in stages.record()["legacy"]:
-        assert entry["stage"].split(":")[0] in stages.STAGES
+        name = entry["stage"].split(":")[0]
+        assert name in stages.STAGES or name in stages.COMBINED
         json.loads(entry["value"])
 
 
 def test_the_record_lives_beside_the_stages():
     assert Path(stages.RECORD).is_file()
+
+
+def test_a_combined_value_moves_with_any_part():
+    one = stages.combined_value("german-unit", {"a": "1", "b": "2"})
+    assert one == stages.combined_value("german-unit", {"b": "2", "a": "1"})
+    assert one != stages.combined_value("german-unit", {"a": "1", "b": "3"})
+    with pytest.raises(KeyError):
+        stages.combined_value("no-such-stage", {})

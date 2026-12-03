@@ -99,6 +99,10 @@ STAGES: dict[str, Stage] = {
 """
 
 
+COMBINED = frozenset({"german-unit"})
+"""Stages keyed on other stages' values: a German unit on its models'."""
+
+
 def _root(root: str | Path | None) -> Path:
     return Path(root).resolve() if root is not None else codekey.PACKAGES.parent
 
@@ -176,11 +180,32 @@ def stage_value(
     the stage was keyed by on the same code before keys were its parts.
     """
     key = stage_key(name, root, variant)
-    stage = f"{name}:{variant}" if variant else name
+    return _legacy(f"{name}:{variant}" if variant else name, key, root)
+
+
+def _legacy(stage: str, key: str, root: str | Path | None) -> Any:
+    """Return the legacy value of `stage`'s `key`, else the key."""
     for entry in record(_root(root))["legacy"]:
         if entry["stage"] == stage and entry["key"] == key:
             return json.loads(entry["value"])
     return key
+
+
+def combined_value(
+    name: str,
+    values: dict[str, Any],
+    root: str | Path | None = None,
+    variant: str = "",
+) -> Any:
+    """Return what a stage keyed on other stages' values is keyed by.
+
+    A digest of `values` (each part's value by name), or its legacy value.
+    """
+    if name not in COMBINED:
+        raise KeyError(name)
+    text = json.dumps(values, sort_keys=True)
+    key = hashlib.sha256(text.encode()).hexdigest()[:12]
+    return _legacy(f"{name}:{variant}" if variant else name, key, root)
 
 
 def legacy_values(root: str | Path | None = None) -> list[Any]:
