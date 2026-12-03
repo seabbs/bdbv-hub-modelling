@@ -130,3 +130,93 @@ def test_the_share_is_in_the_settings():
 
     assert stream.view_settings(1000, 0.05)["active_view_share"] == 0.05
     assert ft.workflow_finetune("active_view_share") == 0.4
+
+
+def test_active_leaves_follow_the_forecasters_rule(monkeypatch):
+    # At least `cases` cases in the `weeks` weeks to the cut-off and one in
+    # the last `recent` weeks, as reported then.
+    monkeypatch.setattr(ft, "active_rule", lambda: (5, 8, 4))
+    counts = pd.DataFrame(
+        {
+            "location": ["R1-P1", "R1-P2", "R1-P2", "R2-P4"],
+            "reference_date": [
+                "2026-01-25",
+                "2025-12-20",
+                "2026-01-01",
+                "2026-01-28",
+            ],
+            "report_date": [
+                "2026-01-26",
+                "2025-12-21",
+                "2026-01-02",
+                "2026-01-29",
+            ],
+            "count": [6, 4, 3, 2],
+        }
+    )
+    leaves = ["R1-P1", "R1-P2", "R2-P4"]
+    # P1: 6 recent; P2: 7 in eight weeks but none in the last four; P4: 2.
+    assert ft.active_leaves(counts, "2026-02-01", leaves) == ["R1-P1"]
+    # Without a case threshold every leaf is active, as forecasts take it.
+    monkeypatch.setattr(ft, "active_rule", lambda: (None, 8, 4))
+    assert ft.active_leaves(counts, "2026-02-01", leaves) == leaves
+
+
+def test_the_fit_split_is_the_joint_block_and_each_region_whole():
+    views = ft.active_split(PLACES, ["R1-P2", "R2-P4"])
+    joint = (NATIONAL, "R1", "R2", "R1-P2", "R2-P4")
+    assert views[0] == ("active", joint, [])
+    assert views[1:] == [
+        ("subtree", ("R1", "R1-P1", "R1-P2", "R1-P3"), []),
+        ("subtree", ("R2", "R2-P4", "R2-P5", "R2-P6"), []),
+    ]
+
+
+def _fit(monkeypatch, share):
+    from nowcastfoundation.finetune.chronos import outbreak_blocks
+
+    monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
+    monkeypatch.setattr(ft, "MARGINS_SHARE", 0.0)
+    monkeypatch.setattr(ft, "SOURCES", ("daily",))
+    monkeypatch.setattr(ft, "RELEASE_LAYER", None)
+    monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE", 0.0)
+    monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE_FIT", share)
+    monkeypatch.setattr(ft, "BLOCK_LIMIT", 100_000)
+    places = [f"P{p}" for p in range(1, 7)]
+    nest = {p: f"R{(i // 3) + 1}-{p}" for i, p in enumerate(places)}
+    return outbreak_blocks(
+        _counts_of(places),
+        places,
+        np.random.default_rng(0),
+        1,
+        4,
+        place_regions=nest,
+    )
+
+
+@pytest.mark.slow
+def test_fit_share_zero_keeps_whole_systems_and_one_splits_them(monkeypatch):
+    ft.use_grid()
+    try:
+        none = _fit(monkeypatch, 0.0)
+        assert {b["view"]["kind"] for b in none} == {"whole"}
+        every = _fit(monkeypatch, 1.0)
+        kinds = {b["view"]["kind"] for b in every}
+        assert "active" in kinds
+        assert "whole" not in kinds
+        assert all(b["context"].shape[0] <= 100_000 for b in every)
+    finally:
+        ft.PARENTS = None
+
+
+def test_flat_systems_are_never_split_when_they_fit():
+    assert not ft.multi_tier((NATIONAL, "P1", "P2", "P3"))
+    assert ft.multi_tier(PLACES)
+
+
+def test_the_fit_share_is_in_the_settings():
+    from nowcastfoundation.finetune import stream
+
+    got = stream.view_settings(1000, 0.4, 0.05)
+    assert got["active_view_share_fit"] == 0.05
+    assert ft.workflow_finetune("active_view_share_fit") == 0.05
