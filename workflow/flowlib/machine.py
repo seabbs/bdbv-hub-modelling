@@ -10,6 +10,7 @@ Nothing about a machine is committed.
     python3 workflow/flowlib/machine.py args     # Snakemake options
     python3 workflow/flowlib/machine.py device   # cuda, mps or cpu
     python3 workflow/flowlib/machine.py budget   # cores, mem_mb, gpu (JSON)
+    python3 workflow/flowlib/machine.py hf-home  # the jobs' Hugging Face cache
 
 The `gpu` resource has a slot for each CUDA GPU (`gpu_ids`), at least
 one: the trainer's turn on whichever device. Each GPU job runs through
@@ -387,6 +388,8 @@ if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "args"
     if what == "device":
         print(device(cfg))
+    elif what == "hf-home":
+        print(hf_home(cfg))
     elif what == "budget":
         import json
 

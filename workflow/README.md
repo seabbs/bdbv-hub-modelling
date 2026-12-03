@@ -65,9 +65,13 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
 | `task workflow:dashboard` | Serve the fine-tuning dashboard. |
 | `task workflow:dashboard-static` | Write the dashboard as one static page. |
-| `task workflow:dashboard-login` | Serve both dashboards from a cluster's login node, light on its CPU. |
-| `task workflow:dashboard-snapshot` | Write both dashboards once as files to copy back. |
+| `task workflow:dashboard-snapshot` | Write both dashboards once as files. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
+| `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
+| `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
+| `task workflow:hpc-setup`, `task workflow:hpc-submit`, `task workflow:hpc-status`, `task workflow:hpc-stop`, `task workflow:hpc-results` | Drive a cluster run from a laptop (`CLUSTER`). |
+| `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
+| `task workflow:dashboard-remote` | Serve a cluster run's dashboards on a laptop. |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
 | `task workflow:tick` | Run this machine's scheduled targets once. |
@@ -646,94 +650,71 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group).
-The workflow starts on the login node, plans the jobs there and waits for them.
 The nodes share the checkout and `ROOT`, so no files move.
 Each rule's threads, memory, runtime and GPU are in `workflow/profiles/slurm/config.yaml`.
+Everything is driven from a laptop; the login node runs only the set-up, the doctor, the data fetches and the submit command.
 
-The nodes need neither git nor gh nor a GitHub login.
-The login node checks the code with git once per run and passes the commit to each job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from that commit.
-The hub's data is fetched on the login node over HTTPS (`hub_head`, `hub_data`), and every job running Chronos-2 reads it from `HF_HOME`.
+### From your laptop
 
-### Steps
-
-On the login node:
+Once, in the laptop's `config/local.env`, name the cluster (an ssh host from `~/.ssh/config`, and where the checkout goes there):
 
 ```sh
-git clone https://github.com/seabbs/bdbv-hub-modelling
-cd bdbv-hub-modelling
-uv sync --all-groups
-cp config/local.env.example config/local.env
-mkdir -p ~/bdbv-site
-cp workflow/profiles/slurm/partitions.example.yaml ~/bdbv-site/partitions.yaml
+CLUSTER=hpc:bdbv-hub-modelling
 ```
 
-Rename the partitions in `~/bdbv-site/partitions.yaml` to the cluster's (`sinfo -o "%P %G"` lists them) and set their limits.
-GPU jobs go only to a partition with `max_gpu`.
-
-Set these in `config/local.env`:
+Once, on the login node, write the cluster's own `config/local.env` (`hpc-setup` copies the example if there is none) and the partitions file:
 
 ```sh
 COMPUTE=slurm
 ROOT=$HOME/bdbv-rounds
 SLURM_ACCOUNT=<account>
-SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml
+SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml   # a copy of workflow/profiles/slurm/partitions.example.yaml
 DEVICE=cuda
 FORECAST_DEVICE=cpu
 HF_HOME=$HOME/hf
 TARGETS="simulate finetune"
 ```
 
-`DEVICE` must be set, as the login node has no GPU to find.
-`TARGETS` leaves out `score`, whose release listing needs a gh login; `finetune` scores its own checkpoints.
-
-Fetch Chronos-2 into `HF_HOME` once, on the login node or any machine with internet:
+Then, from the laptop, at a pushed commit:
 
 ```sh
-HF_HOME=$HOME/hf uv run --group chronos python -c \
-  "from huggingface_hub import snapshot_download; snapshot_download('amazon/chronos-2')"
+task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-2, doctor
+task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
+task workflow:dashboard-remote # both dashboards at http://127.0.0.1:8765/ and /sims/
+task workflow:hpc-status       # the run's jobs and newest checkpoints
+task workflow:hpc-stop         # stop the controller; running jobs finish
+task workflow:hpc-results      # copy checkpoints, scores and reports back
 ```
 
-Then check and start, in a `tmux` session on the login node:
+`hpc-submit TARGET=simulate` runs another target.
+Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
+`task workflow:doctor -- --plan finetune` on the login node prints the run's planned jobs, core-hours, GPU-hours and largest job disk, to hold against the site's rules; `-- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there.
 
-```sh
-export UV_NO_SYNC=1 HF_HUB_OFFLINE=1
-export UV_OFFLINE=1          # if the nodes have no internet
-task workflow:doctor         # fix every FAIL line it prints
-task workflow:finetune -- -n # dry run
-task workflow:finetune
-```
+### What runs where
 
-`task workflow:doctor` checks the local config, `ROOT`, git and the committed simulator, the uv environment, Chronos-2 in `HF_HOME`, the hub data, the partitions against `sinfo` and the profile, and the dashboards' state and port, and prints the fix for each problem.
-`task workflow:run` runs the scheduled targets one tick after another instead (stop it with `touch output/coordinator.stop`).
-Where login nodes forbid long processes, submit the run as a small long job, for example `sbatch --time=7-0 --cpus-per-task=2 --mem=8G --wrap "task workflow:finetune"`.
+The login node checks the code with git once per submit and passes the commit to the controller and every job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from it.
+The hub's data and the German triangle are fetched on the login node over HTTPS with no login (`task workflow:fetch`); every job running Chronos-2 reads it from `HF_HOME`.
+The nodes need neither git, gh, a GitHub login nor the internet.
+The controller job runs Snakemake, which submits the work jobs; where a job may not submit jobs, `submit` runs the controller on the login node under `nice -n 19` instead, and says so.
+The controller writes both dashboards as files every 10 minutes (`<ROOT>/reports/dashboard-snapshot/`), with each simulation batch's summary written by its own job, so the laptop copies a few megabytes and never the simulations.
 
-### Dashboards
+No GitHub login is needed anywhere: the hub is public, and a token only lifts GitHub's limit of 60 reads an hour.
+If you want one, make a fine-grained token of your own, read-only, public repositories only, expiring in 30 to 90 days, and store it with `gh auth login --with-token` on the login node.
+Never put it in `config/local.env`, a job script, the profile or the jobs' environment; the doctor warns if it finds one there.
 
-A run that fine-tunes serves the fine-tuning dashboard (`/`) and the simulations (`/sims/`) from the login node, on `127.0.0.1` and `DASHBOARD_PORT`.
-On a cluster it runs at the lowest priority and rebuilds every 10 minutes.
-To serve them without a run, against `ROOT`: `task workflow:dashboard-login`.
+### The site's rules
 
-Login nodes are shared, so pick a free port first and set it in `config/local.env`:
+The LSHTM HPC's good-practice rules, and what the workflow does for each:
 
-```sh
-python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
-# DASHBOARD_PORT=<that port> in config/local.env
-```
-
-From your laptop, open a tunnel to that port, then browse `http://localhost:<port>/` and `http://localhost:<port>/sims/`:
-
-```sh
-ssh -N -L <port>:localhost:<port> <user>@<login node>
-```
-
-The tunnel reaches the login node the run started on; a cluster with several login nodes needs that one's name.
-Where no server may run on the login node, `task workflow:dashboard-snapshot` writes both dashboards once as files in `<ROOT>/reports/dashboard-snapshot/`.
-Copy the folder back and serve it locally (a single simulation's detail needs the live server):
-
-```sh
-rsync -a <user>@<login node>:bdbv-rounds/reports/dashboard-snapshot .
-python3 -m http.server -d dashboard-snapshot 8765   # http://localhost:8765/
-```
+- "Do not run jobs on the login node... testing is OK": the controller is a 1-core, 4 GB Slurm job (`task workflow:submit`); the login node runs the set-up, doctor, fetch and submit only.
+- "Minimise the number of nodes; use all resources on one node before adding another": 16 simulation batches go in one job, and 4 scoring shards (`groups`, `group-components` in the profile); a trainer takes its GPU and its cores in one job.
+- "Don't run many very short jobs": the same groups; the doctor flags any other rule whose measured median runtime is under 5 minutes.
+- "Delete temp data when the job finishes": each job makes its own TMPDIR under `SCRATCH` (or the node's TMPDIR) and removes it when it ends, failed or not (the profile's `precommand`).
+- "Don't store data long term": `task workflow:hpc-results` copies back what a run keeps, then `task workflow:hpc-clean -- --yes` removes simulations, blocks, caches and trainer state; the doctor reports `ROOT`'s size and warns when home or `ROOT` is nearly full.
+- "Not configured for sensitive data, anonymise": the inputs are public aggregated counts (the BDBV hub's, the German hospitalisations), simulations, and the published de-identified Sierra Leone line list in `data/sierra-leone-ebola/`; nothing personal goes to the cluster.
+- At most 50 jobs queued or running, 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
+- Memory requests are each rule's last measured peak with a margin (`flowlib.memory`); runtimes are limits in the profile; `slurm-efficiency-report` shows each job's use against its request.
+- Caches live in one place each: Chronos-2 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
 
 ### What Slurm decides
 
