@@ -30,7 +30,8 @@ rule a:
     output: f"{ROOT}/a.txt"
     localrule: True
     shell:
-        "echo from-coordinator > {output}; "
+        "mkdir -p {ROOT}/store; echo from-coordinator > {ROOT}/store/a; "
+        "ln -sr {ROOT}/store/a {output}; "
         "mkdir -p {ROOT}/side; echo side > {ROOT}/side/s.txt"
 
 rule b:
@@ -144,8 +145,10 @@ def test_a_job_runs_on_the_worker_and_comes_back(setup):
     coord, worker, (croot, wroot), state = setup
     got = _run(coord, f"w=local:{wroot}:{worker}", croot, state)
     assert got.returncode == 0, got.stderr
-    # The input was pushed, the job ran in the worker's checkout on its
-    # root, and the outputs, the log and the files to copy back came back.
+    # The input was pushed, the file a link points to rather than the
+    # link, the job ran in the worker's checkout on its root, and the
+    # outputs, the log and the files to copy back came back.
+    assert not (wroot / "a.txt").is_symlink()
     assert (wroot / "a.txt").read_text() == "from-coordinator\n"
     assert (croot / "b.txt").read_text() == f"from-coordinator\n{wroot}\n"
     assert str(worker) in (croot / "logs" / "b.log").read_text()

@@ -309,7 +309,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   Rounds 9 to 32 belong to earlier grids (`retired_rounds`) and are never simulated again.
   When the grid changes, its rounds join `retired_rounds` and it takes new ones.
 - `fetch_batch`: a batch into `<ROOT>/runs/<run>/sims/`.
-  It is hard linked from local rounds, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
+  It is a relative symbolic link to local rounds, so the runs share one copy, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).
   A segment is planned only once its batches are listed, and nothing trains before the whole validation round is listed.
 - `train_segment`: one segment on the GPU.
