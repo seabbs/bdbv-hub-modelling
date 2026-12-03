@@ -28,7 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from paperdata.synthetic import outputs
+from paperdata.synthetic import write
 from paperdata.synthetic_runner import (
     AGGREGATIONS,
     COLUMNS,
@@ -36,6 +36,7 @@ from paperdata.synthetic_runner import (
     DRAW,
     FURTHER_MODELS,
     MODELS,
+    OBSERVATION_COLUMNS,
     ORIGINS,
     evaluate,
     factor_table,
@@ -82,7 +83,11 @@ def main() -> None:
         default=list(AGGREGATIONS),
     )
     parser.add_argument("--aggregation-outbreaks", type=int, default=8)
+    parser.add_argument("--shard", type=int, default=0)
+    parser.add_argument("--shards", type=int, default=1)
     args = parser.parse_args()
+    if not 0 <= args.shard < args.shards:
+        parser.error(f"--shard must be in 0..{args.shards - 1}.")
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.device == "cpu":
         _cpu(args.threads)
@@ -93,6 +98,10 @@ def main() -> None:
         args.draw,
     )
     ids = sorted(counts["outbreak"].unique())[: args.outbreaks]
+    # The further aggregations' outbreaks are chosen from every outbreak,
+    # so a shard forecasts under them what the whole run does.
+    spread = set(further_outbreaks(ids, args.aggregation_outbreaks))
+    ids = ids[args.shard :: args.shards]
     models, skipped = models_by_name(args.models)
     if skipped:
         raise SystemExit(f"Models not registered: {', '.join(skipped)}.")
@@ -100,7 +109,6 @@ def main() -> None:
     settings = pd.concat([pd.read_csv(p) for p in settings_files])
     tables, timings, observed, factors = [], [], [], []
     further = [a for a in args.aggregations if a != DEFAULT_AGGREGATION]
-    spread = set(further_outbreaks(ids, args.aggregation_outbreaks))
     for outbreak in ids:
         rows = counts.loc[counts["outbreak"] == outbreak]
         mine = [DEFAULT_AGGREGATION]
@@ -145,21 +153,17 @@ def main() -> None:
                         "seconds": seconds,
                     }
                 )
-    args.out.parent.mkdir(parents=True, exist_ok=True)
     out = pd.concat(tables, ignore_index=True) if tables else None
     if out is None or out.empty:
         out = pd.DataFrame(columns=list(COLUMNS))
-    out.to_csv(args.out, index=False)
-    _, observations_file, factors_file = outputs(args.out)
-    pd.concat(observed, ignore_index=True).to_csv(
-        observations_file, index=False
-    )
-    pd.concat(factors, ignore_index=True).to_csv(factors_file, index=False)
-    pd.DataFrame(timings).to_csv(
-        factors_file.with_name(
-            factors_file.name.replace("-factors", "-timings")
-        ),
-        index=False,
+    write(
+        args.out,
+        out,
+        pd.concat(observed, ignore_index=True)
+        if observed
+        else pd.DataFrame(columns=list(OBSERVATION_COLUMNS)),
+        pd.concat(factors, ignore_index=True) if factors else pd.DataFrame(),
+        pd.DataFrame(timings),
     )
 
 
