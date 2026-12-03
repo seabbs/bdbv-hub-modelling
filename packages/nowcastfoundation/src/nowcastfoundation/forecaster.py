@@ -2888,13 +2888,25 @@ class FoundationModel:
         `block_limit` when set; else a fine-tuned checkpoint's own, from
         its settings, so Chronos-2 forecasts in the views it trained on;
         else `configured_block_limit`. None is no limit. A stand-in
-        sampler (`sample`) never loads the checkpoint, so it takes the
-        configured limit.
+        sampler (`sample`) never loads the checkpoint, and a checkpoint
+        whose settings cannot be read (loading it then fails), so both
+        take the configured limit.
         """
         if self.block_limit is not None:
             return self.block_limit
         if self.checkpoint is not None and self.sample is None:
-            trained = checkpoint_settings(self.checkpoint).get("block_limit")
+            try:
+                settings = checkpoint_settings(self.checkpoint)
+            except FileNotFoundError as err:
+                # Loading the checkpoint fails on its own if it is missing.
+                log.warning(
+                    "%s: no settings of %s (%s); the configured block limit",
+                    self.name,
+                    self.checkpoint.tag,
+                    err,
+                )
+                settings = {}
+            trained = settings.get("block_limit")
             if trained is not None:
                 return int(trained)
         return configured_block_limit()
