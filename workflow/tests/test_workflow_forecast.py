@@ -128,8 +128,8 @@ EVALUATION_RULES = (
     "seven_day_check",
     "validation_forecasts",
     "validation_forecasts_base",
-    "validation_synthetic",
-    "validation_synthetic_base",
+    "validation_synthetic_shard",
+    "validation_synthetic_base_shard",
 )
 """A checkpoint's held-out scoring: on the CPU while a run trains, a
 whole GPU once none does, never pausing training."""
@@ -154,6 +154,32 @@ def test_the_held_out_pass_runs_in_shards_then_a_gather():
         assert "priority: evaluation_priority" in text, name
         assert "threads: 1" in text, name
         assert "gpu=" not in text, name
+
+
+VALIDATION_SHARD_RULES = (
+    "validation_synthetic_shard",
+    "validation_synthetic_base_shard",
+)
+"""The validation forecasts, each in `score.validation.shards` small jobs."""
+
+VALIDATION_GATHER_RULES = ("validation_synthetic", "validation_synthetic_base")
+"""Each one's shards joined, in the whole run's order."""
+
+
+def test_the_validation_forecasts_run_in_shards_then_a_gather():
+    for name in VALIDATION_SHARD_RULES:
+        text = _rule_text(name)
+        assert "--shard {wildcards.shard}" in text, name
+        assert "--shards {params.shards}" in text, name
+        assert "VALIDATION_MEMORY" in text, name
+        assert "benchmark:" in text, name
+    for name in VALIDATION_GATHER_RULES:
+        text = _rule_text(name)
+        assert "gather_synthetic.py {output} {input.shards}" in text, name
+        assert "priority: evaluation_priority" in text, name
+        assert "threads: 1" in text, name
+        assert "gpu=" not in text, name
+        assert "--group chronos" not in text, name
 
 
 def test_evaluation_never_pauses_training():

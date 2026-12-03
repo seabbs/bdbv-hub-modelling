@@ -1677,24 +1677,80 @@ def test_a_job_asks_for_its_last_peak(tmp_path):
     assert f"mem_mb={memory.padded(9000)}" in str(jobs[0])
 
 
-def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
-    # WIS on the run's validation round as the paper scores its studies,
-    # by checkpoint and zero-shot, never on the test seeds.
+def _validation_checkpoints(tmp_path, run):
+    """Run `run`'s checkpoints n250 and n500, trained."""
     for n in (250, 500):
-        where = tmp_path / "runs" / "finetuned" / "train" / f"n{n}"
+        where = tmp_path / "runs" / run / "train" / f"n{n}"
         (where / "finetuned-ckpt").mkdir(parents=True)
         (where / "settings.json").write_text("{}")
         (where / "finetuned-ckpt" / "adapter_model.safetensors").write_text("")
-    target = (
-        tmp_path / "runs" / "finetuned" / "reports" / "validation-scores.csv"
-    )
-    out = dry_run(tmp_path, str(target), config=FT, quiet=False)
+
+
+def _scores(tmp_path, run):
+    return str(tmp_path / "runs" / run / "reports" / "validation-scores.csv")
+
+
+VALIDATION_SHARDS = {
+    **FT,
+    "score": {"validation": {"shards": 3}},
+}
+
+
+def test_each_checkpoint_is_scored_on_the_validation_simulations(tmp_path):
+    # WIS on the run's validation round as the paper scores its studies,
+    # by checkpoint and zero-shot, never on the test seeds, each in
+    # `score.validation.shards` jobs joined by one.
+    _validation_checkpoints(tmp_path, "finetuned")
+    target = _scores(tmp_path, "finetuned")
+    out = dry_run(tmp_path, target, config=VALIDATION_SHARDS, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
+    assert len(_jobs_of(out, "validation_synthetic_shard")) == 2 * 3
     assert len(_jobs_of(out, "validation_synthetic")) == 2
+    assert len(_jobs_of(out, "validation_synthetic_base_shard")) == 3
     assert len(_jobs_of(out, "validation_synthetic_base")) == 1
     (scores,) = _jobs_of(out, "validation_scores")
     assert "--held-out-seeds" in scores["shell"]
     assert "--checkpoint n500=500=" in scores["shell"]
-    shells = [j["shell"] for j in _jobs_of(out, "validation_synthetic")]
+    shards = _jobs_of(out, "validation_synthetic_shard")
+    shells = [j["shell"] for j in shards]
     assert all("BDBV_CHRONOS_FT=" in s for s in shells)
     assert all("--models foundation " in s for s in shells)
+    assert all("--shards 3 " in s for s in shells)
+    found = {re.search(r"--shard (\d+) ", s)[1] for s in shells}
+    assert found == {"0", "1", "2"}
+    assert all("mem_mb=" in j["resources"] for j in shards)
+    base = _jobs_of(out, "validation_synthetic_base_shard")
+    assert all("--models foundation_zeroshot " in j["shell"] for j in base)
+    gathers = [j["shell"] for j in _jobs_of(out, "validation_synthetic")]
+    assert all("gather_synthetic.py" in s for s in gathers)
+
+
+def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
+    tmp_path,
+):
+    # Runs scored on the same validation simulations share one zero-shot
+    # Chronos-2 run, outside any run's folder; VALIDATION_SHARDS sets its
+    # shards.
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nVALIDATION_SHARDS=2\n"
+    )
+    config = {
+        **FT,
+        "runs": {"finetuned": {}, "nobias": {"series_bias": False}},
+        "train_runs": ["finetuned", "nobias"],
+    }
+    for run in ("finetuned", "nobias"):
+        _validation_checkpoints(tmp_path, run)
+    targets = [_scores(tmp_path, r) for r in ("finetuned", "nobias")]
+    out = dry_run(tmp_path, *targets, config=config, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    assert len(_jobs_of(out, "validation_synthetic_base")) == 1
+    assert len(_jobs_of(out, "validation_synthetic_base_shard")) == 2
+    assert len(_jobs_of(out, "validation_synthetic_shard")) == 2 * 2 * 2
+    bases = {
+        re.search(r"--base (\S+)", j["shell"])[1]
+        for j in _jobs_of(out, "validation_scores")
+    }
+    (base,) = bases
+    assert base.startswith(f"{tmp_path}/validation-synthetic/zero-shot-")
+    assert "/runs/" not in base
