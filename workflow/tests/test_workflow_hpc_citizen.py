@@ -123,7 +123,15 @@ def test_the_gpu_report_names_what_auto_resolves_to(name, mem, cc, precision):
     assert name in got.detail
     assert f"precision auto: {precision}" in got.detail
     assert "block_limit auto" in got.detail
-    assert "CHECKPOINT_ABOVE" in got.fix
+    # Each auto setting from the one memory model, for this card.
+    from nowcastfoundation import memory
+
+    total = mem * 2**20
+    assert f"{memory.training_capacity(total):,} series" in got.detail
+    assert f"checkpoint_above auto: {memory.held_capacity(total):,}" in (
+        got.detail
+    )
+    assert "a forecast pass" in got.detail
 
 
 def test_the_batch_job_writes_the_dashboard_summary(tmp_path):

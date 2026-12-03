@@ -283,6 +283,36 @@ def test_recomputing_group_attention_above_a_threshold(monkeypatch):
     assert len(calls) == 2
 
 
+def test_a_recomputed_block_does_not_recompute_its_attention_again(
+    monkeypatch,
+):
+    from chronos.chronos2.model import Chronos2EncoderBlock
+
+    from nowcastfoundation.finetune import stream as fs
+
+    # Restored after the test, as the trainer's checkpointing patches it.
+    monkeypatch.setattr(
+        Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
+    )
+    fs.checkpoint_large_batches(0)
+    groups = []
+    real = ga._ORIGINAL["group"]
+
+    def spy(self, hidden, attention_mask, *args, **kwargs):
+        groups.append(1)
+        return real(self, hidden, attention_mask, *args, **kwargs)
+
+    monkeypatch.setitem(ga._ORIGINAL, "group", spy)
+    pairs = series_bias.PAIRS
+    plain = run(installed_model(pairs, kernel="sdpa"), pairs)
+    whole = len(groups)
+    groups.clear()
+    both = run(installed_model(pairs, kernel="sdpa", recompute_above=0), pairs)
+    # As often as with the blocks alone recomputed: not a third time.
+    assert len(groups) == whole
+    assert_same(both, plain, rtol=0, atol=0)
+
+
 def test_the_dense_mask_is_never_built(monkeypatch):
     from chronos.chronos2.model import Chronos2Encoder
 

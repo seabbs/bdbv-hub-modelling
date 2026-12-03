@@ -12,11 +12,11 @@ GB = 1_000_000_000
 def test_auto_limit_grows_with_memory_and_is_capped():
     small = ft.auto_block_limit(int(8.36 * GB), cap=100_000)
     large = ft.auto_block_limit(int(47.7 * GB), cap=100_000)
-    # An 8 GB card fits about 2,000 series at the measured 27 tokens, so
-    # fewer at the longer horizons allowed for; a 48 GB card several
-    # times that.
-    assert 1_200 <= small <= 2_000
-    assert 4_500 <= large <= 7_000
+    # An 8 GB card fit 2,475 series and not 2,970 at 27 tokens, so
+    # fewer at the longer horizons allowed for; a 48 GB card six times
+    # that.
+    assert 1_800 <= small <= 2_400
+    assert 10_000 <= large <= 14_000
     assert small % ft.LIMIT_STEP == 0
     assert large % ft.LIMIT_STEP == 0
     assert ft.auto_block_limit(int(47.7 * GB), cap=3_000) == 3_000

@@ -476,10 +476,12 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - Each view keeps the whole block's releases, steps and lag count.
 - The limit applies to training only, and a forecast holds every series of its block in one pass, which can exceed it (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
-- A step whose series exceed 733 recomputes its group attention layers in the backward pass rather than storing their activations, and a step that would not otherwise fit the GPU recomputes every layer.
+- A step with more series than the training GPU holds without recomputation recomputes its group attention layers in the backward pass rather than storing their activations, and a step that would not otherwise fit the GPU recomputes every layer.
   This changes memory and speed but not the trained model.
 - Group attention builds its mask and series bias for each pair of series as it uses them, rather than holding them for every pair, so its memory grows linearly rather than quadratically with a block's series.
   This changes memory and speed but not the trained model.
+- A forecast too large for the GPU in one pass runs each layer's steps within a series a chunk of series at a time, which changes memory and speed but not the forecasts.
+- The block limit, the series a step holds without recomputation and the series a forecast pass packs all follow one model of GPU memory per series and time step, fitted to measured peaks.
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
 - The block limit and the training precision follow the GPU, so a GPU with more memory cuts fewer views and changes the trained model.
 - Both are recorded in each checkpoint's settings, and every run we compare trained with the same values.

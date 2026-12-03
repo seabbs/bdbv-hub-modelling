@@ -284,12 +284,6 @@ def _n_rows(group: Series) -> int:
     return int(n + len(group.get("past_covariates", {})))
 
 
-INFERENCE_BYTES: Final = 60_000
-"""GPU memory a Chronos-2 forward pass holds per series and token, with no
-gradients: a twelfth of a training step's (finetune.stream's
-`ACTIVATION_BYTES`), as inference keeps one layer's activations, not
-every layer's. A pass that still runs out is split (`_predict`)."""
-
 MEMORY_MARGIN: Final = 0.1
 """Share of the device's memory a pass leaves free, for the allocator's
 fragmentation."""
@@ -313,19 +307,26 @@ def device_memory() -> tuple[int, int] | None:
 def pass_budget(device: str) -> tuple[int | None, int | None]:
     """Return a forward pass's most rows, or most series x tokens.
 
-    `CHRONOS_BATCH` rows where a machine sets it; on CUDA the free memory
-    less `MEMORY_MARGIN` of the total over `INFERENCE_BYTES`, so a pass
-    fills the device; elsewhere `chronos_batch()` rows, as larger passes
-    gain nothing on a CPU.
+    `CHRONOS_BATCH` rows where a machine sets it; on CUDA as many series x
+    tokens as the free memory less `MEMORY_MARGIN` of the total holds at
+    a forecast's cost (`memory.forecast_budget`), so a pass fills the
+    device; elsewhere `chronos_batch()` rows, as larger passes gain
+    nothing on a CPU. Group attention costs no memory per pair of series
+    (`group_attention`), so a pass packing many groups costs what its
+    series and tokens do.
     """
+    from nowcastfoundation import memory as gpu_memory
+
     if os.environ.get("CHRONOS_BATCH") or not device.startswith("cuda"):
         return chronos_batch(), None
-    memory = device_memory()
-    if memory is None:
+    found = device_memory()
+    if found is None:
         return chronos_batch(), None
-    free, total = memory
-    spare = free - int(MEMORY_MARGIN * total)
-    return None, max(1, spare // INFERENCE_BYTES)
+    free, total = found
+    budget = gpu_memory.forecast_budget(free, total, MEMORY_MARGIN)
+    if inference_precision(device) == "fp32":
+        budget = max(1, budget // 2)
+    return None, budget
 
 
 OUTPUT_PATCH: Final = 16

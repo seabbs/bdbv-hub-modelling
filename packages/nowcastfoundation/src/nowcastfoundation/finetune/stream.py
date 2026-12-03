@@ -1182,6 +1182,11 @@ def checkpoint_large_batches(above: int | None) -> None:
             above is not None and hidden_states.shape[0] > above
         )
         if large and self.training and torch.is_grad_enabled():
+            mask: Any = kwargs.get("group_time_mask")
+            if mask is not None and hasattr(mask, "blocks_recomputed"):
+                # The block's group attention is recomputed with it, not
+                # again on its own.
+                mask.blocks_recomputed = True
             return checkpoint(
                 functools.partial(forward, self, **kwargs),
                 hidden_states,
@@ -1230,6 +1235,35 @@ def attention_settings(args: Any) -> Any:
         margin=args.attention_margin,
         recompute_above=args.checkpoint_above,
     )
+
+
+OFF_GPU_CHECKPOINT_ABOVE: Final = 733
+"""`checkpoint_above: auto` off CUDA, where no card's memory sizes it."""
+
+
+def checkpoint_above_arg(text: str) -> int | str:
+    """Read a `--checkpoint-above`: a number of series or `auto`."""
+    return "auto" if text == "auto" else int(text)
+
+
+def resolve_checkpoint_above(
+    value: int | str, device: str, precision: str
+) -> int:
+    """Return the series above which a step recomputes, from `value`.
+
+    A number is kept. `auto` is the most series a step with nothing
+    recomputed fits on the CUDA card `device` (`memory.held_capacity`,
+    at `precision`), so a step recomputes only when it would not fit;
+    off CUDA it is `OFF_GPU_CHECKPOINT_ABOVE`. Memory and speed only.
+    """
+    from nowcastfoundation import memory
+
+    if value != "auto":
+        return int(value)
+    total = ft.gpu_memory(device) if str(device).startswith("cuda") else None
+    if total is None:
+        return OFF_GPU_CHECKPOINT_ABOVE
+    return memory.held_capacity(total, precision=precision)
 
 
 def attention_options(parser: argparse.ArgumentParser) -> None:
@@ -2815,9 +2849,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # Series above which a step recomputes activations in backward.
     # Memory only: the steps and blocks are the same.
+    # `auto` is the most a step with nothing recomputed fits on the GPU
+    # (`resolve_checkpoint_above`).
     parser.add_argument(
         "--checkpoint-above",
-        type=int,
+        type=checkpoint_above_arg,
         default=ft.workflow_finetune("checkpoint_above"),
     )
     # How the group attention runs (`group_attention.Settings`).
@@ -3203,6 +3239,10 @@ def main(root: Path | None = None) -> None:
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
     log(f"training precision {precision} ({args.precision})")
+    args.checkpoint_above = resolve_checkpoint_above(
+        args.checkpoint_above, device, precision
+    )
+    log(f"group attention recomputed above {args.checkpoint_above} series")
     # Saved held-out blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
     pipeline = Chronos2Pipeline.from_pretrained(
