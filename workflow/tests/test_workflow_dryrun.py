@@ -1396,12 +1396,8 @@ def test_grid_figures_summarise_each_round_then_compare_them(tmp_path):
     assert "rule batch_record" not in "".join(blocks)
 
 
-def test_a_fetched_batch_links_to_its_round_s_files(tmp_path):
-    # Each run reads its round's batch through a relative symbolic link,
-    # so the runs share one copy, the links survive moving ROOT, and
-    # Snakemake's touch of the outputs moves only the links' times, never
-    # the round's files' (a hard link would move both and can leave the
-    # counts older than the settings input).
+def test_a_fetched_batch_links_to_the_rounds_files(tmp_path):
+    # Relative links, which leave the round's file times alone.
     import os
     import shutil
     import time

@@ -77,8 +77,7 @@ def rsync(
 ) -> int:
     """Copy one file or folder; return rsync's exit code.
 
-    With `follow`, a symbolic link is copied as the file it points to,
-    as a job's inputs are (a run's batches link to its round's).
+    With `follow`, copy links as the files they point to.
     """
     cmd = ["rsync", "-a", "-e", " ".join(compute.SSH)]
     if follow:
@@ -140,6 +139,7 @@ def elsewhere(cfg: dict, worker: compute.Worker, rec: dict) -> int:
         src, dst = path, at(path)
         if Path(path).is_dir():
             src, dst = path.rstrip("/") + "/", dst.rstrip("/") + "/"
+        # A run's batches link to its round's: push the files.
         if rsync(src, addr(dst), follow=True):
             say(f"cannot push {path} to {worker.name}")
             return 1

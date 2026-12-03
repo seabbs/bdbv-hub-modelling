@@ -46,13 +46,10 @@ rule fetch_batch:
         src_settings=lambda wc, input: input.get("settings", ""),
         there=lambda wc: hosts._at(REMOTE, f"{REMOTE_ROUNDS}/r{round_of(wc.seed)}/sims"),
     shell:
-        # A relative symbolic link where the rounds are on this machine,
-        # so every run reads the round's one copy and the links survive
-        # moving ROOT (not a hard link: Snakemake touches outputs one at a
-        # time, which through a hard link moves the inputs' times too and
-        # can leave the counts older than the settings input, while
-        # through a symbolic link it moves only the link's), a copy from
-        # the rounds host, else the batch's assets of its round's release.
+        # Local rounds: a relative symbolic link, so runs share one copy and
+        # the links survive moving ROOT. Not a hard link: Snakemake's touch
+        # of the outputs would move the round's file times too.
+        # Otherwise: copy from the rounds host, or download the release.
         """
         exec >{log} 2>&1
         if [ "{params.source}" = local ]; then
