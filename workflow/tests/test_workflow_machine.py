@@ -62,8 +62,14 @@ def test_the_arguments_hold_cores_and_resources():
     res = args[args.index("--resources") + 1 :]
     assert "mem_mb=32768" in res
     assert "sim_slots=3" in res
+    assert "synth_slots=2" in res
     assert "gpu=1" in res
     assert "awaiting=1" in res
+
+
+def test_synth_slots_caps_the_synthetic_validations():
+    args = machine.args({"SYNTH_SLOTS": "1"}, cores=8, total_mb=32768, path="")
+    assert "synth_slots=1" in args[args.index("--resources") + 1 :]
 
 
 def test_the_command_line_prints_the_arguments_and_device(tmp_path):
