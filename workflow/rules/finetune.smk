@@ -144,7 +144,7 @@ rule train_segment:
         batch_size=ft("batch_size"),
         # The block capacity: this machine's, if set, else the config's.
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
-        hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
+        hf_home=machine.hf_home(LOCAL),
         watermark=LOCAL.get("MPS_HIGH_WATERMARK", "0.85"),
         # The run's folders, as functions: they hold the outputs.
         train=lambda wc: train_dir(wc.run),

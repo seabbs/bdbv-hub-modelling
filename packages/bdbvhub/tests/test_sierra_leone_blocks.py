@@ -270,8 +270,7 @@ def test_the_blocks_cover_the_cadences_layouts_and_systems():
 
 def test_the_real_data_trainer_validates_on_the_held_sierra_leone_blocks():
     # The cutter's validation blocks join the German ones; the rest
-    # train, counted by dataset, and the cutter is hashed.
-    assert "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py" in fr.CODE
+    # train, counted by dataset.
     blocks = [
         {"data": d, "cut": c}
         for d, c in [

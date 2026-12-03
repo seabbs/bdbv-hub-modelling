@@ -76,8 +76,8 @@ def test_one_trace_holds_the_latent_step_and_the_reporting(sim) -> None:
     assert "expected::log_expected" in names
     assert {"draw_0::reports::counts", "draw_1::reports::counts"} <= names
     # The reporting reads the latent step's expected onsets: its expected
-    # reports are those onsets through its own sites, on the model's
-    # padded frame.
+    # reports are those onsets through its own sites, over the model's
+    # frame padded to a multiple of `BUCKET` days.
     frame = reporting_frame(
         values,
         n_days,
@@ -95,8 +95,8 @@ def test_one_trace_holds_the_latent_step_and_the_reporting(sim) -> None:
         log_lambda = jnp.log(jnp.maximum(x, 1e-8)).T
         again = handlers.substitute(model, data=sites)(log_lambda=log_lambda)
     np.testing.assert_allclose(
-        np.asarray(again)[:, :n_days],
-        np.asarray(tr["expected::log_expected"]["value"])[:, :n_days],
+        np.asarray(again),
+        np.asarray(tr["expected::log_expected"]["value"]),
         rtol=1e-12,
     )
 

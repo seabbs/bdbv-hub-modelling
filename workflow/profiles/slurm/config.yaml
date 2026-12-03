@@ -5,12 +5,46 @@
 # config/local.env; partitions.example.yaml here). Set-up and launch:
 # workflow/README.md, Run on a Slurm cluster.
 executor: slurm
-jobs: 100
+# A shared cluster's manners (workflow/README.md, Run on a Slurm
+# cluster): at most 50 jobs queued or running, 20 submissions a minute,
+# Slurm asked for their states once a minute.
+jobs: 50
+max-jobs-per-timespan: 20/1m
+seconds-between-status-checks: 60
+max-status-checks-per-second: 1
+# The controller runs one local rule (bookkeeping, a release) at a time.
+local-cores: 1
+# The small CPU jobs go together, fewer and longer: 16 simulation
+# batches in one job, and 4 scoring shards. The run's share of the
+# cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
+groups:
+  - simulate_batch=sims
+  - score_germany_shard=score
+  - score_run_germany_shard=score
+  - ebola_run_forecast_shard=score
+group-components:
+  - sims=16
+  - score=4
+# Each job makes a temporary folder of its own under SCRATCH (the local
+# config's, else the site's; else the node's TMPDIR), its TMPDIR, and
+# removes it when it ends, failed or not. The command goes to sbatch as a
+# script, so this quotes safely.
+precommand: >-
+  bdbv_base="${SCRATCH:-${TMPDIR:-/tmp}}" && mkdir -p "$bdbv_base" &&
+  bdbv_tmp=$(mktemp -d "$bdbv_base/bdbv-job.XXXXXX") &&
+  export TMPDIR="$bdbv_tmp" && trap 'rm -rf "$bdbv_tmp"' EXIT
+slurm-pass-command-as-script: true
+# Each job's use against its request, at the end.
+slurm-efficiency-report: true
+# Every job's name starts bdbv, as the controller's does
+# (workflow/scripts/hpc.py), so status and stop find them.
+slurm-jobname-prefix: bdbv
 rerun-triggers: [mtime]
 printshellcmds: true
 keep-going: true
 # A job that runs out of memory runs again with twice its memory
 # (flowlib.memory: each rule's mem_mb doubles with the attempt).
+# This doesn't hold for the simulations
 retries: 2
 # A shared filesystem shows a node's outputs late.
 latency-wait: 120
@@ -20,7 +54,7 @@ set-threads:
 set-resources:
   # A batch is run by count elsewhere and claims no memory there; a
   # Slurm job must, or it gets the whole node or the partition default.
-  - simulate_batch:mem_mb=4096
+  - simulate_batch:mem_mb=8192
   - simulate_batch:runtime=120
   - train_segment:runtime=720
   # The forecasting units load Chronos-2 and score a block of tasks; their

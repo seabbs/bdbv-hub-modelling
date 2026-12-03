@@ -4,16 +4,22 @@
 # (snakemake-executor-plugin-slurm, `--slurm-partition-config`) sends
 # each job to the partition that fits it best: a job taking `gpu` (the
 # trainer, and forecasting jobs with forecast.device cuda) only to one
-# with max_gpu, the others to the first that fits. Limits: max_runtime
-# (minutes), max_mem_mb, max_threads, max_gpu (GPUs per job), and more
-# in the plugin's documentation.
+# with max_gpu; a CPU job prefers one without, so the GPU node's cores
+# stay the trainers'. Limits: max_runtime (minutes), max_mem_mb,
+# max_threads, max_gpu (GPUs per job), and more in the plugin's
+# documentation.
+#
+# As the LSHTM cluster has them: 14 CPU nodes of 20 to 64 cores and
+# 320 GB to 1 TB, and one GPU node with two NVIDIA A40s (48 GB), so two
+# runs train at once. The CPU limits are the smallest node's memory, so
+# any job fits any node.
 partitions:
-  cpu:
-    max_runtime: 1440
-    max_mem_mb: 192000
+  normal:
+    max_runtime: 25200
+    max_mem_mb: 320000
     max_threads: 64
   gpu:
-    max_runtime: 2880
-    max_mem_mb: 256000
+    max_runtime: 4320
+    max_mem_mb: 500000
     max_threads: 32
-    max_gpu: 4
+    max_gpu: 2

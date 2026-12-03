@@ -140,9 +140,10 @@ def ensure_monitor(
     if old and serving(old, script):
         return old
     db = Path(local["ROOT"]).expanduser() / "monitor" / "panoptes.db"
+    nice = ["nice", "-n", "19"] if on_cluster(local) else []
     return _start(
         path,
-        [sys.executable, str(script)],
+        [*nice, sys.executable, str(script)],
         {"PANOPTES_DB_URL": f"sqlite:///{db}"},
     )
 
@@ -175,14 +176,47 @@ def ensure(
     old = _recorded(path)
     if old and serving(old, script):
         return old
-    return _start(
-        path,
-        [
-            sys.executable,
-            str(script),
-            "--while-pid",
-            str(driver),
-            *(a for run in runs for a in ("--run", run)),
-        ],
-        None,
-    )
+    return _start(path, command(local, script, driver, runs), None)
+
+
+CLUSTER_EVERY = 600
+"""Seconds between the dashboard snapshots a cluster run writes."""
+
+
+def on_cluster(local: Mapping[str, str]) -> bool:
+    """Return whether the run is on a Slurm cluster."""
+    return (local.get("COMPUTE") or "single") == "slurm"
+
+
+def snapshot_dir(local: Mapping[str, str]) -> Path:
+    """Return where a cluster run writes the dashboards' snapshot."""
+    return root(local) / "reports" / "dashboard-snapshot"
+
+
+def command(
+    local: Mapping[str, str],
+    script: Path | str,
+    driver: int,
+    runs: Sequence[str] = (),
+) -> list[str]:
+    """Return the dashboard's command line.
+
+    On a cluster (`on_cluster`) it serves nothing: at the lowest priority
+    (`nice -n 19`) it writes both dashboards as files every
+    `CLUSTER_EVERY` seconds (`snapshot_dir`), which a laptop copies and
+    serves (`task workflow:dashboard-remote`).
+    """
+    argv = [
+        sys.executable,
+        str(script),
+        "--while-pid",
+        str(driver),
+        *(a for run in runs for a in ("--run", run)),
+    ]
+    if on_cluster(local):
+        argv = [
+            "nice", "-n", "19", *argv,
+            "--snapshot", str(snapshot_dir(local)),
+            "--every", str(CLUSTER_EVERY),
+        ]  # fmt: skip
+    return argv

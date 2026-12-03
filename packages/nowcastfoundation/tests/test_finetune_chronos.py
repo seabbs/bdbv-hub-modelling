@@ -973,7 +973,34 @@ def test_the_code_commit_is_the_trainers_repository(tmp_path, monkeypatch):
     # Launched from another repository, it still names this one's commit.
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("BDBV_CODE_COMMIT", raising=False)
     assert code_commit() == here
+
+
+def test_the_code_commit_the_workflow_passes_is_the_checkouts_head(
+    monkeypatch,
+):
+    # The workflow checks the code where git is and passes its commit to
+    # each job (workflow/flowlib/codestate.py), so a node without git
+    # names the same commit `git rev-parse HEAD` does.
+    from nowcastfoundation.finetune import chronos as ft
+    from nowcastfoundation.finetune.stream import code_commit
+
+    here = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=ft.ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    monkeypatch.setenv("BDBV_CODE_COMMIT", here)
+    monkeypatch.setenv("BDBV_CODE_CHECKOUT", str(Path(ft.ROOT).resolve()))
+    monkeypatch.setenv("PATH", "")
+    assert code_commit() == here
+    # Passed for another checkout, it is not this one's.
+    monkeypatch.setenv("BDBV_CODE_CHECKOUT", "/elsewhere")
+    with pytest.raises(FileNotFoundError):
+        code_commit()
 
 
 @pytest.mark.slow
