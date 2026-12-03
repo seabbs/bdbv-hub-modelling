@@ -163,7 +163,7 @@ if CODE is not None:
 # A Slurm job's own temporary folder goes under SCRATCH (the profile's
 # `precommand`), the local config's or the site's.
 if LOCAL["SCRATCH"]:
-    os.environ["SCRATCH"] = LOCAL["SCRATCH"]
+    os.environ.update({"SCRATCH": LOCAL["SCRATCH"]})
 
 
 # From finetune.smk and evaluate.smk (flowlib.training): the fine-tuning
