@@ -730,10 +730,10 @@ def choose_places(
     if mix == "national":
         return (NATIONAL,), mix
     if mix == "margins":
-        groups = sorted({p.split("-")[0] for p in provinces})
-        k = min(len(groups), budget - len(ages))
-        picked = sorted(str(g) for g in rng.choice(groups, k, False))
-        return (NATIONAL, *picked, *ages), mix
+        places = sorted({p.split("-")[0] for p in provinces})
+        k = min(len(places), budget - len(ages))
+        totals = sorted(str(g) for g in rng.choice(places, k, False))
+        return (NATIONAL, *totals, *ages), mix
     if mix == "single":
         return (str(rng.choice(provinces)),), mix
     if mix in ("leaves_national", "leaves"):
