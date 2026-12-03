@@ -190,3 +190,37 @@ def test_the_report_fails_on_any_failure():
     assert "do x" in text
     text, code = doctor.report([*checks, doctor.Check("c", doctor.FAIL, "no")])
     assert code == 1
+
+
+def test_a_token_in_the_jobs_environment_warns(tmp_path):
+    # On Slurm every job inherits the shell's environment: a token there
+    # would sit in every job's environment on the nodes.
+    local = tmp_path / "local.env"
+    local.write_text("COMPUTE=slurm\n")
+    got = doctor.check_tokens(SLURM, local, {"GH_TOKEN": "x"}, tmp_path)
+    assert got.status == doctor.WARN
+    assert "GH_TOKEN" in got.detail
+    assert "gh auth login --with-token" in got.fix
+    assert doctor.check_tokens(SLURM, local, {}, tmp_path).status == doctor.OK
+
+
+def test_a_token_in_the_local_config_warns(tmp_path):
+    local = tmp_path / "local.env"
+    local.write_text("COMPUTE=slurm\nGITHUB_TOKEN=abc\n")
+    got = doctor.check_tokens(SLURM, local, {}, tmp_path)
+    assert got.status == doctor.WARN
+    assert "local.env" in got.detail
+
+
+def test_a_gh_login_others_can_read_warns(tmp_path):
+    hosts = tmp_path / ".config" / "gh" / "hosts.yml"
+    hosts.parent.mkdir(parents=True)
+    hosts.write_text("github.com: {}\n")
+    hosts.chmod(0o644)
+    local = tmp_path / "local.env"
+    local.write_text("")
+    got = doctor.check_tokens(SLURM, local, {}, tmp_path)
+    assert got.status == doctor.WARN
+    assert "chmod" in got.fix
+    hosts.chmod(0o600)
+    assert doctor.check_tokens(SLURM, local, {}, tmp_path).status == doctor.OK
