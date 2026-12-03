@@ -751,6 +751,7 @@ def init_worker(
     block_limit: int | None = None,
     layout: str = "ragged",
     release_layer: dict[str, Any] | None = None,
+    cuts: int = ft.CUTS,
 ) -> None:
     """Give a cutting worker the trainer's block settings."""
     global DRAWS_PER_PASS, SUBSET_SEED
@@ -762,6 +763,7 @@ def init_worker(
     ft.BLOCK_LIMIT = block_limit
     ft.LAYOUT = layout
     ft.RELEASE_LAYER = release_layer
+    ft.CUTS = cuts
     DRAWS_PER_PASS, SUBSET_SEED = draws, subset_seed
 
 
@@ -2665,6 +2667,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--note", default="")
     parser.add_argument("--grid-file", type=Path, default=ft.GRID_FILE)
     parser.add_argument("--blocks-per-simulation", type=int, default=12)
+    # The cut-off slots each draw is cut at (`chronos.CUTS`).
+    parser.add_argument("--cuts", type=int, default=ft.CUTS)
     parser.add_argument(
         "--prefixes", type=int, nargs="+", default=list(ft.PREFIXES)
     )
@@ -2856,6 +2860,7 @@ def main(root: Path | None = None) -> None:
     ft.LOSS_HORIZON_DAYS = args.loss_horizon_days
     ft.QUIET_MIN_CASES = args.quiet_min_cases
     ft.BLOCK_LIMIT = args.block_limit
+    ft.CUTS = args.cuts
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
         ft.read_release_layer(args.release_layer)
@@ -2923,6 +2928,7 @@ def main(root: Path | None = None) -> None:
             ft.BLOCK_LIMIT,
             ft.LAYOUT,
             ft.RELEASE_LAYER,
+            ft.CUTS,
         ),
     )
 
@@ -2942,6 +2948,7 @@ def main(root: Path | None = None) -> None:
         "outbreaks": held,
         "seed": args.seed,
         "blocks_per_simulation": k,
+        "cuts": ft.CUTS,
         "max_series": ft.MAX_SERIES,
         "sources": list(ft.SOURCES),
         "univariate_share": ft.UNIVARIATE_SHARE,
@@ -3011,6 +3018,7 @@ def main(root: Path | None = None) -> None:
         "n_validation": len(val),
         "chunk": CHUNK,
         "blocks_per_simulation": k,
+        "cuts": ft.CUTS,
         "univariate_share": ft.UNIVARIATE_SHARE,
         "parent_mix": list(ft.PARENT_MIX),
         "source_shares": ft.SOURCE_SHARES,
