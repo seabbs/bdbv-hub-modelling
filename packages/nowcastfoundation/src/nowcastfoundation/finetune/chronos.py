@@ -786,14 +786,75 @@ system with active zones (`active_views`) rather than by `system_views`
 (`finetune.active_view_share`)."""
 
 
-def recent_cases(counts: pd.DataFrame, cut_date: str) -> dict[str, float]:
-    """Return each place's cases in the `QUIET_WINDOW_DAYS` to a cut-off.
+ACTIVE_VIEW_SHARE_FIT: float = 0.0
+"""Share of whole blocks of multi-tier systems within the block limit laid
+out as the Ebola forecast lays them out (`active_split`), rather than
+whole (`finetune.active_view_share_fit`)."""
+
+
+def active_rule() -> tuple[int | None, int, int]:
+    """Return the forecasts' active-zone rule (`forecaster.active_zone_rule`).
+
+    The cases, weeks and recent weeks of the fine-tuned models' config.
+    """
+    return foundation.active_zone_rule(ROOT / foundation.FINETUNED_CONFIG)
+
+
+def multi_tier(places: tuple[str, ...]) -> bool:
+    """Return whether a system has places between the country and leaves."""
+    return any("-" in p for p in places)
+
+
+def active_leaves(
+    counts: pd.DataFrame, cut_date: str, leaves: list[str]
+) -> list[str]:
+    """Return the leaves the forecasts' active-zone rule takes as active.
+
+    As `forecaster.active_places`, uncapped: at least the rule's cases in
+    its weeks to the cut-off and one in its recent weeks, as reported by
+    the cut-off (`active_rule`). Without a case threshold every leaf.
+    """
+    cases, weeks, recent = active_rule()
+    if cases is None:
+        return list(leaves)
+    window = recent_cases(counts, cut_date, 7 * weeks)
+    lately = recent_cases(counts, cut_date, 7 * recent) if recent else None
+    return [
+        p
+        for p in leaves
+        if window.get(p, 0.0) >= cases
+        and (lately is None or lately.get(p, 0.0) >= 1)
+    ]
+
+
+def active_split(
+    places: tuple[str, ...], active: list[str]
+) -> list[tuple[str, tuple[str, ...], list[str]]]:
+    """Return a multi-tier system laid out as the Ebola forecast lays it out.
+
+    One joint view of the country, every top-level place and the `active`
+    leaves, then each top-level place with all its leaves.
+    """
+    leaves = [p for p in places if "-" in p]
+    groups = sorted({p.split("-")[0] for p in leaves})
+    joint = (NATIONAL, *groups, *(p for p in leaves if p in active))
+    out = [("active", joint, [])]
+    for g in groups:
+        members = tuple(p for p in leaves if p.split("-")[0] == g)
+        out.append(("subtree", (g, *members), []))
+    return out
+
+
+def recent_cases(
+    counts: pd.DataFrame, cut_date: str, days: int = QUIET_WINDOW_DAYS
+) -> dict[str, float]:
+    """Return each place's cases in the `days` to a cut-off.
 
     Onsets in the window up to `cut_date`, as reported by it, so what is
     known at the cut-off.
     """
     cut = pd.Timestamp(cut_date)
-    since = cut - pd.Timedelta(days=QUIET_WINDOW_DAYS)
+    since = cut - pd.Timedelta(days=days)
     ref = pd.to_datetime(counts["reference_date"])
     rep = pd.to_datetime(counts["report_date"])
     known = counts[(rep <= cut) & (ref > since) & (ref <= cut)]
@@ -1003,6 +1064,9 @@ def outbreak_blocks(
     # Whether a system over the block limit is cut as forecasts cut it,
     # from its own child generator, so the other draws are as without it.
     view_rng = rng.spawn(1)[0]
+    # Whether a multi-tier system within the limit is laid out as the
+    # Ebola forecast lays it out, from a child generator of its own.
+    fit_rng = rng.spawn(1)[0]
     cutoffs = {
         source: cut_days(
             first, last.isoformat(), DAYS_PER_STEP[source], cuts, cut_rng
@@ -1111,18 +1175,33 @@ def outbreak_blocks(
                 tuple[dict[str, Any], tuple[str, ...], str, str, dict[str, Any]]
             ] = [(block, places, mix, parent, whole)]
             series = int(block["context"].shape[0])
-            if BLOCK_LIMIT is not None and series > BLOCK_LIMIT:
+            over = BLOCK_LIMIT is not None and series > BLOCK_LIMIT
+            fit_split = None
+            if (
+                not over
+                and multi_tier(places)
+                and fit_rng.random() < ACTIVE_VIEW_SHARE_FIT
+            ):
+                leaves = [p for p in places if "-" in p]
+                fit_split = active_split(
+                    places, active_leaves(counts, cut_date, leaves)
+                )
+            if over or fit_split is not None:
                 views = []
-                cap = max(1, int(BLOCK_LIMIT * len(places) // series))
+                cap = max(
+                    1, int((BLOCK_LIMIT or series) * len(places) // series)
+                )
                 recent = (
                     recent_cases(counts, cut_date)
-                    if view_rng.random() < ACTIVE_VIEW_SHARE
+                    if over and view_rng.random() < ACTIVE_VIEW_SHARE
                     else None
                 )
                 while True:
                     views = []
                     split = (
-                        system_views(places, cap)
+                        fit_split
+                        if fit_split is not None
+                        else system_views(places, cap)
                         if recent is None
                         else active_views(places, cap, recent)
                     )
@@ -1171,9 +1250,14 @@ def outbreak_blocks(
                         views.append((part, view, view_mix, how, record))
                     # Views take the whole's lags, as a forecast's do; a view
                     # still over the limit takes fewer places.
-                    fits = all(
+                    fits = BLOCK_LIMIT is None or all(
                         v[0]["context"].shape[0] <= BLOCK_LIMIT for v in views
                     )
+                    if fit_split is not None and not fits:
+                        # A view of the split over the limit: the system
+                        # is cut by `system_views` instead.
+                        fit_split = None
+                        continue
                     if fits or cap == 1:
                         break
                     cap -= 1

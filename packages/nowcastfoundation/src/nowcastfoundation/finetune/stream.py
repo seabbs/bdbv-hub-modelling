@@ -263,11 +263,15 @@ def horizon_settings(loss_days: int | None) -> dict[str, Any]:
     }
 
 
-def view_settings(limit: int | None, active: float = 0.0) -> dict[str, Any]:
+def view_settings(
+    limit: int | None, active: float = 0.0, active_fit: float = 0.0
+) -> dict[str, Any]:
     """Return the block limit's entry of a checkpoint's settings.
 
     With `active`, the share of systems over the limit cut as forecasts
-    cut them (`finetune.chronos.active_views`).
+    cut them (`finetune.chronos.active_views`), and with `active_fit`, the
+    share of multi-tier systems within it laid out so
+    (`finetune.chronos.active_split`).
     """
     if limit is None:
         return {}
@@ -275,6 +279,7 @@ def view_settings(limit: int | None, active: float = 0.0) -> dict[str, Any]:
         "block_limit": limit,
         "block_views": ft.VIEW_RULE,
         **({"active_view_share": active} if active else {}),
+        **({"active_view_share_fit": active_fit} if active_fit else {}),
     }
 
 
@@ -816,6 +821,7 @@ def init_worker(
     release_layer: dict[str, Any] | None = None,
     cuts: int = ft.CUTS,
     active_view_share: float = 0.0,
+    active_view_share_fit: float = 0.0,
 ) -> None:
     """Give a cutting worker the trainer's block settings."""
     global DRAWS_PER_PASS, SUBSET_SEED
@@ -829,6 +835,7 @@ def init_worker(
     ft.RELEASE_LAYER = release_layer
     ft.CUTS = cuts
     ft.ACTIVE_VIEW_SHARE = active_view_share
+    ft.ACTIVE_VIEW_SHARE_FIT = active_view_share_fit
     DRAWS_PER_PASS, SUBSET_SEED = draws, subset_seed
 
 
@@ -2830,6 +2837,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=ft.workflow_finetune("active_view_share"),
     )
+    # Share of multi-tier systems within the limit laid out as forecasts
+    # lay them out (`finetune.chronos.active_split`).
+    parser.add_argument(
+        "--active-view-share-fit",
+        type=float,
+        default=ft.workflow_finetune("active_view_share_fit"),
+    )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`chronos2.training_precision`): fp32, fp16,
     # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
@@ -3112,6 +3126,7 @@ def main(root: Path | None = None) -> None:
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
+    ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
         ft.read_release_layer(args.release_layer)
@@ -3183,6 +3198,7 @@ def main(root: Path | None = None) -> None:
             ft.RELEASE_LAYER,
             ft.CUTS,
             ft.ACTIVE_VIEW_SHARE,
+            ft.ACTIVE_VIEW_SHARE_FIT,
         ),
     )
 
@@ -3215,6 +3231,7 @@ def main(root: Path | None = None) -> None:
         "quiet_min_cases": ft.QUIET_MIN_CASES,
         "block_limit": ft.BLOCK_LIMIT,
         "active_view_share": ft.ACTIVE_VIEW_SHARE,
+        "active_view_share_fit": ft.ACTIVE_VIEW_SHARE_FIT,
         "truth": ft.TRUTH_RULE,
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
@@ -3319,7 +3336,9 @@ def main(root: Path | None = None) -> None:
         "context": ft.CONTEXT,
         **horizon_settings(ft.LOSS_HORIZON_DAYS),
         **quiet_settings(ft.QUIET_MIN_CASES),
-        **view_settings(ft.BLOCK_LIMIT, ft.ACTIVE_VIEW_SHARE),
+        **view_settings(
+            ft.BLOCK_LIMIT, ft.ACTIVE_VIEW_SHARE, ft.ACTIVE_VIEW_SHARE_FIT
+        ),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
         "seed": args.seed,
