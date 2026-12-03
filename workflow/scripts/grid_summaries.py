@@ -23,11 +23,11 @@ outbreak (first draw, strata summed):
   days, and the sd and maximum of weekly log growth;
 - the peak's place in the series (`peak_share`, 0 the first day, 1 the
   last) and the largest stratum attack rate;
-- phase at the training cut-offs: the share of weekly cut-offs, from two
-  weeks after the first report to `SIM_DELAY_WEEKS` + 5 weeks before the
-  last (as `finetune.chronos.outbreak_blocks` places them), where expected
-  onsets grow (14-day growth over 0.01 a day), fall (under -0.01), are
-  flat, or are low (under 1 a day).
+- phase at the training cut-offs: the share of days, from two weeks
+  after the first report to `SIM_DELAY_WEEKS` + 5 weeks before the last
+  (about the days `finetune.chronos.cut_days` draws cut-offs from), where
+  expected onsets grow (14-day growth over 0.01 a day), fall (under -0.01),
+  are flat, or are low (under 1 a day).
 
     uv run python workflow/scripts/grid_summaries.py outbreaks <sims> <out.csv>
     uv run python workflow/scripts/grid_summaries.py compare <out.csv> \
@@ -127,13 +127,13 @@ def dynamics(onsets: pd.Series) -> dict:
 
 
 def phases(onsets: pd.Series, first: pd.Timestamp, last: pd.Timestamp) -> dict:
-    """Return the shares of weekly cut-offs in each phase."""
+    """Return the shares of daily cut-offs in each phase."""
     m = onsets.rolling(7, center=True, min_periods=1).mean()
     lg = np.log(m.clip(lower=0.5))
     g14 = (lg - lg.shift(14)) / 14
     start = first + pd.Timedelta(weeks=2)
     end = last - pd.Timedelta(weeks=SIM_DELAY_WEEKS + 5)
-    cuts = pd.date_range(start, end, freq="7D")
+    cuts = pd.date_range(start, end, freq="D")
     cuts = cuts[cuts.isin(m.index)]
     if not len(cuts):
         return {}
