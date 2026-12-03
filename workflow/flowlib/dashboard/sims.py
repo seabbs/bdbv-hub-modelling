@@ -337,6 +337,11 @@ def reference_path(root: Path | str) -> Path:
     return Path(root) / "rounds" / "report" / "delay-reference.json"
 
 
+def _owners(found: Mapping[str, Path]) -> dict[Path, str]:
+    """Return the source of each source folder, resolved."""
+    return {folder.resolve(): name for name, folder in found.items()}
+
+
 def _stamp(*paths: Path) -> list[int]:
     return [n for p in paths for n in (p.stat().st_mtime_ns, p.stat().st_size)]
 
@@ -345,7 +350,8 @@ class Index:
     """Each source's simulations, summarised a batch at a time.
 
     A batch's summary is cached in `cache/<source>/<seed>.json` with its
-    files' times and sizes, and summarised again when they change.
+    files' times and sizes, and summarised again when they change. A
+    batch linked to another source's is cached under that source.
     `refresh` brings every source up to date; `data` returns a source's
     last one (built now if it has none yet).
     """
@@ -388,13 +394,21 @@ class Index:
         """Return the sources under ROOT now."""
         return sources(self.root, self.hidden)
 
-    def _batch(self, name: str, settings: Path) -> list[dict[str, Any]]:
+    def _batch(
+        self,
+        name: str,
+        settings: Path,
+        owners: Mapping[Path, str] | None = None,
+    ) -> list[dict[str, Any]]:
         seed = _seed(settings)
         counts = settings.with_name(f"counts-{seed}.csv.gz")
         if not counts.exists():
             return []
         stamp = [CACHE_VERSION, *_stamp(counts, settings)]
-        cached = self.cache / name / f"{seed}.json"
+        # A batch linked to another source's (a run's to its round's) is
+        # cached once, under the source whose folder holds its files.
+        owner = (owners or {}).get(settings.resolve().parent, name)
+        cached = self.cache / owner / f"{seed}.json"
         try:
             got = json.loads(cached.read_text())
             if got["stamp"] == stamp:
@@ -411,10 +425,20 @@ class Index:
         cached.write_text(json.dumps({"stamp": stamp, "rows": rows}))
         return rows
 
-    def build(self, name: str, folder: Path) -> dict[str, Any]:
-        """Return a source's index, its columns one list each."""
+    def build(
+        self,
+        name: str,
+        folder: Path,
+        owners: Mapping[Path, str] | None = None,
+    ) -> dict[str, Any]:
+        """Return a source's index, its columns one list each.
+
+        `owners` names the source of each resolved folder (`_owners`).
+        """
         batches = sorted(folder.glob("settings-*.csv"), key=_seed)
-        rows = [r for b in batches for r in self._batch(name, b)]
+        if owners is None:
+            owners = _owners(self.sources())
+        rows = [r for b in batches for r in self._batch(name, b, owners)]
         factor_names = sorted({k for r in rows for k in r["f"]})
         value_names = sorted({k for r in rows for k in r["v"]})
         factors = {}
@@ -451,8 +475,9 @@ class Index:
     def refresh(self) -> None:
         """Bring every source's index up to date."""
         found = self.sources()
+        owners = _owners(found)
         for name, folder in found.items():
-            built = self.build(name, folder)
+            built = self.build(name, folder, owners)
             with self.lock:
                 self.built[name] = built
                 self.encoded[name] = _encode(built)
