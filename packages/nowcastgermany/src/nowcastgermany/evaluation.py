@@ -41,7 +41,7 @@ import pickle
 import time
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -67,7 +67,12 @@ from nowcastgermany.data import (
     nowcast_tasks,
     within_delay,
 )
-from nowcastutils.base import ForecastTask, get_model, list_models
+from nowcastutils.base import (
+    ForecastModel,
+    ForecastTask,
+    get_model,
+    list_models,
+)
 from nowcastutils.web import download
 
 log = logging.getLogger(__name__)
@@ -479,6 +484,20 @@ def _tasks(
     return tasks
 
 
+def _german(model: ForecastModel) -> ForecastModel:
+    """Return `model` as the German study runs it.
+
+    A Chronos-2 model cuts the German joint block by training's views
+    alone (`block_views`), never by the Ebola active-zone rule.
+    """
+    if (
+        isinstance(model, FoundationModel)
+        and getattr(model, "active_zone_cases", None) is not None
+    ):
+        return replace(model, active_zone_cases=None)
+    return model
+
+
 def _timed_prefetch(
     name: str,
     model: FoundationModel,
@@ -564,7 +583,7 @@ def germany_forecasts(
     """
     if max_delay is not None:
         triangle = within_delay(triangle, max_delay)
-    built = [get_model(m) for m in models]
+    built = [_german(get_model(m)) for m in models]
     # Chronos-2 is predicted for every date's tasks in a few batched passes,
     # so it needs them all at once. Each task holds its own copy of the
     # release history, so other models build one date's tasks at a time.

@@ -102,7 +102,11 @@ def test_blocks_are_laid_out_as_the_ebola_forecast(blocks):
     assert provinces
     for b in joint:
         assert b["places"][0] == "CD"
-        assert any(p.count("-") == 1 for p in b["places"])
+    # Over the block limit the country and provinces may be cut into
+    # views, so each release's provinces are across its joint blocks.
+    for cut in {b["cut"] for b in joint}:
+        places = {p for b in joint if b["cut"] == cut for p in b["places"]}
+        assert any(p.count("-") == 1 for p in places)
     for b in provinces:
         assert b["places"][0].count("-") == 1
         assert all(p.startswith(b["places"][0]) for p in b["places"])

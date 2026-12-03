@@ -1,4 +1,4 @@
-"""Active zones in the joint block; the others from an all-zones forecast."""
+"""Active zones join the joint block; the others take their province's."""
 
 import dataclasses
 
@@ -8,11 +8,13 @@ import pytest
 pytest.importorskip("jax")
 
 from nowcastfoundation.forecaster import (
+    BLOCK_LIMIT_ENV,
     FoundationModel,
     HubTriangle,
     active_places,
     active_views,
     active_zone_rule,
+    block_views,
 )
 
 PLACES = ("CD", "CD-AA", "CD-BB", "CD-AA-01", "CD-AA-02", "CD-BB-01")
@@ -85,7 +87,16 @@ def test_the_rule_is_read_from_the_finetune_config(tmp_path):
     assert active_zone_rule(path) == (None, 8, 4)
 
 
-def test_the_model_cuts_by_activity_when_configured():
+def test_the_most_active_zones_are_kept_when_capped():
+    # Zone 1 has 42 cases in 8 weeks, zone 3 has 28 (with a recent one).
+    tri = _tri([1.0, 1.0, 1.0], [0.5, 0.0, 0.0])
+    tri.final[5, 60] = 1.0
+    assert active_places(PLACES, tri, 20, 8, 4, "daily", most=1) == {"CD-AA-01"}
+    assert active_places(PLACES, tri, 20, 8, 4, "daily", most=0) == set()
+
+
+def test_the_model_splits_by_activity_with_or_without_a_limit():
+    # A place is a count row, a 7-day row and 3 lag series: 5 series.
     model = FoundationModel(
         name="m",
         source="daily",
@@ -95,9 +106,25 @@ def test_the_model_cuts_by_activity_when_configured():
         active_zone_recent_weeks=4,
     )
     tri = _tri([1.0, 1.0, 0.0], [0.5, 0.0, 0.5])
-    assert model._views(PLACES, tri) == active_views(PLACES, {"CD-AA-01"}, None)
-    off = dataclasses.replace(model, active_zone_cases=None)
-    assert off._views(PLACES, tri) == [(PLACES, PLACES)]
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv(BLOCK_LIMIT_ENV, raising=False)
+        # No limit: the joint block of the tops and every active zone, and
+        # the province blocks, always.
+        assert model._views(PLACES, tri) == active_views(
+            PLACES, {"CD-AA-01"}, None
+        )
+        # With no rule and no limit: one block.
+        off = dataclasses.replace(model, active_zone_cases=None)
+        assert off._views(PLACES, tri) == [(PLACES, PLACES)]
+    # A limit with room for the tops and one zone.
+    over = dataclasses.replace(model, block_limit=5 * 4)
+    assert over._views(PLACES, tri) == active_views(PLACES, {"CD-AA-01"}, 4)
+    # Room for the tops alone: no active zone joins them.
+    tight = dataclasses.replace(model, block_limit=5 * 3)
+    assert tight._views(PLACES, tri) == active_views(PLACES, set(), 3)
+    # With no rule, training's views over the limit.
+    off = dataclasses.replace(over, active_zone_cases=None)
+    assert off._views(PLACES, tri) == block_views(PLACES, 4)
 
 
 @pytest.mark.parametrize(
