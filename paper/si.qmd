@@ -462,7 +462,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count, in training as at forecast time.
-- The same limit applies at forecast time, so the Ebola block is cut into views as in training (Ebola forecast layout).
+- The same limit applies at forecast time, so the Ebola block is split into the active and by-province forecasts, each cut into views as in training (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step whose series exceed 733 recomputes its activations in the backward pass rather than storing them, which changes memory and speed but not the trained model.
 - Group attention across a block's series runs a few time steps at a time, each recomputed in the backward pass, which changes memory and speed but not the trained model.
@@ -499,7 +499,7 @@ Training targets on any day a validation target covers, with the 6 days before e
 Each date was laid out as two blocks, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
-Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as one block of the country, its provinces and their zones, cut into views over the block limit.
+Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as one block of the country, its provinces and their zones, or over the block limit as the joint block of the country, its provinces and the active zones, and one block per province.
 Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease cases from May 2014 to September 2015 collated by @Fang2016 and previously used to estimate delay distributions [@Park2024].
 A copy of the line list is included in the repository with its licence and citation [@abbott_bdbv_hub_modelling_2026].
@@ -856,13 +856,15 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 
 - Each nowcast date is one block of the country, its 26 provinces and their 519 health zones (Methods, *Case study 2*).
 - Each place has a count row, a 7-day row and 43 lag series (lags 0 to 42 days), 45 series in all, so the block holds 24,570 series.
-- This is far over the block limit of 1,000 series, so the block is cut into views as a simulated system is (Fitting in GPU memory).
-- The country and its provinces hold 1,215 series, so the country is a view of its own.
-- A fine-tuned checkpoint forecasts with the block limit it was trained with, so with a limit of 1,215 series or more the country and its provinces share one view.
-- Each province with up to 21 of its zones is a view, and a province with more zones has several, 35 province views in all.
-- The country's view forecasts the country, each province's first view forecasts the province, and each view forecasts its zones, so every place is forecast once.
-- The complete layout has 2 series a place, 1,092 in all, so its views are the country with its provinces and each province with all its zones.
-- We report for each round the views, their sizes, their memory and their run times.
+- A block within the block limit is forecast as one block.
+- This block is far over the block limit of 1,000 series, so it is split into the active and by-province forecasts given in the main text (Methods, *Case study 2*).
+- The joint block takes only the most active zones that fit within the limit, by cases in the last 8 weeks.
+- The country and its provinces alone hold 1,215 series, so at a limit of 1,000 no active zone fits, and the joint block is cut into views as a simulated system is: the country alone, and the country with up to 21 provinces (Fitting in GPU memory).
+- A fine-tuned checkpoint forecasts with the block limit it was trained with, so active zones join the joint block only at a limit above 1,215 series, 45 series for each zone.
+- Each province's block of the province and all its zones is cut into views of the province with up to 21 zones, 35 views in all.
+- The complete layout has 2 series a place, 1,092 in all, so at a limit of 1,000 its joint block holds the country, the provinces and every active zone, 27 on the release of 22 November 2026.
+- The threshold and both windows are set in the workflow configuration.
+- We report for each round the number of active zones, the block sizes, their memory and their run times.
 
 ### Correlated trajectories
 
@@ -1222,6 +1224,9 @@ German nowcast hub scores by target and level, with WIS, coverage and the number
 
 ### Ebola hub submissions
 
+- Active zones have forecasts from both the active and the by-province blocks.
+- We compare their scores pairwise on the same zones and weeks, as WIS on natural and log scales by horizon.
+- This shows what the active block adds for a zone over its province's block.
 - The hub model `seabbs-renewal` (Renewal model) scored [X] against the other hub submissions, and submitted `renewalbvd` in [X] of [X] rounds.
 - The hub model `seabbs-foundation` (Fine-tuned (submitted)), first submitted to the round of 5 December 2026, scored [X] against the other hub submissions over [X] rounds.
 

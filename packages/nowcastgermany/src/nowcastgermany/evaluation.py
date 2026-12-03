@@ -490,7 +490,10 @@ def _german(model: ForecastModel) -> ForecastModel:
     A Chronos-2 model cuts the German joint block by training's views
     alone (`block_views`), never by the Ebola active-zone rule.
     """
-    if isinstance(model, FoundationModel):
+    if (
+        isinstance(model, FoundationModel)
+        and getattr(model, "active_zone_cases", None) is not None
+    ):
         return replace(model, active_zone_cases=None)
     return model
 

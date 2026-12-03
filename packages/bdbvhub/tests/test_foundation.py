@@ -1389,16 +1389,19 @@ def test_block_sizes_report_each_view_s_places_and_series(
         "lag_series",
         "series",
     ]
-    top = sizes.loc[sizes["part"] == "top"].iloc[0]
-    assert top["places"] == 1 + len(task.locations)
-    assert top["target_rows"] == 2 * top["places"]
-    assert top["lag_series"] == lags * top["places"]
-    assert top["series"] == top["target_rows"] + top["lag_series"]
-    subtrees = sizes.loc[sizes["part"] == "subtree"]
-    assert subtrees["forecasts"].sum() == len(_zones(task))
+    joint = sizes.loc[sizes["part"] == "joint"]
+    # The country and provinces in the joint view(s), every zone once.
+    assert joint["forecasts"].sum() == 1 + len(task.locations)
+    first = joint.iloc[0]
+    assert first["target_rows"] == 2 * first["places"]
+    assert first["lag_series"] == lags * first["places"]
+    assert first["series"] == first["target_rows"] + first["lag_series"]
+    assert sizes["forecasts"].sum() == 1 + len(task.locations) + len(
+        _zones(task)
+    )
     assert (sizes["series"] <= model.block_limit).all()
     whole = dataclasses.replace(model, block_limit=10**6).block_sizes(task)
-    assert list(whole["part"]) == ["whole"]
+    assert len(whole) == 1
 
 
 def test_a_sampler_s_parts_are_put_back_together_by_view(
