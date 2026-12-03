@@ -544,11 +544,19 @@ def draw_values(
     v["place_rho"] = ds("place_rho")
     v["place_sd"] = ds("place_sd")
     v["place_lags"] = [0, *vec(dc("place_lag_days", n_p - 1))]
-    # Places within 2 to 6 regions (four or more places), each region
-    # sharing an R deviation under `nested` place R.
-    k = int(rng.integers(2, min(6, n_p // 2) + 1)) if n_p >= 4 else 1
-    region = np.empty(n_p, dtype=int)
-    region[rng.permutation(n_p)] = 1 + np.arange(n_p) % k
+    # Places in regions (`regions`): with four or more places, all in one
+    # region or in 2 to the grid's most, of uneven sizes (each region a
+    # place, the rest shared by a flat Dirichlet draw), as provinces are;
+    # with fewer, one region. Under `nested` place R a region shares an R
+    # deviation; under the other levels it shares only its total.
+    several = n_p >= 4 and design["regions"] == "several"
+    k = (
+        int(rng.integers(2, min(grid["regions"], n_p // 2) + 1))
+        if several
+        else 1
+    )
+    sizes = 1 + rng.multinomial(n_p - k, rng.dirichlet(np.ones(k)))
+    region = np.repeat(np.arange(1, k + 1), sizes)[rng.permutation(n_p)]
     v["n_regions"] = k
     v["place_region"] = vec(region)
     v["late_at"] = ds("late_at")

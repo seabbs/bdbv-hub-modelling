@@ -388,7 +388,9 @@ def main() -> None:
     # truth delay (`packages/nowcastgermany/config/germany.toml`
     # `nowcast.first_date`, `truth.delay`).
     parser.add_argument("--realdata", action="store_true")
-    parser.add_argument("--block-limit", type=int, default=rt.BLOCK_LIMIT)
+    parser.add_argument(
+        "--block-limit", type=rt.block_limit, default=rt.BLOCK_LIMIT
+    )
     parser.add_argument("--first-date")
     parser.add_argument("--truth-delay", type=int)
     parser.add_argument("--workers", type=int, default=4)

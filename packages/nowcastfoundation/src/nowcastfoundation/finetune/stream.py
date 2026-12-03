@@ -44,7 +44,7 @@ import subprocess
 import time
 import zlib
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import Executor, Future, ProcessPoolExecutor
+from concurrent.futures import Executor, Future, ProcessPoolExecutor, wait
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
@@ -407,7 +407,7 @@ def quiet_settings(min_cases: int | None) -> dict[str, Any]:
             f"blocks with fewer than {min_cases} cases reported across "
             f"their places in the {ft.QUIET_WINDOW_DAYS} days up to the "
             "cut-off, from what is known at it, each step counted once at "
-            "its latest report, at the block's finest level"
+            "its latest report, at the block's busiest level"
         )
     }
 
@@ -741,6 +741,8 @@ def cut(
             dict[str, pd.DataFrame],
             dict(tuple(by[simulation].groupby("outbreak"))),
         )
+        # One set of regions a simulation, the same in every draw and pass.
+        nest = ft.simulation_regions(row)
         rng = np.random.default_rng([seed, zlib.crc32(simulation.encode())])
         candidates = snapshots(sorted(draws), rng, DRAWS_PER_PASS, SUBSET_SEED)
         k = min(per_simulation, len(candidates))
@@ -759,6 +761,7 @@ def cut(
                 weeks,
                 picks=picks,
                 empty=empty,
+                place_regions=nest,
             )
             out.extend((outbreak, block) for block in blocks)
     return out
@@ -833,15 +836,14 @@ def cut_in_workers(
     ids: list[str],
     seed: int,
     per_simulation: int,
-    parts: int,
 ) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
-    """Return `cut` of the simulations `ids`, in `parts` run by `pool`.
+    """Return `cut` of the simulations `ids`, one task each run by `pool`.
 
-    Each simulation's blocks are seeded by it alone, so the parts, joined
+    Each simulation's blocks are seeded by it alone, so the tasks, joined
     in order, are the blocks `cut` gives for all of them at once. Without
-    a pool the parts run here.
+    a pool the tasks run here.
     """
-    return _join(submit_cut(pool, sim_dir, ids, seed, per_simulation, parts))
+    return _join(submit_cut(pool, sim_dir, ids, seed, per_simulation))
 
 
 def submit_cut(
@@ -850,13 +852,15 @@ def submit_cut(
     ids: list[str],
     seed: int,
     per_simulation: int,
-    parts: int,
 ) -> list[Future[Any]]:
-    """Start cutting the simulations `ids` in `parts` (`cut_in_workers`)."""
-    split = np.array_split(np.arange(len(ids)), max(1, min(parts, len(ids))))
+    """Start cutting each of the simulations `ids` (`cut_in_workers`).
+
+    One task a simulation, so the workers take the next as each finishes
+    and one large simulation holds up no others.
+    """
     futures = []
-    for part in split:
-        args = (sim_dir, [ids[i] for i in part], seed, per_simulation)
+    for simulation in ids:
+        args = (sim_dir, [simulation], seed, per_simulation)
         if pool is None:
             future: Future[Any] = Future()
             future.set_result(_cut_part(*args))
@@ -868,8 +872,19 @@ def submit_cut(
 
 def _join(
     futures: list[Future[Any]],
+    progress: Callable[[int, int], None] | None = None,
+    every: float = 60.0,
 ) -> tuple[list[tuple[str, dict[str, Any]]], list[str]]:
-    """Return the blocks and empty blocks of cut parts, in order."""
+    """Return the blocks and empty blocks of cut parts, in order.
+
+    While they run, `progress(done, total)` is called every `every`
+    seconds, so the trainer's status shows the cut going on.
+    """
+    if progress is not None:
+        left = set(futures)
+        while left:
+            progress(len(futures) - len(left), len(futures))
+            _, left = wait(left, timeout=every)
     pairs: list[tuple[str, dict[str, Any]]] = []
     empty: list[str] = []
     for future in futures:
@@ -877,6 +892,51 @@ def _join(
         pairs.extend(part)
         empty.extend(skipped)
     return pairs, empty
+
+
+def save_ahead(
+    ahead: dict[tuple[str, ...], list[Future[Any]]],
+    saved: set[tuple[str, ...]],
+    save: Callable[[tuple[str, ...], list[Any], list[str]], None],
+) -> set[tuple[str, ...]]:
+    """Save each cut-ahead chunk whose cut is done; return those saved."""
+    out = set(saved)
+    for ids, futures in ahead.items():
+        if ids not in out and all(f.done() for f in futures):
+            save(ids, *_join(futures))
+            out.add(ids)
+    return out
+
+
+def write_whole(path: Path, text: str) -> None:
+    """Write `text` to `path` through a temporary file, so it is whole."""
+    tmp = path.with_name(f".{path.name}.tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+
+
+SKIPPED_WARN = 0.01
+"""Share of steps skipped for a non-finite gradient past which the
+trainer warns (`record_skipped`)."""
+
+
+def record_skipped(
+    history: list[dict[str, Any]], step: int, loss: float, blocks: list[str]
+) -> int:
+    """Add a skipped step and its blocks to `history`; return the count.
+
+    A step is skipped when its loss is finite but a gradient is not: the
+    fp16 scaler halves and the batch is not trained on (`finite_step`).
+    """
+    history.append(
+        {"step": step, "skipped": float(loss), "skipped_blocks": blocks}
+    )
+    return skipped_steps(history)
+
+
+def skipped_steps(history: list[dict[str, Any]]) -> int:
+    """Return how many steps in `history` were skipped (`record_skipped`)."""
+    return sum("skipped" in entry for entry in history)
 
 
 def forward(
@@ -1094,8 +1154,8 @@ def tensors(block: dict[str, Any]) -> dict[str, Any]:
 def checkpoint_large_batches(above: int | None) -> None:
     """Recompute encoder activations in backward for large batches.
 
-    Chronos-2's group attention runs over every series of a batch, so its
-    memory grows with their square. Above `above` series, if given, each
+    A step's activations grow with its series and tokens. Above `above`
+    series, if given, each
     encoder block is checkpointed (`torch.utils.checkpoint`), and every
     encoder block is while `recompute_every_block` is open.
     """
@@ -1130,67 +1190,66 @@ def attach_attention(
     model: Any,
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
+    settings: Any = None,
 ) -> None:
-    """Attach the series bias, or chunk group attention without it."""
+    """Run the group attention from per-series tables, with the bias if on.
+
+    `group_attention.install` with `settings` (by default the
+    environment's), then the series bias if `bias`. Either way the
+    outputs and gradients are those of the dense group mask.
+    """
+    from nowcastfoundation import group_attention
+
+    group_attention.install(model, settings)
     if bias:
         series_bias.attach(model, pairs)
-    else:
-        chunk_group_attention(model)
 
 
-def chunk_group_attention(model: Any) -> None:
-    """Run a model's group attention in time chunks while training.
+def attention_settings(args: Any) -> Any:
+    """Return the trainer's group attention settings from its arguments.
 
-    Chunks of `series_bias.CHUNK_ELEMENTS`, as `series_bias.attach` runs
-    for a model with the bias. Every chunk is recomputed in backward, so
-    backward holds one chunk's scores at a time, at the cost of one more
-    forward pass inside a block that is itself recomputed. The outputs
-    and gradients are the same.
+    The kernel, chunk and margin (`--attention`, `--attention-chunk`,
+    `--attention-margin`), and above `--checkpoint-above` series the
+    group attention layers recompute in backward.
     """
-    from chronos.chronos2.layers import AttentionOutput, GroupSelfAttention
+    from nowcastfoundation import group_attention
 
-    heads = model.config.num_heads
-    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
+    return group_attention.Settings(
+        kernel=args.attention,
+        chunk=args.attention_chunk,
+        margin=args.attention_margin,
+        recompute_above=args.checkpoint_above,
+    )
 
-    def wrap(attention: Any) -> Callable[..., Any]:
-        forward = attention.forward
 
-        def chunked(
-            hidden_states: Any, mask: Any, *args: Any, **kwargs: Any
-        ) -> Any:
-            import torch
-            from torch.utils.checkpoint import checkpoint
+def attention_options(parser: argparse.ArgumentParser) -> None:
+    """Add the group attention options (`group_attention.Settings`).
 
-            steps, rows = hidden_states.shape[0], hidden_states.shape[1]
-            size = max(1, series_bias.CHUNK_ELEMENTS // (heads * rows * rows))
-            if size >= steps or not torch.is_grad_enabled():
-                return forward(hidden_states, mask, *args, **kwargs)
+    Each defaults to its environment variable, else the workflow's
+    `finetune.attention`, `finetune.attention_chunk` and
+    `finetune.attention_margin`. Memory and speed only: the outputs are
+    the same.
+    """
+    from nowcastfoundation import group_attention
 
-            def run(hidden: Any, chunk: Any) -> Any:
-                return forward(hidden, chunk, *args, **kwargs)
+    def default(env: str, key: str) -> Any:
+        return os.environ.get(env) or ft.workflow_finetune(key)
 
-            parts = [
-                checkpoint(
-                    run,
-                    hidden_states[t : t + size],
-                    mask[t : t + size] if mask.shape[0] > 1 else mask,
-                    use_reentrant=False,
-                )
-                for t in range(0, steps, size)
-            ]
-            weights = [p.attn_weights for p in parts]
-            return AttentionOutput(
-                hidden_states=torch.cat([p.hidden_states for p in parts]),
-                attn_weights=(
-                    torch.cat(weights) if weights[0] is not None else None
-                ),
-            )
-
-        return chunked
-
-    for group in groups:
-        attention = group.self_attention
-        attention.forward = wrap(attention)
+    parser.add_argument(
+        "--attention",
+        choices=group_attention.KERNELS,
+        default=default(group_attention.KERNEL_ENV, "attention"),
+    )
+    parser.add_argument(
+        "--attention-chunk",
+        type=int,
+        default=default(group_attention.CHUNK_ENV, "attention_chunk"),
+    )
+    parser.add_argument(
+        "--attention-margin",
+        type=float,
+        default=default(group_attention.MARGIN_ENV, "attention_margin"),
+    )
 
 
 @contextmanager
@@ -2713,9 +2772,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
-    # over it is cut into views that fit.
+    # over it is cut into views that fit. `auto` is what the GPU fits
+    # (`finetune.chronos.resolve_block_limit`).
     parser.add_argument(
-        "--block-limit", type=int, default=ft.workflow_finetune("block_limit")
+        "--block-limit",
+        type=ft.block_limit_arg,
+        default=ft.workflow_finetune("block_limit"),
     )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`chronos2.training_precision`): fp32, fp16,
@@ -2741,6 +2803,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=ft.workflow_finetune("checkpoint_above"),
     )
+    # How the group attention runs (`group_attention.Settings`).
+    attention_options(parser)
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     parser.add_argument(
@@ -2989,7 +3053,10 @@ def main(root: Path | None = None) -> None:
     ft.UNIVARIATE_SHARE = args.univariate_share
     ft.LOSS_HORIZON_DAYS = args.loss_horizon_days
     ft.QUIET_MIN_CASES = args.quiet_min_cases
-    ft.BLOCK_LIMIT = args.block_limit
+    ft.BLOCK_LIMIT = ft.resolve_block_limit(
+        args.block_limit, torch_device(args.device)
+    )
+    log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
     ft.CUTS = args.cuts
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
@@ -3065,9 +3132,11 @@ def main(root: Path | None = None) -> None:
     )
 
     def cut_held_out() -> list[dict[str, Any]]:
-        report(stage=f"cutting held-out blocks of {len(held)} outbreaks")
-        held_pairs, empty = cut_in_workers(
-            pool, sim_dir, held, args.seed, k, args.cut_workers
+        what = f"cutting held-out blocks of {len(held)} outbreaks"
+        report(stage=what)
+        held_pairs, empty = _join(
+            submit_cut(pool, sim_dir, held, args.seed, k),
+            lambda i, n: report(stage=f"{what}: {i} of {n} cut"),
         )
         log(f"held-out: {record_views(out, held_pairs, 'held-out')}")
         if line := record_releases(out, held_pairs, "held-out"):
@@ -3119,7 +3188,12 @@ def main(root: Path | None = None) -> None:
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     )
-    attach_attention(pipeline.model, args.series_bias, args.bias_pairs)
+    attach_attention(
+        pipeline.model,
+        args.series_bias,
+        args.bias_pairs,
+        attention_settings(args),
+    )
     lora = lora_config(args.series_bias)
     model = lora_model(pipeline.model, lora)
     model.train()
@@ -3150,8 +3224,8 @@ def main(root: Path | None = None) -> None:
             else {}
         ),
         "block_sampling": (
-            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots x "
-            "2 sources, seeded by the simulation"
+            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
+            "each with a source drawn at its share, seeded by the simulation"
         ),
         "lora": {
             "r": 8,
@@ -3175,7 +3249,7 @@ def main(root: Path | None = None) -> None:
             if args.real_training
             else {}
         ),
-        "lr_decay": "linear to zero over the outbreaks",
+        "lr_decay": f"linear to zero over {args.outbreaks} outbreaks",
         **(
             {"sources": list(ft.SOURCES)}
             if ft.SOURCES != ("weekly", "daily")
@@ -3320,8 +3394,37 @@ def main(root: Path | None = None) -> None:
     ahead: dict[tuple[str, ...], list[Future[Any]]] = {}
 
     saved_ahead: set[tuple[str, ...]] = set()
-    # Chunks found in the block store, which no run cuts again.
+    # Chunks found in the block store, or claimed there by another run
+    # cutting them, which this run does not cut.
     stored: set[tuple[str, ...]] = set()
+    store = args.block_store
+    if store is not None:
+        blockstore.sweep(store)
+
+    def claim(ids: list[str]) -> bool:
+        """Claim the cut of chunk `ids` in the store (always, without one)."""
+        return store is None or blockstore.claim(store, "chunk", chunk_key(ids))
+
+    def drop_ahead() -> None:
+        """Cancel the cut-ahead chunks and end their claims."""
+        for ids, futures in ahead.items():
+            for f in futures:
+                f.cancel()
+            if store is not None and ids not in saved_ahead:
+                blockstore.unclaim(store, "chunk", chunk_key(list(ids)))
+        ahead.clear()
+
+    def save_done_ahead() -> None:
+        """Save each cut-ahead chunk once its cut is done (`save_ahead`)."""
+        saved_ahead.update(
+            save_ahead(
+                ahead,
+                saved_ahead,
+                lambda ids, pairs, empty: save_chunk(
+                    out, chunk_key(list(ids)), pairs, empty, store
+                ),
+            )
+        )
 
     def cut_ahead(after: list[str]) -> None:
         """Start cutting the chunk after outbreaks `after` if it is ready."""
@@ -3331,12 +3434,10 @@ def main(root: Path | None = None) -> None:
         ids = next_chunk(sim_dir, training_seeds(), after, size)
         if ids is None or tuple(ids) in ahead or tuple(ids) in stored:
             return
-        if chunk_stored(args.block_store, chunk_key(ids)):
+        if chunk_stored(store, chunk_key(ids)) or not claim(ids):
             stored.add(tuple(ids))
         else:
-            ahead[tuple(ids)] = submit_cut(
-                pool, sim_dir, ids, args.seed, k, args.cut_workers
-            )
+            ahead[tuple(ids)] = submit_cut(pool, sim_dir, ids, args.seed, k)
 
     real_training: list[dict[str, Any]] = []
     if args.real_training:
@@ -3380,24 +3481,36 @@ def main(root: Path | None = None) -> None:
             time.sleep(POLL)
         split["wait_s"] += time.perf_counter() - tick
         tick = time.perf_counter()
-        report(
-            stage=f"cutting blocks of outbreaks {done + 1}-{hi}",
-            waiting_since=None,
-        )
-        cached = load_chunk(out, chunk_key(chunk), args.block_store)
+        what = f"cutting blocks of outbreaks {done + 1}-{hi}"
+        report(stage=what, waiting_since=None)
+        # Another run that claimed this chunk is cutting it: wait for it
+        # in the store, or take the claim over once that run has exited.
+        cached = load_chunk(out, chunk_key(chunk), store)
+        while (
+            cached is None
+            and tuple(chunk) not in ahead
+            and store is not None
+            and not claim(chunk)
+        ):
+            report(stage=f"waiting for another run's cut of {done + 1}-{hi}")
+            time.sleep(POLL)
+            cached = load_chunk(out, chunk_key(chunk), store)
         if cached is not None:
             ahead.pop(tuple(chunk), None)
             pairs, empty = cached
             log(f"outbreaks {done + 1}-{hi}: saved blocks loaded")
         else:
+            stored.discard(tuple(chunk))
             if tuple(chunk) not in ahead:
-                ahead.clear()
-                cut_ahead(trained)
-            if tuple(chunk) not in ahead:
+                drop_ahead()
                 ahead[tuple(chunk)] = submit_cut(
-                    pool, sim_dir, chunk, args.seed, k, args.cut_workers
+                    pool, sim_dir, chunk, args.seed, k
                 )
-            pairs, empty = _join(ahead.pop(tuple(chunk)))
+
+            def cut_progress(i: int, n: int, what: str = what) -> None:
+                report(stage=f"{what}: {i} of {n} simulations")
+
+            pairs, empty = _join(ahead.pop(tuple(chunk)), cut_progress)
             # Saved too, so a restart within this chunk loads it.
             if tuple(chunk) not in saved_ahead:
                 save_chunk(
@@ -3456,7 +3569,22 @@ def main(root: Path | None = None) -> None:
             if not finite_step(params, optimiser, value, scaler):
                 # The step still counts, so the schedule, the evaluation
                 # steps and consumed.txt keep their step numbers.
-                log(f"step {step + 1}: no update (loss {value})")
+                skipped = record_skipped(
+                    history,
+                    step + 1,
+                    value,
+                    [
+                        f"{pairs[i][0]}:{'+'.join(sorted(set(blocks[i]['levels'])))}"
+                        for i in indices
+                    ],
+                )
+                share = skipped / (step + 1)
+                log(
+                    f"step {step + 1}: no update (loss {value}); "
+                    f"{skipped} skipped, {share:.2%} of steps"
+                    + (" (WARNING: above 1%)" if share > SKIPPED_WARN else "")
+                )
+                report(skipped_steps=skipped, skipped_share=round(share, 4))
             # Batches differ in shape, so cached buffers pile up unless they
             # are freed every step.
             free_memory()
@@ -3481,17 +3609,7 @@ def main(root: Path | None = None) -> None:
             if step % 10 == 0:
                 cut_ahead(trained + chunk)
                 # Save the next chunk once its cut is done, for a restart.
-                for ahead_ids, futures in ahead.items():
-                    if ahead_ids not in saved_ahead and all(
-                        f.done() for f in futures
-                    ):
-                        save_chunk(
-                            out,
-                            chunk_key(ahead_ids),
-                            *_join(futures),
-                            args.block_store,
-                        )
-                        saved_ahead.add(ahead_ids)
+                save_done_ahead()
                 history.append({"step": step, "loss": value})
                 report(
                     stage="training", step=step, outbreaks=done, gpu=memory()
@@ -3629,7 +3747,7 @@ def main(root: Path | None = None) -> None:
                 | {"eval_s": split["eval_s"] + time.perf_counter() - tick},
             )
             settings["wall_seconds"] = wall_seconds(timings, time.time())
-            (where / "settings.json").write_text(json.dumps(settings, indent=1))
+            write_whole(where / "settings.json", json.dumps(settings, indent=1))
             history.append(entry)
             (out / "history.json").write_text(json.dumps(history))
             log(
@@ -3645,6 +3763,19 @@ def main(root: Path | None = None) -> None:
         close_chunk(timings, split, len(plan), time.time())
         snapshot()
         report(stage="training", step=step, outbreaks=done, split=split)
+    # The next chunk, cut ahead past this segment's end, is finished and
+    # kept in the store, so the next segment loads it rather than cutting
+    # it again with the GPU idle.
+    for ahead_ids, futures in ahead.items():
+        if ahead_ids not in saved_ahead:
+            _join(
+                futures,
+                lambda i, n: report(
+                    stage=f"cutting the next chunk ahead: {i} of {n} cut"
+                ),
+            )
+    save_done_ahead()
+    drop_ahead()
     pool.shutdown(cancel_futures=True)
     if done == args.outbreaks:
         # After the final checkpoint, nothing else trains: score each saved

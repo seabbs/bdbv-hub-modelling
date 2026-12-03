@@ -122,8 +122,8 @@ def test_the_hash_follows_the_contents_not_the_paths(tmp_path: Path) -> None:
     "frame",
     [
         pd.DataFrame({"study": ["ebola"], "v": [1]}),
-        pd.DataFrame({"study": ["synthetic"], "location": ["33800-0001"]}),
-        pd.DataFrame({"seed": [33801]}),
+        pd.DataFrame({"study": ["synthetic"], "location": ["35000-0001"]}),
+        pd.DataFrame({"seed": [35001]}),
         pd.DataFrame({"study": ["germany"], "origin_date": ["2022-03-01"]}),
         pd.DataFrame({"study": ["germany"], "origin": ["2022-03-01"]}),
     ],

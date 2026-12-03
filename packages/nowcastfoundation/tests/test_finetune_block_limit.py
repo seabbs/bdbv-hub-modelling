@@ -1,0 +1,116 @@
+"""The block limit follows the training GPU's memory (`block_limit: auto`)."""
+
+import json
+
+import pytest
+
+from nowcastfoundation.finetune import chronos as ft
+
+GB = 1_000_000_000
+
+
+def test_auto_limit_grows_with_memory_and_is_capped():
+    small = ft.auto_block_limit(int(8.36 * GB), cap=100_000)
+    large = ft.auto_block_limit(int(47.7 * GB), cap=100_000)
+    # An 8 GB card fits about 2,000 series at the measured 27 tokens, so
+    # fewer at the longer horizons allowed for; a 48 GB card several
+    # times that.
+    assert 1_200 <= small <= 2_000
+    assert 4_500 <= large <= 7_000
+    assert small % ft.LIMIT_STEP == 0
+    assert large % ft.LIMIT_STEP == 0
+    assert ft.auto_block_limit(int(47.7 * GB), cap=3_000) == 3_000
+
+
+def test_auto_limit_falls_with_tokens():
+    total = int(24 * GB)
+    assert ft.auto_block_limit(total, 100_000, tokens=27) > (
+        ft.auto_block_limit(total, 100_000, tokens=60)
+    )
+
+
+def test_a_number_is_kept_and_auto_reads_the_gpu(monkeypatch):
+    assert ft.resolve_block_limit(800, "cuda", cap=6_000) == 800
+    assert ft.resolve_block_limit(None, "cuda", cap=6_000) is None
+    total = int(8.36 * GB)
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: total)
+    assert ft.resolve_block_limit("auto", "cuda", cap=6_000) == (
+        ft.auto_block_limit(total, 6_000)
+    )
+
+
+def test_auto_without_a_gpu_is_the_cap(monkeypatch):
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: None)
+    assert ft.resolve_block_limit("auto", "cpu", cap=6_000) == 6_000
+
+
+def test_the_gpu_s_memory_is_read_without_torch(monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="8192\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert ft.gpu_memory("cuda:1") == 8192 * 2**20
+    assert calls[0][:3] == ["nvidia-smi", "-i", "1"]
+    assert ft.gpu_memory("cuda") == 8192 * 2**20
+    assert calls[1][:3] == ["nvidia-smi", "-i", "0"]
+
+
+def test_the_workflow_resolves_the_limit_and_caps_it():
+    assert ft.workflow_finetune("block_limit") == "auto"
+    assert int(ft.workflow_finetune("block_limit_cap")) > 0
+
+
+def test_the_command_line_takes_a_number_or_auto():
+    assert ft.block_limit_arg("auto") == "auto"
+    assert ft.block_limit_arg("900") == 900
+    with pytest.raises(ValueError, match="invalid literal"):
+        ft.block_limit_arg("big")
+
+
+def test_a_checkpoint_forecasts_at_its_recorded_limit(tmp_path, monkeypatch):
+    import hashlib
+
+    from nowcastfoundation import forecaster as fc
+
+    monkeypatch.delenv(fc.BLOCK_LIMIT_ENV, raising=False)
+    segment = tmp_path / "n100"
+    adapter = segment / "finetuned-ckpt"
+    adapter.mkdir(parents=True)
+    for name in fc.ADAPTER_FILES:
+        (adapter / name).write_bytes(name.encode())
+    (segment / "settings.json").write_text(
+        json.dumps({"hash": "abc", "block_limit": 1_650})
+    )
+    checkpoint = fc.local_checkpoint(segment)
+    assert checkpoint.sha256 == tuple(
+        (n, hashlib.sha256(n.encode()).hexdigest()) for n in fc.ADAPTER_FILES
+    )
+    model = fc.FoundationModel("ft", "daily", "ragged", checkpoint=checkpoint)
+    assert model.series_limit() == 1_650
+    # An explicit limit still wins; a model without a checkpoint has none.
+    given = fc.FoundationModel(
+        "ft", "daily", "ragged", checkpoint=checkpoint, block_limit=500
+    )
+    assert given.series_limit() == 500
+    assert fc.FoundationModel("zs", "daily", "ragged").series_limit() is None
+
+
+def test_a_checkpoint_without_a_recorded_limit_has_none(tmp_path, monkeypatch):
+    from nowcastfoundation import forecaster as fc
+
+    monkeypatch.delenv(fc.BLOCK_LIMIT_ENV, raising=False)
+    segment = tmp_path / "n100"
+    adapter = segment / "finetuned-ckpt"
+    adapter.mkdir(parents=True)
+    for name in fc.ADAPTER_FILES:
+        (adapter / name).write_bytes(b"x")
+    (segment / "settings.json").write_text(json.dumps({"hash": "abc"}))
+    model = fc.FoundationModel(
+        "ft", "daily", "ragged", checkpoint=fc.local_checkpoint(segment)
+    )
+    assert model.series_limit() is None

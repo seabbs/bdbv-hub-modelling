@@ -125,6 +125,7 @@ With no file, everything runs on this machine with the defaults.
 | `SIMS_FROM` | Where batches come from: `local`, `remote` or `release` | `finetune.sims_from` |
 | `PUBLISH` | Any value stages each checkpoint as it is saved | empty |
 | `DEVICE` | Training device: `auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu` | `auto` |
+| `BLOCK_LIMIT` | Most series in a training block: a number, or `auto`, what the training GPU fits up to `finetune.block_limit_cap`. Recorded in each checkpoint's settings, which its forecasts use | `finetune.block_limit` (`auto`) |
 | `PRECISION` | Forecasting precision. `auto` is fp16 on CUDA before Ampere, bf16 on later CUDA and Apple GPUs, fp32 on CPU | `auto` |
 | `HEADROOM_CORES`, `HEADROOM_GB` | Cores and memory kept free for people | `0` |
 | `CORES`, `MEM_MB` | Set the budget outright instead | empty |
@@ -299,7 +300,7 @@ Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `f
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 
-A run validates on round 33, trains on rounds 34 to 37 and 39 to 44 and tests on round 38 (`grid_rounds`).
+A run validates on round 45, trains on rounds 46 to 49 and 51 to 56 and tests on round 50 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
@@ -368,6 +369,8 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 The trainer claims `finetune.cut_workers` plus one cores.
 Every other job takes its threads from `side_cores`, the budget less `TRAINER_CORES` for each GPU slot.
 Every other job also takes its memory from `side_mem_mb`, the budget less the most any segment under `ROOT` has used (`flowlib.memory.trainer_mb`).
+On a shared machine the launcher (`flowlib.launch`) pins every job, simulation batches included, off the trainer's cores, and Snakemake and the dashboard run there too (`--side`).
+Snakemake runs at nice 10 and every job it starts but the trainer at nice 19, so the trainer runs ahead of them.
 So the next segment starts as soon as the one before is saved, never after other jobs.
 The batches every segment still to train reads rank above every job but the trainer and its hand-offs (`flowlib.compute.NEXT_BATCH_PRIORITY`).
 While one of them is still to simulate, the other side jobs also take their memory from `other_mem_mb`, the side memory less a batch's for each of `SIM_SLOTS`.

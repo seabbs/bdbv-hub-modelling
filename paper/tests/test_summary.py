@@ -162,6 +162,40 @@ def test_the_checkpoint_spec_is_read_beside_its_release_record(
     assert finetuned_spec(segment / "published.json") == "slots-e8a1f5ae338b"
 
 
+def test_the_recipe_is_read_from_the_reported_checkpoint(tmp_path) -> None:
+    from paperpipe.summary import finetuned_recipe
+
+    segment = tmp_path / "n8000"
+    segment.mkdir()
+    (segment / "settings.json").write_text(
+        '{"hash": "h", "block_limit": 1650, "training_precision": '
+        '"fp16 autocast, gradient scaler, fp32 weights"}'
+    )
+    (segment / "published.json").write_text("{}")
+    assert finetuned_recipe(segment / "published.json") == {
+        "block_limit": "1,650",
+        "precision": "fp16",
+    }
+    # fp32 records no precision entry.
+    (segment / "settings.json").write_text('{"hash": "h", "block_limit": 900}')
+    assert finetuned_recipe(segment / "published.json") == {
+        "block_limit": "900",
+        "precision": "fp32",
+    }
+
+
+def test_the_summary_quotes_the_recipe_pending_without_a_run(tmp_path) -> None:
+    path = tmp_path / "results.yml"
+    write_summary(path, "paper", {})
+    assert yaml.safe_load(path.read_text())["results"]["recipe"] == {
+        "block_limit": "pending",
+        "precision": "pending",
+    }
+    recipe = {"block_limit": "1,650", "precision": "bf16"}
+    write_summary(path, "paper", {}, recipe=recipe)
+    assert yaml.safe_load(path.read_text())["results"]["recipe"] == recipe
+
+
 def test_summary_gives_the_training_checkpoints_from_the_config(
     tmp_path,
 ) -> None:
