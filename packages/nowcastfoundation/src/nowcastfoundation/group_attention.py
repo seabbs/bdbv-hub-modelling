@@ -239,7 +239,7 @@ def flex_preferred(device: Any) -> bool:
 
     if not flex_available(device):
         return False
-    return torch.cuda.get_device_capability(device) >= FLEX_CAPABILITY
+    return bool(torch.cuda.get_device_capability(device) >= FLEX_CAPABILITY)
 
 
 def kernel_for(
