@@ -38,7 +38,7 @@ def test_a_cuda_job_takes_a_whole_gpu(device, gpu):
 
 
 def test_the_config_has_no_gpu_mode():
-    assert set(CONFIG["forecast"]) == {"device", "threads"}
+    assert set(CONFIG["forecast"]) == {"device", "threads", "block_limit"}
 
 
 def test_the_env_names_torch_and_jax_devices_and_threads():
