@@ -16,6 +16,7 @@ would fail late on a node:
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
   Slurm lists it with GPUs, and each job's runtime and memory fit;
 - the `score` target's release listing has a gh login;
+- no GitHub token sits where jobs or other users can read it;
 - the dashboards' state can be written and their port is free here.
 
 The checks that read YAML or the Slurm plugin run in the project's
@@ -242,7 +243,7 @@ def check_hub_data(
     if target.is_file():
         return Check("hub data", OK, f"{target}")
     if left is None:
-        token = os.environ.get("GITHUB_TOKEN") or None
+        token = os.environ.get("GITHUB_TOKEN") or _gh_token()
 
         def left() -> int:
             return hubdata.reads_left(token)
@@ -394,6 +395,55 @@ def check_score_target(cfg: Mapping[str, str], logged_in: bool) -> Check:
     )
 
 
+TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
+"""The variables a GitHub token is read from."""
+
+TOKEN_FIX = (
+    "no token is needed (the hub is public; one only lifts GitHub's 60 "
+    "reads an hour). If you want one: a fine-grained token of your own, "
+    "read-only, public repositories only, expiring in 30 to 90 days, "
+    "stored with `gh auth login --with-token` on the login node; never in "
+    "config/local.env, a job script, the profile or the jobs' environment"
+)
+
+
+def check_tokens(
+    cfg: Mapping[str, str],
+    local: Path,
+    environ: Mapping[str, str],
+    home: Path | str | None = None,
+) -> Check:
+    """Check no GitHub token is where jobs or other users can read it.
+
+    On Slurm every job inherits the shell's environment, so a token set
+    there sits in each job's environment on the nodes; one in the local
+    config is read by every job too. A gh login is kept in
+    `~/.config/gh/hosts.yml`, which only its owner should read.
+    """
+    found = []
+    if _slurm(cfg):
+        found += [f"{k} in this shell" for k in TOKENS if environ.get(k)]
+    if local.is_file():
+        keys = {k for k, _ in localconfig.lines_of(local.read_text())}
+        found += [f"{k} in {local.name}" for k in TOKENS if k in keys]
+    if found:
+        return Check(
+            "GitHub token",
+            WARN,
+            f"{', '.join(found)}: every job would carry it",
+            f"unset it (and drop it from {local.name}); {TOKEN_FIX}",
+        )
+    hosts = Path(home or Path.home()) / ".config" / "gh" / "hosts.yml"
+    if hosts.is_file() and hosts.stat().st_mode & 0o077:
+        return Check(
+            "GitHub token",
+            WARN,
+            f"{hosts} (your gh login) can be read by other users",
+            f"chmod 600 {hosts}; chmod go-rwx ~ ~/.config ~/.config/gh",
+        )
+    return Check("GitHub token", OK, "none where jobs or others can read it")
+
+
 def check_dashboard(cfg: Mapping[str, str]) -> list[Check]:
     """Check the dashboards' state can be written and their port is free."""
     root = Path(cfg.get("DASHBOARD_ROOT") or cfg["ROOT"]).expanduser()
@@ -507,6 +557,16 @@ def _sinfo() -> str | None:
     return got.stdout if got.returncode == 0 else None
 
 
+def _gh_token() -> str | None:
+    """Return the gh login's token, as the hub rules read it, or None."""
+    if not shutil.which("gh"):
+        return None
+    got = subprocess.run(
+        ["gh", "auth", "token"], capture_output=True, text=True
+    )
+    return got.stdout.strip() or None
+
+
 def _gh_logged_in() -> bool:
     if not shutil.which("gh"):
         return False
@@ -520,7 +580,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
     path = Path(env.get("LOCAL_CONFIG") or localconfig.default_path())
     first = check_local_config(path, env)
     if first.status == FAIL:
-        return [first]
+        return [first, check_tokens({}, path, env)]
     cfg = localconfig.read(path, env)
     out = [
         first,
@@ -555,6 +615,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
             )
     if "score" in (cfg.get("TARGETS") or "").split():
         out.append(check_score_target(cfg, _gh_logged_in()))
+    out.append(check_tokens(cfg, path, env))
     out += check_dashboard(cfg)
     return out
 
