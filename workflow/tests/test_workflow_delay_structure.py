@@ -419,3 +419,57 @@ def test_the_drawn_ascertainment_structure():
         "asc_counts_slope": "0.2",
     }
     assert ds.drawn_ascertainment({}) == {}
+
+
+def _noisy(seed=3):
+    """Two strata with gaps of whole weeks, revisions and a long tail."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for stratum in ("P01-A1", "P01-A2"):
+        for i in range(140):
+            if 35 <= i < 56:
+                continue
+            ref = START + pd.Timedelta(days=i)
+            for delay in rng.choice(60, size=rng.integers(1, 8)):
+                count = int(rng.integers(-3, 40))
+                out.append(
+                    {
+                        "stratum": stratum,
+                        "ref": ref,
+                        "rep": ref + pd.Timedelta(days=int(delay)),
+                        "count": count,
+                    }
+                )
+    return pd.DataFrame(out)
+
+
+def test_grouped_summaries_match_each_subset_summarised_alone():
+    rows = _noisy()
+    s = ds.structure(rows, ds.sim_parent)
+    rows = rows.assign(delay=(rows["rep"] - rows["ref"]).dt.days)
+    first, last_rep = rows["ref"].min(), rows["rep"].max()
+    horizon = s["horizon"]
+    complete = rows[rows["ref"] <= last_rep - pd.Timedelta(days=horizon)]
+    released = rows[rows["rep"] >= first + pd.Timedelta(days=horizon)]
+    for key, part in (("by_ref", complete), ("by_rel", released)):
+        week = (part[key[3:].replace("rel", "rep")] - first).dt.days // 7
+        weeks = range(int(week.min()), int(week.max()) + 1)
+        assert s[key]["week"] == [
+            (first + pd.Timedelta(weeks=w)).strftime("%Y-%m-%d") for w in weeks
+        ]
+        for k in ("n", "mean", "q10", "q50", "q90"):
+            assert s[key][k] == [ds._summary(part[week == w])[k] for w in weeks]
+    span = (complete["ref"].max() - first).days + 1
+    bins = ((complete["ref"] - first).dt.days * ds.TIME_BINS) // span
+    assert s["time"] == [
+        ds._summary(complete[bins == b])["mean"] for b in range(ds.TIME_BINS)
+    ]
+    wd = [
+        ds._summary(complete[complete["ref"].dt.day_of_week == k])["mean"]
+        for k in range(7)
+    ]
+    centre = float(np.mean([v for v in wd if v is not None]))
+    assert s["dow"]["ref_delay"] == [
+        None if v is None else ds._r(v - centre) for v in wd
+    ]
+    assert any(n == 0 for n in s["by_ref"]["n"])
