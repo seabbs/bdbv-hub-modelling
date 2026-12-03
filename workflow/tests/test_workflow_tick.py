@@ -21,7 +21,7 @@ def ran(tmp_path, monkeypatch):
 
     def watch(cmd, step, _cfg):
         # The machine's budget in `cmd` is read for real.
-        assert cmd[:3] == ["nice", "-n", "19"]
+        assert cmd[:3] == ["nice", "-n", "10"]
         calls.append(step)
         return codes.get(step, 0)
 
