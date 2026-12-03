@@ -100,3 +100,10 @@ def test_skipped_steps_are_counted_with_their_blocks():
         "skipped_blocks": ["s2:national"],
     }
     assert fs.skipped_steps(history) == 2
+
+
+def test_the_settings_hash_the_outbreaks_and_true_rules():
+    text = fs.Path(fs.__file__).read_text()
+    assert "linear to zero over {args.outbreaks} outbreaks" in text
+    assert "finest level" not in text
+    assert "2 sources" not in text
