@@ -25,9 +25,11 @@ def test_a_batch_runs_the_python_simulator_with_no_r(tmp_path):
     assert "JAX_PLATFORMS=cpu" in flat
     for r in ("Rscript", "ENW_LIB", "RSCRIPT"):
         assert r not in flat, r
-    # The whole simulator, the joint model included, must be committed.
-    for folder in simulator.ENGINE:
-        assert folder in flat
+    # The whole simulator, the joint model included, must be committed:
+    # checked where the workflow starts, which has git, and on the node
+    # against that check, with no git (flowlib.codestate).
+    assert f"workflow/flowlib/codestate.py simulator {GRID}" in flat
+    assert "git " not in flat
     assert "nowcastfoundation/r" not in " ".join(simulator.ENGINE)
 
 
