@@ -111,6 +111,7 @@ from paperfigs.style import (
     TRUTH,
     TYPE,
     WIDTH_IN,
+    line_style,
     model_style,
     point_style,
 )
@@ -1808,12 +1809,8 @@ def ours_results(
     y += _BLOCK_HEAD + rows * pitch + block_foot + h_head
     # Relative WIS by horizon: on each scale, a panel per chunk.
     look = {
-        m: {
-            "color": colours[m],
-            "ls": DASHES[styles[m][1]],
-            "lw": 1.1,
-            "zorder": 2 if m == REFERENCE else 3,
-        }
+        m: line_style(m, order)
+        | {"lw": 1.1, "zorder": 2 if m == REFERENCE else 3}
         | {k: v for k, v in point_style(m, order).items() if k != "color"}
         for m in order
     }
@@ -1851,12 +1848,7 @@ def ours_results(
             ax.set_xlabel(f"Horizon ({unit})", fontsize=_TEXT, labelpad=1)
     handles = [
         Line2D(
-            [],
-            [],
-            color=colours[m],
-            ls=DASHES[styles[m][1]],
-            lw=1.6,
-            label=model_label(m, study),
+            [], [], **line_style(m, order), lw=1.6, label=model_label(m, study)
         )
         for m in order
     ]
