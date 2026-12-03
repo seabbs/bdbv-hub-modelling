@@ -1445,7 +1445,7 @@ def test_a_fetched_batch_links_to_its_round_s_files(tmp_path):
         extra=("--allowed-rules", "fetch_batch"),
     )
     assert again.returncode == 0, again.stderr + again.stdout
-    assert "fetch_batch" not in again.stdout
+    assert "Nothing to be done" in again.stdout + again.stderr
     moved = tmp_path / "moved"
     moved.mkdir()
     shutil.move(tmp_path / "rounds", moved / "rounds")
