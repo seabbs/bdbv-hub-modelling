@@ -256,6 +256,23 @@ def finetuned_spec(record: Path | str) -> str:
     return checkpoint_spec(json.loads(settings.read_text()))
 
 
+def finetuned_recipe(record: Path | str) -> dict[str, str]:
+    """Return the block limit and precision the reported checkpoint trained at.
+
+    Both follow the training GPU and are read from the `settings.json`
+    beside the release record (`finetuned_spec`): the block limit as a
+    number of series, the precision as its first word, fp32 when the
+    settings record none.
+    """
+    settings = json.loads(Path(record).with_name("settings.json").read_text())
+    precision = str(settings.get("training_precision", "fp32")).split()[0]
+    limit = settings.get("block_limit")
+    return {
+        "block_limit": PENDING if limit is None else f"{int(limit):,}",
+        "precision": precision,
+    }
+
+
 def training_summary(
     prefixes: Sequence[int], validation: int | None = None
 ) -> dict[str, str]:
@@ -315,6 +332,7 @@ def write_summary(
     prefixes: Sequence[int] = (),
     selections: Mapping[str, Mapping[str, Any]] | None = None,
     validation: int | None = None,
+    recipe: Mapping[str, str] | None = None,
 ) -> None:
     """Write every study's numbers as Quarto metadata under `results`.
 
@@ -330,6 +348,8 @@ def write_summary(
 
     `realdata_after` is the last BDBV release the real-data model trained
     on, quoted by the SI.
+    `recipe` is the reported checkpoint's block limit and precision
+    (`finetuned_recipe`), under `recipe`, pending without one.
     `finetuned` is the fine-tuned checkpoint the `_ft` models loaded, or
     `pending` while the final run has published none.
     A study the run leaves out has no entry: the text quotes its numbers
@@ -351,6 +371,9 @@ def write_summary(
             "finetuned": pin,
             "realdata_after": realdata_after or PENDING,
             "realdata": reported_summary(chosen.get("realdata"), "steps"),
+            "recipe": dict(
+                recipe or {"block_limit": PENDING, "precision": PENDING}
+            ),
             **({"training": training} if training else {}),
             **studies,
         }

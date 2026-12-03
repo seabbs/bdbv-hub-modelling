@@ -387,7 +387,7 @@ $$
 where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablations' runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
 - $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
-- On our GPU the forward pass runs in fp16 autocast with a gradient scaler, while the LoRA and bias weights, their gradients and the loss stay in fp32.
+- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
 - Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
@@ -469,16 +469,17 @@ Each step is filled until it holds 256 series or more, so one large block can ma
 
 We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.
 
-- A block holds at most 1,000 series, the capacity of the smallest GPU that trains, measured with every block's activations recomputed, with a margin.
+- A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count, in training as at forecast time.
-- The same limit applies at forecast time, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
+- The same limit applies at forecast time, read from the checkpoint's settings, so the Ebola by-province forecast is cut into views as in training (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
 - A step whose series exceed 733 recomputes its activations in the backward pass rather than storing them, which changes memory and speed but not the trained model.
 - Group attention across a block's series runs a few time steps at a time, each recomputed in the backward pass, which changes memory and speed but not the trained model.
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
-- A machine with more GPU memory can raise the block limit, which changes the trained model.
+- The block limit and the training precision follow the GPU, so a GPU with more memory cuts fewer views and changes the trained model.
+- Both are recorded in each checkpoint's settings, and every run we compare trained with the same values.
 
 - A table lists the trainer's memory and speed settings at the values the paper run used, read from the workflow configuration.
 - A machine can override them for its own runs, and the table gives the committed defaults.
