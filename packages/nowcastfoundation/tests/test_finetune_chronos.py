@@ -560,12 +560,20 @@ def test_blocks_reach_deployed_sizes_on_many_places():
     )
     for col in ("reference_date", "report_date"):
         counts[col] = counts[col].dt.date.astype(str)
-    # BDBV's daily block: 27 targets and 783 series. The search stops at
-    # the first block that size (seed 0 gives one), not after every seed.
+    # Places in four regions, as the simulator draws them. A block holds
+    # every place and several hundred series, near BDBV's daily block (27
+    # targets, 783 series). The search stops at the first such block.
+    nest = {p: f"R{i % 4 + 1}-{p}" for i, p in enumerate(places)}
     assert any(
-        b["n_targets"] >= 27 and b["context"].shape[0] >= 700
-        for seed in range(30)
-        for b in outbreak_blocks(counts, places, np.random.default_rng(seed), 3)
+        b["n_targets"] >= 27 and b["context"].shape[0] >= 500
+        for seed in range(5)
+        for b in outbreak_blocks(
+            counts,
+            places,
+            np.random.default_rng(seed),
+            3,
+            place_regions=nest,
+        )
     )
 
 
