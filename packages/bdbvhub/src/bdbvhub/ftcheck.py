@@ -176,14 +176,17 @@ def forecast(
 
         tasks = development_tasks(tasks, before)
     tasks = sorted(tasks, key=lambda t: t.vintage)
+    # Only releases with a later one are forecast, so none has an empty
+    # folder.
+    scored = _scored(tasks, target)
     if shard is not None:
-        tasks = tasks[shard[0] :: shard[1]]
+        scored = scored[shard[0] :: shard[1]]
     model = check_model(name, checkpoint)
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     parts = [
         _release_part(out / RELEASES / t.vintage, t, target, model, hub_only)
-        for t in tasks
+        for t in scored
     ]
     if shard is not None:
         return ReleaseForecasts.read(parts)
@@ -219,6 +222,19 @@ def read(folders: Sequence[Path | str]) -> ReleaseForecasts:
     return ReleaseForecasts.read(parts)
 
 
+def _scored(
+    tasks: Sequence[ForecastTask], target: pd.DataFrame
+) -> list[ForecastTask]:
+    """Return the tasks `forecast_releases` forecasts.
+
+    Those of real releases with a later real release, which their
+    forecasts are scored against.
+    """
+    real = target.loc[target["kind"] == "real", "vintage"].astype(str)
+    latest = real.max() if len(real) else ""
+    return [t for t in tasks if t.kind == "real" and str(t.vintage) < latest]
+
+
 RELEASES = "releases"
 """Where a check forecast keeps each release's forecasts as it goes, so a
 restart resumes from the releases written (`_release_part`)."""
@@ -236,10 +252,11 @@ def _release_part(
     Written beside it and moved into place, so a folder there is whole;
     one left by a run that stopped part way is made again. The forecast
     folder is named by its code key (`flowlib.scoring.ft_check_key`), so
-    a kept release is from the same code. With `hub_only`, only the
+    a kept release is from the same code. A folder with no model run
+    holds no forecasts, so it is made again. With `hub_only`, only the
     draws of the hub's places and weeks are kept (`forecast`).
     """
-    if where.is_dir():
+    if where.is_dir() and len(ReleaseForecasts.read([where]).runs):
         return where
     tmp = where.with_name(f".{where.name}.tmp")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -249,5 +266,6 @@ def _release_part(
 
         run = dataclasses.replace(run, samples=hub_weeks(run.samples))
     run.write(tmp)
+    shutil.rmtree(where, ignore_errors=True)
     tmp.rename(where)
     return where
