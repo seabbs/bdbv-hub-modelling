@@ -202,6 +202,12 @@ def report_args(
 GERMANY_UNIT = "germany-days"
 """The German units' cache folder, as `evaluation.checkpoint.GERMANY_UNIT`."""
 
+NOWCAST_CACHE = "baselinenowcast"
+"""The score cache's folder of the baselinenowcast models' nowcasts, which
+every scoring job reads and adds to
+(`nowcastfoundation.forecaster.cached_nowcast`): they do not depend on the
+checkpoint."""
+
 WORKER_MB = 4608
 """The least memory (MB) of each of a German unit's worker processes,
 each holding what one process forecasting a chunk of dates holds: a
@@ -424,10 +430,13 @@ class Scoring:
 
         Through the launcher on a shared machine (`machine.launch_prefix`),
         which pins it to its threads of cores and waits for its memory,
-        and through `machine.CLAIM` for a GPU of its own.
+        and through `machine.CLAIM` for a GPU of its own. Its
+        baselinenowcast models keep their nowcasts in the score cache's
+        `NOWCAST_CACHE` folder.
         """
         env = machine.torch_env(self.local, threads, fc.device)
         env["JAX_PLATFORMS"] = forecast.JAX_PLATFORM[fc.device]
+        env["BASELINENOWCAST_CACHE"] = f"{self.cache}/{NOWCAST_CACHE}"
         claim = f"{machine.CLAIM} " if fc.gpu else ""
         launch = machine.launch_prefix(
             self.local, threads, mem_mb=int(getattr(resources, "mem_mb", 0))
