@@ -374,25 +374,27 @@ def test_a_third_of_sims_jitter_their_delay(grid):
     assert abs(np.mean(on) - 1 / 3) < 0.05
 
 
-def test_places_nest_in_two_to_six_regions(grid):
+def test_places_sit_in_one_or_several_uneven_regions(grid):
     rng = draws.generator(43)
-    seen = set()
+    seen, uneven = set(), 0
     for _ in range(2_000):
         d = draws.draw_design(grid, rng)
         v = draws.draw_values(grid, d, rng)
         n_p, k = int(d["n_places"]), v["n_regions"]
         region = v["place_region"]
         assert len(region) == n_p
-        if n_p < 4:
+        if n_p < 4 or d["regions"] == "one":
             assert k == 1
         else:
-            assert 2 <= k <= min(6, n_p // 2)
+            assert 2 <= k <= min(grid["regions"], n_p // 2)
+        if n_p >= 4:
             seen.add(k)
-        # Every region has a place, and regions are as even as they can be.
+        # Every region has a place; sizes are uneven, as provinces are.
         sizes = np.bincount(region, minlength=k + 1)[1:]
         assert sizes.min() >= 1
-        assert sizes.max() - sizes.min() <= 1
-    assert seen == {2, 3, 4, 5, 6}
+        uneven += int(sizes.max() - sizes.min() > 1)
+    assert seen == {1, 2, 3, 4, 5, 6}
+    assert uneven > 100
 
 
 def test_half_of_sims_draw_a_structured_weekday_pattern(grid):
