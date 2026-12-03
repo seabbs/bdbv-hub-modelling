@@ -284,6 +284,14 @@ def share_side_memory(rules: Iterable[object]) -> None:
             res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
 
 
+def slot_resources(cfg: Mapping[str, str]) -> list[str]:
+    """Return `sim_slots` and `synth_slots` (SIM_SLOTS, SYNTH_SLOTS; 2)."""
+    return [
+        f"sim_slots={cfg.get('SIM_SLOTS') or 2}",
+        f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
+    ]
+
+
 def args(
     cfg: Mapping[str, str],
     cores: int | None = None,
@@ -315,8 +323,7 @@ def args(
         f"mem_mb={got['mem_mb']}",
         *([f"{SIDE_MEM}={mem}"] if mem else []),
         f"gpu={gpu_slots(cfg, path)}",
-        f"sim_slots={cfg.get('SIM_SLOTS') or 2}",
-        f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
+        *slot_resources(cfg),
         "awaiting=1",
     ]
 

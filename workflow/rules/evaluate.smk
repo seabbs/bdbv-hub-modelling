@@ -343,8 +343,7 @@ rule validation_synthetic_base:
     threads: EVALUATION_THREADS
     resources:
         gpu=CHECKPOINT_FORECAST.gpu,
-        # At most SYNTH_SLOTS at once (config/local.env): one can run for
-        # days and holds its cores throughout (#1406).
+        # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
         env=checkpoint_env,
@@ -379,8 +378,7 @@ rule validation_synthetic:
     threads: EVALUATION_THREADS
     resources:
         gpu=CHECKPOINT_FORECAST.gpu,
-        # At most SYNTH_SLOTS at once (config/local.env): one can run for
-        # days and holds its cores throughout (#1406).
+        # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
         env=checkpoint_env,

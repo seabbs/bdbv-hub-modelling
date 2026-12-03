@@ -46,7 +46,7 @@ For example, `task workflow:score -- -n` is a dry run.
 |---|---|
 | `task workflow:all` | Simulate, fine-tune and score. Nothing leaves this machine. |
 | `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
-| `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. |
+| `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
 | `task workflow:finetune-realdata` | Train, score and stage the real-data run. |
 | `task workflow:publish` | Verify and stage each checkpoint locally. |
@@ -334,7 +334,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   A simulated run's held-out loss is on its validation simulations, the real-data run's on its validation dates.
   The paper, the releases and the progress figures use this checkpoint.
   `uv run python -m nowcastfoundation.selection <run>/train --dir` prints its folder.
-- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`.
+- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`. At most `synth_slots` (`SYNTH_SLOTS`) synthetic validations run at once.
   For reporting only. The test round is never read.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).

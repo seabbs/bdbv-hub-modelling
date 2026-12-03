@@ -82,16 +82,17 @@ def test_simulate_runs_every_batch_of_a_round(tmp_path):
 
 
 def test_simulate_makes_the_grid_s_rounds_by_default(tmp_path):
-    # No `rounds` given: every round of the grid, 40 batches each.
+    from flowlib import grids
+
     out = dry_run(tmp_path, "simulate", quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
     ready = {int(m) for m in re.findall(r"rounds/r(\d+)/READY", out.stdout)}
-    assert ready == set(range(33, 45))
+    config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+    assert ready == set(grids.all_rounds(config["grid_rounds"]))
 
 
-def test_at_most_synth_slots_synthetic_validations_at_once(tmp_path):
-    # Each synthetic validation, which can run for days, claims a
-    # `synth_slots` slot (SYNTH_SLOTS in config/local.env).
+def test_each_synthetic_validation_claims_a_synth_slot(tmp_path):
+    # The pool itself is `machine.slot_resources` (SYNTH_SLOTS).
     for n in (250, 500):
         where = tmp_path / "runs" / "finetuned" / "train" / f"n{n}"
         (where / "finetuned-ckpt").mkdir(parents=True)
