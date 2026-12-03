@@ -455,8 +455,8 @@ rule hub_rounds:
 rule ft_check_forecast_shard:
     # Shard `shard` of a check model's releases (`ft_check.shards`).
     # Each folder carries the code key (`ft_check_folders`): the models'
-    # code, the release tasks, the backtest config and the active-zone
-    # rule, so other code makes its own folder and none is reused.
+    # code, the release tasks and the backtest config, so other code
+    # makes its own folder and none is reused.
     input:
         data=rules.hub_data.output,
         # A fine-tuned checkpoint's release, which the forecast fetches.

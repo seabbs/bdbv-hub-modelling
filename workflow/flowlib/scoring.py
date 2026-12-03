@@ -108,9 +108,8 @@ modules it imports (the models, the release tasks), past the data."""
 
 FT_CHECK_FILES = ("packages/nowcastbdbv/config/backtest.toml",)
 """What else the BDBV check's forecasts depend on: the backtest config.
-The active-zone rule in packages/nowcastfoundation/config/finetune.toml
-is keyed by its values (`ft_check_key`), so a new checkpoint pinned there
-reruns only the fine-tuned model."""
+packages/nowcastfoundation/config/finetune.toml is left out, so a new
+checkpoint pinned there reruns only the fine-tuned model."""
 
 
 def ft_check_code() -> list[str]:
@@ -118,24 +117,15 @@ def ft_check_code() -> list[str]:
     return _code([FT_CHECK_ENTRY], FT_CHECK_FILES)
 
 
-def ft_check_key(root: Path | str = ".") -> str:
-    """Return a digest of `ft_check_code` and the active-zone rule.
+def ft_check_key() -> str:
+    """Return a digest of `ft_check_code`.
 
     The check's forecasts read it as a file (`key_file`), so they rerun
-    when it changes, not on a checkout. The rule is read from `root`.
+    when it changes, not on a checkout.
     """
     import hashlib
-    import tomllib
 
-    conf = tomllib.loads(
-        (
-            Path(root) / "packages/nowcastfoundation/config/finetune.toml"
-        ).read_text()
-    )
-    rule = {k: v for k, v in conf.items() if k.startswith("active_zone")}
-    h = hashlib.sha256(_digest(ft_check_code()).encode())
-    h.update(repr(sorted(rule.items())).encode())
-    return h.hexdigest()[:12]
+    return hashlib.sha256(_digest(ft_check_code()).encode()).hexdigest()[:12]
 
 
 EVALUATOR_ENTRY = "nowcastfoundation.finetune.evaluate"

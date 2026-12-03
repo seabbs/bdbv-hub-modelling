@@ -60,9 +60,9 @@ rule realdata_blocks_bdbv:
     log:
         f"{RUN}/logs/real-bdbv.log",
     # Every public BDBV release up to the one in `[realdata_bdbv]`: its
-    # Ebola task laid out as forecast (the joint block of the country,
-    # provinces and active zones, a block per province), truth masked
-    # after `truth_until`.
+    # Ebola task laid out as forecast (one block of the country, its
+    # provinces and their zones, in views over the block limit), truth
+    # masked after `truth_until`.
     wildcard_constraints:
         run=REAL_RUN,
     conda:

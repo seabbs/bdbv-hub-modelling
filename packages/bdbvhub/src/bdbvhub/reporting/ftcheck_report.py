@@ -384,10 +384,9 @@ def write_report(
         ["horizon", "relative_crps"]
     )
     blocks = tables["blocks"]
-    active = (
-        blocks.loc[blocks["part"] == "joint"]
-        .groupby(["model", "origin"])["places"]
-        .sum()
+    views = (
+        blocks.groupby(["model", "origin"])
+        .agg(views=("view", "size"), series=("series", "max"))
         .reset_index()
         if len(blocks)
         else pd.DataFrame()
@@ -474,14 +473,20 @@ def write_report(
         ),
         "</details>",
     ]
-    if len(active):
+    if len(views):
         parts += [
-            "<details><summary>Places in the joint block per round</summary>",
-            "<p class=mut>The country, every province and the active "
-            "zones.</p>",
+            "<details><summary>Views per round</summary>",
+            "<p class=mut>Each round is one block of the country, every "
+            "province and every zone, cut into views over the block "
+            "limit; the largest view's series.</p>",
             html_table(
-                _named(active, names),
-                {"model": "Model", "origin": "Round", "places": "Places"},
+                _named(views, names),
+                {
+                    "model": "Model",
+                    "origin": "Round",
+                    "views": "Views",
+                    "series": "Largest view (series)",
+                },
                 digits=0,
             ),
             "</details>",

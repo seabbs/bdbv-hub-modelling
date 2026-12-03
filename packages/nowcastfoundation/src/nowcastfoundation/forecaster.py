@@ -41,7 +41,7 @@ import tempfile
 import time
 import tomllib
 import urllib.request
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, partial
 from pathlib import Path
@@ -346,32 +346,6 @@ class Checkpoint:
         if self.prefix == FINETUNED_PREFIX:
             return release_tag(self.hash)
         return f"{self.prefix}-{self.hash}"
-
-
-def active_zone_rule(
-    path: Path | str = FINETUNED_CONFIG,
-) -> tuple[int | None, int, int]:
-    """Return the fine-tuned models' active-zone rule (`active_places`).
-
-    `active_zone_cases` missing gives None: every zone in one block.
-    `active_zone_weeks` is 8 and `active_zone_recent_weeks` 4 when
-    missing.
-
-    Parameters
-    ----------
-    path : pathlib.Path or str
-        A TOML file, `packages/nowcastfoundation/config/finetune.toml`.
-
-    Returns
-    -------
-    tuple
-        The cases, the weeks and the recent weeks.
-    """
-    conf = tomllib.loads(Path(path).read_text())
-    cases = conf.get("active_zone_cases")
-    weeks = int(conf.get("active_zone_weeks", 8))
-    recent = int(conf.get("active_zone_recent_weeks", 4))
-    return (None if cases is None else int(cases)), weeks, recent
 
 
 def _passing(err: BaseException) -> bool:
@@ -971,19 +945,16 @@ def _zeroshot(
 ) -> FoundationModel:
     """Build a model with the pretrained weights, or with `checkpoint`.
 
-    It reads the cadence from each task (`FROM_DATA`) and cuts its blocks
-    by the active-zone rule (`active_zone_rule`).
+    It reads the cadence from each task (`FROM_DATA`) and forecasts each
+    task as one block, cut into views over the block limit
+    (`block_views`).
     """
-    cases, weeks, recent = active_zone_rule()
     return FoundationModel(
         name,
         FROM_DATA,
         layout,
         checkpoint,
         baselinenowcast=baselinenowcast,
-        active_zone_cases=cases,
-        active_zone_weeks=weeks,
-        active_zone_recent_weeks=recent,
     )
 
 
@@ -1685,8 +1656,19 @@ def layout_block(
     }
 
 
+BLOCK_LIMIT: Final = 1000
+"""Most series in a block at forecast time: the workflow's
+`finetune.block_limit`, the block capacity training cuts its systems by
+(`finetune.chronos.system_views`)."""
+
 BLOCK_LIMIT_ENV: Final = "CHRONOS_BLOCK_LIMIT"
-"""The environment variable of `FoundationModel.block_limit`."""
+"""The environment variable that sets `FoundationModel.block_limit` in
+place of `BLOCK_LIMIT`, for a machine with more memory."""
+
+
+def _zones(places: Sequence[str]) -> list[str]:
+    """Return the places that are zones of a province in `places`."""
+    return [p for p in places if p.count("-") >= 2 and province_of(p) in places]
 
 
 def block_views(
@@ -1696,34 +1678,37 @@ def block_views(
 
     Each view is its places and the places it forecasts; every place is
     forecast by exactly one view. Within `cap`, the whole block. Over it,
-    as training's `system_views`: the country with its provinces (or, if
-    they do not fit, chunks of provinces under the country, the first
-    forecasting the country) forecasts them, and each province with as
-    many of its zones as fit forecasts those zones. Every place is its own
+    training's `finetune.chronos.system_views`: the top is the country
+    with its provinces, or the country alone if they do not fit, and
+    forecasts its places; each province with as many of its zones as fit
+    forecasts those zones, and its first view forecasts the province when
+    the top does not hold it. A block with no zones is the country alone
+    and the country with as many places as fit. Every place is its own
     series of the task; nothing is summed. `cap` is at least 2.
     """
     places = tuple(places)
     if len(places) <= cap:
         return [(places, places)]
-    step = max(1, cap - 1)
-    zones = [
-        p for p in places if p.count("-") >= 2 and province_of(p) in places
-    ]
+    zones = _zones(places)
     tops = [p for p in places if p not in zones]
-    country, provinces = tops[0], tops[1:]
-    out: list[tuple[tuple[str, ...], tuple[str, ...]]] = []
-    if len(tops) <= cap:
-        out.append((tuple(tops), tuple(tops)))
+    country = tops[0]
+    if zones:
+        top = tuple(tops) if len(tops) <= cap else (country,)
+        trees = [
+            (p, [z for z in zones if province_of(z) == p]) for p in tops[1:]
+        ]
     else:
-        for i in range(0, len(provinces), step):
-            chunk = tuple(provinces[i : i + step])
-            mine = (country, *chunk) if i == 0 else chunk
-            out.append(((country, *chunk), mine))
-    for province in provinces:
-        own = [z for z in zones if province_of(z) == province]
-        for i in range(0, len(own), step):
-            chunk = tuple(own[i : i + step])
-            out.append(((province, *chunk), chunk))
+        top = (country,)
+        trees = [(country, tops[1:])]
+    out: list[tuple[tuple[str, ...], tuple[str, ...]]] = [(top, top)]
+    step = cap - 1
+    for total, members in trees:
+        if not members and total not in top:
+            out.append(((total,), (total,)))
+        for i in range(0, len(members), step):
+            chunk = tuple(members[i : i + step])
+            first = i == 0 and total not in top
+            out.append(((total, *chunk), (total, *chunk) if first else chunk))
     return out
 
 
@@ -1755,72 +1740,6 @@ def _owned(
             out[:, i] = draws[:, j]
             if period:
                 out[:, k + i] = draws[:, len(view) + j]
-    return out
-
-
-def _zones(places: Sequence[str]) -> list[str]:
-    """Return the places that are zones of a province in `places`."""
-    return [p for p in places if p.count("-") >= 2 and province_of(p) in places]
-
-
-def active_places(
-    places: Sequence[str],
-    tri: HubTriangle,
-    cases: int,
-    weeks: int,
-    recent_weeks: int,
-    source: str,
-) -> set[str]:
-    """Return the active zones.
-
-    A zone is active with at least `cases` cases in the last `weeks`
-    weeks and at least one in the last `recent_weeks` weeks (0: no such
-    rule), as reported at the latest release, over the steps that end
-    with its cut-off.
-    """
-    days = step_days(source)
-    end = tri.last + 1
-
-    def total(n_weeks: int) -> np.ndarray:
-        start = max(0, end - -(-n_weeks * 7 // days))
-        return np.nansum(tri.final[:, start:end], axis=1)
-
-    window = total(weeks)
-    lately = total(recent_weeks) if recent_weeks else np.ones(len(places))
-    at = {p: i for i, p in enumerate(places)}
-    return {
-        z
-        for z in _zones(places)
-        if window[at[z]] >= cases and lately[at[z]] >= 1
-    }
-
-
-def active_views(
-    places: Sequence[str], active: Collection[str], cap: int | None
-) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
-    """Return the views of a block whose joint block holds active zones.
-
-    The joint block is the country, every province and the `active`
-    zones (cut into `block_views` over `cap`). Each province has a block
-    of itself and all its zones (cut into chunks of zones under the
-    province over `cap`, as training cuts), which forecasts its zones not
-    in the joint block. Every place is forecast by exactly one view.
-    """
-    places = tuple(places)
-    zones = _zones(places)
-    rest = [z for z in zones if z not in active]
-    if not rest:
-        return block_views(places, cap) if cap else [(places, places)]
-    main = tuple(p for p in places if p not in rest)
-    out = block_views(main, cap) if cap else [(main, main)]
-    step = max(1, cap - 1) if cap else len(zones)
-    for province in dict.fromkeys(province_of(z) for z in zones):
-        own = [z for z in zones if province_of(z) == province]
-        for i in range(0, len(own), step):
-            chunk = tuple(own[i : i + step])
-            mine = tuple(z for z in chunk if z in rest)
-            if mine:
-                out.append(((province, *chunk), mine))
     return out
 
 
@@ -2365,22 +2284,10 @@ class FoundationModel:
         only.
     block_limit : int or None
         Most series in one block Chronos-2 predicts, the machine's block
-        capacity; a task's block over it is cut into views
-        (`block_views`), as training cuts a system over its limit. None
-        (the default) reads `CHRONOS_BLOCK_LIMIT` from the environment,
-        else no limit.
-    active_zone_cases : int or None
-        With a value, the joint block holds the country, every province
-        and the active zones: at least this many cases in the last
-        `active_zone_weeks` weeks and one in the last
-        `active_zone_recent_weeks` (`active_places`). Every other zone
-        takes its forecast from its province's block, the province and
-        all its zones (`active_views`). None (the default): every zone in
-        the joint block.
-    active_zone_weeks : int
-        The weeks to the cut-off `active_zone_cases` counts over.
-    active_zone_recent_weeks : int
-        The weeks to the cut-off an active zone has a case in.
+        capacity. A task is one block of all its places; over the limit
+        it is cut into views (`block_views`), as training cuts a system
+        over its limit. None (the default) reads `CHRONOS_BLOCK_LIMIT`
+        from the environment, else `BLOCK_LIMIT`.
     aggregate : str or None
         The aggregate row each place has, one of the source's `PERIODS`;
         None (the default) takes the source's first.
@@ -2403,9 +2310,6 @@ class FoundationModel:
     )
     block_limit: int | None = None
     baselinenowcast: bool = False
-    active_zone_cases: int | None = None
-    active_zone_weeks: int = 8
-    active_zone_recent_weeks: int = 4
     aggregate: str | None = None
     reads_zones: ClassVar[bool] = True
 
@@ -2430,8 +2334,9 @@ class FoundationModel:
                 and self.aggregate != aggregates("daily")[0]
             ):
                 raise ValueError("baselinenowcast needs the 7-day rows")
-        if self.block_limit is None and os.environ.get(BLOCK_LIMIT_ENV):
-            self.block_limit = int(os.environ[BLOCK_LIMIT_ENV])
+        if self.block_limit is None:
+            env = os.environ.get(BLOCK_LIMIT_ENV)
+            self.block_limit = int(env) if env else BLOCK_LIMIT
 
     @property
     def period(self) -> str | None:
@@ -2792,29 +2697,17 @@ class FoundationModel:
     def _views(
         self, places: Sequence[str], tri: HubTriangle
     ) -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
-        """Return the block's views (`active_views` or `block_views`).
+        """Return the block's views (`block_views`) under `block_limit`.
 
-        With an active-zone rule, `active_views`, else `block_views` under
-        `block_limit`. A place's series are its count row, its aggregate
-        row (`period`) and, for `ragged`, its lag series.
+        A place's series are its count row, its aggregate row (`period`)
+        and, for `ragged`, its lag series, so a view holds at most
+        `block_limit` of them.
         """
         per = 1 + (self.period is not None)
         if self.layout == "ragged":
             per += int(tri.partial.shape[2])
-        cap = max(2, self.block_limit // per) if self.block_limit else None
-        if self.active_zone_cases is not None:
-            active = active_places(
-                places,
-                tri,
-                self.active_zone_cases,
-                self.active_zone_weeks,
-                self.active_zone_recent_weeks,
-                self.source,
-            )
-            return active_views(places, active, cap)
-        if cap is None:
-            return [(tuple(places), tuple(places))]
-        return block_views(places, cap)
+        limit = self.block_limit or BLOCK_LIMIT
+        return block_views(places, max(2, limit // per))
 
     def lag_count(self, task: ForecastTask) -> int:
         """Return the lag count the model gives `task`'s block."""
@@ -2834,11 +2727,11 @@ class FoundationModel:
         Returns
         -------
         pandas.DataFrame
-            One row per view: `view` (its index), `part` (`joint` for the
-            views forecasting the country or a province, else `zones`),
-            `places`,
-            `forecasts` (the places it forecasts), `target_rows` (count and
-            aggregate rows), `lag_series` (for `ragged`) and `series`.
+            One row per view: `view` (its index), `part` (`whole` for a
+            block in one view, else `top` or `subtree`, as `block_views`),
+            `places`, `forecasts` (the places it forecasts),
+            `target_rows` (count and aggregate rows), `lag_series` (for
+            `ragged`) and `series`.
         """
         if (run := self.for_task(task)) is not self:
             return run.block_sizes(task)
@@ -2846,14 +2739,15 @@ class FoundationModel:
         tri = self._triangle(rows, places, weeks[-1])
         lags = int(tri.partial.shape[2]) if self.layout == "ragged" else 0
         per = 1 + (self.period is not None)
-        joint = {p for p in places if p.count("-") < 2}
+        views = self._views(places, tri)
         out = []
-        for i, (view, mine) in enumerate(self._views(places, tri)):
+        for i, (view, mine) in enumerate(views):
             target_rows = per * len(view)
+            part = "whole" if len(views) == 1 else ("subtree", "top")[i == 0]
             out.append(
                 {
                     "view": i,
-                    "part": "joint" if set(mine) & joint else "zones",
+                    "part": part,
                     "places": len(view),
                     "forecasts": len(mine),
                     "target_rows": target_rows,

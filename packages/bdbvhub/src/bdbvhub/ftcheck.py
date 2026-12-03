@@ -4,10 +4,9 @@ Each model forecasts every real release of the hub data that has a later
 one (`nowcasteval.nowcast.forecast_releases`), alone, into its own folder,
 so the reference models are made once and a new fine-tuned checkpoint
 reruns only itself. The Chronos-2 models, zero-shot and fine-tuned alike,
-build the fine-tuned models' layout: one joint block of the country,
-every province and the active zones, and one block per province of the
-province and all its zones (`nowcastfoundation.forecaster.active_views`,
-the rule in `packages/nowcastfoundation/config/finetune.toml`).
+forecast each release as the fine-tuned models do: one block of the
+country, every province and every zone, cut into views over the block
+limit (`nowcastfoundation.forecaster.block_views`).
 
 The report (`bdbvhub.reporting.ftcheck_report`) scores the folders
 together (`score_releases`) and gives each model's pairwise relative
@@ -16,7 +15,7 @@ CRPS, scaled to the reference, overall and by weeks back, with each
 model's forecasts and rounds; each model's calibration by level and
 weeks back (`calibration`: medians against truth and against what was
 already reported, 90% coverage) and the week-to-week roughness of its
-medians against the truth's (`roughness`); the active zones per release;
+medians against the truth's (`roughness`); the views per release;
 and the forecasts with their 50% and 90% intervals. Only the hub's
 weekly targets at its locations are scored.
 
@@ -46,11 +45,7 @@ from nowcasteval.nowcast import (
     ReleaseForecasts,
     forecast_releases,
 )
-from nowcastfoundation.forecaster import (
-    FINETUNED_ENV,
-    FoundationModel,
-    active_zone_rule,
-)
+from nowcastfoundation.forecaster import FINETUNED_ENV, FoundationModel
 from nowcastutils.base import ForecastModel, ForecastTask
 
 __all__ = [
@@ -109,20 +104,11 @@ def check_model(name: str, checkpoint: str | None = None) -> ForecastModel:
     Returns
     -------
     ForecastModel
-        The model; a Chronos-2 model with the active-zone rule.
+        The model, as registered.
     """
     if checkpoint:
         os.environ[FINETUNED_ENV] = checkpoint
-    model = get_model(name)
-    if isinstance(model, FoundationModel):
-        cases, weeks, recent = active_zone_rule()
-        model = dataclasses.replace(
-            model,
-            active_zone_cases=cases,
-            active_zone_weeks=weeks,
-            active_zone_recent_weeks=recent,
-        )
-    return model
+    return get_model(name)
 
 
 def forecast(

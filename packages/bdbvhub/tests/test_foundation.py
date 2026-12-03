@@ -294,11 +294,11 @@ def test_one_block_holds_every_target(source: str, task: ForecastTask) -> None:
     seen: dict[str, tuple] = {}
     for layout in LAYOUTS:
         store: list = []
-        # Every zone in the joint block: no active-zone rule.
+        # A block limit that holds the whole block.
         model = dataclasses.replace(
             _model(BY_LAYOUT[layout], source),
             sample=_recording(store),
-            active_zone_cases=None,
+            block_limit=10**6,
         )
         model.forecast(task)
         groups, horizon = store[0]
@@ -1314,39 +1314,57 @@ def test_a_release_under_the_limit_is_one_block_of_every_place(
     name: str, task: ForecastTask
 ) -> None:
     # The registered model, as the forecasts run it: the country, every
-    # province and every zone in one block, with no second forecast.
+    # province and every zone in one block, with no second forecast, when
+    # the block is within the limit.
+    places = {NATIONAL, *task.locations, *_zones(task)}
+    registered = get_model(name)
+    assert registered.block_limit == BLOCK_LIMIT
+    per = 2 + registered.lag_count(task) * (name == "foundation_zeroshot")
     store: list = []
-    model = dataclasses.replace(get_model(name), sample=_recording(store))
-    assert model.block_limit == BLOCK_LIMIT
+    model = dataclasses.replace(
+        registered, sample=_recording(store), block_limit=per * len(places)
+    )
     model.forecast(task)
     groups, _ = store[0]
     assert len(groups) == 1
-    assert set(groups[0]["places"]) == {
-        NATIONAL,
-        *task.locations,
-        *_zones(task),
-    }
+    assert set(groups[0]["places"]) == places
+    # Room for one place fewer: cut into views that each fit.
+    store.clear()
+    over = dataclasses.replace(model, block_limit=per * (len(places) - 1))
+    over.forecast(task)
+    groups, _ = store[0]
+    assert len(groups) > 1
+    assert all(len(g["places"]) < len(places) for g in groups)
+    assert {p for g in groups for p in g["places"]} == places
 
 
-def test_the_active_zone_rule_forecasts_every_place_once(
+def _cut(model: FoundationModel, task: ForecastTask, places: int):
+    """`model` with a block limit of `places` places of `task`."""
+    per = 2 + model.lag_count(task)
+    return dataclasses.replace(model, block_limit=places * per)
+
+
+def test_views_over_the_limit_forecast_every_place_once(
     task: ForecastTask,
 ) -> None:
     model = get_model("foundation_zeroshot")
     whole_seen: list = []
     split_seen: list = []
     whole = dataclasses.replace(
-        model, sample=_own_last(whole_seen), active_zone_cases=None
+        model, sample=_own_last(whole_seen), block_limit=10**6
     )
+    # Room for the country and its provinces, not their zones.
     split = dataclasses.replace(
-        model, sample=_own_last(split_seen), active_zone_cases=10**9
+        _cut(model, task, 1 + len(task.locations)),
+        sample=_own_last(split_seen),
     )
     a = whole.forecast_both(task)
     b = split.forecast_both(task)
-    # No zone passes the threshold: the joint block is the country and
-    # provinces, and every zone comes from its province's view.
+    # The top is the country and provinces; each province's zones come
+    # from its own views.
     assert len(whole_seen) == 1
     provinces = {province_of(z) for z in _zones(task)}
-    assert len(split_seen) == 1 + len(provinces)
+    assert len(split_seen) >= 1 + len(provinces)
     for x, y in zip(a, b, strict=True):
         cols = list(x.columns[:-1])
         pd.testing.assert_frame_equal(
@@ -1358,9 +1376,8 @@ def test_the_active_zone_rule_forecasts_every_place_once(
 def test_block_sizes_report_each_view_s_places_and_series(
     task: ForecastTask,
 ) -> None:
-    model = dataclasses.replace(
-        get_model("foundation_zeroshot"), active_zone_cases=10**9
-    )
+    model = get_model("foundation_zeroshot")
+    model = _cut(model, task, 1 + len(task.locations))
     sizes = model.block_sizes(task)
     lags = model.lag_count(task)
     assert list(sizes.columns) == [
@@ -1372,13 +1389,16 @@ def test_block_sizes_report_each_view_s_places_and_series(
         "lag_series",
         "series",
     ]
-    joint = sizes.loc[sizes["part"] == "joint"].iloc[0]
-    assert joint["places"] == 1 + len(task.locations)
-    assert joint["target_rows"] == 2 * joint["places"]
-    assert joint["lag_series"] == lags * joint["places"]
-    assert joint["series"] == joint["target_rows"] + joint["lag_series"]
-    zones = sizes.loc[sizes["part"] == "zones"]
-    assert zones["forecasts"].sum() == len(_zones(task))
+    top = sizes.loc[sizes["part"] == "top"].iloc[0]
+    assert top["places"] == 1 + len(task.locations)
+    assert top["target_rows"] == 2 * top["places"]
+    assert top["lag_series"] == lags * top["places"]
+    assert top["series"] == top["target_rows"] + top["lag_series"]
+    subtrees = sizes.loc[sizes["part"] == "subtree"]
+    assert subtrees["forecasts"].sum() == len(_zones(task))
+    assert (sizes["series"] <= model.block_limit).all()
+    whole = dataclasses.replace(model, block_limit=10**6).block_sizes(task)
+    assert list(whole["part"]) == ["whole"]
 
 
 def test_a_sampler_s_parts_are_put_back_together_by_view(
@@ -1394,10 +1414,9 @@ def test_a_sampler_s_parts_are_put_back_together_by_view(
         ]
 
     monkeypatch.setattr(foundation, "chronos_sampler", per_view)
+    weekly = _model("foundation_zeroshot", "weekly")
     model = dataclasses.replace(
-        _model("foundation_zeroshot", "weekly"),
-        active_zone_cases=10**9,
-        coupling="independent",
+        _cut(weekly, task, 1 + len(task.locations)), coupling="independent"
     )
     weekly, _ = model.forecast_both(task)
     assert set(weekly["location"]) >= {"CD", *_zones(task)}
