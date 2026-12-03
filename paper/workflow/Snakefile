@@ -360,10 +360,12 @@ rule ebola_backtest_draws:
         folder=lambda w: os.path.abspath(f"{R}/ebola-backtest"),
         config=EBOLA["config"],
         nowcasts=NOWCAST_CACHE,
+        quantiles=QUANTILE_CACHE,
     shell:
         "exec >{log} 2>&1; mkdir -p {params.folder} && "
         "{params.ft} {params.real} {params.env} "
         "BASELINENOWCAST_CACHE={params.nowcasts} "
+        "CHRONOS_QUANTILE_CACHE={params.quantiles} "
         "{params.backtest} --config {params.config} --samples {params.n} "
         "--models {params.models} "
         "--results {params.folder}/results --output {params.folder}"

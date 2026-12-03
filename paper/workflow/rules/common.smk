@@ -42,6 +42,9 @@ FORECAST = forecast.settings(config, localconfig.read())
 # The folder of the baselinenowcast models' nowcasts, shared with the
 # fine-tuning workflow's scoring jobs (`flowlib.scoring.NOWCAST_CACHE`).
 NOWCAST_CACHE = f"{localconfig.read()['SCORE_CACHE']}/baselinenowcast"
+# The folder of Chronos-2's quantiles of each group, shared the same way
+# (`flowlib.scoring.QUANTILE_CACHE`).
+QUANTILE_CACHE = f"{localconfig.read()['SCORE_CACHE']}/chronos-quantiles"
 
 
 R = FLOW.results

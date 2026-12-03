@@ -232,6 +232,13 @@ every scoring job reads and adds to
 (`nowcastfoundation.forecaster.cached_nowcast`): they do not depend on the
 checkpoint."""
 
+QUANTILE_CACHE = "chronos-quantiles"
+"""The score cache's folder of Chronos-2's quantiles of each group, which
+every forecasting job reads and adds to
+(`nowcastfoundation.forecaster.cached_quantiles`): a release's block is
+predicted once for its own forecast and every later release's coupling,
+across shards, runs and reruns."""
+
 WORKER_MB = 4608
 """The least memory (MB) of each of a German unit's worker processes,
 each holding what one process forecasting a chunk of dates holds: a
@@ -456,11 +463,13 @@ class Scoring:
         which pins it to its threads of cores and waits for its memory,
         and through `machine.CLAIM` for a GPU of its own. Its
         baselinenowcast models keep their nowcasts in the score cache's
-        `NOWCAST_CACHE` folder.
+        `NOWCAST_CACHE` folder, and Chronos-2's quantiles are kept in its
+        `QUANTILE_CACHE` folder.
         """
         env = machine.torch_env(self.local, threads, fc.device)
         env["JAX_PLATFORMS"] = forecast.JAX_PLATFORM[fc.device]
         env["BASELINENOWCAST_CACHE"] = f"{self.cache}/{NOWCAST_CACHE}"
+        env["CHRONOS_QUANTILE_CACHE"] = f"{self.cache}/{QUANTILE_CACHE}"
         claim = f"{machine.CLAIM} " if fc.gpu else ""
         launch = machine.launch_prefix(
             self.local, threads, mem_mb=int(getattr(resources, "mem_mb", 0))

@@ -359,3 +359,87 @@ def test_the_online_coupling_has_earlier_three_day_blocks(aggregation):
     per = 1 if aggregation == "3day_steps" else 2
     for g, _ in collected:
         assert g["target"].shape[0] == per * len(g["places"])
+
+
+class _Pipeline:
+    """Chronos-2's quantiles from each group's own values; counts rows."""
+
+    quantiles = (0.1, 0.25, 0.5, 0.75, 0.9)
+
+    def __init__(self, identity: str | None = "fake") -> None:
+        self.rows = 0
+        if identity is not None:
+            self.cache_identity = identity
+
+    def predict_quantiles(
+        self,
+        inputs,
+        prediction_length,
+        quantile_levels,
+        batch_size=256,  # noqa: ARG002
+    ):
+        import torch
+
+        out = []
+        for g in inputs:
+            target = np.atleast_2d(g["target"])
+            self.rows += target.shape[0]
+            own = np.nan_to_num(target[:, -7:]).mean(axis=1) + 1.0
+            own = own * (1 + 0.01 * np.arange(target.shape[0]))
+            step = 1.0 + 0.1 * np.arange(prediction_length)
+            z = np.asarray(quantile_levels) - 0.5
+            q = own[:, None, None] * step[None, :, None] * (1 + z)[None, None]
+            out.append(torch.tensor(q, dtype=torch.float32))
+        return out, None
+
+
+def test_the_kept_quantiles_give_one_outbreak_s_forecasts_and_couplings(
+    monkeypatch, tmp_path
+):
+    # Daily releases: each origin's coupling forecasts the same blocks at
+    # the earlier releases. Kept, they give every forecast and chosen
+    # coupling of predicting them each time; a rerun predicts none.
+    pytest.importorskip("torch")
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
+
+    aggregation = "weekly_daily_releases"
+    counts = _counts(("P01", "P02"))
+    tasks = synthetic.outbreak_tasks(
+        counts, "9-0001", 3, 20, aggregation=aggregation
+    )
+
+    def run(pipe):
+        monkeypatch.setattr(forecaster, "_chronos", lambda *_: pipe)
+        chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
+        model = synthetic.aggregation_model(chronos, aggregation)
+        fits = []
+        for task in tasks:
+            model.forecast(task)
+            fits.append(model.copula_fit)
+        table = synthetic.evaluate(
+            counts, [model], 3, 20, aggregation=aggregation
+        )
+        return table, fits
+
+    monkeypatch.delenv(forecaster.QUANTILE_CACHE_ENV, raising=False)
+    forecaster.clear_quantiles()
+    every = _Pipeline(identity=None)
+    want, want_fits = run(every)
+    assert not want.empty
+    assert every.rows > 0
+
+    monkeypatch.setenv(forecaster.QUANTILE_CACHE_ENV, str(tmp_path))
+    kept = _Pipeline()
+    got, got_fits = run(kept)
+    assert 0 < kept.rows < every.rows
+    assert got_fits == want_fits
+    pd.testing.assert_frame_equal(got, want)
+
+    forecaster.clear_quantiles()
+    again = _Pipeline()
+    rerun, rerun_fits = run(again)
+    assert again.rows == 0
+    assert rerun_fits == want_fits
+    pd.testing.assert_frame_equal(rerun, want)
+    forecaster.clear_quantiles()
