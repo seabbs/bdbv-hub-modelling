@@ -168,7 +168,7 @@ def test_the_joint_block_has_training_s_block_limit(
     triangle: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Over the limit the block is cut into views, as training cuts it.
-    from nowcastfoundation.finetune import realtasks
+    from nowcastfoundation.finetune.chronos import workflow_finetune
 
     monkeypatch.setattr(foundation, "_chronos", lambda *_: _Pipeline())
     monkeypatch.delenv(foundation.BLOCK_LIMIT_ENV, raising=False)
@@ -183,4 +183,20 @@ def test_the_joint_block_has_training_s_block_limit(
     de.germany_forecasts(
         ["foundation_zeroshot"], triangle, [DATE], 20, 1, horizons=HORIZONS
     )
-    assert limits == [realtasks.BLOCK_LIMIT]
+    assert limits == [workflow_finetune("block_limit")]
+
+
+def test_a_checkpoint_s_forecasts_take_its_training_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.finetune.chronos import workflow_finetune
+
+    (tmp_path / "settings.json").write_text(json.dumps({"block_limit": 700}))
+    monkeypatch.setattr(forecaster, "finetuned_adapter", lambda _c: tmp_path)
+    assert de.training_limit(object()) == 700
+    (tmp_path / "settings.json").write_text(json.dumps({}))
+    assert de.training_limit(object()) == workflow_finetune("block_limit")
+    assert de.training_limit(None) == workflow_finetune("block_limit")
