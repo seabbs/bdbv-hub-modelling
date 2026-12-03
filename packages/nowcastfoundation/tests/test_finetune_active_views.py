@@ -129,4 +129,4 @@ def test_the_share_is_in_the_settings():
     from nowcastfoundation.finetune import stream
 
     assert stream.view_settings(1000, 0.05)["active_view_share"] == 0.05
-    assert ft.workflow_finetune("active_view_share") == 0.05
+    assert ft.workflow_finetune("active_view_share") == 0.4

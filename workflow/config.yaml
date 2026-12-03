@@ -135,7 +135,7 @@ finetune:
   # region or place and the leaves with the most cases in the 28 days to
   # the cut-off, then each region or place with its leaves
   # (finetune.chronos.active_views). The rest are cut by system_views.
-  active_view_share: 0.05
+  active_view_share: 0.4
   sources: null
   univariate_share: 0.2
   # Days after the cut-off a training block's horizon, and so the loss,
