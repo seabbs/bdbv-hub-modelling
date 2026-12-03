@@ -316,6 +316,9 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `train_segment`: one segment on the GPU.
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
   A finished checkpoint is never retrained.
+  Its cut blocks are kept in `<ROOT>/blocks/` (`--block-store`), compressed and keyed by everything the cut depends on.
+  Runs that cut the same simulations with the same settings and code cut each held-out set and chunk once.
+  A run's `train/held-out-blocks.pkl` links there.
 - `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): held-out losses, with `finetune.eval: offload`.
   - The trainer only trains and saves an adapter snapshot at step 0.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.

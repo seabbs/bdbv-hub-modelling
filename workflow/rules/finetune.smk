@@ -152,6 +152,8 @@ rule train_segment:
         note=ft("note"),
         chunk=ft("chunk"),
         cut_workers=lambda wc, threads: max(1, threads - 1),
+        # Cut blocks shared by the runs (finetune.blockstore).
+        block_store=BLOCK_STORE,
         eval_every=ft("eval_every"),
         by_source_every=ft("by_source_every"),
         eval_mode=ft("eval"),
@@ -180,6 +182,7 @@ rule train_segment:
             --univariate-share {params.univariate_share} \
             --note "{params.note}" --chunk {params.chunk} \
             --cut-workers {params.cut_workers} \
+            --block-store {params.block_store} \
             --eval-every {params.eval_every} \
             --by-source-every {params.by_source_every} \
             --eval {params.eval_mode} \
