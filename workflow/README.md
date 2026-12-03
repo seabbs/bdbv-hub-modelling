@@ -513,6 +513,7 @@ It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active 
 The fine-tuning page has sections for status, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
 Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-2's forecasts of a fixed sample of held-out blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
+A mixed-layout block's rows are named by series, daily counts then period totals or rolling sums, and period totals are drawn on period-end days only.
 
 The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `rounds/r<N>/sims/` and each run's `runs/<run>/sims/`.
 It summarises each simulation from its first observation draw, with its grid settings, size, delays and weekly counts.
