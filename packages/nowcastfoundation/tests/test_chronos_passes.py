@@ -7,6 +7,7 @@ import importlib.util
 import numpy as np
 import pytest
 
+from nowcastfoundation import memory
 from nowcastfoundation.backends import chronos2
 
 pytestmark = pytest.mark.skipif(
@@ -34,10 +35,18 @@ def test_the_budget_is_rows_on_the_cpu_and_memory_on_cuda(monkeypatch):
     monkeypatch.setattr(
         chronos2, "device_memory", lambda: (6 * 2**30, 8 * 2**30)
     )
+    monkeypatch.setattr(chronos2, "inference_precision", lambda _d: "fp16")
     rows, tokens = chronos2.pass_budget("cuda")
     assert rows is None
-    spare = 6 * 2**30 - int(chronos2.MEMORY_MARGIN * 8 * 2**30)
-    assert tokens == spare // chronos2.INFERENCE_BYTES
+    assert tokens == memory.forecast_budget(
+        6 * 2**30, 8 * 2**30, chronos2.MEMORY_MARGIN
+    )
+    # About 150,000 series x tokens, some 5,500 series at 27 tokens, as
+    # measured on an 8 GB card with 6 GB free.
+    assert 140_000 < tokens < 170_000
+    # fp32 holds half as many.
+    monkeypatch.setattr(chronos2, "inference_precision", lambda _d: "fp32")
+    assert chronos2.pass_budget("cuda")[1] == tokens // 2
     # CHRONOS_BATCH set on a machine keeps its rows.
     monkeypatch.setenv("CHRONOS_BATCH", "64")
     assert chronos2.pass_budget("cuda") == (64, None)
