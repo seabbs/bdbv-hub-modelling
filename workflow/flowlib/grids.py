@@ -28,6 +28,22 @@ def resolve(ft: dict[str, Any], table: Mapping[str, Any]) -> dict[str, Any]:
     return ft
 
 
+def all_rounds(table: Mapping[str, Any]) -> list[int]:
+    """Return every round of the grid, in order.
+
+    Its training rounds, validation round, test round and top-up round,
+    where set: the rounds the runs that take the grid's rounds read and
+    are scored on.
+    """
+    own = (
+        *table["rounds"],
+        table["validation_round"],
+        table.get("test_round"),
+        table.get("topup_round"),
+    )
+    return sorted(int(r) for r in own if r is not None)
+
+
 def owner(
     round_: int,
     table: Mapping[str, Any],

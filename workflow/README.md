@@ -45,7 +45,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | Task | What it does |
 |---|---|
 | `task workflow:all` | Simulate, fine-tune and score. Nothing leaves this machine. |
-| `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. |
+| `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
 | `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
 | `task workflow:finetune-realdata` | Train, score and stage the real-data run. |
@@ -120,6 +120,7 @@ With no file, everything runs on this machine with the defaults.
 | `HEADROOM_CORES`, `HEADROOM_GB` | Cores and memory kept free for people | `0` |
 | `CORES`, `MEM_MB` | Set the budget outright instead | empty |
 | `SIM_SLOTS` | Simulation batches at once | 2 |
+| `SYNTH_SLOTS` | Synthetic validations (`validation_synthetic`, `validation_synthetic_base`) at once | 2 |
 | `TRAINER_CORES` | Cores kept for each trainer | 4 |
 | `MIN_FREE_GB`, `MIN_DISK_GB` | Memory and disk a tick needs free | 20, 16 |
 | `SIM_SEEDS` | Seeds this machine simulates (seeds, `first-last` or `r<N>`) | all |

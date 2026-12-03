@@ -3,8 +3,10 @@
 # are in config/local.env (see config/local.env.example), never here.
 # Override any of these with `--config key=value`.
 
-# Simulation rounds to make or read, as round numbers.
-rounds: []
+# Simulation rounds to make or read, as round numbers. Unset (null),
+# every round of the grid: its validation, training and test rounds
+# (`grid_rounds`).
+rounds: null
 
 # Endpoint outputs (nowcastutils.endpoints): checkpoints, the
 # `chronos-main` record, the paper's stored input sets and a locally made

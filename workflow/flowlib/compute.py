@@ -704,6 +704,7 @@ def _profile_args(
         f"gpu={total['gpu']}",
         *(f"gpu_{n}={b['gpu']}" for n, b in budgets.items()),
         f"sim_slots={cfg.get('SIM_SLOTS') or 2}",
+        f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
         "awaiting=1",
     ]
 
