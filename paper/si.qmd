@@ -496,7 +496,7 @@ German blocks were cut at every nowcast date whose truth, four weeks ahead, was 
 Each day's target was its count as reported 40 days later, the German truth delay.
 The last 7 of these dates, 2021-11-27 to 2021-12-03, were the validation set, and the earlier dates, to 2021-11-26, were for training.
 Training targets on any day a validation target covers, with the 6 days before each 7-day sum, were masked out of the loss, so no validation target was trained on.
-Each date was laid out exactly as the German nowcast tasks are forecast, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
+Each date was laid out as two blocks, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
 Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province.
