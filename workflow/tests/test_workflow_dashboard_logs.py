@@ -235,3 +235,54 @@ def test_a_pid_file_says_nothing_about_the_trainer(tmp_path):
     # Only the stream status counts: nothing writes trainer.pid.
     (tmp_path / "trainer.pid").write_text(f"{os.getpid()}\n")
     assert logs.trainer_state(tmp_path) == ("unknown", None)
+
+
+def _stale_status(tmp_path, stage):
+    path = tmp_path / "train" / "stream-status.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"stage": stage}))
+    old = time.time() - 30 * 60
+    os.utime(path, (old, old))
+    return path
+
+
+def test_a_trainer_cutting_blocks_with_a_quiet_status_is_cutting(
+    tmp_path, monkeypatch
+):
+    _stale_status(tmp_path, "cutting blocks of outbreaks 101-200")
+    monkeypatch.setattr(logs, "trainer_pids", lambda _train: [41])
+    monkeypatch.setattr(logs, "child_count", lambda _pid: 3)
+    text, alive = logs.trainer_state(tmp_path)
+    assert alive is True
+    assert text.startswith("cutting")
+    assert "3 cut workers" in text
+    assert "DEAD" not in text
+
+
+def test_a_trainer_whose_process_is_gone_is_dead(tmp_path, monkeypatch):
+    _stale_status(tmp_path, "cutting blocks of outbreaks 101-200")
+    monkeypatch.setattr(logs, "trainer_pids", lambda _train: [])
+    assert logs.trainer_state(tmp_path) == ("DEAD (no trainer process)", False)
+
+
+def test_trainer_pids_match_the_run_s_train_folder(tmp_path):
+    train = tmp_path / "runs" / "finetuned" / "train"
+    proc = tmp_path / "proc"
+    for pid, args in (
+        (11, ["python", "/v/bin/finetune-stream", "/r/sims", str(train)]),
+        (12, ["python", "/v/bin/finetune-stream", "/r/sims", "/other/train"]),
+        (13, ["bash", "-c", f"tee -a {train}/n200.log"]),
+    ):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "cmdline").write_bytes(
+            b"\0".join(a.encode() for a in args) + b"\0"
+        )
+    assert logs.trainer_pids(train, proc) == [11]
+
+
+def test_child_count_reads_parent_pids(tmp_path):
+    proc = tmp_path / "proc"
+    for pid, ppid in ((20, 1), (21, 20), (22, 20), (23, 21)):
+        (proc / str(pid)).mkdir(parents=True)
+        (proc / str(pid) / "stat").write_text(f"{pid} (python3 x) S {ppid} 0 0")
+    assert logs.child_count(20, proc) == 2
