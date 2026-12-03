@@ -293,7 +293,7 @@ def test_one_block_holds_every_target(source: str, task: ForecastTask) -> None:
     seen: dict[str, tuple] = {}
     for layout in LAYOUTS:
         store: list = []
-        # Every zone in the joint block: no active-zone rule.
+        # Every zone in one block: no active-zone rule.
         model = dataclasses.replace(
             _model(BY_LAYOUT[layout], source),
             sample=_recording(store),
@@ -1306,7 +1306,52 @@ def _own_last(seen: list):
     return sample
 
 
-def test_the_active_zone_rule_forecasts_every_place_once(
+@pytest.mark.parametrize(
+    "name", ["foundation_zeroshot", "foundation_zeroshot_complete"]
+)
+def test_a_release_is_the_active_and_province_blocks_with_no_limit(
+    name: str, task: ForecastTask
+) -> None:
+    # The registered model, as the forecasts run it: no block limit, so
+    # the joint block holds the country, every province and every active
+    # zone, and each province's block all its zones.
+    places = {NATIONAL, *task.locations, *_zones(task)}
+    registered = get_model(name)
+    assert registered.block_limit is None
+    store: list = []
+    model = dataclasses.replace(registered, sample=_recording(store))
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv(foundation.BLOCK_LIMIT_ENV, raising=False)
+        assert model.resolved_block_limit() is None
+        model.forecast(task)
+        groups, _ = store[0]
+        assert {NATIONAL, *task.locations} <= set(groups[0]["places"])
+        assert {p for g in groups for p in g["places"]} == places
+        # With no active-zone rule (Germany): one block of every place.
+        store.clear()
+        one = dataclasses.replace(model, active_zone_cases=None)
+        one.forecast(task)
+        groups, _ = store[0]
+        assert len(groups) == 1
+        assert set(groups[0]["places"]) == places
+        # A numeric limit cuts the one block into training's views.
+        per = 2 + one.lag_count(task) * (name == "foundation_zeroshot")
+        store.clear()
+        over = dataclasses.replace(one, block_limit=per * (len(places) - 1))
+        over.forecast(task)
+        groups, _ = store[0]
+        assert len(groups) > 1
+        assert all(len(g["places"]) < len(places) for g in groups)
+        assert {p for g in groups for p in g["places"]} == places
+
+
+def _cut(model: FoundationModel, task: ForecastTask, places: int):
+    """`model` with a block limit of `places` places of `task`."""
+    per = 2 + model.lag_count(task)
+    return dataclasses.replace(model, block_limit=places * per)
+
+
+def test_views_over_the_limit_forecast_every_place_once(
     task: ForecastTask,
 ) -> None:
     model = get_model("foundation_zeroshot")
@@ -1315,16 +1360,18 @@ def test_the_active_zone_rule_forecasts_every_place_once(
     whole = dataclasses.replace(
         model, sample=_own_last(whole_seen), active_zone_cases=None
     )
+    # Room for the country and its provinces, not their zones.
     split = dataclasses.replace(
-        model, sample=_own_last(split_seen), active_zone_cases=10**9
+        _cut(model, task, 1 + len(task.locations)),
+        sample=_own_last(split_seen),
     )
     a = whole.forecast_both(task)
     b = split.forecast_both(task)
-    # No zone passes the threshold: the joint block is the country and
-    # provinces, and every zone comes from its province's view.
+    # The top is the country and provinces; each province's zones come
+    # from its own views.
     assert len(whole_seen) == 1
     provinces = {province_of(z) for z in _zones(task)}
-    assert len(split_seen) == 1 + len(provinces)
+    assert len(split_seen) >= 1 + len(provinces)
     for x, y in zip(a, b, strict=True):
         cols = list(x.columns[:-1])
         pd.testing.assert_frame_equal(
@@ -1336,9 +1383,8 @@ def test_the_active_zone_rule_forecasts_every_place_once(
 def test_block_sizes_report_each_view_s_places_and_series(
     task: ForecastTask,
 ) -> None:
-    model = dataclasses.replace(
-        get_model("foundation_zeroshot"), active_zone_cases=10**9
-    )
+    model = get_model("foundation_zeroshot")
+    model = _cut(model, task, 1 + len(task.locations))
     sizes = model.block_sizes(task)
     lags = model.lag_count(task)
     assert list(sizes.columns) == [
@@ -1350,13 +1396,21 @@ def test_block_sizes_report_each_view_s_places_and_series(
         "lag_series",
         "series",
     ]
-    joint = sizes.loc[sizes["part"] == "joint"].iloc[0]
-    assert joint["places"] == 1 + len(task.locations)
-    assert joint["target_rows"] == 2 * joint["places"]
-    assert joint["lag_series"] == lags * joint["places"]
-    assert joint["series"] == joint["target_rows"] + joint["lag_series"]
-    zones = sizes.loc[sizes["part"] == "zones"]
-    assert zones["forecasts"].sum() == len(_zones(task))
+    joint = sizes.loc[sizes["part"] == "joint"]
+    # The country and provinces in the joint view(s), every zone once.
+    assert joint["forecasts"].sum() == 1 + len(task.locations)
+    first = joint.iloc[0]
+    assert first["target_rows"] == 2 * first["places"]
+    assert first["lag_series"] == lags * first["places"]
+    assert first["series"] == first["target_rows"] + first["lag_series"]
+    assert sizes["forecasts"].sum() == 1 + len(task.locations) + len(
+        _zones(task)
+    )
+    assert (sizes["series"] <= model.block_limit).all()
+    whole = dataclasses.replace(
+        model, block_limit=None, active_zone_cases=None
+    ).block_sizes(task)
+    assert len(whole) == 1
 
 
 def test_a_sampler_s_parts_are_put_back_together_by_view(
@@ -1372,10 +1426,9 @@ def test_a_sampler_s_parts_are_put_back_together_by_view(
         ]
 
     monkeypatch.setattr(foundation, "chronos_sampler", per_view)
+    weekly = _model("foundation_zeroshot", "weekly")
     model = dataclasses.replace(
-        _model("foundation_zeroshot", "weekly"),
-        active_zone_cases=10**9,
-        coupling="independent",
+        _cut(weekly, task, 1 + len(task.locations)), coupling="independent"
     )
     weekly, _ = model.forecast_both(task)
     assert set(weekly["location"]) >= {"CD", *_zones(task)}
