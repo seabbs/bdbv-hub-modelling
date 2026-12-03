@@ -184,6 +184,22 @@ class Training:
             ]
         ]
 
+    def final_settings(self, run: str) -> str:
+        """Return the settings of the run's final checkpoint."""
+        last = self.runs[run].ft["prefixes"][-1]
+        return f"{self.train_dir(run)}/n{last}/settings.json"
+
+    def chain_reference(self, run: str) -> str:
+        """Return the final settings a simulated run is checked against.
+
+        Those of the first simulated run (`flowlib.chain`); "" for that
+        run and for real-data runs.
+        """
+        simulated = [r for r, v in self.runs.items() if not v.real]
+        if self.runs[run].real or not simulated or run == simulated[0]:
+            return ""
+        return self.final_settings(simulated[0])
+
     def selected(self, run: str) -> int | None:
         """Return the run's reported checkpoint, None before it is chosen.
 
