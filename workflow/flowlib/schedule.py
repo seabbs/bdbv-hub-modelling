@@ -31,7 +31,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from flowlib import compute
+from flowlib import compute, machine
 
 TARGETS = (
     "simulate",
@@ -66,15 +66,21 @@ still runs. `finetune` lists its batches itself each time a run plans."""
 
 
 def _snakemake(cfg: Mapping[str, str], targets: list[str]) -> list[str]:
-    """Return the Snakemake run of `targets` on this machine's budget."""
+    """Return the Snakemake run of `targets` on this machine's budget.
+
+    Off the trainer's cores, at nice 10: the jobs it starts run at 19 but
+    the trainer (`flowlib.launch`).
+    """
     return [
         "nice",
         "-n",
-        "19",
+        "10",
         "uv",
         "run",
         "--group",
         "paper",
+        *machine.LAUNCH.split(),
+        "--side",
         "snakemake",
         *targets,
         *compute.args(cfg),

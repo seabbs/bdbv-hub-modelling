@@ -134,10 +134,19 @@ def test_side_processes_pin_to_the_unreserved_cores(monkeypatch):
     monkeypatch.setattr(
         launch.os, "sched_setaffinity", lambda _p, c: pinned.update(c=c)
     )
-    monkeypatch.setattr(launch.os, "execvp", lambda *a: pinned.update(cmd=a[1]))
+
+    def execvp(*a):
+        pinned.update(cmd=a[1])
+        raise SystemExit(0)
+
+    monkeypatch.setattr(launch.os, "execvp", execvp)
+    monkeypatch.setattr(launch.os, "getpriority", lambda *_: 0)
+    monkeypatch.setattr(launch.os, "nice", lambda n: pinned.update(nice=n))
     monkeypatch.delenv("LAUNCH_CPUS", raising=False)
-    launch.main(["--side", "snakemake", "-n"])
+    with pytest.raises(SystemExit):
+        launch.main(["--side", "snakemake", "-n"])
     assert sorted(pinned["c"]) == list(range(12))
+    assert pinned["nice"] == 10
     assert pinned["cmd"][:3] == [
         "env",
         "LAUNCH_CPUS=" + ",".join(str(c) for c in range(16)),

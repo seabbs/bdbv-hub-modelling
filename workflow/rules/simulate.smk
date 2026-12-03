@@ -68,6 +68,9 @@ rule simulate_batch:
         jax_cache=LOCAL["JAX_CACHE"],
         jax_cache_gb=LOCAL["JAX_CACHE_GB"],
         jax_env=simulator.jax_cache_env(LOCAL["JAX_CACHE"]),
+        # Off the trainer's cores, below its priority (flowlib.launch);
+        # sim_slots and the machine's resources decide when it starts.
+        launch=lambda wc: machine.launch_prefix(LOCAL, threads=1),
     shell:
         # The simulator (its code and the grid) must be the committed one,
         # as the manifest records the commit. A retry keeps the first
@@ -88,7 +91,7 @@ rule simulate_batch:
         uv=$(command -v uv)
         TMPDIR="$tmp" ENW_DRAWS={params.draws} JAX_PLATFORMS=cpu {params.jax_env} \
             XLA_FLAGS=--xla_cpu_multi_thread_eigen=false \
-            workflow/scripts/timed.sh \
+            {params.launch}workflow/scripts/timed.sh \
             "$uv" run --frozen python -m nowcastfoundation.simulator \
             {params.grid} {params.batch} {wildcards.seed} {params.sims} >{log} 2>&1
         gzip -t {output.counts}
