@@ -372,7 +372,7 @@ def test_blocks_cut_in_workers_match_blocks_cut_here(tmp_path):
 
     ids = sim_dir(tmp_path)
     here = cut(tmp_path, ids, 1, 6)
-    pairs, empty = cut_in_workers(None, tmp_path, ids, 1, 6, parts=3)
+    pairs, empty = cut_in_workers(None, tmp_path, ids, 1, 6)
     assert [o for o, _ in pairs] == [o for o, _ in here]
     for (_, a), (_, b) in zip(pairs, here, strict=True):
         assert np.array_equal(
@@ -403,7 +403,7 @@ def test_blocks_cut_by_a_process_pool_match(tmp_path):
             finetune_chronos.SOURCES,
         ),
     ) as pool:
-        pairs, _ = cut_in_workers(pool, tmp_path, ids, 1, 6, parts=2)
+        pairs, _ = cut_in_workers(pool, tmp_path, ids, 1, 6)
     assert [o for o, _ in pairs] == [o for o, _ in here]
 
 
@@ -415,7 +415,7 @@ def block_count(monkeypatch):
 
     def count(tmp_path, ids, cuts, pool=None):
         monkeypatch.setattr(finetune_chronos, "CUTS", cuts)
-        pairs, _ = cut_in_workers(pool, tmp_path, ids[:1], 1, 100, parts=1)
+        pairs, _ = cut_in_workers(pool, tmp_path, ids[:1], 1, 100)
         return len(pairs)
 
     return count
