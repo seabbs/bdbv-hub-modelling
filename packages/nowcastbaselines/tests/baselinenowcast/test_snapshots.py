@@ -17,6 +17,8 @@ from nowcastbaselines.baselinenowcast import (
     pair_sums,
     window_pairs,
 )
+from nowcastbaselines.baselinenowcast.delays import Settings, fit_delay
+from nowcastutils.snapshots import SnapshotArrays
 
 
 def test_hub_week_matrix_uses_sunday_to_saturday_weeks() -> None:
@@ -199,6 +201,86 @@ def test_the_delay_is_never_negative() -> None:
     g = log_factors(num, den, [1])
     # Age 1 fell from 5 to 4, which is no removal in the delay.
     np.testing.assert_allclose(g[0], [np.log(2), 0, 0])
+
+
+def test_a_cell_shown_as_0_takes_its_parents_factor() -> None:
+    num = np.array([[[4.0, 4.0]]])
+    den = np.array([[[0.0, 2.0]]])
+    parent = (np.array([[[12.0, 4.0]]]), np.array([[[1.0, 2.0]]]))
+    # Age 0 showed 0 and gained 4, so it has no ratio of its own.
+    np.testing.assert_allclose(log_factors(num, den, [1])[0], [0, np.log(2)])
+    g = log_factors(num, den, [1], parents=[parent])
+    np.testing.assert_allclose(g[0], [np.log(12), np.log(2)])
+
+
+def test_a_cell_skips_a_parent_that_also_shows_0() -> None:
+    num = np.array([[[4.0, 4.0]]])
+    den = np.array([[[0.0, 2.0]]])
+    parent = (np.array([[[5.0, 4.0]]]), np.array([[[0.0, 2.0]]]))
+    root = (np.array([[[9.0, 4.0]]]), np.array([[[3.0, 2.0]]]))
+    g = log_factors(num, den, [1], parents=[parent, root])
+    np.testing.assert_allclose(g[0], [np.log(3), np.log(2)])
+
+
+def test_the_parents_change_nothing_with_no_cell_shown_as_0() -> None:
+    rng = np.random.default_rng(1)
+    den = rng.integers(1, 20, size=(3, 4, 6)).astype(float)
+    num = den + rng.integers(0, 10, size=den.shape)
+    # A cell that shows 0 and gains nothing loses no case either.
+    num[0, :, 5] = den[0, :, 5] = 0.0
+    gaps = [2, 3, 3, 5]
+    parent = (2 * num + 7, num + 1)
+    np.testing.assert_array_equal(
+        log_factors(num, den, gaps, parents=[parent]),
+        log_factors(num, den, gaps),
+    )
+
+
+def _late_after_zero(n_rel: int = 6) -> SnapshotArrays:
+    """Weekly releases of a place whose newest days first show 0.
+
+    The country `CD` is the sum of `CD-A` and `CD-B`.
+    Every onset day of `CD-A` ends at 4 cases: it shows 0 at ages 0 to
+    3, 2 at ages 4 to 6 and all 4 from age 7, so a full week first shows
+    6 of its 28 cases. `CD-B` ends at 8, and shows 1 at ages 0 to 3, 4
+    at ages 4 to 6 and 8 from age 7.
+    """
+    n_day = 7 * (n_rel + 3)
+    cut = 20 + 7 * np.arange(n_rel)
+    age = cut[:, None] - np.arange(n_day)[None, :]
+    a = np.select([age >= 7, age >= 4, age >= 0], [4.0, 2.0, 0.0], 0.0)
+    b = np.select([age >= 7, age >= 4, age >= 0], [8.0, 4.0, 1.0], 0.0)
+    days = pd.date_range("2026-08-02", periods=n_day, freq="D")
+    week = np.arange(n_day) // 7
+    return SnapshotArrays(
+        locations=("CD", "CD-A", "CD-B"),
+        releases=tuple(str(days[c].date()) for c in cut),
+        days=days,
+        counts=np.stack([a + b, a, b]),
+        observed=age >= 0,
+        cut=cut,
+        week=week,
+        week_ends=tuple(str(days[6 + 7 * w].date()) for w in range(n_day // 7)),
+        parent=np.array([-1, 0, 0]),
+    )
+
+
+def test_late_reports_on_days_first_shown_as_0_reach_the_delay() -> None:
+    snap = _late_after_zero()
+    settings = Settings(max_delay=14)
+    fit = fit_delay(snap, len(snap.releases) - 1, settings)
+    assert fit is not None
+    assert fit.source.tolist() == [0, 1, 2]
+    share = 1.0 / growth(fit.g, np.arange(14), 14)
+    # The country shows 1 of 12 at ages 0 to 3, and CD-A, which shows 0
+    # there, takes that share; its own data set ages 4 on.
+    np.testing.assert_allclose(share[0, :4], 1 / 12, rtol=1e-6)
+    np.testing.assert_allclose(share[1, :4], 1 / 12, rtol=1e-6)
+    np.testing.assert_allclose(share[1, 4:7], 0.5, rtol=1e-6)
+    np.testing.assert_allclose(share[1, 7:], 1.0, atol=1e-9)
+    # A full week first shows 6 of its 28 cases, and the delay says
+    # (4 / 12 + 3 / 2) / 7, not the half it says from CD-A's own pairs.
+    np.testing.assert_allclose(share[1, :7].mean(), 11 / 42, rtol=1e-6)
 
 
 def test_fill_row_matches_r_apply_delay_on_zero_rows() -> None:
