@@ -281,13 +281,16 @@ A user can instead fix $D$ for their setting, and both case studies do so.
 
 - **Places and age groups.**
   - We draw how many places and age groups an outbreak has and how they nest, in regions and in places by ages.
+  - Each count is a base plus a negative binomial draw, so most systems are small or medium and a few reach the size of our case studies.
   - Places nest in one to three levels below the country, crossed with age groups.
   - Four or more places sit in regions, and a training block totals its places in the simulation's regions.
   - A fifth of these outbreaks put every place in one region, so its total is the sum of every place.
-  - The rest put places in 2 to 6 regions of uneven sizes, as provinces hold very different numbers of health zones.
+  - The rest put places in 2 to 26 regions of uneven sizes, at most one for every two places, as provinces hold very different numbers of health zones.
   - Each region has at least one place, and the other places are shared by a draw from a flat Dirichlet distribution.
   - Under nested place R(t) the places of a region share an R(t) deviation, and under the other levels a region shares only its total.
-  - Systems range up to several hundred leaves, so systems the size of Germany's 16 states by 6 age groups are common.
+  - Half of the systems have at most 6 leaves, and about one in eight has more than 50.
+  - About 3% are places by ages of at least 12 places and 5 age groups, near Germany's 16 states by 6 age groups.
+  - About 4% are at least 40 places in at least 10 regions, near the Ebola outbreak's health zones in 26 provinces.
   - Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
   - Each layer's settings are shared across strata, partially pooled or independent.
 
