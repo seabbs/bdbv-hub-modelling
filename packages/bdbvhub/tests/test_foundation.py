@@ -27,6 +27,7 @@ from nowcasteval.backtest import BacktestConfig
 from nowcasteval.labels import base_model
 from nowcastfoundation import forecaster as foundation
 from nowcastfoundation.forecaster import (
+    BLOCK_LIMIT,
     LAYOUTS,
     MAX_LAG,
     SOURCES,
@@ -1304,6 +1305,27 @@ def _own_last(seen: list):
         return out
 
     return sample
+
+
+@pytest.mark.parametrize(
+    "name", ["foundation_zeroshot", "foundation_zeroshot_complete"]
+)
+def test_a_release_under_the_limit_is_one_block_of_every_place(
+    name: str, task: ForecastTask
+) -> None:
+    # The registered model, as the forecasts run it: the country, every
+    # province and every zone in one block, with no second forecast.
+    store: list = []
+    model = dataclasses.replace(get_model(name), sample=_recording(store))
+    assert model.block_limit == BLOCK_LIMIT
+    model.forecast(task)
+    groups, _ = store[0]
+    assert len(groups) == 1
+    assert set(groups[0]["places"]) == {
+        NATIONAL,
+        *task.locations,
+        *_zones(task),
+    }
 
 
 def test_the_active_zone_rule_forecasts_every_place_once(
