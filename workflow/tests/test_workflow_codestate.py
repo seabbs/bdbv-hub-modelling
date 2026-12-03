@@ -135,6 +135,26 @@ def test_the_submit_host_always_checks_afresh(repo):
     assert got.commit == _git(repo, "rev-parse", "HEAD")
 
 
+def test_a_controller_job_without_git_takes_the_submitted_state(repo):
+    # `task workflow:submit` reads the state with git on the login node
+    # and submits the controller with it; the controller's node has none.
+    env = codestate.of(repo, "grid.yaml", engine=("sim",)).env()
+
+    def missing(*args, **kwargs):  # noqa: ARG001
+        raise FileNotFoundError("git")
+
+    got = codestate.resolve(
+        main=True, checkout=repo, grid="grid.yaml", environ=env, run=missing
+    )
+    assert got.env() == env
+    assert (
+        codestate.resolve(
+            main=True, checkout=repo, grid="grid.yaml", environ={}, run=missing
+        )
+        is None
+    )
+
+
 def test_a_job_on_another_checkout_checks_its_own(repo, tmp_path_factory):
     env = codestate.of(repo, "grid.yaml", engine=("sim",)).env()
     env[codestate.CHECKOUT] = str(tmp_path_factory.mktemp("other"))

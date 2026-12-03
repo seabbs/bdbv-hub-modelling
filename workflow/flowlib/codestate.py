@@ -151,14 +151,16 @@ def resolve(
     a state left in the environment never stands in for the check. A
     job takes the state the planning run passed for its checkout, and
     checks with git only where none was passed (a worker's own
-    checkout).
+    checkout). A planning run on a node without git (the controller as a
+    Slurm job, `task workflow:submit`) takes the state the submit command
+    read with git just before, as a job does.
     """
     env = os.environ if environ is None else environ
-    if not main:
-        passed = from_env(env, checkout)
-        if passed is not None:
-            return passed
-    return of(checkout, grid, engine=engine, run=run)
+    passed = from_env(env, checkout)
+    if not main and passed is not None:
+        return passed
+    found = of(checkout, grid, engine=engine, run=run)
+    return found if found is not None else passed
 
 
 def check_simulator(
