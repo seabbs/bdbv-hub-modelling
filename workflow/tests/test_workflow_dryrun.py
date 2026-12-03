@@ -403,6 +403,17 @@ def test_the_trainer_claims_the_cores_it_uses(tmp_path):
     assert all(t == (str(workers + 1), str(workers)) for t in trains)
 
 
+def test_every_run_s_trainer_shares_one_block_store(tmp_path):
+    # Runs that cut the same blocks keep one copy of them.
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    stores = re.findall(r"--block-store (\S+)", out.stdout)
+    assert stores
+    (store,) = set(stores)
+    assert store.endswith("/blocks")
+    assert "/runs/" not in store
+
+
 SMALL = {
     **FT,
     "finetune": {
