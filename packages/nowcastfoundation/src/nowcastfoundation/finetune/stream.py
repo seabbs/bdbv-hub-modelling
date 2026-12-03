@@ -742,7 +742,7 @@ def cut(
             dict(tuple(by[simulation].groupby("outbreak"))),
         )
         # One set of regions a simulation, the same in every draw and pass.
-        nest = ft.simulation_regions(row, simulation)
+        nest = ft.simulation_regions(row)
         rng = np.random.default_rng([seed, zlib.crc32(simulation.encode())])
         candidates = snapshots(sorted(draws), rng, DRAWS_PER_PASS, SUBSET_SEED)
         k = min(per_simulation, len(candidates))
