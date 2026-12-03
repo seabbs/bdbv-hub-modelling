@@ -62,9 +62,16 @@ rule fetch_batch:
             rsync -a {params.there}/counts-{wildcards.seed}.csv.gz \
                 {params.there}/settings-{wildcards.seed}.csv {params.sims}/
         else
+            # Into a folder of its own, then moved, so a reader never
+            # sees part of a file.
+            tmp={params.sims}/.fetch-{wildcards.seed}
+            rm -rf "$tmp"
             gh release download {params.tag} -R {params.repo} --clobber \
-                -D {params.sims} -p counts-{wildcards.seed}.csv.gz \
+                -D "$tmp" -p counts-{wildcards.seed}.csv.gz \
                 -p settings-{wildcards.seed}.csv
+            mv "$tmp"/settings-{wildcards.seed}.csv {params.sims}/
+            mv "$tmp"/counts-{wildcards.seed}.csv.gz {params.sims}/
+            rmdir "$tmp"
         fi
         gzip -t {output.counts}
         """
@@ -232,9 +239,15 @@ rule select_checkpoint:
     params:
         train=lambda wc: train_dir(wc.run),
         prefixes=lambda wc: " ".join(str(n) for n in run_of(wc).ft["prefixes"]),
+        final=lambda wc: TRAINING.final_settings(wc.run),
+        chain_ref=lambda wc: TRAINING.chain_reference(wc.run),
     shell:
+        # The run trained on the chain's first run's code and precision,
+        # once that run's final checkpoint is saved (flowlib.chain).
+        "python3 workflow/scripts/check_chain.py {params.final} "
+        "'{params.chain_ref}' > {log} 2>&1 && "
         "uv run python -m nowcastfoundation.selection {params.train} "
-        "{params.prefixes} --out {output} > {log} 2>&1"
+        "{params.prefixes} --out {output} >> {log} 2>&1"
 
 
 rule block_combinations:

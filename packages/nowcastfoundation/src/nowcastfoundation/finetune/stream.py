@@ -412,7 +412,7 @@ def quiet_settings(min_cases: int | None) -> dict[str, Any]:
             f"blocks with fewer than {min_cases} cases reported across "
             f"their places in the {ft.QUIET_WINDOW_DAYS} days up to the "
             "cut-off, from what is known at it, each step counted once at "
-            "its latest report, at the block's finest level"
+            "its latest report, at the block's busiest level"
         )
     }
 
@@ -510,7 +510,24 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
-    """Move a bad batch's files aside, so the driver runs it again."""
+    """Move a bad batch's files aside, so the driver runs it again.
+
+    Raises
+    ------
+    RuntimeError
+        If the batch is linked to its round's files: moving the links
+        would not run it again, so the round's files are named instead.
+    """
+    files = [
+        sim_dir / f"counts-{seed}.csv.gz",
+        sim_dir / f"settings-{seed}.csv",
+    ]
+    linked = [f for f in files if f.is_symlink()]
+    if linked:
+        raise RuntimeError(
+            f"batch {seed} {reason}; it is linked to "
+            + ", ".join(str(f.resolve()) for f in linked)
+        )
     where = sim_dir / "bad" / f"{seed}-{int(time.time())}"
     where.mkdir(parents=True, exist_ok=True)
     for path in (
@@ -527,6 +544,28 @@ def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
 # Outbreaks of each finished batch, by simulation folder and seed.
 _READY: dict[tuple[Path, int], list[str]] = {}
 
+BATCH_TIMEOUT_S = 24 * 3600.0
+"""Seconds the trainer waits for a missing batch before it stops."""
+
+# When the trainer first found each batch missing.
+_WAITING: dict[tuple[Path, int], float] = {}
+
+FAILED = ("Execution halted", "Traceback (most recent call last)")
+"""What a failed batch's log holds: R's or Python's error."""
+
+
+def batch_logs(sim_dir: Path, seed: int) -> list[Path]:
+    """Return where batch `seed`'s log may be.
+
+    The folder's own `logs/`, and those of the round folders its linked
+    batches point to, as a run's folder holds only links.
+    """
+    places = {sim_dir}
+    for link in sim_dir.glob("counts-*.csv.gz"):
+        if link.is_symlink():
+            places.add(link.resolve().parent)
+    return [p / "logs" / f"{seed}.log" for p in sorted(places)]
+
 
 def seed_done(sim_dir: Path, seed: int) -> bool:
     """Return whether a simulation batch has finished and is whole.
@@ -537,16 +576,28 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
     Raises
     ------
     RuntimeError
-        If the batch failed.
+        If the batch failed, or has not come in `BATCH_TIMEOUT_S`.
     """
     if (sim_dir, seed) in _READY:
         return True
     counts = sim_dir / f"counts-{seed}.csv.gz"
     settings = sim_dir / f"settings-{seed}.csv"
     if not (counts.exists() and settings.exists()):
-        log_file = sim_dir / "logs" / f"{seed}.log"
-        if log_file.exists() and "Execution halted" in log_file.read_text():
-            raise RuntimeError(f"simulation batch {seed} failed: {log_file}")
+        for log_file in batch_logs(sim_dir, seed):
+            if log_file.exists() and any(
+                f in log_file.read_text(errors="replace") for f in FAILED
+            ):
+                raise RuntimeError(
+                    f"simulation batch {seed} failed: {log_file}"
+                )
+        since = _WAITING.get((sim_dir, seed))
+        if since is None:
+            _WAITING[sim_dir, seed] = time.time()
+        elif time.time() - since > BATCH_TIMEOUT_S:
+            raise RuntimeError(
+                f"batch {seed} has not come in {BATCH_TIMEOUT_S / 3600:.0f} h"
+                f" ({sim_dir})"
+            )
         return False
     a = set(simulations(read_ids(settings)))
     b = set(simulations(read_ids(counts)))
@@ -3165,8 +3216,8 @@ def main(root: Path | None = None) -> None:
             else {}
         ),
         "block_sampling": (
-            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots x "
-            "2 sources, seeded by the simulation"
+            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
+            "each with a source drawn at its share, seeded by the simulation"
         ),
         "lora": {
             "r": 8,
@@ -3190,7 +3241,7 @@ def main(root: Path | None = None) -> None:
             if args.real_training
             else {}
         ),
-        "lr_decay": "linear to zero over the outbreaks",
+        "lr_decay": f"linear to zero over {args.outbreaks} outbreaks",
         **(
             {"sources": list(ft.SOURCES)}
             if ft.SOURCES != ("weekly", "daily")
