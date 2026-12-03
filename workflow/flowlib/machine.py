@@ -142,9 +142,11 @@ def torch_env(
     none of those settings: `XLA_FLAGS` makes XLA's Eigen pool
     single-threaded, kept beside any flags already set (as
     `nowcastutils.devices` keeps them). `CHRONOS_BATCH` in the local
-    config, if set, is the series in one Chronos-2 forward pass, and
-    `SCORE_DATES` the German dates a scoring unit forecasts together, and
-    `PRECISION` the precision Chronos-2 forecasts in, `auto` by default.
+    config, if set, is the series in one Chronos-2 forward pass,
+    `SCORE_DATES` the German dates a scoring unit forecasts together,
+    `PRECISION` the precision Chronos-2 forecasts in, `auto` by default,
+    and `HF_HOME`, if set, where Chronos-2 is cached (as the training and
+    evaluation rules pass it), so a job run offline finds it.
     """
     env = {"DEVICE": device or _device(cfg, path)}
     env |= dict.fromkeys(THREAD_VARS, str(threads))
@@ -152,7 +154,7 @@ def torch_env(
     if EIGEN not in flags:
         flags.append(EIGEN)
     env["XLA_FLAGS"] = " ".join(flags)
-    for key in ("CHRONOS_BATCH", "SCORE_DATES"):
+    for key in ("CHRONOS_BATCH", "SCORE_DATES", "HF_HOME"):
         if cfg.get(key):
             env[key] = str(cfg[key])
     env["PRECISION"] = str(cfg.get("PRECISION") or "auto")
