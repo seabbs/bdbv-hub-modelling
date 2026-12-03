@@ -255,7 +255,7 @@ def test_a_trainer_cutting_blocks_with_a_quiet_status_is_cutting(
     text, alive = logs.trainer_state(tmp_path)
     assert alive is True
     assert text.startswith("cutting")
-    assert "3 cut workers" in text
+    assert "3 worker processes" in text
     assert "DEAD" not in text
 
 

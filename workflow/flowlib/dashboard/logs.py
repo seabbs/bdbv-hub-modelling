@@ -481,12 +481,70 @@ FRESH_S = 600
 written every 10 steps, and the log tile turns red after 10 minutes."""
 
 
+PROC = Path("/proc")
+"""Where this machine lists its processes (`trainer_pids`)."""
+
+
+def trainer_pids(train: Path | str, proc: Path = PROC) -> list[int]:
+    """Return the pids of trainers (`finetune-stream`) writing to `train`.
+
+    Read from `proc`; none where it is missing or the trainer runs on
+    another machine.
+    """
+    want = str(Path(train).resolve())
+    out = []
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            args = (entry / "cmdline").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        words = [a.decode(errors="replace") for a in args if a]
+        if not any(w.endswith("finetune-stream") for w in words):
+            continue
+        if any(str(Path(w).resolve()) == want for w in words[1:]):
+            out.append(int(entry.name))
+    return sorted(out)
+
+
+def child_count(pid: int, proc: Path = PROC) -> int:
+    """Return how many processes `pid` started that still run.
+
+    A trainer's children are its cut workers.
+    """
+    n = 0
+    try:
+        entries = list(proc.iterdir())
+    except OSError:
+        return 0
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            stat = (entry / "stat").read_text()
+        except OSError:
+            continue
+        # The name in brackets may hold spaces: the parent pid is the
+        # second field after it.
+        fields = stat.rsplit(")", 1)[-1].split()
+        if len(fields) > 1 and fields[1] == str(pid):
+            n += 1
+    return n
+
+
 def trainer_state(folder: Path | str) -> tuple[str, bool | None]:
     """Return a description of the trainer process and whether it runs.
 
     It runs if the stream status (`train/stream-status.json`) was
-    written in the last `FRESH_S` seconds. A finished or stopped segment
-    is neither running nor dead.
+    written in the last `FRESH_S` seconds, or if its process is there
+    (`trainer_pids`): a trainer cutting blocks writes its status less
+    often. It is dead only when its process is gone. A finished or
+    stopped segment is neither running nor dead.
     """
     path = Path(folder) / "train" / "stream-status.json"
     try:
@@ -496,11 +554,20 @@ def trainer_state(folder: Path | str) -> tuple[str, bool | None]:
     if age is not None and age <= FRESH_S:
         return f"alive (status {age / 60:.0f} min ago)", True
     stage = str((CACHE.get(path) or {}).get("stage", ""))
+    pids = trainer_pids(Path(folder) / "train")
+    if pids:
+        ago = "" if age is None else f", status {age / 60:.0f} min ago"
+        # `uv run` and the trainer it starts both match: the trainer holds
+        # the workers.
+        workers = max(child_count(p) for p in pids)
+        if stage.startswith(("cutting", "waiting")):
+            return f"cutting ({stage}{ago}, {workers} worker processes)", True
+        return f"alive ({stage}{ago}, {workers} worker processes)", True
     if stage == "finished" or stage.startswith("stopped at"):
         return stage, None
     if age is None:
         return "unknown", None
-    return "DEAD (no recent status)", False
+    return "DEAD (no trainer process)", False
 
 
 def waiting_batches(folder: Path | str, n: int) -> list[int]:
