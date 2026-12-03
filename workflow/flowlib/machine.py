@@ -145,7 +145,7 @@ def torch_env(
     config, if set, is the series in one Chronos-2 forward pass,
     `SCORE_DATES` the German dates a scoring unit forecasts together,
     `PRECISION` the precision Chronos-2 forecasts in, `auto` by default,
-    and `HF_HOME`, if set, where Chronos-2 is cached (as the training and
+    and `HF_HOME` where Chronos-2 is cached (`hf_home`, as the training and
     evaluation rules pass it), so a job run offline finds it.
     """
     env = {"DEVICE": device or _device(cfg, path)}
@@ -154,11 +154,27 @@ def torch_env(
     if EIGEN not in flags:
         flags.append(EIGEN)
     env["XLA_FLAGS"] = " ".join(flags)
-    for key in ("CHRONOS_BATCH", "SCORE_DATES", "HF_HOME"):
+    for key in ("CHRONOS_BATCH", "SCORE_DATES"):
         if cfg.get(key):
             env[key] = str(cfg[key])
     env["PRECISION"] = str(cfg.get("PRECISION") or "auto")
+    env["HF_HOME"] = hf_home(cfg)
     return env
+
+
+HF_DEFAULT = "output/finetune/hf"
+"""Where Chronos-2 is cached unless `HF_HOME` in the local config says,
+relative to the checkout."""
+
+
+def hf_home(cfg: Mapping[str, str]) -> str:
+    """Return the Hugging Face cache every job running Chronos-2 reads.
+
+    `HF_HOME` in the local config, else `HF_DEFAULT`. The trainer, the
+    evaluation and the scoring all read it here, so a job run offline
+    (`HF_HUB_OFFLINE=1`) finds the model the others found.
+    """
+    return str(cfg.get("HF_HOME") or HF_DEFAULT)
 
 
 def shell_env(env: Mapping[str, str]) -> str:
