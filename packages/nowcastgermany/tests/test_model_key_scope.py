@@ -1,22 +1,16 @@
-"""A German model's key covers only the code it imports."""
-
-import pytest
-
-pytest.importorskip("torch")
+"""A German model's key covers only the code it reaches."""
 
 from nowcastgermany import checkpoint
+from nowcastutils import stages
 
 
-def test_the_trainer_is_not_in_a_forecast_model_s_key(monkeypatch):
-    seen = []
-    real = checkpoint.codekey.digest
-
-    def digest(files, *args):
-        seen.extend(str(f) for f in files)
-        return real(files, *args)
-
-    monkeypatch.setattr(checkpoint.codekey, "digest", digest)
-    assert len(checkpoint.model_key("foundation_zeroshot")) == 12
-    assert any(f.endswith("forecaster.py") for f in seen)
-    assert not any(f.endswith("finetune/stream.py") for f in seen)
-    assert any(f.endswith("germany.toml") for f in seen)
+def test_the_trainer_is_not_in_a_forecast_model_s_key():
+    found = stages.stage_parts("german-model", variant="foundation_zeroshot")
+    assert any(f.startswith("nowcastfoundation.forecaster:") for f in found)
+    assert not any(
+        f.startswith("nowcastfoundation.finetune.stream") for f in found
+    )
+    assert "file:packages/nowcastgermany/config/germany.toml" in found
+    assert checkpoint.model_key("foundation_zeroshot") == stages.stage_value(
+        "german-model", variant="foundation_zeroshot"
+    )

@@ -58,28 +58,7 @@ from nowcastfoundation.forecaster import (
     CHRONOS_REVISION,
     REALDATA_PREFIX,
 )
-
-TRAINER = (
-    "packages/nowcastfoundation/src/nowcastfoundation/finetune/realdata.py"
-)
-"""The trainer's path, its name in `code_sha256`."""
-
-CODE = (
-    TRAINER,
-    ft.TRAINER,
-    "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
-    "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
-    "packages/nowcastfoundation/src/nowcastfoundation/finetune/realtasks.py",
-    "packages/nowcastgermany/src/nowcastgermany/finetune_blocks.py",
-    "packages/bdbvhub/src/bdbvhub/finetune_blocks.py",
-    "packages/bdbvhub/src/bdbvhub/sierra_leone_blocks.py",
-    "packages/nowcastfoundation/config/finetune.toml",
-)
-"""Files a checkpoint depends on, hashed into its settings by path: the
-trainer, the simulation trainer whose recipe it shares, the block layout
-and the real-data blocks' layout, the block cutters and the real-data
-cut (`[realdata_germany]`, `[realdata_bdbv]`,
-`[realdata_sierra_leone]`)."""
+from nowcastutils import stages
 
 DATASETS = ("germany", "bdbv", "sierra_leone")
 """The real datasets, each block's `data`: the German and BDBV blocks and
@@ -246,10 +225,19 @@ def stage(where: Path, root: Path | str | None = None) -> str:
     return fs.stage_as(where, release_tag(str(settings["hash"])), root)
 
 
-def code_sha256(bias: bool) -> dict[str, str]:
-    """Return the SHA-256 of each file in `CODE`, by its path."""
-    files = list(CODE) + (list(fs.BIAS_CODE) if bias else [])
-    return {path: ft.code_sha256(path) for path in files}
+def code_variant(bias: bool) -> str:
+    """Return the trainer's code-key variant: whether the bias trains."""
+    return "bias" if bias else "plain"
+
+
+def code_value(bias: bool) -> Any:
+    """Return a checkpoint's `code_sha256`: the trainer's code key.
+
+    The parts of the repository's code the trainer reaches, with the
+    real-data cut's config (`nowcastutils.stages`, "realdata-trainer").
+    The blocks it reads are hashed as files (`blocks_sha256`).
+    """
+    return stages.stage_value("realdata-trainer", ft.ROOT, code_variant(bias))
 
 
 def resume_from(live: Path, prev: Path | None, until: int) -> None:
@@ -365,7 +353,7 @@ def main() -> None:
         "data": "real",
         "grid": "realdata",
         "chronos_revision": CHRONOS_REVISION,
-        "code_sha256": code_sha256(args.series_bias),
+        "code_sha256": code_value(args.series_bias),
         "blocks_sha256": [ft._sha256(p) for p in args.blocks],
         "blocks_list_sha256": ft._sha256(out / BLOCKS_FILE),
         "n_blocks": block_counts(train),
@@ -486,7 +474,7 @@ def main() -> None:
     start = state["start"]
     settings |= {
         "code_commit": commit,
-        "code_paths": {p: p for p in settings["code_sha256"]},
+        "code_variant": code_variant(args.series_bias),
         "device": device,
         "checkpoint_above": above,
         "held_out_loss_start": start["loss"],

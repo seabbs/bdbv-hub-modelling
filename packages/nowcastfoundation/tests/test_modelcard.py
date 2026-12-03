@@ -153,3 +153,14 @@ def test_the_citation_is_the_repository_s() -> None:
 def test_scores_need_their_columns() -> None:
     with pytest.raises(ValueError, match="relative"):
         mc.CardEvaluation(scores=SCORES.drop(columns="relative"))
+
+
+def test_the_grid_version_is_read_from_a_code_key_s_variant():
+    from nowcastfoundation.modelcard import _training
+
+    settings = {
+        "code_sha256": "0123456789ab",
+        "code_variant": "bias-grid-abcdef012345",
+        "n_outbreaks": 10,
+    }
+    assert any("`abcdef012345`" in line for line in _training(settings))
