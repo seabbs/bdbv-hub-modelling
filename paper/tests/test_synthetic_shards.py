@@ -7,6 +7,7 @@ import runpy
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 from test_synthetic_runner import _counts
@@ -23,20 +24,29 @@ OUTBREAKS = {9: (1, 2, 3), 10: (1, 2)}
 def _sims(folder: Path) -> Path:
     """Write the simulator's counts and settings of `OUTBREAKS`."""
     folder.mkdir(parents=True)
-    base = _counts(("P01",), weeks=24)
+    base = _counts(("P01", "P02"), weeks=24)
     for seed, indexes in OUTBREAKS.items():
         frames = []
         for k, index in enumerate(indexes):
             one = base.copy()
             one["outbreak"] = f"{seed}-{index:04d}-1"
-            # Each outbreak its own counts, so a mixed-up order shows.
-            one["count"] = one["count"] * (k + seed)
+            # Each outbreak its own counts, rising and falling week to
+            # week, so a mixed-up order shows and the walks find a spread.
+            rng = np.random.default_rng(seed * 10 + k)
+            week = (
+                pd.to_datetime(one["reference_date"])
+                - pd.Timestamp("2026-01-05")
+            ).dt.days // 7
+            walk = np.exp(np.cumsum(rng.normal(0, 0.4, week.max() + 1)))
+            one["count"] = np.round(
+                one["count"] * (k + 2) * walk[week.to_numpy()]
+            ).astype(int)
             frames.append(one)
         pd.concat(frames).to_csv(folder / f"counts-{seed}.csv.gz", index=False)
         pd.DataFrame(
             {
                 "outbreak": [f"{seed}-{i:04d}" for i in indexes],
-                "n_places": [1] * len(indexes),
+                "n_places": [2] * len(indexes),
             }
         ).to_csv(folder / f"settings-{seed}.csv", index=False)
     return folder
@@ -59,6 +69,7 @@ def _run(monkeypatch, sims: Path, out: Path, *extra: str) -> None:
         "--aggregations",
         "weekly",
         "weekly_counts",
+        "daily",
         "--aggregation-outbreaks",
         "2",
         *extra,
@@ -91,7 +102,8 @@ def test_sharded_runs_gather_to_the_whole_run(tmp_path, monkeypatch, shards):
     gather(parts, gathered)
     table = pd.read_csv(gathered)
     # The further aggregation is on the whole run's spread outbreaks.
-    assert set(table["target"]) == {"weekly", "weekly_counts"}
+    # Sample rows and the daily quantile rows are in different shards.
+    assert set(table["target"]) == {"weekly", "weekly_counts", "daily"}
     for mine, theirs in zip(outputs(gathered), outputs(whole), strict=True):
         assert _text(mine) == _text(theirs), mine.name
 

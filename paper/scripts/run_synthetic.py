@@ -153,17 +153,13 @@ def main() -> None:
                         "seconds": seconds,
                     }
                 )
-    out = pd.concat(tables, ignore_index=True) if tables else None
-    if out is None or out.empty:
-        out = pd.DataFrame(columns=list(COLUMNS))
     write(
         args.out,
-        out,
-        pd.concat(observed, ignore_index=True)
-        if observed
-        else pd.DataFrame(columns=list(OBSERVATION_COLUMNS)),
-        pd.concat(factors, ignore_index=True) if factors else pd.DataFrame(),
+        tables,
+        observed,
+        factors,
         pd.DataFrame(timings),
+        columns=(COLUMNS, OBSERVATION_COLUMNS),
     )
 
 

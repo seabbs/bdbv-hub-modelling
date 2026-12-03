@@ -254,9 +254,10 @@ def run_validation_sims(run):
 # The jobs each validation forecast (a checkpoint's, zero-shot's) is
 # made in (`score.validation.shards`, VALIDATION_SHARDS), and a shard's
 # least memory: one runner process with Chronos-2 and every scored
-# seed's counts, however few its outbreaks.
+# seed's counts, however few its outbreaks, as a validation forecasts
+# job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
-VALIDATION_MEMORY = 3072
+VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = 1024
 # Zero-shot Chronos-2 on the validation simulations is the same for

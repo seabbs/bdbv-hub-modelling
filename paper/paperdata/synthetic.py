@@ -47,20 +47,46 @@ def timings_file(forecasts: str | Path) -> Path:
     return factors.with_name(factors.name.replace("-factors", "-timings"))
 
 
+def _write_frames(
+    frames: Sequence[pd.DataFrame], path: Path, columns: Sequence[str]
+) -> None:
+    """Write the frames one after another under one header.
+
+    Each frame is written as it is, so a row's text never depends on the
+    frames beside it, and the outputs of runs over shards of the
+    outbreaks join into a whole run's as text (`gather`). With no rows,
+    the header is `columns`.
+    """
+    rows = [f for f in frames if not f.empty]
+    header = list(rows[0].columns) if rows else list(columns)
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "wt", newline="") as f:
+        if not rows:
+            pd.DataFrame(columns=header).to_csv(f, index=False)
+        for k, frame in enumerate(rows):
+            frame.reindex(columns=header).to_csv(f, index=False, header=k == 0)
+
+
 def write(
     forecasts: str | Path,
-    table: pd.DataFrame,
-    observations: pd.DataFrame,
-    factors: pd.DataFrame,
+    tables: Sequence[pd.DataFrame],
+    observations: Sequence[pd.DataFrame],
+    factors: Sequence[pd.DataFrame],
     timings: pd.DataFrame,
+    columns: tuple[Sequence[str], Sequence[str]] = ((), ()),
 ) -> None:
-    """Write the runner's forecasts and the files beside them."""
+    """Write the runner's forecasts and the files beside them.
+
+    `tables`, `observations` and `factors` are each outbreak's, in order;
+    `columns` the forecasts' and observations' header when they have no
+    rows.
+    """
     forecasts = Path(forecasts)
     forecasts.parent.mkdir(parents=True, exist_ok=True)
     _, observations_file, factors_file = outputs(forecasts)
-    table.to_csv(forecasts, index=False)
-    observations.to_csv(observations_file, index=False)
-    factors.to_csv(factors_file, index=False)
+    _write_frames(tables, forecasts, columns[0])
+    _write_frames(observations, observations_file, columns[1])
+    _write_frames(factors, factors_file, ())
     timings.to_csv(timings_file(forecasts), index=False)
 
 
@@ -85,7 +111,7 @@ def _merge(files: Sequence[Path], key: str, out: Path) -> None:
     Each file holds its outbreaks in order, and an outbreak in one file
     alone, so merging them by outbreak gives each outbreak's rows as its
     file has them. The rows are copied as text: the runner writes each
-    value of a row the same whatever rows are beside it. `key` is
+    outbreak's rows the same whatever rows are beside them (`write`). `key` is
     `outbreak`, or `location`, whose outbreak is before its first `_`.
     A file of no columns (a shard of no outbreaks) adds nothing.
     """
