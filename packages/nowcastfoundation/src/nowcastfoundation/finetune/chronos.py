@@ -821,7 +821,7 @@ def active_views(
     room = cap - 1 - len(groups)
     busiest = sorted(leaves, key=lambda p: (-recent.get(p, 0.0), p))[:room]
     joint = (NATIONAL, *groups, *(p for p in leaves if p in busiest))
-    out = [("active", joint, [])]
+    out: list[tuple[str, tuple[str, ...], list[str]]] = [("active", joint, [])]
     step = max(1, cap - 1)
     for g in groups:
         members = [p for p in leaves if p.split("-")[0] == g]
