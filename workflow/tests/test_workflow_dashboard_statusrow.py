@@ -167,6 +167,7 @@ def test_each_checkpoint_s_time_is_in_a_table(tmp_path):
         "n/a",
         "24 Nov 03:00",
         "24 Nov 03:05",
+        "n/a",
     ]
 
 
