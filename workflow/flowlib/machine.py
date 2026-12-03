@@ -316,6 +316,14 @@ def share_side_memory(
             res[OTHER_MEM] = res["mem_mb"].with_name(OTHER_MEM)
 
 
+def slot_resources(cfg: Mapping[str, str]) -> list[str]:
+    """Return `sim_slots` and `synth_slots` (SIM_SLOTS, SYNTH_SLOTS; 2)."""
+    return [
+        f"sim_slots={sim_slots(cfg)}",
+        f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
+    ]
+
+
 def args(
     cfg: Mapping[str, str],
     cores: int | None = None,
@@ -326,7 +334,8 @@ def args(
 
     `gpu` is a slot per GPU, one on a machine without CUDA
     (`gpu_slots`); `sim_slots`
-    (`SIM_SLOTS`, default 2) caps simulation batches; `awaiting` lets one
+    (`SIM_SLOTS`, default 2) caps simulation batches; `synth_slots`
+    (`SYNTH_SLOTS`, default 2) caps synthetic validations; `awaiting` lets one
     batch from another host be waited for at a time. Every job but the
     trainer, which claims none, takes its threads of `side_cores`
     (`side_cores`), at most all of them, and its memory of `side_mem_mb`
@@ -350,7 +359,7 @@ def args(
         *([f"{SIDE_MEM}={mem}"] if mem else []),
         *([f"{OTHER_MEM}={other}"] if other else []),
         f"gpu={gpu_slots(cfg, path)}",
-        f"sim_slots={slots}",
+        *slot_resources(cfg),
         "awaiting=1",
     ]
 

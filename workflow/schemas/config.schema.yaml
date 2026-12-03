@@ -103,7 +103,8 @@ required:
   - huggingface
   - endpoints
 properties:
-  rounds: {$ref: "#/$defs/rounds"}
+  rounds:
+    oneOf: [{type: "null"}, {$ref: "#/$defs/rounds"}]
 
   endpoints:
     description: >-

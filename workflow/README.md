@@ -45,8 +45,8 @@ For example, `task workflow:score -- -n` is a dry run.
 | Task | What it does |
 |---|---|
 | `task workflow:all` | Simulate, fine-tune and score. Nothing leaves this machine. |
-| `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. |
-| `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. |
+| `task workflow:simulate ROUNDS="4 5"` | Simulate rounds, with QC and manifests. Without `ROUNDS`, every round of the grid (`grid_rounds`). |
+| `task workflow:push ROUNDS="19 18"` | Simulate this machine's seeds and push them to the rounds host. Without `ROUNDS`, its seeds of every round of the grid. |
 | `task workflow:finetune` | Train every checkpoint of each run in `train_runs`. |
 | `task workflow:finetune-realdata` | Train, score and stage the real-data run. |
 | `task workflow:publish` | Verify and stage each checkpoint locally. |
@@ -120,6 +120,7 @@ With no file, everything runs on this machine with the defaults.
 | `HEADROOM_CORES`, `HEADROOM_GB` | Cores and memory kept free for people | `0` |
 | `CORES`, `MEM_MB` | Set the budget outright instead | empty |
 | `SIM_SLOTS` | Simulation batches at once | 2 |
+| `SYNTH_SLOTS` | Synthetic validations (`validation_synthetic`, `validation_synthetic_base`) at once | 2 |
 | `TRAINER_CORES` | Cores kept for each trainer | 4 |
 | `MIN_FREE_GB`, `MIN_DISK_GB` | Memory and disk a tick needs free | 20, 16 |
 | `SIM_SEEDS` | Seeds this machine simulates (seeds, `first-last` or `r<N>`) | all |
@@ -336,7 +337,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   A simulated run's held-out loss is on its validation simulations, the real-data run's on its validation dates.
   The paper, the releases and the progress figures use this checkpoint.
   `uv run python -m nowcastfoundation.selection <run>/train --dir` prints its folder.
-- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`.
+- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`. At most `synth_slots` (`SYNTH_SLOTS`) synthetic validations run at once.
   For reporting only. The test round is never read.
   - Zero-shot Chronos-2 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model.
     It reads the simulations of the first trained run scored on them.
@@ -547,10 +548,14 @@ Outputs are in `paper/results/<mode>/`.
 A fine-tuning run is one coordinator run of the `finetune` target on a machine with a GPU.
 Each tick simulates the batches the next segment needs, trains it, stages the checkpoint and updates its German scores, references, German report and BDBV check page.
 
+Every run on a machine shares one `ROOT`.
+Each output's code and settings keys decide what reruns, so a new run or a new version of the code reuses the simulations and scores whose keys are unchanged.
+To keep an older run's outputs, move them out of `ROOT` by hand.
+
 Write a local config outside the checkout:
 
 ```sh
-ROOT=$HOME/<run folder>
+ROOT=$HOME/bdbv-rounds
 SCHEDULE_TARGETS=finetune
 PUBLISH=1
 SIMS_FROM=local
@@ -564,8 +569,8 @@ SIM_SLOTS=<batches at once>
 Check the plan, then start the coordinator from a checkout at the commit to run:
 
 ```sh
-LOCAL_CONFIG=<run folder>/local.env python3 workflow/scripts/tick.py --dry-run
-LOCAL_CONFIG=<run folder>/local.env nohup task workflow:run > <run folder>/coordinator.log 2>&1 &
+LOCAL_CONFIG=<config folder>/local.env python3 workflow/scripts/tick.py --dry-run
+LOCAL_CONFIG=<config folder>/local.env nohup task workflow:run > <config folder>/coordinator.log 2>&1 &
 ```
 
 Stop it with `touch output/coordinator.stop`, which ends it after the running tick.

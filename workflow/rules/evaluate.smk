@@ -368,6 +368,8 @@ rule validation_synthetic_base_shard:
             like=[("shard",), ("key", "shard")],
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        # At most SYNTH_SLOTS at once: each can run for days.
+        synth_slots=1,
     params:
         env=checkpoint_env,
         device=synthetic_device(CHECKPOINT_FORECAST.device),
@@ -440,6 +442,8 @@ rule validation_synthetic_shard:
             like=[("shard",), ("n", "shard"), ("run", "n", "shard")],
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        # At most SYNTH_SLOTS at once: each can run for days.
+        synth_slots=1,
     params:
         env=checkpoint_env,
         device=synthetic_device(CHECKPOINT_FORECAST.device),

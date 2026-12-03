@@ -19,7 +19,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-RESOURCES = ("mem_mb", "gpu", "sim_slots", "threads")
+RESOURCES = ("mem_mb", "gpu", "sim_slots", "synth_slots", "threads")
 """The resources shown: those that decide where and when a job runs."""
 
 RECENT = 20

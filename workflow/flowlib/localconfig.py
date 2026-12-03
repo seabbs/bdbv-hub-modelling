@@ -72,6 +72,7 @@ DEFAULTS = (
     ("CORES", ""),
     ("MEM_MB", ""),
     ("SIM_SLOTS", ""),
+    ("SYNTH_SLOTS", ""),
     ("DEVICE", "auto"),
     # The cores kept for the trainer, which jobs beside it never take
     # (flowlib.machine.side_cores): its threads, `finetune.cut_workers`

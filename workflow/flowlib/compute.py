@@ -716,7 +716,7 @@ def _profile_args(
         *([f"{machine.OTHER_MEM}={other}"] if other else []),
         f"gpu={total['gpu']}",
         *(f"gpu_{n}={b['gpu']}" for n, b in budgets.items()),
-        f"sim_slots={slots}",
+        *machine.slot_resources(cfg),
         "awaiting=1",
     ]
 

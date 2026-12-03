@@ -59,6 +59,17 @@ def test_a_run_takes_the_grid_s_rounds_unless_set():
     assert (ft["rounds"], ft["validation_round"]) == ([1], 2)
 
 
+def test_rounds_are_unset_by_default():
+    assert CONFIG["rounds"] is None
+
+
+def test_all_rounds_are_the_grid_s_own_once_each():
+    assert grids.all_rounds(TABLE) == list(range(33, 45))
+    assert grids.all_rounds({**TABLE, "topup_round": 45})[-1] == 45
+    bare = {"rounds": [2, 1], "validation_round": 1}
+    assert grids.all_rounds(bare) == [1, 2]
+
+
 def test_a_retired_round_is_never_released():
     grids.check_release([33, 34, 38, 4], TABLE, RETIRED)
     with pytest.raises(ValueError, match="round 9 is an earlier grid's"):
