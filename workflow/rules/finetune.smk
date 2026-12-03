@@ -53,9 +53,8 @@ rule fetch_batch:
         # can leave the counts older than the settings input, while
         # through a symbolic link it moves only the link's), a copy from
         # the rounds host, else the batch's assets of its round's release.
-        # A copy or download lands whole, so a trainer never reads part of
-        # one: rsync writes each file under a temporary name, and the
-        # download goes to a folder of its own and is moved in once checked.
+        # A download is checked in a folder of its own, then moved in, so a
+        # trainer never reads part of a batch (rsync already renames).
         """
         exec >{log} 2>&1
         if [ "{params.source}" = local ]; then

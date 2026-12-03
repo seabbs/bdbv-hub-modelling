@@ -576,18 +576,14 @@ def seed_done(sim_dir: Path, seed: int) -> bool:
 
 
 FAILED = ("Execution halted", "Traceback (most recent call last)")
-"""What a failed batch's log holds: R's error or Python's."""
+"""Errors in a failed batch's log."""
 
 BATCH_WAIT_S = 6 * 3600.0
 """Seconds the trainer waits for a batch before it stops (`check_wait`)."""
 
 
 def batch_logs(sim_dir: Path, seed: int) -> list[Path]:
-    """Return where batch `seed`'s log may be.
-
-    In the folder's own `logs/`, and in those of the round folders its
-    linked batches point to, as a run's folder holds only links.
-    """
+    """Return batch `seed`'s log paths here and in linked round folders."""
     places = {sim_dir}
     for link in sim_dir.glob("counts-*.csv.gz"):
         if link.is_symlink():
@@ -605,18 +601,8 @@ def batch_failed(sim_dir: Path, seed: int) -> Path | None:
     return None
 
 
-def check_wait(
-    sim_dir: Path,
-    seeds: Sequence[int],
-    since: float,
-    now: float | None = None,
-) -> None:
-    """Stop a wait for `seeds` that cannot end.
-
-    The wait is for the first batch of `seeds` not done, as the trainer
-    reads them in order. A batch still to come is waited for up to
-    `BATCH_WAIT_S` from `since`; with the workflow, a segment's batches
-    are its inputs, so it waits only for one moved aside or never fetched.
+def check_wait(sim_dir: Path, seeds: Sequence[int], since: float) -> None:
+    """Stop a wait, begun at `since`, for the first of `seeds` not done.
 
     Raises
     ------
@@ -630,7 +616,7 @@ def check_wait(
     failed = batch_failed(sim_dir, seed)
     if failed is not None:
         raise RuntimeError(f"simulation batch {seed} failed: {failed}")
-    waited = (time.time() if now is None else now) - since
+    waited = time.time() - since
     if waited > BATCH_WAIT_S:
         raise RuntimeError(
             f"simulation batch {seed} has not come in {waited / 3600:.1f} h"
