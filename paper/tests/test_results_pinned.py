@@ -1,4 +1,4 @@
-"""Results figures pinned on fixed small inputs.
+"""Results and nowcast figures pinned on fixed small inputs.
 
 Each figure is reduced to what its drawing calls were given: every
 axes' place, limits, scales and ticks, and every line, patch, band,
@@ -31,13 +31,14 @@ from matplotlib.patches import Patch, Rectangle
 from matplotlib.text import Text
 
 from paperfigs.dummy import dummy_study
+from paperfigs.overlay import nowcast_overlay
 from paperfigs.results import (
     hub_results,
     ours_results,
     pick_shown,
     shared_origins,
 )
-from paperfigs.rows import CHUNKS
+from paperfigs.rows import CHUNKS, OURS
 from paperfigs.scores import score_forecasts
 from paperfigs.style import theme
 from paperfigs.truth import rolling_truth
@@ -382,7 +383,19 @@ def _hub_ebola(untruthed: bool) -> Callable[[], Figure]:
     return make
 
 
+def _nowcast_overlay() -> Figure:
+    """German nowcasts at three origins, the panels sharing a y axis."""
+    data = _study("germany")
+    fc = data["forecasts"]
+    origins = [pd.Timestamp(o) for o in sorted(fc["origin_date"].unique())]
+    rows = [(o, "DE", "all", f"{o:%-d %b %Y}") for o in origins[:3]]
+    return nowcast_overlay(
+        fc, data["observations"], data["truth"], OURS, rows, sharey=True
+    )
+
+
 CASES: dict[str, tuple[Callable[[], Figure], str]] = {
+    "nowcast-overlay": (_nowcast_overlay, "9dfbd8952ae591d4"),
     "ours-synthetic": (_ours_case("synthetic"), "d1969fe66be856e8"),
     "ours-germany-log": (
         _ours_case("germany", count_scale="log"),
