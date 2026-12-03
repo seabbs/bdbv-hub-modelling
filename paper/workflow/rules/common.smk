@@ -39,6 +39,9 @@ FLOW = PaperFlow.load(config, EVIDENCE, PAPER.parent, localconfig.expand)
 # Every forecasting rule's device and threads (`forecast` in the workflow
 # config, overridden by this machine's FORECAST_DEVICE/FORECAST_THREADS).
 FORECAST = forecast.settings(config, localconfig.read())
+# The folder of the baselinenowcast models' nowcasts, shared with the
+# fine-tuning workflow's scoring jobs (`flowlib.scoring.NOWCAST_CACHE`).
+NOWCAST_CACHE = f"{localconfig.read()['SCORE_CACHE']}/baselinenowcast"
 
 
 R = FLOW.results
