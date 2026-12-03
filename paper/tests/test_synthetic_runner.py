@@ -111,6 +111,20 @@ def test_a_single_place_is_the_country() -> None:
     assert set(task.target["location"]) == {NATIONAL}
 
 
+def test_a_single_place_has_only_the_country_series() -> None:
+    counts = _counts(("P01",))
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, n_samples=10, aggregation="weekly_daily_releases"
+    )[0]
+    assert set(task.target_history["location"]) == {NATIONAL}
+    assert set(task.daily_history["location"]) == {NATIONAL}
+    assert set(synthetic.truth_table(counts)["location"]) == {NATIONAL}
+    obs = synthetic.observation_table(
+        counts, "9-0001", 1, aggregations=list(synthetic.AGGREGATIONS)
+    )
+    assert set(obs["location"]) == {synthetic.series_label("9-0001", NATIONAL)}
+
+
 def test_truth_is_the_final_weekly_count() -> None:
     counts = _counts(("P01", "P02"), weeks=20)
     truth = synthetic.truth_table(counts)
