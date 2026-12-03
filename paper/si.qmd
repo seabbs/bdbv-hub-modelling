@@ -471,6 +471,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 
 - A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
+- In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
 - Places in different views then inform each other only through the aggregated totals.
 - Each view keeps the whole block's releases, steps and lag count.
 - The limit applies to training only, and a forecast holds every series of its block in one pass, which can exceed it (Ebola forecast layout).
