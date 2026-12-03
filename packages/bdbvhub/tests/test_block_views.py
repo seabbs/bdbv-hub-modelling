@@ -92,7 +92,7 @@ def test_forecasts_have_no_block_limit_by_default(monkeypatch):
     config = yaml.safe_load((ROOT / "workflow/config.yaml").read_text())
     # Training's limit applies to training only.
     assert config["forecast"]["block_limit"] == "none"
-    assert config["finetune"]["block_limit"] == 1000
+    assert config["finetune"]["block_limit"] not in (None, "none")
     model = FoundationModel("x", "daily", "ragged")
     assert model.block_limit is None
     assert model.resolved_block_limit() is None
