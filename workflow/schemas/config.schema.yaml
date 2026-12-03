@@ -239,10 +239,11 @@ properties:
       validation:
         type: object
         additionalProperties: false
-        required: [outbreaks, samples]
+        required: [outbreaks, samples, shards]
         properties:
           outbreaks: {$ref: "#/$defs/positive"}
           samples: {$ref: "#/$defs/positive"}
+          shards: {$ref: "#/$defs/positive"}
 
   rt_check:
     type: object

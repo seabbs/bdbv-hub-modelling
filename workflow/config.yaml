@@ -280,10 +280,15 @@ score:
   # run's validation round, as the paper scores its studies, at
   # `samples` draws per forecast (rules validation_synthetic,
   # validation_scores): for reporting and the checkpoint curves, not to
-  # choose the reported checkpoint.
+  # choose the reported checkpoint. Each checkpoint's forecasts, and
+  # zero-shot's once for every run on the same simulations, are made in
+  # `shards` jobs of a share of the outbreaks each, on a forecasting
+  # job's threads, then joined (VALIDATION_SHARDS in the local config
+  # overrides it).
   validation:
     outbreaks: 80
     samples: 100
+    shards: 8
 
 hub_rounds:
   # The hub rounds report (rules/report.smk): our last this many submitted

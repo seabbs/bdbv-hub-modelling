@@ -359,9 +359,12 @@ rule ebola_backtest_draws:
         n=EBOLA["n_samples"],
         folder=lambda w: os.path.abspath(f"{R}/ebola-backtest"),
         config=EBOLA["config"],
+        nowcasts=NOWCAST_CACHE,
     shell:
         "exec >{log} 2>&1; mkdir -p {params.folder} && "
-        "{params.ft} {params.real} {params.env} {params.backtest} --config {params.config} --samples {params.n} "
+        "{params.ft} {params.real} {params.env} "
+        "BASELINENOWCAST_CACHE={params.nowcasts} "
+        "{params.backtest} --config {params.config} --samples {params.n} "
         "--models {params.models} "
         "--results {params.folder}/results --output {params.folder}"
 
