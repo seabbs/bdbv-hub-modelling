@@ -9,6 +9,7 @@ pytest.importorskip("peft")
 
 from chronos_toy import HIER, LAG, N_PLACES, tiny_model, toy_block  # noqa: E402
 
+from nowcastfoundation import group_attention as ga  # noqa: E402
 from nowcastfoundation import series_bias  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -253,7 +254,6 @@ def test_a_state_with_other_pairs_is_not_resumed(tmp_path):
 
 @pytest.mark.parametrize("checkpointed", [False, True])
 def test_the_bias_added_in_time_chunks_trains_alike(monkeypatch, checkpointed):
-    from chronos.chronos2.layers import GroupSelfAttention
     from chronos.chronos2.model import Chronos2EncoderBlock
     from chronos_toy import batch_of
 
@@ -272,14 +272,18 @@ def test_the_bias_added_in_time_chunks_trains_alike(monkeypatch, checkpointed):
     model.train()
     batch = batch_of(toy_block())
     rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
-    group = next(
-        m for m in model.modules() if isinstance(m, GroupSelfAttention)
-    )
     calls = []
-    group.self_attention.q.register_forward_hook(lambda *_: calls.append(1))
+    built = ga.chunk_mask
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return built(*args, **kwargs)
+
+    # Each chunk's mask plus bias, built once a call.
+    monkeypatch.setattr(ga, "chunk_mask", counted)
 
     def step(chunk: int):
-        monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", chunk)
+        ga.configure(model, chunk=chunk)
         model.zero_grad()
         calls.clear()
         with series_bias.assigned(model, rows):
@@ -299,7 +303,7 @@ def test_the_bias_added_in_time_chunks_trains_alike(monkeypatch, checkpointed):
         return loss.detach(), grads, len(calls)
 
     loss, grads, whole_calls = step(10**12)
-    # One time step at a time: the group attention runs once a step.
+    # One step and one query row at a time.
     loss_c, grads_c, chunk_calls = step(1)
     assert chunk_calls > whole_calls
     torch.testing.assert_close(loss_c, loss)
@@ -313,7 +317,6 @@ def test_each_chunk_s_attention_is_recomputed_in_backward(monkeypatch):
     # The mask plus bias of a chunk is rebuilt in backward, not kept, so
     # a layer never holds the whole (time, heads, rows, rows) sum; the
     # step trains as without it.
-    from chronos.chronos2.layers import GroupSelfAttention
     from chronos_toy import batch_of
 
     torch.manual_seed(0)
@@ -325,12 +328,16 @@ def test_each_chunk_s_attention_is_recomputed_in_backward(monkeypatch):
     model.train()
     batch = batch_of(toy_block())
     rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
-    group = next(
-        m for m in model.modules() if isinstance(m, GroupSelfAttention)
-    )
     calls = []
-    group.self_attention.q.register_forward_hook(lambda *_: calls.append(1))
-    monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", 1)
+    built = ga.chunk_mask
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return built(*args, **kwargs)
+
+    # Each chunk's mask plus bias, built once a call.
+    monkeypatch.setattr(ga, "chunk_mask", counted)
+    ga.configure(model, chunk=1)
 
     def step(checkpointed: bool):
         model.zero_grad()

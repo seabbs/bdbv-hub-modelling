@@ -15,6 +15,7 @@ pytest.importorskip("peft")
 from chronos_toy import batch_of, tiny_model, toy_block  # noqa: E402
 from test_series_bias import toy_rows  # noqa: E402
 
+from nowcastfoundation import group_attention as ga  # noqa: E402
 from nowcastfoundation import series_bias  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -83,7 +84,7 @@ def test_a_block_under_the_threshold_is_recomputed_when_asked(monkeypatch):
 def test_assigned_restores_the_rows_it_replaced():
     model = tiny_model()
     series_bias.attach(model)
-    state = getattr(model, series_bias._STATE)
+    state = getattr(model, series_bias.STATE)
     with series_bias.assigned(model, toy_rows()):
         outer = state["rows"]
         with series_bias.assigned(model, toy_rows()):
@@ -415,9 +416,8 @@ def plain_grads(monkeypatch, chunked: bool):
     calls = spy_checkpoints(monkeypatch, None)
     model = tiny_model()
     if chunked:
-        # Six time steps of 4 heads x 9 rows x 9 rows: chunks of two.
-        monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", 2 * 4 * 81)
-        fs.attach_attention(model, bias=False)
+        # Six time steps of 9 rows x 9 rows: chunks of two steps.
+        fs.attach_attention(model, False, settings=ga.Settings(chunk=2 * 81))
     model.train()
     batch = batch_of(toy_block())
     accepted = inspect.signature(Chronos2Model.forward).parameters
@@ -453,13 +453,12 @@ def test_a_block_whose_time_steps_fit_one_chunk_runs_as_before(monkeypatch):
     assert not calls
 
 
-def bias_grads(monkeypatch, elements: int):
+def bias_grads(elements: int):
     """A bias step's loss and gradients with chunks of `elements`."""
     from chronos.chronos2.model import Chronos2Model
 
-    monkeypatch.setattr(series_bias, "CHUNK_ELEMENTS", elements)
     model = tiny_model()
-    fs.attach_attention(model, bias=True)
+    fs.attach_attention(model, True, settings=ga.Settings(chunk=elements))
     model.train()
     batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
     accepted = inspect.signature(Chronos2Model.forward).parameters
@@ -470,10 +469,12 @@ def bias_grads(monkeypatch, elements: int):
 
 def test_a_model_with_the_bias_runs_its_own_time_chunks(monkeypatch):
     calls = spy_checkpoints(monkeypatch, None)
-    loss, grads = bias_grads(monkeypatch, 2**24)
+    loss, grads = bias_grads(2**24)
     one = len(calls)
-    chunked_loss, chunked = bias_grads(monkeypatch, 2 * 4 * 81)
+    chunked_loss, chunked = bias_grads(2 * 4 * 81)
+    # Three chunks a layer, not one, each recomputed in backward.
     assert len(calls) - one == 2 * 3
+    assert one == 2
     assert chunked_loss == pytest.approx(loss, rel=1e-6)
     for a, b in zip(grads, chunked, strict=True):
         assert torch.allclose(a, b, atol=1e-6)

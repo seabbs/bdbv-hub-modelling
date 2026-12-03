@@ -91,11 +91,24 @@ finetune:
   # Series a training step packs blocks up to; part of the recipe and
   # the settings hash.
   batch_size: 256
-  # Series above which a training step recomputes activations in
-  # backward. Memory and speed only: the steps and the hash stay. A
+  # Series above which a training step recomputes its group attention
+  # layers in backward, and off CUDA its whole encoder blocks (on CUDA
+  # the trainer's memory rule decides those). Memory and speed only:
+  # the steps and the hash stay. A
   # machine with less GPU memory sets it lower (CHECKPOINT_ABOVE in
   # config/local.env, or --config finetune.checkpoint_above=N).
   checkpoint_above: 733
+  # How the group attention runs (nowcastfoundation.group_attention):
+  # `auto` picks FlexAttention where the device compiles it and attention
+  # dropout is off, else chunked scaled dot-product attention (`sdpa`);
+  # `flex` or `sdpa` force one. `attention_chunk` is an sdpa chunk's mask
+  # elements (null: sized from the free GPU memory) and `attention_margin`
+  # the share of GPU memory a chunk leaves unused. GROUP_ATTENTION,
+  # GROUP_ATTENTION_CHUNK and GROUP_ATTENTION_MARGIN override them.
+  # Memory and speed only: the steps and the hash stay.
+  attention: auto
+  attention_chunk: null
+  attention_margin: 0.1
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from

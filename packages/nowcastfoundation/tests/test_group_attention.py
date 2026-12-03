@@ -292,7 +292,9 @@ def test_a_deep_copy_runs_on_its_own_bias():
     assert not torch.equal(a, b)
     assert_same(
         run(model, series_bias.PAIRS),
-        run(installed_model(series_bias.PAIRS, kernel="sdpa"), series_bias.PAIRS),
+        run(
+            installed_model(series_bias.PAIRS, kernel="sdpa"), series_bias.PAIRS
+        ),
         rtol=0,
         atol=0,
     )

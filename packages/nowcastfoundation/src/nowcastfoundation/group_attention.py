@@ -1,0 +1,591 @@
+# Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
+r"""Chronos-2's group attention with its mask computed as it is used.
+
+Chronos-2's encoder builds one additive group mask, `(time, 1, q, k)`
+over the series of a forward pass
+(`Chronos2Encoder._construct_and_invert_group_time_mask`): zero where
+key series `k` is in query series `q`'s group and observed at that time
+step, the dtype's most negative value elsewhere. Its size grows with the
+square of the series. `install` keeps instead each series' group and
+each time step's observed series (`GroupMask`), and each layer's group
+attention computes the mask, plus the series bias of the rows' roles
+where the model has it (`nowcastfoundation.series_bias`), from those
+tables as it needs them. The maths is Chronos-2's: the same scores,
+mask values and bias, so the outputs match the dense mask's to floating
+point rounding.
+
+Two kernels compute it (`KERNELS`):
+
+- `flex`: PyTorch's FlexAttention, compiled with Triton. The mask and
+  bias are evaluated inside the kernel for each score (`score_mod`),
+  blocks of series in different groups are skipped (`block_mask`), and
+  the bias's gradient is accumulated there too, so memory grows only
+  linearly with the series. FlexAttention has no attention dropout, so
+  it runs where dropout is off: forecasting and held-out scoring.
+- `sdpa`: PyTorch's scaled dot-product attention over chunks of query
+  series and time steps, each chunk's mask built just before its call.
+  A chunk is at most `chunk_elements` mask elements, sized to the
+  device's free memory, so peak memory grows linearly with the series.
+  While training, a chunk is recomputed in backward rather than held.
+
+`auto` (the default) takes `flex` where the device can run it (a CUDA
+GPU with Triton, no attention dropout) and `sdpa` elsewhere, found at
+run time, never from the device's name. The `GROUP_ATTENTION`,
+`GROUP_ATTENTION_CHUNK` and `GROUP_ATTENTION_MARGIN` environment
+variables, or the trainer's settings, override the kernel, the chunk
+size and the memory margin (`Settings`).
+
+Above `Settings.recompute_above` series, a training step recomputes
+each group attention layer in backward rather than holding its
+activations, the rest of the encoder block kept.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from dataclasses import dataclass, replace
+from typing import Any, Final
+
+__all__ = [
+    "KERNELS",
+    "GroupMask",
+    "Settings",
+    "chunk_elements",
+    "chunk_mask",
+    "flex_available",
+    "install",
+    "installed",
+    "kernel_for",
+]
+
+log = logging.getLogger(__name__)
+
+KERNELS: Final = ("auto", "flex", "sdpa")
+"""Group attention kernels: `auto` picks one at run time."""
+
+KERNEL_ENV: Final = "GROUP_ATTENTION"
+"""The environment variable of `Settings.kernel`."""
+
+CHUNK_ENV: Final = "GROUP_ATTENTION_CHUNK"
+"""The environment variable of `Settings.chunk`."""
+
+MARGIN_ENV: Final = "GROUP_ATTENTION_MARGIN"
+"""The environment variable of `Settings.margin`."""
+
+MEMORY_MARGIN: Final = 0.1
+"""Share of the device's total memory a chunk leaves unused."""
+
+CHUNK_SHARE: Final = 0.5
+"""Share of the free memory, after the margin, one `sdpa` chunk takes."""
+
+ELEMENT_BYTES: Final = 16
+"""Bytes one `sdpa` chunk element is taken to cost: its mask value, its
+fp32 bias and the kernel's scores and weights."""
+
+CPU_ELEMENTS: Final = 2**24
+"""Mask elements of an `sdpa` chunk off CUDA (64 MB in fp32)."""
+
+FEWEST_ELEMENTS: Final = 2**20
+"""Fewest mask elements of an `sdpa` chunk sized from free memory."""
+
+FLEX_BLOCK: Final = 128
+"""Series in one of FlexAttention's blocks."""
+
+_STATE: Final = "_group_attention"
+"""Attribute of an encoder with the group attention installed."""
+
+_LAYER: Final = "_group_layer"
+"""Attribute of each group attention's `MHA`: its layer."""
+
+_FLEX: dict[str, Any] = {"failed": None, "compiled": None}
+"""FlexAttention's compiled kernel, and why it failed if it did."""
+
+
+@dataclass(frozen=True)
+class Settings:
+    """How the group attention runs; none of it changes the outputs.
+
+    `kernel` is one of `KERNELS`. `chunk` is an `sdpa` chunk's mask
+    elements, or None to size it from the device (`chunk_elements`).
+    `margin` is the share of the device's memory a chunk leaves unused.
+    Above `recompute_above` series a training step recomputes the group
+    attention layers in backward (None: never).
+    """
+
+    kernel: str = "auto"
+    chunk: int | None = None
+    margin: float = MEMORY_MARGIN
+    recompute_above: int | None = None
+
+    def __post_init__(self) -> None:  # noqa: D105
+        if self.kernel not in KERNELS:
+            raise ValueError(
+                f"group attention kernel {self.kernel!r} is not one of "
+                f"{KERNELS}"
+            )
+
+    @classmethod
+    def from_env(cls, **overrides: Any) -> Settings:
+        """Return the settings the environment variables give.
+
+        `GROUP_ATTENTION`, `GROUP_ATTENTION_CHUNK` and
+        `GROUP_ATTENTION_MARGIN`; each unset one keeps its default, and
+        `overrides` (not None) win over both.
+        """
+        env: dict[str, Any] = {}
+        if os.environ.get(KERNEL_ENV):
+            env["kernel"] = os.environ[KERNEL_ENV]
+        if os.environ.get(CHUNK_ENV):
+            env["chunk"] = int(os.environ[CHUNK_ENV])
+        if os.environ.get(MARGIN_ENV):
+            env["margin"] = float(os.environ[MARGIN_ENV])
+        env.update({k: v for k, v in overrides.items() if v is not None})
+        return cls(**env)
+
+
+@dataclass
+class GroupMask:
+    """What the dense group mask is computed from, for one forward pass.
+
+    `groups` is each series' group, `[series]`; `valid` whether each
+    series is observed at each time step, `[time, series]`; `dtype` the
+    dense mask's dtype, whose most negative value masks a pair. `owner`
+    is the Chronos-2 model, which holds the series bias if it has one,
+    and `elements` the most mask elements of an `sdpa` chunk.
+    """
+
+    groups: Any
+    valid: Any
+    dtype: Any
+    owner: Any
+    settings: Settings
+    elements: int
+
+
+def chunk_elements(device: Any, settings: Settings) -> int:
+    """Return an `sdpa` chunk's most mask elements on `device`.
+
+    `settings.chunk` if set; off CUDA `CPU_ELEMENTS`; on CUDA
+    `CHUNK_SHARE` of the free memory (with what PyTorch caches but does
+    not use) less `settings.margin` of the total, over `ELEMENT_BYTES`,
+    and at least `FEWEST_ELEMENTS`.
+    """
+    import torch
+
+    if settings.chunk:
+        return int(settings.chunk)
+    if getattr(device, "type", str(device).split(":")[0]) != "cuda":
+        return CPU_ELEMENTS
+    free, total = torch.cuda.mem_get_info(device)
+    cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(
+        device
+    )
+    spare = free + cached - int(settings.margin * total)
+    return max(FEWEST_ELEMENTS, int(CHUNK_SHARE * spare) // ELEMENT_BYTES)
+
+
+def flex_available(device: Any) -> bool:
+    """Return whether FlexAttention can run on `device`.
+
+    A CUDA device with Triton for its compute capability, and torch's
+    FlexAttention, unless it has failed on this process before.
+    """
+    import torch
+
+    if getattr(device, "type", str(device).split(":")[0]) != "cuda":
+        return False
+    if _FLEX["failed"] is not None:
+        return False
+    try:
+        from torch.nn.attention import flex_attention  # noqa: F401
+        from torch.utils._triton import has_triton
+    except ImportError:
+        return False
+    return bool(torch.cuda.is_available() and has_triton())
+
+
+def kernel_for(settings: Settings, device: Any, dropout: bool) -> str:
+    """Return the kernel a group attention call runs, `flex` or `sdpa`.
+
+    `dropout` is whether attention dropout is on (a module training with
+    a dropout rate), which only `sdpa` has.
+
+    Raises
+    ------
+    ValueError
+        If `flex` is asked for with dropout on.
+    """
+    if settings.kernel == "sdpa":
+        return "sdpa"
+    if settings.kernel == "flex":
+        if dropout:
+            raise ValueError(
+                "FlexAttention has no attention dropout: train with "
+                "dropout off, or the sdpa or auto group attention"
+            )
+        return "flex"
+    return "flex" if not dropout and flex_available(device) else "sdpa"
+
+
+def _owner_rows(mask: GroupMask, layer: int | None, n_rows: int) -> Any:
+    """Return the rows' places and the layer's bias weights, or None.
+
+    `(rows, weights, pairs)`: each row's place, parent, role and index,
+    `[4, n_rows]`; the bias of each kind of pair in `pairs` by head,
+    `[pairs, heads]`, fp32.
+    """
+    import torch
+
+    from nowcastfoundation import series_bias
+
+    state = getattr(mask.owner, series_bias.STATE, None)
+    rows = None if state is None else state["rows"]
+    if rows is None or layer is None:
+        return None
+    n = rows.shape[-1]
+    if n_rows % n:
+        raise ValueError(f"{n_rows} rows but places for {n}")
+    device = mask.groups.device
+    rows = rows.to(device).repeat_interleave(n_rows // n, dim=-1)
+    index = torch.arange(n_rows, device=device)
+    module = getattr(mask.owner, series_bias.BIAS_MODULE)
+    weights = module(layer)
+    return torch.cat([rows, index[None]]), weights, tuple(module.pairs)
+
+
+def chunk_mask(
+    mask: GroupMask,
+    steps: slice,
+    queries: slice,
+    bias: Any = None,
+) -> Any:
+    """Return the dense mask plus bias at `steps` and query rows `queries`.
+
+    `(steps, 1 or heads, queries, series)` in the mask's dtype, the values
+    the dense mask plus the series bias has there: zero, or the dtype's
+    most negative value for a key series outside the query's group or
+    unobserved at the step, plus the layer's bias of the pair's kind
+    (`bias` as `_owner_rows` gives it), summed in fp32 and cast.
+    """
+    import torch
+
+    from nowcastfoundation import series_bias
+
+    groups = mask.groups
+    same = groups[queries, None] == groups[None, :]
+    allowed = same[None] & mask.valid[steps, None, :]
+    low = torch.finfo(mask.dtype).min
+    zero = torch.zeros((), dtype=mask.dtype, device=groups.device)
+    base = torch.where(allowed, zero, low)[:, None]
+    if bias is None:
+        return base
+    rows, weights, pairs = bias
+    pair = series_bias.pair_block(rows[:, queries], rows, pairs)
+    out: Any = 0
+    for i, name in enumerate(pairs):
+        out = out + weights[i][:, None, None] * pair[name]
+    return base + out[None].to(mask.dtype)
+
+
+def _sdpa(
+    attention: Any,
+    run: Any,
+    query: Any,
+    key: Any,
+    value: Any,
+    mask: GroupMask,
+    bias: Any,
+) -> Any:
+    """Return group attention over chunks of steps and query series.
+
+    `run` is Chronos-2's own attention call (`MHA._sdpa_attention` or
+    `_eager_attention`), given each chunk's mask (`chunk_mask`).
+    """
+    import torch
+    from torch.utils.checkpoint import checkpoint
+
+    from nowcastfoundation import series_bias
+
+    steps, heads, rows = query.shape[0], query.shape[1], query.shape[2]
+    per_row = (heads if bias is not None else 1) * rows
+    n_queries = max(1, min(rows, mask.elements // per_row))
+    n_steps = max(1, min(steps, mask.elements // (per_row * n_queries)))
+    chunks = -(-steps // n_steps) * -(-rows // n_queries)
+    if bias is not None:
+        state = getattr(mask.owner, series_bias.STATE)
+        recompute = bool(state["checkpoint"])
+    else:
+        recompute = chunks > 1
+    recompute = recompute and torch.is_grad_enabled()
+
+    def part(t: slice, q: slice) -> Any:
+        def one(qc: Any, kc: Any, vc: Any) -> Any:
+            return run(attention, qc, kc, vc, chunk_mask(mask, t, q, bias))[0]
+
+        args = (query[t, :, q], key[t], value[t])
+        if recompute:
+            # Backward rebuilds the chunk's mask rather than keeping it.
+            return checkpoint(one, *args, use_reentrant=False)
+        return one(*args)
+
+    out = []
+    for t0 in range(0, steps, n_steps):
+        t = slice(t0, t0 + n_steps)
+        parts = [
+            part(t, slice(q0, q0 + n_queries))
+            for q0 in range(0, rows, n_queries)
+        ]
+        out.append(parts[0] if len(parts) == 1 else torch.cat(parts, dim=2))
+    return out[0] if len(out) == 1 else torch.cat(out)
+
+
+def _block_mask(groups: Any) -> Any:
+    """Return FlexAttention's blocks of series that share a group.
+
+    None when every series is in one group. A pair of blocks is computed
+    when any of their series share a group, and pairs in other groups
+    are masked within it (`mask_mod`).
+    """
+    import torch
+    from torch.nn.attention.flex_attention import BlockMask
+
+    _, group = torch.unique(groups, return_inverse=True)
+    if int(group.max()) == 0:
+        return None
+    n = groups.shape[0]
+    n_blocks = -(-n // FLEX_BLOCK)
+    block = torch.arange(n, device=groups.device) // FLEX_BLOCK
+    present = torch.zeros(n_blocks, int(group.max()) + 1, device=groups.device)
+    present[block, group] = 1.0
+    hit = (present @ present.T) > 0
+    counts = hit.sum(-1).to(torch.int32)
+    order = torch.argsort((~hit).to(torch.int8), dim=-1, stable=True)
+
+    def mask_mod(b: Any, h: Any, q: Any, k: Any) -> Any:  # noqa: ARG001
+        return groups[q] == groups[k]
+
+    return BlockMask.from_kv_blocks(
+        counts[None, None],
+        order.to(torch.int32)[None, None],
+        BLOCK_SIZE=FLEX_BLOCK,
+        mask_mod=mask_mod,
+        seq_lengths=(n, n),
+    )
+
+
+def _flex_kernel(device: Any) -> Any:
+    """Return FlexAttention, compiled on CUDA, as is on the CPU."""
+    import torch
+    from torch.nn.attention.flex_attention import flex_attention
+
+    if getattr(device, "type", "cpu") != "cuda":
+        return flex_attention
+    if _FLEX["compiled"] is None:
+        _FLEX["compiled"] = torch.compile(flex_attention, dynamic=True)
+    return _FLEX["compiled"]
+
+
+def _flex(query: Any, key: Any, value: Any, mask: GroupMask, bias: Any) -> Any:
+    """Return group attention with the mask and bias inside FlexAttention."""
+    import torch
+
+    from nowcastfoundation import series_bias
+
+    low = torch.finfo(mask.dtype).min
+    valid = mask.valid
+
+    if bias is None:
+
+        def score_mod(score: Any, b: Any, h: Any, q: Any, k: Any) -> Any:  # noqa: ARG001
+            return score + torch.where(valid[b, k], 0.0, low)
+
+    else:
+        rows, weights, pairs = bias
+        place, parent, role, _ = rows
+        kinds = [series_bias.READ_AS.get(p, p) for p in pairs]
+
+        def score_mod(score: Any, b: Any, h: Any, q: Any, k: Any) -> Any:
+            out = score + torch.where(valid[b, k], 0.0, low)
+            own = (place[q] == place[k]) & (q != k)
+            daily_q = role[q] != series_bias.AGGREGATE
+            daily_k = role[k] != series_bias.AGGREGATE
+            for i, kind in enumerate(kinds):
+                if kind == "delays":
+                    hit = own & daily_q & daily_k
+                elif kind == "agg_of":
+                    hit = own & ~daily_q & daily_k
+                elif kind == "up":
+                    hit = (parent[q] == place[k]) & (parent[q] >= 0)
+                elif kind == "down":
+                    hit = (parent[k] == place[q]) & (parent[k] >= 0)
+                else:
+                    hit = q == k
+                out = out + torch.where(hit, weights[i, h], 0.0)
+            return out
+
+    kernel = _flex_kernel(query.device)
+    return kernel(
+        query,
+        key,
+        value,
+        score_mod=score_mod,
+        block_mask=_block_mask(mask.groups),
+        scale=1.0,
+    )
+
+
+def _attend(
+    attention: Any, run: Any, query: Any, key: Any, value: Any, mask: Any
+) -> Any:
+    """Return a group attention layer's output from its `GroupMask`."""
+    rows = query.shape[2]
+    bias = _owner_rows(mask, getattr(attention, _LAYER, None), rows)
+    dropout = attention.training and attention.dropout > 0
+    kernel = kernel_for(mask.settings, query.device, dropout)
+    if kernel == "flex":
+        try:
+            return _flex(query, key, value, mask, bias)
+        except Exception as error:
+            if mask.settings.kernel == "flex":
+                raise
+            # Found at run time: the device cannot compile it.
+            _FLEX["failed"] = repr(error)
+            log.warning(
+                "FlexAttention failed, group attention runs sdpa: %s", error
+            )
+    return _sdpa(attention, run, query, key, value, mask, bias)
+
+
+_ORIGINAL: dict[str, Any] = {}
+"""Chronos-2's own methods that `_patch` replaces."""
+
+
+def _patch() -> None:
+    """Route Chronos-2's group attention through the `GroupMask` path.
+
+    Once per process, on the classes; a model without `install` runs as
+    Chronos-2 does, its encoder building the dense mask.
+    """
+    if _ORIGINAL:
+        return
+    from chronos.chronos2.layers import MHA, GroupSelfAttention
+    from chronos.chronos2.model import Chronos2Encoder
+
+    construct = Chronos2Encoder._construct_and_invert_group_time_mask
+    sdpa, eager = MHA._sdpa_attention, MHA._eager_attention
+    group_forward = GroupSelfAttention.forward
+    _ORIGINAL.update(
+        construct=construct, sdpa=sdpa, eager=eager, group=group_forward
+    )
+
+    def construct_mask(
+        self: Any, group_ids: Any, attention_mask: Any, floating_type: Any
+    ) -> Any:
+        import torch
+
+        state = getattr(self, _STATE, None)
+        if state is None:
+            return construct(group_ids, attention_mask, floating_type)
+        dtype = (
+            attention_mask.dtype
+            if torch.is_floating_point(attention_mask)
+            else floating_type
+        )
+        return GroupMask(
+            groups=group_ids,
+            valid=(attention_mask != 0).T.contiguous(),
+            dtype=dtype,
+            owner=state["owner"],
+            settings=state["settings"],
+            elements=chunk_elements(group_ids.device, state["settings"]),
+        )
+
+    def with_mask(run: Any) -> Any:
+        def method(
+            self: Any, query: Any, key: Any, value: Any, mask: Any
+        ) -> Any:
+            if isinstance(mask, GroupMask):
+                return _attend(self, run, query, key, value, mask), None
+            return run(self, query, key, value, mask)
+
+        return method
+
+    def group(
+        self: Any,
+        hidden_states: Any,
+        attention_mask: Any,
+        output_attentions: bool = False,
+    ) -> Any:
+        import functools
+
+        import torch
+        from torch.utils.checkpoint import checkpoint
+
+        if isinstance(attention_mask, GroupMask):
+            above = attention_mask.settings.recompute_above
+            if (
+                above is not None
+                and hidden_states.shape[0] > above
+                and self.training
+                and torch.is_grad_enabled()
+            ):
+                return checkpoint(
+                    functools.partial(
+                        group_forward,
+                        self,
+                        attention_mask=attention_mask,
+                        output_attentions=output_attentions,
+                    ),
+                    hidden_states,
+                    use_reentrant=False,
+                )
+        return group_forward(
+            self, hidden_states, attention_mask, output_attentions
+        )
+
+    Chronos2Encoder._construct_and_invert_group_time_mask = construct_mask
+    MHA._sdpa_attention = with_mask(sdpa)
+    MHA._eager_attention = with_mask(eager)
+    GroupSelfAttention.forward = group
+
+
+def install(model: Any, settings: Settings | None = None) -> None:
+    """Run a Chronos-2 model's group attention from a `GroupMask`.
+
+    Its encoder then keeps each series' group and observed time steps
+    rather than the dense mask, and each layer computes the mask, and
+    the series bias if the model has it, as it needs them. `settings`
+    (by default `Settings.from_env`) replace any installed before. The
+    outputs are the dense mask's to floating point rounding.
+    """
+    from chronos.chronos2.layers import GroupSelfAttention
+
+    _patch()
+    settings = settings or Settings.from_env()
+    encoder = model.encoder
+    # A dict, so the model is not registered as its own submodule; a
+    # deep copy of the model copies it with the model.
+    setattr(encoder, _STATE, {"owner": model, "settings": settings})
+    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
+    for layer, group in enumerate(groups):
+        setattr(group.self_attention, _LAYER, layer)
+
+
+def installed(model: Any) -> Settings | None:
+    """Return a model's group attention settings, None if not installed."""
+    for module in model.modules():
+        state = getattr(module, _STATE, None)
+        if isinstance(state, dict) and "settings" in state:
+            return state["settings"]
+    return None
+
+
+def configure(model: Any, **changes: Any) -> None:
+    """Change an installed model's group attention settings."""
+    for module in model.modules():
+        state = getattr(module, _STATE, None)
+        if isinstance(state, dict) and "settings" in state:
+            state["settings"] = replace(state["settings"], **changes)
+            return
+    raise ValueError("the model has no group attention installed")
