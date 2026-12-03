@@ -679,7 +679,7 @@ Here the kernel decays with the distance between the two places.</p>
 </code></pre></div>
 <h2 id="look-up-the-model-variants">Look up the model variants<a class="headerlink" href="#look-up-the-model-variants" title="Permanent link">&para;</a></h2>
 <p>The hub models are variants of one configuration (<code>ModelConfig</code>).
-<code>renewalbvd</code> adds the BVDOutbreakSize reproduction numbers as a pseudo-observation.</p>
+<code>renewalbvd</code> adds the BVDOutbreakSize weekly reproduction numbers as a prior with inflated SDs.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastrenewal.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">VARIANTS</span><span class="p">,</span> <span class="n">model_config</span>
 
 <span class="k">assert</span> <span class="nb">list</span><span class="p">(</span><span class="n">VARIANTS</span><span class="p">)</span> <span class="o">==</span> <span class="p">[</span><span class="s2">"renewal"</span><span class="p">,</span> <span class="s2">"renewalsp"</span><span class="p">,</span> <span class="s2">"renewalbvd"</span><span class="p">]</span>
