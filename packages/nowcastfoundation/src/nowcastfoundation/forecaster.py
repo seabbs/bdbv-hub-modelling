@@ -1900,8 +1900,8 @@ def seven_day_nowcast(
     -------
     tuple
         The median 7-day sum ending on each day of `tri`, `[L, T]`, NaN
-        where there is none, and each target to the cut-off's draws,
-        `[S, L]`, rounded as `randomwalknowcast`'s.
+        where there is none, and the draws of each of the task's targets
+        to the cut-off, `[S, L]`, rounded as `randomwalknowcast`'s.
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -1930,8 +1930,11 @@ def seven_day_nowcast(
             context[:, tri.times.index(day)] = median[:, k]
     targets = own(np.maximum(np.round(values), 0.0))
     cutoff = str(task.cutoff)[:10]
+    wanted = set(task.target_end_dates)
     return context, {
-        w: targets[:, :, i] for i, w in enumerate(labels) if w <= cutoff
+        w: targets[:, :, i]
+        for i, w in enumerate(labels)
+        if w <= cutoff and w in wanted
     }
 
 
