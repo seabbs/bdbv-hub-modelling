@@ -268,3 +268,120 @@ def test_an_equivalence_may_add_and_drop_parts():
     assert codekey.equivalent(new, record) == old
     # Only when every part of the entry matches.
     assert codekey.equivalent({**new, "m:c": "5"}, record) != old
+
+
+REGISTRY = {
+    **BASE,
+    f"{SRC}/base.py": """
+        MODELS = {}
+
+
+        def register_model(name, factory):
+            MODELS[name] = factory
+
+
+        def list_models():
+            return list(MODELS.values())
+        """,
+    f"{SRC}/models.py": """
+        from demo.base import register_model
+
+
+        def zeroshot():
+            return 1
+
+
+        def realdata():
+            return 2
+
+
+        def register_more():
+            register_model("real", realdata)
+
+
+        register_model("zeroshot", zeroshot)
+        register_more()
+
+
+        def lag(x):
+            return x + 1
+        """,
+    f"{SRC}/run.py": """
+        from demo import models
+        from demo.base import list_models
+
+
+        def run():
+            return [m() for m in list_models()]
+
+
+        def cut(x):
+            return models.lag(x)
+        """,
+}
+
+
+def test_registered_models_wait_for_a_reader_of_their_registry(tmp_path):
+    root = write(tmp_path, REGISTRY)
+    cut = codekey.parts(["demo.run:cut"], root)
+    assert "demo.models:lag" in cut
+    assert "demo.models:zeroshot" not in cut
+    assert "demo.models:realdata" not in cut
+    run = codekey.parts(["demo.run:run"], root)
+    assert {"demo.models:zeroshot", "demo.models:realdata"} <= set(run)
+
+
+def test_a_factory_passed_to_a_call_whose_result_is_used_is_reached(
+    tmp_path,
+):
+    root = write(
+        tmp_path,
+        {
+            **BASE,
+            f"{SRC}/memo.py": """
+                CACHE = {}
+
+
+                def get(key, factory):
+                    if key not in CACHE:
+                        CACHE[key] = factory()
+                    return CACHE[key]
+
+
+                def make():
+                    return 3
+
+
+                def use():
+                    return get("k", make)
+                """,
+        },
+    )
+    assert "demo.memo:make" in codekey.parts(["demo.memo:use"], root)
+
+
+def test_the_main_block_runs_only_for_a_module_root(tmp_path):
+    root = write(
+        tmp_path,
+        {
+            **BASE,
+            f"{SRC}/cli.py": """
+                def main():
+                    return helper()
+
+
+                def helper():
+                    return 1
+
+
+                def other():
+                    return 2
+
+
+                if __name__ == "__main__":
+                    main()
+                """,
+        },
+    )
+    assert "demo.cli:main" not in codekey.parts(["demo.cli:other"], root)
+    assert "demo.cli:helper" in codekey.parts(["demo.cli"], root)
