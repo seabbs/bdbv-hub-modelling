@@ -160,7 +160,9 @@ def test_a_dry_run_changes_no_marker(ticked, tmp_path, monkeypatch):
     monkeypatch.setattr(
         tick.subprocess,
         "run",
-        lambda *a, **_k: ran.append(a) or type("P", (), {"returncode": 0}),
+        lambda *a, **_k: (
+            ran.append(a) or type("P", (), {"returncode": 0, "stdout": ""})
+        ),
     )
     assert tick.main(["--dry-run"]) == 0
     assert cleaned == []

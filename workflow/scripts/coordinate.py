@@ -6,7 +6,9 @@ Each pass is a tick (workflow/scripts/tick.py: this machine's
 SCHEDULE_TARGETS, with its lock and room checks). As soon as a pass
 ends the next starts, after `COORDINATE_PAUSE` seconds (60), or
 `COORDINATE_BACKOFF` (600) after a failed pass, so new releases and
-batches are planned as soon as the run before ends. No timer runs it:
+batches are planned as soon as the run before ends. A pass that needs a
+human (`tick.HALT`, such as an incomplete marker on a file that is not
+whole) ends it. No timer runs it:
 start it once (under nohup or a service of the machine's own)
 and stop it with `touch output/coordinator.stop`, which ends it after
 the running pass, or by its pid. Standard library only.
@@ -16,7 +18,7 @@ import os
 import sys
 import time
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,8 +36,12 @@ def run(
     pause: float,
     backoff: float,
     sleep: Callable[[float], object] = time.sleep,
+    halt: Collection[int] = (),
 ) -> int:
-    """Run `tick` until `stop` exists; remove it and return 0."""
+    """Run `tick` until `stop` exists; remove it and return 0.
+
+    A pass whose code is in `halt` ends the run with that code.
+    """
     while not stop.exists():
         try:
             rc = tick()
@@ -43,6 +49,8 @@ def run(
             # A failed pass, such as a worker going away mid-plan.
             traceback.print_exc()
             rc = 1
+        if rc in halt:
+            return rc
         if stop.exists():
             break
         sleep(backoff if rc else pause)
@@ -63,6 +71,7 @@ def main() -> int:
         STOP,
         pause=float(cfg.get("COORDINATE_PAUSE") or 60),
         backoff=float(cfg.get("COORDINATE_BACKOFF") or 600),
+        halt=(tick.HALT,),
     )
 
 

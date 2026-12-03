@@ -254,15 +254,15 @@ def switch(
     say("armed: coordinator.stop touched; Snakemake starts no new job", notes)
     asked: set[int] = set()
     safe = False
+    rechecked = False
     while True:
         for pid in pids(snake, dry=False):
             if pid not in asked:
                 # Snakemake's graceful stop: the running jobs finish.
                 os.kill(pid, signal.SIGTERM)
                 asked.add(pid)
-        if not safe and updaterun.safe_point(
-            pids(trainer), updaterun.unrecorded(incomplete, root)
-        ):
+        left = [] if safe else updaterun.unrecorded(incomplete, root)
+        if not safe and updaterun.safe_point(pids(trainer), left):
             safe = True
             say(
                 "safe point: no trainer runs, every saved checkpoint recorded",
@@ -272,8 +272,21 @@ def switch(
                 for pid in pids(snake, dry=False):
                     os.kill(pid, signal.SIGINT)
                 say("side jobs interrupted (SIGINT to Snakemake)", notes)
-        if updaterun.stopped(safe, coordinators(), pids(snake, dry=False)):
+        coords, snakes = coordinators(), pids(snake, dry=False)
+        if updaterun.stopped(safe, coords, snakes):
             break
+        if not safe and not coords and not snakes:
+            # Nothing left can record a checkpoint or end a trainer: after
+            # one more check the safe point never comes.
+            if rechecked:
+                why = left or [f"trainer pids {pids(trainer)}"]
+                say(
+                    "not restarting: no Snakemake or coordinator runs and the "
+                    f"safe point is not reached: {why}",
+                    notes,
+                )
+                return 1
+            rechecked = True
         time.sleep(POLL)
     left = updaterun.unrecorded(incomplete, root)
     if left:
