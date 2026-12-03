@@ -29,6 +29,7 @@ and the fit store stores it as failed.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import datetime as dt
 import hashlib
 import http.client
@@ -41,7 +42,7 @@ import tempfile
 import time
 import tomllib
 import urllib.request
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from functools import cache, partial
 from pathlib import Path
@@ -1499,6 +1500,29 @@ def group_key(
     return h.hexdigest()
 
 
+_MEMO: list[dict[tuple[int, str], np.ndarray]] = []
+"""The open `quantile_memo`s' stores, innermost last."""
+
+
+@contextlib.contextmanager
+def quantile_memo() -> Iterator[None]:
+    """Keep every group's quantiles `_native` gives, and serve them again.
+
+    Within it, a group Chronos-2 has predicted, with the same pipeline
+    (so the same checkpoint), horizon and levels (`group_key`), is read
+    from the store instead of predicted again. Chronos-2's quantiles of a
+    group do not depend on the groups it is batched with, so the
+    forecasts are those without it. Scope it to the forecasts that can
+    share groups, such as one outbreak's layouts and origins, as the
+    store is freed only when it closes.
+    """
+    _MEMO.append({})
+    try:
+        yield
+    finally:
+        _MEMO.pop()
+
+
 def _native(
     pipeline: Any,
     groups: Sequence[Series],
@@ -1511,20 +1535,36 @@ def _native(
 
     At Chronos-2's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
-    `known` are read from it; the rest are predicted together.
+    `known`, or in an open `quantile_memo`, are read from it; the rest are
+    predicted together, each distinct group once.
     """
     keys = [group_key(g, horizon, levels) for g in groups]
     at = np.asarray(
         pipeline.quantiles if levels is None else levels, dtype=float
     )
+    memo = _MEMO[-1] if _MEMO else None
     out: list[np.ndarray | None] = [
         None if known is None else known.get(k) for k in keys
     ]
-    todo = [i for i, q in enumerate(out) if q is None]
+    if memo is not None:
+        out = [
+            q if q is not None else memo.get((id(pipeline), k))
+            for q, k in zip(out, keys, strict=True)
+        ]
+    # The first of each key still wanted, and where it goes.
+    todo: dict[str, list[int]] = {}
+    for i, q in enumerate(out):
+        if q is None:
+            todo.setdefault(keys[i], []).append(i)
     if todo:
-        got = _predict(pipeline, [groups[i] for i in todo], horizon, at, report)
-        for i, q in zip(todo, got, strict=True):
-            out[i] = q.float().cpu().numpy()
+        first = [groups[where[0]] for where in todo.values()]
+        got = _predict(pipeline, first, horizon, at, report)
+        for where, q in zip(todo.values(), got, strict=True):
+            value = q.float().cpu().numpy()
+            if memo is not None:
+                memo[(id(pipeline), keys[where[0]])] = value
+            for i in where:
+                out[i] = value
     return [np.asarray(q) for q in out]
 
 
