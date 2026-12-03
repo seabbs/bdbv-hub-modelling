@@ -348,6 +348,9 @@ The trainer claims `finetune.cut_workers` plus one cores.
 Every other job takes its threads from `side_cores`, the budget less `TRAINER_CORES` for each GPU slot.
 Every other job also takes its memory from `side_mem_mb`, the budget less the most any segment under `ROOT` has used (`flowlib.memory.trainer_mb`).
 So the next segment starts as soon as the one before is saved, never after other jobs.
+The batches every segment still to train reads rank above every job but the trainer and its hand-offs (`flowlib.compute.NEXT_BATCH_PRIORITY`).
+While one of them is still to simulate, the other side jobs also take their memory from `other_mem_mb`, the side memory less a batch's for each of `SIM_SLOTS`.
+So a batch never waits for side jobs that hold memory for hours.
 
 </details>
 

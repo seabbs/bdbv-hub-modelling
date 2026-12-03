@@ -39,10 +39,11 @@ rule simulate_batch:
         latent=f"{ROUNDS_DIR}/r{{round}}/sims/latent-{{seed}}.csv.gz",
     log:
         f"{ROUNDS_DIR}/r{{round}}/sims/logs/{{seed}}.log",
-    # In one pool, after the trainer (20) and before scoring (10 and
-    # below): the trainer waits on these batches. Among themselves in
-    # seed order, the order training reads them, so a run over several
-    # rounds finishes each round before the next.
+    # In one pool: those a segment still to train reads after the trainer
+    # and its hand-offs and before every side job, the rest after the
+    # scoring (flowlib.compute). Among themselves in seed order, the order
+    # training reads them, so a run over several rounds finishes each
+    # round before the next.
     priority: batch_priority
     retries: 1
     conda:
@@ -52,9 +53,12 @@ rule simulate_batch:
     # default), started as slots free up. Each claims its peak memory
     # (2.7 to 5.4 GB on archie), so more slots never start more batches
     # than fit beside the trainer and scoring. A batch uses about 1.25
-    # cores (JAX's own threads beside its one).
+    # cores (JAX's own threads beside its one). The other side jobs leave
+    # each slot this memory while the trainers wait on batches
+    # (flowlib.machine.other_mem), so a batch never waits behind them.
     resources:
-        mem_mb=5500,
+        mem_mb=machine.BATCH_MB,
+        other_mem_mb=0,
         sim_slots=1,
     params:
         sims=lambda wc, output: Path(output.counts).parent,

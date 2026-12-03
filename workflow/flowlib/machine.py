@@ -270,18 +270,51 @@ def side_mem(cfg: Mapping[str, str], mem_mb: int, slots: int) -> int | None:
     return mem_mb - kept
 
 
-def share_side_memory(rules: Iterable[object]) -> None:
+BATCH_MB = 5500
+"""The memory (MB) a simulation batch claims (rule simulate_batch)."""
+
+OTHER_MEM = "other_mem_mb"
+"""The memory resource the side jobs other than the simulation batches
+share (`other_mem`)."""
+
+
+def other_mem(side: int | None, slots: int) -> int | None:
+    """Return the side memory (MB) jobs other than the batches share.
+
+    The side memory `side` less a batch's (`BATCH_MB`) for each of
+    `slots` simulation slots. Snakemake starts whatever fits in the memory
+    a finished job frees, so without this smaller scoring jobs take the
+    memory a batch the trainer waits on needs, and hold it for hours.
+    None where there is no side memory or none would be left.
+    """
+    if side is None or side - slots * BATCH_MB < 1:
+        return None
+    return side - slots * BATCH_MB
+
+
+def share_side_memory(
+    rules: Iterable[object], reserve: bool = False, above: float | None = None
+) -> None:
     """Have each rule's jobs claim their `mem_mb` of `SIDE_MEM` too.
 
     Called on `workflow.rules` once every rule is defined. A rule that
     sets `SIDE_MEM` itself (the trainer, 0) keeps its own. Where no
     `SIDE_MEM` pool is given (Slurm, or nothing trains) the claim is
-    unbounded and changes nothing.
+    unbounded and changes nothing. With `reserve` (a batch the trainers
+    read is still to simulate) each also claims it of `OTHER_MEM`, so the
+    simulation slots keep their memory, unless it sets that itself (the
+    batches, 0) or its fixed priority is `above` or higher (the quick
+    hand-offs the trainer waits on).
     """
     for rule in rules:
         res = rule.resources  # type: ignore[attr-defined]
-        if SIDE_MEM not in res and "mem_mb" in res:
-            res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
+        if SIDE_MEM in res or "mem_mb" not in res:
+            continue
+        res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
+        prio = rule.priority  # type: ignore[attr-defined]
+        ahead = above is not None and not callable(prio) and prio >= above
+        if reserve and OTHER_MEM not in res and not ahead:
+            res[OTHER_MEM] = res["mem_mb"].with_name(OTHER_MEM)
 
 
 def args(
@@ -298,11 +331,14 @@ def args(
     batch from another host be waited for at a time. Every job but the
     trainer, which claims none, takes its threads of `side_cores`
     (`side_cores`), at most all of them, and its memory of `side_mem_mb`
-    (`side_mem`, `share_side_memory`).
+    (`side_mem`, `share_side_memory`); every one but the batches also of
+    `other_mem_mb` (`other_mem`).
     """
     got = budget(cfg, cores, total_mb)
     side = side_cores(cfg, got["cores"], path)
     mem = side_mem(cfg, got["mem_mb"], gpu_slots(cfg, path))
+    slots = int(cfg.get("SIM_SLOTS") or 2)
+    other = other_mem(mem, slots)
     return [
         "--cores",
         str(got["cores"]),
@@ -313,8 +349,9 @@ def args(
         *([f"side_cores={side}"] if side else []),
         f"mem_mb={got['mem_mb']}",
         *([f"{SIDE_MEM}={mem}"] if mem else []),
+        *([f"{OTHER_MEM}={other}"] if other else []),
         f"gpu={gpu_slots(cfg, path)}",
-        f"sim_slots={cfg.get('SIM_SLOTS') or 2}",
+        f"sim_slots={slots}",
         "awaiting=1",
     ]
 
