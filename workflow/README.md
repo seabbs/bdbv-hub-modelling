@@ -695,7 +695,8 @@ Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has j
 On the LSHTM cluster (14 CPU nodes of 20 to 64 cores and 320 GB to 1 TB, and one GPU node with two A40s of 48 GB):
 
 - Simulation batches go 16 to a job and scoring shards 4 to a job, on the CPU nodes; the plugin keeps CPU jobs off the GPU partition while a CPU partition fits them.
-- Only the trainers (and evaluation with `FORECAST_DEVICE=cuda`) take a GPU: one A40 each, so two runs in `train_runs` train at once, each with its 8 cores on the GPU node; cutting runs in the trainer's own job.
+- Only the trainers (and evaluation with `FORECAST_DEVICE=cuda`) take a GPU, one A40 each, with its 8 cores on the GPU node; cutting runs in the trainer's own job.
+- By default the run holds one CPU node's cores and one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores and both A40s.
 - Precision `auto` picks bf16 on the A40s (compute capability 8.6).
 - `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
 
@@ -727,7 +728,7 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 
 Slurm places and sizes every job.
 The single-machine budgets, including `TRAINER_CORES`, do not apply.
-Each GPU job asks for one GPU (`--gpus=1`), so every run in `train_runs` trains at once if the cluster has GPUs free.
+Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs at once (`HPC_SHARE`), so the runs in `train_runs` train one after another on one GPU, two at once on two.
 With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
 
 To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.

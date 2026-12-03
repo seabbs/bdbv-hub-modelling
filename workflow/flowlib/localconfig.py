@@ -59,6 +59,14 @@ DEFAULTS = (
     # The site's scratch folder for jobs' temporary files (empty: each
     # node's default TMPDIR), on Slurm (flowlib.compute.slurm_args).
     ("SCRATCH", ""),
+    # A Slurm run's share of the cluster (flowlib.compute.share): normal,
+    # one CPU node's cores and one GPU at once, or large, two nodes' cores
+    # and two GPUs; MAX_CORES and MAX_GPUS set them outright (empty: the
+    # share's); and a `--nice` to submit with (empty: normal priority).
+    ("HPC_SHARE", "normal"),
+    ("MAX_CORES", ""),
+    ("MAX_GPUS", ""),
+    ("SLURM_NICE", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.

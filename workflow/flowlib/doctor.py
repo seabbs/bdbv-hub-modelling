@@ -681,8 +681,16 @@ def _field(block: str, name: str) -> str:
     return ""
 
 
-def footprint_check(found: Mapping[str, Any]) -> Check:
-    """Report the planned footprint, to hold against the site's rules."""
+def footprint_check(
+    found: Mapping[str, Any], cfg: Mapping[str, str] | None = None
+) -> Check:
+    """Report the planned footprint and the run's share of the cluster."""
+    from flowlib import compute
+
+    cfg = cfg or {}
+    cores, gpus = compute.share(cfg)
+    name = cfg.get("HPC_SHARE") or "normal"
+    wall = max(found["core_hours"] / cores, found["gpu_hours"] / max(gpus, 1))
     return Check(
         "planned footprint",
         OK,
@@ -690,7 +698,9 @@ def footprint_check(found: Mapping[str, Any]) -> Check:
         f"controller), at most {found['core_hours']:.0f} core-hours and "
         f"{found['gpu_hours']:.0f} GPU-hours (runtime limits, so upper "
         f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written by one "
-        "job; the simulation batches and scoring shards go in groups",
+        f"job. Share of the cluster ({name}): at most {cores} cores and "
+        f"{gpus} GPU(s) at once, so at least {wall:.0f} hours of "
+        "wall time (HPC_SHARE=large: two nodes' cores and two GPUs)",
     )
 
 
@@ -713,7 +723,7 @@ def plan(cfg: Mapping[str, str], target: str) -> Check:
             f"the dry run of {target} failed: {tail}",
             f"task workflow:{target} -- -n shows the whole error",
         )
-    return footprint_check(footprint(got.stdout))
+    return footprint_check(footprint(got.stdout), cfg)
 
 
 SHORT_S = 300

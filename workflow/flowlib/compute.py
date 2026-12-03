@@ -250,6 +250,10 @@ MACHINE_KEYS = frozenset(
         "SLURM_ACCOUNT",
         "SLURM_PARTITIONS",
         "SCRATCH",
+        "HPC_SHARE",
+        "MAX_CORES",
+        "MAX_GPUS",
+        "SLURM_NICE",
         "HEADROOM_CORES",
         "HEADROOM_GB",
         "CORES",
@@ -630,17 +634,78 @@ def args(
 def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     """Return a Slurm run's default resources and the site's partitions.
 
-    No `gpu` or core cap: Slurm queues every GPU job across the nodes, so
-    as many runs train at once as the cluster has GPUs free.
+    The run takes its share of the cluster (`share`): its jobs hold at
+    most that many cores (each claims its threads of `cluster_cores`) and
+    GPUs at once, at normal priority unless `SLURM_NICE` sets a `--nice`.
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
+    nice = cfg.get("SLURM_NICE")
+    cores, gpus = share(cfg)
     return [
         "--default-resources",
         *SLURM_DEFAULTS,
         *([f"slurm_account={account}"] if account else []),
+        "cluster_cores=threads",
+        *([f"slurm_extra='--nice={nice}'"] if nice else []),
+        "--resources",
+        f"cluster_cores={cores}",
+        f"gpu={gpus}",
         *(["--slurm-partition-config", partitions] if partitions else []),
     ]
+
+
+NODE_CORES = 64
+"""A CPU node's cores when the partitions file does not say."""
+
+
+def node_cores(partitions: str | Path | None) -> int:
+    """Return a CPU node's cores.
+
+    The partitions file's first partition without GPUs' `max_threads`,
+    else `NODE_CORES`.
+    """
+    try:
+        text = Path(partitions).read_text() if partitions else ""
+    except OSError:
+        text = ""
+    parts: dict[str, dict[str, str]] = {}
+    name = ""
+    for line in text.splitlines():
+        stripped = line.split("#")[0].rstrip()
+        indent = len(stripped) - len(stripped.lstrip())
+        key, _, value = stripped.strip().partition(":")
+        if indent == 2 and not value.strip():
+            name = key
+            parts[name] = {}
+        elif indent > 2 and name:
+            parts[name][key] = value.strip()
+    for limits in parts.values():
+        if int(limits.get("max_gpu") or 0) == 0 and limits.get("max_threads"):
+            return int(limits["max_threads"])
+    return NODE_CORES
+
+
+SHARES = {"normal": (1, 1), "large": (2, 2)}
+"""Each `HPC_SHARE`: CPU nodes' worth of cores, and GPUs, held at once."""
+
+
+def share(cfg: Mapping[str, str]) -> tuple[int, int]:
+    """Return the cores and GPUs a Slurm run's jobs hold at once.
+
+    `HPC_SHARE` normal (the default): one CPU node's cores (`node_cores`)
+    and one GPU, so runs train one after another; large: two nodes' cores
+    and two GPUs. `MAX_CORES` and `MAX_GPUS` set them outright.
+    """
+    name = cfg.get("HPC_SHARE") or "normal"
+    if name not in SHARES:
+        raise ValueError(f"HPC_SHARE={name}: one of {', '.join(SHARES)}")
+    nodes, gpus = SHARES[name]
+    cores = nodes * node_cores(cfg.get("SLURM_PARTITIONS"))
+    return (
+        int(cfg.get("MAX_CORES") or cores),
+        int(cfg.get("MAX_GPUS") or gpus),
+    )
 
 
 def _profile_args(

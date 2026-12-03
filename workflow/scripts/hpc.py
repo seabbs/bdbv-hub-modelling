@@ -165,12 +165,17 @@ def setup() -> int:
     ).returncode
 
 
-def submit(target: str) -> int:
-    """Bring the cluster to this commit and submit the run (laptop)."""
+def submit(target: str, share: str = "") -> int:
+    """Bring the cluster to this commit and submit the run (laptop).
+
+    `share` names the run's share of the cluster (`HPC_SHARE`; empty: the
+    cluster's local config's).
+    """
     host, path = cluster(localconfig.read())
     commit, url = pushed_commit()
+    env = f"HPC_SHARE={shlex.quote(share)} " if share else ""
     command = (
-        f"{update_command(path, url, commit)} && "
+        f"{update_command(path, url, commit)} && {env}"
         f"python3 workflow/scripts/hpc.py login-submit {shlex.quote(target)}"
     )
     return subprocess.run(
@@ -349,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     if what == "setup":
         return setup()
     if what == "submit":
-        return submit(target)
+        return submit(target, rest[1] if len(rest) > 1 else "")
     if what == "login-submit":
         return login_submit(target)
     if what == "dashboard":

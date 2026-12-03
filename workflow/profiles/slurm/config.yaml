@@ -14,8 +14,9 @@ seconds-between-status-checks: 60
 max-status-checks-per-second: 1
 # The controller runs one local rule (bookkeeping, a release) at a time.
 local-cores: 1
-# The small CPU jobs go together, filling a node for longer: 16
-# simulation batches in one job, and 4 scoring shards.
+# The small CPU jobs go together, fewer and longer: 16 simulation
+# batches in one job, and 4 scoring shards. The run's share of the
+# cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
 groups:
   - simulate_batch=sims
   - score_germany_shard=score
