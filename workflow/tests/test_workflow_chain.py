@@ -37,3 +37,9 @@ def test_selection_checks_the_run_against_the_chain_s_first():
     ).read_text()
     block = text.split("rule select_checkpoint:", 1)[1].split("\nrule ", 1)[0]
     assert "check_chain.py" in block
+
+
+def test_a_run_at_another_block_limit_is_named():
+    ref = {**_settings({"a.py": "1"}), "block_limit": 1650}
+    run = {**_settings({"a.py": "1"}), "block_limit": 5700}
+    assert chain.problems(ref, run) == ["block limit differs: 5700, not 1650"]
