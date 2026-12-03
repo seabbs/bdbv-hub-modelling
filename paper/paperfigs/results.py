@@ -73,31 +73,31 @@ from matplotlib.ticker import (
 from nowcasteval.labels import NEUTRAL, model_label
 
 from paperfigs.overlay import forecast_quantiles
-from paperfigs.plots import _tint
+from paperfigs.plots import tint
 from paperfigs.rows import (
-    _LEVEL_ORDER,
-    _MINUS,
     CHUNKS,
     DEVELOPMENT,
+    HIERARCHY_ORDER,
     HUB_METHODS,
     HUB_OURS,
     LATER,
+    MINUS,
     OURS,
     REFERENCE,
-    _cats,
-    _colour,
-    _horizons,
-    _is_ours,
-    _level,
-    _levels,
-    _relative,
-    _text_in,
+    categories,
+    drawn_horizons,
     group_rows,
     hub_models,
     hub_rows,
+    is_ours,
     is_submitted,
     label_chunks,
+    relative_to_reference,
+    row_colour,
     row_order,
+    series_level,
+    text_width_in,
+    with_levels,
 )
 from paperfigs.scores import (
     STUDY_COVERAGE,
@@ -106,7 +106,7 @@ from paperfigs.scores import (
     metric_of,
 )
 from paperfigs.style import (
-    _DASHES,
+    DASHES,
     INK,
     TYPE,
     WIDTH_IN,
@@ -364,7 +364,7 @@ def _pick_simulations(
     size = rows.groupby("location", observed=True)["value"].mean()
     series = places.assign(
         sim=places["location"].str.split("_").str[0],
-        rank=[_LEVEL_ORDER.index(lv) for lv in places["level"]],
+        rank=[HIERARCHY_ORDER.index(lv) for lv in places["level"]],
         size=[-float(size.get(loc, 0.0)) for loc in places["location"]],
         made=[-int(made.get(loc, 0)) for loc in places["location"]],
     ).sort_values(["made", "rank", "size"], kind="stable")
@@ -391,7 +391,7 @@ def _place_label(
 ) -> str:
     if stratum != "all":
         return f"Ages {stratum}"
-    if _level(study, location, stratum) == "national":
+    if series_level(study, location, stratum) == "national":
         return "National"
     return names.get(location, location)
 
@@ -446,7 +446,7 @@ def pick_shown(
     places = fc[["location", "stratum"]].drop_duplicates()
     pairs = list(zip(places["location"], places["stratum"], strict=True))
     places = places.assign(
-        level=[_level(study, str(loc), str(st)) for loc, st in pairs]
+        level=[series_level(study, str(loc), str(st)) for loc, st in pairs]
     )
     if study == "synthetic":
         for chunk in CHUNKS[study]:
@@ -468,7 +468,7 @@ def pick_shown(
     ]
     rest = places.drop(index=head.index)
     chosen = [*head.index[:1]]
-    levels = [lv for lv in _LEVEL_ORDER if lv in set(rest["level"])]
+    levels = [lv for lv in HIERARCHY_ORDER if lv in set(rest["level"])]
     while len(chosen) < n_series and len(rest):
         for lv in levels:
             left = rest.loc[rest["level"] == lv]
@@ -502,7 +502,7 @@ def _greyed(colour) -> tuple[float, float, float]:
     """Return a colour's grey, lightened: how a stand-in panel draws it."""
     rgb = np.asarray(mpl.colors.to_rgb(colour))
     grey = float(rgb @ np.array([0.299, 0.587, 0.114]))
-    return _tint((grey, grey, grey), 0.55)
+    return tint((grey, grey, grey), 0.55)
 
 
 def _stand_ins(
@@ -802,7 +802,7 @@ def _overlay(
                 q["median"],
                 color=tone(colour),
                 lw=1.1,
-                ls=_DASHES[dash],
+                ls=DASHES[dash],
                 zorder=4,
                 gid=f"median:{model}",
             )
@@ -957,7 +957,7 @@ def _forecast_block(
                 )
                 ax.xaxis.set_minor_locator(MultipleLocator(1))
                 ax.xaxis.set_major_formatter(
-                    FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+                    FuncFormatter(lambda v, _: f"{v:g}".replace("-", MINUS))
                 )
                 if last:
                     ax.set_xlabel(
@@ -1124,8 +1124,8 @@ def _key(fig: Figure, widths: Sequence[float]) -> list:
             )
         )
     handles += [
-        Patch(fc=_tint(grey, 0.75), ec="none", label=f"{narrow:.0%} interval"),
-        Patch(fc=_tint(grey, 0.3), ec="none", label=f"{wide:.0%} interval"),
+        Patch(fc=tint(grey, 0.75), ec="none", label=f"{narrow:.0%} interval"),
+        Patch(fc=tint(grey, 0.3), ec="none", label=f"{wide:.0%} interval"),
     ]
     return handles
 
@@ -1243,22 +1243,22 @@ def _table(scores: pd.DataFrame, how: str, study: str) -> pd.DataFrame:
     out = scores.groupby("model", observed=True)[have].mean()
     out = out.rename(columns=cover)
     if _has_reference(scores):
-        rel = _relative(scores, how).set_index("model")
+        rel = relative_to_reference(scores, how).set_index("model")
         out["natural"] = rel["value"]
         out["log"] = rel["value_log"]
     return out.reindex(columns=columns)
 
 
 def _by_horizon(scores: pd.DataFrame, how: str, study: str) -> pd.DataFrame:
-    """Return the relative score by horizon as drawn (`_horizons`).
+    """Return the relative score by horizon as drawn (`drawn_horizons`).
 
     Columns `model`, `hz`, `value` (natural scale) and `value_log`.
     Empty without the reference.
     """
     if scores.empty or not _has_reference(scores):
         return pd.DataFrame(columns=["model", "hz", "value", "value_log"])
-    hz, _ = _horizons(scores, study)
-    return _relative(scores.assign(hz=hz), how, ["hz"])
+    hz, _ = drawn_horizons(scores, study)
+    return relative_to_reference(scores.assign(hz=hz), how, ["hz"])
 
 
 def _score_labels(study: str, name: str, how: str) -> dict[str, str]:
@@ -1301,7 +1301,7 @@ def _linear_axis(
         ticks = low + by * np.arange(round((high - low) / by) + 1)
         which(FixedLocator([round(float(t), 6) for t in ticks]))
     ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+        FuncFormatter(lambda v, _: f"{v:g}".replace("-", MINUS))
     )
     for x in lines:
         ax.axvline(x, color=INK["muted"], ls=(0, (3, 2)), lw=0.7, zorder=1.5)
@@ -1317,7 +1317,7 @@ def _group_key(
     """Draw the key of a row's bars, its left top corner at (`x`, `top`)."""
     height = fig.get_figheight()
     handles = [
-        Patch(fc=_tint(INK["text"], share), ec="none", label=label)
+        Patch(fc=tint(INK["text"], share), ec="none", label=label)
         for share, label in zip(
             _GROUP_SHADES[: len(labels)], labels, strict=True
         )
@@ -1388,10 +1388,10 @@ def _score_block(
     place, heads, span = _layout(sections, len(order))
     name_in = max(
         [
-            _text_in(s, _TEXT, weight if m in marked else "normal")
+            text_width_in(s, _TEXT, weight if m in marked else "normal")
             for s, m in zip(names, order, strict=True)
         ]
-        + [_text_in(h, _TEXT, "bold") for _, h in heads]
+        + [text_width_in(h, _TEXT, "bold") for _, h in heads]
         or [0.5]
     )
     left = x0 + name_in + 0.1
@@ -1467,7 +1467,7 @@ def _score_block(
                     if table is None or m not in table.index:
                         continue
                     at = row + (g - (k - 1) / 2) * bar
-                    shade = _tint(colours[m], _GROUP_SHADES[g])
+                    shade = tint(colours[m], _GROUP_SHADES[g])
                     edge = colours[m]
                     if grey:
                         shade, edge = _greyed(shade), _greyed(edge)
@@ -1608,7 +1608,7 @@ def _horizon_panel(
     ax.xaxis.set_major_locator(MaxNLocator(nbins=6, integer=True))
     ax.xaxis.set_minor_locator(AutoMinorLocator(2))
     ax.xaxis.set_major_formatter(
-        FuncFormatter(lambda v, _: f"{v:g}".replace("-", _MINUS))
+        FuncFormatter(lambda v, _: f"{v:g}".replace("-", MINUS))
     )
     if grey:
         _stand_in(ax)
@@ -1623,7 +1623,7 @@ def _split_edge(scores: pd.DataFrame, study: str) -> float | None:
     parts = horizon_part(scores, study)
     if len(set(parts)) < 2:
         return None
-    hz, _ = _horizons(scores, study)
+    hz, _ = drawn_horizons(scores, study)
     # Before the first forecast horizon as drawn (binned or not).
     return float(hz.loc[parts == "forecast"].min()) - 0.5
 
@@ -1811,7 +1811,7 @@ def ours_results(
     look = {
         m: {
             "color": colours[m],
-            "ls": _DASHES[styles[m][1]],
+            "ls": DASHES[styles[m][1]],
             "lw": 1.1,
             "zorder": 2 if m == REFERENCE else 3,
         }
@@ -1822,7 +1822,7 @@ def ours_results(
     width = (
         WIDTH_IN - _LEFT - _RIGHT - gap - pair_gap * 2 * (len(chunks) - 1)
     ) / (2 * len(chunks))
-    _, unit = _horizons(sc, study)
+    _, unit = drawn_horizons(sc, study)
     x = _LEFT
     for column, letter, scale in [
         ("value", "F", name),
@@ -1855,7 +1855,7 @@ def ours_results(
             [],
             [],
             color=colours[m],
-            ls=_DASHES[styles[m][1]],
+            ls=DASHES[styles[m][1]],
             lw=1.6,
             label=model_label(m, study),
         )
@@ -1871,7 +1871,7 @@ def ours_results(
 
 def _dash(model: str) -> str:
     """Return a drawn model's dash: its own if it has one, else solid."""
-    return model_style(model, [model])[1] if _is_ours(model) else "solid"
+    return model_style(model, [model])[1] if is_ours(model) else "solid"
 
 
 def _hub_colours(order: Sequence[str], drawn: Sequence[str]) -> dict[str, str]:
@@ -1880,7 +1880,7 @@ def _hub_colours(order: Sequence[str], drawn: Sequence[str]) -> dict[str, str]:
     A drawn model without a colour of its own (a hub's model under its
     hub id) takes a spare one, so its forecasts can be told apart.
     """
-    out = {m: _colour(m, order) for m in order}
+    out = {m: row_colour(m, order) for m in order}
     spare = (c for c in _DRAWN if c not in set(out.values()))
     for m in drawn:
         if out.get(m, NEUTRAL) == NEUTRAL:
@@ -1899,9 +1899,9 @@ def _hub_levels(
     """
     if scores.empty:
         return {}
-    levelled = _levels(scores, study)
+    levelled = with_levels(scores, study)
     out = {}
-    for level in _cats([levelled], "level"):
+    for level in categories([levelled], "level"):
         rows = levelled.loc[levelled["level"] == level]
         if method == "common":
             rows = common_rows(rows)[0]
@@ -2008,7 +2008,11 @@ def hub_results(
         c: _hub_levels(sc.loc[sc["chunk"] == c], study, method) for c in chunks
     }
     scored = [c for c in chunks if levels[c]]
-    groups = _cats([_levels(sc, study)], "level") if scored else ["national"]
+    groups = (
+        categories([with_levels(sc, study)], "level")
+        if scored
+        else ["national"]
+    )
     compared = {
         c: pd.concat(list(levels[c].values()), ignore_index=True)
         for c in scored
@@ -2020,7 +2024,7 @@ def hub_results(
         rank = pd.Series(dtype=float)
         if ranked:
             both = pd.concat(ranked, ignore_index=True)
-            rank = _relative(both, how).set_index("model")["value"]
+            rank = relative_to_reference(both, how).set_index("model")["value"]
         order = row_order(rank, models)
         name = metric_of(pooled).upper()
     else:
@@ -2051,7 +2055,7 @@ def hub_results(
     every = set(sc["model"])
     empty = _empty_rows(
         {c: set(compared[c]["model"]) for c in scored},
-        [m for m in order if _is_ours(m) or m in expected],
+        [m for m in order if is_ours(m) or m in expected],
         every,
         stand_ins,
         [c for c in chunks if shown.get(c)],
@@ -2133,7 +2137,7 @@ def hub_results(
         else {"color": NEUTRAL, "lw": 0.7, "alpha": 0.75, "zorder": 2}
         for m in order
     }
-    _, unit = _horizons(sc, study)
+    _, unit = drawn_horizons(sc, study)
     x = WIDTH_IN - _RIGHT - side
     tags = [next(letters), next(letters)]
     scales = [("value", name), ("value_log", f"{name},\nlog counts")]

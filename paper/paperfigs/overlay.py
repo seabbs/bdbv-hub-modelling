@@ -28,7 +28,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from nowcasteval.labels import model_label
 
-from paperfigs.style import _DASHES, INK, TYPE, WIDTH_IN, model_style
+from paperfigs.style import DASHES, INK, TYPE, WIDTH_IN, model_style
 
 __all__ = [
     "INTERVAL",
@@ -176,7 +176,7 @@ def _draw(
             q["median"],
             color=colour,
             lw=1.1,
-            ls=_DASHES[dash],
+            ls=DASHES[dash],
             zorder=4 + 0.01 * k,
             gid=f"median:{model}",
         )
@@ -222,7 +222,7 @@ def _key(fig: Figure, models: Sequence[str]) -> None:
                 [],
                 color=colour,
                 lw=1.3,
-                ls=_DASHES[dash],
+                ls=DASHES[dash],
                 label=model_label(model),
             )
         )

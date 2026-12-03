@@ -31,7 +31,6 @@ from paperfigs.rows import (
     HUB_SHARED,
     OURS,
     VARIANTS,
-    _colour,
     group_rows,
     hub_figure,
     hub_models,
@@ -41,6 +40,7 @@ from paperfigs.rows import (
     location_level,
     ours_figure,
     round_cover,
+    row_colour,
     row_group,
     row_order,
     shown_chunks,
@@ -375,9 +375,9 @@ def test_hub_models_are_every_hub_team_with_ours_in_the_hub(germany) -> None:
         assert model_label(model) != model
         assert model in MODEL_STYLES
     order = ["Epiforecasts", "MedianEnsemble", "MeanEnsemble", "team"]
-    assert _colour("Epiforecasts", order) != NEUTRAL
-    assert _colour("MeanEnsemble", order) != NEUTRAL
-    assert _colour("MedianEnsemble", order) == NEUTRAL
+    assert row_colour("Epiforecasts", order) != NEUTRAL
+    assert row_colour("MeanEnsemble", order) != NEUTRAL
+    assert row_colour("MedianEnsemble", order) == NEUTRAL
     # What we submitted is a row; the renewal variants as issued are not.
     assert hub_models(["renewal_submitted", "renewal", "team"]) == [
         "renewal_submitted",
