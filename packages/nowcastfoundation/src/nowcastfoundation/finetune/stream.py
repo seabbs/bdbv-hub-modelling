@@ -678,8 +678,6 @@ def cut(
             dict[str, pd.DataFrame],
             dict(tuple(by[simulation].groupby("outbreak"))),
         )
-        # One set of regions a simulation, the same in every draw and pass.
-        nest = ft.simulation_regions(row, simulation)
         rng = np.random.default_rng([seed, zlib.crc32(simulation.encode())])
         candidates = snapshots(sorted(draws), rng, DRAWS_PER_PASS, SUBSET_SEED)
         k = min(per_simulation, len(candidates))
@@ -698,7 +696,6 @@ def cut(
                 weeks,
                 picks=picks,
                 empty=empty,
-                place_regions=nest,
             )
             out.extend((outbreak, block) for block in blocks)
     return out

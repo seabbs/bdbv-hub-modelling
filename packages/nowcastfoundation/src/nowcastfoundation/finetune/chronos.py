@@ -18,8 +18,6 @@ import datetime as dt
 import hashlib
 import os
 import re
-import zlib
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -624,53 +622,18 @@ UNIVARIATE_SHARE = 0.2
 """Share of blocks that are one series, the country or one leaf; the rest
 are multivariate, shared evenly among their mixes."""
 
+REGIONS = 1.0
+"""Chance an outbreak of four or more flat places is grouped into 2 to 6
+regions for its blocks, so blocks can nest places in regions in the
+country."""
+
 
 def regions(places: list[str], rng: np.random.Generator) -> dict[str, str]:
-    """Return each place's id in a seeded grouping into 2 to 6 regions.
-
-    The regions' sizes are uneven, as provinces are: every region has a
-    place and the rest are shared by a draw from a flat Dirichlet, so one
-    region can hold nearly every place.
-    """
-    n = len(places)
-    k = int(rng.integers(2, min(6, n // 2) + 1))
-    sizes = 1 + rng.multinomial(n - k, rng.dirichlet(np.ones(k)))
-    group = np.repeat(np.arange(1, k + 1), sizes)[rng.permutation(n)]
-    return {p: f"R{g}-{p}" for p, g in zip(places, group, strict=True)}
-
-
-def simulation_regions(
-    settings: pd.Series, simulation: str
-) -> dict[str, str] | None:
-    """Return each place's id in its simulation's regions, or None.
-
-    One set of regions a simulation, which every block of it totals its
-    places in. The simulator puts the places of a simulation of four or
-    more flat places in 2 to 6 regions (`simulator.draws`), and its
-    settings list each place's region (`place_region`, from 1). Under
-    nested place R the places of a region share an R deviation; under
-    the other place R levels a region shares nothing but its total. An
-    outbreak of independent strata records its first stratum's values, so
-    not a region a place: its places are grouped by `regions`, seeded by
-    the simulation, as nothing in its epidemic ties them. Places by ages,
-    and fewer than four places, have no regions.
-    """
-    n_ages = settings.get("n_ages", 1)
-    if not pd.isna(n_ages) and int(n_ages) > 1:
-        return None
-    places = strata(settings)
-    if len(places) < 4:
-        return None
-    raw = settings.get("place_region")
-    given = (
-        []
-        if raw is None or pd.isna(raw)
-        else [int(float(x)) for x in str(raw).split(";")]
-    )
-    if len(given) == len(places) and len(set(given)) > 1:
-        return {p: f"R{r}-{p}" for p, r in zip(places, given, strict=True)}
-    rng = np.random.default_rng(zlib.crc32(simulation.encode()))
-    return regions(places, rng)
+    """Return each place's id in a seeded grouping into 2 to 6 regions."""
+    k = int(rng.integers(2, min(6, len(places) // 2) + 1))
+    order = rng.permutation(len(places))
+    group = {places[i]: 1 + j % k for j, i in enumerate(order)}
+    return {p: f"R{group[p]}-{p}" for p in places}
 
 
 def target_levels(places: tuple[str, ...]) -> tuple[str, ...]:
@@ -892,7 +855,6 @@ def outbreak_blocks(
     cuts: int | None = None,
     picks: set[tuple[str, int]] | None = None,
     empty: list[str] | None = None,
-    place_regions: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return the training blocks of one outbreak.
 
@@ -914,10 +876,7 @@ def outbreak_blocks(
     Every block's targets past its context follow `TRUTH_RULE`, with the
     outbreak's one truth delay $T$, recorded as its `truth_delay`. An
     outbreak with no truth delay (`truth_delay_defined`) gives no blocks
-    and, with `empty`, is described there. Four or more flat places nest
-    in `place_regions`, each place's id in its region
-    (`simulation_regions`), or else in a grouping drawn from `rng`
-    (`regions`).
+    and, with `empty`, is described there.
     """
     cuts = CUTS if cuts is None else cuts
     if not truth_delay_defined(counts):
@@ -939,14 +898,13 @@ def outbreak_blocks(
         )
         for source in SOURCES
     }
-    # Flat places nest in their simulation's regions, each a total of its
-    # places; without them, in a grouping drawn here. Only places nest in
-    # regions; age groups total across places.
+    # Flat places may nest in regions, each a total of its places.
+    # Only places nest in regions; age groups total across places.
     flat = len(provinces) >= 4 and all(
         "-" not in p and p.startswith("P") for p in provinces
     )
-    if flat:
-        nest = dict(place_regions or regions(provinces, rng))
+    if flat and rng.random() < REGIONS:
+        nest = regions(provinces, rng)
         counts = counts.assign(location=counts["location"].map(nest))
         provinces = sorted(nest.values())
     out = []
