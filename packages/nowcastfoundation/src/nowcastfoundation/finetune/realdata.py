@@ -278,7 +278,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int, default=256)
     # Series above which a step recomputes activations in backward, off
     # CUDA (memory only: not in the hash).
-    parser.add_argument("--checkpoint-above", type=int, default=733)
+    parser.add_argument(
+        "--checkpoint-above", type=fs.checkpoint_above_arg, default="auto"
+    )
     fs.attention_options(parser)
     parser.add_argument("--device", default=None)
     # Training precision, as the simulation trainer's (`fs.build_parser`):
@@ -311,6 +313,9 @@ def main() -> None:
     check_cuda(device, torch.cuda.is_available)
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
+    args.checkpoint_above = fs.resolve_checkpoint_above(
+        args.checkpoint_above, device, precision
+    )
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_blocks(every, args.validation_dates)
     german = [b for b in train if b.get("data", "germany") == "germany"]

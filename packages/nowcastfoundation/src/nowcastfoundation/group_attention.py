@@ -86,7 +86,7 @@ MEMORY_MARGIN: Final = 0.1
 
 CHUNK_SHARE: Final = 0.25
 """Share of the free memory, after the margin, one `sdpa` chunk takes
-without gradients."""
+without gradients (`memory.CHUNK_SHARE`)."""
 
 GRAD_SHARE: Final = 0.05
 """Share of the free memory, after the margin, one `sdpa` chunk takes

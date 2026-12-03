@@ -772,17 +772,24 @@ def gpu_report(smi: str) -> Check:
     `smi` is `nvidia-smi --query-gpu=name,memory.total,compute_cap
     --format=csv,noheader` run there.
     """
+    from nowcastfoundation import memory
+
     name, mem, cc = (f.strip() for f in smi.strip().splitlines()[0].split(","))
     mem_gb = float(mem.split()[0]) / 1024
+    total = int(float(mem.split()[0]) * 2**20)
     precision = "bf16" if float(cc) >= 8 else "fp16"
+    fits = memory.training_capacity(total)
+    held = memory.held_capacity(total)
+    passes = memory.forecast_budget(total, total) // 27
     return Check(
         "GPU",
         OK,
         f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
-        f"{precision}; block_limit auto: set by the trainer from the "
-        f"{mem_gb:.0f} GB",
-        "speed settings only: CHECKPOINT_ABOVE changes nothing on CUDA (the "
-        "trainer recomputes from its measured memory), and Slurm gives each "
+        f"{precision}; block_limit auto: about {fits:,} series (up to "
+        f"block_limit_cap); checkpoint_above auto: {held:,} series; a "
+        f"forecast pass: about {passes:,} series at 27 tokens "
+        "(nowcastfoundation.memory)",
+        "speed settings only, apart from the block limit; Slurm gives each "
         "trainer a whole GPU, so train_runs sets how many train at once",
     )
 
