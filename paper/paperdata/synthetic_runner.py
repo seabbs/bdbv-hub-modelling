@@ -409,9 +409,9 @@ def outbreak_tasks(
         return []
     if agg.releases == "daily":
         cutoffs = _daily_cutoffs(counts, origins[-1])
-    weekly = _with_parents(releases(counts, "weekly", cutoffs), ["total"])
+    weekly = _with_parents(_releases(counts, "weekly", cutoffs), ["total"])
     daily = _with_parents(
-        releases(counts, "daily", cutoffs), ["observed", "imputed"]
+        _releases(counts, "daily", cutoffs), ["observed", "imputed"]
     )
     weekly.insert(0, "kind", "simulated")
     daily.insert(0, "kind", "simulated")
@@ -473,6 +473,20 @@ def hub_codes(counts: pd.DataFrame) -> pd.DataFrame:
     return counts.assign(location=codes)
 
 
+def _releases(
+    counts: pd.DataFrame, source: str, cutoffs: Sequence[str]
+) -> pd.DataFrame:
+    """Return `finetune.releases` of an outbreak, one place as the country.
+
+    An outbreak with one stratum has the country's rows only, as its
+    tasks forecast the country alone (`outbreak_tasks`).
+    """
+    places = counts["location"].to_numpy()
+    if len(places) and (places == places[0]).all():
+        counts = counts.assign(location=NATIONAL)
+    return releases(counts, source, cutoffs)
+
+
 def _with_parents(rows: pd.DataFrame, values: list[str]) -> pd.DataFrame:
     """Add each missing parent below the country as the sum of its strata.
 
@@ -510,7 +524,7 @@ def _daily_values(
     """
     # Each place of age groups by place has its total, as the tasks do.
     rows = _with_parents(
-        releases(counts, "daily", list(vintages)), ["observed", "imputed"]
+        _releases(counts, "daily", list(vintages)), ["observed", "imputed"]
     )
     first = pd.Timestamp(counts["reference_date"].min())
     out = []
@@ -562,7 +576,7 @@ def truth_table(
             ["location", "target_end_date", "truth"]
         ]
     # Each place of age groups by place has its total, as the tasks do.
-    rows = _with_parents(releases(counts, "weekly", [last]), ["total"])
+    rows = _with_parents(_releases(counts, "weekly", [last]), ["total"])
     return rows.rename(columns={"total": "truth"})[
         ["location", "target_end_date", "truth"]
     ]
@@ -657,7 +671,7 @@ def observation_table(
     end = str(pd.Timestamp(counts["report_date"].max()).date())
     cutoffs = release_cutoffs(counts, outbreak)
     rows = _with_parents(
-        releases(counts, "weekly", sorted({*cutoffs, end})), ["total"]
+        _releases(counts, "weekly", sorted({*cutoffs, end})), ["total"]
     )
     # Weeks with no case reported yet are zeros, from the first week to
     # the week of each release's cut-off.
