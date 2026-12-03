@@ -27,6 +27,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+from nowcastfoundation import forecaster
 
 from paperdata.synthetic import write
 from paperdata.synthetic_runner import (
@@ -116,43 +117,45 @@ def main() -> None:
             mine += further
         observed.append(observation_table(rows, outbreak, args.origins, mine))
         factors.append(factor_table(rows, settings))
-        for aggregation in mine:
-            for model in models:
-                if (
-                    aggregation != DEFAULT_AGGREGATION
-                    and model.name not in FURTHER_MODELS
-                ):
-                    continue
-                t0 = time.perf_counter()
-                table = evaluate(
-                    rows,
-                    [model],
-                    args.origins,
-                    args.samples,
-                    args.seed,
-                    aggregation,
-                )
-                seconds = time.perf_counter() - t0
-                n = table["origin_date"].nunique()
-                logging.info(
-                    "%s %s %s: %d origins in %.1f s",
-                    outbreak,
-                    model.name,
-                    aggregation,
-                    n,
-                    seconds,
-                )
-                tables.append(table)
-                timings.append(
-                    {
-                        "outbreak": outbreak,
-                        "model": model.name,
-                        "aggregation": aggregation,
-                        "n_places": rows["location"].nunique(),
-                        "origins": n,
-                        "seconds": seconds,
-                    }
-                )
+        # An outbreak's layouts and origins share Chronos-2's groups.
+        with forecaster.quantile_memo():
+            for aggregation in mine:
+                for model in models:
+                    if (
+                        aggregation != DEFAULT_AGGREGATION
+                        and model.name not in FURTHER_MODELS
+                    ):
+                        continue
+                    t0 = time.perf_counter()
+                    table = evaluate(
+                        rows,
+                        [model],
+                        args.origins,
+                        args.samples,
+                        args.seed,
+                        aggregation,
+                    )
+                    seconds = time.perf_counter() - t0
+                    n = table["origin_date"].nunique()
+                    logging.info(
+                        "%s %s %s: %d origins in %.1f s",
+                        outbreak,
+                        model.name,
+                        aggregation,
+                        n,
+                        seconds,
+                    )
+                    tables.append(table)
+                    timings.append(
+                        {
+                            "outbreak": outbreak,
+                            "model": model.name,
+                            "aggregation": aggregation,
+                            "n_places": rows["location"].nunique(),
+                            "origins": n,
+                            "seconds": seconds,
+                        }
+                    )
     write(
         args.out,
         tables,
