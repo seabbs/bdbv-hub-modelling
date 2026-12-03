@@ -307,28 +307,49 @@ class Training:
             lambda s: self.outbreaks_or_full(run, s),
         )
 
-    def next_seeds(self) -> frozenset[int]:
-        """Return the seeds each trained run's next segment reads.
+    def unsaved_seeds(self, run: str) -> set[int]:
+        """Return the seeds `run`'s segments in reach not yet saved read.
 
-        Its first segment in reach not yet saved (`trainable`); its
-        batches go before the held-out evaluation
+        Segments read nested seed lists, so these are the last such
+        segment's (`trainable`, `saved`). None for a real-data run.
+        """
+        if self.runs[run].real:
+            return set()
+        todo = [n for n in self.trainable(run) if not self.saved(run, n)]
+        return set(self.segment_seeds(run, max(todo))) if todo else set()
+
+    def next_seeds(self) -> frozenset[int]:
+        """Return the seeds every trained run's unsaved segments read.
+
+        Their batches go before the side jobs
         (`compute.NEXT_BATCH_PRIORITY`). Read once a DAG build.
         """
         if self._next is None:
-            seeds: set[int] = set()
-            for run in self.trained_runs():
-                if self.runs[run].real:
-                    continue
-                todo = [
-                    n for n in self.trainable(run) if not self.saved(run, n)
-                ]
-                if todo:
-                    seeds |= set(self.segment_seeds(run, min(todo)))
-            self._next = frozenset(seeds)
+            self._next = frozenset(
+                s
+                for run in self.trained_runs()
+                for s in self.unsaved_seeds(run)
+            )
         return self._next
 
+    def batches_wanted(self) -> bool:
+        """Return whether a batch a run reading local rounds needs is unmade.
+
+        While one is, the simulation slots keep their memory
+        (`machine.share_side_memory`).
+        """
+        return any(
+            not Path(
+                f"{self.rounds.dir}/r{self.rounds.round_of(seed)}/sims/"
+                f"settings-{seed}.csv"
+            ).exists()
+            for run in self.trained_runs()
+            if self.runs[run].ft["sims_from"] == "local"
+            for seed in self.unsaved_seeds(run)
+        )
+
     def batch_priority(self, wc: Any) -> float:
-        """Return a batch's priority: the next segment's above the rest."""
+        """Return a batch's priority: unsaved segments' batches first."""
         base = (
             compute.NEXT_BATCH_PRIORITY
             if int(wc.seed) in self.next_seeds()

@@ -143,7 +143,7 @@ def test_a_run_trains_while_a_segment_in_reach_is_unsaved(
     assert t.still_training() == []
 
 
-def test_the_next_segment_s_batches_go_first(
+def test_batches_in_next_seeds_go_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from flowlib import compute
@@ -154,9 +154,64 @@ def test_the_next_segment_s_batches_go_first(
         t.batch_priority(SimpleNamespace(seed=str(s)))
         for s in (30200, 30201, 30202)
     )
-    # The next segment's above the held-out evaluation, earlier seeds first.
+    # Seeds in the set above the held-out evaluation, earlier seeds first.
     assert first > second > compute.NEXT_BATCH_PRIORITY
     assert compute.BATCH_PRIORITY <= later < compute.BATCH_PRIORITY + 1
+
+
+def test_every_unsaved_segment_s_batches_go_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from flowlib import compute
+
+    # Priorities are read once a DAG build, and one tick trains many
+    # segments: the batches of segments after the next one rank above
+    # the side jobs too, so the trainer never waits behind them.
+    t = _training(tmp_path)
+    monkeypatch.setattr(t, "trainable", lambda _run: [100, 200, 300])
+    second = set(t.segment_seeds("x", 200)) - set(t.segment_seeds("x", 100))
+    third = set(t.segment_seeds("x", 300)) - set(t.segment_seeds("x", 200))
+    assert second
+    assert third
+    seed = min(second)
+    got = t.batch_priority(SimpleNamespace(seed=str(seed)))
+    assert compute.NEXT_BATCH_PRIORITY <= got < compute.NEXT_BATCH_PRIORITY + 2
+    where = Path(t.train_dir("x")) / "n100"
+    where.mkdir(parents=True)
+    (where / "settings.json").write_text("{}")
+    first = set(t.segment_seeds("x", 100))
+    assert first | second | third <= t.next_seeds()
+    t._next = None
+    assert first | second | third <= t.next_seeds()
+    # Every segment saved: no seeds are wanted first.
+    for n in (200, 300):
+        where = Path(t.train_dir("x")) / f"n{n}"
+        where.mkdir(parents=True)
+        (where / "settings.json").write_text("{}")
+    t._next = None
+    assert t.next_seeds() == frozenset()
+
+
+def test_batches_are_wanted_until_the_trainer_s_are_simulated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t = _training(tmp_path)
+    monkeypatch.setattr(t, "unsaved_seeds", lambda _run: {30200, 30201})
+    assert t.batches_wanted()
+    for seed in (30200, 30201):
+        sims = Path(t.rounds.dir) / f"r{t.rounds.round_of(seed)}" / "sims"
+        sims.mkdir(parents=True, exist_ok=True)
+        (sims / f"settings-{seed}.csv").write_text("seed\n")
+    assert not t.batches_wanted()
+
+
+def test_a_run_from_releases_waits_on_no_batches_here(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only a run reading this machine's rounds waits on its batches.
+    t = _training(tmp_path, sims_from="release")
+    monkeypatch.setattr(t, "unsaved_seeds", lambda _run: {30200})
+    assert not t.batches_wanted()
 
 
 def test_the_main_run_promotes_only_its_newest_saved_checkpoint(

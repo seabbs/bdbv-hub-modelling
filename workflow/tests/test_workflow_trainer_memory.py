@@ -34,9 +34,17 @@ def _option(args, name):
     return args[start:end]
 
 
-def _side_mem(args):
-    got = [r for r in _option(args, "--resources") if r.startswith("side_mem")]
+def _pool(args, name):
+    got = [r for r in _option(args, "--resources") if r.startswith(name)]
     return int(got[0].split("=")[1]) if got else None
+
+
+def _side_mem(args):
+    return _pool(args, "side_mem")
+
+
+def _other_mem(args):
+    return _pool(args, machine.OTHER_MEM)
 
 
 def test_a_trainer_is_kept_its_rule_s_minimum_before_any_benchmark(tmp_path):
@@ -57,6 +65,16 @@ def test_jobs_beside_the_trainer_share_the_memory_it_leaves(tmp_path):
     args = machine.args(cfg, cores=12, total_mb=49861, path="")
     assert "mem_mb=49861" in _option(args, "--resources")
     assert _side_mem(args) == 49861 - 10752
+
+
+def test_the_simulation_slots_keep_their_batches_memory(tmp_path):
+    # Jobs other than the batches leave each slot a batch's memory, so a
+    # batch the trainer waits on never finds the memory held by them.
+    _benchmark(tmp_path, "finetuned", 3200, 8485.83)
+    cfg = {"ROOT": str(tmp_path), "SIM_SLOTS": "3"}
+    args = machine.args(cfg, cores=12, total_mb=49861, path="")
+    assert _other_mem(args) == 49861 - 10752 - 3 * machine.BATCH_MB
+    assert _other_mem(machine.args({"TRAINER_CORES": "0"}, path="")) is None
 
 
 def test_each_gpu_keeps_a_trainer_s_memory(tmp_path):
@@ -88,6 +106,7 @@ def test_ssh_keeps_a_trainer_s_memory_for_each_pooled_gpu(tmp_path):
     }
     got = compute.args(cfg, budgets=budgets)
     assert _side_mem(got) == 74000 - 2 * memory.TRAINER_MIN_MB
+    assert _other_mem(got) == _side_mem(got) - 2 * machine.BATCH_MB
 
 
 def test_a_cluster_run_keeps_no_memory():
@@ -96,14 +115,14 @@ def test_a_cluster_run_keeps_no_memory():
     assert "side_mem_mb" not in " ".join(args)
 
 
-def _claims(stdout):
-    """Return each rule's (mem_mb, side_mem_mb) claims in a dry run."""
+def _claims(stdout, pool="side_mem_mb"):
+    """Return each rule's (mem_mb, `pool`) claims in a dry run."""
     got = {}
     for rule, res in re.findall(
         r"^rule (\w+):\n(?:    .*\n)*?    resources: ([^\n]*)", stdout, re.M
     ):
         mem = re.search(r"(?<!\w)mem_mb=(\d+)", res)
-        side = re.search(r"side_mem_mb=(\d+)", res)
+        side = re.search(rf"(?<!\w){pool}=(\d+)", res)
         got.setdefault(rule, set()).add(
             (int(mem.group(1)), int(side.group(1)) if side else None)
         )
@@ -128,6 +147,30 @@ def test_every_job_but_the_trainer_claims_its_memory_of_the_side_share(
     assert "score_run_germany" in beside
     for rule, claims in beside.items():
         assert all(side == mem for mem, side in claims), rule
+    # While batches are wanted, every side job but the batches and the
+    # hand-offs ranked above them claims its memory of what the
+    # simulation slots leave; the trainer claims none of either.
+    other = _claims(out.stdout, machine.OTHER_MEM)
+    assert {o for _, o in other["simulate_batch"]} == {0}
+    assert {o for _, o in other["train_segment"]} == {None}
+    unclaimed = {r for r, c in other.items() if None in {o for _, o in c}}
+    # The hand-offs: priorities at the batches' band or above.
+    ahead = {
+        rule
+        for rule, prio in re.findall(
+            r"^(?:local)?rule (\w+):\n(?:    .*\n)*?    priority: ([\d.]+)",
+            out.stdout,
+            re.M,
+        )
+        if float(prio) >= compute.NEXT_BATCH_PRIORITY
+    }
+    assert "fetch_batch" in ahead
+    assert unclaimed == {"train_segment"} | (
+        ahead - {"simulate_batch", "train_segment"}
+    )
+    for rule, claims in other.items():
+        if rule not in ("simulate_batch", *unclaimed):
+            assert all(o == mem for mem, o in claims), rule
 
 
 # Two segments and three scoring jobs on 13312 MB. The first segment

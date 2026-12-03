@@ -359,12 +359,9 @@ def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
     seen = {rule for rule, _, _ in _job_priorities(out.stdout)}
     assert {"hub_data", "ft_check_page"} <= seen
     assert min(tiers["train"]) > max(tiers["fetch"])
-    next_batches = [p for p in tiers["batch"] if p > max(tiers["evaluate"])]
-    later = [p for p in tiers["batch"] if p < min(tiers["checkpoint"])]
-    assert next_batches
-    assert later
-    assert len(next_batches) + len(later) == len(tiers["batch"])
-    assert min(tiers["fetch"]) > max(next_batches)
+    # Every batch a segment still to train reads goes before the side jobs.
+    assert min(tiers["batch"]) > max(tiers["evaluate"])
+    assert min(tiers["fetch"]) > max(tiers["batch"])
     assert min(tiers["evaluate"]) > max(tiers["reference"])
     assert min(tiers["reference"]) > max(tiers["checkpoint"])
     assert newest[500] > newest[250]
@@ -825,14 +822,17 @@ def test_the_trainer_goes_first_then_simulation_then_scoring(tmp_path):
     assert all(trainer <= p < trainer + 1 for p in got["train_segment"])
     others = [p for r, ps in got.items() if r != "train_segment" for p in ps]
     assert max(others) < compute.HANDOFF_PRIORITY + 2
-    # The first segment reads its 13 batches, a spare and the held-out
-    # round's 40; the second segment's batches wait below them.
+    # Every batch a segment still to train reads ranks above the side
+    # jobs, in the order training reads them.
     batches = batch_priorities(tmp_path, "finetune", config=FT)
     first = {*range(30200, 30214), *range(30100, 30140)}
-    nxt, later = compute.NEXT_BATCH_PRIORITY, compute.BATCH_PRIORITY
-    assert all(nxt <= batches[s] < nxt + 1 for s in first)
-    assert all(later <= batches[s] < later + 1 for s in set(batches) - first)
+    nxt = compute.NEXT_BATCH_PRIORITY
     assert set(batches) - first
+    assert all(nxt <= p < nxt + 1 for p in batches.values())
+    training = sorted(s for s in batches if s >= 30200)
+    assert [batches[s] for s in training] == sorted(
+        (batches[s] for s in training), reverse=True
+    )
 
 
 def test_publish_verifies_then_releases_each_checkpoint(tmp_path):
