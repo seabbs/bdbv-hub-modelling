@@ -187,3 +187,24 @@ def test_a_changed_input_misses_the_cache(
         tri, places, dataclasses.replace(task, seed=2), MODEL
     )
     assert counted.count("draws") == 3
+
+
+@pytest.mark.usefixtures("counted")
+def test_dates_together_give_each_date_s_rows_alone(
+    triangle: pd.DataFrame,
+) -> None:
+    # The nowcasts held over a chunk of dates leave each date's rows as
+    # forecasting it alone gives them.
+    dates = ("2021-10-11", DATE, "2021-10-15")
+    together = _forecast(triangle, dates)
+    alone = []
+    for d in dates:
+        foundation.clear_nowcasts()
+        alone.append(_forecast(triangle, (d,)))
+    pd.testing.assert_frame_equal(
+        together.reset_index(drop=True),
+        pd.concat(alone, ignore_index=True)
+        .sort_values([*together.columns[:6], "quantile"], kind="stable")
+        .reset_index(drop=True),
+        check_exact=True,
+    )
