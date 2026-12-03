@@ -42,7 +42,7 @@ import time
 import tomllib
 import urllib.request
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import cache, partial
 from pathlib import Path
 from typing import Any, ClassVar, Final
@@ -81,6 +81,7 @@ from nowcastutils.trajectories import (
 
 __all__ = [
     "ADAPTER_FILES",
+    "BASELINENOWCAST_CACHE_ENV",
     "CHRONOS_MODEL",
     "CHRONOS_REVISION",
     "FINETUNED_CACHE",
@@ -109,8 +110,10 @@ __all__ = [
     "Known",
     "Sampler",
     "aggregates",
+    "cached_nowcast",
     "checkpoint_spec",
     "chronos_sampler",
+    "clear_nowcasts",
     "finetuned_adapter",
     "finetuned_checkpoint",
     "finetuned_label",
@@ -123,6 +126,7 @@ __all__ = [
     "local_checkpoint",
     "main_release",
     "native_sampler",
+    "nowcast_key",
     "prefetch",
     "realdata_available",
     "realdata_checkpoint",
@@ -1931,6 +1935,233 @@ def seven_day_nowcast(
     }
 
 
+BASELINENOWCAST_CACHE_ENV: Final = "BASELINENOWCAST_CACHE"
+"""The environment variable naming the folder the baselinenowcast models'
+nowcasts are kept in (`cached_nowcast`), shared by processes and
+checkpoints; unset, they are kept in memory only."""
+
+NOWCAST_MEMORY: Final = 256 * 2**20
+"""Most bytes of nowcasts a process holds in memory (`cached_nowcast`):
+enough for the tasks of a German chunk of dates (`GERMANY_CHUNK`), so its
+prefetch and its forecasts share them."""
+
+_NOWCASTS: dict[str, dict[str, np.ndarray]] = {}
+"""The nowcasts held in memory by key, oldest used first."""
+
+
+def clear_nowcasts() -> None:
+    """Forget the nowcasts held in memory (`cached_nowcast`)."""
+    _NOWCASTS.clear()
+
+
+def _hash_value(h: Any, value: Any) -> None:
+    """Add `value` to the hash `h` by its contents."""
+    if isinstance(value, pd.DataFrame):
+        h.update(
+            repr((list(value.columns), list(map(str, value.dtypes)))).encode()
+        )
+        try:
+            rows = pd.util.hash_pandas_object(value, index=True).to_numpy()
+            h.update(rows.tobytes())
+        except TypeError:
+            h.update(value.to_csv().encode())
+    elif isinstance(value, np.ndarray):
+        h.update(repr((value.dtype.str, value.shape)).encode())
+        h.update(np.ascontiguousarray(value).tobytes())
+    elif isinstance(value, Mapping):
+        h.update(repr(sorted(value.items())).encode())
+    else:
+        h.update(repr(value).encode())
+
+
+@cache
+def _nowcast_code() -> str:
+    """Return what the nowcast depends on past its inputs: code, versions.
+
+    The source of the nowcast's functions here, the repository's modules
+    they call (`nowcastutils.codekey`), the numpy and JAX versions, JAX's
+    backend and random-number settings, and the machine type.
+    """
+    import inspect
+    import platform
+
+    import jax
+
+    from nowcastutils import codekey
+
+    files = codekey.module_files(
+        [
+            "nowcastbaselines.baselinenowcast",
+            "nowcastbaselines.randomwalk",
+            "nowcastutils.hierarchy",
+            "nowcastutils.dates",
+        ]
+    )
+    h = hashlib.sha256(codekey.digest(files).encode())
+    for f in (baselinenowcast_draws, seven_day_nowcast, _pack, _unpack):
+        h.update(inspect.getsource(f).encode())
+    flags = [
+        getattr(jax.config, k, None)
+        for k in (
+            "jax_default_prng_impl",
+            "jax_enable_x64",
+            "jax_threefry_partitionable",
+        )
+    ]
+    h.update(
+        repr(
+            (
+                np.__version__,
+                jax.__version__,
+                jax.default_backend(),
+                flags,
+                platform.machine(),
+            )
+        ).encode()
+    )
+    return h.hexdigest()
+
+
+def nowcast_key(
+    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+) -> str:
+    """Return the key of a baselinenowcast model's nowcast (`cached_nowcast`).
+
+    A digest of all it depends on: the triangle, the places in order,
+    every field of the task (its releases, cut-off, draws and seed among
+    them), the stream and the seed drawn from it, the longest delay
+    (`BASELINENOWCAST_DELAY`), `randomwalknowcast`'s settings, and the
+    code (`_nowcast_code`).
+    """
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+
+    h = hashlib.sha256(_nowcast_code().encode())
+    for value in (tri.times, tri.final, tri.partial, tri.last, tuple(places)):
+        _hash_value(h, value)
+    for f in fields(task):
+        h.update(f.name.encode())
+        _hash_value(h, getattr(task, f.name))
+    seed = int(task.rng(stream, "baselinenowcast").integers(0, 2**31 - 1))
+    _hash_value(
+        h, (stream, seed, BASELINENOWCAST_DELAY, repr(RandomWalkNowcast()))
+    )
+    return h.hexdigest()[:32]
+
+
+def _pack(
+    final: np.ndarray,
+    draws: np.ndarray,
+    seven: tuple[np.ndarray, dict[str, np.ndarray]],
+) -> dict[str, np.ndarray]:
+    """Return the nowcast as arrays, the draws by their nowcast days only.
+
+    Elsewhere every draw is `final`'s count, bit for bit.
+    """
+    bits = np.dtype(f"u{draws.dtype.itemsize}")
+    base = np.ascontiguousarray(final, dtype=draws.dtype)
+    days = np.flatnonzero(
+        (np.ascontiguousarray(draws).view(bits) != base.view(bits)).any(
+            axis=(0, 1)
+        )
+    )
+    labels = list(seven[1])
+    shape = (draws.shape[0], final.shape[0], 0)
+    return {
+        "final": final,
+        "days": days,
+        "drawn": draws[:, :, days],
+        "context": seven[0],
+        "labels": np.array(labels, dtype=str),
+        "targets": np.stack([seven[1][w] for w in labels], axis=-1)
+        if labels
+        else np.zeros(shape),
+    }
+
+
+def _unpack(
+    packed: Mapping[str, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray, tuple[np.ndarray, dict[str, np.ndarray]]]:
+    """Return `_pack`'s nowcast as new arrays: final, draws, 7-day."""
+    final = np.array(packed["final"])
+    drawn = packed["drawn"]
+    draws = np.broadcast_to(final, (drawn.shape[0], *final.shape)).copy()
+    draws[:, :, packed["days"]] = drawn
+    targets = packed["targets"]
+    seven = {
+        str(w): np.array(targets[:, :, i])
+        for i, w in enumerate(packed["labels"])
+    }
+    return final, draws, (np.array(packed["context"]), seven)
+
+
+def _remember(key: str, packed: dict[str, np.ndarray]) -> None:
+    """Hold a nowcast in memory, dropping the least recently used."""
+    _NOWCASTS.pop(key, None)
+    _NOWCASTS[key] = packed
+    held = sum(a.nbytes for p in _NOWCASTS.values() for a in p.values())
+    while held > NOWCAST_MEMORY and len(_NOWCASTS) > 1:
+        oldest = next(iter(_NOWCASTS))
+        held -= sum(a.nbytes for a in _NOWCASTS.pop(oldest).values())
+
+
+def _read_nowcast(path: Path) -> dict[str, np.ndarray] | None:
+    """Return a kept nowcast, or None where there is none to read."""
+    try:
+        with np.load(path, allow_pickle=False) as got:
+            return {k: got[k] for k in got.files}
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _write_nowcast(path: Path, packed: Mapping[str, Any]) -> None:
+    """Keep a nowcast in `path`, atomically; where it cannot, keep none."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("wb") as f:
+            np.savez(f, **packed)
+        tmp.replace(path)
+    except OSError as err:
+        log.warning("baselinenowcast: not kept in %s: %s", path.parent, err)
+        tmp.unlink(missing_ok=True)
+
+
+def cached_nowcast(
+    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+) -> tuple[HubTriangle, np.ndarray, tuple[np.ndarray, dict[str, np.ndarray]]]:
+    """Return `baselinenowcast_draws` and `seven_day_nowcast` of a task.
+
+    Neither depends on Chronos-2's weights, so each task and stream is
+    nowcast once (`nowcast_key`): held in memory for the process's
+    later calls (`NOWCAST_MEMORY`), and kept in the folder
+    `BASELINENOWCAST_CACHE_ENV` names, if set, for other processes and
+    checkpoints. Every call gets new arrays, the same, bit for bit, as
+    nowcasting again.
+
+    Returns
+    -------
+    tuple
+        `tri` with each place's days to the cut-off nowcast, the draws
+        `[S, L, T]` (`baselinenowcast_draws`), and the 7-day nowcast
+        (`seven_day_nowcast`).
+    """
+    key = nowcast_key(tri, places, task, stream)
+    folder = os.environ.get(BASELINENOWCAST_CACHE_ENV)
+    path = Path(folder) / f"{key}.npz" if folder else None
+    packed = _NOWCASTS.get(key)
+    if packed is None and path is not None:
+        packed = _read_nowcast(path)
+    if packed is None:
+        nowcast_tri, draws = baselinenowcast_draws(tri, places, task, stream)
+        seven = seven_day_nowcast(task, places, nowcast_tri)
+        packed = _pack(nowcast_tri.final, draws, seven)
+        if path is not None:
+            _write_nowcast(path, packed)
+    _remember(key, packed)
+    final, draws, seven = _unpack(packed)
+    return replace(tri, final=final), draws, seven
+
+
 def _with_context(
     period: PeriodRows | None,
     seven: tuple[np.ndarray, dict[str, np.ndarray]] | None,
@@ -2272,10 +2503,10 @@ class FoundationModel:
             # Chronos-2 forecasts from the day after the cut-off, on the
             # median of baselinenowcast's nowcast draws; the samples'
             # nowcast days are the draws themselves.
-            tri, nowcast = baselinenowcast_draws(
+            # Neither depends on the weights: made once a task and stream.
+            tri, nowcast, seven = cached_nowcast(
                 tri, places, task, self.stream or self.name
             )
-            seven = seven_day_nowcast(task, places, tri)
             start = tri.times.index(str(task.cutoff)[:10]) + 1
             if levels is not None:
                 # Quantiles, not draws: each target to the cut-off is the
