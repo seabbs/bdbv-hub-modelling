@@ -655,8 +655,9 @@ def installed(model: Any) -> Settings | None:
     """Return a model's group attention settings, None if not installed."""
     for module in model.modules():
         state = getattr(module, _STATE, None)
-        if isinstance(state, dict) and "settings" in state:
-            return state["settings"]
+        settings = state.get("settings") if isinstance(state, dict) else None
+        if isinstance(settings, Settings):
+            return settings
     return None
 
 
