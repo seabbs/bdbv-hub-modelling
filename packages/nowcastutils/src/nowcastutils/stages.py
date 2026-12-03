@@ -80,6 +80,13 @@ STAGES: dict[str, Stage] = {
         ("paper/scripts/run_synthetic.py", "paper/scripts/gather_synthetic.py")
     ),
     "dashboard-sims": Stage(("flowlib.dashboard.sims:summarise_batch",)),
+    "chronos-quantiles": Stage(
+        (
+            "nowcastfoundation.forecaster:_chronos",
+            "nowcastfoundation.backends.chronos2:_predict",
+        ),
+        registries=False,
+    ),
 }
 """The cached stages, by name.
 
@@ -96,6 +103,8 @@ STAGES: dict[str, Stage] = {
   ft-check`).
 - validation: the synthetic validation (paper/scripts/run_synthetic.py).
 - dashboard-sims: the dashboard's batch summaries.
+- chronos-quantiles: Chronos-2's quantiles of a group, kept for every
+  forecast (`nowcastfoundation.forecaster.cached_quantiles`).
 """
 
 

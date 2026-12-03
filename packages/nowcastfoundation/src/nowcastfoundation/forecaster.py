@@ -97,6 +97,7 @@ __all__ = [
     "MAIN_TAG",
     "MAX_LAG",
     "PERIODS",
+    "QUANTILE_CACHE_ENV",
     "REALDATA_ENV",
     "REALDATA_PREFIX",
     "RUN_RELEASE_PREFIX",
@@ -107,14 +108,17 @@ __all__ = [
     "Checkpoint",
     "FoundationModel",
     "HubTriangle",
+    "KeptQuantiles",
     "Known",
     "Sampler",
     "aggregates",
     "cached_nowcast",
+    "cached_quantiles",
     "checkpoint_block_limit",
     "checkpoint_spec",
     "chronos_sampler",
     "clear_nowcasts",
+    "clear_quantiles",
     "finetuned_adapter",
     "finetuned_checkpoint",
     "finetuned_label",
@@ -1489,6 +1493,8 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
     from nowcastfoundation import group_attention
 
     group_attention.install(pipeline.model)
+    # The weights, which key the quantiles kept (`_native`).
+    pipeline.cache_identity = repr(checkpoint)
     log.info(
         "Chronos-2 loaded on %s%s in %.1f s",
         device,
@@ -1539,6 +1545,148 @@ def group_key(
     return h.hexdigest()
 
 
+QUANTILE_CACHE_ENV: Final = "CHRONOS_QUANTILE_CACHE"
+"""The environment variable naming the folder Chronos-2's quantiles of
+groups are kept in (`cached_quantiles`), shared by processes, shards and
+reruns; unset, they are kept in memory only."""
+
+QUANTILE_MEMORY: Final = 256 * 2**20
+"""Most bytes of quantiles a process holds in memory (`cached_quantiles`):
+a forecast's earlier blocks, so the next release's coupling reads them."""
+
+_QUANTILES: dict[tuple[str, str], np.ndarray] = {}
+"""The quantiles held in memory by weights and group key, oldest used
+first."""
+
+
+def clear_quantiles() -> None:
+    """Forget the quantiles held in memory (`cached_quantiles`)."""
+    _QUANTILES.clear()
+
+
+@cache
+def _quantile_code() -> str:
+    """Return what a group's quantiles depend on past the group, weights.
+
+    The code that loads Chronos-2 and predicts (the `chronos-quantiles`
+    stage's key, `nowcastutils.stages`), the torch, Chronos, transformers
+    and peft versions, the device, its precision and the machine type.
+    Not the batch or the threads: a group's quantiles are the same, bit
+    for bit, whatever it is predicted with, on any thread count.
+    """
+    import importlib.metadata
+    import platform
+
+    from nowcastfoundation.backends.chronos2 import inference_precision
+    from nowcastutils import stages
+
+    device = torch_device()
+    parts = [
+        stages.stage_key("chronos-quantiles"),
+        device,
+        inference_precision(device),
+        platform.machine(),
+    ]
+    for dist in ("torch", "chronos-forecasting", "transformers", "peft"):
+        try:
+            parts.append(f"{dist}={importlib.metadata.version(dist)}")
+        except importlib.metadata.PackageNotFoundError:
+            parts.append(f"{dist}=none")
+    if device.startswith("cuda"):
+        import torch
+
+        parts.append(torch.cuda.get_device_name(device))
+    return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
+
+
+def _remember_quantiles(key: tuple[str, str], q: np.ndarray) -> None:
+    """Hold a group's quantiles in memory, dropping the least recently used."""
+    _QUANTILES.pop(key, None)
+    _QUANTILES[key] = q
+    held = sum(a.nbytes for a in _QUANTILES.values())
+    while held > QUANTILE_MEMORY and len(_QUANTILES) > 1:
+        held -= _QUANTILES.pop(next(iter(_QUANTILES))).nbytes
+
+
+def _read_quantiles(path: Path) -> np.ndarray | None:
+    """Return kept quantiles, or None where there are none to read."""
+    try:
+        return np.asarray(np.load(path, allow_pickle=False))
+    except (OSError, ValueError, EOFError):
+        return None
+
+
+def _write_quantiles(path: Path, q: np.ndarray) -> None:
+    """Keep quantiles in `path`, atomically; where it cannot, keep none.
+
+    Written beside it and moved into place, so a reader sees the whole
+    entry or none; two processes keeping one group write the same bytes.
+    """
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("wb") as f:
+            np.save(f, q, allow_pickle=False)
+        tmp.replace(path)
+    except OSError as err:
+        log.warning("Chronos-2: quantiles not kept in %s: %s", path.parent, err)
+        tmp.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class KeptQuantiles:
+    """Chronos-2's quantiles of groups predicted with one set of weights.
+
+    Held in memory for the process (`QUANTILE_MEMORY`) and, with a
+    folder, kept there for every process: one file a group, named by its
+    `group_key` (the group, the horizon and the levels), under the
+    quantile code (`_quantile_code`) and the weights.
+
+    Attributes
+    ----------
+    identity : str
+        The weights: the checkpoint's repr, which holds its settings hash
+        and adapter files' SHA-256, or `None` for the pretrained model.
+    folder : pathlib.Path or None
+        Where the weights' quantiles are kept, or None for memory only.
+    """
+
+    identity: str
+    folder: Path | None = None
+
+    def get(self, key: str) -> np.ndarray | None:
+        """Return a group's quantiles, or None if not kept."""
+        q = _QUANTILES.get((self.identity, key))
+        if q is None and self.folder is not None:
+            q = _read_quantiles(self.folder / key[:2] / f"{key}.npy")
+        if q is not None:
+            _remember_quantiles((self.identity, key), q)
+        return q
+
+    def put(self, key: str, q: np.ndarray) -> None:
+        """Keep a group's quantiles."""
+        _remember_quantiles((self.identity, key), q)
+        if self.folder is not None:
+            _write_quantiles(self.folder / key[:2] / f"{key}.npy", q)
+
+
+def cached_quantiles(identity: str) -> KeptQuantiles:
+    """Return the quantiles kept of Chronos-2 with weights `identity`.
+
+    In the folder `QUANTILE_CACHE_ENV` names, if set, else in memory
+    only. Every forecast reads them (`_native`): a release's own block
+    and the same block as a later release's coupling reads it
+    (`FoundationModel._past_blocks`) are one entry, so each is predicted
+    once across forecasts, shards, runs and reruns. A kept group's
+    quantiles are those predicting it gives, bit for bit.
+    """
+    root = os.environ.get(QUANTILE_CACHE_ENV)
+    if not root:
+        return KeptQuantiles(identity)
+    weights = hashlib.sha256(identity.encode()).hexdigest()[:16]
+    return KeptQuantiles(identity, Path(root) / _quantile_code() / weights)
+
+
 def _native(
     pipeline: Any,
     groups: Sequence[Series],
@@ -1551,7 +1699,10 @@ def _native(
 
     At Chronos-2's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
-    `known` are read from it; the rest are predicted together.
+    `known` are read from it, and groups the pipeline's weights have
+    predicted before are read from the quantiles kept
+    (`cached_quantiles`); the rest are predicted together, each distinct
+    group once, and kept.
     """
     keys = [group_key(g, horizon, levels) for g in groups]
     at = np.asarray(
@@ -1560,12 +1711,34 @@ def _native(
     out: list[np.ndarray | None] = [
         None if known is None else known.get(k) for k in keys
     ]
-    todo = [i for i, q in enumerate(out) if q is None]
+    identity = getattr(pipeline, "cache_identity", None)
+    kept = None if identity is None else cached_quantiles(identity)
+    if kept is not None:
+        out = [
+            q if q is not None else kept.get(k)
+            for q, k in zip(out, keys, strict=True)
+        ]
+    # The first place of each group still wanted, and every place of it.
+    todo: dict[str, list[int]] = {}
+    for i, q in enumerate(out):
+        if q is None:
+            todo.setdefault(keys[i], []).append(i)
     if todo:
-        got = _predict(pipeline, [groups[i] for i in todo], horizon, at, report)
-        for i, q in zip(todo, got, strict=True):
-            out[i] = q.float().cpu().numpy()
-    return [np.asarray(q) for q in out]
+        first = [groups[where[0]] for where in todo.values()]
+        got = _predict(pipeline, first, horizon, at, report)
+        for (key, where), q in zip(todo.items(), got, strict=True):
+            value = q.float().cpu().numpy()
+            if kept is not None:
+                kept.put(key, value)
+            for i in where:
+                out[i] = value
+    if len(todo) < len(groups):
+        log.info(
+            "Chronos-2: %d of %d groups predicted, the rest kept or repeated",
+            len(todo),
+            len(groups),
+        )
+    return [np.array(q) for q in out]
 
 
 def _passes_logged(what: str) -> Callable[[int, int], None]:
