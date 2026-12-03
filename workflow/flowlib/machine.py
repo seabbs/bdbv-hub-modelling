@@ -327,7 +327,8 @@ def args(
 
     `gpu` is a slot per GPU, one on a machine without CUDA
     (`gpu_slots`); `sim_slots`
-    (`SIM_SLOTS`, default 2) caps simulation batches; `awaiting` lets one
+    (`SIM_SLOTS`, default 2) caps simulation batches; `synth_slots`
+    (`SYNTH_SLOTS`, default 2) caps synthetic validations; `awaiting` lets one
     batch from another host be waited for at a time. Every job but the
     trainer, which claims none, takes its threads of `side_cores`
     (`side_cores`), at most all of them, and its memory of `side_mem_mb`
@@ -352,6 +353,7 @@ def args(
         *([f"{OTHER_MEM}={other}"] if other else []),
         f"gpu={gpu_slots(cfg, path)}",
         f"sim_slots={slots}",
+        f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
         "awaiting=1",
     ]
 

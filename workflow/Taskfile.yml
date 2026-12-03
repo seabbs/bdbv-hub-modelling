@@ -110,11 +110,11 @@ tasks:
 
   simulate:
     dir: ..
-    desc: Simulate the rounds in ROUNDS (for example ROUNDS=4 or ROUNDS="4 5"), with QC and manifests
+    desc: Simulate the rounds in ROUNDS (for example ROUNDS=4 or ROUNDS="4 5"; unset, every round of the grid), with QC and manifests
     cmds:
       - task: wf
         vars:
-          WF_TARGET: 'simulate --config "rounds=[{{.ROUNDS | default "" | splitList " " | join ","}}]"'
+          WF_TARGET: 'simulate{{if .ROUNDS}} --config "rounds=[{{.ROUNDS | splitList " " | join ","}}]"{{end}}'
 
 
   push:
@@ -123,7 +123,7 @@ tasks:
     cmds:
       - task: wf
         vars:
-          WF_TARGET: 'push --config "rounds=[{{.ROUNDS | default "" | splitList " " | join ","}}]"'
+          WF_TARGET: 'push{{if .ROUNDS}} --config "rounds=[{{.ROUNDS | splitList " " | join ","}}]"{{end}}'
 
 
   finetune:
