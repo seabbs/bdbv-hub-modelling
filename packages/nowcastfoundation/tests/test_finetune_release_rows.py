@@ -154,3 +154,13 @@ def test_releases_match_the_reference_for_one_cutoff_before_any_report() -> (
         releases(counts, "daily", cutoffs, totals=True),
         _reference(counts, "daily", cutoffs, totals=True),
     )
+
+
+def test_releases_match_the_reference_with_float_counts() -> None:
+    counts = OUTBREAKS[sorted(OUTBREAKS)[0]]
+    counts = counts.assign(count=counts["count"] * 0.37)
+    cutoffs = _cutoffs(counts, 2)
+    pd.testing.assert_frame_equal(
+        releases(counts, "daily", cutoffs, totals=True),
+        _reference(counts, "daily", cutoffs, totals=True),
+    )
