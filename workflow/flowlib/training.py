@@ -308,11 +308,13 @@ class Training:
         )
 
     def next_seeds(self) -> frozenset[int]:
-        """Return the seeds each trained run's next segment reads.
+        """Return the seeds the segments each trained run has left read.
 
-        Its first segment in reach not yet saved (`trainable`); its
-        batches go before the held-out evaluation
-        (`compute.NEXT_BATCH_PRIORITY`). Read once a DAG build.
+        Every segment in reach not yet saved (`trainable`), so the
+        batches of each segment still to train go before the side jobs
+        (`compute.NEXT_BATCH_PRIORITY`), earliest seed first. Segments
+        read nested seed lists, so the last such segment's seeds are all
+        of them. Read once a DAG build.
         """
         if self._next is None:
             seeds: set[int] = set()
@@ -323,12 +325,31 @@ class Training:
                     n for n in self.trainable(run) if not self.saved(run, n)
                 ]
                 if todo:
-                    seeds |= set(self.segment_seeds(run, min(todo)))
+                    seeds |= set(self.segment_seeds(run, max(todo)))
             self._next = frozenset(seeds)
         return self._next
 
+    def batches_wanted(self) -> bool:
+        """Return whether a batch the trainers read is still to simulate.
+
+        While one is, the simulation slots keep their memory
+        (`machine.share_side_memory`). Only runs that read this machine's
+        rounds (`sims_from: local`) wait on its batches.
+        """
+        local = any(
+            self.runs[run].ft["sims_from"] == "local"
+            for run in self.trained_runs()
+        )
+        return local and any(
+            not Path(
+                f"{self.rounds.dir}/r{self.rounds.round_of(seed)}/sims/"
+                f"settings-{seed}.csv"
+            ).exists()
+            for seed in self.next_seeds()
+        )
+
     def batch_priority(self, wc: Any) -> float:
-        """Return a batch's priority: the next segment's above the rest."""
+        """Return a batch's priority: unsaved segments' batches first."""
         base = (
             compute.NEXT_BATCH_PRIORITY
             if int(wc.seed) in self.next_seeds()
