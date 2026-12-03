@@ -84,7 +84,7 @@ def test_load_expands_the_simulations_and_sets_the_checkpoint(
     flow = PaperFlow.load(
         config, {}, tmp_path, lambda f: f.replace("$ROOT", str(root))
     )
-    sims = f"{root}/rounds/r38/sims"
+    sims = f"{root}/rounds/r62/sims"
     assert flow.synthetic["simulations"]["paper"] == sims
     # Steps passed the config read the same folders and checkpoint.
     assert config["synthetic"]["simulations"]["paper"] == sims

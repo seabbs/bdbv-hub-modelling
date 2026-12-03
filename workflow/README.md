@@ -300,7 +300,7 @@ Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `f
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 
-A run validates on round 45, trains on rounds 46 to 49 and 51 to 56 and tests on round 50 (`grid_rounds`).
+A run validates on round 57, trains on rounds 58 to 61 and 63 to 68 and tests on round 62 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
