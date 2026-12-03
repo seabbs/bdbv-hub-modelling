@@ -10,16 +10,34 @@ takes.
 `priority` gives newer checkpoints' jobs a higher priority.
 
 `released_seeds`: the simulation batches a `sims-r<N>` release holds.
+
+`listing` and `release_seeds` read the releases over plain HTTPS
+(flowlib.hubdata): the repository is public, so neither gh nor a login is
+needed, and a token, where there is one, only lifts GitHub's limit.
+
+    python3 workflow/flowlib/releases.py list OWNER/REPO   # as JSON
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
-import subprocess
-from collections.abc import Iterable, Mapping, Sequence
+import sys
+import urllib.error
+import urllib.request
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).parents[1]))
+
+from flowlib import hubdata
+
+API = "https://api.github.com/repos"
+LIMIT = 500
+"""The most releases listed, as the workflow listed them with gh."""
 
 FT = "chronos-ft-"
 SLOTS = "chronos-slots-"
@@ -28,7 +46,7 @@ SLOTS = "chronos-slots-"
 def labels(
     listing: Iterable[Mapping[str, str]], published_from: str
 ) -> list[str]:
-    """Return the checkpoint labels of `gh release list --json` rows."""
+    """Return the checkpoint labels of release list rows (`listing`)."""
     order = {}
     for r in listing:
         tag, at = r["tagName"], r["publishedAt"]
@@ -78,20 +96,55 @@ def released_seeds(names: Iterable[str]) -> set[int]:
     return {s for s, kinds in have.items() if len(kinds) == 2}
 
 
-def release_seeds(repo: str, round_: int) -> set[int]:
+def release_seeds(
+    repo: str,
+    round_: int,
+    token: str | None = None,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> set[int]:
     """Return the batches release `sims-r<round_>` of `repo` holds.
 
-    None for a round not released yet.
+    None for a round not released yet, or when GitHub does not answer.
     """
-    got = subprocess.run(
-        ["gh", "release", "view", f"sims-r{round_}", "-R", repo,
-         "--json", "assets"],
-        capture_output=True,
-        text=True,
-    )  # fmt: skip
-    if got.returncode:
+    url = f"{API}/{repo}/releases/tags/sims-r{round_}"
+    try:
+        found = hubdata.get_json(url, token or _token(), opener)
+    except (urllib.error.URLError, OSError, ValueError):
         return set()
-    return released_seeds(a["name"] for a in json.loads(got.stdout)["assets"])
+    return released_seeds(a["name"] for a in found.get("assets", []))
+
+
+def listing(
+    repo: str,
+    token: str | None = None,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+    limit: int = LIMIT,
+) -> list[dict[str, str]]:
+    """Return `repo`'s releases, newest first, as `gh release list` did.
+
+    Each row's `tagName` and `publishedAt` (empty for a draft), at most
+    `limit` of them.
+    """
+    rows: list[dict[str, str]] = []
+    page = 1
+    while len(rows) < limit:
+        url = f"{API}/{repo}/releases?per_page=100&page={page}"
+        got = hubdata.get_json(url, token or _token(), opener)
+        rows += [
+            {
+                "tagName": r["tag_name"],
+                "publishedAt": r.get("published_at") or "",
+            }
+            for r in got
+        ]
+        if len(got) < 100:
+            break
+        page += 1
+    return rows[:limit]
+
+
+def _token() -> str | None:
+    return os.environ.get("GITHUB_TOKEN") or None
 
 
 def _listing(path: Path | str) -> list[dict[str, Any]] | None:
@@ -123,3 +176,9 @@ def oldest_first(listing: Path | str, cfg: Mapping[str, Any]) -> list[str]:
         return list(cfg["labels"])
     rows = _listing(listing)
     return [] if rows is None else by_time(rows, cfg["published_from"])
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] != ["list"] or len(sys.argv) != 3:
+        raise SystemExit("usage: releases.py list OWNER/REPO")
+    print(json.dumps(listing(sys.argv[2])))

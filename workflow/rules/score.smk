@@ -39,8 +39,12 @@ checkpoint release_list:
     params:
         repo=SIM["repo"],
     shell:
-        "gh release list -R {params.repo} --limit 500 "
-        "--json tagName,publishedAt > {output} 2>{log}"
+        # Over plain HTTPS where the workflow starts (flowlib.releases): no
+        # gh or login is needed; a token, where there is one, only lifts
+        # GitHub's limit.
+        'GITHUB_TOKEN="${{GITHUB_TOKEN:-$(gh auth token 2>/dev/null)}}" '
+        "uv run python workflow/flowlib/releases.py list {params.repo} "
+        "> {output} 2>{log}"
 
 
 rule score_germany_shard:
