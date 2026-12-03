@@ -154,10 +154,10 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
 
     args = fs.build_parser().parse_args(_trainer_args(tmp_path))
     assert args.until == 100
-    # Main's default: held-out round 45, seeds 34500 to 34539
+    # Main's default: held-out round 57, seeds 35700 to 35739
     # (grid_rounds), on the simulator's grid file.
     assert args.grid_file == Path(CONFIG["simulate"]["grid_file"])
-    assert args.held_out_seeds == [34500, 34539]
+    assert args.held_out_seeds == [35700, 35739]
     assert args.holdout == 80
     # The schedule runs over all 8,000 from the first segment.
     assert args.outbreaks == 8000

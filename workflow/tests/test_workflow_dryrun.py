@@ -1372,8 +1372,8 @@ def test_one_unit_runs_before_the_release_list_exists(tmp_path):
 # The grid's rounds, never an earlier version's (flowlib.grids).
 
 
-def test_the_grid_simulates_its_held_out_round_45(tmp_path):
-    jobs = dry(tmp_path, "simulate", config={"rounds": [45]})
+def test_the_grid_simulates_its_held_out_round_57(tmp_path):
+    jobs = dry(tmp_path, "simulate", config={"rounds": [57]})
     assert jobs["simulate_batch"] == 40
 
 
