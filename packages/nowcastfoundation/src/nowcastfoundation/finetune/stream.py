@@ -1172,8 +1172,8 @@ def checkpoint_large_batches(above: int | None) -> None:
             above is not None and hidden_states.shape[0] > above
         )
         if large and self.training and torch.is_grad_enabled():
-            mask = kwargs.get("group_time_mask")
-            if hasattr(mask, "blocks_recomputed"):
+            mask: Any = kwargs.get("group_time_mask")
+            if mask is not None and hasattr(mask, "blocks_recomputed"):
                 # The block's group attention is recomputed with it, not
                 # again on its own.
                 mask.blocks_recomputed = True
