@@ -536,10 +536,14 @@ Outputs are in `paper/results/<mode>/`.
 A fine-tuning run is one coordinator run of the `finetune` target on a machine with a GPU.
 Each tick simulates the batches the next segment needs, trains it, stages the checkpoint and updates its German scores, references, German report and BDBV check page.
 
+Every run on a machine shares one `ROOT`.
+Each output's code and settings keys decide what reruns, so a new run or a new version of the code reuses the simulations and scores whose keys are unchanged.
+To keep an older run's outputs, move them out of `ROOT` by hand.
+
 Write a local config outside the checkout:
 
 ```sh
-ROOT=$HOME/<run folder>
+ROOT=$HOME/bdbv-rounds
 SCHEDULE_TARGETS=finetune
 PUBLISH=1
 SIMS_FROM=local
@@ -553,8 +557,8 @@ SIM_SLOTS=<batches at once>
 Check the plan, then start the coordinator from a checkout at the commit to run:
 
 ```sh
-LOCAL_CONFIG=<run folder>/local.env python3 workflow/scripts/tick.py --dry-run
-LOCAL_CONFIG=<run folder>/local.env nohup task workflow:run > <run folder>/coordinator.log 2>&1 &
+LOCAL_CONFIG=<config folder>/local.env python3 workflow/scripts/tick.py --dry-run
+LOCAL_CONFIG=<config folder>/local.env nohup task workflow:run > <config folder>/coordinator.log 2>&1 &
 ```
 
 Stop it with `touch output/coordinator.stop`, which ends it after the running tick.
