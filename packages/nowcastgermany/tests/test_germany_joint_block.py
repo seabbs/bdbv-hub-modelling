@@ -120,3 +120,42 @@ def test_chronos_forecasts_one_block_and_the_hub_rows_are_unchanged(
         assert not rows.duplicated(key).any()
         assert set(rows["location"]) <= set(PLACE_NAMES)
     assert {level(p) for p in out["location"]} == {"national", "states", "age"}
+
+
+def _baselinenowcast_inputs(triangle: pd.DataFrame):
+    from nowcastutils.base import get_model
+
+    task = joint_task(triangle, DATE, 20, 1, HORIZONS, max_delay=40)
+    model = get_model("foundation_zeroshot_baselinenowcast").for_task(task)
+    rows, places, weeks = model._rows(task)
+    return model._triangle(rows, places, weeks[-1]), places, task
+
+
+@pytest.mark.skipif(importlib.util.find_spec("jax") is None, reason="needs jax")
+def test_baselinenowcast_nowcasts_every_series_of_the_block(
+    triangle: pd.DataFrame,
+) -> None:
+    # The states' age groups are zones of the block, with their own
+    # releases: each is nowcast from its own triangle.
+    tri, places, task = _baselinenowcast_inputs(triangle)
+    assert {place_code(STATE, a) for a in AGE_GROUPS} <= set(places)
+    _, draws = foundation.baselinenowcast_draws(tri, places, task, "s")
+    assert np.isfinite(draws).all()
+
+
+@pytest.mark.skipif(importlib.util.find_spec("jax") is None, reason="needs jax")
+def test_the_7_day_nowcast_of_germany_is_its_own(
+    triangle: pd.DataFrame,
+) -> None:
+    # Germany is not the sum of the block's provinces, which hold the
+    # states and the age groups, each summing to it.
+    tri, places, task = _baselinenowcast_inputs(triangle)
+    context, _ = foundation.seven_day_nowcast(task, places, tri)
+    ages = [places.index(place_code(GERMANY, a)) for a in AGE_GROUPS]
+    germany = context[places.index(NATIONAL)]
+    have = ~np.isnan(germany)
+    assert have.any()
+    # The fixture's states are two of sixteen, so only the age groups sum
+    # to Germany: its nowcast is near theirs, not theirs and the states'.
+    ratio = germany[have] / context[ages].sum(axis=0)[have]
+    assert np.all((ratio > 0.9) & (ratio < 1.1))
