@@ -598,6 +598,7 @@ With `-- --switch` it then moves the run:
 
 1. It touches `output/coordinator.stop` and sends Snakemake SIGTERM, so Snakemake starts no new job and lets the running ones finish.
 2. It waits until no trainer runs and no saved checkpoint keeps an incomplete marker, so Snakemake has recorded every checkpoint done.
+   If Snakemake and the coordinator have both exited before that, it checks once more and then exits 1 with the reason.
 3. It waits for the coordinator to exit. With `--interrupt-side-jobs` it sends SIGINT to Snakemake instead of waiting for the jobs still running beside training. Use that only where they resume or are cheap to rerun.
 4. It keeps the old head as the branch `update-run-before-<time>`, resets the worktree to the candidate and runs `UPDATE_START`. By default that is `task workflow:run` under nohup.
 
@@ -607,6 +608,9 @@ Each step is appended to `UPDATE_NOTES` if set.
 ## Scheduled runs
 
 Each machine runs its targets in one long-lived coordinator run (`task workflow:run`), one tick after another.
+Before its steps, each tick checks Snakemake's incomplete markers on files that exist (`flowlib.markers`).
+A simulation batch whose files read in full and agree, and a checkpoint saved with its `state/state.json`, have their metadata cleaned up.
+Any other marked file stops the coordinator and posts a notification line (`NOTIFY`).
 Snakemake reruns only what changed.
 
 | Machine | `SCHEDULE_TARGETS` | Each tick |

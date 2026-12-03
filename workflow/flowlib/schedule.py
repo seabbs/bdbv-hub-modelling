@@ -65,7 +65,7 @@ jobs it unlocks. A failed refresh leaves the last list, and the pool
 still runs. `finetune` lists its batches itself each time a run plans."""
 
 
-def _snakemake(cfg: Mapping[str, str], targets: list[str]) -> list[str]:
+def snakemake_command(cfg: Mapping[str, str], targets: list[str]) -> list[str]:
     """Return the Snakemake run of `targets` on this machine's budget."""
     return [
         "nice",
@@ -109,11 +109,15 @@ def plan(cfg: Mapping[str, str]) -> list[tuple[str, list[str], bool]]:
     lists = [LISTINGS[t] for t in pool if t in LISTINGS]
     out = []
     if lists:
-        cmd = [*_snakemake(cfg, lists), "--forcerun", *lists]
+        cmd = [*snakemake_command(cfg, lists), "--forcerun", *lists]
         out.append(("refresh", cmd, True))
     if pool:
-        out.append((" ".join(pool), _snakemake(cfg, pool), True))
-    out += [(t, _snakemake(cfg, [t]), False) for t in targets if t not in POOL]
+        out.append((" ".join(pool), snakemake_command(cfg, pool), True))
+    out += [
+        (t, snakemake_command(cfg, [t]), False)
+        for t in targets
+        if t not in POOL
+    ]
     return out
 
 
