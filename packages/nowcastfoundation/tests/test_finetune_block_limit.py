@@ -30,26 +30,34 @@ def test_auto_limit_falls_with_tokens():
 
 
 def test_a_number_is_kept_and_auto_reads_the_gpu(monkeypatch):
-    import torch
-
     assert ft.resolve_block_limit(800, "cuda", cap=6_000) == 800
     assert ft.resolve_block_limit(None, "cuda", cap=6_000) is None
-
-    class Props:
-        total_memory = int(8.36 * GB)
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: Props)
+    total = int(8.36 * GB)
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: total)
     assert ft.resolve_block_limit("auto", "cuda", cap=6_000) == (
-        ft.auto_block_limit(Props.total_memory, 6_000)
+        ft.auto_block_limit(total, 6_000)
     )
 
 
 def test_auto_without_a_gpu_is_the_cap(monkeypatch):
-    import torch
-
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: None)
     assert ft.resolve_block_limit("auto", "cpu", cap=6_000) == 6_000
+
+
+def test_the_gpu_s_memory_is_read_without_torch(monkeypatch):
+    import subprocess
+
+    calls = []
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout="8192\n")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert ft.gpu_memory("cuda:1") == 8192 * 2**20
+    assert calls[0][:3] == ["nvidia-smi", "-i", "1"]
+    assert ft.gpu_memory("cuda") == 8192 * 2**20
+    assert calls[1][:3] == ["nvidia-smi", "-i", "0"]
 
 
 def test_the_workflow_resolves_the_limit_and_caps_it():

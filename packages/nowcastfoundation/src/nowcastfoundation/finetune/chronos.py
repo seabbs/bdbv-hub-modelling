@@ -699,23 +699,53 @@ def resolve_block_limit(
     """Return the block limit `value` gives on `device`.
 
     A number is kept and None is no limit. `auto` is `auto_block_limit`
-    of the CUDA GPU's memory: `device` when it is a CUDA device, else the
-    first GPU found, so the real-data blocks cut beside the trainer get
-    its limit. Without a GPU it is `cap`. `cap` defaults to the workflow's
-    `finetune.block_limit_cap`.
+    of the GPU's memory (`gpu_memory`), so the real-data blocks cut beside
+    the trainer get its limit. Without a GPU it is `cap`. `cap` defaults
+    to the workflow's `finetune.block_limit_cap`.
     """
     if value is None:
         return None
     if value != "auto":
         return int(value)
-    import torch
-
     cap = int(workflow_finetune("block_limit_cap")) if cap is None else cap
+    total = gpu_memory(device)
+    return cap if total is None else auto_block_limit(total, cap)
+
+
+def gpu_memory(device: str) -> int | None:
+    """Return the bytes of memory of the CUDA GPU `device` names.
+
+    `cuda:N` is GPU N and any other device the first GPU. Read with
+    `nvidia-smi`, so a process without torch, as the real-data block cut
+    may be, reads what the trainer reads; else from torch. None without
+    a GPU.
+    """
+    import subprocess
+
+    text = str(device)
+    index = text.split(":", 1)[1] if text.startswith("cuda:") else "0"
+    query = [
+        "nvidia-smi",
+        "-i",
+        index,
+        "--query-gpu=memory.total",
+        "--format=csv,noheader,nounits",
+    ]
+    try:
+        out = subprocess.run(
+            query, capture_output=True, text=True, check=True, timeout=30
+        ).stdout
+        return int(out.split()[0]) * 2**20
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+    try:
+        import torch
+    except ImportError:
+        return None
     if not torch.cuda.is_available():
-        return cap
-    gpu = device if str(device).startswith("cuda") else "cuda:0"
-    total = int(torch.cuda.get_device_properties(gpu).total_memory)
-    return auto_block_limit(total, cap)
+        return None
+    props = torch.cuda.get_device_properties(f"cuda:{index}")
+    return int(props.total_memory)
 
 
 def block_limit_arg(text: str) -> int | str:
