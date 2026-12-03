@@ -192,7 +192,9 @@ class GroupMask:
     is the Chronos-2 model, which holds the series bias if it has one,
     and `elements` the most mask elements of an `sdpa` chunk.
     `series_chunk` is the series a forecast's per-series layers take at a
-    time, None for all at once.
+    time, None for all at once. `blocks_recomputed` is whether the pass's
+    encoder blocks are recomputed whole in backward, when its group
+    attention is not recomputed again on its own.
     """
 
     groups: Any
@@ -202,6 +204,7 @@ class GroupMask:
     settings: Settings
     elements: int
     series_chunk: int | None = None
+    blocks_recomputed: bool = False
 
 
 def chunk_elements(device: Any, settings: Settings, grad: bool = False) -> int:
@@ -690,12 +693,13 @@ def _patch() -> None:
             if (
                 above is not None
                 and hidden_states.shape[0] > above
+                and not attention_mask.blocks_recomputed
                 and self.training
                 and torch.is_grad_enabled()
             ):
                 return checkpoint(
                     functools.partial(
-                        group_forward,
+                        _ORIGINAL["group"],
                         self,
                         attention_mask=attention_mask,
                         output_attentions=output_attentions,
@@ -703,7 +707,7 @@ def _patch() -> None:
                     hidden_states,
                     use_reentrant=False,
                 )
-        return group_forward(
+        return _ORIGINAL["group"](
             self, hidden_states, attention_mask, output_attentions
         )
 
