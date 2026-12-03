@@ -31,7 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from nowcastfoundation import group_attention, series_bias, sidecar
+from nowcastfoundation import series_bias, sidecar
 from nowcastfoundation.finetune import ROLLING
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
@@ -1231,6 +1231,8 @@ def load_base(device: str) -> Any:
     model = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
     ).model
+    from nowcastfoundation import group_attention
+
     group_attention.install(model)
     return model
 

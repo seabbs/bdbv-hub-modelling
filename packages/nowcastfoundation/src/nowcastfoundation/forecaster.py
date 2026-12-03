@@ -52,7 +52,7 @@ import pandas as pd
 
 from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
-from nowcastfoundation import group_attention, series_bias
+from nowcastfoundation import series_bias
 from nowcastfoundation.backends import Series
 from nowcastfoundation.backends.chronos2 import (
     CHRONOS_KEYS,
@@ -1450,6 +1450,8 @@ def _chronos(checkpoint: Checkpoint | None = None) -> Any:
             model=series_bias.load_adapter(pipeline.model, adapter)
         )
     # The group mask computed as it is used, not held whole.
+    from nowcastfoundation import group_attention
+
     group_attention.install(pipeline.model)
     log.info(
         "Chronos-2 loaded on %s%s in %.1f s",

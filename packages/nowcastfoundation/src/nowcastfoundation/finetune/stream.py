@@ -53,7 +53,7 @@ from typing import Any, Final, cast
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation import group_attention, series_bias, sidecar
+from nowcastfoundation import series_bias, sidecar
 from nowcastfoundation.backends import chronos2
 from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import (
@@ -1130,7 +1130,7 @@ def attach_attention(
     model: Any,
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
-    settings: group_attention.Settings | None = None,
+    settings: Any = None,
 ) -> None:
     """Run the group attention from per-series tables, with the bias if on.
 
@@ -1138,18 +1138,22 @@ def attach_attention(
     environment's), then the series bias if `bias`. Either way the
     outputs and gradients are those of the dense group mask.
     """
+    from nowcastfoundation import group_attention
+
     group_attention.install(model, settings)
     if bias:
         series_bias.attach(model, pairs)
 
 
-def attention_settings(args: Any) -> group_attention.Settings:
+def attention_settings(args: Any) -> Any:
     """Return the trainer's group attention settings from its arguments.
 
     The kernel, chunk and margin (`--attention`, `--attention-chunk`,
     `--attention-margin`), and above `--checkpoint-above` series the
     group attention layers recompute in backward.
     """
+    from nowcastfoundation import group_attention
+
     return group_attention.Settings(
         kernel=args.attention,
         chunk=args.attention_chunk,
@@ -1166,6 +1170,7 @@ def attention_options(parser: argparse.ArgumentParser) -> None:
     `finetune.attention_margin`. Memory and speed only: the outputs are
     the same.
     """
+    from nowcastfoundation import group_attention
 
     def default(env: str, key: str) -> Any:
         return os.environ.get(env) or ft.workflow_finetune(key)
