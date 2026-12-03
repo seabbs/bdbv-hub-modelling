@@ -16,7 +16,6 @@ from __future__ import annotations
 import copy
 import datetime as dt
 import hashlib
-import os
 import re
 from pathlib import Path
 from typing import Any, Final
@@ -152,16 +151,11 @@ def use_grid(grid_file: Path | str = GRID_FILE) -> None:
         If the grid file is missing, so a wrong path is not silently
         trained with the even parent mix.
     """
-    global PARENTS, SIMULATOR, CODE
+    global PARENTS
     path = Path(grid_file)
     if not path.is_file():
         raise FileNotFoundError(f"no grid file at {path}")
     PARENTS = grid_parents(path)
-    # Named relative to the repository, so the hash does not depend on
-    # where the checkout is.
-    name = os.path.relpath(path.resolve(), ROOT.resolve())
-    SIMULATOR = simulator_files(Path(name).as_posix())
-    CODE = code_files(SIMULATOR)
 
 
 def native_cadence(source: str) -> str:
@@ -325,30 +319,6 @@ CUTS = 48
 """Snapshots (cut-off slots) of each observation draw, spread over its
 course: 48 blocks from one draw. The trainer's `--cuts` sets it."""
 
-SIMULATOR_PY = (
-    "packages/nowcastfoundation/src/nowcastfoundation/simulator",
-    "packages/nowcastrenewal/src/nowcastrenewal/latent",
-    "packages/nowcastrenewal/src/nowcastrenewal/components",
-    "packages/nowcastrenewal/src/nowcastrenewal/reporting",
-    "packages/nowcastrenewal/src/nowcastrenewal/simulation",
-)
-"""The simulator's Python: its entry point and draws, the latent step and
-the shared components it composes."""
-
-
-def simulator_files(grid_file: str) -> tuple[str, ...]:
-    """Return the simulator's files: the grid and its Python.
-
-    The Python is every file of `SIMULATOR_PY`, found by glob so a new file
-    is hashed without listing it.
-    """
-    python = sorted(
-        str(p.relative_to(ROOT))
-        for folder in SIMULATOR_PY
-        for p in (ROOT / folder).glob("*.py")
-    )
-    return (grid_file, *python)
-
 
 def workflow_finetune(key: str) -> Any:
     """Return the workflow's fine-tuning setting `key`.
@@ -360,59 +330,6 @@ def workflow_finetune(key: str) -> Any:
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     return config["finetune"][key]
 
-
-DEFAULT_GRID_FILE = "packages/nowcastfoundation/config/finetune/grid.yaml"
-"""The grid file when there is no workflow config: the package alone."""
-
-
-def workflow_grid_file() -> str:
-    """Return the workflow's grid file (`simulate.grid_file`).
-
-    `DEFAULT_GRID_FILE` outside a checkout, where the package is
-    installed alone and has no workflow config to read.
-    """
-    import yaml
-
-    path = ROOT / "workflow" / "config.yaml"
-    if not path.is_file():
-        return DEFAULT_GRID_FILE
-    config = yaml.safe_load(path.read_text())
-    return str(config["simulate"]["grid_file"])
-
-
-def code_files(simulator: tuple[str, ...]) -> dict[str, str]:
-    """Return `CODE` for a simulator's files, each named by its path."""
-    files = (
-        *simulator,
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
-        # The truth at T every block's targets take.
-        "packages/nowcastutils/src/nowcastutils/truth.py",
-    )
-    return {path: path for path in files}
-
-
-SIMULATOR = simulator_files(workflow_grid_file())
-"""The simulator's files, with the workflow's grid until a run sets its
-own (`use_grid`)."""
-
-CODE = code_files(SIMULATOR)
-"""Files the checkpoint depends on, hashed into its settings: each
-file's name in `code_sha256`, then its path. The paths also go into the
-settings outside the hash (`code_paths`), for `finetune.verify`."""
-
-TRAINER = "packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py"
-"""The trainer's name in `code_sha256` (its path is its own file)."""
-
-FOUNDATION_PATH = (
-    "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py"
-)
-"""Where the module of `FOUNDATION_CODE` is now (`code_paths`
-`foundation`)."""
-
-FOUNDATION_CODE = (foundation.hub_triangle, foundation.layout_block)
-"""The functions of `foundation` the blocks are laid out with, hashed into
-the settings."""
 
 PREFIXES = (1000, 2000, 4000, 8000, 16000, 32000, 64000)
 """Outbreaks seen at each saved checkpoint. The last is every training
@@ -440,11 +357,6 @@ complete, unless an outbreak's settings give `max_delay` in days."""
 def _sha256(path: Path) -> str:
     """Return a file's SHA-256."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def code_sha256(path: str) -> str:
-    """Return the SHA-256 of a hashed code file, its path from `ROOT`."""
-    return _sha256(ROOT / path)
 
 
 QUIET_WINDOW_DAYS = 28

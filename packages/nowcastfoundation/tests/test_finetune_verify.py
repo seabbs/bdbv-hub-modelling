@@ -2,7 +2,6 @@
 
 import inspect
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -101,174 +100,61 @@ def test_foundation_functions_are_read_from_code_paths(tmp_path):
     assert problems(tmp_path, lambda _, path: files[path]) == []
 
 
-def test_the_code_names_are_the_files_paths():
+def test_a_checkpoint_s_code_is_the_trainer_s_stage_value():
     from nowcastfoundation.finetune import chronos as ft
+    from nowcastfoundation.finetune import stream as fs
+    from nowcastutils import stages
 
-    assert set(ft.CODE) == {
-        *ft.SIMULATOR,
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
-        # The truth at T the targets take.
-        "packages/nowcastutils/src/nowcastutils/truth.py",
-    }
-    assert all(name == path for name, path in ft.CODE.items())
-    root = Path(__file__).parents[3]
-    for path in (*ft.CODE.values(), ft.FOUNDATION_PATH, ft.TRAINER):
-        assert (root / path).exists(), path
+    variant = fs.code_variant(True, ft.GRID_FILE)
+    assert variant.startswith("bias-grid-")
+    assert fs.code_variant(False, ft.GRID_FILE).startswith("plain-grid-")
+    assert fs.code_value(True, ft.GRID_FILE) == stages.stage_value(
+        "trainer", ft.ROOT, variant
+    )
 
 
-def test_the_trainer_is_hashed_under_its_own_path():
+def test_another_grid_moves_the_code_key(tmp_path):
     from nowcastfoundation.finetune import chronos as ft
     from nowcastfoundation.finetune import stream as fs
 
-    assert fs.code_paths(bias=False)[ft.TRAINER] == ft.TRAINER
-    assert Path(fs.__file__).resolve() == (ft.ROOT / ft.TRAINER).resolve()
+    other = tmp_path / "grid.yaml"
+    other.write_text(ft.GRID_FILE.read_text() + "\n# another\n")
+    assert fs.code_value(True, other) != fs.code_value(True, ft.GRID_FILE)
 
 
-def test_the_simulator_hashes_the_workflow_grid_until_a_run_sets_its_own(
-    monkeypatch, tmp_path
-):
-    import shutil
-
-    from nowcastfoundation.finetune import chronos as ft
-
-    grid = "packages/nowcastfoundation/config/finetune/grid.yaml"
-    assert ft.SIMULATOR[0] == ft.workflow_grid_file() == grid
-    monkeypatch.setattr(ft, "SIMULATOR", ft.SIMULATOR)
-    monkeypatch.setattr(ft, "CODE", ft.CODE)
-    # use_grid sets the run's parents globally: put them back after.
-    monkeypatch.setattr(ft, "PARENTS", ft.PARENTS)
-    ft.use_grid(ft.GRID_FILE)
-    assert ft.SIMULATOR[0] == grid
-    assert ft.CODE[grid] == grid
-    # Another grid file is hashed under its path from the repository.
-    other = tmp_path / "other.yaml"
-    shutil.copy(ft.GRID_FILE, other)
-    ft.use_grid(other)
-    name = os.path.relpath(other.resolve(), ft.ROOT.resolve())
-    assert ft.SIMULATOR[0] == name
-    assert ft.CODE[name] == name
-    assert grid not in ft.CODE
-
-
-def test_the_simulator_hashes_its_grid_and_python():
-    """The globs give the simulator's files, each named by its path."""
-    from nowcastfoundation.finetune import chronos as ft
-
-    python = {
-        f"{folder}/{name}.py"
-        for folder, names in (
-            (
-                "packages/nowcastfoundation/src/nowcastfoundation/simulator",
-                ("__init__", "__main__", "batch", "bench", "draws"),
-            ),
-            (
-                "packages/nowcastrenewal/src/nowcastrenewal/latent",
-                (
-                    "__init__",
-                    "imports",
-                    "infections",
-                    "mixing",
-                    "rt",
-                    "simulate",
-                    "start",
-                ),
-            ),
-            (
-                "packages/nowcastrenewal/src/nowcastrenewal/components",
-                (
-                    "__init__",
-                    "draws",
-                    "hazards",
-                    "mixing",
-                    "noise",
-                    "pmfs",
-                    "reference",
-                    "renewal",
-                    "smooth",
-                    "temporal",
-                    "walks",
-                ),
-            ),
-            (
-                "packages/nowcastrenewal/src/nowcastrenewal/reporting",
-                (
-                    "__init__",
-                    "ascertainment",
-                    "delays",
-                    "effects",
-                    "expectation",
-                    "observation",
-                    "revisions",
-                    "simulate",
-                    "structure",
-                    "triangle",
-                ),
-            ),
-            (
-                "packages/nowcastrenewal/src/nowcastrenewal/simulation",
-                ("__init__", "outbreak"),
-            ),
-        )
-        for name in names
-    }
-    first = {
-        "packages/nowcastfoundation/config/finetune/grid.yaml",
-        *python,
-    }
-    names = set(
-        ft.code_files(
-            ft.simulator_files(
-                "packages/nowcastfoundation/config/finetune/grid.yaml"
-            )
-        )
-    )
-    trainer = {
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/chronos.py",
-        "packages/nowcastfoundation/src/nowcastfoundation/finetune/__init__.py",
-        "packages/nowcastutils/src/nowcastutils/truth.py",
-    }
-    assert names - trainer == first
-
-
-def test_simulator_files_hold_every_module_the_simulator_imports():
-    """A simulator edit re-keys the sims: each module it loads is hashed."""
-    import subprocess
-    import sys
+@pytest.fixture
+def keyed(tmp_path):
+    """A checkpoint keyed by its trainer's stage, as the trainer saves it."""
+    import contextlib
 
     from nowcastfoundation.finetune import chronos as ft
+    from nowcastfoundation.finetune import stream as fs
+    from nowcastfoundation.finetune.verify import settings_hash
 
-    code = (
-        "import sys, nowcastfoundation.simulator.batch, "
-        "nowcastrenewal.simulation.outbreak\n"
-        "for m in sorted(sys.modules):\n"
-        "    f = getattr(sys.modules[m], '__file__', None)\n"
-        "    if f: print(f)"
-    )
-    out = subprocess.run(
-        [sys.executable, "-c", code],
-        capture_output=True,
-        text=True,
-        check=True,
-        env={**os.environ, "JAX_PLATFORMS": "cpu"},
-    ).stdout.split()
-    root = ft.ROOT.resolve()
-    # The package's own `__init__` holds only its version.
-    ours = {
-        Path(f).resolve().relative_to(root).as_posix()
-        for f in out
-        if Path(f).resolve().is_relative_to(root)
-        and "/nowcastrenewal/" in f
-        and not f.endswith("src/nowcastrenewal/__init__.py")
-    }
-    hashed = set(ft.simulator_files(ft.DEFAULT_GRID_FILE))
-    assert ours - hashed == set()
+    variant = fs.code_variant(False, ft.GRID_FILE)
+    settings = {"code_sha256": fs.code_value(False, ft.GRID_FILE), "n": 1}
+    settings["hash"] = settings_hash(settings)
+    settings |= {"code_commit": "abc", "code_variant": variant}
+    (tmp_path / "settings.json").write_text(json.dumps(settings))
+
+    @contextlib.contextmanager
+    def here(_commit):
+        yield ft.ROOT
+
+    return tmp_path, here
 
 
-def test_code_files_hash_the_same_from_any_directory(tmp_path, monkeypatch):
-    from nowcastfoundation.finetune import chronos as ft
+def test_a_checkpoint_keyed_by_its_stage_recomputes_from_its_commit(keyed):
+    where, here = keyed
+    assert problems(where, tree=here) == []
 
-    name = next(iter(ft.CODE))
-    here = ft.code_sha256(ft.CODE[name])
-    monkeypatch.chdir(tmp_path)
-    assert ft.code_sha256(ft.CODE[name]) == here
+
+def test_a_stage_key_from_other_code_is_a_problem(keyed):
+    where, here = keyed
+    settings = json.loads((where / "settings.json").read_text())
+    settings["code_sha256"] = "000000000000"
+    from nowcastfoundation.finetune.verify import settings_hash
+
+    settings["hash"] = settings_hash(settings)
+    (where / "settings.json").write_text(json.dumps(settings))
+    assert any("not the code hashed" in p for p in problems(where, tree=here))

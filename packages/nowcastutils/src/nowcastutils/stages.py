@@ -62,7 +62,10 @@ STAGES: dict[str, Stage] = {
         )
     ),
     "trainer": Stage((f"{STREAM}:main",)),
-    "realdata-trainer": Stage(("nowcastfoundation.finetune.realdata:main",)),
+    "realdata-trainer": Stage(
+        ("nowcastfoundation.finetune.realdata:main",),
+        ("packages/nowcastfoundation/config/finetune.toml",),
+    ),
     "evaluator": Stage(("workflow/scripts/evaluate_offloaded.py",)),
     "german-model": Stage(
         ("nowcastgermany.checkpoint:germany_unit",),

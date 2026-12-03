@@ -1,12 +1,14 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Check that a fine-tuned checkpoint's hash recomputes from its commit.
 
-A checkpoint's `settings.json` holds the sha256 of each file it depends
-on and of the source of the `foundation` functions its blocks are laid
-out with (`code_sha256`), and the commit the trainer ran from
-(`code_commit`). This recomputes each from that commit (`git show`), the
-settings hash from the hashed settings, and the sha256 of the outbreak
-lists, and prints any mismatch. It exits 1 if there is one.
+A checkpoint's `settings.json` holds its trainer's code key
+(`code_sha256`, `nowcastutils.stages`, with its variant `code_variant`),
+and the commit the trainer ran from (`code_commit`). This recomputes the
+key from that commit's code (`git archive`); for a checkpoint from
+before code keys, whose `code_sha256` is the sha256 of each file, each
+file's from that commit (`git show`). Also the settings hash from the
+hashed settings, and the sha256 of the outbreak lists. It prints any
+mismatch, and exits 1 if there is one.
 
     uv run finetune-verify <ROOT>/runs/finetuned/train/n800
 """
@@ -14,13 +16,18 @@ lists, and prints any mismatch. It exits 1 if there is one.
 from __future__ import annotations
 
 import ast
+import contextlib
 import hashlib
 import json
 import subprocess
 import sys
-from collections.abc import Callable
+import tarfile
+import tempfile
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
+
+from nowcastutils import stages
 
 FOUNDATION = "src/bdbvhubrenewal/forecasters/foundation.py"
 """Where the module whose functions `code_sha256` names `foundation.<name>`
@@ -46,6 +53,7 @@ NOT_HASHED = (
     "real_validation_loss_nowcast",
     "real_validation_loss_forecast",
     "code_paths",
+    "code_variant",
 )
 """Settings written after the hash is taken."""
 
@@ -67,12 +75,67 @@ def git_show(commit: str, path: str) -> bytes:
     ).stdout
 
 
+@contextlib.contextmanager
+def git_tree(commit: str) -> Iterator[Path]:
+    """Yield a folder holding the code of `commit`, removed after.
+
+    Its packages, workflow and paper.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "code.tar"
+        subprocess.run(
+            [
+                "git",
+                "archive",
+                "-o",
+                str(archive),
+                commit,
+                "packages",
+                "workflow",
+                "paper",
+            ],
+            check=True,
+        )
+        with tarfile.open(archive) as tar:
+            tar.extractall(Path(tmp) / "tree", filter="data")
+        yield Path(tmp) / "tree"
+
+
+TreeAt = Callable[[str], contextlib.AbstractContextManager[Path]]
+
+
+def code_problems(
+    settings: dict[str, Any], tree: TreeAt = git_tree
+) -> list[str]:
+    """Return a problem if the code key does not recompute at its commit.
+
+    The trainer's stage (`realdata-trainer` for a real-data checkpoint,
+    which hashes its blocks) at the checkpoint's variant, in that
+    commit's code with that commit's records.
+    """
+    commit = settings.get("code_commit", "")
+    stage = "realdata-trainer" if "blocks_sha256" in settings else "trainer"
+    with tree(commit) as root:
+        got = stages.stage_value(stage, root, settings["code_variant"])
+    if got != settings["code_sha256"]:
+        return [f"the code at {commit[:9]} is not the code hashed"]
+    return []
+
+
 def problems(
-    where: Path, read: Callable[[str, str], bytes] = git_show
+    where: Path,
+    read: Callable[[str, str], bytes] = git_show,
+    tree: TreeAt = git_tree,
 ) -> list[str]:
     """Return the ways a checkpoint does not match its recorded commit."""
     settings = json.loads((where / "settings.json").read_text())
     commit = settings.get("code_commit", "")
+    if "code_variant" in settings:
+        return [
+            *code_problems(settings, tree),
+            *settings_problems(settings),
+            *list_problems(where, settings),
+        ]
     # Each name's path at the commit; a name is the path where none is
     # recorded (settings written before files could move).
     paths = settings.get("code_paths", {})
@@ -89,7 +152,16 @@ def problems(
             ).hexdigest()
         if got != want:
             found.append(f"{name} at {commit[:9]} is not the code hashed")
-    found += settings_problems(settings)
+    return [
+        *found,
+        *settings_problems(settings),
+        *list_problems(where, settings),
+    ]
+
+
+def list_problems(where: Path, settings: dict[str, Any]) -> list[str]:
+    """Return a problem for each outbreak list that is not the one hashed."""
+    found = []
     for name, key in (
         ("outbreaks.txt", "outbreaks_sha256"),
         ("consumed.txt", "consumed_sha256"),
