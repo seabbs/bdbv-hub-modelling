@@ -79,7 +79,13 @@ def test_every_part_runs_in_the_joint_model(sim) -> None:
         "draw_0::revisions::counts",
     ):
         assert site in names, site
-    assert np.all(np.isfinite(tr["expected::log_expected"]["value"][..., 0]))
+    # Log expected reports by stratum, day and delay: -inf (a rate of 0)
+    # on the days before a late-seeded place's first infections, never NaN
+    # or +inf, and every stratum has reports.
+    log_expected = np.asarray(tr["expected::log_expected"]["value"])
+    assert not np.isnan(log_expected).any()
+    assert not np.isposinf(log_expected).any()
+    assert np.isfinite(log_expected).any(axis=(1, 2)).all()
 
 
 def test_the_outbreak_is_reproducible_with_withdrawals(sim) -> None:
