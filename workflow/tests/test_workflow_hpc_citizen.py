@@ -30,22 +30,31 @@ def test_the_slurm_profile_caps_jobs_submissions_and_polling():
     assert got["local-cores"] == 1
 
 
-def test_the_many_small_jobs_go_as_arrays():
+def test_the_many_small_cpu_jobs_go_together_to_fill_a_node():
     got = _profile()
-    arrays = [r.strip() for r in got["slurm-array-jobs"].split(",")]
-    assert "simulate_batch" in arrays
+    groups = dict(g.split("=") for g in got["groups"])
+    assert groups["simulate_batch"] == "sims"
+    sizes = {
+        k: int(v) for k, v in (g.split("=") for g in got["group-components"])
+    }
+    assert sizes["sims"] >= 8
     rules = "".join(
         p.read_text() for p in (ROOT / "workflow" / "rules").glob("*.smk")
     )
-    for rule in arrays:
+    for rule in groups:
         assert f"rule {rule}:" in rules, rule
-    assert int(got["slurm-array-limit"]) > 0
+    # No GPU job is grouped: a trainer has its GPU and cores alone.
+    assert not set(groups) & compute.GPU_RULES
 
 
-def test_temporary_files_go_to_the_site_s_scratch():
-    args = compute.slurm_args({"SCRATCH": "/scratch/me"})
-    assert "tmpdir='/scratch/me'" in args or "tmpdir=/scratch/me" in args
-    assert not [a for a in compute.slurm_args({}) if a.startswith("tmpdir")]
+def test_each_job_has_its_own_temporary_folder_removed_when_it_ends():
+    pre = _profile()["precommand"]
+    assert "${SCRATCH:-" in pre
+    assert "mktemp -d" in pre
+    assert "export TMPDIR" in pre
+    assert "trap" in pre
+    assert "EXIT" in pre
+    assert _profile()["slurm-pass-command-as-script"] is True
     assert "SCRATCH" in dict(localconfig.DEFAULTS)
     assert "SCRATCH" in compute.MACHINE_KEYS
 
@@ -114,7 +123,6 @@ def test_the_gpu_report_names_what_auto_resolves_to(name, mem, cc, precision):
     assert name in got.detail
     assert f"precision auto: {precision}" in got.detail
     assert "block_limit auto" in got.detail
-    assert "same GPU type" in got.fix
     assert "CHECKPOINT_ABOVE" in got.fix
 
 

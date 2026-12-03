@@ -130,6 +130,27 @@ write_record = ROUNDS.write_record
 mark_ready = ROUNDS.mark_ready
 push_record = ROUNDS.push_record
 
+
+def batch_tmp(wc, output):
+    """A simulation batch's temporary folder: in the Slurm job's own
+    TMPDIR (flowlib.compute.slurm_args), else beside the batch."""
+    if LOCAL["COMPUTE"] == "slurm":
+        return f'"${{TMPDIR:-/tmp}}/bdbv-sim-r{wc.round}-{wc.seed}"'
+    return f"{Path(output.counts).parent}/tmp/{wc.seed}"
+
+
+def batch_summary(wc, output):
+    """On Slurm, the arguments of workflow/scripts/summarise_batch.py,
+    which writes a batch's dashboard summary in its job, so the
+    dashboard computes none; elsewhere, and for the grid's test round,
+    which the dashboard never shows, none."""
+    test = (config.get("grid_rounds") or {}).get("test_round")
+    if LOCAL["COMPUTE"] != "slurm" or str(test) == str(wc.round):
+        return ""
+    cache = f"{LOCAL['DASHBOARD_ROOT']}/dashboard/sims"
+    return f"{Path(output.counts).parent} {wc.seed} {cache} {GRID_FILE}"
+
+
 # The code every job runs: read with git here, where the run plans the
 # jobs (the login node on a cluster), once per invocation, and passed to
 # each job in its environment, so a node needs no git (flowlib.codestate).
@@ -139,6 +160,10 @@ CODE = codestate.resolve(
 if CODE is not None:
     os.environ.update(CODE.env())
     workflow.register_envvars(*codestate.NAMES)
+# A Slurm job's own temporary folder goes under SCRATCH (the profile's
+# `precommand`), the local config's or the site's.
+if LOCAL["SCRATCH"]:
+    os.environ["SCRATCH"] = LOCAL["SCRATCH"]
 
 
 # From finetune.smk and evaluate.smk (flowlib.training): the fine-tuning

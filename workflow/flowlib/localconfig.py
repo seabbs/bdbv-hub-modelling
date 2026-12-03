@@ -56,6 +56,9 @@ DEFAULTS = (
     # file (empty: sinfo's default partition for every job).
     ("SLURM_ACCOUNT", ""),
     ("SLURM_PARTITIONS", ""),
+    # The site's scratch folder for jobs' temporary files (empty: each
+    # node's default TMPDIR), on Slurm (flowlib.compute.slurm_args).
+    ("SCRATCH", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.
@@ -168,6 +171,7 @@ def _unquote(value: str) -> str:
 OPTIONAL = (
     "BLOCK_LIMIT",
     "CHRONOS_BATCH",
+    "CLUSTER",
     "EVAL_SHARDS",
     "FORECAST_DEVICE",
     "FORECAST_THREADS",

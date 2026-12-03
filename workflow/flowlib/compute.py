@@ -249,6 +249,7 @@ MACHINE_KEYS = frozenset(
         "SNAKEMAKE_PROFILE",
         "SLURM_ACCOUNT",
         "SLURM_PARTITIONS",
+        "SCRATCH",
         "HEADROOM_CORES",
         "HEADROOM_GB",
         "CORES",
