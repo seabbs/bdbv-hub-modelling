@@ -321,9 +321,9 @@ MAX_SERIES = 2000
 """Most series in a block of sampled places, whose series count is drawn
 log-uniformly up to it, and in a batch of several blocks."""
 
-CUTS = 32
+CUTS = 48
 """Snapshots (cut-off slots) of each observation draw, spread over its
-course: 32 blocks from one draw."""
+course: 48 blocks from one draw. The trainer's `--cuts` sets it."""
 
 SIMULATOR_PY = (
     "packages/nowcastfoundation/src/nowcastfoundation/simulator",
@@ -813,13 +813,13 @@ def outbreak_blocks(
     provinces: list[str],
     rng: np.random.Generator,
     delay_weeks: int = SIM_DELAY_WEEKS,
-    cuts: int = CUTS,
+    cuts: int | None = None,
     picks: set[tuple[str, int]] | None = None,
     empty: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return the training blocks of one outbreak.
 
-    Each source is cut at `cuts` forecast origins spread over the
+    Each source is cut at `cuts` (`CUTS`) forecast origins spread over the
     outbreak's course, one in each of `cuts` equal stretches of its
     cut-offs, so they fall in its rising, peak and falling phases. With
     `picks`, only those (source, slot) blocks are cut. A block's series
@@ -835,6 +835,7 @@ def outbreak_blocks(
     outbreak with no truth delay (`truth_delay_defined`) gives no blocks
     and, with `empty`, is described there.
     """
+    cuts = CUTS if cuts is None else cuts
     if not truth_delay_defined(counts):
         # No case is seen at every delay (`truth_delay_days`), as in a
         # simulation of a few days with one case: no target has a truth.
