@@ -412,7 +412,7 @@ def quiet_settings(min_cases: int | None) -> dict[str, Any]:
             f"blocks with fewer than {min_cases} cases reported across "
             f"their places in the {ft.QUIET_WINDOW_DAYS} days up to the "
             "cut-off, from what is known at it, each step counted once at "
-            "its latest report, at the block's finest level"
+            "its latest report, at the block's busiest level"
         )
     }
 
@@ -3165,8 +3165,8 @@ def main(root: Path | None = None) -> None:
             else {}
         ),
         "block_sampling": (
-            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots x "
-            "2 sources, seeded by the simulation"
+            f"{k} of each simulation's draws x {ft.CUTS} cut-off slots, "
+            "each with a source drawn at its share, seeded by the simulation"
         ),
         "lora": {
             "r": 8,
@@ -3190,7 +3190,7 @@ def main(root: Path | None = None) -> None:
             if args.real_training
             else {}
         ),
-        "lr_decay": "linear to zero over the outbreaks",
+        "lr_decay": f"linear to zero over {args.outbreaks} outbreaks",
         **(
             {"sources": list(ft.SOURCES)}
             if ft.SOURCES != ("weekly", "daily")

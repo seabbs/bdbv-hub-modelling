@@ -233,9 +233,15 @@ rule select_checkpoint:
     params:
         train=lambda wc: train_dir(wc.run),
         prefixes=lambda wc: " ".join(str(n) for n in run_of(wc).ft["prefixes"]),
+        final=lambda wc: TRAINING.final_settings(wc.run),
+        chain_ref=lambda wc: TRAINING.chain_reference(wc.run),
     shell:
+        # The run trained on the chain's first run's code and precision,
+        # once that run's final checkpoint is saved (flowlib.chain).
+        "python3 workflow/scripts/check_chain.py {params.final} "
+        "'{params.chain_ref}' > {log} 2>&1 && "
         "uv run python -m nowcastfoundation.selection {params.train} "
-        "{params.prefixes} --out {output} > {log} 2>&1"
+        "{params.prefixes} --out {output} >> {log} 2>&1"
 
 
 rule block_combinations:
