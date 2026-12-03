@@ -451,8 +451,11 @@ def test_grouped_summaries_match_each_subset_summarised_alone():
     horizon = s["horizon"]
     complete = rows[rows["ref"] <= last_rep - pd.Timedelta(days=horizon)]
     released = rows[rows["rep"] >= first + pd.Timedelta(days=horizon)]
-    for key, part in (("by_ref", complete), ("by_rel", released)):
-        week = (part[key[3:].replace("rel", "rep")] - first).dt.days // 7
+    for key, col, part in (
+        ("by_ref", "ref", complete),
+        ("by_rel", "rep", released),
+    ):
+        week = (part[col] - first).dt.days // 7
         weeks = range(int(week.min()), int(week.max()) + 1)
         assert s[key]["week"] == [
             (first + pd.Timedelta(weeks=w)).strftime("%Y-%m-%d") for w in weeks

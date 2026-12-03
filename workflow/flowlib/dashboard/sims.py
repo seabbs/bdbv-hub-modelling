@@ -337,6 +337,11 @@ def reference_path(root: Path | str) -> Path:
     return Path(root) / "rounds" / "report" / "delay-reference.json"
 
 
+def _owners(found: Mapping[str, Path]) -> dict[Path, str]:
+    """Return the source of each source folder, resolved."""
+    return {folder.resolve(): name for name, folder in found.items()}
+
+
 def _stamp(*paths: Path) -> list[int]:
     return [n for p in paths for n in (p.stat().st_mtime_ns, p.stat().st_size)]
 
@@ -420,10 +425,19 @@ class Index:
         cached.write_text(json.dumps({"stamp": stamp, "rows": rows}))
         return rows
 
-    def build(self, name: str, folder: Path) -> dict[str, Any]:
-        """Return a source's index, its columns one list each."""
+    def build(
+        self,
+        name: str,
+        folder: Path,
+        owners: Mapping[Path, str] | None = None,
+    ) -> dict[str, Any]:
+        """Return a source's index, its columns one list each.
+
+        `owners` names the source of each resolved folder (`_owners`).
+        """
         batches = sorted(folder.glob("settings-*.csv"), key=_seed)
-        owners = {f.resolve(): n for n, f in self.sources().items()}
+        if owners is None:
+            owners = _owners(self.sources())
         rows = [r for b in batches for r in self._batch(name, b, owners)]
         factor_names = sorted({k for r in rows for k in r["f"]})
         value_names = sorted({k for r in rows for k in r["v"]})
@@ -461,8 +475,9 @@ class Index:
     def refresh(self) -> None:
         """Bring every source's index up to date."""
         found = self.sources()
+        owners = _owners(found)
         for name, folder in found.items():
-            built = self.build(name, folder)
+            built = self.build(name, folder, owners)
             with self.lock:
                 self.built[name] = built
                 self.encoded[name] = _encode(built)

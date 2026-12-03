@@ -149,6 +149,8 @@ def test_a_run_batch_linked_to_its_round_is_summarised_once(
     index.refresh()
     assert len(calls) == 1
     assert index.data("finetuned")["ids"] == index.data("r1")["ids"]
+    assert (tmp_path / "cache" / "r1" / "101.json").exists()
+    assert not (tmp_path / "cache" / "finetuned").exists()
 
 
 def test_an_unreadable_batch_is_left_out(root, tmp_path):

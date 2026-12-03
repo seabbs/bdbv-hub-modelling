@@ -76,20 +76,21 @@ def _by_delay(rows: pd.DataFrame) -> pd.Series:
 
 
 def _quantile(by_delay: pd.Series, q: float) -> int | None:
-    total = by_delay.sum()
+    return _delay_quantile(by_delay.index.to_numpy(), by_delay.to_numpy(), q)
+
+
+def _delay_quantile(delay: np.ndarray, net: np.ndarray, q: float) -> int | None:
+    """Return the `q` delay of net counts `net` by increasing `delay`."""
+    total = net.sum()
     if total <= 0:
         return None
-    cum = by_delay.cumsum() / total
-    return int(by_delay.index[np.searchsorted(cum.to_numpy(), q - 1e-9)])
+    cum = net.cumsum() / total
+    return int(delay[np.searchsorted(cum, q - 1e-9)])
 
 
 def _summary(rows: pd.DataFrame) -> dict[str, Any]:
     """Return the count, mean and 10, 50 and 90% delays of `rows`."""
-    return _summary_of(_by_delay(rows))
-
-
-def _summary_of(by: pd.Series) -> dict[str, Any]:
-    """Return `_summary` of the net counts by delay `by` (`_by_delay`)."""
+    by = _by_delay(rows)
     return _summary_arrays(by.index.to_numpy(), by.to_numpy())
 
 
@@ -98,12 +99,11 @@ def _summary_arrays(delay: np.ndarray, net: np.ndarray) -> dict[str, Any]:
     n = float(net.sum())
     if n < MIN_COUNT:
         return {"n": n, "mean": None, "q10": None, "q50": None, "q90": None}
-    cum = net.cumsum() / net.sum()
     return {
         "n": n,
         "mean": _r(float((delay * net).sum()) / n),
         **{
-            f"q{int(q * 100)}": int(delay[np.searchsorted(cum, q - 1e-9)])
+            f"q{int(q * 100)}": _delay_quantile(delay, net, q)
             for q in (0.1, 0.5, 0.9)
         },
     }
@@ -139,8 +139,7 @@ def _summaries(
 ) -> list[dict[str, Any]]:
     """Return `_summary` of the rows of each of `labels` of `group`.
 
-    One grouped sum by label and delay gives what `_summary` of each
-    label's rows alone gives.
+    A label with no rows has the summary of no rows.
     """
     by = rows.groupby([group.rename("_group"), "delay"])["count"].sum()
     label = by.index.get_level_values(0).to_numpy()
