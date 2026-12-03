@@ -27,6 +27,8 @@ Simulation and fine-tuning run on our own CPU and GPU machines, never on CI.
    `task workflow:monitor` serves the job monitor on `MONITOR_HOST:MONITOR_PORT` (default `127.0.0.1`, port 8795).
    It also serves the fine-tuning dashboard at `/finetune/` and the simulations at `/sims/`.
    `task workflow:dashboard` serves the fine-tuning dashboard on its own, on `127.0.0.1`, port 8765, by default.
+   A trainer shows as running while its process is there, and as cutting while it cuts blocks; it is DEAD only when its process is gone.
+   While it serves, the dashboard posts an alert line (`NOTIFY`) when a trainer has no process, waits or writes no status for 30 minutes, skips more than 1% of its fp16 steps, or a tick stops or is skipped (`flowlib.dashboard.alerts`).
 
 4. **Release by hand.**
    Preview with `DRY_RUN=1`, then run the task without it.
