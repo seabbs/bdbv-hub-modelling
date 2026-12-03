@@ -323,6 +323,19 @@ def test_scoring_jobs_share_the_baselinenowcast_nowcasts(tmp_path):
         assert f"BASELINENOWCAST_CACHE={folder}" in env
 
 
+def test_forecasting_jobs_share_chronos_quantiles(tmp_path):
+    # The BDBV check, the runs' Ebola forecasts, the synthetic validation
+    # and the German units keep Chronos-2's quantiles in one folder.
+    s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
+    folder = f"{s.cache}/{scoring.QUANTILE_CACHE}"
+    for env in (
+        s.germany_env(None, 3, None),
+        s.unit_env(None, 3, None),
+        s.checkpoint_env(None, 3, None),
+    ):
+        assert f"CHRONOS_QUANTILE_CACHE={folder}" in env
+
+
 def test_a_run_finds_each_job_s_code_once(tmp_path, monkeypatch):
     # The workflow asks for the evaluator's key file once per evaluation
     # job, hundreds in a run; its imports are followed once, and its files
