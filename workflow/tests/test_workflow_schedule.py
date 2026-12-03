@@ -17,13 +17,13 @@ def test_a_tick_runs_this_machine_s_targets_in_order():
     assert got[1][2] is True
     # Snakemake is pinned off the trainer's cores, above the jobs it starts
     # (`flowlib.launch`), so the trainer runs ahead of them.
-    assert score[:6] == [
-        "nice",
-        "-n",
-        "10",
+    assert score[:3] == ["nice", "-n", "10"]
+    side = score.index("--side")
+    assert score[side - 2 : side + 2] == [
         "python3",
         "workflow/flowlib/launch.py",
         "--side",
+        "snakemake",
     ]
     assert "workflow/profiles/default" in score
     assert score[score.index("--cores") :][:2] == ["--cores", "4"]

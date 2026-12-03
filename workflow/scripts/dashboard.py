@@ -32,7 +32,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import localconfig, runs, runstatus
+from flowlib import launch, localconfig, runs, runstatus
 from flowlib.dashboard import (
     alerts,
     context,
@@ -442,6 +442,8 @@ def main() -> None:
     config = read_config(a.config)
     localconfig.check()
     local = localconfig.read()
+    # Off the trainer's cores, below it (flowlib.launch).
+    launch.pin_side(local)
     ctx = context.build(
         config, local, runs=a.run, refs=a.ref, once=bool(a.once)
     )
