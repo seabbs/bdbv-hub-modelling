@@ -332,8 +332,7 @@ VALIDATION_SHARD_BENCHMARK = (
     f"{TRAIN}/benchmarks/validation_synthetic_shard/n{{n}}-{{shard}}.tsv"
 )
 ZERO_SHOT_SHARD_BENCHMARK = (
-    f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_base_shard/"
-    "{key}-{shard}.tsv"
+    f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_base_shard/" "{key}-{shard}.tsv"
 )
 
 
@@ -395,7 +394,7 @@ rule validation_synthetic_base:
     # Zero-shot's shards joined: what every run keyed `key` reads.
     input:
         shards=lambda wc: synthetic_shards(
-            f"{ZERO_SHOT.format(key=wc.key)}/shards"
+            os.path.join(ZERO_SHOT.format(key=wc.key), "shards")
         ),
     output:
         f"{ZERO_SHOT}/zero-shot.csv.gz",

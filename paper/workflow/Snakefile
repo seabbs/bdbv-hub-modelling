@@ -599,9 +599,7 @@ for study in STUDIES:
         input:
             # A paper run's synthetic figures also read the development
             # build's validation simulations.
-            unpack(
-                lambda w, study=study: FLOW.development_files(w.mode, study)
-            ),
+            unpack(lambda w, study=study: FLOW.development_files(w.mode, study)),
             **FLOW.study_files(study),
         output:
             FLOW.figures("{mode}", study),
@@ -622,9 +620,7 @@ for study in STUDIES:
                 if "crps_scores" in input.keys()
                 else ""
             ),
-            development=lambda w, input: FLOW.development_args(
-                dict(input.items())
-            ),
+            development=lambda w, input: FLOW.development_args(dict(input.items())),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe figures {params.study} "
