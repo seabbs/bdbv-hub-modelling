@@ -112,9 +112,11 @@ def test_runs_off_main_are_superseded_and_main_keeps_its_running_run(path):
 
 
 def test_integration_runs_the_tests_of_no_package_in_15_minutes():
-    # The workflow, paper and repo tests (those no package owns) and the
-    # workflow lint, with Snakemake (the paper group); the packages'
-    # tests run in their own CI jobs, so Tests has no fast tier.
+    # The workflow and repo tests (those no package owns) and the
+    # workflow lint, with Snakemake (the paper group); the paper's tests
+    # in a job beside it, each within 15 minutes on the runner's two
+    # cores. The packages' tests run in their own CI jobs, so Tests has
+    # no fast tier.
     assert not (WORKFLOWS / "workflow.yml").exists()
     assert not (WORKFLOWS / "paper-tests.yml").exists()
     assert "test" not in _workflow("tests.yml")["jobs"]
@@ -132,10 +134,17 @@ def test_integration_runs_the_tests_of_no_package_in_15_minutes():
     assert "snakefmt --check" in runs
     assert "snakemake -s workflow/Snakefile --lint" in runs
     assert "--group paper pytest" in runs
-    paper = [s for s in job["steps"] if s.get("working-directory") == "paper"]
+    assert "--durations" in runs
+    dirs = [s.get("working-directory") for s in job["steps"]]
+    assert "paper" not in dirs
+    paper_job = _workflow("tests.yml")["jobs"]["paper"]
+    assert paper_job["if"] == job["if"]
+    assert paper_job["timeout-minutes"] <= 15
+    paper = [
+        s for s in paper_job["steps"] if s.get("working-directory") == "paper"
+    ]
     assert paper
     assert "pytest" in paper[0]["run"]
-    assert "--durations" in runs
 
 
 def test_no_test_runs_in_both_the_full_and_the_chronos_job():
@@ -234,6 +243,7 @@ def test_every_test_runs_in_one_tests_workflow():
         "package",
         "submission",
         "integration",
+        "paper",
         "full",
         "chronos",
         "r-live",
