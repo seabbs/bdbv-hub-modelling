@@ -64,34 +64,45 @@ rule simulate_batch:
         batch=SIM["batch"],
         draws=SIM["draws"],
         grid=GRID_FILE,
-        engine=" ".join(simulator.ENGINE),
         jax_cache=LOCAL["JAX_CACHE"],
         jax_cache_gb=LOCAL["JAX_CACHE_GB"],
         jax_env=simulator.jax_cache_env(LOCAL["JAX_CACHE"]),
+        tmp=batch_tmp,
+        summary=batch_summary,
     shell:
         # The simulator (its code and the grid) must be the committed one,
-        # as the manifest records the commit. A retry keeps the first
-        # attempt's log. The simulator writes temporary files to a folder of
-        # the batch's own, removed however the batch ends. JAX runs on one
-        # thread, as the job has one, and shares its compiles with the
-        # host's other batches (flowlib.simulator.jax_cache_env).
+        # as the manifest records the commit: as the run that planned the
+        # jobs found it with git, and unchanged since (flowlib.codestate),
+        # so the node needs no git. A retry keeps the first attempt's log.
+        # The simulator writes temporary files to a folder of the batch's
+        # own, removed however the batch ends. JAX runs on one thread, as
+        # the job has one, and shares its compiles with the host's other
+        # batches (flowlib.simulator.jax_cache_env). On Slurm the temporary
+        # folder is in the job's own TMPDIR, and the job writes the batch's
+        # dashboard summary, so the dashboard computes none
+        # (`batch_tmp`, `batch_summary`).
         """
-        if ! git diff --quiet HEAD -- {params.engine} {params.grid}; then
-            echo "the simulator or its grid differs from HEAD" >{log}
+        uv=$(command -v uv)
+        if ! why=$("$uv" run --frozen python workflow/flowlib/codestate.py \
+            simulator {params.grid} 2>&1); then
+            echo "$why" >{log}
             exit 1
         fi
         [ -s {log} ] && mv {log} {params.sims}/logs/{wildcards.seed}.first.log
-        tmp={params.sims}/tmp/{wildcards.seed}
+        tmp={params.tmp}
         rm -rf "$tmp" && mkdir -p "$tmp"
         trap 'rm -rf "$tmp"' EXIT
         workflow/scripts/trim_jax_cache.sh "{params.jax_cache}" {params.jax_cache_gb}
-        uv=$(command -v uv)
         TMPDIR="$tmp" ENW_DRAWS={params.draws} JAX_PLATFORMS=cpu {params.jax_env} \
             XLA_FLAGS=--xla_cpu_multi_thread_eigen=false \
             workflow/scripts/timed.sh \
             "$uv" run --frozen python -m nowcastfoundation.simulator \
             {params.grid} {params.batch} {wildcards.seed} {params.sims} >{log} 2>&1
         gzip -t {output.counts}
+        if [ -n "{params.summary}" ]; then
+            "$uv" run --frozen python workflow/scripts/summarise_batch.py \
+                {params.summary} >>{log} 2>&1
+        fi
         """
 
 

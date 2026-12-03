@@ -10,6 +10,7 @@ Nothing about a machine is committed.
     python3 workflow/flowlib/machine.py args     # Snakemake options
     python3 workflow/flowlib/machine.py device   # cuda, mps or cpu
     python3 workflow/flowlib/machine.py budget   # cores, mem_mb, gpu (JSON)
+    python3 workflow/flowlib/machine.py hf-home  # the jobs' Hugging Face cache
 
 The `gpu` resource has a slot for each CUDA GPU (`gpu_ids`), at least
 one: the trainer's turn on whichever device. Each GPU job runs through
@@ -142,9 +143,11 @@ def torch_env(
     none of those settings: `XLA_FLAGS` makes XLA's Eigen pool
     single-threaded, kept beside any flags already set (as
     `nowcastutils.devices` keeps them). `CHRONOS_BATCH` in the local
-    config, if set, is the series in one Chronos-2 forward pass, and
-    `SCORE_DATES` the German dates a scoring unit forecasts together, and
-    `PRECISION` the precision Chronos-2 forecasts in, `auto` by default.
+    config, if set, is the series in one Chronos-2 forward pass,
+    `SCORE_DATES` the German dates a scoring unit forecasts together,
+    `PRECISION` the precision Chronos-2 forecasts in, `auto` by default,
+    and `HF_HOME` where Chronos-2 is cached (`hf_home`, as the training and
+    evaluation rules pass it), so a job run offline finds it.
     """
     env = {"DEVICE": device or _device(cfg, path)}
     env |= dict.fromkeys(THREAD_VARS, str(threads))
@@ -156,7 +159,23 @@ def torch_env(
         if cfg.get(key):
             env[key] = str(cfg[key])
     env["PRECISION"] = str(cfg.get("PRECISION") or "auto")
+    env["HF_HOME"] = hf_home(cfg)
     return env
+
+
+HF_DEFAULT = "output/finetune/hf"
+"""Where Chronos-2 is cached unless `HF_HOME` in the local config says,
+relative to the checkout."""
+
+
+def hf_home(cfg: Mapping[str, str]) -> str:
+    """Return the Hugging Face cache every job running Chronos-2 reads.
+
+    `HF_HOME` in the local config, else `HF_DEFAULT`. The trainer, the
+    evaluation and the scoring all read it here, so a job run offline
+    (`HF_HUB_OFFLINE=1`) finds the model the others found.
+    """
+    return str(cfg.get("HF_HOME") or HF_DEFAULT)
 
 
 def shell_env(env: Mapping[str, str]) -> str:
@@ -369,6 +388,8 @@ if __name__ == "__main__":
     what = sys.argv[1] if len(sys.argv) > 1 else "args"
     if what == "device":
         print(device(cfg))
+    elif what == "hf-home":
+        print(hf_home(cfg))
     elif what == "budget":
         import json
 

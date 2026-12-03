@@ -2622,7 +2622,17 @@ def load_state(
 
 
 def code_commit() -> str:
-    """Return the commit of the repository holding the trainer."""
+    """Return the commit of the repository holding the trainer.
+
+    The commit the workflow read with git where it plans the jobs
+    (`BDBV_CODE_COMMIT`, for the checkout `BDBV_CODE_CHECKOUT`;
+    workflow/flowlib/codestate.py), so a job on a node without git runs;
+    else `git rev-parse HEAD` of the checkout.
+    """
+    passed = os.environ.get("BDBV_CODE_COMMIT", "")
+    where = os.environ.get("BDBV_CODE_CHECKOUT", "")
+    if passed and where and Path(where).resolve() == Path(ft.ROOT).resolve():
+        return passed
     return subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=ft.ROOT,

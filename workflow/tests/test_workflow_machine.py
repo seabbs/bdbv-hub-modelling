@@ -147,6 +147,23 @@ def test_the_inference_precision_comes_from_local_config_auto_by_default():
     )
 
 
+def test_every_torch_job_finds_chronos_where_the_trainer_does():
+    # Scoring runs Chronos-2 too: with HF_HUB_OFFLINE=1 on a cluster it
+    # must look in the cache the trainer and evaluation use.
+    assert machine.hf_home({}) == "output/finetune/hf"
+    assert machine.hf_home({"HF_HOME": "/srv/hf"}) == "/srv/hf"
+    env = machine.torch_env({}, threads=1, device="cpu")
+    assert env["HF_HOME"] == machine.hf_home({})
+    env = machine.torch_env({"HF_HOME": "/srv/hf"}, threads=1, device="cpu")
+    assert env["HF_HOME"] == "/srv/hf"
+
+
+def test_no_rule_reads_the_model_cache_setting_itself():
+    # One helper (machine.hf_home), so the rules' paths cannot drift.
+    for smk in sorted((ROOT / "workflow" / "rules").glob("*.smk")):
+        assert 'LOCAL.get("HF_HOME"' not in smk.read_text(), smk.name
+
+
 def test_torch_env_as_shell_assignments():
     got = machine.shell_env({"DEVICE": "cpu", "TORCH_THREADS": "2"})
     assert got == "DEVICE=cpu TORCH_THREADS=2"

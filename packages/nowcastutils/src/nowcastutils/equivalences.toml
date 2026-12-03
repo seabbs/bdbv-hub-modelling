@@ -7,3 +7,8 @@
 #
 # [[legacy]]: `value` (JSON) is what `stage` was keyed by before its key
 # was its parts, on the code whose parts give `key`.
+
+# The trainer's commit is the one the workflow passes: the same HEAD.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_chronos.py::test_the_code_commit_the_workflow_passes_is_the_checkouts_head"
+parts = { "nowcastfoundation.finetune.stream:code_commit" = ["c623b7a0ea353afe", "c15955fc18c73c94"] }

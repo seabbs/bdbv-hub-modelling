@@ -273,7 +273,8 @@ HUB = f"{LOCAL['ROOT']}/hub"
 rule hub_head:
     # The hub's data commit when a host has none yet, so the BDBV check
     # can be planned on a host with no hub_watch.sh, which keeps it
-    # current.
+    # current. Over plain HTTPS where the workflow starts
+    # (flowlib.hubdata): the hub is public, so no login or gh is needed.
     output:
         f"{HUB}/head.txt",
     log:
@@ -283,9 +284,9 @@ rule hub_head:
     conda:
         TOOLS_ENV
     shell:
-        "gh api 'repos/InsightNet-US/BDBV-Modeling-Hub/commits"
-        "?path=target-data/time-series.csv&per_page=1' --jq '.[0].sha' "
-        "> {output} 2> {log}"
+        # A token, where there is one, only raises GitHub's limit.
+        'GITHUB_TOKEN="${{GITHUB_TOKEN:-$(gh auth token 2>/dev/null)}}" '
+        "uv run python workflow/flowlib/hubdata.py head > {output} 2> {log}"
 
 
 rule hub_data:
@@ -303,7 +304,8 @@ rule hub_data:
     params:
         out=lambda wc, output: Path(output[0]).parent,
     shell:
-        # A token, as GitHub limits unauthenticated reads.
+        # A token, where there is one, only raises GitHub's limit of 60
+        # unauthenticated reads an hour, which one fetch fits in.
         'GITHUB_TOKEN="${{GITHUB_TOKEN:-$(gh auth token 2>/dev/null)}}" '
         "uv run bdbvhub data --raw {params.out}/raw --out {params.out} "
         "> {log} 2>&1"

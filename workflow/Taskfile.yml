@@ -282,6 +282,87 @@ tasks:
       - uv run --group paper python workflow/scripts/dashboard.py {{.CLI_ARGS}}
 
 
+  dashboard-snapshot:
+    dir: ..
+    desc: Write both dashboards once as files (<DASHBOARD_ROOT>/reports/dashboard-snapshot/), as a cluster run does every 10 minutes
+    vars:
+      ROOT:
+        sh: python3 workflow/flowlib/localconfig.py DASHBOARD_ROOT
+    cmds:
+      - nice -n 19 uv run --group paper python workflow/scripts/dashboard.py --snapshot "{{.ROOT}}/reports/dashboard-snapshot" {{.CLI_ARGS}}
+
+
+  doctor:
+    dir: ..
+    desc: "Check this machine can run the workflow before starting it, naming the fix for each problem; `-- --plan finetune` adds the run's footprint, `-- --gpu` asks a GPU node for its GPU"
+    cmds:
+      - python3 workflow/flowlib/doctor.py {{.CLI_ARGS}}
+
+
+  fetch:
+    dir: ..
+    desc: Fetch the data the jobs read (the hub's, the German triangle) where there is internet
+    cmds:
+      - task: wf
+        vars: {WF_TARGET: "hub_data germany_triangle"}
+
+
+  submit:
+    dir: ..
+    desc: "On a cluster's login node: check, fetch, and submit the controller of TARGET (finetune by default) as a small Slurm job"
+    cmds:
+      - python3 workflow/scripts/hpc.py login-submit {{.TARGET | default "finetune"}}
+
+
+  hpc-setup:
+    dir: ..
+    desc: "From a laptop: bring the cluster's checkout (CLUSTER) to this pushed commit, uv sync, fetch the data and Chronos-2, run the doctor"
+    cmds:
+      - python3 workflow/scripts/hpc.py setup
+
+
+  hpc-submit:
+    dir: ..
+    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default); SHARE=large for two nodes' cores and both GPUs"
+    cmds:
+      - python3 workflow/scripts/hpc.py submit {{.TARGET | default "finetune"}} {{.SHARE}}
+
+
+  hpc-status:
+    dir: ..
+    desc: "From a laptop: the run's Slurm jobs on the cluster and its newest checkpoints"
+    cmds:
+      - python3 workflow/scripts/hpc.py status
+
+
+  hpc-stop:
+    dir: ..
+    desc: "From a laptop: stop the cluster run's controller; running work jobs finish"
+    cmds:
+      - python3 workflow/scripts/hpc.py stop
+
+
+  hpc-results:
+    dir: ..
+    desc: "From a laptop: copy back what a cluster run keeps (checkpoints, scores, reports) into output/cluster-results/"
+    cmds:
+      - python3 workflow/scripts/hpc.py results
+
+
+  hpc-clean:
+    dir: ..
+    desc: "On the cluster: list what can be remade under ROOT (simulations, blocks, caches, trainer state); `-- --yes` removes it"
+    cmds:
+      - python3 workflow/scripts/hpc.py clean {{.CLI_ARGS}}
+
+
+  dashboard-remote:
+    dir: ..
+    desc: "From a laptop: copy the cluster run's dashboards every 5 minutes and serve them here on DASHBOARD_PORT"
+    cmds:
+      - python3 workflow/scripts/hpc.py dashboard
+
+
   dashboard-static:
     dir: ..
     desc: Write the dashboard once as a static page (<ROOT>/reports/dashboard.html)
