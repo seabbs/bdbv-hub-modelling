@@ -1,46 +1,13 @@
 """Main results figures: forecasts against the truth over the scores.
 
-Two figures, each showing both of a study's chunks
-(`paperfigs.rows.CHUNKS`: validation and test simulations, the German
-development and test periods, the Ebola retrospective and prospective
-rounds), the second given the same room as the first. In a development
-build a second chunk with nothing yet is drawn from the first chunk's
-data in greys on a grey face (`_stand_ins`), a stand-in that shows the
-room it will take. The paper run never draws a stand-in.
-
-Both start with the same forecast panels (`_forecast_block`): one row
-per series of `pick_shown` and one column per chunk, every model
-overlaid on the one time series at several forecast dates, as its
-median and light central intervals, against the truth and the data as
-of each date. Models are told apart by colour and dash. Each y axis
-holds the truth and every drawn model's narrowest interval in full, and
-wider intervals are cut at its edge. `COUNT_SCALE` switches the count
-axes between linear and log(1 + x).
-
-Below, both give one row of four score panels sharing the model names
-(`_score_block`, `SCORE_PANELS`): the relative score on the natural
-scale and on log(1 + x) counts (log axes about 1), coverage of the
-study's two intervals and the forecast bias, a group of rows per chunk
-and a bar per group within each model's row, keyed above the panels.
-No number is written on a bar. In a study of
-`paperfigs.rows.ROW_GROUPS` (Ebola) each chunk's rows are grouped by
-forecast type, real time first, each group named above its rows, and the
-forecast panels mark each submitted model's first round (`_starts`).
-
-- `ours_results`: our models, keyed once in the figure's legend, scores
-  pooled over levels. A model's bars are every horizon, the nowcast
-  horizons and the forecast horizons (`PARTS`, `horizon_part`). Under
-  the rows, relative WIS by horizon on both scales, a panel per chunk.
-- `hub_results`: the hub's models with ours, the forecast panels showing
-  the models in `drawn` (the hub's ensemble and ours), scored as the
-  study's hub did (`paperfigs.rows.HUB_METHODS`). A model's bars are the
-  levels of the study's hierarchy, each scored on its own. Where the hub
-  targets one part of the horizons (`_HUB_TARGETS`), that part alone is
-  scored. Beside the rows, the relative score by horizon at the national
-  level on both scales.
-
-Nothing is written inside a figure but panel letters, the series' names,
-axis labels and keys.
+`ours_results` compares our models and `hub_results` the hub's models
+with ours. Each draws a study's two chunks (`paperfigs.rows.CHUNKS`) as
+columns of forecast panels (`_forecast_block`) over a row of score
+panels (`_score_block`), with the relative score by horizon. In a
+development build a chunk with nothing yet is drawn in greys from the
+first chunk's data (`_stand_ins`). The paper run never draws one.
+Nothing is written inside a figure but panel letters, the series'
+names, axis labels and keys.
 """
 
 from __future__ import annotations
@@ -137,8 +104,7 @@ PARTS: Final = ("overall", "nowcast", "forecast")
 
 COUNT_SCALE: Final = "linear"
 """Scale of the forecast panels' count axes: `linear`, or `log` for
-log(1 + x) with ticks at 0, 1, 10, 100 and so on. The one switch between
-the two; `ours_results` and `hub_results` also take it as `count_scale`."""
+log(1 + x)."""
 
 _UNITS: Final[dict[str, str]] = {
     "synthetic": "Weekly cases",
@@ -155,10 +121,9 @@ closes before the week of its reference date ends, so that week (0) is
 a forecast."""
 
 _HUB_TARGETS: Final[dict[str, str]] = {"germany": "nowcast"}
-"""The part of the horizons a study's hub targets, where not every part.
-The German hub's models only nowcast (horizons of 0 to 28 days back), so
-the figure against it scores those horizons alone, as one Overall
-column, though our models also forecast past the nowcast date."""
+"""The part of the horizons a study's hub targets, where not every part:
+the German hub's models only nowcast, so only those horizons are scored
+against it."""
 
 _BANDED: Final[dict[str, tuple[str, ...]]] = {
     "ebola": ("foundation", REFERENCE),
@@ -179,12 +144,10 @@ _HELD: Final = "#e4e3dd"
 """Band over a row whose model is held out of a chunk."""
 
 _DRAWN: Final = ("#eda100", "#6250d6", "#008300")
-"""Colours of drawn models that have none of their own (a hub's ensemble
-under its hub id)."""
+"""Colours of drawn models without one of their own."""
 
 _SHADES: Final = (0.1, 0.2)
-"""Opacity of the wide and the narrow interval of an overlaid forecast,
-light so that overlapping models stay readable."""
+"""Opacity of the wide and the narrow interval of an overlaid forecast."""
 
 _CAP: Final = 30.0
 """How far from 1 a log axis of relative scores runs at most; a value
