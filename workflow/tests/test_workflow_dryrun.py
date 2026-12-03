@@ -81,6 +81,33 @@ def test_simulate_runs_every_batch_of_a_round(tmp_path):
     assert jobs["round_ready"] == 1
 
 
+def test_simulate_makes_the_grid_s_rounds_by_default(tmp_path):
+    # No `rounds` given: every round of the grid, 40 batches each.
+    out = dry_run(tmp_path, "simulate", quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    ready = {int(m) for m in re.findall(r"rounds/r(\d+)/READY", out.stdout)}
+    assert ready == set(range(33, 45))
+
+
+def test_at_most_synth_slots_synthetic_validations_at_once(tmp_path):
+    # Each synthetic validation, which can run for days, claims a
+    # `synth_slots` slot (SYNTH_SLOTS in config/local.env).
+    for n in (250, 500):
+        where = tmp_path / "runs" / "finetuned" / "train" / f"n{n}"
+        (where / "finetuned-ckpt").mkdir(parents=True)
+        (where / "settings.json").write_text("{}")
+        (where / "finetuned-ckpt" / "adapter_model.safetensors").write_text("")
+    target = (
+        tmp_path / "runs" / "finetuned" / "reports" / "validation-scores.csv"
+    )
+    out = dry_run(tmp_path, str(target), config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    for rule in ("validation_synthetic", "validation_synthetic_base"):
+        jobs = _jobs_of(out, rule)
+        assert jobs
+        assert all("synth_slots=1" in j["resources"] for j in jobs), rule
+
+
 def _sim_commands(out):
     return [
         line

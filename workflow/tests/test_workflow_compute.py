@@ -212,13 +212,16 @@ def test_ssh_pools_the_workers_and_submits_through_the_scripts():
         "server": {"cores": 12, "mem_mb": 50000, "gpu": 1},
         "workstation": {"cores": 10, "mem_mb": 24000, "gpu": 1},
     }
-    got = compute.args({**CFG, "SIM_SLOTS": "6"}, budgets=budgets)
+    got = compute.args(
+        {**CFG, "SIM_SLOTS": "6", "SYNTH_SLOTS": "3"}, budgets=budgets
+    )
     assert got[:2] == ["--workflow-profile", "workflow/profiles/ssh"]
     assert got[got.index("--jobs") + 1] == "22"
     res = got[got.index("--resources") + 1 :]
     assert "mem_mb=74000" in res
     assert "gpu=2" in res
     assert "sim_slots=6" in res
+    assert "synth_slots=3" in res
 
 
 def test_the_ssh_profile_names_the_scripts():
