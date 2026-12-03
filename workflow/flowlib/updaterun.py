@@ -26,11 +26,15 @@ scripts refuse them."""
 HEAD = re.compile(r"^(?:local)?(?:rule|checkpoint) (\w+):$")
 FIELD = re.compile(r"^    (\w+): (.*)$")
 RESUME = re.compile(
-    r"prepare_segment\.py\s+(\S+)(?:\s+--prev\s+(\S+)\s+--prev-n\s+(\d+))?"
+    r"prepare_segment\.py\s+(\S+)"
+    r"(?:\s+--prev\s+(\S+)\s+--prev-n\s+(\d+))?"
+    r"(?:\s+--n\s+(\d+))?"
 )
 
-Kind = Callable[[str, str | None, int | None], str]
-"""The candidate's `segments.resume_kind`."""
+Kind = Callable[..., str]
+"""The candidate's `segments.resume_kind`: called with the segment's
+trainer state, the state before, its prefix and, if the candidate's rule
+passes it, the segment's own prefix."""
 
 
 @dataclass(frozen=True)
@@ -111,23 +115,39 @@ def counts(jobs: Iterable[Job]) -> Counter[str]:
     return Counter(j.rule for j in jobs)
 
 
-def resume_args(job: Job) -> tuple[str, str | None, int | None] | None:
-    """Return a segment's trainer folder, state before and its prefix.
+def resume_args(
+    job: Job,
+) -> tuple[str, str | None, int | None, int | None] | None:
+    """Return a segment's trainer folder, state before, its prefix and n.
 
+    n is the segment's own prefix, None if the rule does not pass it.
     None for a job that is not a resumed segment (`prepare_segment.py`).
     """
     found = RESUME.search(job.shell)
     if not found:
         return None
-    train, prev, prev_n = found.groups()
-    return train, prev, int(prev_n) if prev_n else None
+    train, prev, prev_n, n = found.groups()
+    return (
+        train,
+        prev,
+        int(prev_n) if prev_n else None,
+        int(n) if n else None,
+    )
 
 
 def _done(state: Path) -> int | None:
-    try:
-        return int(json.loads((state / "state.json").read_text())["done"])
-    except (OSError, ValueError, KeyError):
-        return None
+    """Return the outbreaks a trainer state has done, as the trainer reads.
+
+    From `.old` if a save stopped between its renames.
+    """
+    for where in (state, state.with_suffix(".old")):
+        try:
+            return int(json.loads((where / "state.json").read_text())["done"])
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, KeyError):
+            return None
+    return None
 
 
 def finished_reruns(
@@ -147,7 +167,9 @@ def restarts(jobs: Iterable[Job], kind: Kind) -> list[tuple[Job, int, str]]:
     A segment is part way through when its trainer folder's state has
     passed the prefix it starts from. It must resume from that state
     (`kept`); copying the state before (`copied`) or starting from the
-    base model (`base`) would throw the training since away.
+    base model (`base`) would throw the training since away. A state at
+    the segment's own prefix without its checkpoint cannot make it, so
+    retraining it (`retrain`) is no refusal.
     """
     out = []
     for job in jobs:
@@ -156,12 +178,13 @@ def restarts(jobs: Iterable[Job], kind: Kind) -> list[tuple[Job, int, str]]:
         args = resume_args(job)
         if args is None:
             continue
-        train, prev, prev_n = args
+        train, prev, prev_n, n = args
         done = _done(Path(train) / "state")
         if done is None or done <= (prev_n or 0):
             continue
-        got = kind(f"{train}/state", prev, prev_n)
-        if got != "kept":
+        extra = () if n is None else (n,)
+        got = kind(f"{train}/state", prev, prev_n, *extra)
+        if got not in ("kept", "retrain"):
             out.append((job, done, got))
     return out
 

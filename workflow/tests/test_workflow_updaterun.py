@@ -55,6 +55,7 @@ def test_parse_reads_the_segment_s_resume_options(tmp_path):
         train,
         f"{train}/n3200/state",
         3200,
+        None,
     )
     assert updaterun.resume_args(jobs[2]) is None
 

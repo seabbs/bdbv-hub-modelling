@@ -160,10 +160,11 @@ rule train_segment:
         copy_back=segment_copy_back,
     shell:
         # The run's own state resumes it; the state kept with the prefix
-        # before replaces it if missing or behind (flowlib.segments).
+        # before replaces it if missing or behind, or if it reached n
+        # without saving checkpoint n (flowlib.segments).
         """
         uv run python workflow/scripts/prepare_segment.py {params.train} \
-            {params.prev_args} 2>&1 | tee -a {params.trainer_log} >{log}
+            {params.prev_args} --n {wildcards.n} 2>&1 | tee -a {params.trainer_log} >{log}
         {params.claim} {params.launch}DEVICE={params.device} \
             HF_HOME={params.hf_home} \
             HF_HUB_OFFLINE=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO={params.watermark} \

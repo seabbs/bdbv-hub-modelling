@@ -295,6 +295,7 @@ Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
 Each segment resumes from the state saved with the one before, so the segments together match a run that never stopped.
+If the trainer stopped after reaching a segment's prefix but before Snakemake recorded the checkpoint, the next attempt sets that state aside as `train/state.n<N>-unsaved` and retrains the segment from the prefix before (`flowlib.segments.resume_state`).
 Every run trains to its full budget, then reports the checkpoint with the lowest held-out loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
