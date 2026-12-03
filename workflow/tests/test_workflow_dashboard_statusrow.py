@@ -322,3 +322,15 @@ def test_stored_timings_take_over_a_segment_s_logged_chunks_one_by_one(
     n400 = _cells(page.checkpoint_timings(folder, status))["n400"]
     # 2,400 logged and 1,616 stored steps of 4,816.
     assert n400[2] == "83%"
+
+
+def test_each_checkpoint_s_gpu_idle_time_is_its_wall_time_less_training(
+    tmp_path,
+):
+    status = {"segment": "n800", "step": 12000}
+    rows = _cells(page.checkpoint_timings(_restarted(tmp_path), status))
+    # n400: 2 h from n200's save to its own, 1,600 s of it training.
+    assert rows["n400"][8] == "1 h 33 min (78%)"
+    # n200 has no save before it and n800 is not saved: no wall time.
+    assert rows["n200"][8] == "n/a"
+    assert rows["n800"][8] == "n/a"
