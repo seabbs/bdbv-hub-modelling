@@ -282,6 +282,30 @@ tasks:
       - uv run --group paper python workflow/scripts/dashboard.py {{.CLI_ARGS}}
 
 
+  dashboard-login:
+    dir: ..
+    desc: Serve both dashboards from a cluster's shared login node, at the lowest priority and rebuilt every 10 minutes, on DASHBOARD_HOST:DASHBOARD_PORT (127.0.0.1 by default; open it through an SSH tunnel, workflow/README.md)
+    cmds:
+      - nice -n 19 uv run --group paper python workflow/scripts/dashboard.py --every 600 {{.CLI_ARGS}}
+
+
+  dashboard-snapshot:
+    dir: ..
+    desc: Write both dashboards once as files (<DASHBOARD_ROOT>/reports/dashboard-snapshot/) to copy back and open where no server can run
+    vars:
+      ROOT:
+        sh: python3 workflow/flowlib/localconfig.py DASHBOARD_ROOT
+    cmds:
+      - nice -n 19 uv run --group paper python workflow/scripts/dashboard.py --snapshot "{{.ROOT}}/reports/dashboard-snapshot" {{.CLI_ARGS}}
+
+
+  doctor:
+    dir: ..
+    desc: Check this machine can run the workflow before starting it (local config, partitions, uv environment, Chronos-2, hub data, GPUs, git, dashboard), naming the fix for each problem
+    cmds:
+      - python3 workflow/flowlib/doctor.py {{.CLI_ARGS}}
+
+
   dashboard-static:
     dir: ..
     desc: Write the dashboard once as a static page (<ROOT>/reports/dashboard.html)

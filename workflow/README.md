@@ -65,6 +65,9 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
 | `task workflow:dashboard` | Serve the fine-tuning dashboard. |
 | `task workflow:dashboard-static` | Write the dashboard as one static page. |
+| `task workflow:dashboard-login` | Serve both dashboards from a cluster's login node, light on its CPU. |
+| `task workflow:dashboard-snapshot` | Write both dashboards once as files to copy back. |
+| `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
 | `task workflow:tick` | Run this machine's scheduled targets once. |
@@ -457,7 +460,7 @@ Hub reports are not part of `all`.
 - `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
   They rerun when `workflow/scripts/hub_watch.sh` sees the hub's data commit move.
-- `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), fetched with `gh`.
+- `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over HTTPS with no login (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
   `ft_check_page` builds one checkpoint's page, and `ft_check_forecast` forecasts every hub release with one model, keyed by code (`flowlib.scoring.ft_check_key`).
   The page gives each model's relative CRPS and log CRPS against `ft_check.reference`, with the forecasts.
@@ -643,46 +646,94 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 ## Run on a Slurm cluster
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group).
-The driver submits jobs and waits for them.
+The workflow starts on the login node, plans the jobs there and waits for them.
 The nodes share the checkout and `ROOT`, so no files move.
 Each rule's threads, memory, runtime and GPU are in `workflow/profiles/slurm/config.yaml`.
-The dry run is tested (`workflow/tests/test_workflow_slurm.py`). A run on a real cluster is not.
+
+The nodes need neither git nor gh nor a GitHub login.
+The login node checks the code with git once per run and passes the commit to each job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from that commit.
+The hub's data is fetched on the login node over HTTPS (`hub_head`, `hub_data`), and every job running Chronos-2 reads it from `HF_HOME`.
 
 ### Steps
 
-1. Clone the repository onto the shared filesystem and run `uv sync --all-groups` on the login node.
-   The nodes need `git` and the `.git` folder, as each simulation batch checks the simulator is committed.
-2. Copy `workflow/profiles/slurm/partitions.example.yaml` outside the repository.
-   Rename its partitions and set their limits to the cluster's.
-   GPU jobs go only to a partition with `max_gpu`.
-3. Write `config/local.env`:
+On the login node:
 
-   ```sh
-   COMPUTE=slurm
-   ROOT=/shared/bdbv-rounds
-   SLURM_ACCOUNT=<account>
-   SLURM_PARTITIONS=/shared/site/partitions.yaml
-   DEVICE=cuda
-   FORECAST_DEVICE=cuda
-   HF_HOME=/shared/hf
-   ```
+```sh
+git clone https://github.com/seabbs/bdbv-hub-modelling
+cd bdbv-hub-modelling
+uv sync --all-groups
+cp config/local.env.example config/local.env
+mkdir -p ~/bdbv-site
+cp workflow/profiles/slurm/partitions.example.yaml ~/bdbv-site/partitions.yaml
+```
 
-   Set `DEVICE` (and `FORECAST_DEVICE` for GPU forecasting), as the login node has no GPU to detect.
-   An empty `SLURM_ACCOUNT` lets the plugin guess.
-   An empty `SLURM_PARTITIONS` sends every job to `sinfo`'s default partition.
-4. Fill `HF_HOME` with the base Chronos-2 model once, from a machine with internet access.
-5. Set these in the shell that starts the driver:
+Rename the partitions in `~/bdbv-site/partitions.yaml` to the cluster's (`sinfo -o "%P %G"` lists them) and set their limits.
+GPU jobs go only to a partition with `max_gpu`.
 
-   ```sh
-   export UV_NO_SYNC=1
-   export UV_OFFLINE=1       # nodes without internet access
-   export HF_HUB_OFFLINE=1   # once HF_HOME holds Chronos-2
-   ```
+Set these in `config/local.env`:
 
-6. Dry-run first: `task workflow:finetune -- -n`.
-7. Start the driver under `tmux` or `nohup` with `task workflow:run`.
-   Where login nodes forbid long processes, submit it as a small long Slurm job, for example `sbatch --time=7-0 --cpus-per-task=2 --mem=8G --wrap "task workflow:run"`.
-   Stop it with `touch output/coordinator.stop`.
+```sh
+COMPUTE=slurm
+ROOT=$HOME/bdbv-rounds
+SLURM_ACCOUNT=<account>
+SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml
+DEVICE=cuda
+FORECAST_DEVICE=cpu
+HF_HOME=$HOME/hf
+TARGETS="simulate finetune"
+```
+
+`DEVICE` must be set, as the login node has no GPU to find.
+`TARGETS` leaves out `score`, whose release listing needs a gh login; `finetune` scores its own checkpoints.
+
+Fetch Chronos-2 into `HF_HOME` once, on the login node or any machine with internet:
+
+```sh
+HF_HOME=$HOME/hf uv run --group chronos python -c \
+  "from huggingface_hub import snapshot_download; snapshot_download('amazon/chronos-2')"
+```
+
+Then check and start, in a `tmux` session on the login node:
+
+```sh
+export UV_NO_SYNC=1 HF_HUB_OFFLINE=1
+export UV_OFFLINE=1          # if the nodes have no internet
+task workflow:doctor         # fix every FAIL line it prints
+task workflow:finetune -- -n # dry run
+task workflow:finetune
+```
+
+`task workflow:doctor` checks the local config, `ROOT`, git and the committed simulator, the uv environment, Chronos-2 in `HF_HOME`, the hub data, the partitions against `sinfo` and the profile, and the dashboards' state and port, and prints the fix for each problem.
+`task workflow:run` runs the scheduled targets one tick after another instead (stop it with `touch output/coordinator.stop`).
+Where login nodes forbid long processes, submit the run as a small long job, for example `sbatch --time=7-0 --cpus-per-task=2 --mem=8G --wrap "task workflow:finetune"`.
+
+### Dashboards
+
+A run that fine-tunes serves the fine-tuning dashboard (`/`) and the simulations (`/sims/`) from the login node, on `127.0.0.1` and `DASHBOARD_PORT`.
+On a cluster it runs at the lowest priority and rebuilds every 10 minutes.
+To serve them without a run, against `ROOT`: `task workflow:dashboard-login`.
+
+Login nodes are shared, so pick a free port first and set it in `config/local.env`:
+
+```sh
+python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+# DASHBOARD_PORT=<that port> in config/local.env
+```
+
+From your laptop, open a tunnel to that port, then browse `http://localhost:<port>/` and `http://localhost:<port>/sims/`:
+
+```sh
+ssh -N -L <port>:localhost:<port> <user>@<login node>
+```
+
+The tunnel reaches the login node the run started on; a cluster with several login nodes needs that one's name.
+Where no server may run on the login node, `task workflow:dashboard-snapshot` writes both dashboards once as files in `<ROOT>/reports/dashboard-snapshot/`.
+Copy the folder back and serve it locally (a single simulation's detail needs the live server):
+
+```sh
+rsync -a <user>@<login node>:bdbv-rounds/reports/dashboard-snapshot .
+python3 -m http.server -d dashboard-snapshot 8765   # http://localhost:8765/
+```
 
 ### What Slurm decides
 
