@@ -316,65 +316,129 @@ rule run_progress:
 # scores its studies (paperpipe.validation): the synthetic runner's
 # forecasts (paper/scripts/run_synthetic.py) of the first
 # `score.validation.outbreaks` simulations of the validation round, by the
-# checkpoint (`foundation`, loaded from its folder) and once a run by
-# zero-shot Chronos-2, scored on every horizon, the nowcasts and the
-# forecasts to four weeks, by level, with coverage. For reporting and the
-# checkpoint curves only: the reported checkpoint is the lowest held-out
-# loss (rule select_checkpoint). The test round is never read.
+# checkpoint (`foundation`, loaded from its folder) and by zero-shot
+# Chronos-2, once for every run scored on the same simulations, scored on
+# every horizon, the nowcasts and the forecasts to four weeks, by level,
+# with coverage. Each is made in `VALIDATION_SHARDS` jobs, every
+# `VALIDATION_SHARDS`-th outbreak each on a forecasting job's threads,
+# then one cheap job joins them in the whole run's order
+# (paper/scripts/gather_synthetic.py). For reporting and the checkpoint
+# curves only: the reported checkpoint is the lowest held-out loss (rule
+# select_checkpoint). The test round is never read.
 RUN_SYNTHETIC = (
     "PYTHONPATH=paper uv run --group chronos python paper/scripts/run_synthetic.py"
 )
+VALIDATION_SHARD_BENCHMARK = (
+    f"{TRAIN}/benchmarks/validation_synthetic_shard/n{{n}}-{{shard}}.tsv"
+)
+ZERO_SHOT_SHARD_BENCHMARK = (
+    f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_base_shard/"
+    "{key}-{shard}.tsv"
+)
 
 
-rule validation_synthetic_base:
-    # Zero-shot Chronos-2 on the run's scored validation simulations, once.
+rule validation_synthetic_base_shard:
+    # Shard `shard` of zero-shot Chronos-2 on the scored validation
+    # simulations of every run keyed `key` (`zero_shot_key`), read from
+    # the first of them (`zero_shot_run`), once its first checkpoint is
+    # trained.
     input:
         settings=lambda wc: (
-            f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
+            f"{train_dir(zero_shot_run(wc.key))}/"
+            f"n{first_prefix(zero_shot_run(wc.key))}/settings.json"
         ),
-        sims=validation_sims,
+        sims=lambda wc: run_validation_sims(zero_shot_run(wc.key)),
     output:
-        f"{TRAIN}/validation-synthetic/zero-shot.csv.gz",
+        **synthetic_outputs(f"{ZERO_SHOT}/shards/{{shard}}.csv.gz"),
     log:
-        f"{TRAIN}/logs/validation-synthetic-base.log",
+        f"{ZERO_SHOT_DIR}/logs/zero-shot-{{key}}-shard-{{shard}}.log",
+    benchmark:
+        ZERO_SHOT_SHARD_BENCHMARK
+    wildcard_constraints:
+        key=r"[0-9a-f]{12}",
+        shard=r"\d+",
     priority: evaluation_priority
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        mem_mb=memory.from_benchmark(
+            ZERO_SHOT_SHARD_BENCHMARK,
+            VALIDATION_MEMORY,
+            like=[("shard",), ("key", "shard")],
+        ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
         env=checkpoint_env,
         device=synthetic_device(CHECKPOINT_FORECAST.device),
         hf_home=LOCAL.get("HF_HOME", "output/finetune/hf"),
-        sims=lambda wc: f"{RUNS[wc.run].dir}/sims",
-        seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
+        sims=lambda wc: f"{RUNS[zero_shot_run(wc.key)].dir}/sims",
+        seeds=lambda wc: " ".join(
+            map(str, validation_scored_seeds(zero_shot_run(wc.key)))
+        ),
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
+        model=ZERO_SHOT_MODEL,
+        shards=VALIDATION_SHARDS,
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{RUN_SYNTHETIC} {{params.sims}} {{output}} "
-        "--seeds {params.seeds} --models foundation_zeroshot "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+        "--seeds {params.seeds} --models {params.model} "
         "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} "
         "--device {params.device} --threads {threads} > {log} 2>&1"
 
 
-rule validation_synthetic:
-    # Checkpoint n<N> (`foundation`, loaded from its folder) on the same
-    # simulations.
+rule validation_synthetic_base:
+    # Zero-shot's shards joined: what every run keyed `key` reads.
+    input:
+        shards=lambda wc: synthetic_shards(
+            f"{ZERO_SHOT.format(key=wc.key)}/shards"
+        ),
+    output:
+        f"{ZERO_SHOT}/zero-shot.csv.gz",
+    log:
+        f"{ZERO_SHOT_DIR}/logs/zero-shot-{{key}}.log",
+    wildcard_constraints:
+        key=r"[0-9a-f]{12}",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=VALIDATION_GATHER_MEMORY,
+    shell:
+        "PYTHONPATH=paper uv run python paper/scripts/gather_synthetic.py "
+        "{output} {input.shards} > {log} 2>&1"
+
+
+rule validation_synthetic_shard:
+    # Shard `shard` of checkpoint n<N> (`foundation`, loaded from its
+    # folder) on the run's scored validation simulations.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         sims=validation_sims,
     output:
-        f"{TRAIN}/n{{n}}/validation-synthetic.csv.gz",
+        **synthetic_outputs(
+            f"{TRAIN}/n{{n}}/validation-synthetic-shards/{{shard}}.csv.gz"
+        ),
     log:
-        f"{TRAIN}/logs/validation-synthetic-n{{n}}.log",
+        f"{TRAIN}/logs/validation-synthetic-n{{n}}-shard-{{shard}}.log",
+    benchmark:
+        VALIDATION_SHARD_BENCHMARK
+    wildcard_constraints:
+        shard=r"\d+",
     priority: evaluation_priority
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        mem_mb=memory.from_benchmark(
+            VALIDATION_SHARD_BENCHMARK,
+            VALIDATION_MEMORY,
+            like=[("shard",), ("n", "shard"), ("run", "n", "shard")],
+        ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
         env=checkpoint_env,
@@ -385,20 +449,43 @@ rule validation_synthetic:
         seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
+        shards=VALIDATION_SHARDS,
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
         "BDBV_CHRONOS_FT={params.where} "
-        f"{RUN_SYNTHETIC} {{params.sims}} {{output}} "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
         "--seeds {params.seeds} --models foundation "
         "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} "
         "--device {params.device} --threads {threads} > {log} 2>&1"
+
+
+rule validation_synthetic:
+    # Checkpoint n<N>'s shards joined.
+    input:
+        shards=lambda wc: synthetic_shards(
+            f"{train_dir(wc.run)}/n{wc.n}/validation-synthetic-shards"
+        ),
+    output:
+        f"{TRAIN}/n{{n}}/validation-synthetic.csv.gz",
+    log:
+        f"{TRAIN}/logs/validation-synthetic-n{{n}}.log",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=VALIDATION_GATHER_MEMORY,
+    shell:
+        "PYTHONPATH=paper uv run python paper/scripts/gather_synthetic.py "
+        "{output} {input.shards} > {log} 2>&1"
 
 
 rule validation_scores:
     # The run's checkpoints and zero-shot scored on the validation
     # simulations, in one table (paperpipe validation-scores).
     input:
-        base=f"{TRAIN}/validation-synthetic/zero-shot.csv.gz",
+        base=lambda wc: zero_shot(wc.run),
         checkpoints=lambda wc: [
             f"{train_dir(wc.run)}/n{n}/validation-synthetic.csv.gz"
             for n in run_prefixes(wc.run)
