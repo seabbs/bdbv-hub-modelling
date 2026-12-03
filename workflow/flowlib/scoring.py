@@ -12,6 +12,7 @@ import os
 import shlex
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -43,13 +44,22 @@ def _code(entries: Sequence[str], extra: Sequence[str]) -> list[str]:
     """Return the files modules `entries` import, and `extra`, repo-relative.
 
     Only the repository's modules the job imports (`codekey.module_files`),
-    so a change to one it never imports keeps its key.
+    so a change to one it never imports keeps its key. The imports are
+    followed once a process (`_imports`), as a run asks for a key per job;
+    `_digest` still reads the files each time.
     """
+    return list(_imports(tuple(entries), tuple(extra)))
+
+
+@cache
+def _imports(
+    entries: tuple[str, ...], extra: tuple[str, ...]
+) -> tuple[str, ...]:
     repo = codekey.PACKAGES.parent
     files = [
         str(Path(f).relative_to(repo)) for f in codekey.module_files(entries)
     ]
-    return sorted([*files, *extra])
+    return tuple(sorted([*files, *extra]))
 
 
 def _digest(files: Sequence[str]) -> str:
