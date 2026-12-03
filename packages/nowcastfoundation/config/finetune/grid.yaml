@@ -33,7 +33,7 @@ max_delay_days: [21, 28, 42, 56, 84, 126]
 # simulation fails.
 tries: 5
 designs: 20
-# Region totals the trainer may group four or more flat places into.
+# The most regions a simulation's places are grouped into (`regions`).
 regions: 6
 floors:
   seed: 1
@@ -95,6 +95,7 @@ factor_layers:
   strata: strata
   spread: strata
   place_rt: strata
+  regions: strata
   seeding: strata
   mixing: strata
   imports: infections
@@ -240,6 +241,13 @@ factors:
   spread:
     even: 1
     concentrated: 1
+  # Four or more places sit in regions, every region a total in the
+  # training blocks: all in one region, whose total is the sum of every
+  # place, or 2 to `regions` regions of uneven sizes, as provinces hold
+  # very different numbers of health zones. Fewer places are one region.
+  regions:
+    one: 1
+    several: 4
   # Places mostly deviate moderately around a shared path (correlated),
   # or within regions that share a deviation (nested, four or more
   # places; with fewer it is one region, as correlated); an independent

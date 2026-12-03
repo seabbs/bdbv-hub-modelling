@@ -30,7 +30,7 @@ def test_the_held_out_cut_is_its_own_stage(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "ProcessPoolExecutor", lambda *_, **__: None)
-    monkeypatch.setattr(fs, "cut_in_workers", cut)
+    monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -74,7 +74,7 @@ def test_a_resumed_run_s_status_carries_its_step_and_segment(
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "ProcessPoolExecutor", lambda *_, **__: None)
-    monkeypatch.setattr(fs, "cut_in_workers", cut)
+    monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
         sys,
         "argv",

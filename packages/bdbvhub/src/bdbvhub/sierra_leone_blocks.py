@@ -532,7 +532,9 @@ def main() -> None:  # pragma: no cover - command line
     blocks.add_argument("linelist", type=Path)
     blocks.add_argument("out", type=Path)
     # Most series in a block (the run's `finetune.block_limit`).
-    blocks.add_argument("--block-limit", type=int, default=rt.BLOCK_LIMIT)
+    blocks.add_argument(
+        "--block-limit", type=rt.block_limit, default=rt.BLOCK_LIMIT
+    )
     blocks.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     cfg = realdata_sierra_leone()

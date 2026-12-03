@@ -4,7 +4,7 @@ Tests of the repository as a whole, which no single package holds.
 They check the layout, the import contract between the packages, the docs and READMEs, the citations, the CI configuration and the fit store's branch.
 
 In this project `task test` runs them after every package's tests (`testpaths` in `pyproject.toml`).
-CI runs them in the Tests workflow's "Workflow, paper and repo tests" job.
+CI runs them in the Tests workflow's "Workflow and repo tests" job.
 Each package's own tests are in `packages/<name>/tests/`, the workflow's in `workflow/tests/` and the paper's in `paper/tests/`.
 
 ## Where to look

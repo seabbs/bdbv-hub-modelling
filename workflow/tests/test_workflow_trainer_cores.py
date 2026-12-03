@@ -79,7 +79,9 @@ def test_the_trainer_claims_none_of_the_side_cores(tmp_path):
     for rule, side in claims:
         got.setdefault(rule, set()).add(int(side))
     assert got["train_segment"] == {0}
-    assert got["score_run_germany"] == {2}
+    # A German unit's dates are scored in shards, each on its threads.
+    config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+    assert got["score_run_germany_shard"] == {config["score"]["workers"]}
     beside = [v for r, v in got.items() if r != "train_segment"]
     assert all(min(v) >= 1 for v in beside)
 

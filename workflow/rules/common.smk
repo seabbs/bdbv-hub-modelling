@@ -26,12 +26,21 @@ from flowlib import (
     segments,
     simulator,
     training,
+    variants,
 )
 
 from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, SIDECAR
 
 localconfig.check()
 LOCAL = localconfig.read()
+# A variant's overlay and its runs' names, and the runs to train, from
+# VARIANT and RUNS (task options; flowlib.variants), checked against the
+# schema again; every job reads the same, passed in its environment.
+if LOCAL["VARIANT"] or LOCAL["RUNS"]:
+    config.update(variants.apply(config, LOCAL["VARIANT"], LOCAL["RUNS"].split()))
+    validate(config, "../schemas/config.schema.yaml")
+    os.environ.update({"VARIANT": LOCAL["VARIANT"], "RUNS": LOCAL["RUNS"]})
+    workflow.register_envvars("VARIANT", "RUNS")
 # The German triangle at packages/nowcastgermany/config/germany.toml's commit
 # (`germany_triangle`),
 # which the German scoring units and the real-data blocks read.
@@ -171,6 +180,17 @@ if LOCAL["SCRATCH"]:
 # take the {run} wildcard, and its files are in <ROOT>/runs/<run>/.
 
 TRAINING = training.Training(config, LOCAL, ROUNDS)
+
+
+def record_variant():
+    """Have each run this invocation trains record its variant, commit and
+    overlay (<run>/variant.json): from `onstart`, so a dry run writes
+    nothing."""
+    if LOCAL["VARIANT"] and CODE is not None:
+        for run in TRAINING.trained_runs():
+            variants.record(TRAINING.runs[run].dir, LOCAL["VARIANT"], CODE.commit)
+
+
 batch_priority = TRAINING.batch_priority
 RUNS = TRAINING.runs
 RUNS_DIR = TRAINING.dir

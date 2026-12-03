@@ -16,6 +16,12 @@ them from crowding each other out:
   `--threads` of the rest. Each takes the locks of free cores in this
   node's `claims_dir`, held until the job's last process exits; with
   fewer free, it adds others of its set, so it still runs on as many.
+- Priority. Every job but the trainer runs at the lowest priority
+  (nice 19), below Snakemake's own (nice 10), so the trainer runs ahead
+  of them wherever they meet.
+- Side processes. Snakemake and the dashboard run on the cores that are
+  not kept (`--side`), with no claim, and keep the machine's whole set
+  in `LAUNCH_CPUS`, so a trainer they start still finds its cores.
 - Memory. Snakemake counts each job's `mem_mb` against the budget, but
   not what runs beside it outside the workflow. The launcher waits until
   the machine's available memory covers the job's `--mem` and the
@@ -23,6 +29,7 @@ them from crowding each other out:
 
     python3 workflow/flowlib/launch.py (--threads N | --trainer) \
         --mem MB [KEY=VALUE ...] COMMAND [ARG ...]
+    python3 workflow/flowlib/launch.py --side COMMAND [ARG ...]
 
 Under a cluster's or cloud's scheduler (`shared` false: inside a Slurm
 job, or `COMPUTE` other than single and ssh), which gives each job its
@@ -44,6 +51,42 @@ if __package__ in (None, ""):
 
 from flowlib import localconfig, machine
 from nowcastutils.devices import allowed_cpus
+
+
+def machine_cpus() -> list[int]:
+    """Return the cores the workflow may use on this machine.
+
+    `LAUNCH_CPUS` where a side process recorded them (`--side`), else the
+    process's own (`allowed_cpus`).
+    """
+    given = os.environ.get("LAUNCH_CPUS")
+    if given:
+        return sorted(int(c) for c in given.split(","))
+    return allowed_cpus()
+
+
+def lowest_priority() -> None:
+    """Lower this process to the lowest priority, nice 19."""
+    now = os.getpriority(os.PRIO_PROCESS, 0)
+    if now < 19:
+        os.nice(19 - now)
+
+
+def pin_side(cfg: Mapping[str, str]) -> list[int]:
+    """Move this process off the trainers' cores; return the machine's cores.
+
+    On a shared Linux machine only, as `--side` does. It also drops to
+    nice 10, as Snakemake runs.
+    """
+    allowed = machine_cpus()
+    if not (shared(cfg) and hasattr(os, "sched_setaffinity")):
+        return allowed
+    _, kept = kept_cores(dict(cfg))
+    os.sched_setaffinity(0, unreserved(allowed, kept) or allowed)
+    now = os.getpriority(os.PRIO_PROCESS, 0)
+    if now < 10:
+        os.nice(10 - now)
+    return allowed
 
 
 def claims_dir() -> Path:
@@ -177,11 +220,13 @@ def wait_for_memory(
 def main(argv: Sequence[str]) -> None:
     """Pin the job, wait for its memory, if this machine is shared; run it."""
     args = list(argv)
-    trainer = threads = mem_mb = None
+    trainer = side = threads = mem_mb = None
     while args and args[0].startswith("--"):
         flag = args.pop(0)
         if flag == "--trainer":
             trainer = True
+        elif flag == "--side":
+            side = True
         elif flag == "--threads":
             threads = int(args.pop(0))
         elif flag == "--mem":
@@ -191,14 +236,20 @@ def main(argv: Sequence[str]) -> None:
     if not args:
         sys.exit(
             "usage: launch.py (--threads N | --trainer) --mem MB"
-            " [KEY=VALUE ...] COMMAND ..."
+            " [KEY=VALUE ...] COMMAND ...  or  launch.py --side COMMAND ..."
         )
     cfg = localconfig.read()
+    if side:
+        allowed = pin_side(cfg)
+        args = [f"LAUNCH_CPUS={','.join(map(str, allowed))}", *args]
+        os.execvp("env", ["env", *args])
+    if not trainer:
+        lowest_priority()
     if shared(cfg) and hasattr(os, "sched_setaffinity"):
         if mem_mb:
             headroom = int(cfg.get("HEADROOM_GB") or 0) * 1024
             wait_for_memory(mem_mb, headroom)
-        allowed = allowed_cpus()
+        allowed = machine_cpus()
         each, kept = kept_cores(cfg)
         if trainer:
             n, mine = each, reserved(allowed, kept) or allowed

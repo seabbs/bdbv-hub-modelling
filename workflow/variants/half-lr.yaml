@@ -1,0 +1,5 @@
+# A variant of workflow/config.yaml (flowlib.variants): only the keys it
+# changes. `VARIANT=half-lr` runs it, its runs as half-lr-<run> under
+# <ROOT>/runs/. This one halves the adapter's learning rate.
+finetune:
+  learning_rate: 5.0e-6

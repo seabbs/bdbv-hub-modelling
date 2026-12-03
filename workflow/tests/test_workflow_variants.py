@@ -1,0 +1,108 @@
+"""A variant is a committed config overlay; its runs carry its name."""
+
+import json
+
+import pytest
+from flowlib import localconfig, variants
+
+CONFIG = {
+    "finetune": {"learning_rate": 1e-5, "outbreaks": 100},
+    "runs": {
+        "finetuned": {},
+        "realonly": {"data": "real", "steps_from": "finetuned"},
+        "nobiases": {"series_bias": False},
+    },
+    "train_runs": ["finetuned", "nobiases"],
+    "live_run": "finetuned",
+}
+
+
+def test_without_a_variant_or_runs_the_config_is_the_repository_s():
+    assert variants.apply(CONFIG, "", []) == CONFIG
+
+
+def test_a_variant_overlays_only_the_keys_it_sets(tmp_path):
+    overlay = tmp_path / "lowlr.yaml"
+    overlay.write_text("finetune:\n  learning_rate: 1.0e-6\n")
+    got = variants.apply(CONFIG, "lowlr", [], folder=tmp_path)
+    assert got["finetune"] == {"learning_rate": 1e-6, "outbreaks": 100}
+    assert CONFIG["finetune"]["learning_rate"] == 1e-5
+
+
+def test_a_variant_s_runs_live_under_its_name(tmp_path):
+    (tmp_path / "lowlr.yaml").write_text("{}\n")
+    got = variants.apply(CONFIG, "lowlr", [], folder=tmp_path)
+    assert list(got["runs"]) == [
+        "lowlr-finetuned",
+        "lowlr-realonly",
+        "lowlr-nobiases",
+    ]
+    assert got["runs"]["lowlr-realonly"]["steps_from"] == "lowlr-finetuned"
+    assert got["train_runs"] == ["lowlr-finetuned", "lowlr-nobiases"]
+    assert got["live_run"] == "lowlr-finetuned"
+
+
+def test_runs_limit_what_trains():
+    got = variants.apply(CONFIG, "", ["nobiases"])
+    assert got["train_runs"] == ["nobiases"]
+    with pytest.raises(ValueError, match="nosuchrun"):
+        variants.apply(CONFIG, "", ["nosuchrun"])
+
+
+def test_an_unknown_variant_names_the_ones_there_are(tmp_path):
+    (tmp_path / "lowlr.yaml").write_text("{}\n")
+    with pytest.raises(ValueError, match="lowlr"):
+        variants.apply(CONFIG, "nope", [], folder=tmp_path)
+
+
+def test_each_run_records_its_variant_ref_and_overlay(tmp_path):
+    overlay = tmp_path / "lowlr.yaml"
+    overlay.write_text("finetune:\n  learning_rate: 1.0e-6\n")
+    run = tmp_path / "runs" / "lowlr-finetuned"
+    variants.record(run, "lowlr", "abc123", folder=tmp_path)
+    got = json.loads((run / "variant.json").read_text())
+    assert got["variant"] == "lowlr"
+    assert got["commit"] == "abc123"
+    assert got["overlay"] == "finetune:\n  learning_rate: 1.0e-6\n"
+
+
+def test_variant_and_runs_are_run_settings_a_worker_takes():
+    from flowlib import compute
+
+    keys = dict(localconfig.DEFAULTS)
+    assert keys["VARIANT"] == ""
+    assert keys["RUNS"] == ""
+    assert "VARIANT" not in compute.MACHINE_KEYS
+    assert "RUNS" not in compute.MACHINE_KEYS
+
+
+def test_the_committed_variants_apply_to_the_workflow_config():
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).parents[2]
+    config = yaml.safe_load((root / "workflow" / "config.yaml").read_text())
+    for overlay in sorted(variants.FOLDER.glob("*.yaml")):
+        got = variants.apply(config, overlay.stem, [])
+        assert all(r.startswith(f"{overlay.stem}-") for r in got["runs"])
+
+
+def test_a_variant_s_dry_run_trains_its_own_runs_only(tmp_path):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_workflow_dryrun import dry_run
+
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nVARIANT=half-lr\n"
+        "RUNS=finetuned\n"
+    )
+    out = dry_run(tmp_path, "finetune", quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    assert f"{tmp_path}/runs/half-lr-finetuned/" in out.stdout
+    assert f"{tmp_path}/runs/finetuned/" not in out.stdout
+    assert "half-lr-nobiases/train" not in out.stdout
+    # A dry run records nothing.
+    assert not list(tmp_path.glob("runs/*/variant.json"))

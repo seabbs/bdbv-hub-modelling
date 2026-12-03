@@ -63,9 +63,23 @@ def _imports(
 
 
 def _digest(files: Sequence[str]) -> str:
-    """Return the digest of repo-relative files (`codekey.digest`)."""
+    """Return the digest of repo-relative files (`codekey.digest`).
+
+    Hashed once a process while the files' times and sizes stay the same
+    (`_hashed`), as a run asks for a key per job; an edited file is
+    hashed again.
+    """
     repo = codekey.PACKAGES.parent
-    return codekey.digest([repo / f for f in files], repo)
+    stamps = []
+    for f in files:
+        stat = (repo / f).stat()
+        stamps.append((f, stat.st_mtime_ns, stat.st_size))
+    return _hashed(repo, tuple(stamps))
+
+
+@cache
+def _hashed(repo: Path, stamps: tuple[tuple[str, int, int], ...]) -> str:
+    return codekey.digest([repo / f for f, _, _ in stamps], repo)
 
 
 def reference_code(label: str) -> list[str]:
