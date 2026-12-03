@@ -237,11 +237,13 @@ factors:
   observation:
     negbin1d: 4
     poisson: 1
+  # Places by ages twice the other kinds, so systems shaped like
+  # Germany's states by age groups are less rare.
   strata:
     single: 1
     places: 1
     ages: 1
-    places_ages: 1
+    places_ages: 2
   spread:
     even: 1
     concentrated: 1

@@ -288,9 +288,9 @@ A user can instead fix $D$ for their setting, and both case studies do so.
   - The rest put places in 2 to 26 regions of uneven sizes, at most one for every two places, as provinces hold very different numbers of health zones.
   - Each region has at least one place, and the other places are shared by a draw from a flat Dirichlet distribution.
   - Under nested place R(t) the places of a region share an R(t) deviation, and under the other levels a region shares only its total.
-  - Half of the systems have at most 6 leaves, and about one in eight has more than 50.
-  - About 3% are places by ages of at least 12 places and 5 age groups, near Germany's 16 states by 6 age groups.
-  - About 4% are at least 40 places in at least 10 regions, near the Ebola outbreak's health zones in 26 provinces.
+  - About 40% of the systems have at most 6 leaves, and about one in six has more than 50.
+  - About 5% are places by ages of at least 12 places and 5 age groups, near Germany's 16 states by 6 age groups.
+  - About 3% are at least 40 places in at least 10 regions, near the Ebola outbreak's health zones in 26 provinces.
   - Places interact through mixing, share, correlate, lag or keep independent their R(t) paths, and can be seeded part way through the outbreak.
   - Each layer's settings are shared across strata, partially pooled or independent.
 
