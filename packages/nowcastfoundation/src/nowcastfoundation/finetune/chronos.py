@@ -310,9 +310,11 @@ def check_package(root: Path) -> None:
         )
 
 
-MAX_SERIES = 2000
+MAX_SERIES = 10000
 """Most series in a block of sampled places, whose series count is drawn
-log-uniformly up to it, and in a batch of several blocks."""
+log-uniformly up to it, and in a batch of several blocks. It reaches the
+grid's largest systems, about 200 places and totals; a block over the
+block limit is cut into views."""
 
 CUTS = 48
 """Snapshots (cut-off slots) of each observation draw, spread over its
