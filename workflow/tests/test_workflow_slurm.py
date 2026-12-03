@@ -146,7 +146,7 @@ def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
     assert out.returncode == 0, out.stderr + out.stdout
     batches = out.stdout.split("rule simulate_batch:")[1:]
     assert len(batches) == 40
-    assert all("mem_mb=4096" in b and "runtime=120" in b for b in batches)
+    assert all("mem_mb=8192" in b and "runtime=120" in b for b in batches)
 
 
 def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):
