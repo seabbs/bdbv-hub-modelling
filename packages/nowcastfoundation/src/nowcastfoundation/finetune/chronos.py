@@ -108,8 +108,8 @@ them either on period-end days only (`finetune.MIXED`) or as rolling sums
 on every day (`finetune.ROLLING`). Overall, 36% of blocks have daily
 releases, 32% weekly (12% daily blocks, 20% weekly blocks), 12% 3-day,
 6% daily with gaps, 6% weekdays only, 5% weekly with gaps and 3% 3-day
-with gaps. Each block is a whole simulated system (`whole_system`), or
-its country alone.
+with gaps. Each block is a whole simulated system (`whole_system`), its
+country alone or, for places by ages, its margins (`MARGINS_SHARE`).
 """
 
 ROOT = Path(__file__).resolve().parents[5]
@@ -379,10 +379,10 @@ def reported_cases(
     targets' counts; from `start` to the cut-off, each lag series'
     value at the step's lag from the cut-off (lag series hold a step's
     count as reported at that lag, so summing them would count a case
-    once per lag). The places are summed within each level (national,
-    intermediate, leaf) and the busiest level counts, so a total does
-    not count its places' cases again, and a block of some places with
-    their country counts the country's cases. `block` is
+    once per lag). A block with its country counts the country's cases.
+    Otherwise the places are summed within each level (intermediate,
+    leaf) and the busiest level counts, so a total does not count its
+    places' cases again. `block` is
     `finetune.training_block`'s, before padding.
     """
     x, places = block["context"], block["places"]
@@ -406,6 +406,8 @@ def reported_cases(
     for step in range(max(lo, start), cut):
         count += np.nan_to_num(x[t + rows * lags + (cut - 1 - step), step])
     levels = np.array(target_levels(places))
+    if "national" in levels:
+        return float(count[levels == "national"].sum())
     return float(max(count[levels == lv].sum() for lv in set(levels)))
 
 
@@ -489,12 +491,31 @@ def strata(settings: pd.Series) -> list[str]:
     return ages if len(ages) > 1 else places
 
 
-LEVEL_MIX = ("all_levels", "leaves_national", "leaves", "national", "single")
+LEVEL_MIX = (
+    "all_levels",
+    "leaves_national",
+    "leaves",
+    "national",
+    "single",
+    "margins",
+)
 """A block's levels: the country, intermediate totals and leaves (as the
 deployed block: national, provinces, zones), leaves and the country,
-leaves only, the country only, or one leaf only. The last two are
-univariate series from the same outbreaks. All levels need nested strata
-(regions of places, or places by ages)."""
+leaves only, the country only, one leaf only, or the margins. The
+country only and one leaf only are univariate series from the same
+outbreaks. All levels need nested strata (regions of places, or places
+by ages). The margins are the country with each place's and each age
+group's total and no place-by-age leaves (`MARGINS_SHARE`)."""
+
+MARGINS_SHARE = 0.2
+"""Share of the multivariate blocks of places by ages that hold their
+margins: the country, each place's total and each age group's total,
+without the place-by-age leaves. They are two breakdowns that each sum to
+the country, as Germany's states and national age groups are."""
+
+AGE = re.compile(r"A\d+")
+"""An age group's name, a stratum of places by ages or a total across
+places."""
 
 PARENT_MIX = ("exact", "unallocated")
 """How the country of a block with places relates to them, drawn evenly:
@@ -575,7 +596,11 @@ def target_levels(places: tuple[str, ...]) -> tuple[str, ...]:
 
     The levels are national, intermediate (a total of strata) or leaf.
     """
-    nested = any("-" in p for p in places)
+    # Margins (place totals and age totals, no leaves) are totals too.
+    margins = any(AGE.fullmatch(p) for p in places) and any(
+        p != NATIONAL and not AGE.fullmatch(p) for p in places
+    )
+    nested = margins or any("-" in p for p in places)
     return tuple(
         "national"
         if p == NATIONAL
@@ -595,8 +620,10 @@ def whole_system(
     group's total (a place's over its ages, or a region's over its
     places), each age group's total across places, and the leaves; flat
     places are the country and its places. At `UNIVARIATE_SHARE`, and for
-    a system of one stratum, the country alone. Strata are never cut out
-    of the system they were simulated with.
+    a system of one stratum, the country alone. Places by ages hold their
+    margins instead at `MARGINS_SHARE`: the country, the place totals and
+    the age totals. Strata are never cut out of the system they were
+    simulated with.
     """
     if len(provinces) < 2 or rng.random() < UNIVARIATE_SHARE:
         return (NATIONAL,), "national"
@@ -610,6 +637,8 @@ def whole_system(
             if len(parts) > 1 and re.fullmatch(r"A\d+", parts[1])
         }
     )
+    if ages and rng.random() < MARGINS_SHARE:
+        return (NATIONAL, *groups, *ages), "margins"
     return (NATIONAL, *groups, *ages, *sorted(provinces)), "all_levels"
 
 
@@ -677,11 +706,22 @@ def choose_places(
 
     At most `budget` places are below the country. All levels are the
     country, the totals of the chosen leaves' groups (and, for places by
-    ages, the age groups' totals) and the leaves.
+    ages, the age groups' totals) and the leaves. The margins, of places
+    by ages at `MARGINS_SHARE`, are the country, every age group's total
+    and as many place totals as fit, when a place fits with them.
     """
     nested = any("-" in p for p in provinces)
+    ages = sorted(
+        {
+            parts[1]
+            for parts in (p.split("-") for p in provinces)
+            if len(parts) > 1 and AGE.fullmatch(parts[1])
+        }
+    )
     if rng.random() < UNIVARIATE_SHARE:
-        mix = str(rng.choice(LEVEL_MIX[3:]))
+        mix = str(rng.choice(LEVEL_MIX[3:5]))
+    elif ages and len(ages) < budget and rng.random() < MARGINS_SHARE:
+        mix = "margins"
     else:
         mix = str(rng.choice(LEVEL_MIX[:3] if nested else LEVEL_MIX[1:3]))
     # A block's size gives way to its level mix: leaves need at least one
@@ -689,6 +729,11 @@ def choose_places(
     budget = max(budget, 2 if mix == "all_levels" else 1)
     if mix == "national":
         return (NATIONAL,), mix
+    if mix == "margins":
+        groups = sorted({p.split("-")[0] for p in provinces})
+        k = min(len(groups), budget - len(ages))
+        picked = sorted(str(g) for g in rng.choice(groups, k, False))
+        return (NATIONAL, *picked, *ages), mix
     if mix == "single":
         return (str(rng.choice(provinces)),), mix
     if mix in ("leaves_national", "leaves"):
@@ -698,13 +743,6 @@ def choose_places(
     groups: dict[str, list[str]] = {}
     for p in provinces:
         groups.setdefault(p.split("-")[0], []).append(p)
-    ages = sorted(
-        {
-            parts[1]
-            for parts in (p.split("-") for p in provinces)
-            if len(parts) > 1 and re.fullmatch(r"A\d+", parts[1])
-        }
-    )
     chosen: list[str] = []
     leaves: list[str] = []
     for parent in rng.permutation(sorted(groups)):
