@@ -1321,8 +1321,11 @@ def test_blocks_are_whole_systems_never_cut(monkeypatch):
             ):
                 got.append(b["places"])
         assert got
-        # The whole system, or the country alone; never a subset.
-        assert set(got) == {whole, (NATIONAL,)}
+        # The whole system, its margins (the country, place and age
+        # totals) or the country alone; never another subset.
+        margins = (NATIONAL, "P1", "P2", "P3", "A1", "A2")
+        assert whole in got
+        assert set(got) <= {whole, margins, (NATIONAL,)}
         # A system over the series cap is still cut whole: no block is
         # ever skipped for its size.
         monkeypatch.setattr(ft, "MAX_SERIES", 10)
@@ -1452,6 +1455,8 @@ def test_a_system_over_capacity_is_cut_into_views_with_exact_totals(
     ft.use_grid()
     try:
         monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
+        # Margins blocks are no whole system, so none are drawn here.
+        monkeypatch.setattr(ft, "MARGINS_SHARE", 0.0)
         monkeypatch.setitem(
             ft.PARENTS,
             "shares",
