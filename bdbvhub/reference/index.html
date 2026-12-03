@@ -26831,7 +26831,10 @@ reuses them.</p>
 <span class="normal">196</span>
 <span class="normal">197</span>
 <span class="normal">198</span>
-<span class="normal">199</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
+<span class="normal">199</span>
+<span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast</span><span class="p">(</span>
     <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
@@ -26882,14 +26885,17 @@ reuses them.</p>
 
         <span class="n">tasks</span> <span class="o">=</span> <span class="n">development_tasks</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">before</span><span class="p">)</span>
     <span class="n">tasks</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">t</span><span class="p">:</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">)</span>
+    <span class="c1"># Only releases with a later one are forecast, so none has an empty</span>
+    <span class="c1"># folder.</span>
+    <span class="n">scored</span> <span class="o">=</span> <span class="n">_scored</span><span class="p">(</span><span class="n">tasks</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">shard</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">tasks</span> <span class="o">=</span> <span class="n">tasks</span><span class="p">[</span><span class="n">shard</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="p">::</span> <span class="n">shard</span><span class="p">[</span><span class="mi">1</span><span class="p">]]</span>
+        <span class="n">scored</span> <span class="o">=</span> <span class="n">scored</span><span class="p">[</span><span class="n">shard</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="p">::</span> <span class="n">shard</span><span class="p">[</span><span class="mi">1</span><span class="p">]]</span>
     <span class="n">model</span> <span class="o">=</span> <span class="n">check_model</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">checkpoint</span><span class="p">)</span>
     <span class="n">out</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">out</span><span class="p">)</span>
     <span class="n">out</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span>
         <span class="n">_release_part</span><span class="p">(</span><span class="n">out</span> <span class="o">/</span> <span class="n">RELEASES</span> <span class="o">/</span> <span class="n">t</span><span class="o">.</span><span class="n">vintage</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">hub_only</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tasks</span>
+        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">scored</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="n">shard</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">ReleaseForecasts</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
@@ -26929,10 +26935,7 @@ a folder without them holds its forecasts stacked.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvhub/src/bdbvhub/ftcheck.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">202</span>
-<span class="normal">203</span>
-<span class="normal">204</span>
-<span class="normal">205</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">205</span>
 <span class="normal">206</span>
 <span class="normal">207</span>
 <span class="normal">208</span>
@@ -26946,7 +26949,10 @@ a folder without them holds its forecasts stacked.</p>
 <span class="normal">216</span>
 <span class="normal">217</span>
 <span class="normal">218</span>
-<span class="normal">219</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="n">folders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span><span class="p">:</span>
+<span class="normal">219</span>
+<span class="normal">220</span>
+<span class="normal">221</span>
+<span class="normal">222</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="n">folders</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">ReleaseForecasts</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the forecasts of folders `forecast` wrote, stacked in order.</span>
 
 <span class="sd">    A folder's forecasts are its release folders (`RELEASES`), by date;</span>
