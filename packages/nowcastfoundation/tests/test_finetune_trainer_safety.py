@@ -100,3 +100,54 @@ def test_skipped_steps_are_counted_with_their_blocks():
         "skipped_blocks": ["s2:national"],
     }
     assert fs.skipped_steps(history) == 2
+
+
+def test_a_failed_python_batch_in_its_round_stops_the_wait(tmp_path):
+    import pytest
+
+    round_sims = tmp_path / "rounds" / "r33" / "sims"
+    (round_sims / "logs").mkdir(parents=True)
+    run_sims = tmp_path / "runs" / "a" / "sims"
+    run_sims.mkdir(parents=True)
+    # A batch the run has linked shows where the round's files are.
+    (round_sims / "counts-33301.csv.gz").write_bytes(b"x")
+    (run_sims / "counts-33301.csv.gz").symlink_to(
+        round_sims / "counts-33301.csv.gz"
+    )
+    (round_sims / "logs" / "33302.log").write_text(
+        "Traceback (most recent call last):\n  ...\nValueError: x\n"
+    )
+    with pytest.raises(RuntimeError, match="33302 failed"):
+        fs.seed_done(run_sims, 33302)
+
+
+def test_a_linked_bad_batch_is_named_not_moved(tmp_path):
+    import pytest
+
+    round_sims = tmp_path / "round"
+    round_sims.mkdir()
+    run_sims = tmp_path / "run"
+    run_sims.mkdir()
+    for name in ("counts-7.csv.gz", "settings-7.csv"):
+        (round_sims / name).write_bytes(b"x")
+        (run_sims / name).symlink_to(round_sims / name)
+    with pytest.raises(RuntimeError, match=str(round_sims)):
+        fs.quarantine(run_sims, 7, "has counts and settings that disagree")
+    assert (run_sims / "counts-7.csv.gz").is_symlink()
+
+
+def test_a_batch_that_never_comes_times_out(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(fs, "BATCH_TIMEOUT_S", 0.0)
+    fs._WAITING.clear()
+    assert fs.seed_done(tmp_path, 5) is False
+    with pytest.raises(RuntimeError, match="batch 5 has not come"):
+        fs.seed_done(tmp_path, 5)
+
+
+def test_the_settings_hash_the_outbreaks_and_true_rules():
+    text = fs.Path(fs.__file__).read_text()
+    assert "linear to zero over {args.outbreaks} outbreaks" in text
+    assert "finest level" not in text
+    assert "2 sources" not in text
