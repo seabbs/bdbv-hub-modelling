@@ -127,6 +127,32 @@ def test_the_index_reads_a_batch_again_only_when_it_changes(root, tmp_path):
     assert len(got["ids"]) == 4
 
 
+def test_a_run_batch_linked_to_its_round_is_summarised_once(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "root"
+    rnd = root / "rounds" / "r1" / "sims"
+    _batch(rnd, 101)
+    run = root / "runs" / "finetuned" / "sims"
+    run.mkdir(parents=True)
+    for name in ("counts-101.csv.gz", "settings-101.csv"):
+        (run / name).symlink_to(os.path.relpath(rnd / name, run))
+    calls = []
+    summarise = sims.summarise_batch
+
+    def counted(counts, *args, **kwargs):
+        calls.append(counts)
+        return summarise(counts, *args, **kwargs)
+
+    monkeypatch.setattr(sims, "summarise_batch", counted)
+    index = sims.Index(root, tmp_path / "cache", LAYERS)
+    index.refresh()
+    assert len(calls) == 1
+    assert index.data("finetuned")["ids"] == index.data("r1")["ids"]
+    assert (tmp_path / "cache" / "r1" / "101.json").exists()
+    assert not (tmp_path / "cache" / "finetuned").exists()
+
+
 def test_an_unreadable_batch_is_left_out(root, tmp_path):
     (root / "rounds" / "r1" / "sims" / "counts-102.csv.gz").write_bytes(b"x")
     got = sims.Index(root, tmp_path / "cache", LAYERS).data("r1")

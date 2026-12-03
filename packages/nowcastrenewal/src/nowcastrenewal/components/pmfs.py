@@ -287,7 +287,8 @@ def _censored_mass(delay: Delay, n: int) -> Array:
         for k in ("mu", "sigma", "q")
     }
     delay = Delay(delay.family, **expand)
-    t = jnp.arange(1, n + 1, dtype=float)
+    # Built in NumPy, so a new length compiles no iota.
+    t = jnp.asarray(np.arange(1, n + 1, dtype=float))
     f, s = delay.cdf_and_survival(t)
     lower, upper = delay.partial_means(t)
     # G(t) and U(t) at t = 1, ..., n; G(0) = 0 and U(0) = E[T].
@@ -299,10 +300,12 @@ def _censored_mass(delay: Delay, n: int) -> Array:
     g = jnp.concatenate([zero, zero, g], axis=-1)  # t = -1, 0, ..., n
     u0 = jnp.broadcast_to(delay.mean(), (*shape[:-1], 1))
     u = jnp.concatenate([u0 + 1, u0, u], axis=-1)  # U(-1) = E[T] + 1
-    d = jnp.arange(n)
-    below = g[..., d + 2] - 2 * g[..., d + 1] + g[..., d]
-    above = u[..., d] - 2 * u[..., d + 1] + u[..., d + 2]
-    use_below = (d == 0) | (jnp.broadcast_to(f, shape)[..., :n] < 0.5)
+    # Each at d = 0, ..., n - 1: slices at t = d + 1, d and d - 1.
+    below = g[..., 2:] - 2 * g[..., 1:-1] + g[..., :-2]
+    above = u[..., :-2] - 2 * u[..., 1:-1] + u[..., 2:]
+    use_below = (np.arange(n) == 0) | (
+        jnp.broadcast_to(f, shape)[..., :n] < 0.5
+    )
     mass = jnp.where(use_below, below, above)
     # Rounding can leave a far-tail cell at or below 0 in float32; a floor
     # well above the smallest normal float keeps its log finite after

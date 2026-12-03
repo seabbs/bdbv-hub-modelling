@@ -387,12 +387,9 @@ def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
     seen = {rule for rule, _, _ in _job_priorities(out.stdout)}
     assert {"hub_data", "ft_check_page"} <= seen
     assert min(tiers["train"]) > max(tiers["fetch"])
-    next_batches = [p for p in tiers["batch"] if p > max(tiers["evaluate"])]
-    later = [p for p in tiers["batch"] if p < min(tiers["checkpoint"])]
-    assert next_batches
-    assert later
-    assert len(next_batches) + len(later) == len(tiers["batch"])
-    assert min(tiers["fetch"]) > max(next_batches)
+    # Every batch a segment still to train reads goes before the side jobs.
+    assert min(tiers["batch"]) > max(tiers["evaluate"])
+    assert min(tiers["fetch"]) > max(tiers["batch"])
     assert min(tiers["evaluate"]) > max(tiers["reference"])
     assert min(tiers["reference"]) > max(tiers["checkpoint"])
     assert newest[500] > newest[250]
@@ -432,6 +429,17 @@ def test_the_trainer_claims_the_cores_it_uses(tmp_path):
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     workers = config["finetune"]["cut_workers"]
     assert all(t == (str(workers + 1), str(workers)) for t in trains)
+
+
+def test_every_run_s_trainer_shares_one_block_store(tmp_path):
+    # Runs that cut the same blocks keep one copy of them.
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    stores = re.findall(r"--block-store (\S+)", out.stdout)
+    assert stores
+    (store,) = set(stores)
+    assert store.endswith("/blocks")
+    assert "/runs/" not in store
 
 
 SMALL = {
@@ -853,14 +861,17 @@ def test_the_trainer_goes_first_then_simulation_then_scoring(tmp_path):
     assert all(trainer <= p < trainer + 1 for p in got["train_segment"])
     others = [p for r, ps in got.items() if r != "train_segment" for p in ps]
     assert max(others) < compute.HANDOFF_PRIORITY + 2
-    # The first segment reads its 13 batches, a spare and the held-out
-    # round's 40; the second segment's batches wait below them.
+    # Every batch a segment still to train reads ranks above the side
+    # jobs, in the order training reads them.
     batches = batch_priorities(tmp_path, "finetune", config=FT)
     first = {*range(30200, 30214), *range(30100, 30140)}
-    nxt, later = compute.NEXT_BATCH_PRIORITY, compute.BATCH_PRIORITY
-    assert all(nxt <= batches[s] < nxt + 1 for s in first)
-    assert all(later <= batches[s] < later + 1 for s in set(batches) - first)
+    nxt = compute.NEXT_BATCH_PRIORITY
     assert set(batches) - first
+    assert all(nxt <= p < nxt + 1 for p in batches.values())
+    training = sorted(s for s in batches if s >= 30200)
+    assert [batches[s] for s in training] == sorted(
+        (batches[s] for s in training), reverse=True
+    )
 
 
 def test_publish_verifies_then_releases_each_checkpoint(tmp_path):
@@ -1424,12 +1435,14 @@ def test_grid_figures_summarise_each_round_then_compare_them(tmp_path):
     assert "rule batch_record" not in "".join(blocks)
 
 
-def test_a_fetched_batch_is_a_copy_not_a_link_to_its_source(tmp_path):
-    # Snakemake touches a job's outputs one after another; through a hard
-    # link that moves its inputs' times too, and a clock tick between the
-    # two touches leaves the counts older than the settings input, which
-    # fails the job.
+def test_a_fetched_batch_links_to_its_round_s_files(tmp_path):
+    # Each run reads its round's batch through a relative symbolic link,
+    # so the runs share one copy, the links survive moving ROOT, and
+    # Snakemake's touch of the outputs moves only the links' times, never
+    # the round's files' (a hard link would move both and can leave the
+    # counts older than the settings input).
     import os
+    import shutil
     import time
 
     sims = tmp_path / "rounds" / "r33" / "sims"
@@ -1438,16 +1451,17 @@ def test_a_fetched_batch_is_a_copy_not_a_link_to_its_source(tmp_path):
     counts.write_bytes(gzip.compress(b"x\n"))
     settings = sims / "settings-33300.csv"
     settings.write_text("x\n")
-    now = time.time_ns()
+    now = time.time_ns() - 10**10
     os.utime(counts, ns=(now, now))
     os.utime(settings, ns=(now + 10**6, now + 10**6))
     run = tmp_path / "runs" / "finetuned"
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nSIMS_FROM=local\n"
     )
+    target = str(run / "sims" / "counts-33300.csv.gz")
     out = dry_run(
         tmp_path,
-        str(run / "sims" / "counts-33300.csv.gz"),
+        target,
         config=FT,
         extra=("--allowed-rules", "fetch_batch"),
         dry=False,
@@ -1458,8 +1472,25 @@ def test_a_fetched_batch_is_a_copy_not_a_link_to_its_source(tmp_path):
         ("settings-33300.csv", settings),
     ):
         fetched = run / "sims" / name
-        assert fetched.read_bytes() == source.read_bytes()
-        assert fetched.stat().st_ino != source.stat().st_ino
+        assert fetched.is_symlink()
+        assert not fetched.readlink().is_absolute()
+        assert fetched.resolve() == source.resolve()
+    assert counts.stat().st_mtime_ns == now
+    assert settings.stat().st_mtime_ns == now + 10**6
+    again = dry_run(
+        tmp_path,
+        target,
+        config=FT,
+        extra=("--allowed-rules", "fetch_batch"),
+    )
+    assert again.returncode == 0, again.stderr + again.stdout
+    assert "Nothing to be done" in again.stdout + again.stderr
+    moved = tmp_path / "moved"
+    moved.mkdir()
+    shutil.move(tmp_path / "rounds", moved / "rounds")
+    shutil.move(tmp_path / "runs", moved / "runs")
+    linked = moved / "runs" / "finetuned" / "sims" / "counts-33300.csv.gz"
+    assert gzip.decompress(linked.read_bytes()) == b"x\n"
 
 
 def test_sim_reports_render_each_round_and_the_rounds_together(tmp_path):

@@ -88,5 +88,11 @@ onerror:
 
 
 # Every job but the trainer claims its memory of the share the trainers
-# leave (flowlib.machine.share_side_memory), once every rule is defined.
-machine.share_side_memory(workflow.rules)
+# leave (flowlib.machine.share_side_memory), once every rule is defined;
+# while a batch the trainers read is still to simulate, every job but the
+# batches and the hand-offs also of what the simulation slots leave.
+machine.share_side_memory(
+    workflow.rules,
+    reserve=TRAINING.batches_wanted(),
+    above=compute.NEXT_BATCH_PRIORITY,
+)

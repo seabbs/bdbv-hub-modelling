@@ -41,9 +41,9 @@ Freed cores go to the waiting job of highest priority, in one order:
    quick hand-offs that unblock other work (`HANDOFF_PRIORITY`): the
    copies of the batches it reads into the run, and a checkpoint's
    verification and release, which its BDBV check needs;
-2. the simulation batches the next segment reads
-   (`NEXT_BATCH_PRIORITY`, `Training.next_seeds`), so the trainer never
-   waits for them;
+2. the simulation batches the segments still to train read
+   (`NEXT_BATCH_PRIORITY`, `Training.next_seeds`), earliest seed first,
+   so the trainer never waits for them;
 3. the held-out evaluation (`EVALUATION_PRIORITY`): step 0, each
    checkpoint's held-out losses, 7-day check and validation forecasts,
    newest checkpoint first, so the dashboard's validation loss never
@@ -59,6 +59,14 @@ Freed cores go to the waiting job of highest priority, in one order:
 
 Each band's jobs take its base plus a fraction below two, so the bands
 never overlap. Other jobs take Snakemake's default, 0.
+
+A freed core or freed memory goes to the highest band that fits, so
+priority alone would let a small side job take memory a batch cannot
+yet use. While a batch the trainers read is still to simulate, the side
+jobs other than the batches therefore share the side memory less a
+batch's for each simulation slot (`machine.other_mem`). Where the
+executor brings its own resources (Slurm, or a profile of its own) no
+pool is set and the claim changes nothing.
 
 Training has the GPU. A checkpoint's held-out evaluation and 7-day
 check run on the forecasting device while every GPU has a run to train,
@@ -147,8 +155,9 @@ Below the trainer, above every other job. A release never waits for the
 held-out evaluation (`EVALUATION_PRIORITY`)."""
 
 NEXT_BATCH_PRIORITY = 70
-"""The simulation batches the next segment reads: below the hand-offs,
-above the held-out evaluation, so the trainer never waits for them."""
+"""The simulation batches the segments still to train read: below the
+hand-offs, above the held-out evaluation, so the trainer never waits for
+them."""
 
 EVALUATION_PRIORITY = 50
 """The offloaded held-out evaluation (rules/evaluate.smk,
@@ -168,7 +177,7 @@ batches, newer checkpoints a fraction higher."""
 BATCH_PRIORITY = 15
 """A simulation batch's job priority, below one above it
 (`segments.batch_priority`), under every checkpoint's scoring, unless
-the next segment reads it (`NEXT_BATCH_PRIORITY`)."""
+a segment still to train reads it (`NEXT_BATCH_PRIORITY`)."""
 
 
 def scoring_forecast(
@@ -685,6 +694,9 @@ def _profile_args(
     total = {k: sum(b[k] for b in budgets.values()) for k in keys}
     # A trainer's memory kept for each pooled GPU (`machine.side_mem`).
     side = machine.side_mem(cfg, total["mem_mb"], total["gpu"])
+    slots = machine.sim_slots(cfg)
+    # A batch's memory kept for each simulation slot (`machine.other_mem`).
+    other = machine.other_mem(side, slots)
     sets = [
         f"{rule}:gpu_{worker}=1"
         for group, worker in groups(cfg, list(found)).items()
@@ -701,6 +713,7 @@ def _profile_args(
         "--resources",
         f"mem_mb={total['mem_mb']}",
         *([f"{machine.SIDE_MEM}={side}"] if side else []),
+        *([f"{machine.OTHER_MEM}={other}"] if other else []),
         f"gpu={total['gpu']}",
         *(f"gpu_{n}={b['gpu']}" for n, b in budgets.items()),
         *machine.slot_resources(cfg),

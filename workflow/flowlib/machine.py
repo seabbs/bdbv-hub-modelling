@@ -270,24 +270,56 @@ def side_mem(cfg: Mapping[str, str], mem_mb: int, slots: int) -> int | None:
     return mem_mb - kept
 
 
-def share_side_memory(rules: Iterable[object]) -> None:
+BATCH_MB = 5500
+"""The memory (MB) a simulation batch claims (rule simulate_batch)."""
+
+OTHER_MEM = "other_mem_mb"
+"""The memory resource the side jobs other than the simulation batches
+share (`other_mem`)."""
+
+
+def sim_slots(cfg: Mapping[str, str]) -> int:
+    """Return the simulation batches run at once (`SIM_SLOTS`, default 2)."""
+    return int(cfg.get("SIM_SLOTS") or 2)
+
+
+def other_mem(side: int | None, slots: int) -> int | None:
+    """Return `side` less `BATCH_MB` for each of `slots`, or None.
+
+    The memory the side jobs other than the batches share (why:
+    flowlib.compute). None with no side memory or none left.
+    """
+    left = None if side is None else side - slots * BATCH_MB
+    return left if left is not None and left >= 1 else None
+
+
+def share_side_memory(
+    rules: Iterable[object], reserve: bool = False, above: float | None = None
+) -> None:
     """Have each rule's jobs claim their `mem_mb` of `SIDE_MEM` too.
 
     Called on `workflow.rules` once every rule is defined. A rule that
-    sets `SIDE_MEM` itself (the trainer, 0) keeps its own. Where no
-    `SIDE_MEM` pool is given (Slurm, or nothing trains) the claim is
-    unbounded and changes nothing.
+    sets `SIDE_MEM` itself (the trainer, 0) keeps its own. With no pool
+    given (Slurm) the claim changes nothing.
+
+    With `reserve`, each also claims it of `OTHER_MEM`, except rules that
+    set it (the batches, 0) or whose fixed priority is `above` or higher.
     """
     for rule in rules:
         res = rule.resources  # type: ignore[attr-defined]
-        if SIDE_MEM not in res and "mem_mb" in res:
-            res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
+        if SIDE_MEM in res or "mem_mb" not in res:
+            continue
+        res[SIDE_MEM] = res["mem_mb"].with_name(SIDE_MEM)
+        prio = rule.priority  # type: ignore[attr-defined]
+        ahead = above is not None and not callable(prio) and prio >= above
+        if reserve and OTHER_MEM not in res and not ahead:
+            res[OTHER_MEM] = res["mem_mb"].with_name(OTHER_MEM)
 
 
 def slot_resources(cfg: Mapping[str, str]) -> list[str]:
     """Return `sim_slots` and `synth_slots` (SIM_SLOTS, SYNTH_SLOTS; 2)."""
     return [
-        f"sim_slots={cfg.get('SIM_SLOTS') or 2}",
+        f"sim_slots={sim_slots(cfg)}",
         f"synth_slots={cfg.get('SYNTH_SLOTS') or 2}",
     ]
 
@@ -307,11 +339,14 @@ def args(
     batch from another host be waited for at a time. Every job but the
     trainer, which claims none, takes its threads of `side_cores`
     (`side_cores`), at most all of them, and its memory of `side_mem_mb`
-    (`side_mem`, `share_side_memory`).
+    (`side_mem`, `share_side_memory`); every one but the batches also of
+    `other_mem_mb` (`other_mem`).
     """
     got = budget(cfg, cores, total_mb)
     side = side_cores(cfg, got["cores"], path)
     mem = side_mem(cfg, got["mem_mb"], gpu_slots(cfg, path))
+    slots = sim_slots(cfg)
+    other = other_mem(mem, slots)
     return [
         "--cores",
         str(got["cores"]),
@@ -322,6 +357,7 @@ def args(
         *([f"side_cores={side}"] if side else []),
         f"mem_mb={got['mem_mb']}",
         *([f"{SIDE_MEM}={mem}"] if mem else []),
+        *([f"{OTHER_MEM}={other}"] if other else []),
         f"gpu={gpu_slots(cfg, path)}",
         *slot_resources(cfg),
         "awaiting=1",

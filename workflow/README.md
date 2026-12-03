@@ -310,12 +310,15 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   Rounds 9 to 32 belong to earlier grids (`retired_rounds`) and are never simulated again.
   When the grid changes, its rounds join `retired_rounds` and it takes new ones.
 - `fetch_batch`: a batch into `<ROOT>/runs/<run>/sims/`.
-  It is hard linked from local rounds, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
+  It is a relative symbolic link to local rounds, so the runs share one copy, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).
   A segment is planned only once its batches are listed, and nothing trains before the whole validation round is listed.
 - `train_segment`: one segment on the GPU.
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
   A finished checkpoint is never retrained.
+  Its cut blocks are kept in `<ROOT>/blocks/` (`--block-store`), compressed and keyed by everything the cut depends on.
+  Runs that cut the same simulations with the same settings and code cut each held-out set and chunk once.
+  A run's `train/held-out-blocks.pkl` links there.
 - `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): held-out losses, with `finetune.eval: offload`.
   - The trainer only trains and saves an adapter snapshot at step 0.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
@@ -349,6 +352,9 @@ The trainer claims `finetune.cut_workers` plus one cores.
 Every other job takes its threads from `side_cores`, the budget less `TRAINER_CORES` for each GPU slot.
 Every other job also takes its memory from `side_mem_mb`, the budget less the most any segment under `ROOT` has used (`flowlib.memory.trainer_mb`).
 So the next segment starts as soon as the one before is saved, never after other jobs.
+The batches every segment still to train reads rank above every job but the trainer and its hand-offs (`flowlib.compute.NEXT_BATCH_PRIORITY`).
+While one of them is still to simulate, the other side jobs also take their memory from `other_mem_mb`, the side memory less a batch's for each of `SIM_SLOTS`.
+So a batch never waits for side jobs that hold memory for hours.
 
 </details>
 

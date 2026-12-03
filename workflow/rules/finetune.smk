@@ -46,16 +46,18 @@ rule fetch_batch:
         src_settings=lambda wc, input: input.get("settings", ""),
         there=lambda wc: hosts._at(REMOTE, f"{REMOTE_ROUNDS}/r{round_of(wc.seed)}/sims"),
     shell:
-        # A copy where the rounds are on this machine (not a hard link:
-        # Snakemake touches outputs one at a time, which through a link
-        # moves the inputs' times too and can leave the counts older than
-        # the settings input), a copy from the rounds host, else the
-        # batch's assets of its round's release.
+        # A relative symbolic link where the rounds are on this machine,
+        # so every run reads the round's one copy and the links survive
+        # moving ROOT (not a hard link: Snakemake touches outputs one at a
+        # time, which through a hard link moves the inputs' times too and
+        # can leave the counts older than the settings input, while
+        # through a symbolic link it moves only the link's), a copy from
+        # the rounds host, else the batch's assets of its round's release.
         """
         exec >{log} 2>&1
         if [ "{params.source}" = local ]; then
-            cp {params.src} {output.counts}
-            cp {params.src_settings} {output.settings}
+            ln -sfr {params.src} {output.counts}
+            ln -sfr {params.src_settings} {output.settings}
         elif [ "{params.source}" = remote ]; then
             rsync -a {params.there}/counts-{wildcards.seed}.csv.gz \
                 {params.there}/settings-{wildcards.seed}.csv {params.sims}/
@@ -118,6 +120,7 @@ rule train_segment:
         held=lambda wc: held_range(wc.run),
         prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
         blocks=lambda wc: run_of(wc).ft["cuts"] * run_of(wc).ft["draws"],
+        cuts=lambda wc: run_of(wc).ft["cuts"],
         sources=lambda wc: " ".join(run_of(wc).ft["sources"]),
         options=lambda wc: runs.trainer_options(run_of(wc)),
         device=machine.device(LOCAL),
@@ -149,6 +152,8 @@ rule train_segment:
         note=ft("note"),
         chunk=ft("chunk"),
         cut_workers=lambda wc, threads: max(1, threads - 1),
+        # Cut blocks shared by the runs (finetune.blockstore).
+        block_store=BLOCK_STORE,
         eval_every=ft("eval_every"),
         by_source_every=ft("by_source_every"),
         eval_mode=ft("eval"),
@@ -169,6 +174,7 @@ rule train_segment:
             --holdout {params.holdout} --outbreaks {params.outbreaks} \
             --prefixes {params.prefixes} \
             --blocks-per-simulation {params.blocks} \
+            --cuts {params.cuts} \
             --draws-per-simulation {params.draws} \
             --subset-seed {params.subset_seed} \
             --learning-rate {params.learning_rate} \
@@ -176,6 +182,7 @@ rule train_segment:
             --univariate-share {params.univariate_share} \
             --note "{params.note}" --chunk {params.chunk} \
             --cut-workers {params.cut_workers} \
+            --block-store {params.block_store} \
             --eval-every {params.eval_every} \
             --by-source-every {params.by_source_every} \
             --eval {params.eval_mode} \

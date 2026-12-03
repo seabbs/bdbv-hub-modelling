@@ -250,7 +250,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
 
 - **Training blocks.**
-  - We cut up to 32 training blocks of different sizes from each simulated outbreak.
+  - We cut up to 48 training blocks of different sizes from each simulated outbreak.
   - We varied the blocks so that during fine-tuning the model sees a range of different reporting formats found in real surveillance data.
   - Blocks can be daily, 3-day or weekly.
   - Daily blocks can also have an extra series per place, with its weekly or 3-day totals or its rolling 7-day or 3-day sums (@fig-pipeline B).

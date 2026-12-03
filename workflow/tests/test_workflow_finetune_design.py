@@ -1,4 +1,4 @@
-"""The workflow's fine-tune settings: 8,000 simulations with 32 cuts each."""
+"""The workflow's fine-tune settings: 8,000 simulations with 48 cuts each."""
 
 import shlex
 import subprocess
@@ -16,12 +16,12 @@ DESIGN = {
     "outbreaks": 8000,
     # The checkpoints, then the end.
     "prefixes": [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000],
-    "note": "8,000 simulations, 32 cuts",
+    "note": "8,000 simulations, 48 cuts",
     # The whole horizon, to four weeks ahead.
     "loss_horizon_days": None,
     "quiet_min_cases": 10,
     "draws": 1,
-    "cuts": 32,
+    "cuts": 48,
     "learning_rate": 1e-5,
     "bias_lr": 1e-3,
     "series_bias": True,
@@ -168,6 +168,7 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.quiet_min_cases == 10
     assert args.draws_per_simulation == 1
     assert args.blocks_per_simulation == DESIGN["cuts"]
+    assert args.cuts == DESIGN["cuts"]
     assert args.subset_seed == 1
     assert args.learning_rate == 1e-5
     assert args.series_bias
