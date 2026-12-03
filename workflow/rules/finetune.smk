@@ -118,6 +118,7 @@ rule train_segment:
         held=lambda wc: held_range(wc.run),
         prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
         blocks=lambda wc: run_of(wc).ft["cuts"] * run_of(wc).ft["draws"],
+        cuts=lambda wc: run_of(wc).ft["cuts"],
         sources=lambda wc: " ".join(run_of(wc).ft["sources"]),
         options=lambda wc: runs.trainer_options(run_of(wc)),
         device=machine.device(LOCAL),
@@ -169,6 +170,7 @@ rule train_segment:
             --holdout {params.holdout} --outbreaks {params.outbreaks} \
             --prefixes {params.prefixes} \
             --blocks-per-simulation {params.blocks} \
+            --cuts {params.cuts} \
             --draws-per-simulation {params.draws} \
             --subset-seed {params.subset_seed} \
             --learning-rate {params.learning_rate} \

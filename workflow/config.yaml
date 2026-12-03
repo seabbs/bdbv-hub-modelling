@@ -82,7 +82,7 @@ finetune:
   # cut-offs, the learning rate falling linearly to zero over the
   # `outbreaks` simulations, and the series bias at its own rate `bias_lr`.
   draws: 1
-  cuts: 32
+  cuts: 48
   subset_seed: 1
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
@@ -169,7 +169,7 @@ finetune:
   # checkpoint n<N>.
   data: simulations
   # Part of the settings hash: changing it changes every checkpoint's hash.
-  note: 8,000 simulations, 32 cuts
+  note: 8,000 simulations, 48 cuts
   # The checkpoint checked against zero-shot on the held-out simulations.
   check_at: 800
 
