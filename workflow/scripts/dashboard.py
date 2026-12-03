@@ -15,11 +15,13 @@ ends when that process does: a workflow run serves it so
 (flowlib.dashboard.serve). `--every` sets the seconds between rebuilds
 (`dashboard.refresh_every` in the config by default).
 
-`--snapshot DIR` writes both dashboards once as files, to open where the
-server cannot run: `DIR/index.html`, the fine-tuning page, and
-`DIR/sims/`, the simulations page with its sources and indexes. Serve
-the folder with any static server (`python3 -m http.server -d DIR`); a
-single simulation's detail needs the live server.
+`--snapshot DIR` writes both dashboards as files instead of serving
+them: `DIR/index.html`, the fine-tuning page, and `DIR/sims/`, the
+simulations page with its sources and indexes; with `--every`, again
+every that many seconds, each swapped in whole. Serve the folder with any
+static server (`python3 -m http.server -d DIR`, or
+`task workflow:dashboard-remote` from a laptop); a single simulation's
+detail needs the live server.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import argparse
 import gzip
 import hashlib
 import os
+import shutil
 import sys
 import threading
 import time
@@ -392,6 +395,24 @@ def write_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
     print("wrote", folder)
 
 
+def swap_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
+    """Write the snapshot beside `out`, then swap it in whole.
+
+    A copy taken meanwhile (rsync) sees the old snapshot or the new one.
+    """
+    new, old = (
+        out.with_name(out.name + ".new"),
+        out.with_name(out.name + ".old"),
+    )
+    for gone in (new, old):
+        shutil.rmtree(gone, ignore_errors=True)
+    write_snapshot(ctx, index, new)
+    if out.exists():
+        out.rename(old)
+    new.rename(out)
+    shutil.rmtree(old, ignore_errors=True)
+
+
 def listen(
     host: str, port: int, handler_class: type[BaseHTTPRequestHandler]
 ) -> ThreadingHTTPServer:
@@ -499,8 +520,19 @@ def main() -> None:
         write_once(ctx, a.once)
         return
     if a.snapshot:
-        write_snapshot(ctx, sims_index(config, local), a.snapshot)
-        return
+        if a.while_pid:
+            end_with(a.while_pid)
+        index = sims_index(config, local)
+        while True:
+            if a.run:
+                swap_snapshot(ctx, index, a.snapshot)
+            else:
+                # A new run under ROOT shows in the next snapshot.
+                fresh = context.build(config, local, refs=a.ref, once=True)
+                swap_snapshot(fresh, index, a.snapshot)
+            if not a.every:
+                return
+            time.sleep(a.every)
     # The page and nowcasts are rebuilt in the background, so no request
     # waits on a build.
     if a.while_pid:

@@ -180,12 +180,17 @@ def ensure(
 
 
 CLUSTER_EVERY = 600
-"""Seconds between the dashboard's rebuilds on a cluster's login node."""
+"""Seconds between the dashboard snapshots a cluster run writes."""
 
 
 def on_cluster(local: Mapping[str, str]) -> bool:
-    """Return whether the run starts on a cluster's shared login node."""
+    """Return whether the run is on a Slurm cluster."""
     return (local.get("COMPUTE") or "single") == "slurm"
+
+
+def snapshot_dir(local: Mapping[str, str]) -> Path:
+    """Return where a cluster run writes the dashboards' snapshot."""
+    return root(local) / "reports" / "dashboard-snapshot"
 
 
 def command(
@@ -194,11 +199,12 @@ def command(
     driver: int,
     runs: Sequence[str] = (),
 ) -> list[str]:
-    """Return the dashboard server's command line.
+    """Return the dashboard's command line.
 
-    On a cluster (`on_cluster`) the login node is shared: the server runs
-    at the lowest priority (`nice -n 19`) and rebuilds every
-    `CLUSTER_EVERY` seconds at most often.
+    On a cluster (`on_cluster`) it serves nothing: at the lowest priority
+    (`nice -n 19`) it writes both dashboards as files every
+    `CLUSTER_EVERY` seconds (`snapshot_dir`), which a laptop copies and
+    serves (`task workflow:dashboard-remote`).
     """
     argv = [
         sys.executable,
@@ -208,5 +214,9 @@ def command(
         *(a for run in runs for a in ("--run", run)),
     ]
     if on_cluster(local):
-        argv = ["nice", "-n", "19", *argv, "--every", str(CLUSTER_EVERY)]
+        argv = [
+            "nice", "-n", "19", *argv,
+            "--snapshot", str(snapshot_dir(local)),
+            "--every", str(CLUSTER_EVERY),
+        ]  # fmt: skip
     return argv
