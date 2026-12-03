@@ -118,7 +118,7 @@ def share_panels(sources: dict[str, pd.DataFrame], out: Path) -> None:
         np.arange(len(phases)) + centre,
         [p.removeprefix("phase_") for p in phases],
     )
-    b.set_title("Phase at the weekly cut-offs (mean share)")
+    b.set_title("Phase at the daily cut-offs (mean share)")
     for ax in (a, b):
         ax.grid(axis="y", alpha=0.2)
         ax.spines[["top", "right"]].set_visible(False)
