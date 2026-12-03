@@ -1,7 +1,9 @@
 """Serve the fine-tuning and simulations dashboards, or write one once.
 
     dashboard.py [--run NAME ...] [--ref SPEC ...] [--while-pid PID]
+                 [--every SECONDS]
     dashboard.py --once FILE [--run NAME ...]
+    dashboard.py --snapshot DIR [--run NAME ...]
 
 The runs are the workflow's (`runs` in workflow/config.yaml), or those
 `--run` names; references come from its `dashboard` section and `--ref`
@@ -10,7 +12,14 @@ The runs are the workflow's (`runs` in workflow/config.yaml), or those
 the runs under `DASHBOARD_ROOT` (default `ROOT`) at `/` and their
 simulations at `/sims/` (flowlib.dashboard.sims). With `--while-pid` it
 ends when that process does: a workflow run serves it so
-(flowlib.dashboard.serve).
+(flowlib.dashboard.serve). `--every` sets the seconds between rebuilds
+(`dashboard.refresh_every` in the config by default).
+
+`--snapshot DIR` writes both dashboards once as files, to open where the
+server cannot run: `DIR/index.html`, the fine-tuning page, and
+`DIR/sims/`, the simulations page with its sources and indexes. Serve
+the folder with any static server (`python3 -m http.server -d DIR`); a
+single simulation's detail needs the live server.
 """
 
 from __future__ import annotations
@@ -60,6 +69,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--ref", action="append", default=[], metavar="SPEC")
     p.add_argument("--config", type=Path, default=CONFIG)
     p.add_argument("--while-pid", type=int, metavar="PID")
+    p.add_argument("--every", type=float, metavar="SECONDS")
+    p.add_argument("--snapshot", type=Path, metavar="DIR")
     return p
 
 
@@ -359,6 +370,42 @@ def write_once(ctx: page.Context, out: Path) -> None:
     print("wrote", out)
 
 
+def write_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
+    """Write both dashboards once as files under `out`.
+
+    The fine-tuning page (`index.html`, all its parts in one file) and the
+    simulations page with the answers it reads (`sims/`): its sources, the
+    reference delays and each source's index, at the paths the server
+    answers, so a static server shows them.
+    """
+    write_once(ctx, out / "index.html")
+    index.refresh()
+    folder = out / "sims"
+    (folder / "index").mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text(sims.page())
+    (folder / "sources.json").write_text(page._json(index.listing()))
+    (folder / "reference.json").write_text(page._json(index.reference()))
+    for source in index.sources():
+        body = index.encoded_data(source)
+        if body is not None:
+            (folder / "index" / f"{source}.json").write_bytes(body)
+    print("wrote", folder)
+
+
+def listen(
+    host: str, port: int, handler_class: type[BaseHTTPRequestHandler]
+) -> ThreadingHTTPServer:
+    """Return the server on `host:port`, or exit naming the fix if taken."""
+    try:
+        return ThreadingHTTPServer((host, port), handler_class)
+    except OSError as err:
+        raise SystemExit(
+            f"cannot serve on {host}:{port} ({err.strerror}): another "
+            "process holds the port. Pick a free one and set DASHBOARD_PORT "
+            "(in config/local.env or the environment)."
+        ) from err
+
+
 def hidden_rounds(config: dict) -> set[int]:
     """Return the rounds the dashboard never shows: the grid's test round.
 
@@ -366,6 +413,19 @@ def hidden_rounds(config: dict) -> set[int]:
     """
     test = (config.get("grid_rounds") or {}).get("test_round")
     return set() if test is None else {int(test)}
+
+
+def sims_index(config: dict, local: dict[str, str]) -> sims.Index:
+    """Return the simulations' index under DASHBOARD_ROOT, not built yet."""
+    grid = CHECKOUT / config["simulate"]["grid_file"]
+    root = serve.root(local)
+    return sims.Index(
+        root,
+        root / "dashboard" / "sims",
+        sims.layers(grid),
+        hidden_rounds(config),
+        sims.notes(grid),
+    )
 
 
 def simulations(
@@ -378,16 +438,7 @@ def simulations(
     the workflow simulates (`simulate.grid_file`). The grid's test round
     is never listed (`hidden_rounds`).
     """
-    grid = CHECKOUT / config["simulate"]["grid_file"]
-    layer_of = sims.layers(grid)
-    root = serve.root(local)
-    index = sims.Index(
-        root,
-        root / "dashboard" / "sims",
-        layer_of,
-        hidden_rounds(config),
-        sims.notes(grid),
-    )
+    index = sims_index(config, local)
 
     def loop() -> None:
         while True:
@@ -398,7 +449,7 @@ def simulations(
             time.sleep(every)
 
     threading.Thread(target=loop, daemon=True).start()
-    return index, layer_of
+    return index, index.layer_of
 
 
 def watch_alerts(pages: Pages, local: dict[str, str], every: float) -> None:
@@ -442,11 +493,13 @@ def main() -> None:
     config = read_config(a.config)
     localconfig.check()
     local = localconfig.read()
-    ctx = context.build(
-        config, local, runs=a.run, refs=a.ref, once=bool(a.once)
-    )
+    once = bool(a.once or a.snapshot)
+    ctx = context.build(config, local, runs=a.run, refs=a.ref, once=once)
     if a.once:
         write_once(ctx, a.once)
+        return
+    if a.snapshot:
+        write_snapshot(ctx, sims_index(config, local), a.snapshot)
         return
     # The page and nowcasts are rebuilt in the background, so no request
     # waits on a build.
@@ -457,13 +510,14 @@ def main() -> None:
         ctx,
         None if a.run else lambda: context.build(config, local, refs=a.ref),
     )
-    every = float(config["dashboard"]["refresh_every"])
+    every = a.every or float(config["dashboard"]["refresh_every"])
+    host, port = address(local)
+    # Taken before the first build, so a port in use fails at once.
+    server = listen(host, port, _Sending)
     pages.start(every)
     watch_alerts(pages, local, every)
-    host, port = address(local)
-    server = ThreadingHTTPServer(
-        (host, port),
-        handler(ctx, pages, simulations(config, local, every)),
+    server.RequestHandlerClass = handler(
+        ctx, pages, simulations(config, local, every)
     )
     print(f"http://{host}:{port}/", flush=True)
     server.serve_forever()

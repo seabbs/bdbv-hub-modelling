@@ -140,9 +140,10 @@ def ensure_monitor(
     if old and serving(old, script):
         return old
     db = Path(local["ROOT"]).expanduser() / "monitor" / "panoptes.db"
+    nice = ["nice", "-n", "19"] if on_cluster(local) else []
     return _start(
         path,
-        [sys.executable, str(script)],
+        [*nice, sys.executable, str(script)],
         {"PANOPTES_DB_URL": f"sqlite:///{db}"},
     )
 
@@ -175,14 +176,37 @@ def ensure(
     old = _recorded(path)
     if old and serving(old, script):
         return old
-    return _start(
-        path,
-        [
-            sys.executable,
-            str(script),
-            "--while-pid",
-            str(driver),
-            *(a for run in runs for a in ("--run", run)),
-        ],
-        None,
-    )
+    return _start(path, command(local, script, driver, runs), None)
+
+
+CLUSTER_EVERY = 600
+"""Seconds between the dashboard's rebuilds on a cluster's login node."""
+
+
+def on_cluster(local: Mapping[str, str]) -> bool:
+    """Return whether the run starts on a cluster's shared login node."""
+    return (local.get("COMPUTE") or "single") == "slurm"
+
+
+def command(
+    local: Mapping[str, str],
+    script: Path | str,
+    driver: int,
+    runs: Sequence[str] = (),
+) -> list[str]:
+    """Return the dashboard server's command line.
+
+    On a cluster (`on_cluster`) the login node is shared: the server runs
+    at the lowest priority (`nice -n 19`) and rebuilds every
+    `CLUSTER_EVERY` seconds at most often.
+    """
+    argv = [
+        sys.executable,
+        str(script),
+        "--while-pid",
+        str(driver),
+        *(a for run in runs for a in ("--run", run)),
+    ]
+    if on_cluster(local):
+        argv = ["nice", "-n", "19", *argv, "--every", str(CLUSTER_EVERY)]
+    return argv
