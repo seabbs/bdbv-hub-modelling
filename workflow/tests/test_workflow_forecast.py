@@ -175,7 +175,8 @@ def test_the_validation_forecasts_run_in_shards_then_a_gather():
         assert "benchmark:" in text, name
     for name in VALIDATION_GATHER_RULES:
         text = _rule_text(name)
-        assert "gather_synthetic.py {output} {input.shards}" in text, name
+        assert "scripts/gather_synthetic.py" in text, name
+        assert "{output} {input.shards}" in text, name
         assert "priority: evaluation_priority" in text, name
         assert "threads: 1" in text, name
         assert "gpu=" not in text, name

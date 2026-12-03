@@ -177,6 +177,7 @@ OPTIONAL = (
     "RUN",
     "SCORE_DATES",
     "SCORE_WORKERS",
+    "VALIDATION_SHARDS",
 )
 """Settings read where set, with no default (`RUN` only to refuse it)."""
 

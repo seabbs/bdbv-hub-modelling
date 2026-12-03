@@ -3,6 +3,7 @@
 # from config/local.env (flowlib.localconfig).
 
 import functools
+import hashlib
 import json
 import shlex
 import tomllib
@@ -238,11 +239,78 @@ def validation_scored_seeds(run):
 
 def validation_sims(wc):
     """The run's batches of those seeds (rule fetch_batch)."""
+    return run_validation_sims(wc.run)
+
+
+def run_validation_sims(run):
+    """Run `run`'s batches of its scored validation seeds."""
     return [
-        f"{RUNS[wc.run].dir}/sims/{kind}-{seed}.{ext}"
-        for seed in validation_scored_seeds(wc.run)
+        f"{RUNS[run].dir}/sims/{kind}-{seed}.{ext}"
+        for seed in validation_scored_seeds(run)
         for kind, ext in (("counts", "csv.gz"), ("settings", "csv"))
     ]
+
+
+# The jobs each validation forecast (a checkpoint's, zero-shot's) is
+# made in (`score.validation.shards`, VALIDATION_SHARDS), and a shard's
+# least memory: one runner process with Chronos-2 and every scored
+# seed's counts, however few its outbreaks.
+VALIDATION_SHARDS = SCORING.validation_shards
+VALIDATION_MEMORY = 3072
+# Their join streams the shards' rows: one small process.
+VALIDATION_GATHER_MEMORY = 1024
+# Zero-shot Chronos-2 on the validation simulations is the same for
+# every run scored on them, so it is made once for them all, outside the
+# runs' folders, keyed by what it forecasts (`zero_shot_key`).
+ZERO_SHOT_DIR = f"{Path(RUNS_DIR).parent}/validation-synthetic"
+ZERO_SHOT = f"{ZERO_SHOT_DIR}/zero-shot-{{key}}"
+ZERO_SHOT_MODEL = "foundation_zeroshot"
+
+
+def zero_shot_key(run):
+    """The key of zero-shot's forecasts of run `run`'s validation
+    simulations: its scored seeds, outbreaks, draws and model."""
+    what = {
+        "seeds": validation_scored_seeds(run),
+        "outbreaks": VALIDATION["outbreaks"],
+        "samples": VALIDATION["samples"],
+        "model": ZERO_SHOT_MODEL,
+    }
+    text = json.dumps(what, sort_keys=True).encode()
+    return hashlib.sha256(text).hexdigest()[:12]
+
+
+def zero_shot_run(key):
+    """The run whose simulations zero-shot `key` reads: the first trained
+    run on them (`trained_runs`), else the first other simulated run.
+    The runs' batches are the same rounds' (rule fetch_batch)."""
+    for run in dict.fromkeys([*trained_runs(), *RUNS]):
+        if not RUNS[run].real and zero_shot_key(run) == key:
+            return run
+    raise ValueError(f"No simulated run is scored on zero-shot {key}.")
+
+
+def zero_shot(run):
+    """Zero-shot's forecasts of run `run`'s validation simulations."""
+    return f"{ZERO_SHOT.format(key=zero_shot_key(run))}/zero-shot.csv.gz"
+
+
+def synthetic_shards(folder):
+    """The runner's shard forecasts in `folder`, `VALIDATION_SHARDS` of
+    them (rules validation_synthetic_shard, _base_shard)."""
+    return [f"{folder}/{k}.csv.gz" for k in range(VALIDATION_SHARDS)]
+
+
+def synthetic_outputs(forecasts):
+    """The runner's forecasts `forecasts` and the files beside them
+    (paperdata.synthetic.outputs, timings_file)."""
+    stem = forecasts.removesuffix(".csv.gz")
+    return {
+        "forecasts": forecasts,
+        "observations": f"{stem}-observations.csv",
+        "factors": f"{stem}-factors.csv",
+        "timings": f"{stem}-timings.csv",
+    }
 
 
 def synthetic_device(device):

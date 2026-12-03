@@ -15,10 +15,13 @@ outputs of runs over shards of the outbreaks into one run's.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import csv
+import gzip
+import heapq
+from collections.abc import Iterator, Sequence
+from operator import itemgetter
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from paperpipe.config import seed_of
@@ -61,36 +64,55 @@ def write(
     timings.to_csv(timings_file(forecasts), index=False)
 
 
-def _read(path: Path) -> pd.DataFrame:
-    """Return a runner file as written; a file of no columns is empty."""
-    try:
-        return pd.read_csv(path, low_memory=False)
-    except pd.errors.EmptyDataError:
-        return pd.DataFrame()
+def _rows(path: Path) -> Iterator[list[str]]:
+    """Yield a runner file's rows as written, its header first."""
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", newline="") as f:
+        yield from csv.reader(f)
 
 
-def _joined(frames: list[pd.DataFrame], key: str) -> pd.DataFrame:
-    """Return the frames joined, in their outbreaks' order.
+def _keyed(
+    rows: Iterator[list[str]], at: int, location: bool
+) -> Iterator[tuple[str, list[str]]]:
+    """Yield each row with its outbreak, column `at` (of a `location`)."""
+    for row in rows:
+        yield (row[at].split("_", 1)[0] if location else row[at]), row
 
-    Each frame's rows keep their order within an outbreak. `key` is
+
+def _merge(files: Sequence[Path], key: str, out: Path) -> None:
+    """Write the files' rows to `out` in their outbreaks' order.
+
+    Each file holds its outbreaks in order, and an outbreak in one file
+    alone, so merging them by outbreak gives each outbreak's rows as its
+    file has them. The rows are copied as text: the runner writes each
+    value of a row the same whatever rows are beside it. `key` is
     `outbreak`, or `location`, whose outbreak is before its first `_`.
+    A file of no columns (a shard of no outbreaks) adds nothing.
     """
-    rows = [f for f in frames if not f.empty]
-    if not rows:
-        return next((f for f in frames if len(f.columns)), frames[0])
-    out = pd.concat(rows, ignore_index=True)
-    outbreak = out[key].astype(str)
-    if key == "location":
-        outbreak = outbreak.str.split("_", n=1).str[0]
-    order = np.argsort(outbreak.to_numpy(), kind="stable")
-    return out.iloc[order].reset_index(drop=True)
+    streams, header = [], None
+    for path in files:
+        rows = _rows(path)
+        head = next(rows, [""])
+        if head in ([], [""]):
+            continue
+        if header is not None and head != header:
+            raise ValueError(f"{path} has columns {head}, not {header}.")
+        header = head
+        streams.append(_keyed(rows, head.index(key), key == "location"))
+    opener = gzip.open if out.suffix == ".gz" else open
+    with opener(out, "wt", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        if header is not None:
+            writer.writerow(header)
+        for _, row in heapq.merge(*streams, key=itemgetter(0)):
+            writer.writerow(row)
 
 
 def gather(shards: Sequence[str | Path], out: str | Path) -> None:
     """Join the runner's outputs over shards of the outbreaks into `out`.
 
     The runner forecasts each outbreak on its own and writes them in
-    order, so the joined rows, ordered by outbreak, are a whole run's,
+    order, so the shards' rows, merged by outbreak, are a whole run's,
     and so are the files beside them.
 
     Parameters
@@ -100,12 +122,13 @@ def gather(shards: Sequence[str | Path], out: str | Path) -> None:
     out : path
         The joined forecasts; its files go beside it (`outputs`).
     """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
     files = [[*outputs(s), timings_file(s)] for s in shards]
+    targets = [*outputs(out), timings_file(out)]
     keys = ("location", "location", "location", "outbreak")
-    joined = [
-        _joined([_read(f[i]) for f in files], key) for i, key in enumerate(keys)
-    ]
-    write(out, *joined)
+    for i, (key, target) in enumerate(zip(keys, targets, strict=True)):
+        _merge([f[i] for f in files], key, target)
 
 
 def missing(forecasts: str | Path) -> str | None:

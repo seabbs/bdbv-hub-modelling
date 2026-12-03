@@ -276,6 +276,14 @@ class Scoring:
         self.eval_shards = int(
             local.get("EVAL_SHARDS") or self.sc["eval_shards"]
         )
+        # The shards the validation forecasts are made in (a checkpoint's,
+        # zero-shot's): the machine's `VALIDATION_SHARDS`, else the
+        # config's `score.validation.shards`; at most one an outbreak.
+        validation = self.sc["validation"]
+        self.validation_shards = min(
+            int(local.get("VALIDATION_SHARDS") or validation["shards"]),
+            int(validation["outbreaks"]),
+        )
         # A checkpoint's scoring takes a GPU no run trains on, if any.
         gpus = self._gpus()
         training = len(training.still_training()) if gpus else 0
