@@ -66,7 +66,7 @@ def test_each_simulation_is_cut_as_its_own_task(tmp_path, monkeypatch):
 
     monkeypatch.setattr(fs, "_cut_part", part)
     ids = [f"33301-{i:04d}" for i in range(7)]
-    futures = fs.submit_cut(None, tmp_path, ids, 1, 48, 3)
+    futures = fs.submit_cut(None, tmp_path, ids, 1, 48)
     assert calls == [[i] for i in ids]
     pairs, _ = fs._join(futures)
     assert [p[0] for p in pairs] == ids
