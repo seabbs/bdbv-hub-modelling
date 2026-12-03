@@ -30,5 +30,5 @@ test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_d
 "nowcastfoundation.forecaster:_remember_quantiles" = ["", "65d610155467d116"]
 "nowcastfoundation.forecaster:_whole_patches" = ["", "e9d3f618dd667d40"]
 "nowcastfoundation.forecaster:_widened" = ["", "adcf249dfd0aaf2b"]
-"nowcastfoundation.forecaster:_write_quantiles" = ["", "8ebf5fd851e01ebf"]
+"nowcastfoundation.forecaster:_write_quantiles" = ["", "3ad500fb1bd80525"]
 "nowcastfoundation.forecaster:cached_quantiles" = ["", "1d48c45594af8f10"]

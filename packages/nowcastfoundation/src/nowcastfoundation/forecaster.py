@@ -29,6 +29,7 @@ and the fit store stores it as failed.
 from __future__ import annotations
 
 import calendar
+import contextlib
 import datetime as dt
 import hashlib
 import http.client
@@ -1631,7 +1632,8 @@ def _write_quantiles(path: Path, q: np.ndarray) -> None:
         tmp.replace(path)
     except OSError as err:
         log.warning("Chronos-2: quantiles not kept in %s: %s", path.parent, err)
-        tmp.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)

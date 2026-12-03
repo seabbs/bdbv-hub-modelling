@@ -156,6 +156,32 @@ def test_a_torn_entry_is_predicted_again(
     assert third.rows == 0
 
 
+def test_memory_drops_the_least_recently_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pipe = _Pipeline()
+    one = foundation._native(pipe, [_group(1.0)], 3)[0]
+    # Room for about one group: the first is dropped for the second.
+    monkeypatch.setattr(foundation, "QUANTILE_MEMORY", one.nbytes * 7)
+    foundation._native(pipe, [_group(2.0)], 3)
+    assert len(foundation._QUANTILES) == 1
+    foundation._native(pipe, [_group(1.0)], 3)
+    assert pipe.rows == 6
+
+
+def test_a_folder_that_cannot_be_written_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    blocked = tmp_path / "file"
+    blocked.write_text("")
+    monkeypatch.setenv(foundation.QUANTILE_CACHE_ENV, str(blocked))
+    pipe = _Pipeline()
+    want = foundation._native(_Pipeline("other"), [_group(1.0)], 3)[0]
+    got = foundation._native(pipe, [_group(1.0)], 3)[0]
+    np.testing.assert_array_equal(got, want)
+    assert _files(tmp_path) == [blocked]
+
+
 def test_the_entry_is_keyed_by_the_quantile_code(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
