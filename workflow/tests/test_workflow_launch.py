@@ -115,3 +115,48 @@ def test_the_trainer_runs_through_the_launcher():
     block = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
     assert "{params.claim} {params.launch}" in block
     assert "trainer=True" in block
+
+
+def test_the_machine_s_cores_survive_a_side_pin(monkeypatch):
+    # A process pinned to the side cores records every core, so a trainer
+    # it starts still finds the cores kept for it.
+    monkeypatch.setenv("LAUNCH_CPUS", "0,1,2,3,4,5,6,7")
+    assert launch.machine_cpus() == list(range(8))
+    monkeypatch.delenv("LAUNCH_CPUS")
+    assert launch.machine_cpus() == launch.allowed_cpus()
+
+
+def test_side_processes_pin_to_the_unreserved_cores(monkeypatch):
+    pinned = {}
+    monkeypatch.setattr(launch, "machine_cpus", lambda: list(range(16)))
+    monkeypatch.setattr(launch.localconfig, "read", lambda: {"gpu": "1"})
+    monkeypatch.setattr(launch.machine, "gpu_slots", lambda _cfg: 1)
+    monkeypatch.setattr(
+        launch.os, "sched_setaffinity", lambda _p, c: pinned.update(c=c)
+    )
+    monkeypatch.setattr(launch.os, "execvp", lambda *a: pinned.update(cmd=a[1]))
+    monkeypatch.delenv("LAUNCH_CPUS", raising=False)
+    launch.main(["--side", "snakemake", "-n"])
+    assert sorted(pinned["c"]) == list(range(12))
+    assert pinned["cmd"][:3] == [
+        "env",
+        "LAUNCH_CPUS=" + ",".join(str(c) for c in range(16)),
+        "snakemake",
+    ]
+
+
+def test_jobs_other_than_the_trainer_run_at_the_lowest_priority(monkeypatch):
+    niced = []
+    monkeypatch.setattr(launch.os, "nice", lambda n: niced.append(n) or 0)
+    monkeypatch.setattr(launch.os, "getpriority", lambda *_: 10)
+    launch.lowest_priority()
+    assert niced == [9]
+
+
+def test_simulation_batches_run_through_the_launcher():
+    text = (
+        Path(__file__).parents[2] / "workflow/rules/simulate.smk"
+    ).read_text()
+    block = text.split("rule simulate_batch:", 1)[1].split("\nrule ", 1)[0]
+    assert "{params.launch}" in block
+    assert "launch_prefix(" in block
