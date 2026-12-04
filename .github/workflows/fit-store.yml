@@ -230,6 +230,16 @@ jobs:
             ({"renewalbvd": 0, "renewal": 1, "renewalsp": 2}[.model] // 3),
             (.origin | explode | map(-.)))' matrix.json > sorted.json
           mv sorted.json matrix.json
+          # Each fit of a model that loads a fine-tuned checkpoint is
+          # marked, so it caches the checkpoint: the simulation-trained
+          # models (nowcasteval.labels.FINETUNED) and foundation_real.
+          finetuned=$(uv run python -c 'import json
+          from nowcasteval.labels import FINETUNED
+          print(json.dumps([*FINETUNED, "foundation_real"]))')
+          jq -c --argjson f "$finetuned" \
+            '.include |= map(.finetuned = (.model as $m | $f | index($m) != null))' \
+            matrix.json > marked.json
+          mv marked.json matrix.json
           # The walks take minutes, so they are stored first, apart from
           # the fits: the submission waits for them before anything else.
           walks=$(uv run python -c 'import json
@@ -320,7 +330,7 @@ jobs:
       # by its hash, which keys the cache. A missing adapter is stored as
       # failed.
       - name: Cache the fine-tuned checkpoints
-        if: endsWith(matrix.model, '_ft')
+        if: matrix.finetuned
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bdbv-hub-modelling
