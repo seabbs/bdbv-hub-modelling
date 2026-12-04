@@ -349,9 +349,12 @@ def validation(
     in_table = _table_checkpoints(run_folder)
     out = []
     train = run_folder / "train"
-    for where in sorted(train.glob("n*"), key=lambda p: int(p.name[1:] or 0)):
+    folders = [
+        p for p in train.glob("n*") if p.is_dir() and p.name[1:].isdigit()
+    ]
+    for where in sorted(folders, key=lambda p: int(p.name[1:])):
         name = where.name
-        if name in in_table or not name[1:].isdigit():
+        if name in in_table:
             continue
         folder = where / "validation-synthetic-shards"
         pairs = []
