@@ -1,0 +1,399 @@
+"""Partial scores: what a checkpoint's finished shard jobs have written.
+
+Each checkpoint's scores are made in shard jobs, then joined by one job
+(workflow rules/score.smk, ebola.smk, evaluate.smk). The panels show the
+joined result once it exists; until then, what the finished shards have
+written, marked partial with the shards done (`Progress`). Only files
+the shard jobs already write are read; nothing is written.
+
+- German nowcast dates: one file a date in the unit's folder as it goes
+  (`nowcastgermany.checkpoint.germany_unit`); a shard's stamp in
+  `scores/germany-days/shards/`, the unit's when every date is done.
+- Ebola releases: one folder a release, moved into place whole
+  (`bdbvhub.ftcheck.forecast`), turned into the unit's quantile rows
+  here as the unit job does (`ebola_rows`).
+- Held-out loss: a shard's block entries, one pickle a shard
+  (`workflow/scripts/evaluate_offloaded.py`); summed here as
+  `nowcastfoundation.finetune.evaluate.gather_shards` sums them
+  (`heldout`).
+- Validation WIS: a shard's forecasts of every S-th validation outbreak,
+  scored here against zero-shot's same shard (`validation`).
+
+A partial score is over the shards done, not every date, release, block
+or outbreak, so it is compared only on the same part: the nowcast
+panels' means are over the dates every model shown has, a partial
+held-out loss is scaled by step 0's loss on the same blocks, and a
+partial validation WIS is relative to zero-shot on the same outbreaks.
+"""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import pickle
+import sys
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+SIDECAR = "held-out.json"
+"""A checkpoint's joined held-out losses (`nowcastfoundation.sidecar`)."""
+
+FORECASTS = {"ebola-hub": "ebola-forecasts"}
+"""A nowcast unit whose shards write forecasts, not its files: the
+folder in a run's `scores/` they write (rules/ebola.smk)."""
+
+RELEASES = "releases"
+"""A forecast folder's release folders (`bdbvhub.ftcheck.RELEASES`)."""
+
+
+@dataclass(frozen=True)
+class Progress:
+    """A checkpoint's shards: those done, how many in all, if joined."""
+
+    done: tuple[int, ...]
+    total: int
+    gathered: bool = False
+
+    @property
+    def partial(self) -> bool:
+        """Whether only the shards' part is there, not the joined result."""
+        return not self.gathered
+
+    def label(self) -> str:
+        """Return the share done, `partial: 3/8 shards`, or `` if joined."""
+        if self.gathered:
+            return ""
+        return f"partial: {len(self.done)}/{self.total} shards"
+
+
+def shard_counts(
+    config: Mapping[str, Any], local: Mapping[str, str]
+) -> dict[str, int]:
+    """Return each kind's shard count, as the workflow sets it.
+
+    `germany-days`, `held-out` and `validation` from `score` (the local
+    `GERMANY_SHARDS`, `EVAL_SHARDS` and `VALIDATION_SHARDS` first, the
+    validation shards at most one an outbreak), `ebola-hub` from
+    `ebola_dev` (flowlib.scoring.Scoring, rules/common.smk).
+    """
+    sc = config.get("score") or {}
+    val = sc.get("validation") or {}
+    out: dict[str, int] = {}
+    if sc.get("germany_shards"):
+        out["germany-days"] = int(
+            local.get("GERMANY_SHARDS") or sc["germany_shards"]
+        )
+    if sc.get("eval_shards"):
+        out["held-out"] = int(local.get("EVAL_SHARDS") or sc["eval_shards"])
+    if val.get("shards"):
+        n = int(local.get("VALIDATION_SHARDS") or val["shards"])
+        out["validation"] = min(n, int(val.get("outbreaks") or n))
+    ebola = (config.get("ebola_dev") or {}).get("shards")
+    if ebola:
+        out["ebola-hub"] = int(ebola)
+    return out
+
+
+def stamps(
+    folder: Path, name: str, total: int, joined: Path
+) -> Progress:
+    """Return the shards of `name` whose stamps `<name>-<k>.done` exist.
+
+    `joined` is the joined result: once it exists, the shards are done.
+    """
+    done = tuple(
+        k for k in range(total) if (folder / f"{name}-{k}.done").is_file()
+    )
+    return Progress(done, total, joined.exists())
+
+
+def unit_progress(
+    scores: Path, unit: str, name: str, total: int
+) -> Progress:
+    """Return a run checkpoint's nowcast unit's shards.
+
+    `scores` is the run's `scores/`; a shard's stamp is in the unit's
+    `shards/` (its forecasts' for `FORECASTS`), the unit's `<name>.done`
+    when joined.
+    """
+    stamp = scores / FORECASTS.get(unit, unit) / "shards"
+    return stamps(stamp, name, total, scores / unit / f"{name}.done")
+
+
+def release_folders(folder: Path) -> list[Path]:
+    """Return a forecast folder's finished release folders, by date.
+
+    Each is moved into place whole, so one there is finished; a hidden
+    one is being written.
+    """
+    releases = folder / RELEASES
+    if not releases.is_dir():
+        return []
+    return sorted(
+        p
+        for p in releases.iterdir()
+        if p.is_dir() and not p.name.startswith(".")
+    )
+
+
+def ebola_rows(release: Path, truth: Path) -> Iterator[dict[str, str]]:
+    """Return a release folder's rows as the Ebola unit writes them.
+
+    The unit job's own steps (`bdbvhub.devunit.unit_rows`) on the
+    release's draws, with the truth beside the unit's label folders
+    (`TRUTH_FILE`), written to CSV and read back, so each row is as its
+    file would hold it. No rows without the truth file.
+    """
+    import pandas as pd
+
+    from bdbvhub.devunit import unit_rows
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    if not truth.is_file():
+        return iter(())
+    t = pd.read_csv(truth, dtype={"target_end_date": str})
+    samples = ReleaseForecasts.read([release]).samples
+    rows = unit_rows(samples, t)
+    text = rows.to_csv(index=False)
+    return iter(csv.DictReader(io.StringIO(text)))
+
+
+_PICKLES: dict[tuple[str, int], dict[str, Any] | None] = {}
+
+
+def _shard(path: Path) -> dict[str, Any] | None:
+    """Return a shard file's entries, read again only when it changes."""
+    try:
+        key = (str(path), path.stat().st_mtime_ns)
+    except OSError:
+        return None
+    if key not in _PICKLES:
+        try:
+            got = pickle.loads(path.read_bytes())
+        except (OSError, pickle.UnpicklingError, EOFError, ValueError):
+            got = None
+        _PICKLES[key] = got if isinstance(got, dict) else None
+    return _PICKLES[key]
+
+
+def _shards(folder: Path) -> dict[int, dict[str, Any]]:
+    """Return a pass's shard files written so far, by shard index."""
+    out = {}
+    for path in sorted(folder.glob("*.pkl")):
+        got = _shard(path)
+        if got is not None and "shard" in got:
+            out[int(got["shard"])] = got
+    return out
+
+
+PARTS = ("nowcast", "forecast")
+
+
+def _losses(entries: Sequence[Mapping[str, Any]]) -> dict[str, float]:
+    """Return the loss and its parts over block entries.
+
+    As `nowcastfoundation.finetune.evaluate._losses`: the rows' summed
+    loss over their count.
+    """
+    rows = sum(int(e["n"]) for e in entries)
+    out = {"loss": sum(float(e["loss"].sum()) for e in entries) / rows}
+    for part in PARTS:
+        out[part] = sum(float(e[part].sum()) for e in entries) / rows
+    return out
+
+
+def heldout(train: Path, name: str, total: int) -> dict[str, Any] | None:
+    """Return a checkpoint's held-out loss over its finished shards.
+
+    None once the checkpoint has its joined sidecar, or with no shard
+    yet. The loss and its parts are over the blocks the finished shards
+    scored; `start` is step 0's (base Chronos-2's) over the same blocks,
+    from its own shards, where they have every one of them, else None.
+    A pass's blocks are dealt to its shards by cost, so the blocks done
+    are not a random part: a partial loss is shown against `start`.
+    """
+    where = train / name
+    if (where / SIDECAR).exists():
+        return None
+    got = _shards(where / "held-out-shards")
+    if not got:
+        return None
+    entries = {
+        int(i): e for one in got.values() for i, e in one["entries"].items()
+    }
+    if not entries:
+        return None
+    total = int(next(iter(got.values())).get("shards") or total)
+    base: dict[int, Any] = {}
+    for one in _shards(train / "evals" / "step-0000000-shards").values():
+        base.update({int(i): e for i, e in one["entries"].items()})
+    same = all(i in base for i in entries)
+    return {
+        **{k: round(v, 6) for k, v in _losses(list(entries.values())).items()},
+        "start": (
+            {
+                k: round(v, 6)
+                for k, v in _losses([base[i] for i in entries]).items()
+            }
+            if same
+            else None
+        ),
+        "blocks": len(entries),
+        "progress": Progress(tuple(sorted(got)), total),
+    }
+
+
+VALIDATION_SCORES = "reports/validation-scores.csv"
+"""A run's joined validation score table (rule validation_scores)."""
+
+ZERO_SHOT_DIR = "validation-synthetic"
+"""Zero-shot's validation forecasts, beside the runs' folder
+(rules/common.smk `ZERO_SHOT_DIR`)."""
+
+
+def _stem(path: Path) -> str:
+    return str(path).removesuffix(".csv.gz")
+
+
+def observations(forecasts: Path) -> Path:
+    """Return the observations file beside a runner's forecasts file."""
+    return Path(f"{_stem(forecasts)}-observations.csv")
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
+
+
+def zero_shot_shard(run_folder: Path, shard: Path) -> Path | None:
+    """Return zero-shot's shard of the same outbreaks as `shard`, if any.
+
+    Zero-shot's shard of the same index whose observations are the same
+    file's (the same simulations, outbreaks and shard).
+    """
+    root = run_folder.parent.parent / ZERO_SHOT_DIR
+    for folder in sorted(root.glob("zero-shot-*/shards")):
+        candidate = folder / shard.name
+        if candidate.is_file() and _same(
+            observations(candidate), observations(shard)
+        ):
+            return candidate
+    return None
+
+
+Scorer = Callable[[Path], Any]
+"""Scores a runner's forecasts file (`score_shard`)."""
+
+_SCORED: dict[tuple[str, int], Any] = {}
+
+
+def _paper() -> None:
+    """Put the paper's packages on the path, as the scoring rules do."""
+    paper = Path(__file__).parents[3] / "paper"
+    if str(paper) not in sys.path:
+        sys.path.insert(0, str(paper))
+
+
+def score_shard(path: Path) -> Any:
+    """Return the scores of a runner's forecasts file, as the table's.
+
+    `paperpipe.validation.score_file` on every seed the file holds (the
+    runner was given the run's scored validation seeds alone), read
+    again only when the file changes.
+    """
+    key = (str(path), path.stat().st_mtime_ns)
+    if key not in _SCORED:
+        import pandas as pd
+
+        _paper()
+        from paperdata.synthetic import seed_of
+        from paperpipe.validation import score_file
+
+        locs = pd.read_csv(path, usecols=["location"])["location"]
+        seeds = sorted({int(seed_of(x)) for x in locs.unique()})
+        _SCORED[key] = score_file(path, seeds)
+    return _SCORED[key]
+
+
+def _table_checkpoints(run_folder: Path) -> set[str]:
+    path = run_folder / VALIDATION_SCORES
+    try:
+        with path.open() as f:
+            return {r["checkpoint"] for r in csv.DictReader(f)}
+    except (OSError, KeyError):
+        return set()
+
+
+def validation(
+    run_folder: Path,
+    run: str,
+    total: int,
+    score: Scorer = score_shard,
+) -> list[tuple[str, Progress, list[dict[str, Any]]]]:
+    """Return the validation rows of checkpoints not in the joined table.
+
+    For each checkpoint `n<N>` with finished shards
+    (`train/n<N>/validation-synthetic-shards/<k>.csv.gz`) and no row in
+    the run's table: its rows (`paperpipe.validation.validation_rows`'
+    columns) over the shards that zero-shot has finished too, relative
+    to zero-shot on the same outbreaks, with the shards they cover.
+    """
+    in_table = _table_checkpoints(run_folder)
+    out = []
+    train = run_folder / "train"
+    for where in sorted(
+        train.glob("n*"), key=lambda p: int(p.name[1:] or 0)
+    ):
+        name = where.name
+        if name in in_table or not name[1:].isdigit():
+            continue
+        folder = where / "validation-synthetic-shards"
+        pairs = []
+        for k in range(total):
+            mine = folder / f"{k}.csv.gz"
+            if not mine.is_file():
+                continue
+            zs = zero_shot_shard(run_folder, mine)
+            if zs is not None:
+                pairs.append((k, mine, zs))
+        if not pairs:
+            continue
+        rows = _validation_rows(
+            [score(p) for _, p, _ in pairs],
+            [score(z) for _, _, z in pairs],
+            run,
+            name,
+        )
+        done = tuple(k for k, _, _ in pairs)
+        out.append((name, Progress(done, total, len(done) == total), rows))
+    return out
+
+
+def _validation_rows(
+    tuned: Sequence[Any], base: Sequence[Any], run: str, name: str
+) -> list[dict[str, Any]]:
+    import pandas as pd
+
+    _paper()
+    from paperpipe.validation import validation_rows
+
+    rows = validation_rows(
+        pd.concat(list(tuned), ignore_index=True),
+        pd.concat(list(base), ignore_index=True),
+        run,
+        name,
+        int(name[1:]),
+    )
+    rows = rows.loc[rows["checkpoint"] == name]
+    return [{str(k): v for k, v in r.items()} for r in rows.to_dict("records")]
+
+
+def read_gz(path: Path) -> Iterator[dict[str, str]]:
+    """Return a quantile file's rows."""
+    with gzip.open(path, "rt") as f:
+        yield from csv.DictReader(f)
