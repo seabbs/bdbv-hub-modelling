@@ -515,8 +515,12 @@ def test_latest_is_the_checkpoint_the_main_release_names(
     point_main(releases, "new")
     got = foundation.resolve_checkpoint("latest")
     assert got == _checkpoint("new")
-    # A pinned hash takes its own release.
-    assert foundation.resolve_checkpoint("old") == _checkpoint("old")
+    # A pinned hash takes the release the main record names for it, and
+    # no release is derived from another hash.
+    assert foundation.resolve_checkpoint("new") == _checkpoint("new")
+    foundation.resolve_checkpoint.cache_clear()
+    with pytest.raises(FileNotFoundError, match="checkpoint-<run>"):
+        foundation.resolve_checkpoint("old")
 
 
 def test_a_new_main_checkpoint_changes_the_models_fit_key(
@@ -557,16 +561,17 @@ def test_no_main_run_checkpoint_fails(releases: Path, write_release) -> None:
         foundation.resolve_checkpoint("latest")
 
 
-@pytest.mark.usefixtures("releases")
-def test_a_release_with_no_checksums_fails() -> None:
+def test_a_release_with_no_checksums_fails(releases: Path, point_main) -> None:
+    point_main(releases, "nosums")
     with pytest.raises(FileNotFoundError, match=r"sha256sums\.txt"):
-        foundation.resolve_checkpoint("nosums")
+        foundation.resolve_checkpoint("latest")
 
 
 def test_checksums_must_cover_the_adapter(
-    releases: Path, write_release
+    releases: Path, write_release, point_main
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
+    point_main(releases, "abc")
     sums = releases / "chronos-ft-abc" / "sha256sums.txt"
     sums.write_text(
         "".join(
@@ -580,18 +585,20 @@ def test_checksums_must_cover_the_adapter(
 
 
 def test_a_checksum_line_with_one_token_is_skipped(
-    releases: Path, write_release
+    releases: Path, write_release, point_main
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
+    point_main(releases, "abc")
     sums = releases / "chronos-ft-abc" / "sha256sums.txt"
     sums.write_text("sha256sums\n" + sums.read_text())
     assert foundation.resolve_checkpoint("abc") == _checkpoint("abc")
 
 
 def test_a_truncated_checksum_line_names_the_missing_file(
-    releases: Path, write_release
+    releases: Path, write_release, point_main
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
+    point_main(releases, "abc")
     sums = releases / "chronos-ft-abc" / "sha256sums.txt"
     sums.write_text(
         "".join(
@@ -763,11 +770,8 @@ def test_the_main_release_is_read_once_per_process(
 def test_a_run_passes_its_resolved_checkpoint_down(
     monkeypatch: pytest.MonkeyPatch, fake_checkpoint: str
 ) -> None:
-    # A job given the hash its run resolved never reads the main release.
-    def offline() -> dict:
-        raise AssertionError("read the main release")
-
-    monkeypatch.setattr(foundation, "main_release", offline)
+    # A job given the hash its run resolved takes the release the main
+    # record names for it.
     monkeypatch.setenv(foundation.FINETUNED_ENV, fake_checkpoint)
     foundation.resolve_checkpoint.cache_clear()
     model = get_model("foundation")
@@ -948,14 +952,10 @@ def test_a_missing_asset_is_not_retried(
     monkeypatch.setattr(foundation.urllib.request, "urlopen", missing)
     with pytest.raises(FileNotFoundError):
         foundation.resolve_checkpoint("abc")
-    # The checkpoint's own release, then the main record, which could
-    # name the run's release instead: each asked once.
-    sums = f"{foundation.FINETUNED_URL}/{foundation.release_tag('abc')}"
+    # Only the main record, which could name the checkpoint's release,
+    # asked once; no release is derived from the hash.
     main = f"{foundation.FINETUNED_URL}/{foundation.MAIN_TAG}"
-    assert calls == [
-        f"{sums}/{foundation.SUMS_FILE}",
-        f"{main}/{foundation.MAIN_FILE}",
-    ]
+    assert calls == [f"{main}/{foundation.MAIN_FILE}"]
 
 
 def test_zone_releases_without_a_target_release_add_no_lag_cells(
@@ -1089,8 +1089,10 @@ def test_realdata_models_load_their_pinned_release(
     monkeypatch: pytest.MonkeyPatch,
     write_release,
 ) -> None:
-    write_release(releases, "de", _ADAPTER, "de", prefix="realdata-ft")
-    monkeypatch.setattr(foundation, "realdata_spec", lambda: "de")
+    write_release(releases, "realdata", _ADAPTER, "de", prefix="checkpoint")
+    monkeypatch.setattr(
+        foundation, "realdata_spec", lambda: "checkpoint-realdata"
+    )
     # Registered on a copy of the registry, as a pinned config would.
     monkeypatch.setattr(base, "_REGISTRY", dict(base._REGISTRY))
     foundation.register_realdata_models()
@@ -1099,12 +1101,12 @@ def test_realdata_models_load_their_pinned_release(
     model = get_model(name)
     ragged = get_model("foundation_zeroshot")
     assert model.checkpoint.hash == "de"
-    assert model.checkpoint.tag == "realdata-ft-de"
+    assert model.checkpoint.tag == "checkpoint-realdata"
     assert model.checkpoint.sha256 == _checkpoint("de").sha256
     assert (model.source, model.layout) == (ragged.source, "ragged")
     assert "'de'" in repr(model)
     adapter = foundation.finetuned_adapter(model.checkpoint)
-    assert adapter.name == "realdata-ft-de"
+    assert adapter.name == "checkpoint-realdata"
     assert (adapter / "adapter_model.safetensors").read_bytes() == b"weights"
 
 
@@ -1126,7 +1128,7 @@ def test_a_pending_realdata_checkpoint_names_what_is_missing(
 ) -> None:
     config = tmp_path / "finetune.toml"
     config.write_text('hash = "latest"\nrealdata = ""\n')
-    with pytest.raises(ValueError, match="realdata-ft"):
+    with pytest.raises(ValueError, match="checkpoint-realdata"):
         foundation.realdata_spec(config)
 
 
@@ -1464,10 +1466,11 @@ def test_a_run_pins_the_realdata_checkpoint_to_its_own_segment(
 def test_a_run_pins_the_realdata_checkpoint_to_a_hash(
     releases: Path, monkeypatch: pytest.MonkeyPatch, write_release
 ) -> None:
-    write_release(releases, "de", _ADAPTER, "de", prefix="realdata-ft")
-    monkeypatch.setenv(foundation.REALDATA_ENV, "de")
+    write_release(releases, "realdata", _ADAPTER, "de", prefix="checkpoint")
+    monkeypatch.setenv(foundation.REALDATA_ENV, "checkpoint-realdata")
     checkpoint = foundation.realdata_checkpoint()
-    assert checkpoint.tag == "realdata-ft-de"
+    assert checkpoint.hash == "de"
+    assert checkpoint.tag == "checkpoint-realdata"
 
 
 def test_without_a_pin_the_realdata_checkpoint_is_the_toml_s(

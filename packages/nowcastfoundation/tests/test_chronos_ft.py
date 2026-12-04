@@ -52,8 +52,11 @@ def test_load_takes_the_main_run_s_checkpoint(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("releases")
-def test_load_takes_a_pinned_hash() -> None:
-    assert chronos_ft.load("old").checkpoint.hash == "old"
+def test_load_takes_a_pinned_hash_the_main_record_names() -> None:
+    assert chronos_ft.load("new").checkpoint.hash == "new"
+    # No release is derived from a hash the main record does not name.
+    with pytest.raises(FileNotFoundError, match="checkpoint-<run>"):
+        chronos_ft.load("old")
 
 
 def test_load_refuses_an_adapter_that_fails_its_sha256(

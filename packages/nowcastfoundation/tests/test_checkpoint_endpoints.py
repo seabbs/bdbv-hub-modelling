@@ -53,6 +53,23 @@ def releases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     fc.resolve_checkpoint.cache_clear()
 
 
+def _run_release(releases: Path) -> None:
+    """Release checkpoint main4800 as run finetuned's release."""
+    import hashlib
+
+    where = releases / "checkpoint-finetuned"
+    where.mkdir()
+    files = {**ADAPTER, "settings.json": json.dumps(SETTINGS).encode()}
+    for name, data in files.items():
+        (where / name).write_bytes(data)
+    (where / fc.SUMS_FILE).write_text(
+        "".join(
+            f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+            for name, data in files.items()
+        )
+    )
+
+
 # Staging --------------------------------------------------------------
 
 
@@ -202,33 +219,33 @@ def test_a_staged_checkpoint_is_read_before_its_release(
 def test_release_only_reads_the_release(
     tmp_path: Path,
     releases: Path,
-    write_release,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fs.stage(_segment(tmp_path, SETTINGS), "slots-main4800")
-    write_release(releases, "main4800", ADAPTER, "main4800", "chronos-slots")
+    _run_release(releases)
     monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
-    got = fc.resolve_checkpoint("slots-main4800")
+    got = fc.resolve_checkpoint("checkpoint-finetuned")
     assert got.path is None
-    assert got.tag == "chronos-slots-main4800"
+    assert got.tag == "checkpoint-finetuned"
 
 
 def test_local_only_never_reads_the_release(
-    releases: Path, write_release, monkeypatch: pytest.MonkeyPatch
+    releases: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_release(releases, "main4800", ADAPTER, "main4800", "chronos-slots")
+    _run_release(releases)
     monkeypatch.setenv(endpoints.SOURCE_ENV, "local")
     with pytest.raises(FileNotFoundError, match="local"):
-        fc.resolve_checkpoint("slots-main4800")
+        fc.resolve_checkpoint("checkpoint-finetuned")
 
 
-def test_a_checkpoint_not_staged_falls_back_to_its_release(
-    releases: Path, write_release
+def test_a_checkpoint_not_staged_falls_back_to_its_run_release(
+    releases: Path,
 ) -> None:
-    write_release(releases, "main4800", ADAPTER, "main4800", "chronos-slots")
-    got = fc.resolve_checkpoint("slots-main4800")
+    _run_release(releases)
+    got = fc.resolve_checkpoint("checkpoint-finetuned")
     assert got.path is None
-    assert got.tag == "chronos-slots-main4800"
+    assert got.hash == "slots-main4800"
+    assert got.tag == "checkpoint-finetuned"
 
 
 @pytest.mark.usefixtures("releases")

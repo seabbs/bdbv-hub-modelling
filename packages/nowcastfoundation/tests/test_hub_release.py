@@ -273,22 +273,6 @@ def test_a_round_release_is_not_read_from_a_staged_copy(
     assert fc.round_checkpoint(ROUND).tag == TAG
 
 
-@pytest.mark.parametrize(
-    ("tag", "prefix", "spec"),
-    [
-        ("chronos-ft-old", "chronos-ft", "old"),
-        ("chronos-slots-old", "chronos-slots", "slots-old"),
-    ],
-)
-def test_a_past_round_s_record_resolves_by_its_old_release(
-    releases: Path, write_release, tag: str, prefix: str, spec: str
-) -> None:
-    write_release(releases, "old", ADAPTER, "old", prefix)
-    checkpoint = fc.recorded_checkpoint(tag)
-    assert checkpoint.hash == spec
-    assert checkpoint.tag == tag
-
-
 def test_a_past_round_s_record_resolves_by_its_run_release(
     releases: Path, write_release
 ) -> None:

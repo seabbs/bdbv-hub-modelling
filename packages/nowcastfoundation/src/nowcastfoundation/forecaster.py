@@ -17,7 +17,7 @@ For the SI,
 data alone (the German development half and the public BDBV data to date,
 `scripts/finetune_realdata.py`), pinned in
 `packages/nowcastfoundation/config/finetune.toml` and
-released as `realdata-ft-<hash>`, which the latest lookup never takes.
+released as `checkpoint-realdata`, which the latest lookup never takes.
 `hub_triangle` lays out the hub target by place, time and release lag,
 `FoundationModel` gives it to Chronos-2 as one group of series, and
 `chronos_sampler` draws trajectories from Chronos-2's quantiles.
@@ -214,11 +214,11 @@ checkpoint's `spec`, `tag`, `hash` and `n_outbreaks`, with the commit
 that promoted it (`nowcastutils.pointers`)."""
 
 FINETUNED_PREFIX: Final = "chronos-ft"
-"""Tag prefix of the simulation-trained checkpoints' releases without
-the series bias."""
+"""Name prefix of a simulation-trained checkpoint without the series
+bias, staged under the local root (`release_tag`)."""
 
 REALDATA_PREFIX: Final = "realdata-ft"
-"""Tag prefix of the real-data checkpoints' releases."""
+"""Name prefix of a real-data checkpoint staged under the local root."""
 
 FINETUNED_ENV: Final = "BDBV_CHRONOS_FT"
 """Environment variable with the settings hash a run resolved once, which
@@ -246,11 +246,11 @@ FINETUNED_CACHE: Final = "~/.cache/bdbv-hub-modelling"
 
 SLOTS_PREFIX: Final = "slots-"
 """Prefix of the spec of a checkpoint with the series bias
-(`nowcastfoundation.series_bias`). Such a checkpoint is released as
+(`nowcastfoundation.series_bias`). Such a checkpoint is staged as
 `chronos-slots-<hash>`, the paper's name for the run."""
 
 SLOTS_RELEASE_PREFIX: Final = "chronos-slots"
-"""Tag prefix of the releases of checkpoints with the series bias."""
+"""Name prefix of a staged checkpoint with the series bias."""
 
 RUN_RELEASE_PREFIX: Final = "checkpoint-"
 """Tag prefix of each fine-tuning run's one release, `checkpoint-<run>`,
@@ -270,9 +270,11 @@ at a pinned revision, a GitHub release, or a training segment's folder."""
 
 
 def release_tag(spec: str) -> str:
-    """Return the release tag of a checkpoint.
+    """Return the name a checkpoint is staged under the local root as.
 
     `chronos-ft-<hash>`, or `chronos-slots-<hash>` for `slots-<hash>`.
+    Readers never take a release of this name unless the main record
+    names it (`resolve_checkpoint`).
     """
     if spec.startswith(SLOTS_PREFIX):
         return f"{SLOTS_RELEASE_PREFIX}-{spec.removeprefix(SLOTS_PREFIX)}"
@@ -441,7 +443,9 @@ def main_release() -> dict[str, Any]:
     -------
     dict
         `run`, `spec` and `tag`, with `hash` and `n_outbreaks`. `tag` is
-        the run's release (`RUN_RELEASE_PREFIX`) or the checkpoint's own.
+        the run's release (`RUN_RELEASE_PREFIX`), or the checkpoint's own
+        name (`release_tag`) for a record promoted before the run
+        releases.
 
     Raises
     ------
@@ -507,8 +511,9 @@ def realdata_spec(path: Path | str = FINETUNED_CONFIG) -> str:
     spec = str(tomllib.loads(Path(path).read_text())["realdata"])
     if not spec:
         raise ValueError(
-            f"No {REALDATA_PREFIX} release is pinned yet: set `realdata` in "
-            f"{path} to its settings hash."
+            f"No real-data checkpoint is pinned yet: set `realdata` in "
+            f"{path} to its run's release, checkpoint-realdata, or the "
+            "settings hash of one staged locally."
         )
     return spec
 
@@ -539,15 +544,16 @@ def _staged(tag: str, prefix: str) -> Checkpoint | None:
 
 
 def _main_release_of(spec: str) -> str | None:
-    """Return the run's release the main record names for `spec`, if any.
+    """Return the release the main record names for `spec`, if any.
 
-    None with no record; a malformed one raises (`main_release`).
+    None with no record, or one naming another checkpoint; a malformed
+    one raises (`main_release`).
     """
     try:
         record = main_release()
     except LookupError:
         return None
-    if record.get("spec") != spec or record["tag"] == release_tag(spec):
+    if record.get("spec") != spec:
         return None
     return str(record["tag"])
 
@@ -558,16 +564,16 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
 
     `"latest"` is the main fine-tuning run's newest checkpoint
     (`main_release`); another run's, such as an ablation's, or a
-    `realdata-ft-*` checkpoint, is never taken. A checkpoint staged under
-    the local root (`finetune.stream.stage`) is read in place first, as
-    the output source says (`nowcastutils.endpoints`); else the release's
+    real-data checkpoint, is never taken. A checkpoint staged under the
+    local root (`finetune.stream.stage`) is read in place first, as the
+    output source says (`nowcastutils.endpoints`); else the release's
     `SUMS_FILE` gives the SHA-256 of its adapter files. The release is
-    the checkpoint's own (`release_tag`), the run's that the main record
-    names, or a release given as the spec, a run's `checkpoint-<run>` or
-    a hub round's `foundation-hub-submission-<date>` (`hub_release_tag`),
-    whose settings give the hash. A hub round's release is always read
-    from the release itself, so the checkpoint records it. Each process
-    resolves once.
+    one given as the spec, a run's `checkpoint-<run>` or a hub round's
+    `foundation-hub-submission-<date>` (`hub_release_tag`), whose
+    settings give the hash, or the one the main record names for the
+    checkpoint. No release is derived from a settings hash. A hub round's
+    release is always read from the release itself, so the checkpoint
+    records it. Each process resolves once.
 
     Parameters
     ----------
@@ -589,7 +595,8 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
         If no checkpoint of the main run is promoted (`main_release`), or
         a hub round's release is missing.
     FileNotFoundError
-        If the release has no `SUMS_FILE`, or in `local` mode the
+        If the release has no `SUMS_FILE`, a settings hash is neither
+        staged nor named by the main record, or in `local` mode the
         checkpoint is not staged.
     ValueError
         If `SUMS_FILE` lacks an adapter file.
@@ -601,8 +608,7 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     if spec == "latest":
         record = main_release()
         checkpoint = str(record["spec"])
-        if record["tag"] != release_tag(checkpoint):
-            release = str(record["tag"])
+        release = str(record["tag"])
     hub = spec.startswith(HUB_RELEASE_PREFIX)
     if hub or spec.startswith(RUN_RELEASE_PREFIX):
         if endpoints.source() == "local":
@@ -642,22 +648,26 @@ def resolve_checkpoint(spec: str, prefix: str = FINETUNED_PREFIX) -> Checkpoint:
     staged = None if hub else _staged(own, prefix)
     if staged is not None:
         return staged
-    tag = release or own
+    if release is None and prefix == FINETUNED_PREFIX:
+        # A `latest` a run resolved and pinned as its settings hash.
+        release = _main_release_of(checkpoint)
+    if release is None:
+        raise FileNotFoundError(
+            f"The checkpoint {checkpoint} is not staged under the local "
+            f"root {endpoints.local_root()}, and no release names it: pin "
+            "its run's release, checkpoint-<run>, or a hub round's, "
+            f"{HUB_RELEASE_PREFIX}<date>."
+        )
+    tag = release
     url = f"{FINETUNED_URL}/{tag}/{SUMS_FILE}"
     try:
         text = _get(url).decode()
     except (OSError, http.client.HTTPException) as err:
         if not _missing(err):
             raise _unreachable(url, err) from err
-        # A checkpoint released only to its run's release, as the main
-        # record names it, such as a `latest` a run resolved and pinned.
-        named = _main_release_of(checkpoint) if release is None else None
-        if named is None:
-            raise FileNotFoundError(
-                f"The release {tag} has no {SUMS_FILE} ({url})."
-            ) from err
-        release = tag = named
-        text = _get(f"{FINETUNED_URL}/{tag}/{SUMS_FILE}").decode()
+        raise FileNotFoundError(
+            f"The release {tag} has no {SUMS_FILE} ({url})."
+        ) from err
     return Checkpoint(
         checkpoint,
         _adapter_sums(text, f"the release {tag}"),
@@ -700,9 +710,7 @@ def recorded_checkpoint(tag: str) -> Checkpoint:
 
     A round's record (`checkpoint.json` in its PR body and ledger) names
     the release its submission loaded: a hub round's
-    `foundation-hub-submission-<date>`, or, for past rounds, a run's
-    `checkpoint-<run>` or the checkpoint's own `chronos-ft-<hash>`,
-    `chronos-slots-<hash>` or `realdata-ft-<hash>`.
+    `foundation-hub-submission-<date>` or a run's `checkpoint-<run>`.
 
     Parameters
     ----------
@@ -721,16 +729,6 @@ def recorded_checkpoint(tag: str) -> Checkpoint:
     """
     if tag.startswith((HUB_RELEASE_PREFIX, RUN_RELEASE_PREFIX)):
         return resolve_checkpoint(tag)
-    for prefix, spec in (
-        (f"{SLOTS_RELEASE_PREFIX}-", SLOTS_PREFIX),
-        (f"{FINETUNED_PREFIX}-", ""),
-    ):
-        if tag.startswith(prefix):
-            return resolve_checkpoint(spec + tag.removeprefix(prefix))
-    if tag.startswith(f"{REALDATA_PREFIX}-"):
-        return resolve_checkpoint(
-            tag.removeprefix(f"{REALDATA_PREFIX}-"), REALDATA_PREFIX
-        )
     raise ValueError(f"{tag!r} is not a checkpoint release.")
 
 
@@ -1010,8 +1008,8 @@ def _finetuned(
 def realdata_checkpoint() -> Checkpoint:
     """Return the real-data checkpoint `foundation_real` loads.
 
-    `REALDATA_ENV`, when set, is a segment folder, read in place as its
-    `realdata-ft-<hash>` release, or a settings hash; else the release
+    `REALDATA_ENV`, when set, is a segment folder, read in place, a
+    settings hash, staged locally, or a run's release; else the one
     `realdata` in `FINETUNED_CONFIG` pins (`realdata_spec`).
 
     Returns

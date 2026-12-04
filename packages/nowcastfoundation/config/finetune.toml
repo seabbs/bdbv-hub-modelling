@@ -14,7 +14,8 @@ source = "github"
 # else its newest while it trains, so each new checkpoint of that run is
 # picked up and refits those models, never a hand pin that goes stale; an
 # ablation run's release is never taken. A settings hash (`slots-<hash>` or
-# `<hash>`) pins that release instead. Either way the adapter is checked
+# `<hash>`) pins that checkpoint instead, staged locally or released as
+# the release `chronos-main` names for it. Either way the adapter is checked
 # against the release's sha256sums.txt. The Fit store and the submission
 # resolve it once per run (`bdbvhub finetuned-checkpoint`,
 # BDBV_CHRONOS_FT), so all their jobs load one checkpoint. A hub
@@ -43,8 +44,8 @@ active_zone_recent_weeks = 4
 # `[realdata_sierra_leone]`), that the SI-only
 # `foundation_real` model loads: the settings hash of the checkpoint the
 # workflow's `realdata` run stages (`task workflow:finetune-realdata`),
-# read from the local root or the release `realdata-ft-<hash>`, or the
-# run's release `checkpoint-realdata` (`task workflow:release-checkpoint
+# staged under the local root as `realdata-ft-<hash>`, or the run's
+# release `checkpoint-realdata` (`task workflow:release-checkpoint
 # RUN=realdata`). Empty until one is released. The paper's workflow pins
 # the run's reported checkpoint itself (BDBV_CHRONOS_REAL), which
 # overrides this.
