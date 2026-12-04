@@ -363,6 +363,7 @@ def model_card(
     sha256: Sequence[tuple[str, str]],
     evaluation: CardEvaluation,
     citation: str,
+    checkpoints_doi: str = "",
 ) -> str:
     """Return the model card of a fine-tuned checkpoint.
 
@@ -378,6 +379,10 @@ def model_card(
         `NOT_EVALUATED`.
     citation : str
         The BibTeX to cite (`citation_bibtex`); empty leaves the section
+        out.
+    checkpoints_doi : str
+        The concept DOI of the Zenodo record of every checkpoint of the
+        fine-tuning runs (workflow/zenodo.yaml); empty leaves the section
         out.
 
     Returns
@@ -410,6 +415,15 @@ def model_card(
         "",
         *_checksums(settings, sha256),
     ]
+    if checkpoints_doi:
+        lines += [
+            "",
+            "## Checkpoints archive",
+            "",
+            "Every checkpoint of the fine-tuning runs, this one and the "
+            "ablations', is archived on Zenodo: "
+            f"https://doi.org/{checkpoints_doi}.",
+        ]
     if citation:
         lines += ["", "## Citation", "", "```bibtex", citation, "```"]
     return _front_matter() + "\n" + "\n".join(lines) + "\n"

@@ -27,6 +27,7 @@ from flowlib import (
     simulator,
     training,
     variants,
+    zenodo,
 )
 
 from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, SIDECAR
@@ -411,12 +412,16 @@ def hf_repo():
 
 
 def hf_args():
-    """`publish-hf`'s options: the repository, the scores, the dry run."""
+    """`publish-hf`'s options: the repository, the scores, the Zenodo
+    checkpoints record and the dry run."""
     hf = config["huggingface"]
     repo = hf_repo()
     args = [f"--repo {repo}"] if repo else []
     if hf["scores"]:
         args.append(f"--scores {hf['scores']}")
+    # The card links the Zenodo checkpoints record once it is published.
+    if doi := zenodo.concept_doi("checkpoints"):
+        args.append(f"--checkpoints-doi {doi}")
     if hf["dry_run"] or not repo:
         args.append("--dry-run")
     return " ".join(args)
