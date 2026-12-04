@@ -36,6 +36,20 @@ def test_a_live_trainer_with_no_status_is_an_alert(tmp_path, monkeypatch):
     assert "no trainer status for 40 min" in alert
 
 
+def test_an_idle_gpu_between_segments_is_an_alert(tmp_path, monkeypatch):
+    # archie, 2026-12-04: n100 saved, n200 never scheduled for 2 h while
+    # the jobs beside it held the memory it claimed.
+    monkeypatch.setattr(logs, "trainer_pids", lambda _t: [])
+    _status(tmp_path, 10 * 60, stage="stopped at n100")
+    assert alerts.run_alerts(tmp_path) == []
+    _status(tmp_path, 40 * 60, stage="stopped at n100")
+    (alert,) = alerts.run_alerts(tmp_path)
+    assert "GPU idle for 40 min since n100" in alert
+    # A finished run leaves its GPU idle on purpose.
+    _status(tmp_path, 40 * 60, stage="finished")
+    assert alerts.run_alerts(tmp_path) == []
+
+
 def test_skipped_steps_past_one_percent_are_an_alert(tmp_path):
     _status(tmp_path, stage="training", skipped_steps=3, skipped_share=0.004)
     assert alerts.run_alerts(tmp_path) == []

@@ -115,6 +115,73 @@ def test_a_cluster_run_keeps_no_memory():
     assert "side_mem_mb" not in " ".join(args)
 
 
+def _launch_pool(args):
+    """Return the pool Snakemake schedules against, as `--resources` sets it."""
+    return {
+        k: int(v)
+        for k, v in (r.split("=") for r in _option(args, "--resources"))
+    }
+
+
+def test_a_claim_never_exceeds_the_reserve_made_at_launch(tmp_path, capsys):
+    # archie, 2026-12-04: launched before any segment had a benchmark, so
+    # the trainer was kept the 4096 MB floor; n100 then peaked at 14832 MB
+    # and n200 claimed 18688 MB, which the jobs beside it never left free.
+    args = machine.args(
+        {"ROOT": str(tmp_path), "TRAINER_CORES": "1"},
+        cores=12,
+        total_mb=47813,
+        path="",
+    )
+    reserve = memory.reserve_mb(_launch_pool(args))
+    assert reserve == memory.TRAINER_MIN_MB
+    pattern = str(tmp_path / "runs" / "{run}" / memory.TRAINER_BENCHMARK)
+    need = memory.from_benchmark(pattern, memory.TRAINER_MIN_MB, like=("n",))
+    claim = memory.within(need, reserve)
+    _benchmark(tmp_path, "a", 100, 14832)
+    wc = {"run": "a", "n": "200"}
+    assert need(wc) == 18688
+    assert claim(wc) == reserve
+    # Said where the scheduler logs, once a job.
+    assert "18688 MB" in capsys.readouterr().err
+    claim(wc)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_claim_within_the_reserve_is_its_own(tmp_path):
+    _benchmark(tmp_path, "a", 100, 8000)
+    args = machine.args({"ROOT": str(tmp_path)}, cores=12, total_mb=47813)
+    reserve = memory.reserve_mb(_launch_pool(args))
+    assert reserve == memory.padded(8000)
+    pattern = str(tmp_path / "runs" / "{run}" / memory.TRAINER_BENCHMARK)
+    need = memory.from_benchmark(pattern, memory.TRAINER_MIN_MB, like=("n",))
+    assert memory.within(need, reserve)({"run": "a", "n": "200"}) == (
+        memory.padded(8000)
+    )
+
+
+def test_each_gpu_slot_has_its_share_of_the_reserve(tmp_path):
+    cfg = {"ROOT": str(tmp_path), "GPUS": "0,1"}
+    args = machine.args(cfg, cores=12, total_mb=32768, path="")
+    assert memory.reserve_mb(_launch_pool(args)) == memory.TRAINER_MIN_MB
+
+
+def test_no_claim_is_capped_without_a_side_share():
+    # A cluster, or a machine keeping nothing: no pool the trainer shares.
+    assert memory.reserve_mb({"mem_mb": 32768, "gpu": 1}) is None
+    need = memory.from_benchmark("none-{n}.tsv", 4096)
+    assert memory.within(need, None) is need
+
+
+def test_the_reserve_reads_snakemake_s_parsed_pool():
+    class Res:
+        def __init__(self, value):
+            self.value = value
+
+    pool = {"mem_mb": Res(10000), machine.SIDE_MEM: Res(6000), "gpu": Res(1)}
+    assert memory.reserve_mb(pool) == 4000
+
+
 def _claims(stdout, pool="side_mem_mb"):
     """Return each rule's (mem_mb, `pool`) claims in a dry run."""
     got = {}
@@ -267,3 +334,95 @@ def test_without_its_share_the_next_segment_waits_for_the_scoring(tmp_path):
     # that took the memory while n3200 trained.
     pytest.importorskip("snakemake")
     assert _gap(tmp_path, keep=False) > 5
+
+
+# The trainer was kept the floor at launch; the first segment then peaks
+# far above it (its benchmark, written before it ends), while scoring
+# jobs, one starting as another ends, hold what the trainers leave.
+GROWN = """
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, "{workflow}")
+from flowlib import machine, memory
+
+BENCH = "{root}/runs/a/" + memory.TRAINER_BENCHMARK
+SIDE = {{"A": (3, 4), "B": (2, 8), "C": (1, 12)}}
+
+
+rule all:
+    input:
+        "t1.done",
+        "t2.done",
+        expand("s{{i}}.done", i=SIDE),
+
+
+rule train:
+    input:
+        lambda wc: [] if wc.n == "1" else ["t1.done"],
+    output:
+        "t{{n}}.done",
+    priority: 10**6
+    resources:
+        mem_mb=memory.within(
+            memory.from_benchmark(BENCH, memory.TRAINER_MIN_MB, like=("n",)),
+            memory.reserve_mb(workflow.global_resources),
+        ),
+        side_mem_mb=0,
+        gpu=1,
+    run:
+        with open("trainers.log", "a") as f:
+            f.write(f"{{wildcards.n}} start {{time.time()}}\\n")
+        time.sleep(2)
+        bench = Path(BENCH.format(n=wildcards.n))
+        bench.parent.mkdir(parents=True, exist_ok=True)
+        bench.write_text("s\\tmax_rss\\n1\\t6000\\n")
+        with open("trainers.log", "a") as f:
+            f.write(f"{{wildcards.n}} end {{time.time()}}\\n")
+        Path(output[0]).touch()
+
+
+rule side:
+    output:
+        "s{{i}}.done",
+    priority: lambda wc: SIDE[wc.i][0]
+    resources:
+        mem_mb=4608,
+    params:
+        secs=lambda wc: SIDE[wc.i][1],
+    shell:
+        "sleep {{params.secs}}; touch {{output}}"
+
+
+machine.share_side_memory(workflow.rules)
+"""
+
+
+@pytest.mark.slow
+def test_a_segment_peaking_above_the_reserve_never_waits_for_the_scoring(
+    tmp_path,
+):
+    pytest.importorskip("snakemake")
+    snakemake = Path(sys.executable).parent / "snakemake"
+    (tmp_path / "Snakefile").write_text(
+        GROWN.format(workflow=ROOT / "workflow", root=tmp_path)
+    )
+    # The floor kept for the trainer; two scoring jobs fit beside it.
+    args = machine.args(
+        {"ROOT": str(tmp_path), "TRAINER_CORES": "1"},
+        cores=8,
+        total_mb=memory.TRAINER_MIN_MB + 2 * 4608,
+        path="",
+    )
+    out = subprocess.run(
+        [str(snakemake), "-s", "Snakefile", "-d", str(tmp_path), *args],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "above the" in out.stderr
+    rows = (tmp_path / "trainers.log").read_text().split("\n")
+    times = {tuple(r.split()[:2]): float(r.split()[2]) for r in rows if r}
+    assert times[("2", "start")] - times[("1", "end")] < 4
