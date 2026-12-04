@@ -179,7 +179,9 @@ class FakeZenodo:
                 **dep,
                 "links": {
                     **dep["links"],
-                    "latest_draft": f"{url}/api/deposit/depositions/{draft['id']}",
+                    "latest_draft": (
+                        f"{url}/api/deposit/depositions/{draft['id']}"
+                    ),
                 },
             }
             return 201, new
