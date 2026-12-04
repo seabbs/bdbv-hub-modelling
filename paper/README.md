@@ -30,7 +30,7 @@ task paper TARGET=paper    # the paper run, with the held-out data
 CI runs the same steps (`python3 workflow/scripts/paper_run.py --render development --pages`, [`paper_run.py`](../workflow/scripts/paper_run.py)), with [`workflow/pages.yaml`](workflow/pages.yaml) over the config.
 That never runs the simulations, fine-tuning runs and their scores, which the workflow's hosts make.
 The hosts stage their development outputs instead, each set (`synthetic`, `finetune`, `simulations`, `germany`) under the local root as `paper-<set>/paper-inputs.tar.gz` (`task workflow:paper-inputs`, [`paperpipe/stored.py`](paperpipe/stored.py)), and release a set to `paper-<set>` by hand (`task workflow:release-paper-inputs`, which replaces a release only with `FORCE=1`).
-The paper reads a staged set first, then the release `paper-<set>`, then the release the set's old pointer `paper-<set>-main` names; CI reads releases only. A set found nowhere leaves its results saying what they wait on.
+The paper reads a staged set first, then the release `paper-<set>`; CI reads releases only. A set found nowhere leaves its results saying what they wait on.
 Staging refuses any held-out synthetic seed, held-out German date or Ebola row.
 It runs the target's missing steps, renders the paper as HTML and PDF and copies it into `docs/paper/`.
 `CORES=8 task paper`, or `CORES` in `config/local.env`, sets Snakemake's cores (4 by default).

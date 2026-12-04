@@ -239,7 +239,8 @@ So several people can run the analysis and render the paper with their own resul
 
 Intermediate checkpoints, trials and scoring caches stay local and are never released.
 
-Readers also accept older release names: a checkpoint's own `chronos-slots-<hash>`, `chronos-ft-<hash>` or `realdata-ft-<hash>`, and a paper set's `paper-<set>-<hash>` through `paper-<set>-main` when there is no `paper-<set>`.
+Readers take a checkpoint from its local copy, a release the spec names (`checkpoint-<run>` or `foundation-hub-submission-<date>`) or the release the `chronos-main` record names, and a paper set from its local copy or `paper-<set>`.
+They never derive a release name from a settings hash.
 A pin may name a run's release, as `realdata = "checkpoint-realdata"` in `packages/nowcastfoundation/config/finetune.toml`.
 
 </details>

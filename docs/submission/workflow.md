@@ -74,7 +74,7 @@ Each round's `seabbs-foundation` submission loads the checkpoint in the release 
 - The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
 - The `chronos` job pins the round's release for every step (`bdbvhub finetuned-checkpoint --round`). If it is missing the job fails, and no other checkpoint is submitted.
 - The PR body and the ledger record the release and the adapter's SHA-256.
-- Records of past rounds name older releases (`chronos-ft-<hash>`, `chronos-slots-<hash>` or `checkpoint-<run>`), which still resolve (`nowcastfoundation.forecaster.recorded_checkpoint`).
+- A round's record names the release it loaded, `foundation-hub-submission-<date>` or `checkpoint-<run>`, which resolves again (`nowcastfoundation.forecaster.recorded_checkpoint`).
 
 ## Checks
 

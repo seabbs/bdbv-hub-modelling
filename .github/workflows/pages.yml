@@ -249,8 +249,7 @@ jobs:
       # As `task paper`, with the Pages config (paper/workflow/pages.yaml),
       # which leaves out the simulations, fine-tuning runs and their scores
       # that the workflow's hosts make. Their released outputs (each set's
-      # release paper-<set>, else the release its old pointer
-      # paper-<set>-main names) are fetched and read as inputs; CI reads
+      # release paper-<set>) are fetched and read as inputs; CI reads
       # releases only (BDBV_OUTPUT_SOURCE), never a local copy.
       - name: Run the paper workflow and render the paper
         env:
