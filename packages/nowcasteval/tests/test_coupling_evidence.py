@@ -55,6 +55,12 @@ def test_every_origin_is_scored_by_every_coupling(scores):
     # The first origin has nothing earlier to fit from: independence.
     gauss = first.loc[first["coupling"] == "gaussian"].iloc[0]
     assert (gauss["rho"], gauss["s"]) == (0.0, 0.0)
+    assert set(scores.columns) >= {"rho", "s"}
+    assert not {"n_windows", "chose"} & set(scores.columns)
+
+
+def test_the_couplings_are_the_copula_and_its_two_limits():
+    assert coupling.COUPLINGS == ("independent", "comonotone", "gaussian")
 
 
 def test_the_fitted_coupling_finds_steps_moving_together(scores):
@@ -82,79 +88,6 @@ def test_the_fit_reads_only_truth_reported_by_the_origin():
     got = coupling.coupling_scores(rows, ["gaussian"], n_samples=50)
     assert (got["rho"] == 0.0).all()
     assert (got["s"] == 0.0).all()
-    got = coupling.coupling_scores(rows, ["schaake"], n_samples=50)
-    assert (got["n_windows"] == 0).all()
-
-
-def test_schaake_orders_draws_as_matured_windows(scores):
-    shuffled = scores.loc[scores["coupling"] == "schaake"].sort_values("origin")
-    # The first origin has no matured window: independence. Later ones
-    # take windows of the truth reported by then, up to one per draw.
-    assert shuffled["n_windows"].iloc[0] == 0
-    assert shuffled["n_windows"].iloc[-1] > 0
-    assert (shuffled["n_windows"] <= N_SAMPLES).all()
-    fixed = ~scores["coupling"].isin(["schaake", "online"])
-    assert scores.loc[fixed, "n_windows"].isna().all()
-    table = coupling.summary(scores, n_boot=200)
-    sums = table.loc[table["score"] == "sum_crps"].set_index("coupling")
-    # Past windows move together over steps, as the truth does.
-    assert sums.loc["schaake", "ratio"] < 0.95
-
-
-def _history(n_days=30, places=2, reported=10):
-    """Truth rising on every day and place, reported `reported` days on."""
-    days = np.arange(n_days, dtype=float)
-    truth = np.tile(days, (places, 1)) + np.arange(places)[:, None]
-    return truth, np.tile(days + reported, (places, 1))
-
-
-def test_schaake_draws_follow_the_windows_order():
-    truth, day = _history()
-    # Every window rises with its end day, in every cell, so the draws
-    # of any two cells are ordered alike.
-    q = np.broadcast_to(100 + 10 * ndtri(LEVELS), (2, 5, len(LEVELS)))
-    ok = np.ones((2, 5), dtype=bool)
-    draws, n = coupling._schaake(
-        q, ok, 100, LEVELS, (truth, day, np.arange(5)), 200, seed=1
-    )
-    assert n == 26
-    a, b = draws[:, 0, 0], draws[:, 1, 4]
-    assert (
-        np.corrcoef(np.argsort(np.argsort(a)), np.argsort(np.argsort(b)))[0, 1]
-        > 0.95
-    )
-
-
-def test_schaake_windows_use_only_truth_reported_by_the_origin():
-    truth, day = _history(reported=10)
-    q = np.broadcast_to(100 + 10 * ndtri(LEVELS), (2, 5, len(LEVELS)))
-    ok = np.ones((2, 5), dtype=bool)
-    # At day 24, truth up to day 14 is reported: 15 days, 11 windows.
-    _, n = coupling._schaake(
-        q, ok, 24, LEVELS, (truth, day, np.arange(5)), 200, seed=1
-    )
-    assert n == 11
-
-
-def test_an_origin_on_days_that_are_not_consecutive_is_an_error():
-    truth, day = _history()
-    q = np.broadcast_to(100 + 10 * ndtri(LEVELS), (2, 3, len(LEVELS)))
-    ok = np.ones((2, 3), dtype=bool)
-    with pytest.raises(ValueError, match="consecutive"):
-        coupling._schaake(
-            q, ok, 100, LEVELS, (truth, day, np.array([0, 1, 3])), 50, seed=1
-        )
-
-
-def test_schaake_windows_span_calendar_days_not_grid_columns():
-    # Weekly origins of 6 days leave a day between spans: no window of 6
-    # grid columns may join two spans.
-    rows = _rows(n_origins=14, lag=7)
-    got = coupling.coupling_scores(rows, ["schaake"], n_samples=50)
-    got = got.sort_values("origin")
-    # Each matured span is one window; spans are 6 of every 7 days.
-    late = got["n_windows"].iloc[-1]
-    assert 0 < late <= 13
 
 
 def test_the_command_writes_scores_and_summary(tmp_path):
@@ -210,34 +143,6 @@ def test_the_command_scores_the_7day_sums_only(tmp_path, monkeypatch):
     monkeypatch.setattr(coupling, "coupling_scores", scores)
     coupling.main([str(unit), str(tmp_path / "s.csv"), str(tmp_path / "t.csv")])
     assert seen == [{"7day"}]
-
-
-def test_the_online_step_is_scored_as_the_foundation_model_uses_it(scores):
-    online = scores.loc[scores["coupling"] == "online"].sort_values("origin")
-    assert len(online) == 14
-    # The first origin has nothing earlier: the gaussian with no evidence.
-    assert online["chose"].iloc[0] == "gaussian-56"
-    assert (online["rho"].iloc[0], online["s"].iloc[0]) == (0.0, 0.0)
-    # Later ones choose among the gaussian windows, the shuffle and
-    # comonotone draws.
-    assert set(online["chose"]) <= {
-        "gaussian-14",
-        "gaussian-28",
-        "gaussian-56",
-        "schaake",
-        "comonotone",
-    }
-    assert (scores.loc[scores["coupling"] != "online", "chose"] == "").all()
-    table = coupling.summary(scores, n_boot=200)
-    sums = table.loc[table["score"] == "sum_crps"].set_index("coupling")
-    assert sums.loc["online", "ratio"] < 0.95
-
-
-def test_the_online_step_reads_only_truth_reported_by_the_origin():
-    got = coupling.coupling_scores(_rows(lag=100), ["online"], n_samples=50)
-    assert (got["rho"].fillna(0.0) == 0.0).all()
-    assert (got["s"].fillna(0.0) == 0.0).all()
-    assert got["n_windows"].isna().all()
 
 
 def test_joint_scores_read_only_the_cells_with_a_truth() -> None:

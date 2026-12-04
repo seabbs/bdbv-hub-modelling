@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 from scipy.special import ndtri
 
-from nowcastutils.trajectories import couple, fit_coupling, pit_scores
+from nowcastutils.trajectories import (
+    COUPLING_DAYS,
+    couple,
+    coupling_releases,
+    fit_coupling,
+    pit_scores,
+)
 
 LEVELS = np.array([0.025, 0.1, 0.25, 0.5, 0.75, 0.9, 0.975])
 SPREAD = np.array([-2.0, -1.3, -0.7, 0.0, 0.7, 1.3, 2.0])
@@ -18,7 +24,6 @@ def _scores(rho, s, origins=400, series=4, steps=6, seed=3):
     u = couple(
         q,
         np.linspace(0, 1, 7),
-        "gaussian",
         {"rho": rho, "s": s},
         n_samples=origins,
         seed=seed,
@@ -59,8 +64,7 @@ def test_missing_cells_have_no_score():
 
 
 def test_the_gaussian_fit_recovers_the_correlations_it_was_drawn_with():
-    fit = fit_coupling(_scores(0.8, 0.4), "gaussian")
-    assert fit["method"] == "gaussian"
+    fit = fit_coupling(_scores(0.8, 0.4))
     assert fit["rho"] == pytest.approx(0.8, abs=0.05)
     assert fit["s"] == pytest.approx(0.4, abs=0.05)
     assert fit["n_origins"] == 400
@@ -70,14 +74,14 @@ def test_the_gaussian_fit_recovers_the_correlations_it_was_drawn_with():
 
 def test_scores_with_no_dependence_shrink_to_independence():
     z = np.random.default_rng(5).standard_normal((30, 3, 5))
-    fit = fit_coupling(z, "gaussian")
+    fit = fit_coupling(z)
     assert abs(fit["rho"]) < 0.1
     assert 0.0 <= fit["s"] < 0.1
     assert fit["shrinkage_rho"] > 0.2
 
 
 def test_one_origin_gives_no_evidence_so_independence():
-    fit = fit_coupling(_scores(0.8, 0.4, origins=1), "gaussian")
+    fit = fit_coupling(_scores(0.8, 0.4, origins=1))
     assert fit["rho"] == 0.0
     assert fit["s"] == 0.0
     assert fit["shrinkage_rho"] == 1.0
@@ -87,24 +91,14 @@ def test_one_origin_gives_no_evidence_so_independence():
 def test_missing_scores_are_left_out_and_the_fit_couples():
     z = _scores(0.8, 0.4)
     z[::3, 1, 2:] = np.nan
-    fit = fit_coupling(z, "gaussian")
+    fit = fit_coupling(z)
     assert np.isfinite([fit["rho"], fit["s"]]).all()
     q = (10.0 + SPREAD)[None, None, :].repeat(3, axis=1)
-    assert couple(q, LEVELS, "gaussian", fit, 10, 1).shape == (10, 1, 3)
-
-
-@pytest.mark.parametrize("method", ["independent", "comonotone"])
-def test_methods_without_parameters_fit_to_their_name(method):
-    assert fit_coupling(_scores(0.8, 0.4), method) == {"method": method}
-
-
-def test_an_unknown_method_is_an_error():
-    with pytest.raises(ValueError, match="unknown method"):
-        fit_coupling(_scores(0.8, 0.4), "nope")
+    assert couple(q, LEVELS, fit, 10, 1).shape == (10, 1, 3)
 
 
 def test_one_series_has_no_series_pairs_so_s_is_zero():
-    fit = fit_coupling(_scores(0.6, 0.0, series=1), "gaussian")
+    fit = fit_coupling(_scores(0.6, 0.0, series=1))
     assert fit["n_series_pairs"] == 0
     assert fit["s"] == 0.0
     assert fit["shrinkage_s"] == 1.0
@@ -114,7 +108,7 @@ def test_one_series_has_no_series_pairs_so_s_is_zero():
 def test_s_stays_below_one_as_rho_does():
     # Identical series correlate fully; the fit keeps s below 1, as rho.
     one = _scores(0.0, 0.0, series=1)
-    fit = fit_coupling(np.repeat(one, 3, axis=1), "gaussian")
+    fit = fit_coupling(np.repeat(one, 3, axis=1))
     assert 0.99 < fit["s"] < 1.0
 
 
@@ -148,7 +142,7 @@ def test_the_fit_equals_the_fit_over_every_pair_listed_out():
     z = z + rng.normal(0, 0.3, z.shape) + np.arange(9)[None, :, None] * 0.1
     z[rng.random(z.shape) < 0.2] = np.nan
     z[2, :, 4:] = np.nan
-    fit = fit_coupling(z, "gaussian")
+    fit = fit_coupling(z)
     rho, shrink_rho, n_steps, s, shrink_s, n_series = _pairwise_fit(z)
     got = [fit[k] for k in ("rho", "shrinkage_rho", "s", "shrinkage_s")]
     np.testing.assert_allclose(got, [rho, shrink_rho, s, shrink_s], rtol=1e-10)
@@ -160,5 +154,19 @@ def test_the_fit_is_linear_in_the_series():
     # every pair of series took a minute; sums over the series take less.
     z = np.random.default_rng(1).standard_normal((5, 1092, 140))
     start = time.perf_counter()
-    fit_coupling(z, "gaussian")
+    fit_coupling(z)
     assert time.perf_counter() - start < 5
+
+
+def test_the_fit_reads_the_releases_of_the_last_eight_weeks():
+    daily = [
+        str(np.datetime64("2026-08-01") + np.timedelta64(k, "D"))
+        for k in range(100)
+    ]
+    got = coupling_releases(daily)
+    assert COUPLING_DAYS == 56
+    assert len(got) == COUPLING_DAYS
+    assert got[-1] == daily[-2]
+    assert coupling_releases(daily, days=7) == daily[-8:-1]
+    assert coupling_releases(daily[:1]) == []
+    assert coupling_releases([]) == []

@@ -1424,7 +1424,7 @@ def test_a_sampler_s_parts_are_put_back_together_by_view(
     monkeypatch.setattr(foundation, "chronos_sampler", per_view)
     weekly = _model("foundation_zeroshot", "weekly")
     model = dataclasses.replace(
-        _cut(weekly, task, 1 + len(task.locations)), coupling="independent"
+        _cut(weekly, task, 1 + len(task.locations)), coupling=False
     )
     weekly, _ = model.forecast_both(task)
     assert set(weekly["location"]) >= {"CD", *_zones(task)}

@@ -429,11 +429,11 @@ def test_nowcast_records_the_checkpoint_it_loaded(
 
     monkeypatch.setattr(foundation, "chronos_sampler", zeros)
 
-    # The online coupling's choice runs Chronos-2 on earlier releases;
-    # independence keeps the test off the model and its adapter.
+    # The copula's fit runs Chronos-2 on earlier releases; independence
+    # keeps the test off the model and its adapter.
     def independent(self, *_):  # type: ignore[no-untyped-def]
-        self.copula_fit = {"method": "independent", "chosen_by": "test"}
-        return foundation.fit_coupling(np.empty((0, 0, 0)), "independent")
+        self.copula_fit = {"rho": 0.0, "s": 0.0, "n_origins": 0}
+        return foundation.fit_coupling(np.empty((0, 0, 0)))
 
     monkeypatch.setattr(
         foundation.FoundationModel, "_coupling_fit", independent
@@ -446,7 +446,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
     assert set(record["sha256"]) == set(foundation.ADAPTER_FILES)
     # The coupling the draws were joined by is written beside them.
     copula = json.loads((out / "copula.json").read_text())
-    assert copula == {"method": "independent", "chosen_by": "test"}
+    assert copula == {"rho": 0.0, "s": 0.0, "n_origins": 0}
     # Zones split from the provinces, and the national sidecar.
     assert json.loads((out / "zones.json").read_text())["zones"]
     assert (out / "national.json").exists()
