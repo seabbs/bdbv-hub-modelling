@@ -121,10 +121,12 @@ def test_sims_is_one_archive_per_round_of_the_grid(pz, tmp_path):
     assert record.version == f"grid-{grid_hash[:12]}"
     readme = (tmp_path / "out" / "README.md").read_text()
     assert grid_hash in readme
-    assert "validation" in readme and "test" in readme
+    assert "validation" in readme
+    assert "test" in readme
     assert "30100" in readme
     sums = (tmp_path / "out" / "sha256sums.txt").read_text()
-    assert "sims-r4.tar" in sums and "README.md" in sums
+    assert "sims-r4.tar" in sums
+    assert "README.md" in sums
 
 
 def test_an_incomplete_round_is_refused(pz, tmp_path):
@@ -135,9 +137,7 @@ def test_an_incomplete_round_is_refused(pz, tmp_path):
 
 
 def test_a_retired_grid_s_round_is_refused(pz, tmp_path):
-    config = _config(
-        tmp_path, retired_rounds={"first": 1, "last": 2}
-    )
+    config = _config(tmp_path, retired_rounds={"first": 1, "last": 2})
     with pytest.raises(SystemExit, match="earlier grid"):
         pz.sims_record(config, _rounds(tmp_path), tmp_path / "out")
 
@@ -148,9 +148,7 @@ def _run(root, name, cks, selected):
         ck = train / f"n{n}"
         (ck / "finetuned-ckpt").mkdir(parents=True)
         (ck / "finetuned-ckpt" / "adapter_config.json").write_text("{}")
-        (ck / "finetuned-ckpt" / "adapter_model.safetensors").write_bytes(
-            b"w"
-        )
+        (ck / "finetuned-ckpt" / "adapter_model.safetensors").write_bytes(b"w")
         (ck / "settings.json").write_text(json.dumps({"hash": h}))
         (ck / "outbreaks.txt").write_text("1\n")
         (ck / "held-out.json").write_text("{}")
@@ -248,8 +246,9 @@ def _publish(pz, tmp_path, fake, *, token, dry_run, publish):
 
 
 def test_the_task_leaves_a_draft_unless_told_to_publish(pz, tmp_path, fake):
-    got = _publish(pz, tmp_path, fake, token=TOKEN, dry_run=False,
-                   publish=False)
+    got = _publish(
+        pz, tmp_path, fake, token=TOKEN, dry_run=False, publish=False
+    )
     assert not got["published"]
     (dep,) = fake.depositions.values()
     assert len(dep["files"]) == 6

@@ -88,7 +88,7 @@ def _finish(
 
 
 def _links() -> str:
-    """The README's lines on the code and the other records."""
+    """Return the README's lines on the code and the other records."""
     z = zenodo.settings()
     lines = [
         f"- Code: {z['repository']}, archived as DOI {z['code_doi']}.",
@@ -146,9 +146,7 @@ def round_members(rounds: Path, round_: int, seeds: list[int]) -> dict:
     return members
 
 
-def sims_record(
-    config: Mapping[str, Any], rounds: Path, out: Path
-) -> Record:
+def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
     """Return the simulations record: every round of the grid."""
     table = config["grid_rounds"]
     every = grids.all_rounds(table)
@@ -163,13 +161,11 @@ def sims_record(
     }
     members = {r: round_members(rounds, r, seeds[r]) for r in every}
     out.mkdir(parents=True, exist_ok=True)
-    files = [
-        zenodo.archive(out / f"sims-r{r}.tar", members[r]) for r in every
-    ]
+    files = [zenodo.archive(out / f"sims-r{r}.tar", members[r]) for r in every]
     grid = Path(sim["grid_file"])
     grid_path = grid if grid.is_absolute() else ROOT / grid
     grid_hash = zenodo.sha256(grid_path)
-    role = {r: "training" for r in table["rounds"]}
+    role = dict.fromkeys(table["rounds"], "training")
     role[table["validation_round"]] = "validation"
     if table.get("test_round") is not None:
         role[table["test_round"]] = "test"
@@ -239,9 +235,9 @@ def run_members(train: Path, name: str) -> tuple[dict, list[str], str]:
             f"run {name} has no reported checkpoint, so nothing is "
             f"deposited: {err}"
         ) from err
-    members = {f"{name}/{selection.SELECTION_FILE}": (
-        train / selection.SELECTION_FILE
-    )}
+    members = {
+        f"{name}/{selection.SELECTION_FILE}": (train / selection.SELECTION_FILE)
+    }
     found = sorted(
         (p.parent for p in train.glob("n*/settings.json")),
         key=lambda p: int(p.name.removeprefix("n")),
@@ -264,13 +260,10 @@ def checkpoints_record(
 ) -> Record:
     """Return the checkpoints record: every checkpoint of each run."""
     names = list(config.get("train_runs") or config.get("runs") or [])
-    found = {
-        n: run_members(root / "runs" / n / "train", n) for n in names
-    }
+    found = {n: run_members(root / "runs" / n / "train", n) for n in names}
     out.mkdir(parents=True, exist_ok=True)
     files = [
-        zenodo.archive(out / f"checkpoints-{n}.tar", found[n][0])
-        for n in names
+        zenodo.archive(out / f"checkpoints-{n}.tar", found[n][0]) for n in names
     ]
     live = config.get("live_run")
     rows = "\n".join(

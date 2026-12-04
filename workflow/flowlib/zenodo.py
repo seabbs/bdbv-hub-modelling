@@ -95,9 +95,7 @@ class Client:
                 text = resp.read()
         except urllib.error.HTTPError as err:
             detail = err.read().decode(errors="replace")[:500]
-            raise ZenodoError(
-                f"{method} {url}: {err.code} {detail}"
-            ) from err
+            raise ZenodoError(f"{method} {url}: {err.code} {detail}") from err
         return json.loads(text) if text else None
 
     def record(self, record_id: int | str) -> dict[str, Any]:
@@ -304,9 +302,7 @@ def metadata(
                     "resource_type": "dataset",
                 }
             )
-    creators = [
-        {k: v for k, v in c.items() if v} for c in config["creators"]
-    ]
+    creators = [{k: v for k, v in c.items() if v} for c in config["creators"]]
     return {
         "upload_type": "dataset",
         "title": title,

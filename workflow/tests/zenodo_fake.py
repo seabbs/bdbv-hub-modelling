@@ -59,16 +59,16 @@ class FakeZenodo:
                 host, port = self.server.server_address[:2]
                 return f"http://{host}:{port}"
 
-            def do_GET(self) -> None:  # noqa: N802
+            def do_GET(self) -> None:
                 self._route("GET")
 
-            def do_POST(self) -> None:  # noqa: N802
+            def do_POST(self) -> None:
                 self._route("POST")
 
-            def do_PUT(self) -> None:  # noqa: N802
+            def do_PUT(self) -> None:
                 self._route("PUT")
 
-            def do_DELETE(self) -> None:  # noqa: N802
+            def do_DELETE(self) -> None:
                 self._route("DELETE")
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -139,8 +139,12 @@ class FakeZenodo:
             dep = self.depositions[int(m[1])]
             dep["files"] = [f for f in dep["files"] if f["filename"] != m[2]]
             dep["files"].append(
-                {"id": f"f{len(dep['files'])}-{m[2]}", "filename": m[2],
-                 "size": len(body), "data": body.decode("latin-1")}
+                {
+                    "id": f"f{len(dep['files'])}-{m[2]}",
+                    "filename": m[2],
+                    "size": len(body),
+                    "data": body.decode("latin-1"),
+                }
             )
             return 201, {"key": m[2], "size": len(body)}
         m = re.fullmatch(r"/api/deposit/depositions/(\d+)(/.*)?", path)
@@ -151,8 +155,7 @@ class FakeZenodo:
             return 200, dep
         if method == "GET" and rest == "/files":
             return 200, [
-                {"id": f["id"], "filename": f["filename"]}
-                for f in dep["files"]
+                {"id": f["id"], "filename": f["filename"]} for f in dep["files"]
             ]
         if method == "DELETE" and rest.startswith("/files/"):
             fid = rest.removeprefix("/files/")
@@ -172,9 +175,12 @@ class FakeZenodo:
             draft = self._deposition(url, int(dep["conceptrecid"]))
             draft["files"] = [dict(f) for f in dep["files"]]
             draft["metadata"] = dict(dep["metadata"])
-            new = {**dep, "links": {
-                **dep["links"],
-                "latest_draft": f"{url}/api/deposit/depositions/{draft['id']}",
-            }}
+            new = {
+                **dep,
+                "links": {
+                    **dep["links"],
+                    "latest_draft": f"{url}/api/deposit/depositions/{draft['id']}",
+                },
+            }
             return 201, new
         return 405, {"message": f"{method} {path}"}

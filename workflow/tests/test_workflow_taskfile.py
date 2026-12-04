@@ -349,9 +349,15 @@ def test_each_release_is_a_task_of_its_own(task, command):
     ("given", "command"),
     [
         (["WHAT=sims"], "publish_zenodo.py sims  "),
-        (["WHAT=checkpoints", "PUBLISH=1"], "publish_zenodo.py checkpoints --publish"),
+        (
+            ["WHAT=checkpoints", "PUBLISH=1"],
+            "publish_zenodo.py checkpoints --publish",
+        ),
         (["WHAT=outputs", "DRY_RUN=1"], "publish_zenodo.py outputs  --dry-run"),
-        (["WHAT=sims", "PUBLISH=true", "DRY_RUN=0"], "publish_zenodo.py sims  "),
+        (
+            ["WHAT=sims", "PUBLISH=true", "DRY_RUN=0"],
+            "publish_zenodo.py sims  ",
+        ),
     ],
 )
 def test_a_zenodo_record_publishes_or_dry_runs_only_with_1(given, command):
