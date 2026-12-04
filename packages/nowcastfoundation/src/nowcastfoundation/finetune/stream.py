@@ -41,7 +41,6 @@ import pickle
 import re
 import shutil
 import subprocess
-import threading
 import time
 import zlib
 from collections.abc import Callable, Iterator, Sequence
@@ -808,29 +807,16 @@ def sims_sha256(sim_dir: Path, ids: Sequence[str]) -> dict[str, str]:
     return {name: ft._sha256(Path(sim_dir) / name) for name in names}
 
 
-PARENT_POLL = 2.0
-"""Seconds between a cutting worker's checks that its trainer lives."""
-
 _POOLS: list[ProcessPoolExecutor] = []
 """The trainer's cutting pools, stopped if it fails (`main`)."""
 
 
-def watch_parent(parent: int, every: float = PARENT_POLL) -> None:
-    """Have this worker exit once process `parent` is gone.
-
-    A trainer killed for its memory leaves its workers waiting for tasks
-    with its log pipe open, so the job's shell, and the job, never end.
-    """
-
-    def watch() -> None:
-        while os.getppid() == parent:
-            time.sleep(every)
-        os._exit(1)
-
-    threading.Thread(target=watch, daemon=True).start()
-
-
 def _init_cut_worker(parent: int, initargs: tuple[Any, ...]) -> None:
+    # A trainer killed for its memory would otherwise leave its workers
+    # waiting for tasks with its log pipe open, so the job's shell, and
+    # the job, never end.
+    from nowcastutils.workers import watch_parent
+
     watch_parent(parent)
     if initargs:
         init_worker(*initargs)
@@ -842,7 +828,8 @@ def cut_pool(
     """Return a pool of cutting workers that end with the trainer.
 
     Each worker runs `init_worker(*initargs)` (if given) and exits when
-    the trainer does (`watch_parent`); `stop_pools` stops them at once.
+    the trainer does (`nowcastutils.workers.watch_parent`); `stop_pools`
+    stops them at once.
     """
     pool = ProcessPoolExecutor(
         workers,
