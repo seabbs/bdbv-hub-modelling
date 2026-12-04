@@ -364,10 +364,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#name-a-checkpoints-release" class="md-nav__link">
+  <a href="#name-a-checkpoint" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Name a checkpoint's release
+        Name a checkpoint
       
     </span>
   </a>
@@ -561,10 +561,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#name-a-checkpoints-release" class="md-nav__link">
+  <a href="#name-a-checkpoint" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Name a checkpoint's release
+        Name a checkpoint
       
     </span>
   </a>
@@ -655,13 +655,14 @@ Bins end on the latest cut-off and every <code>k</code> days before it.</p>
 
 <span class="k">assert</span> <span class="n">rolling_totals</span><span class="p">(</span><span class="n">tri</span><span class="o">.</span><span class="n">final</span><span class="p">,</span> <span class="mi">7</span><span class="p">)[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">52</span>
 </code></pre></div>
-<h2 id="name-a-checkpoints-release">Name a checkpoint's release<a class="headerlink" href="#name-a-checkpoints-release" title="Permanent link">&para;</a></h2>
-<p>Each fine-tuned checkpoint is released on GitHub under a tag built from its settings hash.
-A checkpoint with the series bias has a <code>slots-</code> hash.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">release_tag</span>
+<h2 id="name-a-checkpoint">Name a checkpoint<a class="headerlink" href="#name-a-checkpoint" title="Permanent link">&para;</a></h2>
+<p>Each fine-tuning run releases its reported checkpoint on GitHub as <code>checkpoint-&lt;run&gt;</code>.
+The workflow stages each checkpoint locally under a name built from its spec, its settings hash.
+A checkpoint with the series bias has a <code>slots-</code> spec.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">staged_name</span>
 
-<span class="k">assert</span> <span class="n">release_tag</span><span class="p">(</span><span class="s2">"abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"chronos-ft-abc123"</span>
-<span class="k">assert</span> <span class="n">release_tag</span><span class="p">(</span><span class="s2">"slots-abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"chronos-slots-abc123"</span>
+<span class="k">assert</span> <span class="n">staged_name</span><span class="p">(</span><span class="s2">"abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"checkpoint-abc123"</span>
+<span class="k">assert</span> <span class="n">staged_name</span><span class="p">(</span><span class="s2">"slots-abc123"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"checkpoint-slots-abc123"</span>
 </code></pre></div>
 <p><code>nowcastfoundation.checkpoints.load</code> downloads a release and checks it against its SHA-256 sums.
 <code>forecast_triangle</code> then nowcasts your own reporting triangle with it.

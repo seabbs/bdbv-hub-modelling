@@ -12257,11 +12257,11 @@ build's newest saved checkpoint.</p>
     <div class="doc doc-contents first">
 
         <p>Score each published Chronos-2 checkpoint.</p>
-<p>Each checkpoint (release <code>chronos-ft-&lt;hash&gt;</code> or <code>chronos-slots-&lt;hash&gt;</code>)
-is a label, run beside <code>reference</code> (randomwalknowcast and zero-shot
-Chronos-2, ragged and complete). A label's units forecast and cache;
-<code>table</code> scores the caches into rows of <code>evidence/checkpoint-scores.csv</code>
-with <code>rule</code> = <code>RULE</code>:</p>
+<p>Each checkpoint (its spec, <code>slots-&lt;hash&gt;</code> or a settings hash, staged as
+<code>checkpoint-&lt;spec&gt;</code>) is a label, run beside <code>reference</code>
+(randomwalknowcast and zero-shot Chronos-2, ragged and complete). A
+label's units forecast and cache; <code>table</code> scores the caches into rows
+of <code>evidence/checkpoint-scores.csv</code> with <code>rule</code> = <code>RULE</code>:</p>
 <ul>
 <li><code>germany</code>: the development half of the German benchmark
   (packages/nowcastgermany/config/germany.toml), quantile WIS and log WIS on
@@ -14337,11 +14337,11 @@ release, as the output source says (<code>nowcastutils.endpoints</code>).</p>
 <span class="sd">    From the checkpoint staged under the local root first, else its</span>
 <span class="sd">    release, as the output source says (`nowcastutils.endpoints`).</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">release_tag</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">staged_name</span>
 
     <span class="n">root</span> <span class="o">=</span> <span class="n">cache</span> <span class="o">/</span> <span class="s2">"heldout"</span>
     <span class="n">root</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-    <span class="n">tag_</span> <span class="o">=</span> <span class="n">release_tag</span><span class="p">(</span><span class="n">label</span><span class="p">)</span>
+    <span class="n">tag_</span> <span class="o">=</span> <span class="n">staged_name</span><span class="p">(</span><span class="n">label</span><span class="p">)</span>
     <span class="n">out</span> <span class="o">=</span> <span class="n">root</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">label</span><span class="si">}</span><span class="s2">.json"</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">download</span><span class="p">(</span><span class="n">tag</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">asset</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dest</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
