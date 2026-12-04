@@ -233,6 +233,21 @@ tasks:
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 
+  # Zenodo records (workflow/README.md, "Zenodo records"): the archival
+  # copy. WHAT=sims, checkpoints or outputs; a draft unless PUBLISH=1,
+  # nothing uploaded with DRY_RUN=1. Only the value 1 counts.
+  publish-zenodo:
+    dir: ..
+    desc: "Deposit Zenodo record WHAT (sims: every round of the grid; checkpoints: every checkpoint of each trained run; outputs: the staged paper sets), new or as a new version of the record in workflow/zenodo.yaml, refusing an incomplete round, a retired grid or a run with no reported checkpoint (writes to Zenodo with ZENODO_TOKEN, ZENODO_SANDBOX=1 for the sandbox; a draft unless PUBLISH=1, DRY_RUN=1 to preview)"
+    requires:
+      vars: [WHAT]
+    cmds:
+      - >-
+        uv run python workflow/scripts/publish_zenodo.py {{.WHAT}}
+        {{if eq (.PUBLISH | default "0") "1"}}--publish{{end}}
+        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
+
+
   release-checkpoint:
     dir: ..
     desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned), or with CK=<staged checkpoint copy n<N>> that checkpoint to the development release checkpoint-<RUN>-dev (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"

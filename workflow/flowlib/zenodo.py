@@ -10,7 +10,9 @@ and writes nothing. `task workflow:publish-zenodo`
 (workflow/scripts/publish_zenodo.py) gathers each record's files.
 
 `archive` writes a tar whose bytes depend on its members' names and
-contents only, so a record's checksums can be made again.
+contents only, so a record's checksums can be made again. `settings`
+reads the records' creators, links and ids (workflow/zenodo.yaml) and
+`metadata` makes a record's deposit metadata from them.
 """
 
 from __future__ import annotations
@@ -245,6 +247,76 @@ def deposit(
         f"DOI {out['concept_doi']}"
     )
     return out
+
+
+SETTINGS = Path(__file__).parents[1] / "zenodo.yaml"
+"""The records' creators, licence, links and ids (workflow/zenodo.yaml)."""
+
+RECORDS = ("sims", "checkpoints", "outputs")
+"""The records, by the name `task workflow:publish-zenodo WHAT=` takes."""
+
+
+def settings(path: Path = SETTINGS) -> dict[str, Any]:
+    """Return the records' settings."""
+    import yaml
+
+    return yaml.safe_load(path.read_text())
+
+
+def concept_doi(what: str, path: Path = SETTINGS) -> str:
+    """Return record `what`'s concept DOI, empty until it is published."""
+    return str((settings(path)["records"][what] or {}).get("doi") or "")
+
+
+def metadata(
+    config: Mapping[str, Any],
+    what: str,
+    title: str,
+    description: str,
+) -> dict[str, Any]:
+    """Return record `what`'s deposit metadata, less its version.
+
+    Its creators, licence and keywords from `config` (`settings`), and
+    links to the repository, the code's DOI and the other records' DOIs.
+    """
+    related = [
+        {
+            "identifier": config["repository"],
+            "relation": "isSupplementTo",
+            "resource_type": "software",
+        }
+    ]
+    if config.get("code_doi"):
+        related.append(
+            {
+                "identifier": config["code_doi"],
+                "relation": "isSupplementTo",
+                "resource_type": "software",
+            }
+        )
+    for other in RECORDS:
+        doi = (config["records"].get(other) or {}).get("doi")
+        if other != what and doi:
+            related.append(
+                {
+                    "identifier": doi,
+                    "relation": "isRelatedTo",
+                    "resource_type": "dataset",
+                }
+            )
+    creators = [
+        {k: v for k, v in c.items() if v} for c in config["creators"]
+    ]
+    return {
+        "upload_type": "dataset",
+        "title": title,
+        "description": description,
+        "creators": creators,
+        "license": config["licence"],
+        "access_right": "open",
+        "keywords": list(config.get("keywords") or []),
+        "related_identifiers": related,
+    }
 
 
 def sha256(path: Path) -> str:

@@ -1,0 +1,31 @@
+# The Zenodo records (`task workflow:publish-zenodo WHAT=...`,
+# workflow/scripts/publish_zenodo.py; workflow/README.md, "Zenodo
+# records"). Each record's `record` is the id of its latest published
+# version, from which the next version is made, and `doi` its concept DOI,
+# which stays the same across versions. Both are null until the record is
+# first published; the task prints them to copy here. The code is archived
+# by Zenodo's GitHub integration on each tagged release (`code_doi`, the
+# concept DOI in CITATION.cff).
+creators:
+  - name: Abbott, Sam
+    affiliation: London School of Hygiene & Tropical Medicine
+    orcid: 0000-0001-8057-8037
+licence: cc-by-4.0
+repository: https://github.com/seabbs/bdbv-hub-modelling
+code_doi: 10.5281/zenodo.23942616
+keywords:
+  - Bundibugyo virus disease
+  - nowcasting
+  - forecasting
+  - Chronos-2
+  - simulation
+records:
+  # Every round of the current simulation grid: validation, training and
+  # test. A new version when the grid changes.
+  sims: {record: null, doi: null}
+  # Every checkpoint of each run in `train_runs` (workflow/config.yaml). A
+  # new version when a run's checkpoints change.
+  checkpoints: {record: null, doi: null}
+  # The staged paper inputs, each `paper-<set>`. A new version when a set
+  # changes.
+  outputs: {record: null, doi: null}

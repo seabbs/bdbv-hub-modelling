@@ -105,6 +105,11 @@ DEFAULTS = (
     ("PUBLISH", ""),
     ("TARGETS", "simulate finetune score"),
     ("SIMS_FROM", ""),
+    # A Zenodo token with deposit rights, and 1 to deposit on
+    # sandbox.zenodo.org instead (`task workflow:publish-zenodo`,
+    # flowlib.zenodo). Never committed.
+    ("ZENODO_TOKEN", ""),
+    ("ZENODO_SANDBOX", ""),
     # Scheduled runs (workflow/scripts/tick.py): the targets each tick runs
     # (empty: none; flowlib.schedule).
     ("SCHEDULE_TARGETS", ""),

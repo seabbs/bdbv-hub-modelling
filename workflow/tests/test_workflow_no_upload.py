@@ -4,7 +4,8 @@ The opt-in rules `land` and `publish_hf` (`RULES`) are the exceptions,
 which no target here asks for (workflow/README.md, "Endpoint releases").
 
 Uploading is a `task workflow:release-*` command
-(workflow/scripts/release_endpoint.py, `paperpipe.stored release`), never
+(workflow/scripts/release_endpoint.py, `paperpipe.stored release`) or
+`task workflow:publish-zenodo` (workflow/scripts/publish_zenodo.py), never
 a job. Each target's dry run, with its shell commands printed, holds no
 `gh release` write, no `git push` and no rule that would make one, with
 a checkpoint saved and a machine that publishes as it trains.
@@ -19,8 +20,9 @@ pytest.importorskip("snakemake")
 
 UPLOADS = re.compile(
     r"gh release (create|upload|edit|delete)|git push|upload_folder"
+    r"|publish_zenodo"
 )
-"""A command that writes to GitHub or the Hugging Face Hub."""
+"""A command that writes to GitHub, the Hugging Face Hub or Zenodo."""
 
 RULES = {"land", "publish_hf", "release_batch", "release_held_out"}
 """Rules that upload, or did, by name."""
