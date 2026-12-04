@@ -102,6 +102,17 @@ def test_the_machine_gives_the_scores_and_mailbox(tmp_path):
     assert ctx.mailbox == tmp_path / "m"
 
 
+def test_the_partial_scores_take_the_workflows_shard_counts(tmp_path):
+    cfg, local = _workflow(tmp_path)
+    cfg = {
+        **cfg,
+        "score": {"germany_shards": 8, "eval_shards": 8},
+        "ebola_dev": {"shards": 6},
+    }
+    ctx = context.build(cfg, {**local, "EVAL_SHARDS": "4"})
+    assert ctx.shards == {"germany-days": 8, "held-out": 4, "ebola-hub": 6}
+
+
 def test_no_runs_at_all_is_an_error(tmp_path):
     cfg = {**CONFIG, "runs": {}}
     local = {"ROOT": str(tmp_path), "SCORE_CACHE": "/x", "MAILBOX": ""}

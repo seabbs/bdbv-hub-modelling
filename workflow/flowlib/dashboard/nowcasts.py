@@ -21,12 +21,10 @@ from the 5% and 95% quantiles where a file has them (`OUTER`), else the
 
 from __future__ import annotations
 
-import csv
 import functools
-import gzip
 import json
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +34,7 @@ import pandas as pd
 from nowcasteval import labels
 from nowcasteval.scoring import wis_quantile
 
-from . import paperstyle
+from . import paperstyle, partial
 from .paperstyle import WIS_PARTS
 from .rows import num, sources
 from .runs import INTERIM, Classifier, Reference, Run, split_label
@@ -197,58 +195,62 @@ def read_file(
     path: Path, folder: str, which: Classifier
 ) -> dict[tuple[str, str, str, str], dict[str, dict[str, Any]]]:
     """Return a quantile file's rows by (location, series, source, target)."""
+    return read_rows(partial.read_gz(path), folder, which)
+
+
+def read_rows(
+    rows: Iterable[Mapping[str, str]], folder: str, which: Classifier
+) -> dict[tuple[str, str, str, str], dict[str, dict[str, Any]]]:
+    """Return quantile rows by (location, series, source, target)."""
     ref_folder = is_reference(folder)
     checkpoint = "zero-shot" if ref_folder else folder
     run_hash = None if ref_folder else split_label(folder)[0]
     refs = {r.key for r in which.references}
     by_model: dict[str, str | None] = {}
     out: dict[tuple[str, str, str, str], dict[str, dict[str, Any]]] = {}
-    with gzip.open(path, "rt") as f:
-        for r in csv.DictReader(f):
-            model = r["model"]
-            if model not in by_model:
-                series = which.series(
-                    {"model": model, "checkpoint": checkpoint}
+    for r in rows:
+        model = r["model"]
+        if model not in by_model:
+            series = which.series({"model": model, "checkpoint": checkpoint})
+            if series is None and ref_folder:
+                # Only models nowcasteval.labels names are shown.
+                series = f"model:{model}" if known(model) else None
+            elif series is not None and series not in refs:
+                # A checkpoint's own model, or one of its variants as
+                # a series of its own; any other model is not shown.
+                series = (
+                    run_hash
+                    if model == RUN_MODEL
+                    else variant_id(model, run_hash)
+                    if model in labels.FINETUNED
+                    else None
                 )
-                if series is None and ref_folder:
-                    # Only models nowcasteval.labels names are shown.
-                    series = f"model:{model}" if known(model) else None
-                elif series is not None and series not in refs:
-                    # A checkpoint's own model, or one of its variants as
-                    # a series of its own; any other model is not shown.
-                    series = (
-                        run_hash
-                        if model == RUN_MODEL
-                        else variant_id(model, run_hash)
-                        if model in labels.FINETUNED
-                        else None
-                    )
-                by_model[model] = series
-            series = by_model[model]
-            value = num(r.get("value"))
-            if (
-                series is None
-                or (
-                    r.get("quantile") not in SEVEN
-                    and r.get("quantile") not in OUTER
-                )
-                or value is None
-            ):
-                continue
-            target = (r.get("target") or "").strip() or TARGET
-            for src in sources(model):
-                entry = out.setdefault(
-                    (r["location"], series, src, target), {}
-                ).setdefault(
-                    r["target_end_date"],
-                    {"q": {}, "y": None, "v": "", "s": None, "l": None},
-                )
-                entry["q"][r["quantile"]] = value
-                y = num(r.get("truth"))
-                if y is not None:
-                    entry["y"], entry["v"] = y, r.get("truth_vintage") or ""
-                entry["s"] = num(r.get("score"))
-                entry["l"] = num(r.get("latest"))
+            by_model[model] = series
+        series = by_model[model]
+        value = num(r.get("value"))
+        if (
+            series is None
+            or (
+                r.get("quantile") not in SEVEN
+                and r.get("quantile") not in OUTER
+            )
+            or value is None
+        ):
+            continue
+        target = (r.get("target") or "").strip() or TARGET
+        for src in sources(model):
+            entry = out.setdefault(
+                (r["location"], series, src, target), {}
+            ).setdefault(
+                r["target_end_date"],
+                {"q": {}, "y": None, "v": "", "s": None, "l": None},
+            )
+            entry["q"][r["quantile"]] = value
+            y = num(r.get("truth"))
+            if y is not None:
+                entry["y"], entry["v"] = y, r.get("truth_vintage") or ""
+            entry["s"] = num(r.get("score"))
+            entry["l"] = num(r.get("latest"))
     return out
 
 
@@ -477,18 +479,27 @@ def folders(
     The shared cache's folders by their own names, and, with `unit`, each
     run's own scored checkpoints (`<run>/scores/<unit>/n<N>`, and interim
     ones in `interim/s<step>`) as `<run>-<hash>`, the hash of its
-    `train/n<N>/settings.json` (or `train/interim/s<step>/`).
+    `train/n<N>/settings.json` (or `train/interim/s<step>/`). A unit
+    whose shards write forecasts (`partial.FORECASTS`) has, until its
+    own folder is written, the forecast folder of its finished releases
+    (`<run>/scores/<forecasts>/n<N>`, `forecast_files`).
     """
     out = [(p, p.name) for p in sorted(cache.iterdir()) if p.is_dir()]
     for r in run_list if unit else ():
         if r.folder is None:
             continue
         scored = Path(r.folder, "scores", unit)
+        early = Path(r.folder, "scores", partial.FORECASTS.get(unit, unit))
         for p in [
             *sorted(scored.glob("n*")),
             *sorted(scored.glob(f"{INTERIM}/s*")),
+            *(
+                q
+                for q in sorted(early.glob("n*"))
+                if early != scored and not (scored / q.name).is_dir()
+            ),
         ]:
-            rel = p.relative_to(scored)
+            rel = p.relative_to(p.parent if p.parent == early else scored)
             settings = Path(r.folder, "train", rel, "settings.json")
             try:
                 key = json.loads(settings.read_text()).get("hash")
@@ -496,6 +507,73 @@ def folders(
                 continue
             if p.is_dir() and key:
                 out.append((p, f"{r.key}-{key}"))
+    return out
+
+
+File = tuple[str, Path, Callable[[], Iterable[Mapping[str, str]]]]
+"""A forecast file: its nowcast date, the path it is kept by, its rows."""
+
+
+def truth_file(cache: Path, folder: Path) -> Path:
+    """Return the truth beside a run's unit folders, else the cache's."""
+    unit = folder.parent.parent / cache.name / TRUTH_FILE
+    return unit if unit.is_file() else cache / TRUTH_FILE
+
+
+def forecast_files(cache: Path, folder: Path) -> list[File]:
+    """Return a forecast folder's files, by nowcast date.
+
+    A unit folder's quantile files, or a forecast folder's finished
+    releases (`partial.release_folders`) as the unit's rows
+    (`partial.ebola_rows`), with the truth beside the unit folders.
+    """
+    if (folder / partial.RELEASES).is_dir():
+        truth = truth_file(cache, folder)
+        return [
+            (d.name, d, functools.partial(partial.ebola_rows, d, truth))
+            for d in partial.release_folders(folder)
+        ]
+    return [
+        (
+            path.name.removesuffix(".csv.gz"),
+            path,
+            functools.partial(partial.read_gz, path),
+        )
+        for path in sorted(folder.glob("*.csv.gz"))
+    ]
+
+
+def progress(
+    run_list: Sequence[Run], unit: str | None, total: int | None
+) -> dict[str, partial.Progress]:
+    """Return each run checkpoint's unit shards, by `<run>-<hash>`.
+
+    Of the run checkpoints (`n<N>`) with a forecast folder; none without
+    `unit` or a shard count.
+    """
+    out: dict[str, partial.Progress] = {}
+    if not unit or not total:
+        return out
+    for r in run_list:
+        if r.folder is None:
+            continue
+        scores = Path(r.folder, "scores")
+        names = {
+            p.name
+            for d in {unit, partial.FORECASTS.get(unit, unit)}
+            for p in (scores / d).glob("n*")
+            if p.is_dir()
+        }
+        for name in names:
+            settings = Path(r.folder, "train", name, "settings.json")
+            try:
+                key = json.loads(settings.read_text()).get("hash")
+            except (OSError, ValueError):
+                continue
+            if key:
+                out[f"{r.key}-{key}"] = partial.unit_progress(
+                    scores, unit, name, total
+                )
     return out
 
 
@@ -512,11 +590,16 @@ def build(
     days: Range | None = None,
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
+    shards: int | None = None,
 ) -> dict[str, Any] | None:
     """Return every location's nowcasts by series, target, source, origin.
 
     `until` is the first nowcast date of a held-out half (`held_out_from`):
     no file of that date or later is read.
+
+    `shards` is how many shard jobs a run checkpoint's unit is scored
+    in: one not yet joined is `partial`, its hash to the share done
+    (`partial.Progress.label`).
 
     `days` and `ranges` are the horizon's days every model is shown over
     and the horizon control's choices (`digest`).
@@ -534,7 +617,7 @@ def build(
     cache = Path(cache)
     if not cache.is_dir():
         return None
-    files = {} if files is None else files
+    kept = {} if files is None else files
     which = Classifier(run_list, references, excluded)
     keep = None if sources is None else set(sources)
     picks = [SEVEN.index(f"{lv:g}") for lv in levels]
@@ -554,8 +637,7 @@ def build(
         ref = is_reference(name)
         if not ref and which.run_of(name) is None:
             continue
-        for path in sorted(folder.glob("*.csv.gz")):
-            origin = path.name.removesuffix(".csv.gz")
+        for origin, path, rows_of in forecast_files(cache, folder):
             if until is not None and origin >= until:
                 continue
             if ref:
@@ -571,13 +653,13 @@ def build(
                 days,
                 tuple(sorted((ranges or {}).items())),
             )
-            if str(path) not in files or files[str(path)][0] != key:
-                rows = read_file(path, name, which)
-                files[str(path)] = (
+            if str(path) not in kept or kept[str(path)][0] != key:
+                rows = read_rows(rows_of(), name, which)
+                kept[str(path)] = (
                     key,
                     digest(rows, picks, origin, days, ranges),
                 )
-            for loc, sid, src, tgt, entry, seen, last in files[str(path)][1]:
+            for loc, sid, src, tgt, entry, seen, last in kept[str(path)][1]:
                 if keep is not None and src not in keep:
                     continue
                 targets.add(tgt)
@@ -646,22 +728,37 @@ def build(
             for _, name in found
             if not is_reference(name)
         },
+        "partial": {
+            split_label(name)[0]: p.label()
+            for name, p in progress(run_list, unit, shards).items()
+            if p.partial and which.run_of(name) is not None
+        },
     }
 
 
 def _signature(
-    cache: Path, run_list: Sequence[Run], unit: str | None = None
+    cache: Path,
+    run_list: Sequence[Run],
+    unit: str | None = None,
+    shards: int | None = None,
 ) -> tuple:
-    out = []
-    files = [
-        f for d, _ in folders(cache, run_list, unit) for f in d.glob("*.csv.gz")
+    out: list[Any] = []
+    paths = [
+        path
+        for d, _ in folders(cache, run_list, unit)
+        for _, path, _ in forecast_files(cache, d)
     ]
-    for f in sorted(files):
+    for f in sorted(paths):
         try:
             st = f.stat()
         except OSError:
             continue
         out.append((str(f), st.st_mtime_ns, st.st_size))
+    # A shard done or a unit joined changes the labels alone.
+    out += sorted(
+        (k, p.done, p.gathered)
+        for k, p in progress(run_list, unit, shards).items()
+    )
     return tuple(out)
 
 
@@ -678,12 +775,13 @@ def cached_build(
     days: Range | None = None,
     ranges: Mapping[str, Range] | None = None,
     until: str | None = None,
+    shards: int | None = None,
 ) -> dict[str, Any] | None:
     """Return `build`'s result, reused while no file of the folders changes."""
     cache = Path(cache)
     shown = None if sources is None else tuple(sorted(sources))
     sig = (
-        _signature(cache, run_list, unit) if cache.is_dir() else None,
+        _signature(cache, run_list, unit, shards) if cache.is_dir() else None,
         tuple(levels),
         shown,
         days,
@@ -704,6 +802,7 @@ def cached_build(
             days,
             ranges,
             until,
+            shards,
         )
         store["sig"] = sig
     return store["built"]
@@ -821,6 +920,9 @@ def meta(
             if INTERIM in built["folders"].get(s, ""):
                 what += f"{INTERIM} "
             label = f"{by_key[run].label} {what}{s}"
+            # Scored by some of its shards so far: says so, and how many.
+            if (built.get("partial") or {}).get(s):
+                label += f", {built['partial'][s]}"
             out.append({"id": s, "label": label, "run": run, "n": n})
     ref_rank = {k: i for i, k in enumerate(refs)}
     run_rank = {r.key: i for i, r in enumerate(run_list)}

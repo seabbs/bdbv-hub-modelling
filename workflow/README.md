@@ -557,6 +557,13 @@ Every chart has an info marker (`page/explain.json`).
 The loss section also shows each checkpoint's and base Chronos-2's forecasts of a fixed sample of held-out blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 A mixed-layout block's rows are named by series, daily counts then period totals or rolling sums, and period totals are drawn on period-end days only.
 
+A checkpoint's scores are made in shard jobs, then joined.
+Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
+The German and Ebola nowcast panels read each date or release as it is written, and their means are over the dates every model shown has.
+A partial held-out loss is over the finished shards' blocks, relative to step 0 on the same blocks.
+A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot on the same outbreaks.
+The Ebola skill table lists a checkpoint still forecasting with its shards and releases done, its skill blank until it is scored.
+
 The simulations page (`/sims/`, `flowlib.dashboard.sims`) reads each round's `rounds/r<N>/sims/` and each run's `runs/<run>/sims/`.
 It summarises each simulation from its first observation draw, with its grid settings, size, delays and weekly counts.
 A batch is summarised once and cached in `<DASHBOARD_ROOT>/dashboard/sims/`.

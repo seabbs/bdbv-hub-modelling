@@ -16,6 +16,7 @@ import csv
 import functools
 import html
 import json
+import logging
 import math
 import re
 from collections import deque
@@ -34,6 +35,7 @@ from . import (
     logs,
     nowcasts,
     paperstyle,
+    partial,
     scores,
     svg,
     training,
@@ -41,6 +43,8 @@ from . import (
 from .logs import _size
 from .runs import Reference, Run, checkpoint_settings, split_label
 from .sources import Sources
+
+LOG = logging.getLogger(__name__)
 
 ASSETS = Path(__file__).with_name("page")
 MODES = ("raw", "start", "base")
@@ -92,6 +96,9 @@ class Context:
     excluded: set = field(default_factory=set)
     held_out_from: dict[str, str] = field(default_factory=dict)
     """Each dataset's held-out half's first nowcast date: never read."""
+    shards: dict[str, int] = field(default_factory=dict)
+    """How many shard jobs each kind of score is made in
+    (`partial.shard_counts`), for the partial scores' share done."""
 
     def _runlog(self, run: Run) -> logs.RunLog:
         key = str(run.folder)
@@ -145,6 +152,7 @@ class Context:
             days=days,
             ranges=ranges,
             until=self.held_out_from.get(key),
+            shards=self.shards.get(ds.get("unit") or key),
         )
 
 
@@ -718,7 +726,13 @@ def loss_section(ctx: Context, live: Run, st: Status) -> str:
     cks = {r.key: _checkpoints(r) for r in ctx.runs}
     out = [
         training.loss_run(
-            r, ctx.log(r), cks[r.key], ctx.sims(r), None, r.colour
+            r,
+            ctx.log(r),
+            cks[r.key],
+            ctx.sims(r),
+            None,
+            r.colour,
+            ctx.shards.get("held-out"),
         )
         for r in ctx.runs
     ]
@@ -878,6 +892,7 @@ def checkpoint_table(
         "base": "validation / base",
     }[mode]
     den = {"raw": 1, "start": info["full0"], "base": info["bfull"]}[mode]
+    partial_of = {p["name"]: p for p in info.get("ck_partial") or ()}
     by_head = "".join(f"<th>{html.escape(src)}" for src in sources)
     out = [
         f"<table><tr><th>run<th>ckpt<th>hash<th>{head}<th>nowcast part"
@@ -889,10 +904,7 @@ def checkpoint_table(
         by = s.get("held_out_loss_by_source") or {}
         ho = s.get("held_out_loss")
         ratio, inside, rough = seven_day_check(s)
-        cells = [
-            html.escape(run.label),
-            name,
-            html.escape(str(s.get("hash", ""))),
+        losses = [
             _fmt(ho / den if ho and den else None) or "n/a",
             # The held-out loss's two parts (labels.HORIZON_PARTS), at the
             # same scale as the loss.
@@ -903,6 +915,14 @@ def checkpoint_table(
                     s.get("held_out_loss_forecast"),
                 )
             ),
+        ]
+        if not ho and name in partial_of:
+            losses = partial_losses(partial_of[name], mode)
+        cells = [
+            html.escape(run.label),
+            name,
+            html.escape(str(s.get("hash", ""))),
+            *losses,
             _fmt(ratio, 2) or "n/a",
             f"{inside:.0%}" if inside is not None else "n/a",
             _fmt(rough, 2) or "n/a",
@@ -914,6 +934,24 @@ def checkpoint_table(
         ]
         out.append("<tr>" + "".join(f"<td>{c}" for c in cells) + "</tr>")
     return "".join(out) + "</table>"
+
+
+def partial_losses(point: Mapping[str, Any], mode: str) -> list[str]:
+    """Return a partial held-out loss and its parts, as table cells.
+
+    Over the blocks its finished shards scored, each with the share done:
+    raw, or relative to step 0 on the same blocks (both relative scales,
+    as the full set's step 0 is over other blocks); n/a where step 0 has
+    not those blocks.
+    """
+    start = point.get("start") or {}
+    out = []
+    for key in ("loss", *training.PARTS):
+        den = 1 if mode == "raw" else start.get(key)
+        value = point.get(key)
+        cell = _fmt(value / den if value is not None and den else None)
+        out.append(f"{cell} ({html.escape(point['label'])})" if cell else "n/a")
+    return out
 
 
 def checkpoint_sizes(
@@ -1137,22 +1175,58 @@ VALIDATION_PARTS = {"all": "All horizons", **labels.HORIZON_PARTS}
 """The validation table's horizon switch: every horizon, then its parts."""
 
 
-def validation_table(run_list: Sequence[Run]) -> str:
+def partial_validation(
+    run: Run, total: int
+) -> list[tuple[str, dict[str, Any]]]:
+    """Return a run's checkpoints' validation rows from finished shards.
+
+    Those not in its joined table (`partial.validation`), over all
+    levels, each with the share done; none if they cannot be scored.
+    """
+    if run.folder is None or not total:
+        return []
+    try:
+        got = partial.validation(Path(run.folder), run.key, total)
+    except Exception:
+        # A shard the paper's scoring cannot read yet is not shown.
+        LOG.exception("partial validation scores of %s", run.key)
+        return []
+    return [
+        (p.label() or "all shards", row)
+        for _, p, rows in got
+        for row in rows
+        if row["level"] == "all"
+    ]
+
+
+def validation_table(
+    run_list: Sequence[Run], shards: Mapping[str, int] | None = None
+) -> str:
     """Return each run's checkpoints' WIS on its validation simulations.
 
     Over all levels, relative to zero-shot Chronos-2, with coverage, one
     table per part of the horizons (`VALIDATION_PARTS`), which a switch
-    shows; empty when no run has the table yet.
+    shows; empty when no run has the table or a finished shard yet. A
+    checkpoint not yet in the table is scored from its finished shards
+    (`partial_validation`), relative to zero-shot on the same outbreaks,
+    with the share done.
     """
-    found = []
+    found: list[tuple[Run, Mapping[str, Any], str]] = []
     for r in run_list:
         path = r.folder / VALIDATION_SCORES if r.folder else None
-        if path is None or not path.is_file():
-            continue
-        with path.open() as f:
-            found += [
-                (r, row) for row in csv.DictReader(f) if row["level"] == "all"
-            ]
+        if path is not None and path.is_file():
+            with path.open() as f:
+                found += [
+                    (r, row, "all")
+                    for row in csv.DictReader(f)
+                    if row["level"] == "all"
+                ]
+        found += [
+            (r, row, done)
+            for done, row in partial_validation(
+                r, (shards or {}).get("validation", 0)
+            )
+        ]
     if not found:
         return ""
     options = "".join(
@@ -1162,22 +1236,25 @@ def validation_table(run_list: Sequence[Run]) -> str:
     out = [
         "<h3>Validation WIS</h3><p class=mut>Each checkpoint's WIS on the "
         "validation simulations, relative to zero-shot Chronos-2, over "
-        "all levels; for reporting, not to choose the checkpoint.</p>"
+        "all levels; for reporting, not to choose the checkpoint. A "
+        "partial row is over its finished shards' outbreaks alone, "
+        "relative to zero-shot on the same outbreaks.</p>"
         '<label>Horizon <select onchange="document.querySelectorAll('
         "'.vhz').forEach(function(t){t.hidden=t.dataset.part!=="
         'this.value},this)">'
         f"{options}</select></label>"
     ]
     for part in VALIDATION_PARTS:
-        rows = [(r, row) for r, row in found if row["horizons"] == part]
+        rows = [(r, row, d) for r, row, d in found if row["horizons"] == part]
         body = "".join(
             "<tr>"
             + "".join(
                 f"<td>{c}"
                 for c in (
                     html.escape(r.label),
-                    html.escape(row["checkpoint"]),
-                    html.escape(row["outbreaks"]),
+                    html.escape(str(row["checkpoint"])),
+                    html.escape(str(row["outbreaks"])),
+                    html.escape(done),
                     _fmt(float(row["wis"]), 3),
                     _fmt(float(row["rel_wis"]), 2),
                     _fmt(float(row["coverage_50"]), 2),
@@ -1185,12 +1262,12 @@ def validation_table(run_list: Sequence[Run]) -> str:
                 )
             )
             + "</tr>"
-            for r, row in rows
+            for r, row, done in rows
         )
         hidden = "" if part == "all" else " hidden"
         out.append(
             f'<table class=vhz data-part="{part}"{hidden}><tr><th>run'
-            "<th>ckpt<th>simulations<th>WIS<th>WIS / zero-shot"
+            "<th>ckpt<th>simulations<th>scored on<th>WIS<th>WIS / zero-shot"
             f"<th>50% coverage<th>90% coverage</tr>{body}</table>"
         )
     return "".join(out)
@@ -1203,6 +1280,10 @@ each checkpoint's in its run's `scores/` (workflow rules/ebola.smk)."""
 EBOLA_LEVELS = {"all": "All places", "national": "National",
                 "provinces": "Provinces"}  # fmt: skip
 """The Ebola table's level switch."""
+
+
+PENDING = {"level": "", "rel_crps": "", "rel_log_crps": "", "crps": ""}
+"""A checkpoint still forecasting: no skill at any level yet."""
 
 
 def _skill_rows(path: Path) -> list[dict[str, str]]:
@@ -1221,14 +1302,46 @@ def _num(v: str, n: int) -> str:
     return _fmt(float(v), n) if v else "-"
 
 
-def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
+def ebola_progress(run: Run, total: int) -> list[tuple[str, str]]:
+    """Return a run's checkpoints still forecasting the Ebola releases.
+
+    Each with forecasts (`scores/ebola-forecasts/n<N>`) and no skill
+    table yet, with the share of its shards done and the releases it has
+    forecast. Its skill is scored with the reference models' on the
+    forecasts they share, all at once, after the shards are joined.
+    """
+    if run.folder is None or not total:
+        return []
+    scores = Path(run.folder) / "scores"
+    out = []
+    forecasts = scores / partial.FORECASTS["ebola-hub"]
+    for folder in sorted(
+        forecasts.glob("n*"), key=lambda p: int(p.name[1:] or 0)
+    ):
+        name = folder.name
+        if (scores / EBOLA_SKILL / f"{name}.csv").exists():
+            continue
+        done = partial.unit_progress(scores, "ebola-hub", name, total)
+        released = len(partial.release_folders(folder))
+        what = done.label() or "all shards, skill being scored"
+        out.append((name, f"{what}, {released} releases forecast"))
+    return out
+
+
+def ebola_table(
+    run_list: Sequence[Run],
+    cache: Path,
+    shards: Mapping[str, int] | None = None,
+) -> str:
     """Return each checkpoint's pairwise relative skill on Ebola.
 
     On the hub's development rounds, against the random walk nowcast, on
     the forecasts each shares with it and zero-shot Chronos-2: the
     reference models' rows from the scoring cache, then each run's
     checkpoints', one table per level (`EBOLA_LEVELS`), which a switch
-    shows; empty when no table is written yet.
+    shows; empty when no table is written yet. A checkpoint still
+    forecasting is listed with the share done (`ebola_progress`), its
+    skill blank.
     """
     found = [
         ("", "", row)
@@ -1246,6 +1359,12 @@ def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
                 for row in _skill_rows(path)
                 if row["model"] == path.stem
             ]
+        found += [
+            (r.label, name, {**PENDING, "model": name, "n": text})
+            for name, text in ebola_progress(
+                r, (shards or {}).get("ebola-hub", 0)
+            )
+        ]
     if not found:
         return ""
     options = "".join(
@@ -1265,7 +1384,9 @@ def ebola_table(run_list: Sequence[Run], cache: Path) -> str:
     ]
     for level in EBOLA_LEVELS:
         rows = [
-            (run, ck, row) for run, ck, row in found if row["level"] == level
+            (run, ck, row)
+            for run, ck, row in found
+            if row["level"] in (level, PENDING["level"])
         ]
         body = "".join(
             "<tr>"
@@ -1312,8 +1433,8 @@ def tables_section(ctx: Context, info: Mapping[str, Any]) -> str:
         for m in MODES
     ]
     out.append("</div>")
-    out.append(validation_table(ctx.runs))
-    out.append(ebola_table(ctx.runs, ctx.source.cache))
+    out.append(validation_table(ctx.runs, ctx.shards))
+    out.append(ebola_table(ctx.runs, ctx.source.cache, ctx.shards))
     return "".join(out)
 
 
@@ -1387,7 +1508,13 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
     )
     info = {
         r.key: training.loss_run(
-            r, ctx.log(r), _checkpoints(r), ctx.sims(r), None, r.colour
+            r,
+            ctx.log(r),
+            _checkpoints(r),
+            ctx.sims(r),
+            None,
+            r.colour,
+            ctx.shards.get("held-out"),
         )
         | {"ck": _checkpoints(r)}
         for r in ctx.runs

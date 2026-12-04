@@ -19,7 +19,7 @@ from typing import Any
 
 from nowcasteval import labels
 
-from . import logs, nowcasts, paperstyle
+from . import logs, nowcasts, paperstyle, partial
 from . import runs as spec
 from .page import Context
 from .sources import Sources
@@ -165,6 +165,7 @@ def build(
         excluded={
             str(h) for h in (dash.get("exclude") or {}).get("hashes") or ()
         },
+        shards=partial.shard_counts(config, local),
     )
 
 
