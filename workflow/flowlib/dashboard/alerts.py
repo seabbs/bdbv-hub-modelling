@@ -53,6 +53,20 @@ def run_alerts(folder: Path | str, now: float | None = None) -> list[str]:
         age = None
     if alive and age is not None and age > STALL_S and not since:
         out.append(f"{name}: no trainer status for {age / 60:.0f} min ({text})")
+    # A segment saved and the next not started: its batches are missing,
+    # or it waits for memory (the Snakemake log and the trainer's log say).
+    stage = str(status.get("stage", ""))
+    if (
+        stage.startswith("stopped at ")
+        and alive is None
+        and age is not None
+        and age > STALL_S
+    ):
+        out.append(
+            f"{name}: GPU idle for {age / 60:.0f} min since"
+            f" {stage.removeprefix('stopped at ')}: the next segment has not"
+            " started (its batches, or its memory)"
+        )
     share = status.get("skipped_share")
     if isinstance(share, (int, float)) and share > SKIPPED_ALERT:
         out.append(

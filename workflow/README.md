@@ -407,6 +407,10 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 The trainer claims `finetune.cut_workers` plus one cores.
 Every other job takes its threads from `side_cores`, the budget less `TRAINER_CORES` for each GPU slot.
 Every other job also takes its memory from `side_mem_mb`, the budget less the most any segment under `ROOT` has used (`flowlib.memory.trainer_mb`).
+That reserve is made at launch, so a segment never claims more than it (`flowlib.memory.within`).
+One that needs more claims the reserve, its launcher waits for its whole need, and jobs beside it wait until it starts.
+The Snakemake log says so, and a restart keeps the larger figure.
+The dashboard alerts when the GPU has been idle for 30 minutes between segments.
 On a shared machine the launcher (`flowlib.launch`) pins every job, simulation batches included, off the trainer's cores, and Snakemake and the dashboard run there too (`--side`).
 Snakemake runs at nice 10 and every job it starts but the trainer at nice 19, so the trainer runs ahead of them.
 So the next segment starts as soon as the one before is saved, never after other jobs.
