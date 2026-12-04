@@ -4,6 +4,9 @@
 # [[equivalence]]: a change that leaves a stage's outputs bit for bit as
 # they were, proven by `test` (run in CI). `parts` gives each part it
 # touched as [old digest, new digest], "" where the part did not exist.
+# A part it did not touch, [digest, digest], limits it to the stages that
+# reach that part, as an entry that only drops parts would otherwise add
+# them to every stage.
 #
 # [[legacy]]: `value` (JSON) is what `stage` was keyed by before its key
 # was its parts, on the code whose parts give `key`.
@@ -32,3 +35,32 @@ test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_d
 "nowcastfoundation.forecaster:_widened" = ["", "adcf249dfd0aaf2b"]
 "nowcastfoundation.forecaster:_write_quantiles" = ["", "3ad500fb1bd80525"]
 "nowcastfoundation.forecaster:cached_quantiles" = ["", "1d48c45594af8f10"]
+
+# A module that runs nothing on import (`nowcastutils.pointers`, an
+# import part of no statements) is no longer imported by the stages that
+# import the forecaster: every output as it was.
+[[equivalence]]
+test = "packages/nowcastutils/tests/test_stages.py::test_a_module_that_runs_nothing_on_import_has_the_empty_part"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:<module>" = ["f9f72999dc49a760", "f9f72999dc49a760"]
+"nowcastutils.pointers:<module>" = ["e3b0c44298fc1c14", ""]
+
+# A checkpoint's staged name (`staged_name`): its repr, which keys stored
+# fits, is its hash and sums as it was, so every forecast is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_release_names.py::test_a_checkpoint_s_repr_is_its_hash_and_sums"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:Checkpoint" = ["ce84c1823d9263ec", "8f51eac5415732d3"]
+"nowcastfoundation.forecaster:FINETUNED_PREFIX" = ["9fc59f02630dc8ec", ""]
+"nowcastfoundation.forecaster:SLOTS_RELEASE_PREFIX" = ["cfb1bb807e210643", ""]
+"nowcastfoundation.forecaster:STAGED_PREFIX" = ["", "2440b5695b018e0d"]
+"nowcastfoundation.forecaster:release_tag" = ["4d57544db27a752d", ""]
+"nowcastfoundation.forecaster:staged_name" = ["", "174cbea3ef8d219f"]
+
+# The fine-tuning settings name the main run (`run`); every other setting,
+# which the real-data trainer reads, is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_settings_besides_the_main_run_are_as_they_were"
+parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["c3486dc75456acb9", "01aefc69dedcaf03"] }
