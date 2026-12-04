@@ -1,82 +1,71 @@
-"""The BDBV hub's data commit, read over plain HTTPS with no login.
+"""The BDBV hub's data commit, read with no login and no GitHub API call.
 
-The hub's repository is public, so neither `gh` nor a login is needed:
-`GITHUB_TOKEN`, if set, only raises GitHub's limit of 60 unauthenticated
-reads an hour. The workflow reads the commit in a local rule (`hub_head`),
-where it starts, and `bdbv-hub data` the files (`hub_data`), so no job
-on a node reads GitHub.
+The hub's repository is public, so neither `gh` nor a login is needed,
+and GitHub's API, which allows 60 reads an hour without a token to
+everyone behind one address (a cluster's login node), is not used: the
+commit comes from a clone of the hub's commits and trees over git
+(`nowcastutils.web.mirror`), and `bdbvhub data` reads the files from
+their raw URLs (`nowcastbdbv.data.tidy.fetch_hub_data`). The workflow
+reads the commit in a local rule (`hub_head`), where it starts, and the
+files in another (`hub_data`), so no job on a node reads GitHub.
 
-    python3 workflow/flowlib/hubdata.py head   # the data commit
-    python3 workflow/flowlib/hubdata.py left   # reads left this hour
+    python3 workflow/flowlib/hubdata.py head GIT_DIR   # the data commit
 """
 
 from __future__ import annotations
 
-import json
 import os
+import subprocess
 import sys
-import urllib.request
-from collections.abc import Callable
-from typing import Any
+from pathlib import Path
 
 REPO = "InsightNet-US/BDBV-Modeling-Hub"
-HEAD_URL = (
-    f"https://api.github.com/repos/{REPO}/commits"
-    "?path=target-data/time-series.csv&per_page=1"
-)
-"""The last commit that changed the hub's target data."""
-RATE_URL = "https://api.github.com/rate_limit"
-"""GitHub's API limits, which reading costs nothing of."""
-
-READS_NEEDED = 45
-"""About the API reads one `bdbv-hub data` takes (one per commit that
-touched the delay data, and a few more)."""
-
-Opener = Callable[..., Any]
+GIT_URL = f"https://github.com/{REPO}.git"
+"""The hub's repository over git."""
+TARGET = "target-data/time-series.csv"
+"""The hub's target data, whose last commit is the data commit."""
 
 
-def get_json(
-    url: str, token: str | None, opener: Opener = urllib.request.urlopen
-) -> Any:
-    """Return a GitHub API answer, with `token` if one is given."""
-    headers = {
-        "User-Agent": "bdbv-hub-modelling",
-        "Accept": "application/vnd.github+json",
-    }
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, headers=headers)
-    with opener(request, timeout=60) as resp:
-        return json.loads(resp.read())
+def head(git_dir: Path | str, url: str = GIT_URL, ref: str = "main") -> str:
+    """Return the hub's data commit: the last to change its target data.
+
+    `git_dir` keeps the clone of the hub's commits and trees between
+    reads, so each read fetches only what is new.
+    """
+    from nowcastutils import web
+
+    clone = web.mirror(url, git_dir)
+    return web.git(clone, "log", "-1", "--format=%H", ref, "--", TARGET).strip()
 
 
-def head(
-    token: str | None = None, opener: Opener = urllib.request.urlopen
-) -> str:
-    """Return the hub's data commit: the last to change its target data."""
-    return str(get_json(HEAD_URL, token, opener)[0]["sha"])
+def reachable(url: str = GIT_URL, timeout: float = 60) -> str | None:
+    """Return why GitHub does not answer over git here, or None if it does.
 
-
-def reads_left(
-    token: str | None = None, opener: Opener = urllib.request.urlopen
-) -> int:
-    """Return the GitHub API reads left this hour."""
-    return int(
-        get_json(RATE_URL, token, opener)["resources"]["core"]["remaining"]
-    )
+    Standard library only, for the doctor.
+    """
+    try:
+        got = subprocess.run(
+            ["git", "ls-remote", "--heads", url, "main"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as err:
+        return str(err)
+    if got.returncode or not got.stdout.strip():
+        return got.stderr.strip() or "no answer"
+    return None
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Print the data commit (`head`) or the reads left (`left`)."""
+    """Print the data commit (`head GIT_DIR`)."""
     args = list(sys.argv[1:] if argv is None else argv)
-    token = os.environ.get("GITHUB_TOKEN") or None
-    if args == ["head"]:
-        print(head(token))
+    if len(args) == 2 and args[0] == "head":
+        print(head(args[1]))
         return 0
-    if args == ["left"]:
-        print(reads_left(token))
-        return 0
-    print("usage: hubdata.py head|left", file=sys.stderr)
+    print("usage: hubdata.py head GIT_DIR", file=sys.stderr)
     return 2
 
 

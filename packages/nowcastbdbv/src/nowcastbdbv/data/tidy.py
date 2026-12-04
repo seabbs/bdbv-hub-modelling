@@ -50,10 +50,10 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
+from nowcastutils import web
 from nowcastutils.dates import as_date, epiweek_end
 from nowcastutils.files import write_csv
 from nowcastutils.releases import latest_onset_days
-from nowcastutils.web import download
 
 __all__ = [
     "COHERENCE_HANDLING",
@@ -275,13 +275,15 @@ def province_places(locations: Sequence[str]) -> pd.DataFrame:
 # --------------------------------------------------------------------------
 
 
-def _api(path: str, token: str | None) -> Any:
-    return json.loads(download(f"https://api.github.com/{path}", token))
+HUB_GIT: Final = f"https://github.com/{HUB_REPO}.git"
+"""The hub's repository over git, whose history costs no API reads."""
+
+RAW_BASE: Final = "https://raw.githubusercontent.com"
+"""Where GitHub serves a commit's files, outside its API's limit."""
 
 
-def _raw(sha: str, path: str, token: str | None) -> bytes:
-    url = f"https://raw.githubusercontent.com/{HUB_REPO}/{sha}/{path}"
-    return download(url, token)
+def _raw(base: str, sha: str, path: str) -> bytes:
+    return web.fetch(f"{base}/{HUB_REPO}/{sha}/{path}")
 
 
 def _delay_as_of(content: bytes, path: str) -> str:
@@ -299,6 +301,9 @@ def fetch_hub_data(
     raw_dir: Path | str,
     ref: str = "main",
     token: str | None = None,
+    git_url: str = HUB_GIT,
+    raw_base: str = RAW_BASE,
+    git_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Download the hub's data, including every vintage of the delay data.
 
@@ -308,16 +313,26 @@ def fetch_hub_data(
     searched for delay files, and one file is kept per `as_of` vintage
     (from the most recent commit that has it).
 
+    No GitHub API call is made: the commits and their trees come from a
+    clone of the hub without file contents (`nowcastutils.web.mirror`),
+    and each file from `raw_base` (`nowcastutils.web.fetch`, which waits
+    out rate limits), once per distinct contents. No token is needed.
+
     Parameters
     ----------
     raw_dir : pathlib.Path or str
         Where to save the files. Delay files go to `raw_dir/delays/`.
     ref : str
-        Git ref of the hub to take the latest files from.
+        Branch of the hub to take the latest files from.
     token : str, optional
-        GitHub token for the API. Defaults to `GITHUB_TOKEN` if set.
-        Unauthenticated requests are limited to 60 an hour, which is
-        enough for one run.
+        Not used: kept for callers that pass one.
+    git_url : str
+        The hub's repository, over git.
+    raw_base : str
+        Where a commit's files are served, as `<base>/<repo>/<sha>/<path>`.
+    git_dir : pathlib.Path or str, optional
+        The hub's clone, kept between fetches; `raw_dir/hub.git` by
+        default.
 
     Returns
     -------
@@ -325,32 +340,33 @@ def fetch_hub_data(
         A manifest with the commit SHA used and the source of each delay
         vintage. It is also written to `raw_dir/manifest.json`.
     """
-    token = token or os.environ.get("GITHUB_TOKEN")
+    del token
     raw = Path(raw_dir)
     (raw / "delays").mkdir(parents=True, exist_ok=True)
-    head = _api(f"repos/{HUB_REPO}/commits/{ref}", token)["sha"]
+    clone = web.mirror(git_url, git_dir or raw / "hub.git")
+    head = web.git(clone, "rev-parse", f"{ref}^{{commit}}").strip()
     for path in _LATEST_FILES:
         dest = raw / path
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(_raw(head, path, token))
+        dest.write_bytes(_raw(raw_base, head, path))
 
-    commits = _api(
-        f"repos/{HUB_REPO}/commits?path=auxiliary-data&sha={ref}&per_page=100",
-        token,
-    )
+    commits = web.git(
+        clone, "log", "--format=%H", ref, "--", "auxiliary-data"
+    ).split()
     delay_sources: dict[str, dict[str, str]] = {}
-    for commit in commits:  # newest first
-        sha = commit["sha"]
-        tree = _api(f"repos/{HUB_REPO}/git/trees/{sha}?recursive=1", token)
-        paths = [
-            item["path"]
-            for item in tree["tree"]
-            if item["path"].startswith("auxiliary-data/")
-            and "reporting-delays" in item["path"]
-            and item["path"].endswith(".csv")
-        ]
-        for path in paths:
-            content = _raw(sha, path, token)
+    read: set[str] = set()
+    for sha in commits:  # newest first
+        listed = web.git(clone, "ls-tree", "-r", sha, "--", "auxiliary-data")
+        for line in listed.splitlines():
+            meta, path = line.split("\t", 1)
+            blob = meta.split()[2]
+            if (
+                not ("reporting-delays" in path and path.endswith(".csv"))
+                or blob in read
+            ):
+                continue
+            read.add(blob)
+            content = _raw(raw_base, sha, path)
             as_of = _delay_as_of(content, path)
             if as_of in delay_sources:
                 continue

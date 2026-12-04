@@ -12,7 +12,7 @@ would fail late on a node:
 - the uv environment matches uv.lock;
 - Chronos-2 is in the Hugging Face cache every job reads
   (`machine.hf_home`), and a cluster's shell runs jobs offline;
-- the hub's data is under ROOT, or GitHub answers here;
+- the hub's data is under ROOT, or GitHub answers here over git;
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
   Slurm lists it with GPUs, and each job's runtime and memory fit;
 - no GitHub token sits where jobs or other users can read it;
@@ -235,39 +235,31 @@ def check_offline_env(
 
 
 def check_hub_data(
-    cfg: Mapping[str, str], left: Callable[[], int] | None = None
+    cfg: Mapping[str, str], reach: Callable[[], str | None] | None = None
 ) -> Check:
-    """Check the hub's data is under ROOT, or GitHub answers here."""
+    """Check the hub's data is under ROOT, or GitHub answers here over git.
+
+    The fetch reads no GitHub API (`flowlib.hubdata`), so it needs no
+    token and is not held by the API's hourly limit.
+    """
     target = Path(cfg["ROOT"]).expanduser() / "hub" / "data" / "target.csv"
     if target.is_file():
         return Check("hub data", OK, f"{target}")
-    if left is None:
-        token = os.environ.get("GITHUB_TOKEN") or _gh_token()
-
-        def left() -> int:
-            return hubdata.reads_left(token)
-
-    try:
-        n = left()
-    except OSError as err:
+    problem = (reach or hubdata.reachable)()
+    if problem is not None:
         return Check(
             "hub data",
             FAIL,
-            f"not under ROOT, and GitHub does not answer here ({err})",
+            f"not under ROOT, and GitHub does not answer here over git "
+            f"({problem})",
             "run the workflow once where there is internet, or copy "
             "<ROOT>/hub from a machine that has it",
         )
-    if n < hubdata.READS_NEEDED:
-        return Check(
-            "hub data",
-            FAIL,
-            f"not under ROOT, and GitHub allows {n} more reads this hour; "
-            f"a fetch takes about {hubdata.READS_NEEDED}",
-            "wait an hour, or export GITHUB_TOKEN (any GitHub token; no "
-            "scope is needed)",
-        )
     return Check(
-        "hub data", OK, f"fetched here at the start ({n} GitHub reads left)"
+        "hub data",
+        OK,
+        "fetched here at the start, over git and GitHub's raw files (no "
+        "API reads, no token needed)",
     )
 
 
@@ -573,16 +565,6 @@ def _sinfo() -> str | None:
         ["sinfo", "-h", "-o", "%P %G"], capture_output=True, text=True
     )
     return got.stdout if got.returncode == 0 else None
-
-
-def _gh_token() -> str | None:
-    """Return the gh login's token, as the hub rules read it, or None."""
-    if not shutil.which("gh"):
-        return None
-    got = subprocess.run(
-        ["gh", "auth", "token"], capture_output=True, text=True
-    )
-    return got.stdout.strip() or None
 
 
 def check_disk(

@@ -506,7 +506,7 @@ Hub reports are not part of `all`.
 - `hub_rounds`: our last `hub_rounds.rounds` hub rounds against every hub team (`<ROOT>/hub/hub-rounds.html`, built by `hub_rounds_report`).
   `hub_data` tidies the hub's data, `hub_submissions_table` reads which model went out from the ledger branch, and `hub_comparison` scores the submitted files beside `hub_rounds.models`.
   They rerun when `workflow/scripts/hub_watch.sh` sees the hub's data commit move.
-- `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over HTTPS with no login (`flowlib.hubdata`).
+- `hub_head`: the hub's data commit (`<ROOT>/hub/head.txt`), read over git with no login or GitHub API read (`flowlib.hubdata`).
 - `ft_check`: the BDBV check of `ft_check.checkpoint`, copied to `REVIEW_DIR` as `bdbv-ft-check.html`.
   `ft_check_page` builds one checkpoint's page, and `ft_check_forecast` forecasts every hub release with one model, keyed by code (`flowlib.scoring.ft_check_key`).
   The page gives each model's relative CRPS and log CRPS against `ft_check.reference`, with the forecasts.
@@ -774,7 +774,9 @@ The nodes need neither git, gh, a GitHub login nor the internet.
 The controller job runs Snakemake, which submits the work jobs; where a job may not submit jobs, `submit` runs the controller on the login node under `nice -n 19` instead, and says so.
 The controller writes both dashboards as files every 10 minutes (`<ROOT>/reports/dashboard-snapshot/`), with each simulation batch's summary written by its own job, so the laptop copies a few megabytes and never the simulations.
 
-No GitHub login is needed anywhere: the hub is public, and a token only lifts GitHub's limit of 60 reads an hour.
+No GitHub login or token is needed anywhere.
+The hub's data reads no GitHub API: its history comes over git and its files from GitHub's raw URLs, which the API's limit of 60 reads an hour (shared by everyone behind the login node's address) does not hold.
+Only the release listings read the API, one read per 100 releases, and wait out its limit; a token only lifts that limit.
 If you want one, make a fine-grained token of your own, read-only, public repositories only, expiring in 30 to 90 days, and store it with `gh auth login --with-token` on the login node.
 Never put it in `config/local.env`, a job script, the profile or the jobs' environment; the doctor warns if it finds one there.
 
