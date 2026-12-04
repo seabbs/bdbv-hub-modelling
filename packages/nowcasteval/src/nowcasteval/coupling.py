@@ -1,32 +1,24 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""How each coupling of quantile forecasts into trajectories scores.
+"""How the Gaussian copula of quantile forecasts scores against its limits.
 
 The evidence for `nowcastutils.trajectories`: every model's quantile
-forecasts at each origin are joined into trajectories by each coupling
-(`couple`), and the trajectories are scored on what was reported. Each
-cell keeps its marginal, so the cell scores (WIS) are the same for every
-coupling; only scores of several cells together differ:
+forecasts at each origin are joined into trajectories by the Gaussian
+copula (`couple`), by independent draws and by comonotone draws (one
+level per sample and place across its steps), and the trajectories are
+scored on what was reported. Each cell keeps its marginal, so the cell
+scores (WIS) are the same for every coupling; only scores of several
+cells together differ:
 
 - the energy score of each origin's cells, on counts and on log counts;
 - the CRPS and 90% coverage of each place's sum over the nowcast steps
   (horizon <= 0), the sums a hub's weekly totals are made of.
 
-The gaussian coupling at an origin is fitted (`fit_coupling`) from normal
+The Gaussian copula at an origin is fitted (`fit_coupling`) from normal
 scores (`pit_scores`) of the model's forecasts at the origins of the
 `fit_days` before it, on the cells whose truth was reported by then
 (`truth_vintage`), so it uses nothing a forecaster at that origin could
 not have known. `summary` gives each coupling's mean score as a ratio to
 `independent`, with a paired bootstrap interval over origins.
-
-The Schaake shuffle at an origin orders the draws as windows of the
-truth reported by then (`history_windows`), consecutive days of all
-places, newest first, up to one per draw; with none it is independence.
-
-`online` is the foundation model's step (`_online`): at each origin
-`choose_coupling` picks the gaussian over a look-back window or the
-Schaake shuffle by the energy score of each one's draws on the model's
-forecasts at the earlier origins (`coupling_releases`), on
-the truth reported by the origin, aligned by horizon.
 
 Input rows are a German unit's cache (`nowcastgermany.checkpoint`):
 `model`, `origin`, `location`, `target_end_date`, `horizon`, `quantile`,
@@ -45,28 +37,23 @@ import pandas as pd
 
 from nowcasteval.scoring import coverage_sample, crps_sample, energy_sample
 from nowcastutils.trajectories import (
-    choose_coupling,
+    COUPLING_DAYS,
     couple,
-    coupling_releases,
     fit_coupling,
-    history_windows,
     pit_scores,
+    read_quantiles,
 )
 
-COUPLINGS: Final = (
-    "independent",
-    "comonotone",
-    "gaussian",
-    "schaake",
-    "online",
-)
-"""The couplings compared, `independent` first as the reference. `online`
-is what the foundation model submits: the coupling `choose_coupling`
-picks and fits at each origin."""
+COUPLINGS: Final = ("independent", "comonotone", "gaussian")
+"""The couplings compared: `independent` first as the reference, then
+`comonotone`, and the Gaussian copula the foundation model draws by."""
 
-FIT_DAYS: Final = 56
-"""Days of earlier origins the gaussian coupling is fitted from: 8 weeks,
-as the foundation model's fit (`nowcastfoundation.forecaster`)."""
+FIT_DAYS: Final = COUPLING_DAYS
+"""Days of earlier origins the Gaussian copula is fitted from, as the
+foundation model's fit (`nowcastfoundation.forecaster`)."""
+
+INDEPENDENT: Final = {"rho": 0.0, "s": 0.0}
+"""The copula with no correlation: every cell draws its own level."""
 
 CELL: Final = ["location", "target_end_date"]
 
@@ -135,16 +122,13 @@ def _cells(a: dict[str, np.ndarray]) -> np.ndarray:
 
 
 def _fit(
-    method: str,
     origin: int,
     origins: list[tuple[int, dict[str, np.ndarray]]],
     levels: np.ndarray,
     fit_days: int,
     rng: np.random.Generator,
 ) -> dict[str, Any]:
-    """Return the coupling's fit at `origin` (a day) from earlier origins."""
-    if method != "gaussian":
-        return fit_coupling(np.empty((0, 0, 0)), method)
+    """Return the copula's fit at `origin` (a day) from earlier origins."""
     scores = []
     for day, a in origins:
         if not origin - fit_days <= day < origin:
@@ -155,125 +139,18 @@ def _fit(
         z = pit_scores(q, levels, np.where(ok, seen, np.nan), rng)
         scores.append(z)
     if not scores:
-        return fit_coupling(np.full((0, 1, 2), np.nan), "gaussian")
-    return fit_coupling(np.stack(scores), "gaussian")
+        return fit_coupling(np.full((0, 1, 2), np.nan))
+    return fit_coupling(np.stack(scores))
 
 
-def _matured(
-    rows: pd.DataFrame, places: list[str], dates: list[str]
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return the truth and its report day on every calendar day.
-
-    `[places, days]` from the first end date to the last, so windows are
-    consecutive days, and each of `dates`' position among the days.
-    """
-    days = pd.date_range(dates[0], dates[-1], freq="D").strftime("%Y-%m-%d")
-    cells = _fill(rows, places, list(days))
-    at = pd.Index(days).get_indexer(pd.Index(dates))
-    return cells["truth"], cells["vintage"], at
-
-
-def _schaake(
-    q: np.ndarray,
-    ok: np.ndarray,
-    origin: int,
-    levels: np.ndarray,
-    history: tuple[np.ndarray, np.ndarray, np.ndarray],
-    n_samples: int,
-    seed: int,
-) -> tuple[np.ndarray, int]:
-    """Return Schaake draws on the origin's end dates and the windows used.
-
-    `history` is `_matured`'s. The other end dates keep zero draws, as
-    `_scores` reads only `ok`.
-
-    Raises
-    ------
-    ValueError
-        If the origin's end dates are not consecutive days.
-    """
-    truth, day, at = history
-    cols = np.flatnonzero(ok.any(axis=0))
-    if np.any(np.diff(at[cols]) != 1):
-        raise ValueError("an origin's end dates must be consecutive days")
-    seen = np.where(day <= origin, truth, np.nan)
-    windows = history_windows(seen, len(cols), n_samples)
-    method = "schaake" if len(windows) else "independent"
-    fit = {"windows": windows} if len(windows) else {}
-    draws = np.zeros((n_samples, *ok.shape))
-    draws[:, :, cols] = couple(q[:, cols], levels, method, fit, n_samples, seed)
-    return draws, len(windows)
-
-
-def _by_horizon(
-    a: np.ndarray, columns: np.ndarray, fill: float = np.nan
+def _comonotone(
+    q: np.ndarray, levels: np.ndarray, n_samples: int, seed: int
 ) -> np.ndarray:
-    """Return a grid's columns at each horizon, `fill` where it has none."""
-    out = np.asarray(np.take(a, np.maximum(columns, 0), axis=1), dtype=float)
-    out[:, columns < 0] = fill
-    return out
-
-
-def _online(
-    day: int,
-    a: dict[str, np.ndarray],
-    earlier: list[tuple[int, dict[str, np.ndarray]]],
-    column: dict[int, int],
-    horizons: np.ndarray,
-    levels: np.ndarray,
-    history: tuple[np.ndarray, np.ndarray, np.ndarray],
-    n_samples: int,
-    seed: int,
-) -> tuple[np.ndarray, dict[str, Any]]:
-    """Return the online coupling's draws at an origin and its record.
-
-    Each origin's cells are aligned by horizon, `[places, horizons]`:
-    the earlier origins' quantiles and their truth reported by `day`, and
-    the truth reported by then on the calendar days before this origin's
-    first horizon as the Schaake shuffle's history. `choose_coupling`
-    picks and fits the coupling; the draws are put back on the grid of
-    end dates, zero where the origin has no cell.
-    """
-
-    def columns(at: int) -> np.ndarray:
-        return np.array([column.get(at + int(h), -1) for h in horizons])
-
-    def aligned(b: dict[str, np.ndarray], at: int) -> tuple[np.ndarray, ...]:
-        cols = columns(at)
-        ok = _by_horizon(_cells(b).astype(float), cols, 0.0) > 0
-        q = _by_horizon(b["quantiles"], cols, 0.0)
-        q = np.where(ok[..., None], q, 0.0)
-        seen = np.where(b["vintage"] <= day, b["truth"], np.nan)
-        return q, np.where(ok, _by_horizon(seen, cols), np.nan), ok
-
-    truth, vintage, _ = history
-    first_day = min(column)
-    seen = np.where(vintage <= day, truth, np.nan)
-    past_q, past_y, starts = [], [], []
-    days = [at for at, _ in earlier]
-    for at, b in earlier:
-        q, y, _ = aligned(b, at)
-        past_q.append(q)
-        past_y.append(y)
-        starts.append(max(0, at + int(horizons[0]) - first_day))
-    q, _, ok = aligned(a, day)
-    shape = (len(earlier), *q.shape)
-    fit = choose_coupling(
-        np.asarray(past_q).reshape(shape),
-        levels,
-        np.asarray(past_y).reshape(shape[:-1]),
-        np.asarray(days, dtype=int),
-        day,
-        seen[:, : max(0, day + int(horizons[0]) - first_day)],
-        np.asarray(starts, dtype=int),
-        n_samples=n_samples,
-        seed=seed,
-    )
-    drawn = couple(q, levels, fit["method"], fit, n_samples, seed)
-    cols = columns(day)
-    draws = np.zeros((n_samples, *a["truth"].shape))
-    draws[:, :, cols[cols >= 0]] = np.where(ok, drawn, 0.0)[:, :, cols >= 0]
-    return draws, {k: v for k, v in fit.items() if k != "windows"}
+    """Return comonotone draws: one level per sample and place, every step."""
+    rng = np.random.default_rng(seed)
+    u = np.repeat(rng.random((n_samples, q.shape[0], 1)), q.shape[1], axis=2)
+    values = np.broadcast_to(np.sort(q, axis=-1), (n_samples, *q.shape))
+    return read_quantiles(levels, values, u)
 
 
 def _scores(draws: np.ndarray, a: dict[str, np.ndarray]) -> dict[str, float]:
@@ -352,14 +229,12 @@ def coupling_scores(
     -------
     pandas.DataFrame
         One row per `model`, `origin` and `coupling`: `n_cells`, `energy`,
-        `log_energy`, `sum_crps`, `sum_cover90`, the gaussian fit's `rho`
-        and `s`, the Schaake windows used, `n_windows` (NaN for the
-        other couplings), and for `online` the coupling it `chose`.
+        `log_energy`, `sum_crps`, `sum_cover90`, and the copula's `rho`
+        and `s` (zero for `independent`, NaN for `comonotone`).
     """
     out = []
     for model, own in rows.groupby("model", sort=True):
         places, dates, levels = panel_grid(own)
-        history = _matured(own, places, dates)
         origins = [
             (
                 int(_days(pd.Timestamp(str(o)))),
@@ -368,42 +243,22 @@ def coupling_scores(
             for o, g in own.groupby("origin", sort=True)
         ]
         names = sorted(own["origin"].unique())
-        column = {int(_days(pd.Timestamp(d))): i for i, d in enumerate(dates)}
-        h = own["horizon"].astype(int)
-        horizons = np.arange(h.min(), h.max() + 1)
-        by_name = dict(zip(names, origins, strict=True))
         for (day, a), name in zip(origins, names, strict=True):
             ok = _cells(a)
             q = np.where(ok[..., None], a["quantiles"], 0.0)
             for method in couplings:
-                n_windows, chose = np.nan, ""
-                fit: dict[str, Any] = {}
-                if method == "online":
-                    earlier = coupling_releases([n for n in names if n <= name])
-                    draws, fit = _online(
-                        day,
-                        a,
-                        [by_name[n] for n in earlier if n in by_name],
-                        column,
-                        horizons,
-                        levels,
-                        history,
-                        n_samples,
-                        seed + day,
-                    )
-                    n_windows = fit.get("n_windows", np.nan)
-                    chose = str(fit["method"])
-                    if fit.get("window") is not None:
-                        chose += f"-{fit['window']}"
-                elif method == "schaake":
-                    draws, n_windows = _schaake(
-                        q, ok, day, levels, history, n_samples, seed + day
-                    )
+                fit: dict[str, Any] = {"rho": np.nan, "s": np.nan}
+                if method == "comonotone":
+                    draws = _comonotone(q, levels, n_samples, seed + day)
+                elif method in ("independent", "gaussian"):
+                    fit = dict(INDEPENDENT)
+                    if method == "gaussian":
+                        rng = np.random.default_rng([seed, day, 1])
+                        fit = _fit(day, origins, levels, fit_days, rng)
+                    draws = couple(q, levels, fit, n_samples, seed + day)
                 else:
-                    rng = np.random.default_rng([seed, day, 1])
-                    fit = _fit(method, day, origins, levels, fit_days, rng)
-                    draws = couple(
-                        q, levels, method, fit, n_samples, seed + day
+                    raise ValueError(
+                        f"unknown coupling {method!r}; one of {COUPLINGS}"
                     )
                 out.append(
                     {
@@ -411,10 +266,8 @@ def coupling_scores(
                         "origin": name,
                         "coupling": method,
                         **_scores(draws, a),
-                        "rho": fit.get("rho", np.nan),
-                        "s": fit.get("s", np.nan),
-                        "n_windows": n_windows,
-                        "chose": chose,
+                        "rho": fit["rho"],
+                        "s": fit["s"],
                     }
                 )
     return pd.DataFrame(out)

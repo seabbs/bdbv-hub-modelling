@@ -134,7 +134,7 @@ def test_the_copula_is_fitted_from_the_model_s_earlier_forecasts(
     # The task's views and the same views at earlier releases.
     assert pipe.groups % n_views == 0
     assert pipe.groups > n_views
-    ((origins, rows, steps),) = scored
+    ((origins, _, _),) = scored
     assert origins == pipe.groups // n_views - 1
     fit = couplings[-1]
     assert -1 < fit["rho"] < 1

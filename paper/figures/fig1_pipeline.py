@@ -28,9 +28,9 @@ The panels are:
   adapted weight, h = W x + (alpha / r) B A x;
 - E, forecasting with the fine-tuned model
   (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
-  quantiles for each place and step, the coupling that joins the cells
-  (`nowcastutils.trajectories.couple`, picked by `choose_coupling`), and
-  sampled trajectories through the nowcast and forecast.
+  quantiles for each place and step, the Gaussian copula that joins the
+  cells (`nowcastutils.trajectories.couple`), and sampled trajectories
+  through the nowcast and forecast.
 
 Units are points at the final size, 6.5 inches wide, so font sizes are
 the printed sizes. Panels are laid out in `WIDTH`, and `Svg.render`
@@ -1096,7 +1096,7 @@ def panel_d(g: Svg, oy: float) -> float:
 # Panel E's sketch: three places (rows) and seven steps drawn, three
 # trajectories, and the normal scores of their levels. Each trajectory
 # has a level per place and step; the rows move together and each row
-# changes slowly across steps, as a coupling joins them.
+# changes slowly across steps, as the Gaussian copula joins them.
 D_STEPS = 7
 D_ROWS = ("C", "A", "B")
 D_DRAWS = ("#13306f", ACCENT, "#7f9be3")
@@ -1144,11 +1144,10 @@ def _grid(
 def panel_e(g: Svg, oy: float) -> float:
     """Draw panel E, forecasting with the fine-tuned model.
 
-    Chronos-2 gives each place and step its quantiles; a coupling
-    (`nowcastutils.trajectories.couple`) draws levels that join the
-    cells, the Gaussian copula, the Schaake shuffle or comonotone draws,
-    picked by the energy score (`choose_coupling`); each trajectory reads
-    every cell's quantiles at its level.
+    Chronos-2 gives each place and step its quantiles; the Gaussian
+    copula (`nowcastutils.trajectories.couple`) draws levels that join
+    the cells; each trajectory reads every cell's quantiles at its
+    level.
     """
     g.label(0, oy + 9, "E", "Forecasting with the fine-tuned model")
     top = oy + 18
@@ -1216,7 +1215,7 @@ def panel_e(g: Svg, oy: float) -> float:
             )
             g.line(cx - 1.6, cy, cx + 1.6, cy, stroke="white", sw=0.5)
     # Stage 3: each trajectory's level in every cell, joined across
-    # places and steps by the coupling.
+    # places and steps by the copula.
     x3, w3 = xs[2], widths[2]
     ucw = (w3 - 18) / D_STEPS
     for r, (gx, ty, hh) in enumerate(_grid(g, x3 + 11, gy, ucw, grh)):

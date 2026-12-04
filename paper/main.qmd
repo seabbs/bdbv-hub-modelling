@@ -164,9 +164,9 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Trajectories.**
   - Chronos-2 gives quantiles for each series and step separately, not sample trajectories.
   - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them.
-  - We then use a copula to join the draws across series and timesteps (@fig-pipeline E).
-  - At each forecast we choose the copula from five candidates: a Gaussian copula fitted to the model's errors on forecasts from the last 14, 28 or 56 days, the Schaake shuffle on the series' own history, and comonotone draws [@Clark2004; @Schefzik2013].
-    We use the candidate whose draws had the lowest energy score on the model's forecasts from earlier releases [@Gneiting2008] (Supporting Information, *Correlated trajectories*).
+  - We then use a Gaussian copula to join the draws across series and timesteps (@fig-pipeline E) [@Schefzik2013].
+  - It has one correlation between consecutive steps of a series and one between series at the same step.
+    At each forecast we fit both to the model's errors on its forecasts from releases in the last 56 days, shrunk towards independence (Supporting Information, *Correlated trajectories*).
 
 ### Model inputs
 
@@ -300,8 +300,8 @@ Each relation has one learned bias per layer and head, added to the attention sc
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.
 (E) Forecasting with the fine-tuned model.
 One forward pass gives quantiles for each place and step.
-Each sample trajectory reads every cell's quantiles at a level, and a copula joins these levels across cells.
-At each forecast the copula is a Gaussian copula fitted over the last 14, 28 or 56 days, the Schaake shuffle or comonotone draws, picked by the energy score of each on forecasts at earlier releases.
+Each sample trajectory reads every cell's quantiles at a level, and a Gaussian copula joins these levels across cells.
+Its correlations are fitted at each forecast on the model's forecasts at earlier releases.
 The trajectories give a nowcast up to the latest data and a forecast after it.](figures/fig1-pipeline.svg){#fig-pipeline}
 
 ### Baselines
@@ -489,7 +489,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **Trajectory pairing.**
   - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing (rolling and off).
-  - We also scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its online coupling (As drawn), with each cell's draws shuffled on its own (Independent), and sorted into one rank per trajectory, by level (Comonotone).
+  - We also scored the fine-tuned model's retrospective Ebola trajectories at its reported checkpoint as drawn by its Gaussian copula (As drawn), with each cell's draws shuffled on its own (Independent), and sorted into one rank per trajectory, by level (Comonotone).
 
 - **Renewal model variants.**
   - For the Ebola hub only, we compared the renewal models with and without BVDOutbreakSize, and with and without pooling and transmission between places (With BVDOutbreakSize against without; Pooled against each zone alone), on the forecasts our weekly hub submission workflow made each round (Supporting Information, *Renewal model variants*).

@@ -75,10 +75,10 @@ from nowcastutils.base import (
 from nowcastutils.dates import as_date, epiweek_end
 from nowcastutils.hierarchy import is_zone, parent, province_of
 from nowcastutils.trajectories import (
-    choose_coupling,
     couple,
     coupling_releases,
     fit_coupling,
+    pit_scores,
 )
 
 __all__ = [
@@ -171,12 +171,6 @@ its percentile of the settling lags."""
 LAG_GUARD: Final = 1.5
 """`lag_count` reads a step once the releases have seen it for at least
 this many times $D$ lags (right truncation)."""
-
-COUPLINGS: Final = ("online", "independent", "comonotone")
-"""How a foundation model joins its cells (`FoundationModel.coupling`):
-`online` chooses and fits the coupling at each forecast
-(`nowcastutils.trajectories.choose_coupling`); the other two need no fit
-and are the supplement's comparisons."""
 
 PERIODS: Final = {"daily": ("rolling7", "rolling3", "3day")}
 """The aggregate rows each place can have in a block, ragged or complete,
@@ -1786,13 +1780,13 @@ def chronos_sampler(
 ) -> list[np.ndarray]:
     """Draw trajectories from Chronos-2's quantiles.
 
-    Each cell follows its quantiles, and `coupling` (a
-    `nowcastutils.trajectories.fit_coupling` record) joins the cells
-    (`couple`); with none, every cell draws its own level. With `views`,
-    the groups are a block's views: each place's quantiles are taken from
-    the view that forecasts it (`_owned`) and the block is coupled once,
-    so one fit joins every place. Runs on a CUDA or Apple GPU when torch
-    sees one.
+    Each cell follows its quantiles, and the Gaussian copula of
+    `coupling` (a `nowcastutils.trajectories.fit_coupling` record) joins
+    the cells (`couple`); with none, every cell draws its own level. With
+    `views`, the groups are a block's views: each place's quantiles are
+    taken from the view that forecasts it (`_owned`) and the block is
+    coupled once, so one fit joins every place. Runs on a CUDA or Apple
+    GPU when torch sees one.
 
     Parameters
     ----------
@@ -1811,7 +1805,7 @@ def chronos_sampler(
         Quantiles predicted ahead (`prefetch`), used where they hold a
         group.
     coupling : mapping, optional
-        The coupling's fit, with its `method`; `independent` by default.
+        The copula's fit, `rho` and `s`; none (independence) by default.
     views : BlockViews, optional
         The block's views, its places and whether it has aggregate rows,
         when `groups` are the views of one block.
@@ -1836,7 +1830,7 @@ def chronos_sampler(
     start = time.monotonic()
     pipeline = _chronos(checkpoint)
     levels = np.asarray(pipeline.quantiles, dtype=float)
-    fit = dict(coupling) if coupling else {"method": "independent"}
+    fit = dict(coupling) if coupling else fit_coupling(np.empty((0, 0, 2)))
     rng = np.random.default_rng(seed)
     native = _native(
         pipeline, groups, horizon, known, report=_passes_logged("Chronos-2")
@@ -1847,11 +1841,10 @@ def chronos_sampler(
     out = []
     for q in native:
         own = int(rng.integers(0, 2**31 - 1))
-        out.append(couple(q, levels, fit["method"], fit, n_samples, own))
+        out.append(couple(q, levels, fit, n_samples, own))
     log.info(
-        "Chronos-2: %d views, %s draws done in %.1f s",
+        "Chronos-2: %d views, draws done in %.1f s",
         len(groups),
-        fit["method"],
         time.monotonic() - start,
     )
     return out
@@ -2600,17 +2593,16 @@ class FoundationModel:
     lags : int or None
         A fixed lag count $D$; None estimates it from each task's data
         (`lag_count`).
-    coupling : str
-        How Chronos-2's cells are joined into trajectories, one of
-        `COUPLINGS`. `online` (the default) chooses the coupling and its
-        look-back window per task from the model's own forecasts of the
-        same block at the task's earlier releases and the series' own
-        history, and fits it (`_coupling_fit`); `independent` and
-        `comonotone` need no fit and are the SI's comparisons.
+    coupling : bool
+        Whether Chronos-2's cells are joined into trajectories by the
+        Gaussian copula fitted per task from the model's own forecasts of
+        the same block at the task's earlier releases (`_coupling_fit`),
+        the default. False draws every cell on its own and forecasts no
+        earlier release, as quantiles (`prefetch` with levels) need.
     copula_fit : dict or None
-        The coupling the latest forecast drew by (`_coupling_fit`'s
-        record, without the Schaake windows themselves), or None before
-        one; the submission writes it beside the forecast.
+        The copula the latest forecast drew by (`_coupling_fit`'s
+        record), or None before one; the submission writes it beside the
+        forecast.
     collect : list or None
         Private to `prefetch`: the groups a forecast would predict are
         added to it, and the forecast stops.
@@ -2657,7 +2649,7 @@ class FoundationModel:
     stream: str | None = field(default=None, repr=False)
     known: Known | None = field(default=None, repr=False, compare=False)
     lags: int | None = None
-    coupling: str = "online"
+    coupling: bool = True
     copula_fit: dict[str, Any] | None = field(
         default=None, repr=False, compare=False
     )
@@ -2673,11 +2665,7 @@ class FoundationModel:
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
-        """Check the coupling; read the block limit from the environment."""
-        if self.coupling not in COUPLINGS:
-            raise ValueError(
-                f"unknown coupling {self.coupling!r}; one of {COUPLINGS}"
-            )
+        """Check the settings; read the block limit from the environment."""
         if self.baselinenowcast and (
             self.layout != "complete" or self.source not in ("daily", FROM_DATA)
         ):
@@ -2893,7 +2881,7 @@ class FoundationModel:
             if sample is None:
                 past = (
                     self._past_blocks(rows, places, tri, start, horizon, views)
-                    if self.coupling == "online"
+                    if self.coupling
                     else []
                 )
                 if self.collect is not None:
@@ -2913,9 +2901,6 @@ class FoundationModel:
                         past,
                         horizon,
                         seed,
-                        self._history(tri, start),
-                        task.n_samples,
-                        as_date(str(task.vintage)[:10]).toordinal(),
                         (views, places, period is not None),
                     ),
                 )
@@ -3173,15 +3158,13 @@ class FoundationModel:
         start: int,
         horizon: int,
         views: Sequence[tuple[tuple[str, ...], tuple[str, ...]]],
-    ) -> list[tuple[list[Series], np.ndarray, int, int]]:
+    ) -> list[tuple[list[Series], np.ndarray]]:
         """Return the block at each earlier release, with what matured.
 
         Each block (at `coupling_releases`) is built as the task's is,
         from releases up to its own, and cut into the task's `views`.
-        It comes with its targets' values at
-        the task's release, NaN where not yet final (`n_context`), its
-        first target step's index in the task's steps, and its release's
-        day (an ordinal date).
+        It comes with its targets' values at the task's release, NaN
+        where not yet final (`n_context`).
         """
         offset = tri.last - start
         lags = int(tri.partial.shape[2])
@@ -3225,7 +3208,7 @@ class FoundationModel:
                 )
                 for view, _ in views
             ]
-            out.append((blocks, seen, at, as_date(v).toordinal()))
+            out.append((blocks, seen))
         return out
 
     def _values(self, tri: HubTriangle) -> np.ndarray:
@@ -3239,34 +3222,25 @@ class FoundationModel:
             return tri.final
         return np.concatenate([tri.final, period.totals])
 
-    def _history(self, tri: HubTriangle, start: int) -> np.ndarray:
-        """Return the target rows' final values before the first step drawn.
-
-        The Schaake shuffle's history (`choose_coupling`).
-        """
-        return self._values(tri)[:, : min(start, tri.n_context)]
-
     def _coupling_fit(
         self,
-        past: Sequence[tuple[Sequence[Series], np.ndarray, int, int]],
+        past: Sequence[tuple[Sequence[Series], np.ndarray]],
         horizon: int,
         seed: int,
-        history: np.ndarray,
-        n_samples: int,
-        day: int,
         views: BlockViews,
     ) -> dict[str, Any]:
-        """Return the coupling's fit for one task, and keep its record.
+        """Return the copula's fit for one task, and keep its record.
 
-        For `online`, `choose_coupling` picks and fits the coupling from
-        Chronos-2's quantiles of the earlier blocks (`past`), each put
-        back together from its `views` as the task's draws are (`_owned`),
-        what matured of them, and the target rows' `history`, with draws
-        seeded from the task's own seed. The record, without the Schaake
-        windows, is kept as `copula_fit`.
+        `fit_coupling` fits the Gaussian copula from normal scores
+        (`pit_scores`) of Chronos-2's quantiles of the earlier blocks
+        (`past`), each put back together from its `views` as the task's
+        draws are (`_owned`), against what matured of them, with the
+        scores' uniforms seeded from the task's own seed. Without
+        `coupling`, or with no earlier block, the fit is independence.
+        The record is kept as `copula_fit`.
         """
-        if self.coupling != "online":
-            fit = fit_coupling(np.empty((0, 0, 0)), self.coupling)
+        if not self.coupling or not past:
+            fit = fit_coupling(np.empty((0, 0, 2)))
             self.copula_fit = fit
             return fit
         start = time.monotonic()
@@ -3291,40 +3265,30 @@ class FoundationModel:
             self.name,
             time.monotonic() - start,
         )
-        rows = history.shape[0]
         n_views = len(views[0])
-        quantiles = np.zeros((len(past), rows, horizon, len(levels)))
+        quantiles = []
         for k in range(len(past)):
             # [Q, rows, horizon] per view, put together as one block.
             parts = [
                 np.moveaxis(q, -1, 0)
                 for q in native[k * n_views : (k + 1) * n_views]
             ]
-            quantiles[k] = np.moveaxis(_owned(parts, *views), 0, -1)
-        observed = np.full((len(past), rows, horizon), np.nan)
-        for k, (_, seen, _, _) in enumerate(past):
-            observed[k] = seen
-        starts = np.array([p[2] for p in past], dtype=int)
-        fit = choose_coupling(
-            quantiles,
-            levels,
-            observed,
-            np.array([p[3] for p in past], dtype=int),
-            day,
-            history,
-            starts,
-            n_samples=n_samples,
-            seed=seed,
+            quantiles.append(np.moveaxis(_owned(parts, *views), 0, -1))
+        observed = np.stack([seen for _, seen in past])
+        rng = np.random.default_rng([seed, 1])
+        fit = fit_coupling(
+            pit_scores(np.stack(quantiles), levels, observed, rng)
         )
         log.info(
-            "%s copula: %s chosen by %s over %d releases, %.1f s in all",
+            "%s copula: rho %.2f, s %.2f from %d earlier releases, "
+            "%.1f s in all",
             self.name,
-            fit["method"],
-            fit.get("chosen_by"),
-            fit.get("n_eval", 0),
+            fit["rho"],
+            fit["s"],
+            fit["n_origins"],
             time.monotonic() - start,
         )
-        self.copula_fit = {k: v for k, v in fit.items() if k != "windows"}
+        self.copula_fit = fit
         return fit
 
     def forecast(self, task: ForecastTask) -> pd.DataFrame:
@@ -3485,12 +3449,10 @@ def prefetch(
     if model.sample is not None:
         return model
     seen: list[tuple[Series, int]] = []
-    # Each task's block and, for draws with the gaussian coupling, its
-    # earlier releases' blocks; quantiles at `levels` have no coupling.
+    # Each task's block and, for coupled draws, its earlier releases'
+    # blocks; quantiles at `levels` are not coupled.
     probe = replace(
-        model,
-        collect=seen,
-        coupling=model.coupling if levels is None else "independent",
+        model, collect=seen, coupling=model.coupling and levels is None
     )
     for task in tasks:
         try:
