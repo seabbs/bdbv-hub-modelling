@@ -98,6 +98,9 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
 _RELEASES: Final = "https://github.com/seabbs/bdbv-hub-modelling/releases/tag"
+_STAGED: Final = re.compile(r"checkpoint-(slots-)?[0-9a-f]{12}")
+"""The name of a checkpoint staged locally by its spec, never released
+(`nowcastfoundation.forecaster.staged_name`)."""
 
 
 def _write(path: Path, text: str) -> None:
@@ -249,7 +252,8 @@ def _ft_note(results: Path) -> str:
         f"[`{release}`]({_RELEASES}/{release}), not rerun here."
     )
     checkpoint = meta.get("checkpoint")
-    if checkpoint:
+    # A staged copy's name (`checkpoint-<spec>`) is never a release.
+    if checkpoint and not _STAGED.fullmatch(checkpoint):
         note += (
             " The fine-tuned models load the paper's checkpoint "
             f"[`{checkpoint}`]({_RELEASES}/{checkpoint})."

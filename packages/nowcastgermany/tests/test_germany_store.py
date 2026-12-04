@@ -35,6 +35,12 @@ REFERENCE = ("randomwalknowcast", "foundation_zeroshot")
 CHECKPOINT = ("foundation", "foundation_baselinenowcast")
 
 
+@pytest.fixture(autouse=True)
+def _main_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The main run's release holds the recorded checkpoint: no network."""
+    _main_holds(monkeypatch, {"hash": "66a7a630d729", "series_bias": True})
+
+
 def _rows(origins: tuple[str, ...], models: tuple[str, ...]) -> pd.DataFrame:
     rows = []
     for model in models:
@@ -185,7 +191,7 @@ def test_the_site_loads_the_published_units(tmp_path: Path) -> None:
     pd.testing.assert_frame_equal(scores, made)
     assert json.loads(note.read_text()) == {
         "release": "paper-germany-0123456789ab",
-        "checkpoint": "checkpoint-slots-66a7a630d729",
+        "checkpoint": "checkpoint-finetuned",
         "models": sorted({*REFERENCE, *CHECKPOINT}),
     }
 

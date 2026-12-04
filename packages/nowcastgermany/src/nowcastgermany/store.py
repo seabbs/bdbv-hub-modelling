@@ -15,14 +15,20 @@ forecasts and neither runs a backtest of the development half.
 
 Only development dates, nowcast dates before the split date, at the
 hub's nowcast horizons are ever stacked or loaded (`development_rows`).
+
+A checkpoint staged locally (`checkpoint-<spec>`) is never released
+under that name: `holding_release` finds the release that holds it, the
+main fine-tuning run's `checkpoint-<run>`, read over plain HTTPS
+(`release_file`).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+import urllib.error
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import pandas as pd
 
@@ -32,8 +38,10 @@ __all__ = [
     "UNITS_NOTE",
     "checkpoint_of",
     "development_rows",
+    "holding_release",
     "load_units",
     "read_unit",
+    "release_file",
     "units_forecasts",
 ]
 
@@ -171,25 +179,96 @@ def units_forecasts(
     return development_rows(rows, split_date, models)
 
 
+def release_file(tag: str, name: str) -> Any:
+    """Return JSON asset `name` of release `tag`, None if it has none.
+
+    Over plain HTTPS: the repository is public, so neither gh nor a login
+    is needed. None too when the output source is local only
+    (`nowcastutils.endpoints`), which reads no release.
+
+    Raises
+    ------
+    urllib.error.URLError
+        If GitHub cannot be reached.
+    """
+    from nowcastfoundation.forecaster import FINETUNED_URL
+    from nowcastutils import endpoints, web
+
+    if endpoints.source() == "local":
+        return None
+    try:
+        return web.fetch_json(f"{FINETUNED_URL}/{tag}/{name}")
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return None
+        raise
+
+
+def holding_release(
+    name: str, read: Callable[[str, str], Any] | None = None
+) -> str | None:
+    """Return the release that holds checkpoint `name`, if one does.
+
+    `name` itself when it names a release, a run's `checkpoint-<run>` or
+    a hub round's `foundation-hub-submission-<date>`; for a spec
+    (`slots-<hash>` or a settings hash), the main run's release
+    (`nowcastfoundation.forecaster.latest_release`) when its settings
+    give that spec; else None, as for a checkpoint only staged locally.
+
+    Parameters
+    ----------
+    name : str
+        A release or a checkpoint's spec.
+    read : callable, optional
+        Reads a release's JSON asset, `(tag, name) -> object or None`
+        (`release_file`).
+    """
+    from nowcastfoundation.forecaster import (
+        HUB_RELEASE_PREFIX,
+        RUN_RELEASE_PREFIX,
+        checkpoint_spec,
+        latest_release,
+    )
+
+    if name.startswith((HUB_RELEASE_PREFIX, RUN_RELEASE_PREFIX)):
+        return name
+    main = latest_release()
+    settings = (read or release_file)(main, "settings.json")
+    if settings is not None and checkpoint_spec(settings) == name:
+        return main
+    return None
+
+
 def checkpoint_of(record: Path | str | None) -> str | None:
-    """Return a checkpoint's release tag from its release record.
+    """Return the release that holds a checkpoint, from its record.
 
     Parameters
     ----------
     record : pathlib.Path or str or None
-        The checkpoint's `published.json` (rule publish_checkpoint), or
-        the `settings.json` of one not released, as a development
-        build's newest saved checkpoint.
+        The checkpoint's `published.json` (rule publish_checkpoint), whose
+        `tag` is its staged copy, `checkpoint-<spec>`, or the
+        `settings.json` of one not released, as a development build's
+        newest saved checkpoint.
 
     Returns
     -------
     str or None
-        Its tag, or None with no record or no release.
+        The release that holds it (`holding_release`), or None with no
+        record, no tag or no release that holds it.
     """
+    from nowcastfoundation.forecaster import SLOTS_PREFIX, staged_name
+
     if not record:
         return None
-    tag = json.loads(Path(record).read_text()).get("tag")
-    return str(tag) if tag else None
+    found = json.loads(Path(record).read_text())
+    tag = found.get("tag")
+    if not tag:
+        return None
+    key = str(found.get("hash", ""))
+    for spec in (key, SLOTS_PREFIX + key) if key else ():
+        if tag == staged_name(spec):
+            return holding_release(spec)
+    return holding_release(str(tag))
 
 
 def load_units(
