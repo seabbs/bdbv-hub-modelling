@@ -6,9 +6,11 @@
 # workflow/README.md, Run on a Slurm cluster.
 executor: slurm
 # A shared cluster's manners (workflow/README.md, Run on a Slurm
-# cluster): at most 50 jobs queued or running, 20 submissions a minute,
-# Slurm asked for their states once a minute.
-jobs: 50
+# cluster): at most 32 jobs queued or running (the LSHTM cluster's limit
+# a user; SLURM_JOBS in config/local.env sets another, and the doctor
+# checks it against the user's limits), 20 submissions a minute, Slurm
+# asked for their states once a minute.
+jobs: 32
 max-jobs-per-timespan: 20/1m
 seconds-between-status-checks: 60
 max-status-checks-per-second: 1

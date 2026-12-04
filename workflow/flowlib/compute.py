@@ -636,13 +636,16 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
 
     The run takes its share of the cluster (`share`): its jobs hold at
     most that many cores (each claims its threads of `cluster_cores`) and
-    GPUs at once, at normal priority unless `SLURM_NICE` sets a `--nice`.
+    GPUs at once, at normal priority unless `SLURM_NICE` sets a `--nice`,
+    and at most `SLURM_JOBS` jobs in flight if set (else the profile's).
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
     nice = cfg.get("SLURM_NICE")
+    jobs = cfg.get("SLURM_JOBS")
     cores, gpus = share(cfg)
     return [
+        *(["--jobs", str(int(jobs))] if jobs else []),
         "--default-resources",
         *SLURM_DEFAULTS,
         *([f"slurm_account={account}"] if account else []),

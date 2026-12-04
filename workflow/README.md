@@ -790,7 +790,8 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 - "Delete temp data when the job finishes": each job makes its own TMPDIR under `SCRATCH` (or the node's TMPDIR) and removes it when it ends, failed or not (the profile's `precommand`).
 - "Don't store data long term": `task workflow:hpc-results` copies back what a run keeps, then `task workflow:hpc-clean -- --yes` removes simulations, blocks, caches and trainer state; the doctor reports `ROOT`'s size and warns when home or `ROOT` is nearly full.
 - "Not configured for sensitive data, anonymise": the inputs are public aggregated counts (the BDBV hub's, the German hospitalisations), simulations, and the published de-identified Sierra Leone line list in `data/sierra-leone-ebola/`; nothing personal goes to the cluster.
-- At most 50 jobs queued or running, 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
+- At most 32 jobs queued or running (`SLURM_JOBS` sets another number), 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
+  The doctor reads your limits from Slurm (`sacctmgr` association and QOS) and warns if the run, with its controller job, would pass them.
 - Memory requests are each rule's peak measured on archie with a margin, or its last peak on the cluster if larger (`flowlib.memory`): a trainer asks for about 18 GB with 3 cutting workers and 1.5 GB more for each further one (26 GB at the profile's 8 threads).
 - Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
 - `slurm-efficiency-report` shows each job's use against its request.

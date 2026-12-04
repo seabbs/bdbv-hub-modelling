@@ -67,6 +67,9 @@ DEFAULTS = (
     ("MAX_CORES", ""),
     ("MAX_GPUS", ""),
     ("SLURM_NICE", ""),
+    # The most Slurm jobs a run holds queued or running at once (empty:
+    # the slurm profile's `jobs`, 32), below the site's per-user limits.
+    ("SLURM_JOBS", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.
