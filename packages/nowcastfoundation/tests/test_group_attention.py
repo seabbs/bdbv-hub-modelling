@@ -472,6 +472,4 @@ def test_shared_step_masks_forecast_as_one_step_a_call_bit_for_bit(
     monkeypatch.setattr(
         ga, "step_runs", lambda valid: [(t, t + 1) for t in range(len(valid))]
     )
-    torch.testing.assert_close(
-        forecast(model, pairs), shared, rtol=0, atol=0
-    )
+    torch.testing.assert_close(forecast(model, pairs), shared, rtol=0, atol=0)
