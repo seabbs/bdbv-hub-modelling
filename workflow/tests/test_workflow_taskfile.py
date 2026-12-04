@@ -346,6 +346,43 @@ def test_each_release_is_a_task_of_its_own(task, command):
 
 
 @pytest.mark.parametrize(
+    ("given", "command"),
+    [
+        (["WHAT=sims"], "publish_zenodo.py sims  "),
+        (
+            ["WHAT=checkpoints", "PUBLISH=1"],
+            "publish_zenodo.py checkpoints --publish",
+        ),
+        (["WHAT=outputs", "DRY_RUN=1"], "publish_zenodo.py outputs  --dry-run"),
+        (
+            ["WHAT=sims", "PUBLISH=true", "DRY_RUN=0"],
+            "publish_zenodo.py sims  ",
+        ),
+    ],
+)
+def test_a_zenodo_record_publishes_or_dry_runs_only_with_1(given, command):
+    # A draft unless PUBLISH=1; a dry run only with DRY_RUN=1.
+    out = subprocess.run(
+        ["task", "--dry", "workflow:publish-zenodo", *given],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert command in " ".join((out.stdout + out.stderr).split("\n")) + " "
+
+
+def test_a_zenodo_record_needs_what():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:publish-zenodo"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode != 0
+
+
+@pytest.mark.parametrize(
     "task",
     [
         "workflow:release-sims",

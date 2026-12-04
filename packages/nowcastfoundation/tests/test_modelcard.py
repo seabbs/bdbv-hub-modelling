@@ -164,3 +164,13 @@ def test_the_grid_version_is_read_from_a_code_key_s_variant():
         "n_outbreaks": 10,
     }
     assert any("`abcdef012345`" in line for line in _training(settings))
+
+
+def test_the_card_links_the_zenodo_checkpoints_record() -> None:
+    card = _card(checkpoints_doi="10.5281/zenodo.99")
+    assert "## Checkpoints archive" in card
+    assert "https://doi.org/10.5281/zenodo.99" in card
+
+
+def test_the_card_has_no_archive_link_before_one_is_published() -> None:
+    assert "## Checkpoints archive" not in _card()

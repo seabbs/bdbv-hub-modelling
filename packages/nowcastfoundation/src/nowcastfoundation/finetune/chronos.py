@@ -6,7 +6,7 @@ training blocks
 (`outbreak_blocks`) and packs them into batches (`plan_batches`),
 without torch.
 `nowcastfoundation.finetune.stream` trains on them and
-publishes each checkpoint as the release `chronos-ft-<hash>`, which the
+stages each checkpoint as `chronos-ft-<hash>`, from which the
 `_ft` models load the newest one
 (`nowcastfoundation.forecaster.resolve_checkpoint`).
 """

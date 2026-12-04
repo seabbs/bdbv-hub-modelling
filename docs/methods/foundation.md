@@ -137,7 +137,6 @@ The first release, `chronos-ft-2c2b22a03107`, was trained from earlier code, so 
 - The workflow stages each checkpoint locally as `chronos-slots-<hash>` (with the series bias) or `chronos-ft-<hash>`, with a `sha256sums.txt`, and uploads nothing.
 - Each run reports the checkpoint with the lowest held-out loss.
 - That checkpoint is released by hand to the run's one release, `checkpoint-<run>`, and replaced only when forced (`task workflow:release-checkpoint`, see [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
-- Older checkpoints released as `chronos-slots-<hash>` or `chronos-ft-<hash>` can still be read.
 
 ### Which checkpoint the models load
 

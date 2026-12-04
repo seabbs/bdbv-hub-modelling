@@ -3,14 +3,12 @@
 Each set is staged under the local root (`paperpipe.stored stage`) and
 uploaded only by `release`, which refuses to replace the set's release
 without force. `fetch` reads a staged set first, then the set's one
-release `paper-<set>`, then the release its old pointer
-`paper-<set>-main` names.
+release `paper-<set>`, and no other release.
 """
 
 from __future__ import annotations
 
 import copy
-import functools
 import json
 import tarfile
 from pathlib import Path
@@ -176,60 +174,34 @@ def test_a_bundle_unpacks_to_its_files_and_overlay(tmp_path: Path) -> None:
     assert "compare_daily" not in overlay["evidence"]
 
 
-def _pointer(gh):  # type: ignore[no-untyped-def]
-    return functools.partial(pointers.read, repo="owner/repo", run=gh)
-
-
-def test_fetch_falls_back_to_the_release_each_set_s_pointer_names(
+def test_fetch_never_reads_an_old_release_name(
     tmp_path: Path, fake_releases
 ) -> None:
-    # With no staged set and no `paper-<set>` release, the old pointer's
-    # release; a newer release than its pointer names is never taken.
+    # A set with no staged copy and no `paper-<set>` release is left out,
+    # whatever an old `paper-<set>-main` pointer or `paper-<set>-<hash>`
+    # release holds, so its results stay pending.
     gh = fake_releases(
         {
             "paper-finetune-aaa": {stored.ASSET: ""},
-            "paper-finetune-bbb": {stored.ASSET: ""},
             "paper-finetune-main": {
                 pointers.ASSET: json.dumps({"tag": "paper-finetune-aaa"})
             },
         }
     )
-    files = {
-        "comparison.csv": _write(
-            tmp_path / "h" / "c.csv", pd.DataFrame({"v": [1]})
-        )
-    }
     asked = []
 
-    def download(tag: str, dest: Path) -> Path:
+    def download(tag: str, _dest: Path) -> Path:
         asked.append(tag)
-        if tag not in gh.releases:
-            raise FileNotFoundError(tag)
-        return stored.bundle("finetune", files, dest)
+        raise FileNotFoundError(tag)
 
-    overlay = stored.fetch(tmp_path / "stored", _pointer(gh), download)
-    assert "paper-finetune-aaa" in asked
-    assert "paper-finetune-bbb" not in asked
-    assert "checkpoint_scores" in overlay["evidence"]
-    # A set never promoted is left out, so its results stay pending.
-    assert "synthetic" not in json.dumps(overlay)
+    overlay = stored.fetch(tmp_path / "stored", download)
+    assert asked == [f"paper-{name}" for name in stored.SETS]
+    assert overlay == {}
+    assert gh.calls == []
 
 
 def _missing(tag: str, _dest: Path) -> Path:
     raise FileNotFoundError(tag)
-
-
-def test_a_broken_pointer_fails_the_fetch(
-    tmp_path: Path, fake_releases
-) -> None:
-    gh = fake_releases({"paper-germany-main": {pointers.ASSET: "{}"}})
-    with pytest.raises(ValueError, match="paper-germany-main"):
-        stored.fetch(
-            tmp_path / "stored",
-            _pointer(gh),
-            _missing,
-            ["germany"],
-        )
 
 
 def _germany_files(tmp_path: Path) -> dict[str, Path]:
@@ -328,9 +300,7 @@ def test_releasing_with_no_sets_takes_every_staged_set(monkeypatch) -> None:
 def test_fetch_reads_a_staged_set_first(tmp_path: Path, fake_releases) -> None:
     stored.stage("germany", _germany_files(tmp_path))
     gh = fake_releases({})
-    overlay = stored.fetch(
-        tmp_path / "stored", _pointer(gh), _missing, names=("germany",)
-    )
+    overlay = stored.fetch(tmp_path / "stored", _missing, names=("germany",))
     assert (tmp_path / "stored" / "germany" / "germany-units.csv.gz").exists()
     assert overlay == {}
     assert gh.calls == []
@@ -339,14 +309,14 @@ def test_fetch_reads_a_staged_set_first(tmp_path: Path, fake_releases) -> None:
 def test_fetch_takes_the_set_s_one_release(
     tmp_path: Path, fake_releases
 ) -> None:
-    gh = fake_releases({"paper-germany": {stored.ASSET: ""}})
+    fake_releases({"paper-germany": {stored.ASSET: ""}})
     asked = []
 
     def download(tag: str, dest: Path) -> Path:
         asked.append(tag)
         return stored.bundle("germany", _germany_files(tmp_path), dest)
 
-    stored.fetch(tmp_path / "stored", _pointer(gh), download, ["germany"])
+    stored.fetch(tmp_path / "stored", download, ["germany"])
     assert asked == ["paper-germany"]
 
 
@@ -361,8 +331,8 @@ def test_release_only_skips_a_staged_set(
         asked.append(tag)
         return stored.bundle("germany", _germany_files(tmp_path), dest)
 
-    gh = fake_releases({})
-    stored.fetch(tmp_path / "stored", _pointer(gh), download, ["germany"])
+    fake_releases({})
+    stored.fetch(tmp_path / "stored", download, ["germany"])
     assert asked == ["paper-germany"]
 
 
@@ -370,32 +340,23 @@ def test_local_only_never_downloads(
     tmp_path: Path, fake_releases, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(endpoints.SOURCE_ENV, "local")
-    gh = fake_releases({"paper-germany": {stored.ASSET: ""}})
+    fake_releases({"paper-germany": {stored.ASSET: ""}})
 
     def download(tag: str, _dest: Path) -> Path:
         raise AssertionError(tag)
 
-    overlay = stored.fetch(
-        tmp_path / "stored", _pointer(gh), download, ["germany"]
-    )
+    overlay = stored.fetch(tmp_path / "stored", download, ["germany"])
     assert overlay == {}
 
 
 def test_fetch_takes_only_the_sets_asked_for(
     tmp_path: Path, fake_releases
 ) -> None:
-    # Site results reads the German set alone, through its pointer.
+    # Site results reads the German set alone.
     gh = fake_releases(
         {
-            "paper-germany-aaa": {stored.ASSET: ""},
-            "paper-germany-bbb": {stored.ASSET: ""},
-            "paper-germany-main": {
-                pointers.ASSET: json.dumps({"tag": "paper-germany-bbb"})
-            },
-            "paper-finetune-c": {stored.ASSET: ""},
-            "paper-finetune-main": {
-                pointers.ASSET: json.dumps({"tag": "paper-finetune-c"})
-            },
+            "paper-germany": {stored.ASSET: ""},
+            "paper-finetune": {stored.ASSET: ""},
         }
     )
     files = {
@@ -411,10 +372,8 @@ def test_fetch_takes_only_the_sets_asked_for(
             raise FileNotFoundError(tag)
         return stored.bundle("germany", files, dest)
 
-    stored.fetch(
-        tmp_path / "stored", _pointer(gh), download, names=("germany",)
-    )
-    assert asked == ["paper-germany", "paper-germany-bbb"]
+    stored.fetch(tmp_path / "stored", download, names=("germany",))
+    assert asked == ["paper-germany"]
     assert (tmp_path / "stored" / "germany" / "germany-units.csv.gz").exists()
     out = tmp_path / "cli"
     args = ["fetch", str(out), "--overlay", str(tmp_path / "o.yml")]

@@ -61,6 +61,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
+| `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
 | `task workflow:dashboard` | Serve the fine-tuning dashboard. |
@@ -238,7 +239,8 @@ So several people can run the analysis and render the paper with their own resul
 
 Intermediate checkpoints, trials and scoring caches stay local and are never released.
 
-Readers also accept older release names: a checkpoint's own `chronos-slots-<hash>`, `chronos-ft-<hash>` or `realdata-ft-<hash>`, and a paper set's `paper-<set>-<hash>` through `paper-<set>-main` when there is no `paper-<set>`.
+Readers take a checkpoint from its local copy, a release the spec names (`checkpoint-<run>` or `foundation-hub-submission-<date>`) or the release the `chronos-main` record names, and a paper set from its local copy or `paper-<set>`.
+They never derive a release name from a settings hash.
 A pin may name a run's release, as `realdata = "checkpoint-realdata"` in `packages/nowcastfoundation/config/finetune.toml`.
 
 </details>
@@ -251,7 +253,7 @@ No workflow target uploads anything, apart from two opt-in rules that no default
 - `land` (`task workflow:land`) commits the score tables to `evidence/` on the evidence branch, never `main`, and pushes.
 - `publish_hf` (`task workflow:publish-hf CK=<ck>`) writes a checkpoint's Hugging Face Hub folder and uploads it only with `UPLOAD=true`.
 
-Everything else is released with one task per endpoint:
+Everything else is released to GitHub with one task per endpoint, and archived on Zenodo with `task workflow:publish-zenodo` ([Zenodo records](#zenodo-records)):
 
 | Task | Uploads to | Uploads |
 |---|---|---|
@@ -270,6 +272,42 @@ Only the value 1 counts: `FORCE=0` or `DRY_RUN=false` is the same as leaving it 
 The shared code is `nowcastutils.endpoints` and `nowcastutils.pointers`, run by `workflow/scripts/release_endpoint.py` and `paperpipe.stored release`.
 
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
+
+### Zenodo records
+
+The GitHub releases are the working copy that machines and CI read.
+Zenodo holds the archival copy, as four records, each with its own concept DOI.
+
+| Record | Made by | Holds | New version when |
+|---|---|---|---|
+| Simulations | `task workflow:publish-zenodo WHAT=sims` | every round of the current grid (validation, training and test), one `sims-r<N>.tar` per round, about 72 MB each | the grid file changes |
+| Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, held-out losses and the run's reported checkpoint | a run's checkpoints change |
+| Paper outputs | `task workflow:publish-zenodo WHAT=outputs` | each staged paper set, as `paper-<set>.tar.gz` | a set changes |
+| Code | Zenodo's GitHub integration | the repository at each tagged GitHub release | a release is tagged |
+
+Each data record also holds a README, which names the grid, the rounds' roles and seeds, or the checkpoint each analysis uses, and `sha256sums.txt`.
+Its metadata links the repository, the code's DOI and the other records' DOIs.
+The Hugging Face model card links the checkpoints record.
+
+- The records' creators, licence (CC-BY-4.0), links and ids are in `workflow/zenodo.yaml`.
+- A record is new, or a new version of the record `workflow/zenodo.yaml` names when its version differs. A record that already holds the version is refused.
+- `sims` refuses a round with an unrecorded batch and a retired grid's round, `checkpoints` a run with no reported checkpoint, and `outputs` a set not staged.
+- The files are written to `<ROOT>/zenodo/<WHAT>/` first.
+- The deposit stays a draft to check on Zenodo unless `PUBLISH=1`. `DRY_RUN=1` writes the files and uploads nothing.
+- The token is `ZENODO_TOKEN` in `config/local.env`, never committed: a personal access token with the `deposit:write` and `deposit:actions` scopes. `ZENODO_SANDBOX=1` deposits on sandbox.zenodo.org instead, with a sandbox token.
+- Once published, the task prints the record id and concept DOI to copy into `workflow/zenodo.yaml`, and the paper's data availability statement cites the DOI.
+
+To publish the simulations once rounds 57 to 68 are complete on the rounds host:
+
+```sh
+task workflow:publish-zenodo WHAT=sims DRY_RUN=1   # check the rounds and the files
+task workflow:publish-zenodo WHAT=sims             # upload as a draft, then check it on Zenodo
+task workflow:publish-zenodo WHAT=sims PUBLISH=1   # publish
+```
+
+The code record needs the GitHub integration switched on once for the repository (zenodo.org, Account, GitHub).
+Each GitHub release then archives the tagged commit, for example `gh release create v0.2.0 --generate-notes`.
+Its concept DOI is `code_doi` in `workflow/zenodo.yaml` and in `CITATION.cff`.
 
 ## Steps
 

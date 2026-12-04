@@ -12,12 +12,10 @@ set to its one release, `paper-<set>`, and replaces it only when forced
 (`task workflow:release-paper-inputs`).
 
 The paper reads each set with `fetch`, as the output source says: the
-staged set first, then the release `paper-<set>`, then the release the
-set's old pointer `paper-<set>-main` names (`nowcastutils.pointers`).
-It writes a config overlay that points the paper workflow at their files,
-so they are inputs there, never jobs. A set found nowhere is left out
-with a warning, and what reads it stays pending; a pointer that names no
-release fails.
+staged set first, then the release `paper-<set>`. It writes a config
+overlay that points the paper workflow at their files, so they are
+inputs there, never jobs. A set found nowhere is left out with a
+warning, and what reads it stays pending.
 
     python -m paperpipe.stored stage SET --heldout JSON --file NAME=PATH...
         --record OUT
@@ -33,7 +31,6 @@ paper show the same ones.
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
 import json
 import os
@@ -47,12 +44,12 @@ from typing import Any
 
 import pandas as pd
 import yaml
-from nowcastutils import endpoints, pointers
+from nowcastutils import endpoints
 
 from paperpipe.config import seed_of
 
 PREFIX = "paper-"
-"""Every set's release is `paper-<set>`; older ones `paper-<set>-<hash>`."""
+"""Every set's release is `paper-<set>`."""
 
 SETS = ("synthetic", "finetune", "simulations", "germany")
 """Every set, in the order `fetch` reads them."""
@@ -406,33 +403,22 @@ def release(
 
 def fetch(
     out: Path,
-    pointer: Callable[[str], Mapping[str, Any]],
     download: Callable[[str, Path], Path],
     names: Sequence[str] = SETS,
 ) -> dict[str, Any]:
     """Unpack each set's current bundle under `out`; return the overlay.
 
     As the output source says (`nowcastutils.endpoints.resolve`): the
-    staged bundle first, then the set's release `paper-<set>`, then the
-    release its old pointer names. `download` raises `FileNotFoundError`
-    for a release without the bundle; `pointer` returns the record of an
-    endpoint's current version (`nowcastutils.pointers.read`), and raises
-    `LookupError` for a set never promoted. A set found nowhere is left
-    out with a warning.
+    staged bundle first, then the set's release `paper-<set>`.
+    `download` raises `FileNotFoundError` for a release without the
+    bundle. A set found nowhere is left out with a warning.
     """
     folders = {}
     for name in names:
         endpoint = f"{PREFIX}{name}"
-        found = [endpoint]
 
-        def from_release(
-            tag_: str, _asset: str, dest: Path, found: list[str] = found
-        ) -> Path:
-            try:
-                return download(tag_, dest)
-            except FileNotFoundError:
-                found[0] = str(pointer(tag_)["tag"])
-                return download(found[0], dest)
+        def from_release(tag_: str, _asset: str, dest: Path) -> Path:
+            return download(tag_, dest)
 
         with tempfile.TemporaryDirectory() as tmp:
             try:
@@ -444,7 +430,7 @@ def fetch(
                 continue
             folders[name] = unpack(path, out / name)
         where = "local" if path.parent == endpoints.local_dir(endpoint) else ""
-        print(f"{name}: {where or found[0]}")
+        print(f"{name}: {where or endpoint}")
     return overlay(folders)
 
 
@@ -523,8 +509,7 @@ def main(argv: Sequence[str]) -> int:
             except endpoints.ReleaseExistsError:
                 code = 1
         return code if done or args.sets else 1
-    pointer = functools.partial(pointers.read, repo=_repo())
-    config = fetch(args.out, pointer, gh_download, args.set or SETS)
+    config = fetch(args.out, gh_download, args.set or SETS)
     args.overlay.parent.mkdir(parents=True, exist_ok=True)
     args.overlay.write_text(yaml.safe_dump(config, sort_keys=True))
     print(f"Overlay: {args.overlay}")

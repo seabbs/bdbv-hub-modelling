@@ -221,3 +221,13 @@ def test_the_card_reads_the_7_day_check_the_workflow_writes(
     assert "24,575 steps" in card or "24575 steps" in card
     section = card.split("### 7-day check", 1)[1].split("###", 1)[0]
     assert NOT_EVALUATED not in section
+
+
+def test_the_card_links_the_checkpoints_doi_it_is_given(
+    checkpoint: Path, tmp_path: Path
+) -> None:
+    out = tmp_path / "huggingface.json"
+    argv = [str(checkpoint), str(out), "--dry-run"]
+    assert hp.main([*argv, "--checkpoints-doi", "10.5281/zenodo.99"]) == 0
+    card = (checkpoint / "huggingface" / "README.md").read_text()
+    assert "https://doi.org/10.5281/zenodo.99" in card

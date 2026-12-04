@@ -7,7 +7,6 @@ This page is for anyone who wants to nowcast their own data with our fine-tuned 
 Install the package, then call `chronos_ft.load("latest")` and `chronos_ft.forecast_triangle`.
 
 Each fine-tuning run's selected checkpoint is a GitHub release of this repository, `checkpoint-<run>`.
-Older checkpoints are releases named `chronos-ft-<hash>`, where the hash is that of the fine-tuning settings.
 A release holds a LoRA adapter for Chronos-2, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
 How the checkpoints are made is in the paper's [supporting information](../paper/si.html#fine-tuning).
 

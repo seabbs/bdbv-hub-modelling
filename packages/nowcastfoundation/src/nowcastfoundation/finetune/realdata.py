@@ -206,7 +206,7 @@ def checkpoint_settings(
 
 
 def release_tag(key: str) -> str:
-    """Return the release of a real-data checkpoint, `realdata-ft-<hash>`."""
+    """Return a real-data checkpoint's staged name, `realdata-ft-<hash>`."""
     return f"{REALDATA_PREFIX}-{key}"
 
 

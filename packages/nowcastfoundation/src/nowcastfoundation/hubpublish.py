@@ -62,6 +62,7 @@ def build_folder(
     out: Path | str,
     scores: pd.DataFrame | None = None,
     citation: str = "",
+    checkpoints_doi: str = "",
 ) -> Path:
     """Write the Hub repository's files of a checkpoint into `out`.
 
@@ -76,6 +77,8 @@ def build_folder(
         (`modelcard.SCORE_COLUMNS`).
     citation : str
         BibTeX for the card (`modelcard.citation_bibtex`).
+    checkpoints_doi : str
+        The Zenodo checkpoints record's concept DOI for the card.
 
     Returns
     -------
@@ -107,6 +110,7 @@ def build_folder(
         tuple(s for s in sums if s[0] in ADAPTER_FILES),
         evaluation,
         citation,
+        checkpoints_doi,
     )
     (out / CARD_FILE).write_text(card)
     return out
@@ -177,6 +181,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="CSV of scores relative to reference models for the card.",
     )
     parser.add_argument(
+        "--checkpoints-doi",
+        default="",
+        help="The Zenodo checkpoints record's concept DOI, for the card.",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Write the folder only; nothing is uploaded.",
@@ -185,7 +194,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     folder = args.folder or args.checkpoint / "huggingface"
     scores = pd.read_csv(args.scores) if args.scores else None
     citation = citation_bibtex(CITATION_FILE) if CITATION_FILE.is_file() else ""
-    build_folder(args.checkpoint, folder, scores, citation)
+    build_folder(
+        args.checkpoint, folder, scores, citation, args.checkpoints_doi
+    )
     settings = json.loads((folder / "settings.json").read_text())
     tag = checkpoint_spec(settings)
     record: dict[str, Any] = {"folder": str(folder), "tag": tag}
