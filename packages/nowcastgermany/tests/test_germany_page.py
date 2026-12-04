@@ -191,7 +191,9 @@ FT = "foundation"
 
 
 def _with_ft(
-    res: Path, release: str | None = "paper-germany-0123456789ab"
+    res: Path,
+    release: str | None = "paper-germany-0123456789ab",
+    checkpoint: str | None = "checkpoint-finetuned",
 ) -> None:
     """Add the fine-tuned model, as `nowcastgermany stored-load` does."""
     fc = pd.read_csv(res / "forecasts.csv.gz", dtype=str)
@@ -206,7 +208,7 @@ def _with_ft(
     )
     meta = {
         "release": release,
-        "checkpoint": "checkpoint-slots-66a7a630d729",
+        "checkpoint": checkpoint,
         "models": [FT, "randomwalknowcast"],
     }
     (res / "units.json").write_text(json.dumps(meta))
@@ -252,8 +254,21 @@ def test_the_page_names_the_release_and_checkpoint(tmp_path: Path) -> None:
     note = (gen / "germany-ft.md").read_text()
     # The paper's release the forecasts come from, and the checkpoint.
     assert "releases/tag/paper-germany-0123456789ab" in note
-    assert "releases/tag/checkpoint-slots-66a7a630d729" in note
+    assert "releases/tag/checkpoint-finetuned" in note
     assert "paper" in note
+
+
+def test_a_checkpoint_only_staged_is_not_linked(tmp_path: Path) -> None:
+    # A staged copy's name is never a release: the page links none.
+    for staged in ("checkpoint-slots-66a7a630d729", None):
+        res = tmp_path / str(staged) / "germany"
+        _scores(res)
+        _with_ft(res, checkpoint=staged)
+        fig, gen = tmp_path / "figures", tmp_path / str(staged) / "gen"
+        germany_page(fig, gen, res, CONFIG, list)
+        note = (gen / "germany-ft.md").read_text()
+        assert "releases/tag/paper-germany-0123456789ab" in note
+        assert "releases/tag/checkpoint" not in note
 
 
 def test_the_page_says_when_nothing_is_published(tmp_path: Path) -> None:

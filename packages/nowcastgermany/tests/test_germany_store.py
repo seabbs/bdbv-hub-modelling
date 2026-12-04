@@ -128,9 +128,10 @@ def _record(tmp_path: Path, tag: str = "checkpoint-slots-66a7a630d729") -> Path:
 
 
 def test_the_units_command_writes_the_development_table(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reference, checkpoint = _units(tmp_path)
+    _main_holds(monkeypatch, {"hash": "66a7a630d729", "series_bias": True})
     out = tmp_path / "results" / "germany"
     args = ["units", str(reference), str(checkpoint), "--out", str(out)]
     args += ["--config", str(CONFIG_PATH), "--record", str(_record(tmp_path))]
@@ -142,7 +143,7 @@ def test_the_units_command_writes_the_development_table(
     assert (scores["origin"] < SPLIT).all()
     note = json.loads((out / NOTE).read_text())
     assert note == {
-        "checkpoint": "checkpoint-slots-66a7a630d729",
+        "checkpoint": "checkpoint-finetuned",
         "models": sorted({*REFERENCE, *CHECKPOINT}),
     }
 
@@ -210,13 +211,40 @@ def test_a_published_table_with_a_held_out_date_is_refused(
         load_units(folder, SPLIT, CONFIG.models)
 
 
-def test_a_checkpoint_not_released_names_no_release(tmp_path: Path) -> None:
+def _main_holds(monkeypatch: pytest.MonkeyPatch, settings: dict) -> None:
+    """Serve the main run's release's settings."""
+    from nowcastgermany import store
+
+    def read(tag: str, name: str) -> dict | None:
+        held = tag == "checkpoint-finetuned" and name == "settings.json"
+        return settings if held else None
+
+    monkeypatch.setattr(store, "release_file", read)
+
+
+def test_a_recorded_checkpoint_names_the_release_that_holds_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A staged checkpoint's record names its staged copy, never released:
+    # the link is the main run's release, when it holds the checkpoint.
+    staged = _record(tmp_path)
+    _main_holds(monkeypatch, {"hash": "66a7a630d729", "series_bias": True})
+    assert checkpoint_of(staged) == "checkpoint-finetuned"
+    _main_holds(monkeypatch, {"hash": "0123456789ab", "series_bias": True})
+    assert checkpoint_of(staged) is None
+
+
+def test_a_checkpoint_not_released_names_no_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # A development build's newest saved checkpoint has its settings as
     # its record, with no release tag to link.
-    staged = tmp_path / "published.json"
-    staged.write_text('{"tag": "checkpoint-finetuned"}')
-    assert checkpoint_of(staged) == "checkpoint-finetuned"
+    _main_holds(monkeypatch, {"hash": "66a7a630d729"})
     settings = tmp_path / "settings.json"
     settings.write_text('{"hash": "abc"}')
     assert checkpoint_of(settings) is None
     assert checkpoint_of(None) is None
+    # A record naming a release names that release.
+    named = tmp_path / "named.json"
+    named.write_text('{"tag": "checkpoint-finetuned"}')
+    assert checkpoint_of(named) == "checkpoint-finetuned"
