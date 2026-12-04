@@ -241,3 +241,11 @@ def test_a_worktree_s_own_local_config_wins(tmp_path):
     (wt / "config").mkdir()
     (wt / "config" / "local.env").write_text("ROOT=/elsewhere\n")
     assert localconfig.default_path(wt) == wt / "config" / "local.env"
+
+
+def test_the_zenodo_token_and_sandbox_are_machine_settings(tmp_path):
+    # `task workflow:publish-zenodo` reads them; neither is committed.
+    assert {"ZENODO_TOKEN", "ZENODO_SANDBOX"} <= localconfig.KNOWN
+    got = localconfig.read(tmp_path / "none.env", {"HOME": str(tmp_path)})
+    assert got["ZENODO_TOKEN"] == ""
+    assert got["ZENODO_SANDBOX"] == ""
