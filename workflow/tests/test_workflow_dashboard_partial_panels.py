@@ -1,0 +1,195 @@
+"""The panels show partial scores, marked so, until the join writes them."""
+
+import json
+import pickle
+
+import numpy as np
+from test_workflow_dashboard_nowcasts import PAGE, _quantiles, _setup
+from test_workflow_dashboard_partial import _release, _truth
+
+from flowlib.dashboard import nowcasts, page, runs, training
+
+HASH = "abc123def456"
+
+
+def _run(tmp_path, n=100):
+    run = tmp_path / "root" / "runs" / "finetuned"
+    (run / "train" / f"n{n}").mkdir(parents=True)
+    (run / "train" / f"n{n}" / "settings.json").write_text(
+        json.dumps({"hash": HASH, "n_outbreaks": n})
+    )
+    return run
+
+
+def test_a_german_checkpoint_scoring_now_is_marked_partial(tmp_path):
+    cache = tmp_path / "cache" / "germany-days"
+    _quantiles(cache / "reference" / "2022-02-09.csv.gz", "randomwalknowcast")
+    run = _run(tmp_path)
+    unit = run / "scores" / "germany-days"
+    # The dates its first shard has forecast so far, one file a date.
+    _quantiles(unit / "n100" / "2022-02-09.csv.gz", "foundation")
+    (unit / "shards").mkdir()
+    (unit / "shards" / "n100-0.done").touch()
+    _, refs = _setup()
+    rs = [runs.make_run("finetuned", str(run), live=True)]
+    built = nowcasts.build(
+        cache, rs, refs, levels=PAGE, unit="germany-days", shards=8
+    )
+    assert HASH in built["sets"]
+    assert built["partial"] == {HASH: "partial: 1/8 shards"}
+    meta = nowcasts.meta(built, rs, refs, {HASH: 100})
+    label = next(m["label"] for m in meta if m["id"] == HASH)
+    assert label.endswith("partial: 1/8 shards")
+    # Joined: the same files, no longer partial.
+    (unit / "n100.done").touch()
+    built = nowcasts.build(
+        cache, rs, refs, levels=PAGE, unit="germany-days", shards=8
+    )
+    assert built["partial"] == {}
+    meta = nowcasts.meta(built, rs, refs, {HASH: 100})
+    assert "partial" not in next(m["label"] for m in meta if m["id"] == HASH)
+
+
+def test_an_ebola_checkpoint_is_shown_from_its_finished_releases(tmp_path):
+    cache = tmp_path / "cache" / "ebola-hub"
+    _truth(cache / nowcasts.TRUTH_FILE, "2025-10-01")
+    run = _run(tmp_path)
+    forecasts = run / "scores" / "ebola-forecasts"
+    _release(forecasts / "n100" / "releases" / "2025-10-01", "2025-10-01")
+    (forecasts / "shards").mkdir()
+    (forecasts / "shards" / "n100-2.done").touch()
+    _, refs = _setup()
+    rs = [runs.make_run("finetuned", str(run), live=True)]
+    built = nowcasts.build(
+        cache, rs, refs, levels=PAGE, unit="ebola-hub", shards=6
+    )
+    assert HASH in built["sets"]
+    assert "2025-10-01" in built["origins"]
+    assert built["partial"] == {HASH: "partial: 1/6 shards"}
+    scores = built["score"]["CD"][HASH]["weekly"]["daily"]
+    assert list(scores) == ["2025-10-01"]
+    # A new release folder is read on the next build.
+    sig = nowcasts._signature(cache, rs, "ebola-hub")
+    _release(forecasts / "n100" / "releases" / "2025-10-08", "2025-10-08")
+    assert nowcasts._signature(cache, rs, "ebola-hub") != sig
+
+
+def test_an_ebola_unit_once_written_replaces_its_releases(tmp_path):
+    cache = tmp_path / "cache" / "ebola-hub"
+    _truth(cache / nowcasts.TRUTH_FILE, "2025-10-01")
+    run = _run(tmp_path)
+    forecasts = run / "scores" / "ebola-forecasts"
+    _release(forecasts / "n100" / "releases" / "2025-10-01", "2025-10-01")
+    _quantiles(
+        run / "scores" / "ebola-hub" / "n100" / "2025-10-08.csv.gz",
+        "foundation",
+        location="CD",
+        target="weekly",
+    )
+    (run / "scores" / "ebola-hub" / "n100.done").touch()
+    _, refs = _setup()
+    rs = [runs.make_run("finetuned", str(run), live=True)]
+    built = nowcasts.build(
+        cache, rs, refs, levels=PAGE, unit="ebola-hub", shards=6
+    )
+    scores = built["score"]["CD"][HASH]["weekly"]["daily"]
+    assert list(scores) == ["2025-10-08"]
+    assert built["partial"] == {}
+
+
+def _entry(loss):
+    a = np.array(loss, dtype=float)
+    return {"n": len(a), "loss": a, "nowcast": a / 2, "forecast": a / 2}
+
+
+def _shard(path, k, shards, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        pickle.dumps({"entries": entries, "shard": k, "shards": shards})
+    )
+
+
+def test_a_partial_held_out_loss_is_drawn_apart_with_its_share(tmp_path):
+    run = _run(tmp_path, n=200)
+    train = run / "train"
+    (train / "history.json").write_text(
+        json.dumps([{"step": 0, "held_out_loss": 0.5}])
+    )
+    _shard(train / "n200" / "held-out-shards" / "1.pkl", 1, 8, {3: _entry([1, 1])})
+    _shard(
+        train / "evals" / "step-0000000-shards" / "1.pkl",
+        1,
+        8,
+        {3: _entry([2, 2])},
+    )
+    r = runs.make_run("finetuned", str(run), live=True)
+    cks = [("n200", {"n_outbreaks": 200, "hash": HASH}, None)]
+    got = training.loss_run(r, [], cks, lambda s: s, None, "#000", shards=8)
+    # No joined loss: the checkpoint is not on the line.
+    assert got["ck"] == []
+    (point,) = got["ck_partial"]
+    assert point["x"] == 200
+    assert point["loss"] == 1.0
+    assert point["start"]["loss"] == 2.0
+    assert point["label"] == "partial: 1/8 shards, 1 blocks"
+    # Joined: on the line, no partial point.
+    cks = [("n200", {"n_outbreaks": 200, "held_out_loss": 0.9}, None)]
+    (train / "n200" / "held-out.json").write_text("{}")
+    got = training.loss_run(r, [], cks, lambda s: s, None, "#000", shards=8)
+    assert got["ck"] == [[200, 0.9]]
+    assert got["ck_partial"] == []
+
+
+def test_the_checkpoint_table_shows_a_partial_loss_as_partial(tmp_path):
+    run = _run(tmp_path, n=200)
+    train = run / "train"
+    _shard(train / "n200" / "held-out-shards" / "0.pkl", 0, 8, {0: _entry([3, 3])})
+    r = runs.make_run("finetuned", str(run), live=True)
+    cks = [("n200", {"n_outbreaks": 200, "hash": HASH}, None)]
+    info = training.loss_run(r, [], cks, lambda s: s, None, "#000", shards=8)
+    info |= {"ck": cks, "bfull": None}
+    html = page.checkpoint_table(r, info, "raw")
+    assert "3.0000 (partial: 1/8 shards, 1 blocks)" in html
+
+
+def test_the_validation_table_lists_partial_checkpoints(tmp_path, monkeypatch):
+    run = _run(tmp_path, n=200)
+    rows = [
+        {
+            "run": "finetuned",
+            "checkpoint": "n200",
+            "outbreaks": 200,
+            "model": "foundation",
+            "horizons": "all",
+            "level": "all",
+            "n": 6,
+            "wis": 2.5,
+            "rel_wis": 0.8,
+            "coverage_50": 1.0,
+            "coverage_90": 0.5,
+        }
+    ]
+    progress = page.partial.Progress((0, 3), 8)
+    monkeypatch.setattr(
+        page.partial,
+        "validation",
+        lambda folder, name, total: [("n200", progress, rows)],
+    )
+    r = runs.make_run("finetuned", str(run), live=True)
+    html = page.validation_table([r], {"validation": 8})
+    assert "Validation WIS" in html
+    assert "partial: 2/8 shards" in html
+    assert "0.80" in html
+
+
+def test_the_ebola_table_lists_checkpoints_still_forecasting(tmp_path):
+    run = _run(tmp_path, n=200)
+    forecasts = run / "scores" / "ebola-forecasts"
+    for release in ("2025-10-01", "2025-10-08"):
+        (forecasts / "n200" / "releases" / release).mkdir(parents=True)
+    (forecasts / "shards").mkdir()
+    (forecasts / "shards" / "n200-0.done").touch()
+    r = runs.make_run("finetuned", str(run), live=True)
+    html = page.ebola_table([r], tmp_path / "cache", {"ebola-hub": 6})
+    assert "Ebola development" in html
+    assert "partial: 1/6 shards, 2 releases forecast" in html

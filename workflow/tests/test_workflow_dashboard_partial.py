@@ -221,3 +221,63 @@ def test_a_checkpoint_in_the_joined_table_is_not_partial(tmp_path):
         "run,checkpoint,outbreaks\nr,n200,200\n"
     )
     assert partial.validation(run, "r", 8, score=lambda p: None) == []
+
+
+def _release(folder: Path, release: str, model: str = "foundation") -> None:
+    from bdbvhub.devunit import round_of
+
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    samples = pd.DataFrame(
+        {
+            "model": model,
+            "origin": release,
+            "location": "CD",
+            "target_end_date": round_of(release),
+            "sample": range(20),
+            "value": np.arange(20, dtype=float),
+        }
+    )
+    empty = pd.DataFrame({"model": [], "origin": []})
+    ran = pd.DataFrame(
+        {"model": [model], "origin": [release], "status": ["forecast"]}
+    )
+    ReleaseForecasts(runs=ran, samples=samples, delays=empty, fits=empty).write(
+        folder
+    )
+
+
+def _truth(path: Path, release: str, value: float = 12.0) -> None:
+    from bdbvhub.devunit import round_of
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame(
+        {
+            "location": ["CD"],
+            "target": ["weekly"],
+            "target_end_date": [round_of(release)],
+            "truth": [value],
+            "truth_vintage": ["2025-11-20"],
+        }
+    ).to_csv(path, index=False)
+
+
+def test_an_ebola_release_gives_the_units_rows(tmp_path):
+    from bdbvhub.devunit import unit_rows
+
+    from nowcasteval.nowcast import ReleaseForecasts
+
+    release = tmp_path / "releases" / "2025-10-01"
+    _release(release, "2025-10-01")
+    truth = tmp_path / "truth.csv.gz"
+    _truth(truth, "2025-10-01")
+    got = list(partial.ebola_rows(release, truth))
+    want = unit_rows(
+        ReleaseForecasts.read([release]).samples, pd.read_csv(truth)
+    )
+    assert len(got) == len(want) > 0
+    assert {r["quantile"] for r in got} >= {"0.025", "0.5", "0.975"}
+    assert {float(r["truth"]) for r in got} == {12.0}
+    assert {r["model"] for r in got} == {"foundation"}
+    # No truth file, no rows: nothing is scored without the truth.
+    assert list(partial.ebola_rows(release, tmp_path / "none.csv.gz")) == []
