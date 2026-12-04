@@ -266,7 +266,7 @@ def trainer_cores(cfg: Mapping[str, str]) -> int:
     return int(cfg.get("TRAINER_CORES") or _DEFAULTS["TRAINER_CORES"])
 
 
-SIDE_MEM = "side_mem_mb"
+SIDE_MEM = memory.SIDE_MEM
 """The memory resource the jobs beside the trainers share (`side_mem`)."""
 
 

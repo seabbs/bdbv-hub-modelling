@@ -348,7 +348,7 @@ sys.path.insert(0, "{workflow}")
 from flowlib import machine, memory
 
 BENCH = "{root}/runs/a/" + memory.TRAINER_BENCHMARK
-SIDE = {{"A": (3, 4), "B": (2, 8), "C": (1, 12)}}
+SIDE = {{i: (10 - i, 3 + i) for i in range(8)}}
 
 
 rule all:
@@ -386,11 +386,11 @@ rule train:
 rule side:
     output:
         "s{{i}}.done",
-    priority: lambda wc: SIDE[wc.i][0]
+    priority: lambda wc: SIDE[int(wc.i)][0]
     resources:
-        mem_mb=4608,
+        mem_mb=2304,
     params:
-        secs=lambda wc: SIDE[wc.i][1],
+        secs=lambda wc: SIDE[int(wc.i)][1],
     shell:
         "sleep {{params.secs}}; touch {{output}}"
 
@@ -408,11 +408,11 @@ def test_a_segment_peaking_above_the_reserve_never_waits_for_the_scoring(
     (tmp_path / "Snakefile").write_text(
         GROWN.format(workflow=ROOT / "workflow", root=tmp_path)
     )
-    # The floor kept for the trainer; two scoring jobs fit beside it.
+    # The floor kept for the trainer; four scoring jobs fit beside it.
     args = machine.args(
         {"ROOT": str(tmp_path), "TRAINER_CORES": "1"},
         cores=8,
-        total_mb=memory.TRAINER_MIN_MB + 2 * 4608,
+        total_mb=memory.TRAINER_MIN_MB + 4 * 2304,
         path="",
     )
     out = subprocess.run(
