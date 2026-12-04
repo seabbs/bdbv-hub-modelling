@@ -26,8 +26,7 @@ EXAMPLE = Path(__file__).parents[3] / "docs" / "examples" / "chronos_ft.py"
 def releases(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, write_release, point_main
 ) -> Iterator[Path]:
-    """Fake releases `chronos-ft-old` and `chronos-ft-new`, the main
-    run's newest."""
+    """Fake releases of checkpoints `old` and `new`, the main run's."""
     root = tmp_path / "releases"
     root.mkdir()
     for tag_hash in ("old", "new"):
@@ -44,7 +43,7 @@ def releases(
 def test_load_takes_the_main_run_s_checkpoint(tmp_path: Path) -> None:
     model = chronos_ft.load()
     assert model.checkpoint.hash == "new"
-    assert model.adapter == tmp_path / "cache" / "chronos-ft-new"
+    assert model.adapter == tmp_path / "cache" / "checkpoint-finetuned"
     sums = dict(model.checkpoint.sha256)
     for name, data in _ADAPTER.items():
         assert (model.adapter / name).read_bytes() == data
@@ -52,9 +51,9 @@ def test_load_takes_the_main_run_s_checkpoint(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("releases")
-def test_load_takes_a_pinned_hash_the_main_record_names() -> None:
+def test_load_takes_a_pinned_hash_the_main_run_s_release_holds() -> None:
     assert chronos_ft.load("new").checkpoint.hash == "new"
-    # No release is derived from a hash the main record does not name.
+    # No release is derived from a hash the main run's release lacks.
     with pytest.raises(FileNotFoundError, match="checkpoint-<run>"):
         chronos_ft.load("old")
 
@@ -62,12 +61,12 @@ def test_load_takes_a_pinned_hash_the_main_record_names() -> None:
 def test_load_refuses_an_adapter_that_fails_its_sha256(
     releases: Path, tmp_path: Path
 ) -> None:
-    (releases / "chronos-ft-new" / "adapter_model.safetensors").write_bytes(
+    (releases / "checkpoint-new" / "adapter_model.safetensors").write_bytes(
         b"tampered"
     )
     with pytest.raises(ValueError, match="SHA-256"):
         chronos_ft.load("new")
-    assert not (tmp_path / "cache" / "chronos-ft-new").exists()
+    assert not (tmp_path / "cache" / "checkpoint-finetuned").exists()
 
 
 class _FakePipeline:

@@ -17,7 +17,7 @@
 # are then scored, reported and staged by the rules every run takes
 # through the {run} wildcard (rules/score.smk, rules/report.smk,
 # rules/publish.smk); a real checkpoint is staged locally as
-# `realdata-ft-<hash>`, and `task workflow:release-checkpoint
+# `checkpoint-<hash>`, and `task workflow:release-checkpoint
 # RUN=realdata` releases the reported one as `checkpoint-realdata`.
 #
 # Target: `finetune_realdata` (task workflow:finetune-realdata), which

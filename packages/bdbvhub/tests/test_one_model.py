@@ -119,7 +119,7 @@ def test_the_real_data_daily_model_has_the_rolling_rows(monkeypatch):
     # Its checkpoint is trained on the same blocks (`PERIODS`), so it reads
     # the hub's 7-day sums from the rolling rows as the other daily models.
     monkeypatch.setattr(foundation, "realdata_spec", lambda: "abc123")
-    fake = functools.cache(lambda spec, *_: spec)
+    fake = functools.cache(lambda spec, **_: spec)
     monkeypatch.setattr(foundation, "resolve_checkpoint", fake)
     model = foundation._real_data("foundation_real")
     assert model.source == foundation.FROM_DATA

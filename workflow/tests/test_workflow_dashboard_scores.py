@@ -58,7 +58,7 @@ def test_rows_go_to_their_run_or_reference():
         _row("foundation", "slots-aaaaaa", n="250"),
         _row(
             "foundation",
-            "realdata-ft-bbbbbb",
+            "checkpoint-bbbbbb",
             "ebola",
             n="0",
             value="1.1",
@@ -106,7 +106,7 @@ def test_checkpoints_saved_but_not_yet_scored_are_pending():
 
 def test_the_first_scored_run_and_the_references_are_shown_first():
     rs, refs = _which()
-    rows = [_row("foundation", "realdata-ft-bbbbbb", n="0")]
+    rows = [_row("foundation", "checkpoint-bbbbbb", n="0")]
     got = scores.payload(rows, rs, refs, RULE, local=[])
     assert got["defaults"] == ["realdata", "zero", "rw"]
 

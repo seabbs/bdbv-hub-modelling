@@ -48,19 +48,22 @@ def _write_checkpoint_release(
     tag_hash: str,
     adapter: dict[str, bytes],
     settings_hash: str,
-    prefix: str = "chronos-ft",
+    prefix: str = "checkpoint",
+    series_bias: bool = False,
 ) -> None:
     """Write a fake release `<prefix>-<tag_hash>` under `root`.
 
     Its assets are the adapter files, `settings.json` and their
-    `sha256sums.txt`, as `finetune-stream` writes them.
+    `sha256sums.txt`, as `finetune-stream` writes them. With
+    `series_bias`, its checkpoint's spec is `slots-<settings_hash>`.
     """
     import hashlib
     import json
 
     assets = root / f"{prefix}-{tag_hash}"
     assets.mkdir(parents=True)
-    files = {**adapter, "settings.json": json.dumps({"hash": settings_hash})}
+    settings = {"hash": settings_hash, "series_bias": series_bias}
+    files = {**adapter, "settings.json": json.dumps(settings)}
     for name, data in files.items():
         raw = data.encode() if isinstance(data, str) else data
         (assets / name).write_bytes(raw)
@@ -73,15 +76,30 @@ def _write_checkpoint_release(
 
 
 def write_main(root: Path, spec: str, run: str = "finetuned") -> None:
-    """Name checkpoint `spec` the main run's newest in fake `chronos-main`."""
+    """Make the fake release of main run `run` hold checkpoint `spec`.
+
+    `checkpoint-<run>` becomes a link to the fake release `<root>/
+    checkpoint-<hash>` written for that checkpoint (`spec` less its
+    `slots-` prefix), with the series bias in its settings for a
+    `slots-<hash>` spec, or a release of the settings alone when there is
+    none.
+    """
     import json
 
     from nowcastfoundation import forecaster as foundation
 
-    folder = root / foundation.MAIN_TAG
-    folder.mkdir(parents=True, exist_ok=True)
-    record = {"run": run, "spec": spec, "tag": foundation.release_tag(spec)}
-    (folder / foundation.MAIN_FILE).write_text(json.dumps(record))
+    key = spec.removeprefix(foundation.SLOTS_PREFIX)
+    own = root / f"checkpoint-{key}"
+    main = root / f"{foundation.RUN_RELEASE_PREFIX}{run}"
+    if main.is_symlink():
+        main.unlink()
+    if not own.is_dir():
+        own.mkdir(parents=True)
+        (own / "settings.json").write_text(json.dumps({"hash": key}))
+    settings = json.loads((own / "settings.json").read_text())
+    settings["series_bias"] = spec.startswith(foundation.SLOTS_PREFIX)
+    (own / "settings.json").write_text(json.dumps(settings))
+    main.symlink_to(own, target_is_directory=True)
 
 
 @pytest.fixture(autouse=True)
@@ -90,10 +108,9 @@ def _fake_checkpoint_releases(
 ) -> Path:
     """Resolve the fine-tuned checkpoint from a fake release list.
 
-    No test reaches GitHub. The main run's newest checkpoint
-    (`chronos-main`) is the release `chronos-ft-<FAKE_CHECKPOINT>`, with
-    its `sha256sums.txt` only, and the models take it
-    (`BDBV_CHRONOS_FT=latest`), whatever
+    No test reaches GitHub. The main run's release, `checkpoint-finetuned`,
+    holds checkpoint `FAKE_CHECKPOINT` with its `sha256sums.txt` only, and
+    the models take it (`BDBV_CHRONOS_FT=latest`), whatever
     packages/nowcastfoundation/config/finetune.toml pins.
     """
     from nowcastfoundation import forecaster as foundation
@@ -106,7 +123,7 @@ def _fake_checkpoint_releases(
             FAKE_CHECKPOINT,
         )  # fmt: skip
         for name in ("adapter_model.safetensors", "adapter_config.json"):
-            (root / f"chronos-ft-{FAKE_CHECKPOINT}" / name).unlink()
+            (root / f"checkpoint-{FAKE_CHECKPOINT}" / name).unlink()
         write_main(root, FAKE_CHECKPOINT)
     monkeypatch.setenv(foundation.FINETUNED_ENV, "latest")
     monkeypatch.setattr(foundation, "FINETUNED_URL", root.as_uri())
@@ -163,7 +180,7 @@ def write_release():  # type: ignore[no-untyped-def]
 
 @pytest.fixture
 def point_main():  # type: ignore[no-untyped-def]
-    """Name a fake checkpoint the main run's newest (`write_main`)."""
+    """Make the main run's fake release hold a checkpoint (`write_main`)."""
     return write_main
 
 

@@ -410,7 +410,7 @@ def test_chronos_track_metadata_is_the_committed_file(
         assert main(["metadata", *args]) == 0
         text = (out / "seabbs-foundation.yml").read_text()
         assert "model_abbr: foundation" in text
-        assert "chronos-ft-" not in text
+        assert "checkpoint-" not in text
 
 
 @pytest.mark.slow
@@ -442,7 +442,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
     args = ["--model", "foundation", "--out", str(out)]
     assert main(["nowcast", *args]) == 0
     record = json.loads((out / "checkpoint.json").read_text())
-    assert record["tag"] == f"chronos-ft-{fake_checkpoint}"
+    assert record["tag"] == "checkpoint-finetuned"
     assert set(record["sha256"]) == set(foundation.ADAPTER_FILES)
     # The coupling the draws were joined by is written beside them.
     copula = json.loads((out / "copula.json").read_text())
@@ -455,7 +455,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
     def unreleased() -> dict:
         raise LookupError("no main run checkpoint")
 
-    monkeypatch.setattr(foundation, "main_release", unreleased)
+    monkeypatch.setattr(foundation, "_latest_settings", unreleased)
     foundation.resolve_checkpoint.cache_clear()
     assert main(["nowcast", *args[:2], "--out", str(tmp_path / "x")]) == 1
     # A model with no checkpoint writes none.
@@ -486,7 +486,8 @@ def test_the_foundation_metadata_is_the_committed_record(
     assert main(["metadata", *args]) == 0
     text = (out / "seabbs-foundation.yml").read_text()
     # The record names no checkpoint: each round's is in its release.
-    assert "chronos-ft-" not in text
+    assert tag not in text
+    assert "checkpoint-" not in text
     assert "<" not in text
     committed = (
         ROOT
@@ -517,7 +518,7 @@ def test_cli_prints_a_round_s_checkpoint_release(
     root = Path(urlparse(foundation.FINETUNED_URL).path)
     tag = "foundation-hub-submission-2026-11-28"
     if not (root / tag).exists():
-        shutil.copytree(root / f"chronos-ft-{fake_checkpoint}", root / tag)
+        shutil.copytree(root / f"checkpoint-{fake_checkpoint}", root / tag)
     assert main(["finetuned-checkpoint", "--round", "2026-11-28"]) == 0
     assert capsys.readouterr().out.strip() == tag
 

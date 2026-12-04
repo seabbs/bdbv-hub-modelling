@@ -327,10 +327,6 @@ def test_the_upload_overlay_only_turns_the_dry_run_off():
             "--checkpoint n3200 --replace",
         ),
         (
-            ["workflow:release-chronos-main", "DRY_RUN=1"],
-            "release_endpoint.py chronos-main  --dry-run",
-        ),
-        (
             ["workflow:release-paper-inputs", "SETS=germany"],
             "paperpipe.stored release germany",
         ),
@@ -387,7 +383,6 @@ def test_a_zenodo_record_needs_what():
     [
         "workflow:release-sims",
         "workflow:release-checkpoint",
-        "workflow:release-chronos-main",
         "workflow:release-paper-inputs",
     ],
 )

@@ -1,10 +1,9 @@
 """The workflow stages each checkpoint locally and uploads nothing.
 
 `publish_checkpoint.py` stages a verified checkpoint under the local root
-as `chronos-slots-<hash>`, `chronos-ft-<hash>` or `realdata-ft-<hash>`,
-and names the main run's in its local `chronos-main` record. Only
-`release_endpoint.py` (`task workflow:release-*`) uploads: a run's reported
-checkpoint to its one release, and the main record.
+as `checkpoint-<spec>`. Only `release_endpoint.py` (`task
+workflow:release-*`) uploads: a run's reported checkpoint to its one
+release.
 """
 
 import importlib.util
@@ -61,7 +60,7 @@ def _segment(where, settings, extra="outbreaks.txt"):
 @pytest.mark.usefixtures("no_gh")
 @pytest.mark.parametrize(
     ("bias", "tag"),
-    [(True, "chronos-slots-abc"), (False, "chronos-ft-abc")],
+    [(True, "checkpoint-slots-abc"), (False, "checkpoint-abc")],
 )
 def test_the_tag_follows_the_series_bias(
     publish_checkpoint, monkeypatch, tmp_path, bias, tag
@@ -79,7 +78,7 @@ def test_the_tag_follows_the_series_bias(
 
 
 @pytest.mark.usefixtures("no_gh")
-def test_a_real_data_checkpoint_is_staged_as_realdata_ft(
+def test_a_real_data_checkpoint_is_staged_by_its_hash(
     publish_checkpoint, monkeypatch, tmp_path
 ):
     # The real-only run's checkpoints are `foundation_real`'s, which the
@@ -90,23 +89,8 @@ def test_a_real_data_checkpoint_is_staged_as_realdata_ft(
     monkeypatch.setattr(sys, "argv", ["x", str(tmp_path), str(out)])
     publish_checkpoint.main()
     record = json.loads(out.read_text())
-    assert record["tag"] == "realdata-ft-abc"
+    assert record["tag"] == "checkpoint-abc"
     assert record["hash"] == "abc"
-
-
-@pytest.mark.usefixtures("no_gh")
-def test_the_main_run_s_checkpoint_is_promoted_locally(
-    publish_checkpoint, monkeypatch, tmp_path
-):
-    _segment(tmp_path, {"hash": "abc"})
-    out = tmp_path / "main-release.json"
-    monkeypatch.setattr(
-        sys, "argv", ["x", "--main", "finetuned", str(tmp_path), str(out)]
-    )
-    publish_checkpoint.main()
-    record = json.loads(out.read_text())
-    assert record["tag"] == "checkpoint-finetuned"
-    assert record["spec"] == "abc"
 
 
 def _selected(run, n):

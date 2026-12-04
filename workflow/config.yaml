@@ -8,9 +8,8 @@
 # (`grid_rounds`).
 rounds: null
 
-# Endpoint outputs (nowcastutils.endpoints): checkpoints, the
-# `chronos-main` record, the paper's stored input sets and a locally made
-# fit store. No step uploads them: each writes under `local_root`, in
+# Endpoint outputs (nowcastutils.endpoints): checkpoints, the paper's
+# stored input sets and a locally made fit store. No step uploads them: each writes under `local_root`, in
 # `<local_root>/<release tag>/`, and the `task workflow:release-*`
 # commands upload on purpose. Readers take them from `source`: `local`
 # (the local root only), `release` (the releases only) or
@@ -241,7 +240,7 @@ runs:
   # the one with the lowest loss on its validation dates, the last
   # German nowcast dates (finetune.toml `validation_dates`, earlier
   # dates' targets on their days masked; select_checkpoint), staged locally
-  # as realdata-ft-<hash>, and
+  # as checkpoint-<hash>, and
   # released by hand as checkpoint-realdata
   # (`task workflow:release-checkpoint RUN=realdata`),
   # which `realdata` in packages/nowcastfoundation/config/finetune.toml
@@ -343,8 +342,8 @@ ft_check:
   # per code change and reused; `finetuned` reruns alone for each
   # checkpoint, `checkpoint`, or
   # packages/nowcastfoundation/config/finetune.toml's when empty. A
-  # checkpoint is its release's settings hash as `slots-<hash>` (the
-  # release chronos-slots-<hash>), for example slots-08f3982239a3.
+  # checkpoint is its spec, `slots-<hash>` for one with the series bias,
+  # for example slots-08f3982239a3.
   reference: randomwalknowcast
   models: [randomwalknowcast, foundation_zeroshot]
   finetuned: foundation

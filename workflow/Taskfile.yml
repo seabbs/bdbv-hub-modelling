@@ -140,7 +140,7 @@ tasks:
 
   finetune-realdata:
     dir: ..
-    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as realdata-ft-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
+    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as checkpoint-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
     cmds:
       - task: wf
         vars: {WF_TARGET: finetune_realdata}
@@ -172,7 +172,7 @@ tasks:
 
   publish:
     dir: ..
-    desc: Verify every finished checkpoint and stage it under the local root, and name the live run's newest in the local chronos-main record (uploads nothing; see the release-* tasks)
+    desc: Verify every finished checkpoint and stage it under the local root (uploads nothing; see the release-* tasks)
     cmds:
       - task: wf
         vars: {WF_TARGET: publish}
@@ -256,16 +256,6 @@ tasks:
     cmds:
       - >-
         uv run python workflow/scripts/release_endpoint.py checkpoint {{.RUN}}{{if .CK}} --checkpoint "{{.CK}}"{{end}}
-        {{if eq (.FORCE | default "0") "1"}}--force{{end}}
-        {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
-
-
-  release-chronos-main:
-    dir: ..
-    desc: "Upload the local chronos-main record (the live run's checkpoint the fine-tuned models load), from a commit on promote_branches, once its run's release holds the checkpoint (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
-    cmds:
-      - >-
-        uv run python workflow/scripts/release_endpoint.py chronos-main
         {{if eq (.FORCE | default "0") "1"}}--force{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 

@@ -37,10 +37,6 @@ SEGMENT_COPY_BACK: tuple[str, ...] = (
 """Files publishing reads beside a segment's outputs, copied back with
 them from a worker elsewhere (flowlib.compute)."""
 
-MAIN_RECORD = "main-release.json"
-"""Rule `promote_main`'s record, in the runs folder, of the main run's
-checkpoint the release `chronos-main` names."""
-
 
 class Training:
     """The fine-tuning runs of a workflow config on this machine.
@@ -515,40 +511,11 @@ class Training:
                     if self.saved(run, n)
                 ]
                 out += [f for n in ns for f in self.released_held_out(run, n)]
-                if run == self.config.get("live_run"):
-                    out += self.promoted()
             # The check once its checkpoint is within reach, so it never
             # pulls the training past the batches there are.
             if there.check in ns:
                 out.append(f"{there.dir}/reports/n{there.check}-check.txt")
         return out
-
-    @property
-    def main_record(self) -> str:
-        """Return the record of the main run's promoted checkpoint."""
-        return f"{self.dir}/{MAIN_RECORD}"
-
-    def main_checkpoint(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return the main run's checkpoint's release record.
-
-        Its reported checkpoint once chosen (`selected`), else its newest
-        saved one while it trains. The main run is the paper's
-        `live_run`, when this machine trains it; none before its first
-        saved checkpoint. Rule `promote_main` names that checkpoint in
-        the release `chronos-main`.
-        """
-        run = self.config.get("live_run")
-        if run not in self.trained_runs():
-            return []
-        saved = [n for n in self.runs[run].ft["prefixes"] if self.saved(run, n)]
-        if not saved:
-            return []
-        n = self.selected(run) or max(saved)
-        return [f"{self.train_dir(run)}/n{n}/published.json"]
-
-    def promoted(self) -> list[str]:
-        """Return `main_record` once the main run has a saved checkpoint."""
-        return [self.main_record] if self.main_checkpoint() else []
 
     def released_held_out(self, run: str, n: int) -> list[str]:
         """Return checkpoint n's held-out losses, if offloaded.
@@ -559,11 +526,8 @@ class Training:
         return self.offloaded(run, n)
 
     def published_checkpoints(self, wc: Any) -> list[str]:  # noqa: ARG002
-        """Return the saved checkpoints' staged records and held-out losses.
-
-        With them, the main run's newest checkpoint promoted (`promoted`).
-        """
-        return self.promoted() + [
+        """Return the saved checkpoints' staged records and held-out losses."""
+        return [
             f
             for run in self.trained_runs()
             for n in self.runs[run].ft["prefixes"]

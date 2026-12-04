@@ -1,11 +1,11 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 r"""Score each published Chronos-2 checkpoint.
 
-Each checkpoint (release `chronos-ft-<hash>` or `chronos-slots-<hash>`)
-is a label, run beside `reference` (randomwalknowcast and zero-shot
-Chronos-2, ragged and complete). A label's units forecast and cache;
-`table` scores the caches into rows of `evidence/checkpoint-scores.csv`
-with `rule` = `RULE`:
+Each checkpoint (its spec, `slots-<hash>` or a settings hash, staged as
+`checkpoint-<spec>`) is a label, run beside `reference`
+(randomwalknowcast and zero-shot Chronos-2, ragged and complete). A
+label's units forecast and cache; `table` scores the caches into rows
+of `evidence/checkpoint-scores.csv` with `rule` = `RULE`:
 
 - `germany`: the development half of the German benchmark
   (packages/nowcastgermany/config/germany.toml), quantile WIS and log WIS on
@@ -850,11 +850,11 @@ def release_unit(cache: Path, label: str) -> None:
     From the checkpoint staged under the local root first, else its
     release, as the output source says (`nowcastutils.endpoints`).
     """
-    from nowcastfoundation.forecaster import release_tag
+    from nowcastfoundation.forecaster import staged_name
 
     root = cache / "heldout"
     root.mkdir(parents=True, exist_ok=True)
-    tag_ = release_tag(label)
+    tag_ = staged_name(label)
     out = root / f"{label}.json"
 
     def download(tag: str, asset: str, dest: Path) -> Path:
