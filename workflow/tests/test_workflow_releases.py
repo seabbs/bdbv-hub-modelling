@@ -1,5 +1,6 @@
 """Checkpoint labels from the staged checkpoints and the run releases."""
 
+import datetime as dt
 import json
 import os
 from pathlib import Path
@@ -101,7 +102,7 @@ def _stage(root, name, settings, at):
 
 
 def test_staged_checkpoints_are_listed_by_their_spec(tmp_path):
-    at = 1796040000  # 2026-12-01T12:00:00Z
+    at = dt.datetime(2026, 12, 1, 12, tzinfo=dt.UTC).timestamp()
     _stage(
         tmp_path,
         "checkpoint-slots-aaa",
@@ -235,6 +236,13 @@ def test_the_main_release_is_the_one_latest_loads():
     from nowcastfoundation.forecaster import latest_release
 
     assert releases.main_release() == latest_release()
+
+
+def test_a_label_is_the_spec_the_forecaster_loads():
+    from nowcastfoundation.forecaster import checkpoint_spec
+
+    for settings in ({"hash": "a", "series_bias": True}, {"hash": "b"}):
+        assert releases.spec(settings) == checkpoint_spec(settings)
 
 
 def test_no_rule_lists_releases_with_gh():
