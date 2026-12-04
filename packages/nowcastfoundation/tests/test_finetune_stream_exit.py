@@ -12,6 +12,8 @@ import sys
 import textwrap
 import time
 
+from nowcastfoundation.finetune import stream as fs
+
 FAILS = textwrap.dedent(
     """
     import time
@@ -70,3 +72,47 @@ def test_a_killed_trainer_leaves_no_worker_holding_its_log_pipe(tmp_path):
     assert "TRAINER KILLED" in got.stdout
     # Its worker's 300 s task would otherwise hold the pipe open.
     assert took < 60
+
+
+def _worker_state():
+    from nowcastfoundation.finetune import chronos as ft
+
+    names = (
+        "MAX_SERIES", "SOURCES", "UNIVARIATE_SHARE", "LOSS_HORIZON_DAYS",
+        "QUIET_MIN_CASES", "BLOCK_LIMIT", "LAYOUT", "RELEASE_LAYER", "CUTS",
+        "ACTIVE_VIEW_SHARE", "ACTIVE_VIEW_SHARE_FIT", "GRID_FILE",
+    )  # fmt: skip
+    return (
+        tuple(repr(getattr(ft, n, None)) for n in names),
+        fs.DRAWS_PER_PASS,
+        fs.SUBSET_SEED,
+    )
+
+
+def test_the_trainer_s_workers_cut_with_the_settings_they_always_had():
+    # The only change to training: its cutting workers come from
+    # `cut_pool`, which runs `init_worker` with the same settings, so
+    # they cut the same blocks.
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    from nowcastfoundation.finetune import chronos as ft
+
+    initargs = (
+        7, ("sim",), 0.25, 3, 11, ft.GRID_FILE, 28, 5, 900, "ragged",
+        None, 4, 0.1, 0.2,
+    )  # fmt: skip
+    plain = ProcessPoolExecutor(
+        1,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=fs.init_worker,
+        initargs=initargs,
+    )
+    pool = fs.cut_pool(1, initargs)
+    try:
+        assert pool.submit(_worker_state).result(timeout=120) == plain.submit(
+            _worker_state
+        ).result(timeout=120)
+    finally:
+        plain.shutdown()
+        fs.stop_pools()
