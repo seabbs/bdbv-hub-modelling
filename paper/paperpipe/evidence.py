@@ -928,7 +928,7 @@ def pairing_numbers(rows: pd.DataFrame) -> dict:
 
 
 COUPLING_LABELS: Final = {
-    "online": "As drawn (online coupling)",
+    "gaussian": "As drawn (Gaussian copula)",
     "independent": "Independent",
     "comonotone": "Comonotone",
 }
@@ -954,7 +954,7 @@ def coupling_table(rows: pd.DataFrame) -> pd.DataFrame:
     """Return each coupling's scores relative to the drawn ones, by level.
 
     `rows` are `paperpipe.coupling.ebola_coupling`'s summary against
-    `online`, the trajectories as drawn, within each level: each score
+    `gaussian`, the trajectories as drawn, within each level: each score
     cell is the ratio of means with its 90% bootstrap interval over
     origins, and `Coverage of nowcast sums` the mean 90% coverage of each
     place's nowcast sum.

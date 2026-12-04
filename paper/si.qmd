@@ -869,7 +869,7 @@ The fair energy score is the same form for a vector of counts, with the Euclidea
 We compute both with scoringrules' `fair` estimator, `crps_ensemble` and `es_ensemble`, the CRPS on counts and on $\log(x + 1)$ counts, and the energy score on counts and on $\log(x + 1)$ counts.
 Models may give different numbers of samples, so the fair form compares them on the same footing.
 The hub ensemble of the Ebola study pools the trajectories of the hub's models (its teams and its baseline, without our submissions) for each round, place and week that at least two of them forecast, taking the same number from each so that each has the same weight, and is scored as any other model's samples.
-Chronos-2 gives quantiles, so its fair scores are of the trajectories its coupling draws from them.
+Chronos-2 gives quantiles, so its fair scores are of the trajectories its Gaussian copula draws from them.
 We score the German hub's seven quantile levels, and 23 levels, from 1% to 99%, for the synthetic study and for forecasts given as samples.
 Relative WIS compares each model with the baseline on the forecasts both made, while bias and coverage use every forecast a model made.
 
@@ -907,15 +907,13 @@ The shrinkage only guards thin windows (@tbl-tuned-choices).
 We compare `randomwalknowcast` with no pairing, keeping the sample indices the model gave, and with the rolling $\rho_p$.
 We score the country and each province by the CRPS and 90% coverage, and each level's places and weeks as one vector by the energy score [@Gneiting2008] on $\log(x + 1)$ counts.
 
-- The Ebola hub takes sample trajectories, so Chronos-2 draws them with its online coupling.
-- At each forecast it picks its copula from the candidates in the main text (Figure 1E).
-- The model forecasts the same block at every release in the 70 days before the forecast's release.
-- Each of those releases with at least two before it is a test.
-  Every candidate is fitted from the releases before the test, and its draws are scored by the energy score against what has been reported since.
-- A candidate that cannot be fitted at one of the tests, such as the Schaake shuffle with too little history, drops out.
-- The candidate with the lowest mean score is fitted from every release before the forecast and used.
-- With no tests, the Gaussian copula over 56 days is used when there are two earlier releases to fit it from, else the Schaake shuffle.
-  Without either, the Gaussian copula is fitted from what there is, and with no earlier forecasts to fit it from its correlations are zero, which gives independent draws.
+- The Ebola hub takes sample trajectories, so Chronos-2 draws them with a Gaussian copula (Figure 1E).
+- Each trajectory's levels are normal scores with correlation $\rho$ between consecutive steps of a series, an AR(1), and correlation $s$ between any two series at a step, through a shared factor.
+- At each forecast the model forecasts the same block at every release in the 56 days before the forecast's release.
+- Each of those forecasts is scored at the steps reported by the forecast's release, as the normal score of its randomised PIT.
+- $\rho$ is the correlation of those scores at consecutive steps and $s$ that between series at the same step, each over all pairs.
+- Each is shrunk towards zero as far as its own sampling variance, clustered by release, says, and $s$ is kept at or above zero.
+- With fewer than two earlier releases there is no evidence, so $\rho = s = 0$ and the draws are independent.
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.
@@ -929,6 +927,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 
 @tbl-tuned-choices lists each choice we tuned and the data it was set on.
 The copula weight and prior of the walk baselines were set on the Ebola retrospective rounds.
+The window of Chronos-2's copula fit was set on the development data of all three studies.
 
 ::: {#tbl-tuned-choices}
 | Choice | Value | Set on |
@@ -936,6 +935,7 @@ The copula weight and prior of the walk baselines were set on the Ebola retrospe
 | Floor on Chronos-2's scale at inference | None, Chronos-2's default | Held-out simulations |
 | Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola retrospective rounds |
 | Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola retrospective rounds |
+| Window of Chronos-2's copula fit | 56 days, of 14, 28 and 56; neither shorter window scored more than 1.5% better beyond sampling noise | German development period, Ebola retrospective rounds and simulations outside the test round |
 | Realism checks of the simulation grid | Grid ranges | German development period and published ranges for other diseases |
 
 Choices tuned on development data, with their values and the data they were set on.
@@ -1491,7 +1491,7 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 ::: {#tbl-coupling}
 {{< include build/tables/si/coupling.md >}}
 
-Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
+Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws shuffled on its own (independent) and sorted (comonotone), relative to the trajectories as drawn by its Gaussian copula: the energy score (ES) on counts and on log counts and the CRPS of each place's sum over its nowcast weeks, with 90% intervals from resampling rounds within each level, and the 90% coverage of those sums.
 :::
 
 ### Renewal model variants

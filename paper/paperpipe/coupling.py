@@ -1,12 +1,11 @@
 """How Chronos-2's Ebola trajectories score under each coupling.
 
-The Ebola hub takes trajectories. Chronos-2 draws them with its default
-coupling, `online` (`nowcastfoundation.forecaster.FoundationModel`):
-at each forecast `nowcastutils.trajectories.choose_coupling` picks a
-Gaussian copula over a look-back window or the Schaake shuffle, fitted
-from its forecasts at earlier releases. Its samples are those
-trajectories, so the reference is the samples as drawn (`online`), and
-the coupling is not fitted again here. `coupling_rows` reads the paper
+The Ebola hub takes trajectories. Chronos-2 draws them with a Gaussian
+copula (`nowcastfoundation.forecaster.FoundationModel`), fitted at each
+forecast from its forecasts at earlier releases
+(`nowcastutils.trajectories.fit_coupling`). Its samples are those
+trajectories, so the reference is the samples as drawn (`gaussian`), and
+the copula is not fitted again here. `coupling_rows` reads the paper
 run's Ebola samples of each cell with its truth and level (national,
 provinces or zones; `paperpipe.outputs`). `ebola_coupling` scores, at
 each origin and level, the trajectories as drawn, with each cell's draws
@@ -39,8 +38,8 @@ COUPLING_MODELS: Final = ("foundation",)
 """The models scored: the fine-tuned Chronos-2, from the release
 backtest (it is not submitted to the hub)."""
 
-COUPLINGS: Final = ("online", "independent", "comonotone")
-"""The trajectories as Chronos-2 drew them (its `online` coupling), then
+COUPLINGS: Final = ("gaussian", "independent", "comonotone")
+"""The trajectories as Chronos-2 drew them (its Gaussian copula), then
 each cell's draws shuffled on their own and sorted to one rank per
 trajectory."""
 
@@ -95,12 +94,12 @@ def recouple(
 ) -> np.ndarray:
     """Return the trajectories `method` makes of each cell's own draws.
 
-    `draws` are `[samples, places, steps]` as drawn. `online` keeps them;
+    `draws` are `[samples, places, steps]` as drawn. `gaussian` keeps them;
     `independent` shuffles each cell's draws on its own; `comonotone`
     sorts them, one rank for every cell of a trajectory. Each cell keeps
     its draws.
     """
-    if method == "online":
+    if method == "gaussian":
         return draws
     if method == "comonotone":
         return np.sort(draws, axis=0)
@@ -156,7 +155,7 @@ def ebola_coupling(
         The scores by `model`, `level`, `origin` and `coupling`
         (`nowcasteval.coupling.joint_scores` of that level's cells), and
         their `nowcasteval.coupling.summary` within each level, every
-        coupling's ratio to the trajectories as drawn (`online`) with the
+        coupling's ratio to the trajectories as drawn (`gaussian`) with the
         mean 90% coverage of the nowcast sums as `cover90`.
     """
     out = []
@@ -180,7 +179,7 @@ def ebola_coupling(
             )
     scores = pd.DataFrame(out)
     parts = [
-        summary(g, reference="online").assign(level=level)
+        summary(g, reference="gaussian").assign(level=level)
         for level, g in scores.groupby("level", sort=False)
     ]
     return scores, pd.concat(parts, ignore_index=True)

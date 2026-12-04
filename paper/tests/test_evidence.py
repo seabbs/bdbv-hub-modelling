@@ -687,7 +687,7 @@ def _coupling() -> pd.DataFrame:
             }
             for level, scale in (("national", 1.0), ("provinces", 2.0))
             for c, r, cover in (
-                ("online", 1.0, 0.9),
+                ("gaussian", 1.0, 0.9),
                 ("independent", 1.05, 0.7),
                 ("comonotone", 0.98, 0.95),
             )

@@ -1,4 +1,4 @@
-"""Chronos-2's trajectories joined by the fitted coupling."""
+"""Chronos-2's trajectories joined by the fitted Gaussian copula."""
 
 from __future__ import annotations
 
@@ -78,21 +78,20 @@ def task(
 
 @pytest.fixture
 def couplings(monkeypatch: pytest.MonkeyPatch) -> list:
-    """Record each `couple` call's method and fit."""
+    """Record each `couple` call's fit."""
     seen: list = []
     real = trajectories.couple
 
-    def couple(quantiles, levels, method, fit, n_samples, seed):
-        seen.append((method, fit))
-        return real(quantiles, levels, method, fit, n_samples, seed)
+    def couple(quantiles, levels, fit, n_samples, seed):
+        seen.append(fit)
+        return real(quantiles, levels, fit, n_samples, seed)
 
     monkeypatch.setattr(foundation, "couple", couple)
     return seen
 
 
-def test_the_models_choose_their_coupling_online():
-    assert get_model("foundation").coupling == "online"
-    assert set(trajectories.METHODS) >= {"independent", "comonotone"}
+def test_the_models_couple_their_draws():
+    assert get_model("foundation").coupling is True
 
 
 def test_the_sampler_draws_through_couple(
@@ -101,33 +100,30 @@ def test_the_sampler_draws_through_couple(
     monkeypatch.setattr(foundation, "_chronos", lambda *_: _Pipeline())
     group = {"target": np.full((2, 20), 5.0)}
     draws = foundation.chronos_sampler(
-        [group], 6, 200, 1, coupling={"method": "comonotone"}
+        [group], 6, 400, 1, coupling={"rho": 0.99, "s": 0.0}
     )[0]
-    assert couplings[-1][0] == "comonotone"
-    rank = draws.argsort(axis=0).argsort(axis=0)
-    # Comonotone: each trajectory keeps its rank across a series' steps.
-    assert (rank[:, 0, 0] == rank[:, 0, -1]).all()
+    assert couplings[-1]["rho"] == 0.99
+    # Steps move together: a trajectory keeps much of its rank.
+    first, last = draws[:, 0, 0], draws[:, 0, -1]
+    assert np.corrcoef(first, last)[0, 1] > 0.8
     foundation.chronos_sampler([group], 6, 200, 1)
-    assert couplings[-1][0] == "independent"
+    # With no fit, no correlation: each cell on its own.
+    assert (couplings[-1]["rho"], couplings[-1]["s"]) == (0.0, 0.0)
 
 
-def test_the_coupling_is_chosen_from_the_model_s_earlier_forecasts(
+def test_the_copula_is_fitted_from_the_model_s_earlier_forecasts(
     monkeypatch: pytest.MonkeyPatch, couplings: list, task: ForecastTask
 ):
     pipe = _Pipeline()
     monkeypatch.setattr(foundation, "_chronos", lambda *_: pipe)
-    chosen = []
-    real = foundation.choose_coupling
+    scored = []
+    real = foundation.fit_coupling
 
-    def spy(quantiles, levels, observed, days, day, history, starts, **kw):
-        chosen.append(
-            (quantiles.shape, observed.shape, days, day, history, starts, kw)
-        )
-        return real(
-            quantiles, levels, observed, days, day, history, starts, **kw
-        )
+    def spy(scores):
+        scored.append(scores.shape)
+        return real(scores)
 
-    monkeypatch.setattr(foundation, "choose_coupling", spy)
+    monkeypatch.setattr(foundation, "fit_coupling", spy)
     model = get_model("foundation_zeroshot")
     per = 2 + model.lag_count(task)
     # A block limit under the fixture's block cuts it into views.
@@ -138,45 +134,29 @@ def test_the_coupling_is_chosen_from_the_model_s_earlier_forecasts(
     # The task's views and the same views at earlier releases.
     assert pipe.groups % n_views == 0
     assert pipe.groups > n_views
-    ((q_shape, seen_shape, days, day, history, starts, kw),) = chosen
-    # Each earlier release's day, before the task's own.
-    assert (np.diff(days) > 0).all()
-    assert days[-1] < day
-    assert day - days[0] <= trajectories.COUPLING_DAYS
-    assert q_shape[:3] == seen_shape
-    assert seen_shape[0] == pipe.groups // n_views - 1
-    # The history ends before the first step drawn; each earlier block
-    # starts before that.
-    assert history.shape[0] == seen_shape[1]
-    assert (starts < history.shape[1]).all()
-    assert kw["n_samples"] == task.n_samples
-    method, fit = couplings[-1]
-    assert method == fit["method"] in {"gaussian", "schaake"}
+    ((origins, _, _),) = scored
+    assert origins == pipe.groups // n_views - 1
+    fit = couplings[-1]
+    assert -1 < fit["rho"] < 1
+    assert 0 <= fit["s"] < 1
     record = model.copula_fit
-    assert record["method"] == method
-    # Chosen by its score on the earlier views, not the fallback.
-    assert record["chosen_by"] == "energy"
-    assert "windows" not in record
-    assert set(record["energy"]) <= {
-        trajectories._label(m, w) for m, w in trajectories.CANDIDATES
-    }
+    assert record == fit
+    assert record["n_origins"] == origins
 
 
-@pytest.mark.parametrize("method", ["independent", "comonotone"])
-def test_the_si_couplings_need_no_earlier_forecasts(
+def test_uncoupled_draws_need_no_earlier_forecasts(
     monkeypatch: pytest.MonkeyPatch,
     couplings: list,
     task: ForecastTask,
-    method: str,
 ):
     pipe = _Pipeline()
     monkeypatch.setattr(foundation, "_chronos", lambda *_: pipe)
     model = dataclasses.replace(
-        get_model("foundation_zeroshot"), coupling=method
+        get_model("foundation_zeroshot"), coupling=False
     )
     model.forecast(task)
     assert pipe.groups == len(_views(model, task))
-    assert couplings[-1] == (method, {"method": method})
+    assert (couplings[-1]["rho"], couplings[-1]["s"]) == (0.0, 0.0)
 
 
 def test_prefetch_holds_the_earlier_forecasts_too(
@@ -192,14 +172,7 @@ def test_prefetch_holds_the_earlier_forecasts_too(
     assert pipe.groups == 0
 
 
-def test_an_unknown_coupling_is_an_error_when_the_model_is_made():
-    with pytest.raises(ValueError, match="unknown coupling"):
-        dataclasses.replace(
-            get_model("foundation_zeroshot"), coupling="nonesuch"
-        )
-
-
-def test_with_no_earlier_release_the_history_couples(
+def test_with_no_earlier_release_the_draws_are_independent(
     monkeypatch: pytest.MonkeyPatch, couplings: list, task: ForecastTask
 ):
     pipe = _Pipeline()
@@ -209,13 +182,8 @@ def test_with_no_earlier_release_the_history_couples(
     out = model.forecast(task)
     assert not out.empty
     assert pipe.groups == len(_views(model, task))
-    method, fit = couplings[-1]
-    # Not independent draws: the Schaake shuffle on the series' history.
-    assert (method, fit["chosen_by"], fit["n_eval"]) == (
-        "schaake",
-        "fallback",
-        0,
-    )
+    fit = couplings[-1]
+    assert (fit["rho"], fit["s"], fit["n_origins"]) == (0.0, 0.0, 0)
 
 
 def test_earlier_blocks_are_scored_on_what_is_final_now(
@@ -238,7 +206,7 @@ def test_earlier_blocks_are_scored_on_what_is_final_now(
     period = model.for_task(task)._period(tri)
     now = np.concatenate([tri.final, period.totals])
     final = []
-    for blocks, seen, _, _ in past:
+    for blocks, seen in past:
         # Each release's blocks are the task's views as they stood
         # earlier: less context.
         assert len(blocks) == len(views)
@@ -308,7 +276,8 @@ def test_a_forecast_logs_its_progress_and_draws_the_same(
     assert re.search(r"copula: forecasting \d+ earlier releases", text)
     assert re.search(r"copula: earlier releases forecast in \d", text)
     assert re.search(
-        r"copula: \w+ chosen by (energy|fallback) over \d+ releases", text
+        r"copula: rho -?\d\.\d+, s \d\.\d+ from \d+ earlier releases",
+        text,
     )
     # The forward passes' progress, a few of them.
     assert re.search(r"copula: pass \d+ of \d+ done", text)

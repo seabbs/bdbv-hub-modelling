@@ -338,7 +338,7 @@ def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
 
 
 @pytest.mark.parametrize("aggregation", THREE_DAY)
-def test_the_online_coupling_has_earlier_three_day_blocks(aggregation):
+def test_the_copula_fit_has_earlier_three_day_blocks(aggregation):
     from nowcastfoundation import forecaster
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
 
@@ -397,8 +397,8 @@ def test_the_kept_quantiles_give_one_outbreak_s_forecasts_and_couplings(
     monkeypatch, tmp_path
 ):
     # Daily releases: each origin's coupling forecasts the same blocks at
-    # the earlier releases. Kept, they give every forecast and chosen
-    # coupling of predicting them each time; a rerun predicts none.
+    # the earlier releases. Kept, they give every forecast and copula
+    # fit of predicting them each time; a rerun predicts none.
     pytest.importorskip("torch")
     from nowcastfoundation import forecaster
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel

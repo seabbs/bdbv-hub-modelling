@@ -232,16 +232,16 @@ def test_the_kept_quantiles_draw_and_couple_as_predicting_them(
     tmp_path: Path,
     tasks: list[ForecastTask],
 ) -> None:
-    # Each release's own block and the online coupling's earlier blocks
-    # read from the cache give the draws and the chosen coupling of
-    # predicting every one.
+    # Each release's own block and the copula fit's earlier blocks read
+    # from the cache give the draws and the copula fit of predicting
+    # every one.
     pipe = _Pipeline()
     del pipe.cache_identity
     monkeypatch.setattr(foundation, "_chronos", lambda *_: pipe)
     want_draws, want_fits = _run(tasks)
     every = pipe.rows
     assert every > 0
-    assert any(f["method"] != "independent" for f in want_fits)
+    assert any(f["n_origins"] > 0 for f in want_fits)
 
     monkeypatch.setenv(foundation.QUANTILE_CACHE_ENV, str(tmp_path))
     kept = _Pipeline()

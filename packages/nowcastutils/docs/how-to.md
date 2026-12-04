@@ -32,8 +32,9 @@ assert depth("A-1-07") == 2
 ## Draw sample trajectories from quantile forecasts
 
 A quantile forecast gives each place and week its own quantiles, but says nothing about how the weeks move together.
-`couple` draws trajectories whose weeks each follow their quantiles.
-With `comonotone`, a trajectory takes the same quantile level in every week, so a high week is followed by high weeks.
+`couple` draws trajectories whose weeks each follow their quantiles, joined by a Gaussian copula.
+Its `fit` gives the correlation `rho` between consecutive weeks of a place and `s` between places in a week.
+With both zero, every cell draws its own level.
 
 ```python
 import numpy as np
@@ -48,16 +49,13 @@ quantiles = np.array(
         [[1.0, 2.0, 3.0], [1.0, 3.0, 5.0], [2.0, 4.0, 6.0]],
     ]
 )
-draws = couple(quantiles, levels, "comonotone", None, n_samples=500, seed=1)
+draws = couple(quantiles, levels, {"rho": 0.9, "s": 0.3}, 500, seed=1)
 assert draws.shape == (500, 2, 3)
-# Each trajectory keeps its rank across the weeks.
-rank = draws[:, 0, :].argsort(axis=0).argsort(axis=0)
-assert (rank[:, 0] == rank[:, 2]).all()
 ```
 
-`gaussian` joins the weeks and places with correlations given in `fit` (`rho` between weeks, `s` between places), and `independent` draws every cell on its own.
-`fit_coupling` estimates that `fit` from the model's own earlier forecasts.
+`fit_coupling` estimates `rho` and `s` from the model's own earlier forecasts.
 `pit_scores` scores what was later reported in them, and the correlations are shrunk towards independence as far as the scores' own noise says.
+`coupling_releases` gives the earlier releases to read: those of the last 56 days.
 
 ```python
 from nowcastutils.trajectories import fit_coupling, pit_scores
@@ -66,25 +64,8 @@ rng = np.random.default_rng(2)
 # Four earlier forecasts of the same two places and three weeks.
 earlier = np.repeat(quantiles[None], 4, axis=0)
 reported = earlier[..., 1] + rng.normal(0, 1, (4, 2, 3))
-fit = fit_coupling(pit_scores(earlier, levels, reported, rng), "gaussian")
-draws = couple(quantiles, levels, "gaussian", fit, n_samples=500, seed=1)
-```
-
-`choose_coupling` does both in one step and also chooses the coupling: the gaussian over the earlier forecasts of the latest 14, 28 or 56 days, the Schaake shuffle on the series' own history, or comonotone draws, by the energy score of each one's draws on the earlier forecasts.
-Its result is a `fit` that `couple` takes.
-
-```python
-from nowcastutils.trajectories import choose_coupling
-
-earlier = np.repeat(quantiles[None], 12, axis=0)
-reported = earlier[..., 1] + rng.normal(0, 1, (12, 2, 3))
-history = rng.poisson(5.0, (2, 40)).astype(float)
-starts = np.arange(12) + 20
-days = 7 * np.arange(12)
-fit = choose_coupling(
-    earlier, levels, reported, days, 84, history, starts, n_samples=500, seed=1
-)
-draws = couple(quantiles, levels, fit["method"], fit, n_samples=500, seed=1)
+fit = fit_coupling(pit_scores(earlier, levels, reported, rng))
+draws = couple(quantiles, levels, fit, n_samples=500, seed=1)
 ```
 
 Next: [Reference](reference.md).

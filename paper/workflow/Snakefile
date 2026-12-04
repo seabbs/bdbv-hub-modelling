@@ -780,7 +780,7 @@ rule pairing_ebola:
         "--out {output.summary}"
 
 
-# Chronos-2's Ebola trajectories scored as drawn (its online coupling),
+# Chronos-2's Ebola trajectories scored as drawn (its Gaussian copula),
 # with each cell's draws independent and comonotone, by level
 # (`paperpipe.coupling`), a paper run's only.
 rule coupling_ebola:

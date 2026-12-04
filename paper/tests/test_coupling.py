@@ -74,13 +74,13 @@ def test_the_bounds_keep_each_cell_s_own_draws() -> None:
 
     rng = np.random.default_rng(3)
     draws = rng.poisson(5.0, (50, 3, 4)).astype(float)
-    for method in ("online", "independent", "comonotone"):
+    for method in ("gaussian", "independent", "comonotone"):
         got = recouple(draws, method, np.random.default_rng(1))
         np.testing.assert_array_equal(
             np.sort(got, axis=0), np.sort(draws, axis=0)
         )
     np.testing.assert_array_equal(
-        recouple(draws, "online", np.random.default_rng(1)), draws
+        recouple(draws, "gaussian", np.random.default_rng(1)), draws
     )
     sorted_ = recouple(draws, "comonotone", np.random.default_rng(1))
     assert (np.diff(sorted_, axis=0) >= 0).all()
@@ -109,7 +109,7 @@ def test_each_coupling_is_scored_against_the_trajectories_as_drawn(
 
     fc, truth = ebola
     scores, summary = ebola_coupling(coupling_rows(fc, truth))
-    assert set(scores["coupling"]) == {"online", "independent", "comonotone"}
+    assert set(scores["coupling"]) == {"gaussian", "independent", "comonotone"}
     assert "level" in summary
     assert "cover90" in summary
     # The dummy Ebola study has a country, provinces and zones.
@@ -117,7 +117,7 @@ def test_each_coupling_is_scored_against_the_trajectories_as_drawn(
     energy = summary.loc[
         (summary["score"] == "log_energy") & (summary["level"] == "provinces")
     ].set_index("coupling")["ratio"]
-    assert energy["online"] == pytest.approx(1.0)
+    assert energy["gaussian"] == pytest.approx(1.0)
     assert energy[["independent", "comonotone"]].notna().all()
 
 
@@ -144,5 +144,5 @@ def test_the_coupling_step_writes_its_scores_and_summary(
         ]
     )
     got = pd.read_csv(tmp_path / "coupling.csv")
-    assert set(got["coupling"]) == {"online", "independent", "comonotone"}
+    assert set(got["coupling"]) == {"gaussian", "independent", "comonotone"}
     assert set(got["level"]) == {"national", "provinces", "zones"}
