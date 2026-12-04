@@ -155,3 +155,30 @@ def test_listed_checkpoints_are_chosen_less_skipped(tmp_path):
 
 def test_no_order_before_the_releases_are_listed(tmp_path):
     assert releases.oldest_first(tmp_path / "none.json", _cfg()) == []
+
+
+def test_a_rate_limited_listing_waits_and_reads_again(monkeypatch):
+    # The login node's address is shared: GitHub's limit may be spent.
+    import io
+    import urllib.error
+
+    answers = _Opener({f"{API}/releases?per_page=100&page=1": []})
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(
+                request.full_url,
+                403,
+                "rate limit exceeded",
+                {"Retry-After": "2", "X-RateLimit-Remaining": "0"},
+                io.BytesIO(b"API rate limit exceeded"),
+            )
+        return answers(request, timeout)
+
+    waits = []
+    monkeypatch.setattr(releases, "SLEEP", waits.append)
+    assert releases.listing("o/r", opener=opener) == []
+    assert waits == [2]
+    assert len(calls) == 2
