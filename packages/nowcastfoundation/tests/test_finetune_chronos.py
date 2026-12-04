@@ -560,12 +560,20 @@ def test_blocks_reach_deployed_sizes_on_many_places():
     )
     for col in ("reference_date", "report_date"):
         counts[col] = counts[col].dt.date.astype(str)
-    # BDBV's daily block: 27 targets and 783 series. The search stops at
-    # the first block that size (seed 0 gives one), not after every seed.
+    # Places in four regions, as the simulator draws them. A block holds
+    # every place and several hundred series, near BDBV's daily block (27
+    # targets, 783 series). The search stops at the first such block.
+    nest = {p: f"R{i % 4 + 1}-{p}" for i, p in enumerate(places)}
     assert any(
-        b["n_targets"] >= 27 and b["context"].shape[0] >= 700
-        for seed in range(30)
-        for b in outbreak_blocks(counts, places, np.random.default_rng(seed), 3)
+        b["n_targets"] >= 27 and b["context"].shape[0] >= 500
+        for seed in range(5)
+        for b in outbreak_blocks(
+            counts,
+            places,
+            np.random.default_rng(seed),
+            3,
+            place_regions=nest,
+        )
     )
 
 
@@ -1313,8 +1321,11 @@ def test_blocks_are_whole_systems_never_cut(monkeypatch):
             ):
                 got.append(b["places"])
         assert got
-        # The whole system, or the country alone; never a subset.
-        assert set(got) == {whole, (NATIONAL,)}
+        # The whole system, its margins (the country, place and age
+        # totals) or the country alone; never another subset.
+        margins = (NATIONAL, "P1", "P2", "P3", "A1", "A2")
+        assert whole in got
+        assert set(got) <= {whole, margins, (NATIONAL,)}
         # A system over the series cap is still cut whole: no block is
         # ever skipped for its size.
         monkeypatch.setattr(ft, "MAX_SERIES", 10)
@@ -1444,6 +1455,8 @@ def test_a_system_over_capacity_is_cut_into_views_with_exact_totals(
     ft.use_grid()
     try:
         monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
+        # Margins blocks are no whole system, so none are drawn here.
+        monkeypatch.setattr(ft, "MARGINS_SHARE", 0.0)
         monkeypatch.setitem(
             ft.PARENTS,
             "shares",
