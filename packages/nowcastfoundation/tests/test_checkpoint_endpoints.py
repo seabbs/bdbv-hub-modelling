@@ -19,11 +19,10 @@ import pytest
 from nowcastfoundation import forecaster as fc
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import stream as fs
-from nowcastutils import endpoints, pointers
+from nowcastutils import endpoints
 
 ADAPTER = {"adapter_config.json": b"{}", "adapter_model.safetensors": b"w"}
 SETTINGS = {"hash": "main4800", "series_bias": {"lr": 1}, "n_outbreaks": 4800}
-BRANCHES = ("main", "next")
 
 
 def _no_gh(*args: object, **_: object) -> None:
@@ -79,7 +78,7 @@ def test_staging_a_checkpoint_uploads_nothing(
     monkeypatch.setattr(subprocess, "run", _no_gh)
     where = _segment(tmp_path, SETTINGS)
     tag = fs.stage(where, "slots-main4800")
-    assert tag == "chronos-slots-main4800"
+    assert tag == "checkpoint-slots-main4800"
     staged = endpoints.local_dir(tag)
     assert (staged / "settings.json").is_file()
     assert (staged / "finetuned-ckpt" / "adapter_model.safetensors").is_file()
@@ -95,7 +94,7 @@ def test_staging_a_real_data_checkpoint_uploads_nothing(
     settings = {"hash": "abc", "data": "real", "steps": 1000}
     where = _segment(tmp_path, settings, fr.BLOCKS_FILE)
     tag = fr.stage(where)
-    assert tag == "realdata-ft-abc"
+    assert tag == "checkpoint-abc"
     assert (endpoints.local_dir(tag) / fr.BLOCKS_FILE).is_file()
     assert fr.BLOCKS_FILE in (where / fc.SUMS_FILE).read_text()
 
@@ -165,42 +164,6 @@ def test_a_dry_run_release_writes_nothing(
     assert gh.releases == {}
 
 
-# The main run's pointer -----------------------------------------------
-
-
-def test_promoting_the_main_run_writes_its_record_locally(
-    tmp_path: Path, fake_releases
-) -> None:
-    gh = fake_releases({})
-    record = fs.promote_main(_segment(tmp_path, SETTINGS), "finetuned", run=gh)
-    assert record["tag"] == "checkpoint-finetuned"
-    assert record["spec"] == "slots-main4800"
-    assert record["run"] == "finetuned"
-    assert gh.releases == {}
-    local = pointers.local_record("chronos")
-    assert json.loads(local.read_text()) == record
-
-
-def test_the_main_record_is_released_only_with_its_checkpoint(
-    tmp_path: Path, fake_releases
-) -> None:
-    gh = fake_releases({})
-    fs.promote_main(_segment(tmp_path, SETTINGS), "finetuned", run=gh)
-    with pytest.raises(RuntimeError, match="checkpoint-finetuned"):
-        fs.release_main(BRANCHES, run=gh)
-    # The run's release holds another checkpoint: not promoted.
-    gh.releases["checkpoint-finetuned"] = {
-        fc.SUMS_FILE: "",
-        "settings.json": json.dumps({"hash": "older"}),
-    }
-    with pytest.raises(RuntimeError, match="older"):
-        fs.release_main(BRANCHES, run=gh)
-    assert fc.MAIN_TAG not in gh.releases
-    gh.releases["checkpoint-finetuned"]["settings.json"] = json.dumps(SETTINGS)
-    fs.release_main(BRANCHES, run=gh)
-    assert fc.MAIN_TAG in gh.releases
-
-
 # Readers --------------------------------------------------------------
 
 
@@ -248,32 +211,22 @@ def test_a_checkpoint_not_staged_falls_back_to_its_run_release(
     assert got.tag == "checkpoint-finetuned"
 
 
-@pytest.mark.usefixtures("releases")
-def test_latest_reads_the_local_main_record_first(
-    tmp_path: Path, fake_releases
+def test_latest_reads_a_staged_copy_of_the_main_run_s_checkpoint(
+    tmp_path: Path, releases: Path
 ) -> None:
     where = _segment(tmp_path, SETTINGS)
     fs.stage(where, "slots-main4800")
-    fs.promote_main(where, "finetuned", run=fake_releases({}))
+    _run_release(releases)
     assert fc.latest_spec() == "slots-main4800"
     got = fc.resolve_checkpoint("latest")
     assert got.hash == "slots-main4800"
     assert got.path is not None
 
 
-def test_latest_loads_the_run_s_release_its_record_names(
+def test_latest_loads_the_main_run_s_release(
     releases: Path, write_release, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The released layout: one release per run, named by `chronos-main`.
-    write_release(releases, "finetuned", ADAPTER, "main4800", "checkpoint")
-    folder = releases / fc.MAIN_TAG
-    folder.mkdir()
-    record = {
-        "run": "finetuned",
-        "spec": "slots-main4800",
-        "tag": "checkpoint-finetuned",
-    }
-    (folder / fc.MAIN_FILE).write_text(json.dumps(record))
+    write_release(releases, "finetuned", ADAPTER, "main4800", series_bias=True)
     monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
     got = fc.resolve_checkpoint("latest")
     assert got.hash == "slots-main4800"
@@ -286,26 +239,18 @@ def test_a_run_s_release_resolves_by_its_tag(
 ) -> None:
     # A pin may name a run's release, as `realdata = "checkpoint-realdata"`.
     settings_hash = "abc"
-    write_release(releases, "realdata", ADAPTER, settings_hash, "checkpoint")
-    got = fc.resolve_checkpoint("checkpoint-realdata", fc.REALDATA_PREFIX)
+    write_release(releases, "realdata", ADAPTER, settings_hash)
+    got = fc.resolve_checkpoint("checkpoint-realdata", realdata=True)
     assert got.hash == "abc"
     assert got.tag == "checkpoint-realdata"
 
 
-def test_a_pinned_spec_finds_the_run_s_release_the_main_record_names(
+def test_a_pinned_spec_finds_the_main_run_s_release(
     releases: Path, write_release, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # CI resolves `latest` once and pins its spec (BDBV_CHRONOS_FT): a
     # checkpoint released only to its run's release still resolves.
-    write_release(releases, "finetuned", ADAPTER, "main4800", "checkpoint")
-    folder = releases / fc.MAIN_TAG
-    folder.mkdir()
-    record = {
-        "run": "finetuned",
-        "spec": "slots-main4800",
-        "tag": "checkpoint-finetuned",
-    }
-    (folder / fc.MAIN_FILE).write_text(json.dumps(record))
+    write_release(releases, "finetuned", ADAPTER, "main4800", series_bias=True)
     monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
     got = fc.resolve_checkpoint("slots-main4800")
     assert got.tag == "checkpoint-finetuned"
@@ -322,8 +267,8 @@ def test_a_cached_run_release_is_its_checkpoint_s(
     # name another checkpoint is downloaded again, even when the adapter
     # files are the same.
     monkeypatch.setattr(fc, "FINETUNED_CACHE", str(tmp_path / "cache"))
-    write_release(releases, "finetuned", ADAPTER, "main4800", "checkpoint")
-    got = fc.resolve_checkpoint("checkpoint-finetuned", fc.REALDATA_PREFIX)
+    write_release(releases, "finetuned", ADAPTER, "main4800")
+    got = fc.resolve_checkpoint("checkpoint-finetuned", realdata=True)
     cached = tmp_path / "cache" / "checkpoint-finetuned"
     cached.mkdir(parents=True)
     for name, data in ADAPTER.items():
@@ -333,24 +278,10 @@ def test_a_cached_run_release_is_its_checkpoint_s(
     assert json.loads((out / "settings.json").read_text())["hash"] == "main4800"
 
 
-def test_a_malformed_main_record_is_named_not_hidden(
-    releases: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A record whose tag is neither its run's nor its spec's release says
-    # so, rather than the pinned spec's release lacking its sums.
-    folder = releases / fc.MAIN_TAG
-    folder.mkdir()
-    record = {"run": "finetuned", "spec": "slots-main4800", "tag": "other"}
-    (folder / fc.MAIN_FILE).write_text(json.dumps(record))
-    monkeypatch.setenv(endpoints.SOURCE_ENV, "release")
-    with pytest.raises(ValueError, match="other"):
-        fc.resolve_checkpoint("slots-main4800")
-
-
 def test_a_run_s_release_is_never_read_in_local_mode(
     releases: Path, write_release, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    write_release(releases, "realdata", ADAPTER, "abc", "checkpoint")
+    write_release(releases, "realdata", ADAPTER, "abc")
     monkeypatch.setenv(endpoints.SOURCE_ENV, "local")
     with pytest.raises(FileNotFoundError, match="local only"):
-        fc.resolve_checkpoint("checkpoint-realdata", fc.REALDATA_PREFIX)
+        fc.resolve_checkpoint("checkpoint-realdata", realdata=True)

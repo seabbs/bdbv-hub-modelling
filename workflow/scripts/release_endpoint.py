@@ -2,8 +2,6 @@
 
     python workflow/scripts/release_endpoint.py checkpoint RUN [--force]
         [--dry-run] [--checkpoint DIR]
-    python workflow/scripts/release_endpoint.py chronos-main [--force]
-        [--dry-run]
     python workflow/scripts/release_endpoint.py sims ROUND... [--force]
         [--dry-run]
 
@@ -13,15 +11,13 @@ by `task workflow:publish` or a run that publishes) to the run's one
 release, `checkpoint-<run>` (`nowcastfoundation.finetune.stream.release_run`).
 With `--checkpoint DIR` it uploads the staged checkpoint copy DIR instead,
 before any selection, to the run's development release
-`checkpoint-<run>-dev`, never `checkpoint-<run>`.
-`chronos-main` uploads the local `chronos-main` record (rule
-`promote_main`), from a commit on one of `promote_branches` only, once the
-run's release it names holds a checkpoint. `sims` uploads each complete round's
-simulated batches with their manifest rows to its release `sims-r<N>`,
-so another machine can train on them (`sims_from: release`); a retired
-grid's round is refused (`flowlib.grids`). An asset a release already
-holds is replaced only with `--force` (FORCE=1); `--dry-run` (DRY_RUN=1)
-prints what would be done and uploads nothing (`nowcastutils.endpoints`).
+`checkpoint-<run>-dev`, never `checkpoint-<run>`. `sims` uploads each
+complete round's simulated batches with their manifest rows to its
+release `sims-r<N>`, so another machine can train on them (`sims_from:
+release`); a retired grid's round is refused (`flowlib.grids`). An asset a
+release already holds is replaced only with `--force` (FORCE=1);
+`--dry-run` (DRY_RUN=1) prints what would be done and uploads nothing
+(`nowcastutils.endpoints`).
 No workflow step calls this.
 """
 
@@ -147,9 +143,7 @@ def release_sims(rounds: list[int], *, force: bool, dry_run: bool) -> None:
 def main(argv: list[str]) -> int:
     """Release one endpoint; return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "endpoint", choices=["checkpoint", "chronos-main", "sims"]
-    )
+    parser.add_argument("endpoint", choices=["checkpoint", "sims"])
     parser.add_argument("names", nargs="*", help="RUN, or the ROUNDs")
     parser.add_argument(
         "--checkpoint",
@@ -183,16 +177,12 @@ def main(argv: list[str]) -> int:
                 tag = fs.release_run(
                     where, run, force=args.force, dry_run=args.dry_run
                 )
-        elif args.endpoint == "sims":
+        else:
             if not args.names:
                 raise SystemExit("give the ROUNDS to release")
             rounds = [int(r) for r in args.names]
             release_sims(rounds, force=args.force, dry_run=args.dry_run)
             tag = ", ".join(f"sims-r{r}" for r in rounds)
-        else:
-            branches = _config()["promote_branches"]
-            fs.release_main(branches, force=args.force, dry_run=args.dry_run)
-            tag = "chronos-main"
     except endpoints.ReleaseExistsError:
         return 1
     print(f"{'dry run: ' if args.dry_run else ''}{tag} released")

@@ -25,16 +25,17 @@ from nowcastfoundation.forecaster import rolling_totals
 assert rolling_totals(tri.final, 7)[0, -1] == 52
 ```
 
-## Name a checkpoint's release
+## Name a checkpoint
 
-Each fine-tuned checkpoint is released on GitHub under a tag built from its settings hash.
-A checkpoint with the series bias has a `slots-` hash.
+Each fine-tuning run releases its reported checkpoint on GitHub as `checkpoint-<run>`.
+The workflow stages each checkpoint locally under a name built from its spec, its settings hash.
+A checkpoint with the series bias has a `slots-` spec.
 
 ```python
-from nowcastfoundation.forecaster import release_tag
+from nowcastfoundation.forecaster import staged_name
 
-assert release_tag("abc123") == "chronos-ft-abc123"
-assert release_tag("slots-abc123") == "chronos-slots-abc123"
+assert staged_name("abc123") == "checkpoint-abc123"
+assert staged_name("slots-abc123") == "checkpoint-slots-abc123"
 ```
 
 `nowcastfoundation.checkpoints.load` downloads a release and checks it against its SHA-256 sums.

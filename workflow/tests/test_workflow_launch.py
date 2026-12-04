@@ -93,6 +93,44 @@ def test_a_job_larger_than_the_machine_never_waits_for_ever(capsys):
     assert "more than" in capsys.readouterr().err
 
 
+def test_jobs_beside_a_trainer_waiting_for_memory_wait_behind_it(
+    tmp_path, capsys
+):
+    # A trainer waiting for its memory holds the gate: a job beside it
+    # waits until the trainer starts, so it never takes that memory first.
+    assert not launch.trainer_waiting(tmp_path)
+    fd = launch.hold_gate(tmp_path)
+    assert launch.trainer_waiting(tmp_path)
+    slept = []
+
+    def sleep(s):
+        slept.append(s)
+        if len(slept) == 2:
+            os.close(fd)
+
+    launch.behind_trainers(tmp_path, sleep=sleep)
+    assert len(slept) == 2
+    assert "waiting for a trainer to start" in capsys.readouterr().err
+    assert not launch.trainer_waiting(tmp_path)
+
+
+def test_a_job_with_no_trainer_waiting_starts_at_once(tmp_path):
+    slept = []
+    launch.behind_trainers(tmp_path, sleep=slept.append)
+    assert slept == []
+
+
+def test_the_trainer_launcher_waits_for_what_it_needs_not_its_claim():
+    # Its claim is capped at the reserve made at launch
+    # (`memory.within`); its launcher waits for its whole need.
+    text = (
+        Path(__file__).parents[2] / "workflow/rules/finetune.smk"
+    ).read_text()
+    block = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
+    assert "memory.within(" in block
+    assert "TRAINER_MB(wc)" in block
+
+
 def test_forecasting_jobs_run_through_the_launcher():
     from types import SimpleNamespace
 

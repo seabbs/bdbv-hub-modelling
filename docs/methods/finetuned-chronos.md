@@ -25,12 +25,12 @@ Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, a
 
 `chronos_ft.load` takes one of:
 
-- `"latest"`: the checkpoint the `chronos-main` record names, the main fine-tuning run's selected checkpoint;
+- `"latest"`: the main fine-tuning run's release, which holds its selected checkpoint;
 - `checkpoint-<run>`: a run's released checkpoint;
-- a settings hash, which pins that checkpoint.
+- a settings hash, which pins that checkpoint, staged on this machine or held by the main run's release.
 
 A checkpoint staged on this machine by the workflow is read in place; otherwise its release is downloaded.
-It downloads the adapter once to `~/.cache/bdbv-hub-modelling/chronos-ft-<hash>`.
+It downloads the adapter once to `~/.cache/bdbv-hub-modelling/<release>`.
 It checks each adapter file against the release's `sha256sums.txt`, on download and on every later use, and fails if one differs.
 The check catches a damaged download, not a release whose files were replaced, as the sums come from the same release.
 Pin a hash for reproducible work, and record the SHA-256 in `model.checkpoint.sha256` with your results.
@@ -39,7 +39,7 @@ A process resolves `"latest"` once, so restart it to pick up a newer release.
 ```python
 from nowcastfoundation import checkpoints as chronos_ft
 
-model = chronos_ft.load("e8a1f5ae338b")
+model = chronos_ft.load("checkpoint-finetuned")
 model.checkpoint.hash, model.adapter
 ```
 

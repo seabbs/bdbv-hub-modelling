@@ -35,7 +35,7 @@ def test_a_checkpoint_label_maps_to_its_run(tmp_path):
     (train / "settings.json").write_text(json.dumps({"hash": "deadbeef0004"}))
     which = runs.Classifier(runs.load_runs([("slots", tmp_path)]))
     assert which.run_of("slots-deadbeef0004") == "slots"
-    assert which.run_of("chronos-slots-deadbeef0004") == "slots"
+    assert which.run_of("checkpoint-slots-deadbeef0004") == "slots"
     assert which.run_of("deadbeef0004") == "slots"
     assert which.run_of("ffffffffffff") is None
 

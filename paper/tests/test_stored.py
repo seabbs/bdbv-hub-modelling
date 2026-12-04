@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 import yaml
-from nowcastutils import endpoints, pointers
+from nowcastutils import endpoints
 
 from paperpipe import stored
 from paperpipe.flow import PaperFlow
@@ -184,7 +184,7 @@ def test_fetch_never_reads_an_old_release_name(
         {
             "paper-finetune-aaa": {stored.ASSET: ""},
             "paper-finetune-main": {
-                pointers.ASSET: json.dumps({"tag": "paper-finetune-aaa"})
+                "main.json": json.dumps({"tag": "paper-finetune-aaa"})
             },
         }
     )

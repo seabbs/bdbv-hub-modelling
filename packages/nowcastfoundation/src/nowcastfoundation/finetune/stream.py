@@ -67,13 +67,11 @@ from nowcastfoundation.forecaster import (
     CHRONOS_MODEL,
     CHRONOS_REVISION,
     LAYOUTS,
-    MAIN_TAG,
     RUN_RELEASE_PREFIX,
     SUMS_FILE,
-    checkpoint_spec,
-    release_tag,
+    staged_name,
 )
-from nowcastutils import endpoints, pointers, stages
+from nowcastutils import endpoints, stages
 
 CHUNK = 500
 """Outbreaks per chunk."""
@@ -2023,12 +2021,12 @@ def stage_as(where: Path, tag: str, root: Path | str | None = None) -> str:
 
 
 def stage(where: Path, key: str, root: Path | str | None = None) -> str:
-    """Stage a checkpoint as `chronos-ft-<key>`; return the tag.
+    """Stage a checkpoint as `checkpoint-<key>` (`staged_name`); return it.
 
-    `chronos-slots-<hash>` for a `slots-<hash>` key (`release_tag`).
-    Safe to run again: the link and sums are replaced in place.
+    `key` is its spec, `slots-<hash>` or a settings hash. Safe to run
+    again: the link and sums are replaced in place.
     """
-    return stage_as(where, release_tag(key), root)
+    return stage_as(where, staged_name(key), root)
 
 
 def run_release(run_name: str) -> str:
@@ -2113,86 +2111,6 @@ def release_run(
         run=run,
     )
     return tag
-
-
-def promote_main(
-    where: Path,
-    run_name: str,
-    root: Path | str | None = None,
-    run: Any = subprocess.run,
-) -> dict[str, Any]:
-    """Name checkpoint `where` the main run's newest, in `MAIN_TAG`, locally.
-
-    `MAIN_FILE` under the local root records the run and the checkpoint
-    (`nowcastutils.pointers.promote`); the fine-tuned models load it
-    (`forecaster.latest_spec`), and `release_main` uploads it. The record
-    names the run's release (`run_release`), which holds its final
-    checkpoint once released, and the checkpoint's `spec`, by which a
-    staged checkpoint is read. Only the main fine-tuning run (the
-    paper's `live_run`) calls this.
-
-    Parameters
-    ----------
-    where : pathlib.Path
-        The checkpoint's folder, with its `settings.json`.
-    run_name : str
-        The main run's workflow name.
-    root : path, optional
-        The local root (`nowcastutils.endpoints.local_root`).
-    run : callable
-        Runs a command, as `subprocess.run`.
-
-    Returns
-    -------
-    dict
-        The record written.
-    """
-    settings = json.loads((where / "settings.json").read_text())
-    spec = checkpoint_spec(settings)
-    record = pointers.promote(
-        MAIN_TAG.removesuffix(pointers.SUFFIX),
-        run_release(run_name),
-        hash=str(settings["hash"]),
-        produced_by=f"fine-tuning run {run_name} (rule promote_main)",
-        title="Chronos-2 fine-tuned, main run",
-        extra={
-            "run": run_name,
-            "spec": spec,
-            "n_outbreaks": settings.get("n_outbreaks"),
-        },
-        root=root,
-        run=run,
-    )
-    log(f"{MAIN_TAG} names {spec} of {run_name}, locally")
-    return record
-
-
-def release_main(
-    branches: Sequence[str],
-    *,
-    repo: str = REPO,
-    force: bool = False,
-    dry_run: bool = False,
-    root: Path | str | None = None,
-    run: Any = subprocess.run,
-) -> dict[str, Any]:
-    """Upload the local `MAIN_TAG` record, once its run's release holds it.
-
-    From a commit on one of `branches` only, and only while the run's
-    release holds the checkpoint the record names: its `settings.json`
-    has the record's hash (`nowcastutils.pointers`).
-    """
-    return pointers.release(
-        MAIN_TAG.removesuffix(pointers.SUFFIX),
-        branches=branches,
-        repo=repo,
-        needs=SUMS_FILE,
-        verify="settings.json",
-        force=force,
-        dry_run=dry_run,
-        root=root,
-        run=run,
-    )
 
 
 OOM_PAUSE = 60

@@ -507,7 +507,7 @@ def test_finetuned_models_are_the_ragged_models_with_the_checkpoint(
     assert model.checkpoint.sha256[1][1] in repr(model)
 
 
-def test_latest_is_the_checkpoint_the_main_release_names(
+def test_latest_is_the_checkpoint_the_main_run_s_release_holds(
     releases: Path, write_release, point_main
 ) -> None:
     for tag_hash in ("old", "new", "other"):
@@ -515,7 +515,7 @@ def test_latest_is_the_checkpoint_the_main_release_names(
     point_main(releases, "new")
     got = foundation.resolve_checkpoint("latest")
     assert got == _checkpoint("new")
-    # A pinned hash takes the release the main record names for it, and
+    # A pinned hash takes the main run's release when it holds it, and
     # no release is derived from another hash.
     assert foundation.resolve_checkpoint("new") == _checkpoint("new")
     foundation.resolve_checkpoint.cache_clear()
@@ -539,15 +539,15 @@ def test_a_new_main_checkpoint_changes_the_models_fit_key(
 
 
 def test_unreachable_github_fails_loudly(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake_checkpoint
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def offline() -> dict:
         raise ConnectionError("GitHub cannot be reached")
 
-    monkeypatch.setattr(foundation, "main_release", offline)
+    monkeypatch.setattr(foundation, "_latest_settings", offline)
     # Even with a checkpoint cached, no older one is used in its place.
     cache = tmp_path / "cache"
-    (cache / f"chronos-ft-{fake_checkpoint}").mkdir(parents=True)
+    (cache / "checkpoint-finetuned").mkdir(parents=True)
     monkeypatch.setattr(foundation, "FINETUNED_CACHE", str(cache))
     foundation.resolve_checkpoint.cache_clear()
     with pytest.raises(ConnectionError):
@@ -557,7 +557,7 @@ def test_unreachable_github_fails_loudly(
 def test_no_main_run_checkpoint_fails(releases: Path, write_release) -> None:
     # Another run's release is never taken in its place.
     write_release(releases, "ablation", _ADAPTER, "ablation")
-    with pytest.raises(LookupError, match="chronos-main"):
+    with pytest.raises(LookupError, match="checkpoint-finetuned"):
         foundation.resolve_checkpoint("latest")
 
 
@@ -572,7 +572,7 @@ def test_checksums_must_cover_the_adapter(
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
     point_main(releases, "abc")
-    sums = releases / "chronos-ft-abc" / "sha256sums.txt"
+    sums = releases / "checkpoint-abc" / "sha256sums.txt"
     sums.write_text(
         "".join(
             line + "\n"
@@ -589,7 +589,7 @@ def test_a_checksum_line_with_one_token_is_skipped(
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
     point_main(releases, "abc")
-    sums = releases / "chronos-ft-abc" / "sha256sums.txt"
+    sums = releases / "checkpoint-abc" / "sha256sums.txt"
     sums.write_text("sha256sums\n" + sums.read_text())
     assert foundation.resolve_checkpoint("abc") == _checkpoint("abc")
 
@@ -599,7 +599,7 @@ def test_a_truncated_checksum_line_names_the_missing_file(
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
     point_main(releases, "abc")
-    sums = releases / "chronos-ft-abc" / "sha256sums.txt"
+    sums = releases / "checkpoint-abc" / "sha256sums.txt"
     sums.write_text(
         "".join(
             (line.split()[0] if "adapter_config" in line else line) + "\n"
@@ -662,20 +662,20 @@ def test_adapter_is_downloaded_once_and_cached(
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
     adapter = foundation.finetuned_adapter(_checkpoint("abc"))
-    assert adapter == tmp_path / "cache" / "chronos-ft-abc"
+    assert adapter == tmp_path / "cache" / "checkpoint-abc"
     assert (adapter / "adapter_model.safetensors").read_bytes() == b"weights"
     assert (adapter / "adapter_config.json").exists()
     # With the release gone, the cached copy is used.
-    for path in (releases / "chronos-ft-abc").iterdir():
+    for path in (releases / "checkpoint-abc").iterdir():
         path.unlink()
     assert foundation.finetuned_adapter(_checkpoint("abc")) == adapter
 
 
 @pytest.mark.usefixtures("releases")
 def test_missing_release_fails_and_caches_nothing(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="chronos-ft-abc"):
+    with pytest.raises(FileNotFoundError, match="checkpoint-abc"):
         foundation.finetuned_adapter(_checkpoint("abc"))
-    assert not (tmp_path / "cache" / "chronos-ft-abc").exists()
+    assert not (tmp_path / "cache" / "checkpoint-abc").exists()
 
 
 def test_release_of_another_hash_fails_and_caches_nothing(
@@ -684,19 +684,19 @@ def test_release_of_another_hash_fails_and_caches_nothing(
     write_release(releases, "abc", _ADAPTER, "def")
     with pytest.raises(ValueError, match="def"):
         foundation.finetuned_adapter(_checkpoint("abc"))
-    assert not (tmp_path / "cache" / "chronos-ft-abc").exists()
+    assert not (tmp_path / "cache" / "checkpoint-abc").exists()
 
 
 def test_adapter_of_another_sha256_fails_and_caches_nothing(
     releases: Path, tmp_path: Path, write_release
 ) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
-    (releases / "chronos-ft-abc" / "adapter_model.safetensors").write_bytes(
+    (releases / "checkpoint-abc" / "adapter_model.safetensors").write_bytes(
         b"other weights"
     )
     with pytest.raises(ValueError, match=r"adapter_model\.safetensors"):
         foundation.finetuned_adapter(_checkpoint("abc"))
-    assert not (tmp_path / "cache" / "chronos-ft-abc").exists()
+    assert not (tmp_path / "cache" / "checkpoint-abc").exists()
 
 
 def test_missing_adapter_is_stored_as_failed(
@@ -709,7 +709,7 @@ def test_missing_adapter_is_stored_as_failed(
     # forecast.
     stored = store.fit("foundation", task, {}, "c")
     assert stored.meta["status"] == "failed"
-    assert f"chronos-ft-{fake_checkpoint}" in stored.meta["error"]
+    assert "checkpoint-finetuned" in stored.meta["error"]
     # The stored fit records the checkpoint it was keyed on.
     assert fake_checkpoint in stored.meta["settings"]
 
@@ -727,15 +727,15 @@ def test_interrupted_download_fails_and_caches_nothing(
 
     monkeypatch.setattr(foundation.urllib.request, "urlopen", drop)
     # A dropped connection is not a missing file.
-    with pytest.raises(ConnectionError, match="chronos-ft-abc"):
+    with pytest.raises(ConnectionError, match="checkpoint-abc"):
         foundation.finetuned_adapter(_checkpoint("abc"))
-    assert not (tmp_path / "cache" / "chronos-ft-abc").exists()
+    assert not (tmp_path / "cache" / "checkpoint-abc").exists()
 
 
 def test_settings_with_no_hash_fail(releases: Path, write_release) -> None:
     write_release(releases, "abc", _ADAPTER, "abc")
-    (releases / "chronos-ft-abc" / "settings.json").write_text("{}")
-    with pytest.raises(ValueError, match="chronos-ft-abc"):
+    (releases / "checkpoint-abc" / "settings.json").write_text("{}")
+    with pytest.raises(ValueError, match="checkpoint-abc"):
         foundation.finetuned_adapter(_checkpoint("abc"))
 
 
@@ -749,17 +749,17 @@ def test_a_changed_cached_adapter_is_downloaded_again(
     assert (adapter / "adapter_model.safetensors").read_bytes() == b"weights"
 
 
-def test_the_main_release_is_read_once_per_process(
+def test_the_main_run_s_release_is_read_once_per_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[int] = []
-    record = foundation.main_release()
+    settings = foundation._latest_settings()
 
     def count() -> dict:
         calls.append(1)
-        return record
+        return settings
 
-    monkeypatch.setattr(foundation, "main_release", count)
+    monkeypatch.setattr(foundation, "_latest_settings", count)
     foundation.resolve_checkpoint.cache_clear()
     for _ in range(3):
         for name in FINETUNED_MODELS:
@@ -770,8 +770,8 @@ def test_the_main_release_is_read_once_per_process(
 def test_a_run_passes_its_resolved_checkpoint_down(
     monkeypatch: pytest.MonkeyPatch, fake_checkpoint: str
 ) -> None:
-    # A job given the hash its run resolved takes the release the main
-    # record names for it.
+    # A job given the hash its run resolved takes the main run's release,
+    # which holds it.
     monkeypatch.setenv(foundation.FINETUNED_ENV, fake_checkpoint)
     foundation.resolve_checkpoint.cache_clear()
     model = get_model("foundation")
@@ -819,7 +819,7 @@ def test_a_failed_lookup_says_how_to_set_a_token(
     monkeypatch.setattr(foundation, "RETRY_SECONDS", (0, 0, 0))
     monkeypatch.setattr(foundation.urllib.request, "urlopen", refuse)
     with pytest.raises(ConnectionError, match="GH_TOKEN"):
-        foundation.main_release()
+        foundation.latest_spec()
 
 
 def _by_series(groups, horizon, n, _seed):
@@ -952,10 +952,10 @@ def test_a_missing_asset_is_not_retried(
     monkeypatch.setattr(foundation.urllib.request, "urlopen", missing)
     with pytest.raises(FileNotFoundError):
         foundation.resolve_checkpoint("abc")
-    # Only the main record, which could name the checkpoint's release,
-    # asked once; no release is derived from the hash.
-    main = f"{foundation.FINETUNED_URL}/{foundation.MAIN_TAG}"
-    assert calls == [f"{main}/{foundation.MAIN_FILE}"]
+    # Only the main run's release, which could hold the checkpoint, asked
+    # once; no release is derived from the hash.
+    main = f"{foundation.FINETUNED_URL}/{foundation.latest_release()}"
+    assert calls == [f"{main}/settings.json"]
 
 
 def test_zone_releases_without_a_target_release_add_no_lag_cells(
@@ -1050,24 +1050,18 @@ def test_too_many_requests_is_retried_a_bounded_number_of_times(
     assert len(calls) == len(foundation.RETRY_SECONDS) + 1
 
 
-def test_slots_checkpoints_have_their_own_releases(
+def test_a_slots_checkpoint_is_named_by_its_slots_spec(
     releases: Path, write_release, point_main
 ) -> None:
-    # A checkpoint with per-series slots is released as chronos-slots-<hash>
-    # and named "slots-<hash>".
-    assert foundation.release_tag("abc") == "chronos-ft-abc"
-    assert foundation.release_tag("slots-abc") == "chronos-slots-abc"
+    # A checkpoint with per-series slots is named "slots-<hash>".
     write_release(releases, "abc", _ADAPTER, "abc")
-    (releases / "chronos-ft-abc").rename(releases / "chronos-slots-abc")
     write_release(releases, "old", _ADAPTER, "old")
     point_main(releases, "slots-abc")
-    # The main run's newest checkpoint, a slots release here: the
-    # submission is never a hand pin that goes stale.
     assert foundation.resolve_checkpoint("latest") == _checkpoint("slots-abc")
     pinned = foundation.resolve_checkpoint("slots-abc")
     assert pinned == _checkpoint("slots-abc")
     adapter = foundation.finetuned_adapter(pinned)
-    assert adapter.name == "chronos-slots-abc"
+    assert adapter.name == "checkpoint-finetuned"
 
 
 REALDATA_MODELS = ("foundation_real",)
@@ -1077,7 +1071,7 @@ def test_latest_never_takes_a_realdata_release(
     releases: Path, write_release, point_main
 ) -> None:
     write_release(releases, "old", _ADAPTER, "old")
-    write_release(releases, "de", _ADAPTER, "de", prefix="realdata-ft")
+    write_release(releases, "realdata", _ADAPTER, "de")
     point_main(releases, "old")
     assert foundation.resolve_checkpoint("latest") == _checkpoint("old")
 
@@ -1089,7 +1083,7 @@ def test_realdata_models_load_their_pinned_release(
     monkeypatch: pytest.MonkeyPatch,
     write_release,
 ) -> None:
-    write_release(releases, "realdata", _ADAPTER, "de", prefix="checkpoint")
+    write_release(releases, "realdata", _ADAPTER, "de")
     monkeypatch.setattr(
         foundation, "realdata_spec", lambda: "checkpoint-realdata"
     )
@@ -1111,13 +1105,13 @@ def test_realdata_models_load_their_pinned_release(
 
 
 def test_the_simulation_checkpoints_keep_their_fit_keys() -> None:
-    # A tag prefix must not enter the repr, which keys stored fits.
-    assert "prefix" not in repr(_checkpoint("abc"))
-    assert _checkpoint("abc").tag == "chronos-ft-abc"
+    # Only the hash and the sums enter the repr, which keys stored fits.
+    assert repr(_checkpoint("abc")).startswith("Checkpoint(hash='abc', ")
+    assert _checkpoint("abc").tag == "checkpoint-abc"
 
 
 def test_the_realdata_checkpoint_is_pinned_to_a_hash_or_pending() -> None:
-    # Pending ("") until the realdata-ft release is published.
+    # Pending ("") until the real-data checkpoint is released.
     text = Path(foundation.FINETUNED_CONFIG).read_text()
     pin = tomllib.loads(text)["realdata"]
     assert pin == "" or (pin != "latest" and len(pin) == 12)
@@ -1138,7 +1132,7 @@ def test_the_realdata_models_wait_for_their_pin() -> None:
     from bdbvhub.store.store import stored_models
 
     if foundation.realdata_pinned():
-        pytest.skip("the realdata-ft release is pinned")
+        pytest.skip("the real-data checkpoint is pinned")
     names = {s.name for s in list_models()}
     assert not {m for m in names if m.endswith("_real")}
     assert not [m for m in stored_models() if m.endswith("_real")]
@@ -1253,10 +1247,10 @@ def test_the_finetuned_models_take_a_segment_folder_from_the_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     def offline() -> dict:
-        raise AssertionError("read the main release")
+        raise AssertionError("read the main run's release")
 
     segment = _segment(tmp_path / "n100", {"hash": "abc"})
-    monkeypatch.setattr(foundation, "main_release", offline)
+    monkeypatch.setattr(foundation, "_latest_settings", offline)
     monkeypatch.setenv(foundation.FINETUNED_ENV, str(segment))
     model = get_model("foundation")
     assert model.checkpoint == _checkpoint("abc")
@@ -1457,7 +1451,7 @@ def test_a_run_pins_the_realdata_checkpoint_to_its_own_segment(
     monkeypatch.setenv(foundation.REALDATA_ENV, str(segment))
     checkpoint = foundation.realdata_checkpoint()
     assert checkpoint.hash == "de"
-    assert checkpoint.tag == "realdata-ft-de"
+    assert checkpoint.tag == "checkpoint-de"
     assert checkpoint.sha256 == _checkpoint("de").sha256
     assert checkpoint.path == str(segment / "finetuned-ckpt")
     assert foundation.realdata_available()
@@ -1466,7 +1460,7 @@ def test_a_run_pins_the_realdata_checkpoint_to_its_own_segment(
 def test_a_run_pins_the_realdata_checkpoint_to_a_hash(
     releases: Path, monkeypatch: pytest.MonkeyPatch, write_release
 ) -> None:
-    write_release(releases, "realdata", _ADAPTER, "de", prefix="checkpoint")
+    write_release(releases, "realdata", _ADAPTER, "de")
     monkeypatch.setenv(foundation.REALDATA_ENV, "checkpoint-realdata")
     checkpoint = foundation.realdata_checkpoint()
     assert checkpoint.hash == "de"
@@ -1478,7 +1472,7 @@ def test_without_a_pin_the_realdata_checkpoint_is_the_toml_s(
 ) -> None:
     monkeypatch.delenv(foundation.REALDATA_ENV, raising=False)
     monkeypatch.setattr(foundation, "realdata_spec", lambda: "abc123")
-    fake = functools.cache(lambda spec, *_: (spec, *_))
+    fake = functools.cache(lambda spec, realdata=False: (spec, realdata))
     monkeypatch.setattr(foundation, "resolve_checkpoint", fake)
-    assert foundation.realdata_checkpoint() == ("abc123", "realdata-ft")
+    assert foundation.realdata_checkpoint() == ("abc123", True)
     assert foundation.realdata_available() == foundation.realdata_pinned()

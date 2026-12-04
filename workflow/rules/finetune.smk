@@ -88,6 +88,18 @@ rule seed_list:
         manifest.write_seeds(training_seeds(wildcards.run), output[0])
 
 
+# A segment's memory: its own last peak, or the run's other segments'
+# (flowlib.memory). It claims at most what the launch kept for each
+# trainer (`memory.reserve_mb` of Snakemake's pool), which the jobs beside
+# it always leave; its launcher waits for the whole of it.
+TRAINER_MB = memory.from_benchmark(
+    f"{RUN}/{memory.TRAINER_BENCHMARK}",
+    memory.TRAINER_MIN_MB,
+    like=("n",),
+    cluster=cluster_rule("train_segment"),
+)
+
+
 rule train_segment:
     input:
         unpack(segment_inputs),
@@ -115,11 +127,8 @@ rule train_segment:
     # None of the cores or memory the jobs beside it share
     # (flowlib.machine): its own are kept for it.
     resources:
-        mem_mb=memory.from_benchmark(
-            f"{RUN}/{memory.TRAINER_BENCHMARK}",
-            memory.TRAINER_MIN_MB,
-            like=("n",),
-            cluster=cluster_rule("train_segment"),
+        mem_mb=memory.within(
+            TRAINER_MB, memory.reserve_mb(workflow.global_resources)
         ),
         gpu=1,
         side_cores=0,
@@ -134,10 +143,11 @@ rule train_segment:
         options=lambda wc: runs.trainer_options(run_of(wc)),
         device=machine.device(LOCAL),
         # A GPU of its own, with several (flowlib.gpus), and on a shared
-        # machine the cores kept for it and its memory (flowlib.launch).
+        # machine the cores kept for it and its memory (flowlib.launch):
+        # all it needs, where its claim was capped.
         claim=machine.CLAIM,
         launch=lambda wc, resources: machine.launch_prefix(
-            LOCAL, trainer=True, mem_mb=resources.mem_mb
+            LOCAL, trainer=True, mem_mb=max(resources.mem_mb, TRAINER_MB(wc))
         ),
         # The checkpoint threshold: this machine's, if set, else the
         # config's (memory only).

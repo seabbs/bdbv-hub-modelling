@@ -25,7 +25,11 @@ them from crowding each other out:
 - Memory. Snakemake counts each job's `mem_mb` against the budget, but
   not what runs beside it outside the workflow. The launcher waits until
   the machine's available memory covers the job's `--mem` and the
-  machine's headroom (`HEADROOM_GB`), logging while it waits.
+  machine's headroom (`HEADROOM_GB`), logging while it waits. A trainer
+  waiting so holds this node's gate (`GATE`, in `claims_dir`), and every
+  other job waits behind it before its own wait, so none takes the
+  memory it waits for first: a trainer whose claim was capped at the
+  reserve made at launch (`memory.within`) waits for its whole need.
 
     python3 workflow/flowlib/launch.py (--threads N | --trainer) \
         --mem MB [KEY=VALUE ...] COMMAND [ARG ...]
@@ -217,6 +221,53 @@ def wait_for_memory(
         free, total = meminfo()
 
 
+GATE = "trainer-waiting.lock"
+"""The lock a trainer waiting for its memory holds, in `claims_dir`."""
+
+
+def hold_gate(folder: Path) -> int:
+    """Take the gate in `folder` for a trainer; return its descriptor.
+
+    Held until closed or the process ends, so a launcher that dies never
+    leaves it held. A second trainer waits for the first to start.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder / GATE, os.O_RDWR | os.O_CREAT, 0o644)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def trainer_waiting(folder: Path) -> bool:
+    """Whether a trainer holds the gate in `folder` (`hold_gate`)."""
+    try:
+        fd = os.open(folder / GATE, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(fd)
+    return False
+
+
+def behind_trainers(
+    folder: Path, sleep: Callable[[float], None] = time.sleep
+) -> None:
+    """Wait while a trainer waits for its memory (`hold_gate`), saying so."""
+    looks = 0
+    while trainer_waiting(folder):
+        if looks % SAY_EVERY == 0:
+            print(
+                "waiting for a trainer to start before starting",
+                file=sys.stderr,
+                flush=True,
+            )
+        looks += 1
+        sleep(WAIT)
+
+
 def main(argv: Sequence[str]) -> None:
     """Pin the job, wait for its memory, if this machine is shared; run it."""
     args = list(argv)
@@ -248,7 +299,13 @@ def main(argv: Sequence[str]) -> None:
     if shared(cfg) and hasattr(os, "sched_setaffinity"):
         if mem_mb:
             headroom = int(cfg.get("HEADROOM_GB") or 0) * 1024
-            wait_for_memory(mem_mb, headroom)
+            if trainer:
+                gate = hold_gate(claims_dir())
+                wait_for_memory(mem_mb, headroom)
+                os.close(gate)
+            else:
+                behind_trainers(claims_dir())
+                wait_for_memory(mem_mb, headroom)
         allowed = machine_cpus()
         each, kept = kept_cores(cfg)
         if trainer:

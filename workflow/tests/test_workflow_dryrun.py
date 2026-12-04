@@ -320,7 +320,7 @@ def test_finetune_asks_for_ft_check_of_released_checkpoints(tmp_path):
     seg = tmp_path / "runs" / "finetuned" / "train" / "n250"
     seg.mkdir(parents=True)
     (seg / "published.json").write_text(
-        '{"tag": "chronos-slots-abcdef", "hash": "abcdef"}'
+        '{"tag": "checkpoint-slots-abcdef", "hash": "abcdef"}'
     )
     jobs = dry(tmp_path, "finetune", config=FT)
     assert jobs["ft_check_page"] == 1
@@ -360,7 +360,7 @@ def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
     seg = tmp_path / "runs" / "finetuned" / "train" / "n250"
     seg.mkdir(parents=True)
     (seg / "published.json").write_text(
-        '{"tag": "chronos-slots-abcdef", "hash": "abcdef"}'
+        '{"tag": "checkpoint-slots-abcdef", "hash": "abcdef"}'
     )
     # A publishing machine releases each checkpoint for its BDBV check.
     (tmp_path / "local.env").write_text(

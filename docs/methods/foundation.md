@@ -132,19 +132,17 @@ The simulations, the training and the checkpoints' scores are in the paper's [su
 
 A checkpoint is named by its settings hash, of the blocks, the code and the training settings.
 Retraining from this repository gives the same hash.
-The first release, `chronos-ft-2c2b22a03107`, was trained from earlier code, so its hash cannot be reproduced.
 
-- The workflow stages each checkpoint locally as `chronos-slots-<hash>` (with the series bias) or `chronos-ft-<hash>`, with a `sha256sums.txt`, and uploads nothing.
+- The workflow stages each checkpoint locally as `checkpoint-slots-<hash>` (with the series bias) or `checkpoint-<hash>`, with a `sha256sums.txt`, and uploads nothing.
 - Each run reports the checkpoint with the lowest held-out loss.
 - That checkpoint is released by hand to the run's one release, `checkpoint-<run>`, and replaced only when forced (`task workflow:release-checkpoint`, see [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
 
 ### Which checkpoint the models load
 
-- By default (`hash = "latest"` in `packages/nowcastfoundation/config/finetune.toml`) the models load the checkpoint the `chronos-main` record names. A settings hash there pins one checkpoint instead.
-- `chronos-main` names the main run's reported checkpoint, or its newest staged one while it trains (rule `promote_main`). The main run is `live_run` in `paper/workflow/config.yaml`.
-- `task workflow:release-chronos-main` uploads the record. Ablation runs never change it.
-- With no `chronos-main` record, the lookup fails rather than take another run's checkpoint.
-- A hub submission loads its round's own release, `foundation-hub-submission-<reference date>`, not `chronos-main` ([Submission workflow](../submission/workflow.md#fine-tuned-checkpoint)).
+- By default (`hash = "latest"` in `packages/nowcastfoundation/config/finetune.toml`) the models load the main run's release, `checkpoint-<run>`, with `run` in the same file. A run's release or a settings hash there pins one checkpoint instead.
+- The main run is the paper's `live_run` in `paper/workflow/config.yaml`. Ablation runs' releases are never taken.
+- With no release of the main run, the lookup fails rather than take another run's checkpoint.
+- A hub submission loads its round's own release, `foundation-hub-submission-<reference date>` ([Submission workflow](../submission/workflow.md#fine-tuned-checkpoint)).
 - A checkpoint staged on this machine is read first, then its release (`BDBV_OUTPUT_SOURCE`: `local`, `release` or `local-then-release`, the default).
 - `source` in `finetune.toml` says where to read it from: `github` (the release), `huggingface` (a Hugging Face Hub repository at a pinned revision with the same files) or `local` (a training segment folder). A Hub copy keys the same stored fits as its release.
 

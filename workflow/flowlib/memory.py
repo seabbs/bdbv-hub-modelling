@@ -17,9 +17,11 @@ partitions both read it.
 from __future__ import annotations
 
 import csv
+import functools
 import glob
 import math
-from collections.abc import Callable, Iterable
+import sys
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -183,3 +185,66 @@ def trainer_mb(root: Path | str | None) -> int:
     )
     peaks = [p for p in map(peak_mb, found) if p is not None]
     return max([TRAINER_MIN_MB, *(padded(p) for p in peaks)])
+
+
+SIDE_MEM = "side_mem_mb"
+"""The pool the jobs beside the trainers share (`flowlib.machine.SIDE_MEM`)."""
+
+
+def _value(x: Any) -> Any:
+    """Return a pool entry's value: Snakemake's parsed resource, or as given."""
+    return getattr(x, "value", x)
+
+
+def reserve_mb(pool: Mapping[str, Any]) -> int | None:
+    """Return the memory (MB) kept for each trainer in Snakemake's pool.
+
+    The pool's `mem_mb` less the `side_mem_mb` the jobs beside the
+    trainers share, for each `gpu` slot: what `trainer_mb` kept at
+    launch, as the scheduler holds it for the whole run. None without a
+    side share (a cluster, or nothing kept), where no claim is capped.
+    """
+    side = _value(pool.get(SIDE_MEM))
+    total = _value(pool.get("mem_mb"))
+    if not isinstance(side, int) or not isinstance(total, int):
+        return None
+    slots = _value(pool.get("gpu"))
+    return (total - side) // max(1, slots if isinstance(slots, int) else 1)
+
+
+def within(
+    mem_mb: Callable[..., int], reserve: int | None
+) -> Callable[..., int]:
+    """Return a trainer's `mem_mb` capped at the `reserve` made at launch.
+
+    The jobs beside the trainers may hold all but `reserve` of the pool,
+    and take what frees as soon as it does, so a trainer claiming more
+    would never be scheduled. One that needs more claims `reserve`, its
+    launcher waits for the whole need (`flowlib.launch`), and the
+    scheduler's log says so, once a job: restarting the workflow keeps
+    the larger figure (`trainer_mb`). With no reserve, `mem_mb` itself.
+    """
+    if reserve is None:
+        return mem_mb
+    said: set[tuple[tuple[str, str], ...]] = set()
+
+    @functools.wraps(mem_mb)
+    def capped(wildcards: Any, *args: Any, **kwargs: Any) -> int:
+        need = mem_mb(wildcards, *args, **kwargs)
+        if need <= reserve:
+            return need
+        key = tuple(sorted(_fields(wildcards).items()))
+        if key not in said:
+            said.add(key)
+            job = " ".join(f"{k}={v}" for k, v in key)
+            print(
+                f"memory: trainer {job} needs {need} MB, above the {reserve}"
+                " MB kept for it at launch: it claims those, and its"
+                f" launcher waits for {need} MB to be free; restart the"
+                " workflow to keep more",
+                file=sys.stderr,
+                flush=True,
+            )
+        return reserve
+
+    return capped

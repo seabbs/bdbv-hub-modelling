@@ -45,10 +45,6 @@ rounds_dir: $ROOT/rounds
 # run name) whose newest scored checkpoints the SI comparisons and
 # tables show as preliminary.
 live_run: finetuned
-# The branches whose commits may release a pointer (the release
-# `<endpoint>-main` naming its current version, `nowcastutils.pointers`):
-# `task workflow:release-chronos-main` refuses any other commit.
-promote_branches: [main, next]
 # The fine-tuning comparisons (`paperpipe.evidence.COMPARISONS`): each
 # compares the live run with the workflow run named here (the workflow
 # config's `runs`), from `evidence.checkpoint_scores`. A comparison waits
