@@ -52,21 +52,52 @@ set-threads:
   - simulate_batch=1
   - train_segment=8
 set-resources:
-  # A batch is run by count elsewhere and claims no memory there; a
-  # Slurm job must, or it gets the whole node or the partition default.
-  - simulate_batch:mem_mb=8192
+  # Memory is not set here: each rule asks for its last peak, and on a
+  # cluster at least its measured peak (flowlib.memory.cluster_mb).
+  # Runtimes (minutes) are limits, a few times what each job was seen
+  # to take, so a job that hangs is ended and frees its node or GPU.
   - simulate_batch:runtime=120
-  - train_segment:runtime=720
-  # The forecasting units load Chronos-2 and score a block of tasks; their
-  # memory is each one's last peak (flowlib.memory).
+  - simulator_benchmark:runtime=60
+  - sim_qc:runtime=30
+  # A segment trained in 73 minutes on archie (n100).
+  - train_segment:runtime=360
+  - train_real:runtime=360
+  - real_training_blocks:runtime=120
+  - realdata_blocks_germany:runtime=120
+  - realdata_blocks_bdbv:runtime=120
+  - realdata_blocks_sierra_leone:runtime=120
+  # The forecasting units load Chronos-2 and score a block of tasks.
   - evaluate_base_shard:runtime=240
   - evaluate_checkpoint_shard:runtime=240
   - evaluate_base:runtime=30
   - evaluate_checkpoint:runtime=30
   - seven_day_check:runtime=240
+  - validation_forecasts:runtime=240
+  - validation_forecasts_base:runtime=240
+  - validation_synthetic_shard:runtime=240
+  - validation_synthetic_base_shard:runtime=240
+  - validation_synthetic:runtime=30
+  - validation_synthetic_base:runtime=30
+  - validation_scores:runtime=30
+  - score_germany_shard:runtime=240
+  - score_run_germany_shard:runtime=240
   - score_germany:runtime=240
   - score_run_germany:runtime=240
+  - coupling_germany:runtime=120
+  - ft_check_forecast_shard:runtime=240
   - ft_check_forecast:runtime=240
+  - ebola_run_forecast_shard:runtime=240
+  - ebola_run_forecast:runtime=30
+  - ebola_run_unit:runtime=30
+  - ebola_run_skill:runtime=30
+  - ebola_reference:runtime=120
+  - ebola_reference_skill:runtime=30
+  # Reports and summaries.
+  - round_summaries:runtime=60
+  - grid_figures:runtime=60
+  - sim_report:runtime=60
+  - sim_report_run:runtime=60
+  - german_report:runtime=60
 # The caps machine.args sets on one machine, without its cores, memory,
 # GPUs and the trainer's kept cores, which Slurm schedules.
 resources:

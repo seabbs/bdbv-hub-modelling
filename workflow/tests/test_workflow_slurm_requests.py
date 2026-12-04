@@ -7,6 +7,7 @@ each job's runtime limit is set in the profile, so a hung job is ended.
 """
 
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -124,7 +125,10 @@ def test_the_doctor_holds_the_partitions_to_the_measured_requests():
         None,
     )
     failed = [c for c in checks if c.status == doctor.FAIL]
-    assert [c.name for c in failed] == ["train_segment size"]
+    assert sorted(c.name for c in failed) == [
+        "train_real size",
+        "train_segment size",
+    ]
 
 
 def test_the_footprint_names_the_largest_memory_a_job_asks_for():
@@ -143,21 +147,41 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
     pytest.importorskip("snakemake")
     pytest.importorskip("snakemake_executor_plugin_slurm")
     sys.path.insert(0, str(Path(__file__).parent))
-    from test_workflow_dryrun import FT, dry_run
+    from test_workflow_dryrun import FT, SNAKEMAKE
 
-    (tmp_path / "local.env").write_text(
+    local = tmp_path / "local.env"
+    local.write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\nDEVICE=cuda\n"
     )
-    out = dry_run(
-        tmp_path,
-        "finetune",
-        config=FT,
-        quiet=False,
-        extra=[*compute.args({"COMPUTE": "slurm"}), "--cores", "1"],
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(yaml.safe_dump(FT))
+    # A dry run takes one core unless told; the controller's Slurm run
+    # has no such limit, so each job keeps the profile's threads.
+    out = subprocess.run(
+        [
+            str(SNAKEMAKE),
+            "finetune",
+            "-s",
+            "workflow/Snakefile",
+            "-n",
+            *compute.args({"COMPUTE": "slurm"}),
+            "--cores",
+            "all",
+            "--configfile",
+            str(overlay),
+        ],
+        cwd=ROOT,
+        env={
+            "PATH": f"{SNAKEMAKE.parent}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "LOCAL_CONFIG": str(local),
+        },
+        capture_output=True,
+        text=True,
     )
     assert out.returncode == 0, out.stderr + out.stdout
     asked: dict[str, set[int]] = {}
-    for block in out.stdout.split("\nrule ")[1:]:
+    for block in re.split(r"\n *rule ", out.stdout)[1:]:
         rule = block.split(":", 1)[0]
         res = re.search(r"resources: (.*)", block)
         mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None

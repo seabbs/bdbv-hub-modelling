@@ -483,6 +483,7 @@ rule ft_check_forecast_shard:
             f"{FTC_DIR}/benchmarks/shards/{{fmodel}}@{{key}}-{{shard}}.tsv",
             2048,
             like=(("key", "shard"), ("fmodel", "key", "shard")),
+            cluster=cluster_rule("ft_check_forecast_shard"),
         ),
         gpu=FORECAST.gpu,
     params:

@@ -119,6 +119,7 @@ rule train_segment:
             f"{RUN}/{memory.TRAINER_BENCHMARK}",
             memory.TRAINER_MIN_MB,
             like=("n",),
+            cluster=cluster_rule("train_segment"),
         ),
         gpu=1,
         side_cores=0,

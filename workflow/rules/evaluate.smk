@@ -40,6 +40,7 @@ rule evaluate_base_shard:
             f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv",
             EVALUATION_MEMORY,
             like=("run",),
+            cluster=cluster_rule("evaluate_base_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -115,6 +116,7 @@ rule evaluate_checkpoint_shard:
             f"{TRAIN}/benchmarks/evaluate_checkpoint_shard/n{{n}}-{{shard}}.tsv",
             EVALUATION_MEMORY,
             like=("n", "shard"),
+            cluster=cluster_rule("evaluate_checkpoint_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -187,7 +189,10 @@ rule seven_day_check:
     threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv", 3072, like=("n",)
+            f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv",
+            3072,
+            like=("n",),
+            cluster=cluster_rule("seven_day_check"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -227,7 +232,10 @@ rule validation_forecasts:
     threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv", 3072, like=("n",)
+            f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv",
+            3072,
+            like=("n",),
+            cluster=cluster_rule("validation_forecasts"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -265,7 +273,10 @@ rule validation_forecasts_base:
     threads: EVALUATION_THREADS
     resources:
         mem_mb=memory.from_benchmark(
-            f"{TRAIN}/benchmarks/validation_forecasts_base.tsv", 3072, like=("run",)
+            f"{TRAIN}/benchmarks/validation_forecasts_base.tsv",
+            3072,
+            like=("run",),
+            cluster=cluster_rule("validation_forecasts_base"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
     params:
@@ -365,6 +376,7 @@ rule validation_synthetic_base_shard:
             ZERO_SHOT_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
             like=[("shard",), ("key", "shard")],
+            cluster=cluster_rule("validation_synthetic_base_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
         # At most SYNTH_SLOTS at once: each can run for days.
@@ -439,6 +451,7 @@ rule validation_synthetic_shard:
             VALIDATION_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
             like=[("shard",), ("n", "shard"), ("run", "n", "shard")],
+            cluster=cluster_rule("validation_synthetic_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
         # At most SYNTH_SLOTS at once: each can run for days.

@@ -70,6 +70,7 @@ rule ebola_run_forecast_shard:
             f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv",
             EBOLA_MEMORY,
             like=(("n", "shard"), ("shard",)),
+            cluster=cluster_rule("ebola_run_forecast_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
     params:

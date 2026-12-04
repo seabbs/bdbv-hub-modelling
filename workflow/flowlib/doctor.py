@@ -40,7 +40,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import codestate, hubdata, localconfig, machine
+from flowlib import codestate, hubdata, localconfig, machine, memory
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 CHECKOUT = Path(__file__).parents[2]
@@ -500,6 +500,27 @@ def grid_file(config: Path = CONFIG) -> str:
     raise ValueError(f"{config} names no simulate.grid_file")
 
 
+def cluster_requests(
+    profile: Mapping[str, Any],
+) -> dict[str, dict[str, str]]:
+    """Return each rule's runtime and memory requests on the cluster.
+
+    The slurm profile's `set-resources` by rule, with each measured
+    rule's memory (`memory.cluster_mb`, at its `set-threads`) where the
+    profile sets none: what its jobs ask for at least.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for line in profile.get("set-resources", []):
+        rule, value = line.split(":", 1)
+        key, got = value.split("=", 1)
+        out.setdefault(rule, {})[key] = got
+    threads = dict(t.split("=", 1) for t in profile.get("set-threads", []))
+    for rule in memory.CLUSTER_PEAK_MB:
+        need = memory.cluster_mb(rule, int(threads.get(rule, 1)))
+        out.setdefault(rule, {}).setdefault("mem_mb", str(need))
+    return out
+
+
 def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     """Return what needs the project's environment (YAML, the plugin).
 
@@ -508,13 +529,10 @@ def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     """
     import yaml
 
-    facts: dict[str, Any] = {"partitions": None, "profile": {}}
+    facts: dict[str, Any] = {"partitions": None}
     profile = yaml.safe_load(PROFILE.read_text())
     facts["grouped"] = [g.split("=")[0] for g in profile.get("groups", [])]
-    for line in profile.get("set-resources", []):
-        rule, value = line.split(":", 1)
-        key, got = value.split("=", 1)
-        facts["profile"].setdefault(rule, {})[key] = got
+    facts["profile"] = cluster_requests(profile)
     path = cfg.get("SLURM_PARTITIONS") or ""
     if path:
         try:
@@ -624,11 +642,13 @@ def footprint(dry_run: str) -> dict[str, Any]:
 
     Each `rule` block is a Slurm job (a `localrule` runs where the
     controller is): its threads times its runtime limit gives core-hours,
-    its `gpu` times the limit GPU-hours, both upper bounds, and the
-    largest `disk_mb` the most one job may write.
+    its `gpu` times the limit GPU-hours, both upper bounds, the largest
+    `disk_mb` the most one job may write and the largest `mem_mb` the
+    most memory one job asks for.
     """
     out = {"jobs": 0, "local": 0, "core_hours": 0.0, "gpu_hours": 0.0}
     out["disk_mb"] = 0
+    out["mem_mb"] = 0
     for block in dry_run.split("\n\n"):
         head = block.strip().split("\n", 1)[0]
         if head.startswith("localrule "):
@@ -648,6 +668,8 @@ def footprint(dry_run: str) -> dict[str, Any]:
         out["gpu_hours"] += float(res.get("gpu", 0)) * hours
         disk = res.get("disk_mb", "0")
         out["disk_mb"] = max(out["disk_mb"], int(disk) if disk.isdigit() else 0)
+        mem = res.get("mem_mb", "0")
+        out["mem_mb"] = max(out["mem_mb"], int(mem) if mem.isdigit() else 0)
     return out
 
 
@@ -675,7 +697,8 @@ def footprint_check(
         f"{found['jobs']} jobs ({found['local']} local steps on the "
         f"controller), at most {found['core_hours']:.0f} core-hours and "
         f"{found['gpu_hours']:.0f} GPU-hours (runtime limits, so upper "
-        f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written by one "
+        f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written and "
+        f"{found.get('mem_mb', 0) / 1024:.1f} GB of memory asked by one "
         f"job. Share of the cluster ({name}): at most {cores} cores and "
         f"{gpus} GPU(s) at once, so at least {wall:.0f} hours of "
         "wall time (HPC_SHARE=large: two nodes' cores and two GPUs)",
@@ -686,10 +709,17 @@ def plan(cfg: Mapping[str, str], target: str) -> Check:
     """Dry-run `target` with this machine's profile; report its footprint."""
     from flowlib import compute
 
+    # A dry run takes one core unless told; a cluster run has no such
+    # limit, so its jobs keep their threads and the memory those ask.
+    cores = (
+        ["--cores", "all"]
+        if (cfg.get("COMPUTE") or "single") not in compute.MODES
+        else []
+    )
     got = subprocess.run(
         [
             "uv", "run", "--no-sync", "--group", "paper", "snakemake", target,
-            "-s", "workflow/Snakefile", "-n", *compute.args(cfg),
+            "-s", "workflow/Snakefile", "-n", *compute.args(cfg), *cores,
         ],
         cwd=CHECKOUT, capture_output=True, text=True,
     )  # fmt: skip

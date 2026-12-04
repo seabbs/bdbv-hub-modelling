@@ -719,7 +719,8 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group).
 The nodes share the checkout and `ROOT`, so no files move.
-Each rule's threads, memory, runtime and GPU are in `workflow/profiles/slurm/config.yaml`.
+Each rule's threads, runtime and GPU are in `workflow/profiles/slurm/config.yaml`.
+Its memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
 Everything is driven from a laptop; the login node runs only the set-up, the doctor, the data fetches and the submit command.
 
 ### From your laptop
@@ -788,7 +789,9 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 - "Don't store data long term": `task workflow:hpc-results` copies back what a run keeps, then `task workflow:hpc-clean -- --yes` removes simulations, blocks, caches and trainer state; the doctor reports `ROOT`'s size and warns when home or `ROOT` is nearly full.
 - "Not configured for sensitive data, anonymise": the inputs are public aggregated counts (the BDBV hub's, the German hospitalisations), simulations, and the published de-identified Sierra Leone line list in `data/sierra-leone-ebola/`; nothing personal goes to the cluster.
 - At most 50 jobs queued or running, 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
-- Memory requests are each rule's last measured peak with a margin (`flowlib.memory`); runtimes are limits in the profile; `slurm-efficiency-report` shows each job's use against its request.
+- Memory requests are each rule's peak measured on archie with a margin, or its last peak on the cluster if larger (`flowlib.memory`): a trainer asks for about 18 GB with 3 cutting workers and 1.5 GB more for each further one (26 GB at the profile's 8 threads).
+- Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
+- `slurm-efficiency-report` shows each job's use against its request.
 - Caches live in one place each: Chronos-2 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
 
 ### What Slurm decides
@@ -798,7 +801,7 @@ The single-machine budgets, including `TRAINER_CORES`, do not apply.
 Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs at once (`HPC_SHARE`), so the runs in `train_runs` train one after another on one GPU, two at once on two.
 With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
 
-To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
+To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
 That profile replaces the one `COMPUTE` gives, so add the account and partitions file to its `default-resources` and `slurm-partition-config`.
 
 ## Monitor
