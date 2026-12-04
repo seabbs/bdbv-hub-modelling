@@ -278,3 +278,11 @@ def test_an_ebola_release_gives_the_units_rows(tmp_path):
     assert {r["model"] for r in got} == {"foundation"}
     # No truth file, no rows: nothing is scored without the truth.
     assert list(partial.ebola_rows(release, tmp_path / "none.csv.gz")) == []
+
+
+def test_validation_skips_files_named_like_checkpoints(tmp_path):
+    # A run's train folder holds n<N>.log beside the n<N>/ folders.
+    train = tmp_path / "train"
+    (train / "n100").mkdir(parents=True)
+    (train / "n800.log").write_text("")
+    assert partial.validation(tmp_path, "finetuned", 8) == []
