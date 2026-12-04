@@ -409,13 +409,13 @@ def test_names_the_checkpoint_a_model_loaded(tmp_path: Path) -> None:
     prov["run"].update(
         kind="direct",
         checkpoint={
-            "tag": "chronos-ft-2c2b22a03107",
+            "tag": "checkpoint-finetuned",
             "sha256": {"adapter_model.safetensors": "3459d83a8855" + "0" * 52},
         },
     )
     lines = visible(body(g, provenance=prov))
     assert (
-        "Checkpoint: release `chronos-ft-2c2b22a03107` of "
+        "Checkpoint: release `checkpoint-finetuned` of "
         "seabbs/bdbv-hub-modelling, adapter SHA-256 `3459d83a8855`."
     ) in lines
 

@@ -2,6 +2,7 @@
 (`nowcastutils.stages`)."""
 
 import ast
+import hashlib
 import json
 from pathlib import Path
 
@@ -96,8 +97,12 @@ def test_an_unknown_german_model_is_an_error():
 
 
 def test_the_value_is_the_key_unless_a_legacy_entry_names_it(monkeypatch):
-    key = stages.stage_key("evaluator")
-    assert stages.stage_value("evaluator") in {key, *stages.legacy_values()}
+    assert stages.stage_value("evaluator") in {
+        stages.stage_key("evaluator"),
+        *stages.legacy_values(),
+    }
+    # With no equivalence, the key is the digest of the parts alone.
+    key = codekey.parts_digest(stages.stage_parts("evaluator"))
     monkeypatch.setattr(
         stages,
         "record",
@@ -120,8 +125,46 @@ def test_every_equivalence_names_a_test_that_exists():
         defined = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
         assert func in defined, entry["test"]
         assert entry["parts"], entry["test"]
+        assert any(old != new for old, new in entry["parts"].values())
         for old, new in entry["parts"].values():
-            assert old != new
+            # A part at one digest limits the entry; it must exist.
+            assert old or new, entry["test"]
+
+
+def test_an_entry_that_drops_a_part_reaches_only_the_stages_it_names():
+    # The simulator never imported the dropped module, so no entry adds it.
+    for name in ("simulation", "dashboard-sims"):
+        found = stages.stage_parts(name)
+        mapped = codekey.equivalent(found, stages.record()["equivalence"])
+        assert mapped == found, name
+
+
+def test_a_module_that_runs_nothing_on_import_has_the_empty_part(
+    tmp_path: Path,
+) -> None:
+    # A module of imports, constants and definitions runs no statement on
+    # import: its import part digests no code, so a stage that stops
+    # importing it computes what it did.
+    src = tmp_path / "packages" / "demo" / "src" / "demo"
+    src.mkdir(parents=True)
+    (src / "__init__.py").write_text("")
+    (src / "defs.py").write_text(
+        'import json\n\nX = 1\n"""Doc."""\n\n\ndef f():\n'
+        "    return json.dumps(X)\n"
+    )
+    (src / "use.py").write_text(
+        "from demo import defs\n\n\ndef g():\n    return 1\n"
+    )
+    empty = hashlib.sha256(b"").hexdigest()[:16]
+    assert (
+        codekey.parts(["demo.use:g"], tmp_path)["demo.defs:<module>"] == empty
+    )
+    dropped = [
+        e["parts"]["nowcastutils.pointers:<module>"]
+        for e in stages.record()["equivalence"]
+        if "nowcastutils.pointers:<module>" in e["parts"]
+    ]
+    assert dropped == [[empty, ""]]
 
 
 def test_every_legacy_value_is_json():

@@ -314,8 +314,8 @@ jobs:
         with:
           path: ~/.cache/huggingface
           key: chronos-2-29ec3766d36d6f73f0696f85560a422f50e8498c
-      # The fine-tuned models download the LoRA adapter of the checkpoint
-      # the release chronos-main names (or the one
+      # The fine-tuned models download the LoRA adapter of the main run's
+      # release (or the checkpoint
       # packages/nowcastfoundation/config/finetune.toml pins), kept
       # by its hash, which keys the cache. A missing adapter is stored as
       # failed.
@@ -324,7 +324,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bdbv-hub-modelling
-          key: chronos-ft-${{ needs.plan.outputs.chronos_ft }}
+          key: finetuned-checkpoint-${{ needs.plan.outputs.chronos_ft }}
       # A fit that raises is stored as failed and is not retried until
       # its inputs change or a dispatch sets retry_failed. One that times
       # out is retried next run.

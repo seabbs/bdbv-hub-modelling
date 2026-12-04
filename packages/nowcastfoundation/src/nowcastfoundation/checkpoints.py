@@ -2,7 +2,7 @@
 """Use our fine-tuned Chronos-2 on your own reporting triangle.
 
 `load` downloads a checkpoint release of seabbs/bdbv-hub-modelling, the
-main fine-tuning run's newest or a pinned one, and checks each adapter
+main fine-tuning run's or a pinned one, and checks each adapter
 file against the release's `sha256sums.txt`. `forecast_triangle` gives a
 reporting triangle to Chronos-2 as the `foundation` model does and
 returns quantiles of each row's settled count, the count it was trained
@@ -58,10 +58,10 @@ def load(spec: str = "latest") -> FineTunedChronos:
     Parameters
     ----------
     spec : str
-        `"latest"`, the main fine-tuning run's newest checkpoint (the
-        release `chronos-main` names), or
-        a settings hash such as `"e8a1f5ae338b"`, the release
-        `chronos-ft-e8a1f5ae338b`.
+        `"latest"`, the main fine-tuning run's released checkpoint (its
+        release `checkpoint-<run>`), a run's release such as
+        `"checkpoint-finetuned"`, or a settings hash, staged on this
+        machine or held by the main run's release.
 
     Returns
     -------

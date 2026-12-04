@@ -248,8 +248,8 @@ def test_a_pinned_round_release_is_what_the_models_load(
 def test_a_round_with_no_release_fails_clearly(
     releases: Path, write_release, point_main
 ) -> None:
-    # An older checkpoint is released and named the main run's newest,
-    # and is still never taken for the round.
+    # An older checkpoint is the main run's release, and is still never
+    # taken for the round.
     write_release(releases, "old", ADAPTER, "old")
     point_main(releases, "old")
     with pytest.raises(LookupError) as err:
@@ -267,7 +267,7 @@ def test_a_round_release_is_not_read_from_a_staged_copy(
     _publish(fake_releases(), train, releases)
     where = train / "n3200"
     endpoints.stage(
-        fc.release_tag("slots-ccc"),
+        fc.staged_name("slots-ccc"),
         [where / "settings.json", *(where / "finetuned-ckpt").iterdir()],
     )
     assert fc.round_checkpoint(ROUND).tag == TAG
@@ -276,7 +276,7 @@ def test_a_round_release_is_not_read_from_a_staged_copy(
 def test_a_past_round_s_record_resolves_by_its_run_release(
     releases: Path, write_release
 ) -> None:
-    write_release(releases, "finetuned", ADAPTER, "old", "checkpoint")
+    write_release(releases, "finetuned", ADAPTER, "old")
     checkpoint = fc.recorded_checkpoint("checkpoint-finetuned")
     assert checkpoint.hash == "old"
     assert checkpoint.tag == "checkpoint-finetuned"

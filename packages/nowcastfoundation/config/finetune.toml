@@ -9,20 +9,23 @@ source = "github"
 
 # The GitHub release of the checkpoint
 # (`nowcastfoundation.forecaster.resolve_checkpoint`). "latest" is the
-# checkpoint the release `chronos-main` names (rule `promote_main`): the
-# live run's (the paper's `live_run`) reported checkpoint once chosen,
-# else its newest while it trains, so each new checkpoint of that run is
-# picked up and refits those models, never a hand pin that goes stale; an
-# ablation run's release is never taken. A settings hash (`slots-<hash>` or
-# `<hash>`) pins that checkpoint instead, staged locally or released as
-# the release `chronos-main` names for it. Either way the adapter is checked
-# against the release's sha256sums.txt. The Fit store and the submission
-# resolve it once per run (`bdbvhub finetuned-checkpoint`,
-# BDBV_CHRONOS_FT), so all their jobs load one checkpoint. A hub
-# submission instead pins its round's release,
+# release of the main fine-tuning run `run`, `checkpoint-<run>`, which
+# holds that run's reported checkpoint (`task workflow:release-checkpoint
+# RUN=<run>`), so a new release of it refits those models; an ablation
+# run's release is never taken. A run's release (`checkpoint-<run>`) or a
+# settings hash (`slots-<hash>` or `<hash>`) pins that checkpoint instead,
+# a hash staged locally (`checkpoint-<spec>`) or held by the main run's
+# release. Either way the adapter is checked against the release's
+# sha256sums.txt. The Fit store resolves it once per run (`bdbvhub
+# finetuned-checkpoint`, BDBV_CHRONOS_FT), so all its jobs load one
+# checkpoint. A hub submission instead pins its round's release,
 # foundation-hub-submission-<reference date> (`task
 # workflow:release-hub-checkpoint`).
 hash = "latest"
+
+# The main fine-tuning run, whose release "latest" loads: its workflow
+# run name, the paper's `live_run` (paper/workflow/config.yaml).
+run = "finetuned"
 
 # A training segment folder, `<run>/train/n<N>`, for `source = "local"`.
 local = ""
@@ -44,7 +47,7 @@ active_zone_recent_weeks = 4
 # `[realdata_sierra_leone]`), that the SI-only
 # `foundation_real` model loads: the settings hash of the checkpoint the
 # workflow's `realdata` run stages (`task workflow:finetune-realdata`),
-# staged under the local root as `realdata-ft-<hash>`, or the run's
+# staged under the local root as `checkpoint-<hash>`, or the run's
 # release `checkpoint-realdata` (`task workflow:release-checkpoint
 # RUN=realdata`). Empty until one is released. The paper's workflow pins
 # the run's reported checkpoint itself (BDBV_CHRONOS_REAL), which

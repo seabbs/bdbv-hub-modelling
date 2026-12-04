@@ -57,7 +57,6 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:paper MODE=development` | Run the paper in a mode and render it. |
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
-| `task workflow:release-chronos-main` | Upload the `chronos-main` record. |
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
@@ -231,15 +230,14 @@ So several people can run the analysis and render the paper with their own resul
 
 | Endpoint | Staged by (target) | Local copy | Release | Read by |
 |---|---|---|---|---|
-| A checkpoint | `publish_checkpoint` (`publish`, `finetune` with `PUBLISH`, `finetune_realdata`) | `chronos-slots-<hash>`, `chronos-ft-<hash>` or `realdata-ft-<hash>`, linked to its `n<N>/` folder | only the checkpoint a run selects, as `checkpoint-<run>` | the fine-tuned models (`nowcastfoundation.forecaster.resolve_checkpoint`), the German release units (`nowcastgermany.checkpoint.release_unit`) |
-| The main run's checkpoint record | `promote_main` (`publish`) | `chronos-main/main.json`, naming `checkpoint-<live_run>` and the checkpoint's `spec` | `chronos-main` | `hash = "latest"` (`forecaster.main_release`), `bdbvhub finetuned-checkpoint` |
+| A checkpoint | `publish_checkpoint` (`publish`, `finetune` with `PUBLISH`, `finetune_realdata`) | `checkpoint-<spec>` (`checkpoint-slots-<hash>` or `checkpoint-<hash>`), linked to its `n<N>/` folder | only the checkpoint a run selects, as `checkpoint-<run>` | the fine-tuned models (`nowcastfoundation.forecaster.resolve_checkpoint`; `hash = "latest"` reads the main run's, `run` in `packages/nowcastfoundation/config/finetune.toml`), the German release units (`nowcastgermany.checkpoint.release_unit`) |
 | A stored paper set | `stage_paper_<set>` (`paper_inputs`) | `paper-<set>/paper-inputs.tar.gz` | `paper-<set>` | the paper (`paperpipe.stored fetch`), Site results |
 | A fit store made locally | `bdbvhub fit-store fit --store <local_root>/fit-store` | `fit-store/` | the `fit-store` Actions artifact (CI) | `task bdbvhub:fit-store` (`bdbvhub.store.fetch`) |
 | The paper's built inputs | `publish_paper` | `paper/build/` | `paper-build` (Site workflow) | `task paper:preview` (`paper/scripts/fetch_build.py`) |
 
 Intermediate checkpoints, trials and scoring caches stay local and are never released.
 
-Readers take a checkpoint from its local copy, a release the spec names (`checkpoint-<run>` or `foundation-hub-submission-<date>`) or the release the `chronos-main` record names, and a paper set from its local copy or `paper-<set>`.
+Readers take a checkpoint from its local copy, a release the spec names (`checkpoint-<run>` or `foundation-hub-submission-<date>`) or the main run's release when it holds the checkpoint, and a paper set from its local copy or `paper-<set>`.
 They never derive a release name from a settings hash.
 A pin may name a run's release, as `realdata = "checkpoint-realdata"` in `packages/nowcastfoundation/config/finetune.toml`.
 
@@ -258,7 +256,6 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 | Task | Uploads to | Uploads |
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, held-out losses and `sha256sums.txt` |
-| `task workflow:release-chronos-main` | `chronos-main` | the local record, only from a commit on `promote_branches` (`paper/workflow/config.yaml`) and once the run's release holds the checkpoint |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -269,7 +266,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 | `FORCE=1` | Replace an asset the release already holds. Without it, the task refuses. |
 
 Only the value 1 counts: `FORCE=0` or `DRY_RUN=false` is the same as leaving it unset.
-The shared code is `nowcastutils.endpoints` and `nowcastutils.pointers`, run by `workflow/scripts/release_endpoint.py` and `paperpipe.stored release`.
+The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_endpoint.py` and `paperpipe.stored release`.
 
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
 
@@ -436,7 +433,7 @@ Every earlier German date trains, with its target cells on the days the validati
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
 - `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), committed in `data/sierra-leone-ebola/` with its licence and checked against its SHA-256. Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's held-out loss.
-- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `realdata-ft-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
+- `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `checkpoint-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
 
@@ -448,8 +445,7 @@ Nothing is uploaded.
 <details><summary>Rules</summary>
 
 - `verify_checkpoint`: the checkpoint's hash recomputes from its commit (`finetune-verify`).
-- `publish_checkpoint`: stages the checkpoint under the local root as `chronos-slots-<hash>` or `chronos-ft-<hash>`, with its `sha256sums.txt`. Its held-out losses join it once scored.
-- `promote_main`: names the main run's (`live_run`) reported checkpoint in the local `chronos-main` record (`main.json`), which the fine-tuned models load. Before selection it names the newest staged checkpoint. Ablation runs never touch it.
+- `publish_checkpoint`: stages the checkpoint under the local root as `checkpoint-slots-<hash>` or `checkpoint-<hash>`, with its `sha256sums.txt`. Its held-out losses join it once scored.
 - `ft_check_release`: a staged checkpoint's BDBV check page (`<ck>/ft-check.done`).
 - `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to `[huggingface] repo` (`finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` or no repository it only writes the folder.
 - `publish`: every saved checkpoint staged.

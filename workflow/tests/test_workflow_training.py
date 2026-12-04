@@ -214,50 +214,6 @@ def test_a_run_from_releases_waits_on_no_batches_here(
     assert not t.batches_wanted()
 
 
-def test_the_main_run_promotes_only_its_newest_saved_checkpoint(
-    tmp_path: Path,
-) -> None:
-    t = _training(tmp_path)
-    t.config = {**t.config, "live_run": "x"}
-    assert t.main_checkpoint() == []
-    assert t.promoted() == []
-    for n in (100, 200):
-        where = Path(t.train_dir("x")) / f"n{n}"
-        where.mkdir(parents=True)
-        (where / "settings.json").write_text("{}")
-    newest = f"{t.train_dir('x')}/n200/published.json"
-    assert t.main_checkpoint() == [newest]
-    assert t.main_record == f"{tmp_path}/runs/{training.MAIN_RECORD}"
-    assert t.main_record in t.published_checkpoints(None)
-    # An ablation run never promotes its checkpoints.
-    t.config = {**t.config, "live_run": "other"}
-    assert t.main_checkpoint() == []
-    assert t.main_record not in t.published_checkpoints(None)
-
-
-def test_the_main_run_promotes_its_reported_checkpoint_once_chosen(
-    tmp_path: Path,
-) -> None:
-    # Newest while it trains; its lowest held-out loss once selected
-    # (nowcastfoundation.selection).
-    import json
-
-    from nowcastfoundation import selection
-
-    t = _training(tmp_path)
-    t.config = {**t.config, "live_run": "x"}
-    train = Path(t.train_dir("x"))
-    for n, loss in ((100, 0.3), (200, 0.4)):
-        (train / f"n{n}").mkdir(parents=True)
-        (train / f"n{n}" / "settings.json").write_text(
-            json.dumps({"held_out_loss": loss})
-        )
-    assert t.main_checkpoint() == [f"{train}/n200/published.json"]
-    selection.write_selection(train, [100, 200])
-    assert t.selected("x") == 100
-    assert t.main_checkpoint() == [f"{train}/n100/published.json"]
-
-
 def test_a_run_selects_once_its_last_checkpoint_is_in_reach(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

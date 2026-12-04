@@ -30,7 +30,7 @@ in `OUT/n<N>` as the simulation runs' are (settings with its hash,
 adapter, `consumed.txt`), with the blocks it trained on in `blocks.txt`;
 the next resumes from the state kept with it (`--prev OUT/n<N>/state`).
 The workflow verifies, scores and releases them as it does the other
-runs' (`finetune-verify`, `stage`, here as `realdata-ft-<hash>`).
+runs' (`finetune-verify`, `stage`, as `checkpoint-<hash>`).
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ from nowcastfoundation.finetune import verify
 from nowcastfoundation.forecaster import (
     CHRONOS_MODEL,
     CHRONOS_REVISION,
-    REALDATA_PREFIX,
+    staged_name,
 )
 from nowcastutils import stages
 
@@ -66,7 +66,7 @@ the Sierra Leone Ebola line list's (`bdbvhub.sierra_leone_blocks`)."""
 
 TARGET_STEPS = 82040
 """The fallback for `--target-steps`: the steps of the earlier fine-tune's
-last checkpoint (`chronos-slots-66a7a630d729`, n4800). The workflow
+last checkpoint (`slots-66a7a630d729`, n4800). The workflow
 passes the `finetuned` run's own steps at its last checkpoint
 (`steps_from`) once that checkpoint exists."""
 
@@ -205,13 +205,8 @@ def checkpoint_settings(
     return settings
 
 
-def release_tag(key: str) -> str:
-    """Return a real-data checkpoint's staged name, `realdata-ft-<hash>`."""
-    return f"{REALDATA_PREFIX}-{key}"
-
-
 def stage(where: Path, root: Path | str | None = None) -> str:
-    """Stage checkpoint `where` as `realdata-ft-<hash>`; return the tag.
+    """Stage checkpoint `where` as `checkpoint-<hash>`; return the tag.
 
     As the simulation checkpoints are staged (`finetune.stream.stage`),
     with the blocks it trained on in place of the outbreaks: its
@@ -222,7 +217,7 @@ def stage(where: Path, root: Path | str | None = None) -> str:
     latest lookup never takes it.
     """
     settings = json.loads((where / "settings.json").read_text())
-    return fs.stage_as(where, release_tag(str(settings["hash"])), root)
+    return fs.stage_as(where, staged_name(str(settings["hash"])), root)
 
 
 def code_variant(bias: bool) -> str:

@@ -8,13 +8,10 @@
 # under the local root (workflow/scripts/publish_checkpoint.py,
 # `nowcastutils.endpoints`), where readers find it before any release; its
 # held-out losses join it there once scored (rules/evaluate.smk), as the
-# staged folder is the checkpoint's own; `publish_hf` uploads a verified
-# one to the Hugging Face Hub (opt-in, named by its output only); and
-# `promote_main` names the live run's reported checkpoint (its newest
-# while it trains) in the local `chronos-main` record. No rule here
-# uploads to GitHub: a run's final checkpoint and the `chronos-main`
-# record are released on purpose with `task workflow:release-checkpoint`
-# and `task workflow:release-chronos-main`
+# staged folder is the checkpoint's own; and `publish_hf` uploads a
+# verified one to the Hugging Face Hub (opt-in, named by its output
+# only). No rule here uploads to GitHub: a run's reported checkpoint is
+# released on purpose with `task workflow:release-checkpoint`
 # (workflow/scripts/release_endpoint.py).
 
 
@@ -61,31 +58,6 @@ rule publish_checkpoint:
         uv run python workflow/scripts/notify.py "checkpoint {wildcards.ck} published:" \
             "$(cat {output})" || true
         """
-
-
-rule promote_main:
-    # The live run's (the paper's `live_run`) reported checkpoint once
-    # chosen (`select_checkpoint`), else its newest staged one while it
-    # trains, named in the local `chronos-main` record, which the
-    # fine-tuned models load (`bdbvhub finetuned-checkpoint`). A change
-    # of that checkpoint changes the input, so it reruns; no other run's
-    # checkpoint reaches it.
-    input:
-        TRAINING.main_checkpoint,
-    output:
-        TRAINING.main_record,
-    log:
-        f"{TRAINING.dir}/promote-main.log",
-    priority: HANDOFF_PRIORITY
-    localrule: True
-    conda:
-        TOOLS_ENV
-    params:
-        run=config["live_run"],
-        where=lambda wc, input: Path(input[0]).parent,
-    shell:
-        "uv run python workflow/scripts/publish_checkpoint.py --main "
-        "{params.run} {params.where} {output} > {log} 2>&1"
 
 
 rule ft_check_release:

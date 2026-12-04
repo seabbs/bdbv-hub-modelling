@@ -266,7 +266,7 @@ def test_release_unit_reads_a_staged_checkpoint_first(tmp_path, monkeypatch):
     # is read in place, with its held-out losses: no release is read.
     from nowcastutils import endpoints
 
-    staged = endpoints.local_dir("chronos-ft-abc")
+    staged = endpoints.local_dir("checkpoint-abc")
     staged.mkdir(parents=True)
     (staged / "settings.json").write_text(json.dumps({"grid": "r7"}))
     (staged / "held-out.json").write_text(json.dumps({"held_out_loss": 0.1}))

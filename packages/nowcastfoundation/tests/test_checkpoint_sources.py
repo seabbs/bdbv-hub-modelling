@@ -229,18 +229,14 @@ def test_hub_errors_say_what_failed(
         fc._hub_file("org/m", "v1", "settings.json")
 
 
-def test_the_label_resolves_latest_from_the_main_release_alone(
+def test_the_label_resolves_latest_from_the_main_run_s_settings_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The checkpoint the main release names; no checksum file is read
-    # for the name.
+    # The checkpoint the main run's release holds; no checksum file is
+    # read for the name.
     monkeypatch.delenv(fc.FINETUNED_ENV, raising=False)
-    record = {
-        "run": "finetuned",
-        "spec": "slots-new",
-        "tag": "chronos-slots-new",
-    }
-    monkeypatch.setattr(fc, "main_release", lambda: record)
+    settings = {"hash": "new", "series_bias": True}
+    monkeypatch.setattr(fc, "_latest_settings", lambda: settings)
     conf = _config(tmp_path, 'source = "github"\nhash = "latest"\n')
     assert fc.latest_spec() == "slots-new"
     assert fc.finetuned_label(conf) == "slots-new"

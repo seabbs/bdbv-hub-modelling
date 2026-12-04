@@ -206,7 +206,7 @@ def _with_ft(
     )
     meta = {
         "release": release,
-        "checkpoint": "chronos-slots-66a7a630d729",
+        "checkpoint": "checkpoint-slots-66a7a630d729",
         "models": [FT, "randomwalknowcast"],
     }
     (res / "units.json").write_text(json.dumps(meta))
@@ -252,7 +252,7 @@ def test_the_page_names_the_release_and_checkpoint(tmp_path: Path) -> None:
     note = (gen / "germany-ft.md").read_text()
     # The paper's release the forecasts come from, and the checkpoint.
     assert "releases/tag/paper-germany-0123456789ab" in note
-    assert "releases/tag/chronos-slots-66a7a630d729" in note
+    assert "releases/tag/checkpoint-slots-66a7a630d729" in note
     assert "paper" in note
 
 

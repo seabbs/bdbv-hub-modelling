@@ -184,8 +184,8 @@ HASH = re.compile(r"[0-9a-f]{6,}")
 def split_label(name: str) -> tuple[str, str]:
     """Return a checkpoint name's hash and the prefix before it.
 
-    `chronos-slots-abc123`, `slots-abc123` and `abc123` give
-    (`abc123`, `chronos-slots-`), (`abc123`, `slots-`) and (`abc123`, ``).
+    `checkpoint-slots-abc123`, `slots-abc123` and `abc123` give
+    (`abc123`, `checkpoint-slots-`), (`abc123`, `slots-`) and (`abc123`, ``).
     """
     m = HASH.search(name)
     if not m or m.end() != len(name):

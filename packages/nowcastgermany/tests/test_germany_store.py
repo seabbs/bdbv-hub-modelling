@@ -120,7 +120,7 @@ def test_a_unit_with_a_held_out_date_is_refused(tmp_path: Path) -> None:
         units_forecasts(units, SPLIT, CONFIG.models)
 
 
-def _record(tmp_path: Path, tag: str = "chronos-slots-66a7a630d729") -> Path:
+def _record(tmp_path: Path, tag: str = "checkpoint-slots-66a7a630d729") -> Path:
     path = tmp_path / "finetuned" / "train" / "n4800" / "published.json"
     path.parent.mkdir(parents=True)
     path.write_text(json.dumps({"tag": tag, "hash": tag.rsplit("-", 1)[1]}))
@@ -142,7 +142,7 @@ def test_the_units_command_writes_the_development_table(
     assert (scores["origin"] < SPLIT).all()
     note = json.loads((out / NOTE).read_text())
     assert note == {
-        "checkpoint": "chronos-slots-66a7a630d729",
+        "checkpoint": "checkpoint-slots-66a7a630d729",
         "models": sorted({*REFERENCE, *CHECKPOINT}),
     }
 
@@ -184,7 +184,7 @@ def test_the_site_loads_the_published_units(tmp_path: Path) -> None:
     pd.testing.assert_frame_equal(scores, made)
     assert json.loads(note.read_text()) == {
         "release": "paper-germany-0123456789ab",
-        "checkpoint": "chronos-slots-66a7a630d729",
+        "checkpoint": "checkpoint-slots-66a7a630d729",
         "models": sorted({*REFERENCE, *CHECKPOINT}),
     }
 

@@ -90,7 +90,7 @@ def _saved(train, name, sims, steps, published=None):
     )
     if published:
         (train / name / "publish.log").write_text(
-            f"2026-11-24 {published} [train] published chronos-slots-x: "
+            f"2026-11-24 {published} [train] published checkpoint-slots-x: "
             "https://example.org\n"
         )
 
