@@ -17,8 +17,10 @@ function roll(p,k){var o=[],a=[];p.forEach(function(q){a.push(q[1]);if(a.length>
 function lticks(lo,hi){var o=[];for(var e=Math.floor(lo)-1;e<=Math.ceil(hi);e++)[1,2,3,5,7].forEach(function(m){var v=m*Math.pow(10,e),l=Math.log10(v);if(l>=lo&&l<=hi)o.push(v)});
  while(o.length>6){o=o.filter(function(v,i){return i%2==0})}return o}
 function fmtT(v){return +v.toPrecision(2)}
-// A point marker: circle (all steps), triangle (nowcast), square (forecast).
+// A point marker: circle (all steps), triangle (nowcast), square (forecast),
+// open dashed circle (partial: a checkpoint's finished shards alone).
 function mark(shape,x,y,c,t){var tt='<title>'+t+'</title>';
+ if(shape=="p")return '<circle cx="'+x+'" cy="'+y+'" r=4.5 fill="none" stroke="'+c+'" stroke-width=1.6 stroke-dasharray="2.5 1.5">'+tt+'</circle>';
  if(shape=="^")return '<path d="M'+x+','+(y-4)+'l4,7h-8z" fill="'+c+'">'+tt+'</path>';
  if(shape=="s")return '<rect x="'+(x-3)+'" y="'+(y-3)+'" width=6 height=6 fill="none" stroke="'+c+'" stroke-width=1.5>'+tt+'</rect>';
  return '<circle cx="'+x+'" cy="'+y+'" r=3.2 fill="'+c+'">'+tt+'</circle>'}
@@ -46,7 +48,9 @@ function chart(o,el){
  var mk=(D.marks||[]).filter(function(m){return m[0]<=x1}).sort(function(a,b){return a[0]-b[0]}),keep=thinLabels(mk.map(function(m){return sx(m[0])}),34);
  mk.forEach(function(m,i){h+='<line x1="'+sx(m[0])+'" x2="'+sx(m[0])+'" y1="'+T+'" y2="'+(H-B)+'" class=mark><title>'+m[1]+'</title></line>'+(keep.indexOf(i)>=0?'<text x="'+(sx(m[0])+2)+'" y="'+(T+9)+'" class=ax>'+m[1]+'</text>':'')});
  ser.forEach(function(s){var d=s.dash?' stroke-dasharray="'+s.dash+'"':"";
-  if(s.kind=="marks"){s.pts.forEach(function(q){h+=mark(s.shape,sx(q[0]),sy(q[1]),s.color,s.label+' at '+Math.round(q[0])+' simulations: '+(+q[1].toPrecision(4)))});return}
+  if(s.kind=="marks"){s.pts.forEach(function(q){h+=mark(s.shape,sx(q[0]),sy(q[1]),s.color,s.label+' at '+Math.round(q[0])+' simulations: '+(+q[1].toPrecision(4))+(q[2]?' ('+q[2]+')':''));
+   // A partial point names its share done beside it.
+   if(q[3])h+='<text x="'+sx(q[0])+'" y="'+(sy(q[1])-8)+'" text-anchor=middle class=ax>'+q[3]+'</text>'});return}
   if(s.kind=="dots")s.pts.forEach(function(q){h+='<circle cx="'+sx(q[0])+'" cy="'+sy(q[1])+'" r=1.5 fill="'+s.color+'" opacity=".18" />'});
   else{splitGaps(s.pts).forEach(function(run){var pl=run.map(function(q){return sx(q[0])+","+sy(q[1])}).join(" ");
    h+='<polyline points="'+pl+'" fill=none stroke="'+s.color+'" stroke-width=2'+d+(s.kind=="faint"?' opacity=".4"':'')+' />'});
@@ -76,9 +80,16 @@ function draw(){
    if(rel)f=scaled(f,mode=="start"?z:bz);if(!f.length)return;
    held.push({label:r.label+" "+lab,color:colour,pts:f,kind:"line",dash:dash,key:key});
    held.push({label:r.label+" "+lab,color:colour,pts:f,kind:"marks",shape:shape,key:key})}
+  // A checkpoint whose shards are not all done: its finished shards'
+  // loss, apart from the line, relative to step 0 on the same blocks
+  // (none where step 0 has not those blocks).
+  function part(lab,colour,key){
+   var p=(r.ck_partial||[]).map(function(c){var v=c[key],z=(c.start||{})[key];if(rel)v=z?v/z:null;
+    return v==null?null:[c.x,v,c.label+(rel?', relative to step 0 on the same blocks':''),c.short]}).filter(Boolean);
+   if(p.length)held.push({label:r.label+" "+lab+", partial",color:colour,pts:p,kind:"marks",shape:"p",partial:true})}
   var dash=STY[i%4];
-  if(LT=="total")add("all steps",r.color,dash,r.full0,r.bfull,r.ck,"o");
-  else if(LT=="nowcast"||LT=="forecast")add(LT+" steps",r.color,dash,(r.parts0||{})[LT],(r.bparts0||{})[LT],(r.ck_parts||{})[LT],"o");
+  if(LT=="total"){add("all steps",r.color,dash,r.full0,r.bfull,r.ck,"o");part("all steps",r.color,"loss")}
+  else if(LT=="nowcast"||LT=="forecast"){add(LT+" steps",r.color,dash,(r.parts0||{})[LT],(r.bparts0||{})[LT],(r.ck_parts||{})[LT],"o");part(LT+" steps",r.color,LT)}
   else if(LT=="layout")SRCS.forEach(function(s){add(s,SRC[s],dash,(r.src0||{})[s],(r.bsrc||{})[s],(r.ck_src||{})[s],"o",s);if(held.some(function(h){return h.key==s})&&byRuns.indexOf(r)<0)byRuns.push(r)});
   else LVLS.forEach(function(l){add(l,LVL[l],dash,(r.lvl0||{})[l],(r.blvl0||{})[l],(r.ck_lvl||{})[l],"o",l);if(held.some(function(h){return h.key==l})&&byRuns.indexOf(r)<0)byRuns.push(r)})});
  // Run colours are in the shared selector at the top; each legend names
@@ -88,7 +99,8 @@ function draw(){
  var keyed=LT=="layout"?SRCS.map(function(s){return [s,SRC[s]]}):LT=="level"?LVLS.map(function(l){return [l,LVL[l]]}):[];
  var heldLeg=keyed.filter(function(k){return has(function(h){return h.key==k[0]})}).map(function(k){return '<span><i style="background:'+k[1]+'"></i>'+k[0]+'</span>'}).join("")
   +(keyed.length?byRuns.map(function(r){return '<span>'+sw("var(--fg)",STY[D.runs.indexOf(r)%4])+' '+r.label+'</span>'}).join(""):"")
-  +(held.length?'<span>'+msw("o")+' step 0 and each checkpoint</span>':"");
+  +(held.length?'<span>'+msw("o")+' step 0 and each checkpoint</span>':"")
+  +(has(function(h){return h.partial})?'<span>'+msw("p")+' partial: the finished shards\' blocks alone (shards done / all)</span>':"");
  var trLeg=(runs.some(function(r){return r.live})?'<span><svg width=12 height=10><circle cx=6 cy=5 r=1.8 fill="var(--fg)" opacity=".3"/></svg> logged values (live run)</span>':"")+'<span>'+sw("var(--fg)","")+' rolling mean of 20</span>';
  var ttl="Validation loss on the full held-out set, "+{total:"all steps",nowcast:"nowcast steps",forecast:"forecast steps",layout:"by layout",level:"by level"}[LT];
  cards([{title:"Training loss"+suf,info:"train",series:tr,xmax:xmax,hl:hl,leg:trLeg},{title:ttl+suf,info:"held",series:held,xmax:xmax,hl:hl,leg:heldLeg}]);

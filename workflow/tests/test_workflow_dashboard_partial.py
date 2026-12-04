@@ -10,7 +10,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-
 from flowlib.dashboard import partial
 
 
@@ -220,12 +219,11 @@ def test_a_checkpoint_in_the_joined_table_is_not_partial(tmp_path):
     (run / partial.VALIDATION_SCORES).write_text(
         "run,checkpoint,outbreaks\nr,n200,200\n"
     )
-    assert partial.validation(run, "r", 8, score=lambda p: None) == []
+    assert partial.validation(run, "r", 8, score=lambda _: None) == []
 
 
 def _release(folder: Path, release: str, model: str = "foundation") -> None:
     from bdbvhub.devunit import round_of
-
     from nowcasteval.nowcast import ReleaseForecasts
 
     samples = pd.DataFrame(
@@ -264,7 +262,6 @@ def _truth(path: Path, release: str, value: float = 12.0) -> None:
 
 def test_an_ebola_release_gives_the_units_rows(tmp_path):
     from bdbvhub.devunit import unit_rows
-
     from nowcasteval.nowcast import ReleaseForecasts
 
     release = tmp_path / "releases" / "2025-10-01"

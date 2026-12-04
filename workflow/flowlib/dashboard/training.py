@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from ..evaluations import merged_history
+from . import partial
 from .logs import CACHE, _checkpoint_dirs, _size, prefixes
 from .runs import Run
 
@@ -331,6 +332,7 @@ def loss_run(
     sims: Callable[[float], float],
     base: Mapping[str, Any] | None,
     colour: str,
+    shards: int | None = None,
 ) -> dict[str, Any]:
     """Return one run's loss plot data, against simulations trained.
 
@@ -342,6 +344,11 @@ def loss_run(
     checkpoints are at their own simulations. `base` is the step-0
     references (`full0`, `src0`) of the run that stands for base
     Chronos-2, or None for the run's own.
+
+    A checkpoint with no joined held-out loss yet has its finished
+    shards' (`partial.heldout`, of `shards`) in `ck_partial`: its loss
+    and parts over the blocks they scored, step 0's over the same
+    blocks (`start`, or None) and the share done (`label`).
     """
     hist = history(run)
     h0 = next(
@@ -392,6 +399,20 @@ def loss_run(
                 out.setdefault(k, []).append([at(nm, s), round(float(v), 5)])
         return out
 
+    def partial_point(nm: str, s: Mapping[str, Any]) -> dict | None:
+        if s.get("held_out_loss") or run.folder is None:
+            return None
+        got = partial.heldout(Path(run.folder) / "train", nm, shards or 0)
+        if got is None:
+            return None
+        return {
+            "name": nm,
+            "x": at(nm, s),
+            **{k: got[k] for k in ("loss", *PARTS, "start")},
+            "label": f"{got['progress'].label()}, {got['blocks']} blocks",
+            "short": f"{len(got['progress'].done)}/{got['progress'].total}",
+        }
+
     base = base or {
         "full0": full0,
         "src0": src0,
@@ -411,6 +432,9 @@ def loss_run(
             [at(nm, s), s["held_out_loss"]]
             for nm, s, _ in checkpoints
             if s.get("held_out_loss")
+        ],
+        "ck_partial": [
+            p for nm, s, _ in checkpoints if (p := partial_point(nm, s))
         ],
         "ck_parts": {
             p: [

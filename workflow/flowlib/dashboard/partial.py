@@ -97,9 +97,7 @@ def shard_counts(
     return out
 
 
-def stamps(
-    folder: Path, name: str, total: int, joined: Path
-) -> Progress:
+def stamps(folder: Path, name: str, total: int, joined: Path) -> Progress:
     """Return the shards of `name` whose stamps `<name>-<k>.done` exist.
 
     `joined` is the joined result: once it exists, the shards are done.
@@ -110,9 +108,7 @@ def stamps(
     return Progress(done, total, joined.exists())
 
 
-def unit_progress(
-    scores: Path, unit: str, name: str, total: int
-) -> Progress:
+def unit_progress(scores: Path, unit: str, name: str, total: int) -> Progress:
     """Return a run checkpoint's nowcast unit's shards.
 
     `scores` is the run's `scores/`; a shard's stamp is in the unit's
@@ -263,11 +259,18 @@ def observations(forecasts: Path) -> Path:
     return Path(f"{_stem(forecasts)}-observations.csv")
 
 
+_SAME: dict[tuple[str, str, int, int], bool] = {}
+
+
 def _same(a: Path, b: Path) -> bool:
+    """Return whether two files hold the same bytes, kept while unchanged."""
     try:
-        return a.read_bytes() == b.read_bytes()
+        key = (str(a), str(b), a.stat().st_mtime_ns, b.stat().st_mtime_ns)
+        if key not in _SAME:
+            _SAME[key] = a.read_bytes() == b.read_bytes()
     except OSError:
         return False
+    return _SAME[key]
 
 
 def zero_shot_shard(run_folder: Path, shard: Path) -> Path | None:
@@ -346,9 +349,7 @@ def validation(
     in_table = _table_checkpoints(run_folder)
     out = []
     train = run_folder / "train"
-    for where in sorted(
-        train.glob("n*"), key=lambda p: int(p.name[1:] or 0)
-    ):
+    for where in sorted(train.glob("n*"), key=lambda p: int(p.name[1:] or 0)):
         name = where.name
         if name in in_table or not name[1:].isdigit():
             continue

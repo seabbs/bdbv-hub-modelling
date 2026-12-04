@@ -4,10 +4,9 @@ import json
 import pickle
 
 import numpy as np
+from flowlib.dashboard import nowcasts, page, runs, training
 from test_workflow_dashboard_nowcasts import PAGE, _quantiles, _setup
 from test_workflow_dashboard_partial import _release, _truth
-
-from flowlib.dashboard import nowcasts, page, runs, training
 
 HASH = "abc123def456"
 
@@ -115,7 +114,9 @@ def test_a_partial_held_out_loss_is_drawn_apart_with_its_share(tmp_path):
     (train / "history.json").write_text(
         json.dumps([{"step": 0, "held_out_loss": 0.5}])
     )
-    _shard(train / "n200" / "held-out-shards" / "1.pkl", 1, 8, {3: _entry([1, 1])})
+    _shard(
+        train / "n200" / "held-out-shards" / "1.pkl", 1, 8, {3: _entry([1, 1])}
+    )
     _shard(
         train / "evals" / "step-0000000-shards" / "1.pkl",
         1,
@@ -143,7 +144,9 @@ def test_a_partial_held_out_loss_is_drawn_apart_with_its_share(tmp_path):
 def test_the_checkpoint_table_shows_a_partial_loss_as_partial(tmp_path):
     run = _run(tmp_path, n=200)
     train = run / "train"
-    _shard(train / "n200" / "held-out-shards" / "0.pkl", 0, 8, {0: _entry([3, 3])})
+    _shard(
+        train / "n200" / "held-out-shards" / "0.pkl", 0, 8, {0: _entry([3, 3])}
+    )
     r = runs.make_run("finetuned", str(run), live=True)
     cks = [("n200", {"n_outbreaks": 200, "hash": HASH}, None)]
     info = training.loss_run(r, [], cks, lambda s: s, None, "#000", shards=8)
@@ -173,7 +176,7 @@ def test_the_validation_table_lists_partial_checkpoints(tmp_path, monkeypatch):
     monkeypatch.setattr(
         page.partial,
         "validation",
-        lambda folder, name, total: [("n200", progress, rows)],
+        lambda *_: [("n200", progress, rows)],
     )
     r = runs.make_run("finetuned", str(run), live=True)
     html = page.validation_table([r], {"validation": 8})
