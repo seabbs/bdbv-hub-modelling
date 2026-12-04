@@ -28,7 +28,8 @@ wildcard_constraints:
 
 
 checkpoint release_list:
-    # Lists the releases to score; `task workflow:score` reruns it.
+    # Lists the releases and the staged checkpoints to score
+    # (flowlib.releases); `task workflow:score` reruns it.
     output:
         f"{CACHE}/releases.json",
     log:

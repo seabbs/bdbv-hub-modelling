@@ -459,9 +459,9 @@ Each unit caches one file per date and resumes from it.
 
 <details><summary>Rules</summary>
 
-- `release_list`: the repository's releases, over plain HTTPS with no login (`flowlib.releases`), the only rule that reads the network.
+- `release_list`: the repository's releases, over plain HTTPS with no login (`flowlib.releases`), the only rule that reads the network, and the checkpoints staged under the local root.
   `task workflow:score` and each tick run it first, in a run of its own.
-  The checkpoints scored come from `published_from`, or `score.labels`.
+  The checkpoints scored are those staged (`checkpoint-<spec>`) and the one the main run's release (`checkpoint-<run>`) holds, from `published_from`, or `score.labels`.
 - `score_germany`, `score_release`: the `nowcastgermany.checkpoint` units for each checkpoint and the references, newest first.
 - `score_run_germany`: a run's own saved checkpoint `n<N>`, with no release, cached in `<ROOT>/runs/<run>/scores/`.
 - `run_scores`: every trained run's checkpoints and report. `score` includes it.

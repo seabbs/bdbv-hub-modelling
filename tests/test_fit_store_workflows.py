@@ -132,3 +132,50 @@ def test_a_round_s_release_keeps_the_fits_it_forecast_from() -> None:
     for job in ("baseline", "chronos"):
         (gate,) = _uploads(submit[job])
         assert "/fits" in gate["path"], job
+
+
+def test_the_fine_tuned_models_fits_cache_their_checkpoint() -> None:
+    # By the plan's mark, from the models' config, not a name suffix.
+    steps = _workflow("fit-store.yml")["jobs"]["fit-current"]["steps"]
+    (step,) = [
+        s for s in steps if s.get("name") == "Cache the fine-tuned checkpoints"
+    ]
+    assert step["if"] == "matrix.finetuned"
+    assert step["with"]["key"] == (
+        "finetuned-checkpoint-${{ needs.plan.outputs.chronos_ft }}"
+    )
+
+
+def test_the_plan_marks_the_fits_of_every_fine_tuned_model() -> None:
+    import json
+    import re
+    import shutil
+    import subprocess
+
+    from nowcasteval.labels import FINETUNED
+
+    plan = _runs(_workflow("fit-store.yml")["jobs"]["plan"])
+    assert "from nowcasteval.labels import FINETUNED" in plan
+    jq = shutil.which("jq")
+    if jq is None:
+        pytest.skip("needs jq")
+    (mark,) = re.findall(r"'(\.include \|= map\(\.finetuned = .*?)'", plan)
+    tuned = [*FINETUNED, "foundation_real"]
+    models = [*tuned, "foundation_zeroshot", "renewal"]
+    matrix = {"include": [{"model": m, "origin": "o"} for m in models]}
+    done = subprocess.run(
+        [jq, "-c", "--argjson", "f", json.dumps(tuned), mark],
+        input=json.dumps(matrix),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rows = json.loads(done.stdout)["include"]
+    assert {r["model"]: r["finetuned"] for r in rows} == {
+        m: m in tuned for m in models
+    }
+    assert set(FINETUNED) == {
+        "foundation",
+        "foundation_complete",
+        "foundation_baselinenowcast",
+    }

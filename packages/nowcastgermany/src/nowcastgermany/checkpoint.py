@@ -47,7 +47,6 @@ import dataclasses
 import gc
 import json
 import os
-import subprocess
 import sys
 import time
 import tomllib
@@ -847,32 +846,44 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
 def release_unit(cache: Path, label: str) -> None:
     """Write a checkpoint's settings.json, with its held-out sidecar if any.
 
-    From the checkpoint staged under the local root first, else its
-    release, as the output source says (`nowcastutils.endpoints`).
+    From the checkpoint staged under the local root first, else from the
+    release that holds it (`nowcastgermany.store.holding_release`), as
+    the output source says (`nowcastutils.endpoints`).
+
+    Raises
+    ------
+    FileNotFoundError
+        If the checkpoint is neither staged nor held by a release.
     """
-    from nowcastfoundation.forecaster import staged_name
+    from nowcastfoundation.forecaster import latest_release, staged_name
+    from nowcastgermany import store
 
     root = cache / "heldout"
     root.mkdir(parents=True, exist_ok=True)
-    tag_ = staged_name(label)
     out = root / f"{label}.json"
-
-    def download(tag: str, asset: str, dest: Path) -> Path:
-        return endpoints.gh_download(subprocess.run, REPO, tag, asset, dest)
-
-    settings = json.loads(
-        endpoints.resolve(tag_, "settings.json", download).read_text()
-    )
-    staged = endpoints.local_dir(tag_)
-    if endpoints.reads_local((staged / "settings.json").is_file()):
-        names = {p.name for p in staged.iterdir()}
+    staged = endpoints.local_dir(staged_name(label))
+    if endpoints.reads_local(
+        (staged / "settings.json").is_file(),
+        f"The checkpoint {label} is not staged under the local root "
+        f"{endpoints.local_root()}",
+    ):
+        settings = json.loads((staged / "settings.json").read_text())
+        held = staged / SIDECAR
+        sidecar = json.loads(held.read_text()) if held.is_file() else None
     else:
-        names = endpoints.gh_assets(subprocess.run, REPO, tag_)
-    # Offloaded checkpoints keep their held-out losses in a sidecar.
-    if SIDECAR in names:
-        sidecar = json.loads(
-            endpoints.resolve(tag_, SIDECAR, download).read_text()
-        )
+        tag = store.holding_release(label)
+        if tag is None:
+            raise FileNotFoundError(
+                f"The checkpoint {label} is not staged under the local root "
+                f"{endpoints.local_root()}, and no release holds it: not the "
+                f"main run's, {latest_release()}."
+            )
+        settings = store.release_file(tag, "settings.json")
+        if settings is None:
+            raise FileNotFoundError(f"The release {tag} has no settings.json.")
+        # Offloaded checkpoints keep their held-out losses in a sidecar.
+        sidecar = store.release_file(tag, SIDECAR)
+    if sidecar is not None:
         settings = with_sidecar(settings, sidecar)
     out.write_text(json.dumps(settings, indent=1))
 

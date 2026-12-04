@@ -210,55 +210,66 @@ def test_the_cli_names_its_units():
         ck.main(["nope", "cache"])
 
 
-def test_release_unit_writes_settings_only(tmp_path, monkeypatch):
-    def fake(cmd, **_kw):
-        class Out:
-            stdout = json.dumps({"name": "n", "body": "b"})
-            returncode = 0
+MAIN = "checkpoint-finetuned"
 
-        if "download" in cmd:
-            out = cmd[cmd.index("-O") + 1]
-            Path(out).write_text(json.dumps({"grid": "r5"}))
-        return Out()
 
-    monkeypatch.setattr(ck.subprocess, "run", fake)
-    ck.release_unit(tmp_path, "abc")
-    assert json.loads((tmp_path / "heldout" / "abc.json").read_text()) == {
-        "grid": "r5"
-    }
-    # Release text is not read: settings.json holds what the tables use.
-    assert not (tmp_path / "heldout" / "abc-release.json").exists()
+def _releases(monkeypatch, assets):
+    """Serve release assets from `assets`, by (tag, name); record reads."""
+    from nowcastgermany import store
+
+    reads = []
+
+    def read(tag, name):
+        reads.append((tag, name))
+        return assets.get((tag, name))
+
+    monkeypatch.setattr(store, "release_file", read)
+    return reads
+
+
+def test_release_unit_reads_the_main_run_s_release_that_holds_it(
+    tmp_path, monkeypatch
+):
+    settings = {"hash": "abc", "series_bias": True, "grid": "r5"}
+    reads = _releases(monkeypatch, {(MAIN, "settings.json"): settings})
+    ck.release_unit(tmp_path, "slots-abc")
+    got = json.loads((tmp_path / "heldout" / "slots-abc.json").read_text())
+    assert got == settings
+    # Only the release that holds it is read, never a staged name.
+    assert {tag for tag, _ in reads} == {MAIN}
 
 
 def test_release_unit_merges_an_offloaded_release_s_held_out_losses(
     tmp_path, monkeypatch
 ):
-    def fake(cmd, **_kw):
-        class Out:
-            stdout = json.dumps(
-                {
-                    "name": "n",
-                    "body": "b",
-                    "assets": [{"name": "held-out.json"}],
-                }
-            )
-            returncode = 0
-
-        if "download" in cmd:
-            out = cmd[cmd.index("-O") + 1]
-            pattern = cmd[cmd.index("-p") + 1]
-            data = (
-                {"grid": "r6"}
-                if pattern == "settings.json"
-                else {"held_out_loss": 0.2, "grid": "x"}
-            )
-            Path(out).write_text(json.dumps(data))
-        return Out()
-
-    monkeypatch.setattr(ck.subprocess, "run", fake)
+    _releases(
+        monkeypatch,
+        {
+            (MAIN, "settings.json"): {"hash": "abc", "grid": "r6"},
+            (MAIN, "held-out.json"): {"held_out_loss": 0.2, "grid": "x"},
+        },
+    )
     ck.release_unit(tmp_path, "abc")
     got = json.loads((tmp_path / "heldout" / "abc.json").read_text())
-    assert got == {"grid": "r6", "held_out_loss": 0.2}
+    assert got == {"hash": "abc", "grid": "r6", "held_out_loss": 0.2}
+
+
+def test_release_unit_fails_for_a_checkpoint_no_release_holds(
+    tmp_path, monkeypatch
+):
+    reads = _releases(monkeypatch, {(MAIN, "settings.json"): {"hash": "other"}})
+    with pytest.raises(FileNotFoundError, match="abc"):
+        ck.release_unit(tmp_path, "abc")
+    assert {tag for tag, _ in reads} == {MAIN}
+
+
+def test_release_unit_reads_a_named_release(tmp_path, monkeypatch):
+    # A hub round's release names the checkpoint it holds.
+    tag = "foundation-hub-submission-2026-12-05"
+    _releases(monkeypatch, {(tag, "settings.json"): {"grid": "r8"}})
+    ck.release_unit(tmp_path, tag)
+    got = json.loads((tmp_path / "heldout" / f"{tag}.json").read_text())
+    assert got == {"grid": "r8"}
 
 
 def test_release_unit_reads_a_staged_checkpoint_first(tmp_path, monkeypatch):
@@ -271,13 +282,11 @@ def test_release_unit_reads_a_staged_checkpoint_first(tmp_path, monkeypatch):
     (staged / "settings.json").write_text(json.dumps({"grid": "r7"}))
     (staged / "held-out.json").write_text(json.dumps({"held_out_loss": 0.1}))
 
-    def fake(cmd, **_kw):
-        raise AssertionError(cmd)
-
-    monkeypatch.setattr(ck.subprocess, "run", fake)
+    reads = _releases(monkeypatch, {})
     ck.release_unit(tmp_path, "abc")
     got = json.loads((tmp_path / "heldout" / "abc.json").read_text())
     assert got == {"grid": "r7", "held_out_loss": 0.1}
+    assert reads == []
 
 
 def test_cached_draws_keep_the_7day_target(tmp_path):

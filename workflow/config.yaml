@@ -278,11 +278,11 @@ forecast:
 
 score:
   # Checkpoints to score, as labels (`<hash>`, `slots-<hash>`); null takes
-  # every checkpoint released from `published_from` (rule release_list).
-  # Only checkpoints of the current run, released after this time, are
-  # scored. Earlier checkpoints' cached rows stay in the tables. Set after
-  # the runs were renamed and the release layer joined the recipe, so no
-  # checkpoint of the old runs is scored.
+  # every checkpoint staged under the local root (`checkpoint-<spec>`) and
+  # the one the main run's release (`checkpoint-<run>`) holds, from
+  # `published_from` (rule release_list). Only checkpoints of the current
+  # runs, staged or released after this time, are scored. Earlier
+  # checkpoints' cached rows stay in the tables.
   labels: null
   published_from: "2026-11-28T00:00:00Z"
   # Checkpoints left out, by label.
