@@ -805,6 +805,72 @@ def sims_sha256(sim_dir: Path, ids: Sequence[str]) -> dict[str, str]:
     return {name: ft._sha256(Path(sim_dir) / name) for name in names}
 
 
+_POOLS: list[ProcessPoolExecutor] = []
+"""The trainer's cutting pools, stopped if it fails (`main`)."""
+
+
+def _init_cut_worker(parent: int, initargs: tuple[Any, ...]) -> None:
+    # A trainer killed for its memory would otherwise leave its workers
+    # waiting for tasks with its log pipe open, so the job's shell, and
+    # the job, never end.
+    from nowcastutils.workers import watch_parent
+
+    watch_parent(parent)
+    if initargs:
+        init_worker(*initargs)
+
+
+def cut_pool(
+    workers: int, initargs: tuple[Any, ...] = ()
+) -> ProcessPoolExecutor:
+    """Return a pool of cutting workers that end with the trainer.
+
+    Each worker runs `init_worker(*initargs)` (if given) and exits when
+    the trainer does (`nowcastutils.workers.watch_parent`); `stop_pools`
+    stops them at once.
+    """
+    pool = ProcessPoolExecutor(
+        workers,
+        mp_context=multiprocessing.get_context("spawn"),
+        initializer=_init_cut_worker,
+        initargs=(os.getpid(), initargs),
+    )
+    _POOLS.append(pool)
+    return pool
+
+
+def stop_pools() -> None:
+    """Stop every cutting pool now, its queued and running cuts too.
+
+    Without this a trainer that fails waits, as it exits, for every cut
+    still queued: hours with the GPU held and idle.
+    """
+    while _POOLS:
+        pool = _POOLS.pop()
+        procs = list((getattr(pool, "_processes", None) or {}).values())
+        pool.shutdown(wait=False, cancel_futures=True)
+        for proc in procs:
+            if proc.is_alive():
+                proc.terminate()
+        for proc in procs:
+            proc.join(timeout=10)
+            if proc.is_alive():
+                proc.kill()
+
+
+def main(root: Path | None = None) -> None:
+    """Train on the chunks as they are simulated (`_main`).
+
+    If training fails, the cutting workers are stopped first, so the
+    trainer exits at once with the error.
+    """
+    try:
+        _main(root)
+    except BaseException:
+        stop_pools()
+        raise
+
+
 def init_worker(
     max_series: int,
     sources: tuple[str, ...],
@@ -3014,7 +3080,7 @@ def check_cadence(eval_every: int, by_source_every: int) -> None:
         )
 
 
-def main(root: Path | None = None) -> None:
+def _main(root: Path | None = None) -> None:
     """Train on the chunks as they are simulated.
 
     `root` is the checkout the trainer is launched from
@@ -3098,11 +3164,9 @@ def main(root: Path | None = None) -> None:
         time.sleep(POLL)
     held = held[: args.holdout]
     (out / "outbreaks-held-out.txt").write_text("\n".join(held) + "\n")
-    pool = ProcessPoolExecutor(
+    pool = cut_pool(
         args.cut_workers,
-        mp_context=multiprocessing.get_context("spawn"),
-        initializer=init_worker,
-        initargs=(
+        (
             ft.MAX_SERIES,
             ft.SOURCES,
             ft.UNIVARIATE_SHARE,

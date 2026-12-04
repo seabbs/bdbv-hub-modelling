@@ -54,9 +54,10 @@ rule simulate_batch:
     # (2.7 to 5.4 GB on archie), so more slots never start more batches
     # than fit beside the trainer and scoring. A batch uses about 1.25
     # cores (JAX's own threads beside its one). Kept free for each slot
-    # while batches are wanted (flowlib.machine.other_mem).
+    # while batches are wanted (flowlib.machine.other_mem). On a cluster,
+    # its measured peak with a margin (flowlib.memory.cluster_mb).
     resources:
-        mem_mb=machine.BATCH_MB,
+        mem_mb=cluster_mb("simulate_batch") or machine.BATCH_MB,
         other_mem_mb=0,
         sim_slots=1,
     params:

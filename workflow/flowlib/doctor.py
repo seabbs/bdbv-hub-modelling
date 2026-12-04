@@ -12,9 +12,10 @@ would fail late on a node:
 - the uv environment matches uv.lock;
 - Chronos-2 is in the Hugging Face cache every job reads
   (`machine.hf_home`), and a cluster's shell runs jobs offline;
-- the hub's data is under ROOT, or GitHub answers here;
+- the hub's data is under ROOT, or GitHub answers here over git;
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
-  Slurm lists it with GPUs, and each job's runtime and memory fit;
+  Slurm lists it with GPUs, each job's runtime and memory fit, and the
+  run's jobs and share keep under your Slurm limits;
 - no GitHub token sits where jobs or other users can read it;
 - the dashboards' state can be written and their port is free here.
 
@@ -40,7 +41,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import codestate, hubdata, localconfig, machine
+from flowlib import codestate, hubdata, localconfig, machine, memory
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 CHECKOUT = Path(__file__).parents[2]
@@ -235,39 +236,31 @@ def check_offline_env(
 
 
 def check_hub_data(
-    cfg: Mapping[str, str], left: Callable[[], int] | None = None
+    cfg: Mapping[str, str], reach: Callable[[], str | None] | None = None
 ) -> Check:
-    """Check the hub's data is under ROOT, or GitHub answers here."""
+    """Check the hub's data is under ROOT, or GitHub answers here over git.
+
+    The fetch reads no GitHub API (`flowlib.hubdata`), so it needs no
+    token and is not held by the API's hourly limit.
+    """
     target = Path(cfg["ROOT"]).expanduser() / "hub" / "data" / "target.csv"
     if target.is_file():
         return Check("hub data", OK, f"{target}")
-    if left is None:
-        token = os.environ.get("GITHUB_TOKEN") or _gh_token()
-
-        def left() -> int:
-            return hubdata.reads_left(token)
-
-    try:
-        n = left()
-    except OSError as err:
+    problem = (reach or hubdata.reachable)()
+    if problem is not None:
         return Check(
             "hub data",
             FAIL,
-            f"not under ROOT, and GitHub does not answer here ({err})",
+            f"not under ROOT, and GitHub does not answer here over git "
+            f"({problem})",
             "run the workflow once where there is internet, or copy "
             "<ROOT>/hub from a machine that has it",
         )
-    if n < hubdata.READS_NEEDED:
-        return Check(
-            "hub data",
-            FAIL,
-            f"not under ROOT, and GitHub allows {n} more reads this hour; "
-            f"a fetch takes about {hubdata.READS_NEEDED}",
-            "wait an hour, or export GITHUB_TOKEN (any GitHub token; no "
-            "scope is needed)",
-        )
     return Check(
-        "hub data", OK, f"fetched here at the start ({n} GitHub reads left)"
+        "hub data",
+        OK,
+        "fetched here at the start, over git and GitHub's raw files (no "
+        "API reads, no token needed)",
     )
 
 
@@ -376,6 +369,156 @@ def check_partitions(
                 )
             )
     return out
+
+
+def profile_jobs(profile: Path = PROFILE) -> int:
+    """Return the slurm profile's `jobs`: the most held in flight."""
+    for line in profile.read_text().splitlines():
+        if line.startswith("jobs:"):
+            return int(line.split(":", 1)[1].split("#")[0])
+    raise ValueError(f"{profile} sets no jobs")
+
+
+def _tres(text: str) -> dict[str, int]:
+    """Return the cores and GPUs of a TRES list (`cpu=64,gres/gpu=2`)."""
+    out = {}
+    for item in text.split(","):
+        key, _, value = item.partition("=")
+        name = {"cpu": "cpu", "gres/gpu": "gpu"}.get(key)
+        if name and value.isdigit():
+            out[name] = int(value)
+    return out
+
+
+def _least(found: dict[str, int], key: str, value: str) -> None:
+    if value.strip().isdigit():
+        n = int(value)
+        found[key] = min(found.get(key, n), n)
+
+
+def slurm_limits(
+    user: str | None = None,
+    account: str | None = None,
+    run: Callable[..., Any] = subprocess.run,
+) -> dict[str, int] | None:
+    """Return the user's Slurm limits, or None where they cannot be read.
+
+    From the user's associations (`sacctmgr show assoc`, the run's
+    account's only if `account` is given) and their QOS: the least
+    `MaxJobs` (running at once), `MaxSubmit` (queued and running), and
+    the cores and GPUs (`cpu`, `gpu`) the association's `GrpTRES` allows.
+    """
+    user = user or os.environ.get("USER") or ""
+    try:
+        got = run(
+            [
+                "sacctmgr", "show", "assoc", f"user={user}",
+                "format=Account,User,MaxJobs,MaxSubmit,GrpTRES,QOS",
+                "-P", "-n",
+            ],
+            capture_output=True, text=True, timeout=30,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if got.returncode or not got.stdout.strip():
+        return None
+    found: dict[str, int] = {}
+    qos: set[str] = set()
+    for line in got.stdout.splitlines():
+        fields = line.split("|")
+        if len(fields) < 6 or (account and fields[0] != account):
+            continue
+        _least(found, "MaxJobs", fields[2])
+        _least(found, "MaxSubmit", fields[3])
+        for key, n in _tres(fields[4]).items():
+            found[key] = min(found.get(key, n), n)
+        qos |= {q for q in fields[5].split(",") if q}
+    if qos:
+        try:
+            got = run(
+                [
+                    "sacctmgr", "show", "qos", ",".join(sorted(qos)),
+                    "format=Name,MaxJobsPU,MaxSubmitPU,MaxTRESPU",
+                    "-P", "-n",
+                ],
+                capture_output=True, text=True, timeout=30,
+            )  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired):
+            got = None
+        for line in (
+            got.stdout if got and not got.returncode else ""
+        ).splitlines():
+            fields = line.split("|")
+            if len(fields) < 3:
+                continue
+            _least(found, "MaxJobs", fields[1])
+            _least(found, "MaxSubmit", fields[2])
+            if len(fields) > 3:
+                for key, n in _tres(fields[3]).items():
+                    found[key] = min(found.get(key, n), n)
+    return found
+
+
+def check_job_limits(
+    cfg: Mapping[str, str], jobs: int, limits: Mapping[str, int] | None
+) -> Check:
+    """Check the run's jobs and share keep under the user's Slurm limits.
+
+    `jobs` is the most the run holds in flight (`SLURM_JOBS`, else the
+    profile's). The controller is a Slurm job of its own, so it counts
+    against a submit limit beside them.
+    """
+    from flowlib import compute
+
+    name = "job limits"
+    if limits is None:
+        return Check(
+            name,
+            OK,
+            f"{jobs} jobs at once; your limits could not be read here "
+            "(sacctmgr show assoc), so check them with the site",
+        )
+    problems, fixes = [], []
+    submit = limits.get("MaxSubmit")
+    running = limits.get("MaxJobs")
+    if submit is not None and jobs + 1 > submit:
+        problems.append(
+            f"{jobs} jobs and the controller job are more than the "
+            f"{submit} you may have queued or running (MaxSubmit)"
+        )
+        fixes.append(f"SLURM_JOBS={max(1, submit - 1)}")
+    if running is not None and jobs > running and submit is None:
+        problems.append(
+            f"{jobs} jobs are more than the {running} you may run at once "
+            "(MaxJobs); the rest wait in the queue"
+        )
+        fixes.append(f"SLURM_JOBS={running}")
+    cores, gpus = compute.share(cfg)
+    if limits.get("cpu") is not None and cores > limits["cpu"]:
+        problems.append(
+            f"the run's share holds {cores} cores, more than the "
+            f"{limits['cpu']} your group may use (GrpTRES)"
+        )
+        fixes.append(f"MAX_CORES={limits['cpu']}")
+    if limits.get("gpu") is not None and gpus > limits["gpu"]:
+        problems.append(
+            f"the run's share holds {gpus} GPUs, more than the "
+            f"{limits['gpu']} your group may use (GrpTRES)"
+        )
+        fixes.append(f"MAX_GPUS={limits['gpu']}")
+    shown = ", ".join(f"{k} {v}" for k, v in sorted(limits.items()))
+    if problems:
+        return Check(
+            name,
+            WARN,
+            "; ".join(problems) + f" (your limits: {shown or 'none'})",
+            f"set {' and '.join(fixes)} in config/local.env",
+        )
+    return Check(
+        name,
+        OK,
+        f"{jobs} jobs at once, within your limits ({shown or 'none set'})",
+    )
 
 
 TOKENS = ("GH_TOKEN", "GITHUB_TOKEN")
@@ -500,6 +643,27 @@ def grid_file(config: Path = CONFIG) -> str:
     raise ValueError(f"{config} names no simulate.grid_file")
 
 
+def cluster_requests(
+    profile: Mapping[str, Any],
+) -> dict[str, dict[str, str]]:
+    """Return each rule's runtime and memory requests on the cluster.
+
+    The slurm profile's `set-resources` by rule, with each measured
+    rule's memory (`memory.cluster_mb`, at its `set-threads`) where the
+    profile sets none: what its jobs ask for at least.
+    """
+    out: dict[str, dict[str, str]] = {}
+    for line in profile.get("set-resources", []):
+        rule, value = line.split(":", 1)
+        key, got = value.split("=", 1)
+        out.setdefault(rule, {})[key] = got
+    threads = dict(t.split("=", 1) for t in profile.get("set-threads", []))
+    for rule in memory.CLUSTER_PEAK_MB:
+        need = memory.cluster_mb(rule, int(threads.get(rule, 1)))
+        out.setdefault(rule, {}).setdefault("mem_mb", str(need))
+    return out
+
+
 def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     """Return what needs the project's environment (YAML, the plugin).
 
@@ -508,13 +672,10 @@ def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     """
     import yaml
 
-    facts: dict[str, Any] = {"partitions": None, "profile": {}}
+    facts: dict[str, Any] = {"partitions": None}
     profile = yaml.safe_load(PROFILE.read_text())
     facts["grouped"] = [g.split("=")[0] for g in profile.get("groups", [])]
-    for line in profile.get("set-resources", []):
-        rule, value = line.split(":", 1)
-        key, got = value.split("=", 1)
-        facts["profile"].setdefault(rule, {})[key] = got
+    facts["profile"] = cluster_requests(profile)
     path = cfg.get("SLURM_PARTITIONS") or ""
     if path:
         try:
@@ -555,16 +716,6 @@ def _sinfo() -> str | None:
         ["sinfo", "-h", "-o", "%P %G"], capture_output=True, text=True
     )
     return got.stdout if got.returncode == 0 else None
-
-
-def _gh_token() -> str | None:
-    """Return the gh login's token, as the hub rules read it, or None."""
-    if not shutil.which("gh"):
-        return None
-    got = subprocess.run(
-        ["gh", "auth", "token"], capture_output=True, text=True
-    )
-    return got.stdout.strip() or None
 
 
 def check_disk(
@@ -624,11 +775,13 @@ def footprint(dry_run: str) -> dict[str, Any]:
 
     Each `rule` block is a Slurm job (a `localrule` runs where the
     controller is): its threads times its runtime limit gives core-hours,
-    its `gpu` times the limit GPU-hours, both upper bounds, and the
-    largest `disk_mb` the most one job may write.
+    its `gpu` times the limit GPU-hours, both upper bounds, the largest
+    `disk_mb` the most one job may write and the largest `mem_mb` the
+    most memory one job asks for.
     """
     out = {"jobs": 0, "local": 0, "core_hours": 0.0, "gpu_hours": 0.0}
     out["disk_mb"] = 0
+    out["mem_mb"] = 0
     for block in dry_run.split("\n\n"):
         head = block.strip().split("\n", 1)[0]
         if head.startswith("localrule "):
@@ -648,6 +801,8 @@ def footprint(dry_run: str) -> dict[str, Any]:
         out["gpu_hours"] += float(res.get("gpu", 0)) * hours
         disk = res.get("disk_mb", "0")
         out["disk_mb"] = max(out["disk_mb"], int(disk) if disk.isdigit() else 0)
+        mem = res.get("mem_mb", "0")
+        out["mem_mb"] = max(out["mem_mb"], int(mem) if mem.isdigit() else 0)
     return out
 
 
@@ -675,7 +830,8 @@ def footprint_check(
         f"{found['jobs']} jobs ({found['local']} local steps on the "
         f"controller), at most {found['core_hours']:.0f} core-hours and "
         f"{found['gpu_hours']:.0f} GPU-hours (runtime limits, so upper "
-        f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written by one "
+        f"bounds), at most {found['disk_mb'] / 1024:.1f} GB written and "
+        f"{found.get('mem_mb', 0) / 1024:.1f} GB of memory asked by one "
         f"job. Share of the cluster ({name}): at most {cores} cores and "
         f"{gpus} GPU(s) at once, so at least {wall:.0f} hours of "
         "wall time (HPC_SHARE=large: two nodes' cores and two GPUs)",
@@ -686,10 +842,17 @@ def plan(cfg: Mapping[str, str], target: str) -> Check:
     """Dry-run `target` with this machine's profile; report its footprint."""
     from flowlib import compute
 
+    # A dry run takes one core unless told; a cluster run has no such
+    # limit, so its jobs keep their threads and the memory those ask.
+    cores = (
+        ["--cores", "all"]
+        if (cfg.get("COMPUTE") or "single") not in compute.MODES
+        else []
+    )
     got = subprocess.run(
         [
             "uv", "run", "--no-sync", "--group", "paper", "snakemake", target,
-            "-s", "workflow/Snakefile", "-n", *compute.args(cfg),
+            "-s", "workflow/Snakefile", "-n", *compute.args(cfg), *cores,
         ],
         cwd=CHECKOUT, capture_output=True, text=True,
     )  # fmt: skip
@@ -837,6 +1000,9 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
                 cfg, facts["partitions"], facts["profile"], _sinfo()
             )
             out.append(check_short_jobs(cfg, facts.get("grouped", ())))
+        jobs = int(cfg.get("SLURM_JOBS") or profile_jobs())
+        account = cfg.get("SLURM_ACCOUNT") or None
+        out.append(check_job_limits(cfg, jobs, slurm_limits(account=account)))
     out.append(check_tokens(cfg, path, env))
     out += check_dashboard(cfg)
     return out

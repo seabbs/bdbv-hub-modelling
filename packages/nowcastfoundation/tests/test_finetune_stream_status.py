@@ -29,7 +29,7 @@ def test_the_held_out_cut_is_its_own_stage(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
-    monkeypatch.setattr(fs, "ProcessPoolExecutor", lambda *_, **__: None)
+    monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
         sys,
@@ -73,7 +73,7 @@ def test_a_resumed_run_s_status_carries_its_step_and_segment(
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
-    monkeypatch.setattr(fs, "ProcessPoolExecutor", lambda *_, **__: None)
+    monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
         sys,
@@ -130,7 +130,7 @@ def test_the_status_names_the_model_load_after_saved_held_out_blocks(
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
-    monkeypatch.setattr(fs, "ProcessPoolExecutor", lambda *_, **__: None)
+    monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "held_out_blocks", lambda *_: [])
     monkeypatch.setattr(chronos.Chronos2Pipeline, "from_pretrained", load)
     monkeypatch.setattr(
@@ -161,7 +161,7 @@ def test_the_status_names_a_checkpoint_s_evaluation():
     import inspect
 
     assert fs.checkpoint_stage(100) == "evaluating checkpoint n100"
-    source = inspect.getsource(fs.main)
+    source = inspect.getsource(fs._main)
     named = source.index("report(stage=checkpoint_stage(done))")
     # Just before the checkpoint's held-out evaluation.
     gap = source.index("parts = held_out_parts(model, val", named) - named

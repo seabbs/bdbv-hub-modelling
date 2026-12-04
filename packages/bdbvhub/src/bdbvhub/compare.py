@@ -37,7 +37,6 @@ import datetime as dt
 import gzip
 import io
 import json
-import os
 import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -423,7 +422,9 @@ def fetch_hub_submissions(  # pragma: no cover - network
     ref : str
         Git ref of the hub.
     token : str, optional
-        GitHub token. Defaults to `GITHUB_TOKEN` if set.
+        Not used: the commit's files come from a clone of the hub's
+        commits and trees and GitHub's raw URLs, with no API read
+        (`nowcastbdbv.data.tidy.fetch_hub_data`).
 
     Returns
     -------
@@ -431,18 +432,19 @@ def fetch_hub_submissions(  # pragma: no cover - network
         A manifest with the commit, the access date and each kept file,
         also written to `dest/manifest.json`.
     """
-    from nowcastbdbv.data.tidy import HUB_REPO, _api, _raw
+    from nowcastbdbv.data.tidy import HUB_GIT, HUB_REPO, RAW_BASE, _raw
+    from nowcastutils import web
 
-    token = token or os.environ.get("GITHUB_TOKEN")
+    del token
     keep, other = Path(dest), Path(cache)
-    head = _api(f"repos/{HUB_REPO}/commits/{ref}", token)["sha"]
-    tree = _api(f"repos/{HUB_REPO}/git/trees/{head}?recursive=1", token)
-    paths = [item["path"] for item in tree["tree"] if item["type"] == "blob"]
+    clone = web.mirror(HUB_GIT, other / "hub.git")
+    head = web.git(clone, "rev-parse", f"{ref}^{{commit}}").strip()
+    paths = web.git(clone, "ls-tree", "-r", "--name-only", head).splitlines()
     licences = {}
     for path in paths:
         parts = path.split("/")
         if parts[0] == "model-metadata" and path.endswith(".yml"):
-            text = _raw(head, path, token)
+            text = _raw(RAW_BASE, head, path)
             out = keep / path
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(text)
@@ -457,7 +459,7 @@ def fetch_hub_submissions(  # pragma: no cover - network
             continue
         if not parts[2].endswith(".csv"):
             continue
-        content = _raw(head, path, token)
+        content = _raw(RAW_BASE, head, path)
         head_rows = pd.read_csv(io.BytesIO(content), nrows=5)
         if (
             "target" not in head_rows

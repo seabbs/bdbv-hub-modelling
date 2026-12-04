@@ -273,8 +273,8 @@ HUB = f"{LOCAL['ROOT']}/hub"
 rule hub_head:
     # The hub's data commit when a host has none yet, so the BDBV check
     # can be planned on a host with no hub_watch.sh, which keeps it
-    # current. Over plain HTTPS where the workflow starts
-    # (flowlib.hubdata): the hub is public, so no login or gh is needed.
+    # current. Over git where the workflow starts (flowlib.hubdata): no
+    # login, gh, token or GitHub API read is needed.
     output:
         f"{HUB}/head.txt",
     log:
@@ -283,10 +283,11 @@ rule hub_head:
     localrule: True
     conda:
         TOOLS_ENV
+    params:
+        clone=f"{HUB}/hub.git",
     shell:
-        # A token, where there is one, only raises GitHub's limit.
-        'GITHUB_TOKEN="${{GITHUB_TOKEN:-$(gh auth token 2>/dev/null)}}" '
-        "uv run python workflow/flowlib/hubdata.py head > {output} 2> {log}"
+        "uv run python workflow/flowlib/hubdata.py head {params.clone} "
+        "> {output} 2> {log}"
 
 
 rule hub_data:
@@ -304,9 +305,8 @@ rule hub_data:
     params:
         out=lambda wc, output: Path(output[0]).parent,
     shell:
-        # A token, where there is one, only raises GitHub's limit of 60
-        # unauthenticated reads an hour, which one fetch fits in.
-        'GITHUB_TOKEN="${{GITHUB_TOKEN:-$(gh auth token 2>/dev/null)}}" '
+        # The history over git and the files from GitHub's raw URLs, with
+        # no API read (nowcastbdbv.data.tidy.fetch_hub_data): no token.
         "uv run bdbvhub data --raw {params.out}/raw --out {params.out} "
         "> {log} 2>&1"
 
@@ -483,6 +483,7 @@ rule ft_check_forecast_shard:
             f"{FTC_DIR}/benchmarks/shards/{{fmodel}}@{{key}}-{{shard}}.tsv",
             2048,
             like=(("key", "shard"), ("fmodel", "key", "shard")),
+            cluster=cluster_rule("ft_check_forecast_shard"),
         ),
         gpu=FORECAST.gpu,
     params:

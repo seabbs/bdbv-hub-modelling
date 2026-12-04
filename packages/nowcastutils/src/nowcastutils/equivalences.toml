@@ -36,6 +36,19 @@ test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_d
 "nowcastfoundation.forecaster:_write_quantiles" = ["", "3ad500fb1bd80525"]
 "nowcastfoundation.forecaster:cached_quantiles" = ["", "1d48c45594af8f10"]
 
+# The trainer's cutting workers end with it, and a failing trainer stops
+# them before it exits: they cut with the settings they always had.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_stream_exit.py::test_the_trainer_s_workers_cut_with_the_settings_they_always_had"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.stream:_POOLS" = ["", "37620362ba2857e4"]
+"nowcastfoundation.finetune.stream:_init_cut_worker" = ["", "f4dcec43d151dc50"]
+"nowcastfoundation.finetune.stream:_main" = ["", "fd8647646c39265a"]
+"nowcastfoundation.finetune.stream:cut_pool" = ["", "5a60e794e7aefbf6"]
+"nowcastfoundation.finetune.stream:main" = ["30b5080380fc805d", "77a0a97575b0bf9d"]
+"nowcastfoundation.finetune.stream:stop_pools" = ["", "f85726ce819e34c1"]
+
 # A module that runs nothing on import (`nowcastutils.pointers`, an
 # import part of no statements) is no longer imported by the stages that
 # import the forecaster: every output as it was.

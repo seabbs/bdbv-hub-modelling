@@ -1,0 +1,208 @@
+"""Each Slurm job asks for what its rule was measured to use.
+
+A Slurm job is held to its request: a trainer that asked for 4 GB was
+killed while cutting its first blocks. Each rule's measured peak, with a
+margin, is the least it asks for on a cluster (`flowlib.memory`), and
+each job's runtime limit is set in the profile, so a hung job is ended.
+"""
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+from flowlib import compute, doctor, memory
+
+ROOT = Path(__file__).parents[2]
+PROFILE = ROOT / "workflow" / "profiles" / "slurm" / "config.yaml"
+RULES = ROOT / "workflow" / "rules"
+
+
+def _profile() -> dict:
+    return yaml.safe_load(PROFILE.read_text())
+
+
+def _set(key: str) -> dict[str, dict[str, str]]:
+    out: dict[str, dict[str, str]] = {}
+    for line in _profile()[key]:
+        rule, value = line.split(":", 1)
+        name, got = value.split("=", 1)
+        out.setdefault(rule, {})[name] = got
+    return out
+
+
+def _threads() -> dict[str, int]:
+    return {
+        r: int(n) for r, n in (x.split("=") for x in _profile()["set-threads"])
+    }
+
+
+def test_the_trainer_asks_for_its_measured_peak_with_a_margin():
+    # Measured on archie: 14.8 GB with 3 cutting workers (n100).
+    assert memory.CLUSTER_PEAK_MB["train_segment"] == 14_800
+    got = memory.cluster_mb("train_segment", threads=4)
+    assert got == memory.padded(14_800)
+    assert 18_000 <= got <= 20_480
+    # More cutting workers, more memory: each holds its simulations.
+    assert memory.cluster_mb("train_segment", threads=8) == memory.padded(
+        14_800 + 4 * memory.CUT_WORKER_MB
+    )
+    # Fewer never asks for less than was measured.
+    assert memory.cluster_mb("train_segment", threads=2) == got
+
+
+def test_the_cpu_jobs_ask_for_their_measured_peaks():
+    # About 6 GB each on archie.
+    for rule in (
+        "simulate_batch",
+        "score_germany_shard",
+        "score_run_germany_shard",
+        "evaluate_base_shard",
+        "evaluate_checkpoint_shard",
+        "validation_synthetic_shard",
+        "validation_synthetic_base_shard",
+    ):
+        peak = memory.CLUSTER_PEAK_MB[rule]
+        assert 5_000 <= peak <= 7_000, rule
+        assert memory.cluster_mb(rule) == memory.padded(peak), rule
+    assert memory.cluster_mb("no_such_rule") == 0
+
+
+def test_the_profile_leaves_memory_to_the_measured_table():
+    # One place for the numbers: the profile would override them.
+    sized = _set("set-resources")
+    assert not any("mem_mb" in v for v in sized.values())
+
+
+def _job_rules() -> set[str]:
+    """The rules that run a command as a job of their own."""
+    out = set()
+    for f in RULES.glob("*.smk"):
+        for block in re.split(r"\n(?=(?:rule|checkpoint) )", f.read_text()):
+            m = re.match(r"(?:rule|checkpoint) (\w+):", block)
+            if not m or "localrule: True" in block:
+                continue
+            if re.search(r"\n    (shell|run|script|notebook):", block):
+                out.add(m[1])
+    return out
+
+
+def test_every_job_has_a_runtime_limit_so_a_hung_one_is_ended():
+    sized = _set("set-resources")
+    missing = sorted(
+        r for r in _job_rules() if "runtime" not in sized.get(r, {})
+    )
+    assert missing == []
+
+
+def test_the_trainer_s_limit_is_a_few_times_its_measured_runtime():
+    # n100 took 73 minutes on archie; a hung trainer once held its GPU
+    # for its whole 12 hours.
+    runtime = int(_set("set-resources")["train_segment"]["runtime"])
+    assert 2 * 73 <= runtime <= 8 * 60
+
+
+def test_the_doctor_holds_the_partitions_to_the_measured_requests():
+    profile = _profile()
+    got = doctor.cluster_requests(profile)
+    threads = _threads()
+    assert got["train_segment"]["mem_mb"] == str(
+        memory.cluster_mb("train_segment", threads["train_segment"])
+    )
+    assert got["simulate_batch"]["mem_mb"] == str(
+        memory.cluster_mb("simulate_batch")
+    )
+    small_gpu = {
+        "normal": {"max_runtime": 4320, "max_mem_mb": 500_000, "max_gpu": 0},
+        "gpu": {"max_runtime": 4320, "max_mem_mb": 16_000, "max_gpu": 2},
+    }
+    checks = doctor.check_partitions(
+        {"COMPUTE": "slurm", "SLURM_PARTITIONS": "p.yaml", "DEVICE": "cuda"},
+        small_gpu,
+        got,
+        None,
+    )
+    failed = [c for c in checks if c.status == doctor.FAIL]
+    assert sorted(c.name for c in failed) == [
+        "train_real size",
+        "train_segment size",
+    ]
+
+
+def test_the_footprint_names_the_largest_memory_a_job_asks_for():
+    dry = (
+        "rule simulate_batch:\n    threads: 1\n"
+        "    resources: mem_mb=6912, runtime=120\n\n"
+        "rule train_segment:\n    threads: 8\n"
+        "    resources: mem_mb=26368, runtime=360, gpu=1\n"
+    )
+    got = doctor.footprint(dry)
+    assert got["mem_mb"] == 26368
+    assert "25.8 GB" in doctor.footprint_check(got).detail
+
+
+def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
+    pytest.importorskip("snakemake")
+    pytest.importorskip("snakemake_executor_plugin_slurm")
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_workflow_dryrun import FT, SNAKEMAKE
+
+    local = tmp_path / "local.env"
+    local.write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\nDEVICE=cuda\n"
+    )
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(yaml.safe_dump(FT))
+    # A dry run takes one core unless told; the controller's Slurm run
+    # has no such limit, so each job keeps the profile's threads.
+    out = subprocess.run(
+        [
+            str(SNAKEMAKE),
+            "finetune",
+            "-s",
+            "workflow/Snakefile",
+            "-n",
+            *compute.args({"COMPUTE": "slurm"}),
+            "--cores",
+            "all",
+            "--configfile",
+            str(overlay),
+        ],
+        cwd=ROOT,
+        env={
+            "PATH": f"{SNAKEMAKE.parent}:/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "LOCAL_CONFIG": str(local),
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr + out.stdout
+    asked: dict[str, set[int]] = {}
+    for block in re.split(r"\n *rule ", out.stdout)[1:]:
+        rule = block.split(":", 1)[0]
+        res = re.search(r"resources: (.*)", block)
+        mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None
+        if mem:
+            asked.setdefault(rule, set()).add(int(mem[1]))
+    threads = _threads()
+    assert asked["train_segment"] == {
+        memory.cluster_mb("train_segment", threads["train_segment"])
+    }
+    assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
+    for rule, got in asked.items():
+        assert min(got) >= memory.cluster_mb(rule), rule
+
+
+def test_one_machine_keeps_its_own_trainer_minimum(tmp_path):
+    pytest.importorskip("snakemake")
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_workflow_dryrun import FT, dry_run
+
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    block = out.stdout.split("\nrule train_segment:")[1]
+    res = re.search(r"resources: (.*)", block)[1]
+    assert f"mem_mb={memory.TRAINER_MIN_MB}" in res

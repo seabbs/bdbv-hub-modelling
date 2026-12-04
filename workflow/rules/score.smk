@@ -74,6 +74,7 @@ rule score_germany_shard:
             f"{CACHE}/benchmarks/score_germany_shard/{{label}}-{{shard}}.tsv",
             UNIT_MEMORY,
             like=("label", "shard"),
+            cluster=cluster_rule("score_germany_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
     params:
@@ -136,6 +137,7 @@ rule score_run_germany_shard:
             f"{RUN}/scores/benchmarks/score_run_germany_shard/n{{n}}-{{shard}}.tsv",
             UNIT_MEMORY,
             like=("n", "shard"),
+            cluster=cluster_rule("score_run_germany_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
     params:

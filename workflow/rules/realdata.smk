@@ -112,7 +112,10 @@ rule train_real:
     conda:
         TOOLS_ENV
     threads: 1
+    # On a cluster, a trainer's measured peak (flowlib.memory.cluster_mb);
+    # none claimed on one machine, which keeps the trainer's memory.
     resources:
+        mem_mb=cluster_mb("train_real"),
         gpu=1,
         side_cores=0,
         side_mem_mb=0,

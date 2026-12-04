@@ -14,7 +14,7 @@ To check a change end to end, run `task submission:dry`.
 
 | Command | Used by | Notes |
 | --- | --- | --- |
-| `bdbvhub data --ref <hub sha>` | `prepare` | Reads `GITHUB_TOKEN`. |
+| `bdbvhub data --ref <hub sha>` | `prepare` | Needs git and no token: no GitHub API read. |
 | `bdbvhub fit-store unpack --model randomwalk --origin <as_of> --out <fit>`, then `bdbvhub nowcast --config randomwalk --fit <fit> --vintage <as_of> --out <dir>` | `prepare` | The random walk candidate and baseline, from the walk's stored forecast. |
 | `bdbvhub metadata --model <model> --out <dir>` | `gate` | |
 | `packages/bdbvsubmission/steps/validate_hub.R <hub> <csv> <yml>`, with `CHECK_WINDOW=true` | `gate` | Through `packages/bdbvsubmission/steps/validate_hub.sh`. |

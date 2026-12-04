@@ -7,6 +7,11 @@ alike in all but the `like` wildcards used, or else the rule's minimum.
 Each retry after a job runs out of memory doubles it (the profiles'
 `retries`). So the scheduler, on one machine or a cluster, holds each job
 to what it needs, and no machine's figures are written in the config.
+
+A cluster holds a job to its request, so there a rule's measured peak
+(`CLUSTER_PEAK_MB`, with `MARGIN`) is the least it asks for
+(`cluster_mb`): the Slurm requests and the doctor's checks of the
+partitions both read it.
 """
 
 from __future__ import annotations
@@ -32,6 +37,54 @@ TRAINER_MIN_MB = 4096
 
 TRAINER_BENCHMARK = "train/benchmarks/train_segment/n{n}.tsv"
 """A segment's benchmark, in its run's folder (<ROOT>/runs/<run>/)."""
+
+
+CLUSTER_PEAK_MB = {
+    "train_segment": 14_800,
+    "train_real": 14_800,
+    "simulate_batch": 5_400,
+    "score_germany_shard": 6_000,
+    "score_run_germany_shard": 6_000,
+    "ebola_run_forecast_shard": 6_000,
+    "ft_check_forecast_shard": 6_000,
+    "evaluate_base_shard": 6_000,
+    "evaluate_checkpoint_shard": 6_000,
+    "seven_day_check": 6_000,
+    "validation_forecasts": 6_000,
+    "validation_forecasts_base": 6_000,
+    "validation_synthetic_shard": 6_000,
+    "validation_synthetic_base_shard": 6_000,
+}
+"""Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts). A segment's
+trainer peaked at 14.8 GB with `PEAK_CUT_WORKERS` cutting workers (n100,
+73 minutes); the real-data trainer is taken as one. A simulation batch
+peaked at 2.7 to 5.4 GB; the scoring, held-out and validation shards
+(`workflow/scripts/evaluate_offloaded.py` among them) near 6 GB each."""
+
+PEAK_CUT_WORKERS = 3
+"""The cutting workers beside the trainer when it was measured."""
+
+CUT_WORKER_MB = 1536
+"""The memory (MB) each further cutting worker adds: one process with the
+simulations it cuts (an estimate; its import alone is about 0.2 GB)."""
+
+TRAINERS = ("train_segment",)
+"""The rules whose threads are the trainer and its cutting workers."""
+
+
+def cluster_mb(rule: str, threads: int = 1) -> int:
+    """Return the least memory (MB) `rule` asks for on a cluster.
+
+    Its measured peak (`CLUSTER_PEAK_MB`) with `MARGIN`; a trainer's
+    with `CUT_WORKER_MB` for each cutting worker (its `threads` less
+    one) past `PEAK_CUT_WORKERS`. 0 for a rule not measured.
+    """
+    peak = CLUSTER_PEAK_MB.get(rule)
+    if peak is None:
+        return 0
+    if rule in TRAINERS:
+        peak += max(0, threads - 1 - PEAK_CUT_WORKERS) * CUT_WORKER_MB
+    return padded(peak)
 
 
 def peak_mb(path: Path | str) -> float | None:
@@ -65,6 +118,7 @@ def from_benchmark(
     pattern: str,
     minimum: int,
     like: Iterable[str] | Iterable[Iterable[str]] = (),
+    cluster: str | None = None,
 ) -> Callable[..., int]:
     """Return a rule's `mem_mb`: its job's last peak, or the rule's.
 
@@ -78,11 +132,14 @@ def from_benchmark(
         The wildcards a job's peak may be taken across before it has its
         own (another checkpoint, another code key); several sets are
         tried in order, the first with a peak taken.
+    cluster : str, optional
+        On a cluster, the rule whose measured peak (`cluster_mb`, at the
+        job's threads) is the least it asks for.
 
     Returns
     -------
     callable
-        `mem_mb(wildcards, attempt)`, doubling at each attempt.
+        `mem_mb(wildcards, attempt, threads)`, doubling at each attempt.
     """
     given = list(like)
     sets = (
@@ -91,7 +148,7 @@ def from_benchmark(
         else [tuple(x) for x in given]
     )
 
-    def mem_mb(wildcards: Any, attempt: int = 1) -> int:
+    def mem_mb(wildcards: Any, attempt: int = 1, threads: int = 1) -> int:
         fields = _fields(wildcards)
         own = peak_mb(pattern.format(**fields))
         peaks = [own] if own is not None else []
@@ -104,7 +161,8 @@ def from_benchmark(
                 for p in glob.glob(pattern.format(**starred))  # noqa: PTH207
             )
             peaks = [p for p in found if p is not None]
-        base = max([minimum, *(padded(p) for p in peaks)])
+        floor = cluster_mb(cluster, threads) if cluster else 0
+        base = max([minimum, floor, *(padded(p) for p in peaks)])
         return base * 2 ** (max(1, attempt) - 1)
 
     return mem_mb

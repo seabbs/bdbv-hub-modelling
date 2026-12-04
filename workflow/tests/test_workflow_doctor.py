@@ -71,23 +71,6 @@ def test_chronos_is_found_in_the_cache_jobs_read(tmp_path):
     assert doctor.check_chronos(cfg, tmp_path).status == doctor.OK
 
 
-def test_the_hub_data_is_there_or_fetchable(tmp_path):
-    cfg = {"ROOT": str(tmp_path)}
-    assert doctor.check_hub_data(cfg, left=lambda: 60).status == doctor.OK
-    low = doctor.check_hub_data(cfg, left=lambda: 3)
-    assert low.status == doctor.FAIL
-    assert "GITHUB_TOKEN" in low.fix
-
-    def offline():
-        raise OSError("no route")
-
-    assert doctor.check_hub_data(cfg, left=offline).status == doctor.FAIL
-    data = tmp_path / "hub" / "data"
-    data.mkdir(parents=True)
-    (data / "target.csv").write_text("x\n")
-    assert doctor.check_hub_data(cfg, left=offline).status == doctor.OK
-
-
 def test_the_partitions_fit_the_jobs_and_slurm_lists_the_gpu_one():
     checks = doctor.check_partitions(SLURM, PARTITIONS, PROFILE, SINFO)
     assert set(_statuses(checks).values()) == {doctor.OK}

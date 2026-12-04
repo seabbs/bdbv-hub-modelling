@@ -96,6 +96,7 @@ TRAINER_MB = memory.from_benchmark(
     f"{RUN}/{memory.TRAINER_BENCHMARK}",
     memory.TRAINER_MIN_MB,
     like=("n",),
+    cluster=cluster_rule("train_segment"),
 )
 
 

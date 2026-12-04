@@ -1,53 +1,78 @@
-"""The hub's data is read over plain HTTPS where the workflow starts."""
+"""The hub's data is read with no login and no GitHub API call.
 
-import io
-import json
+GitHub's API allows 60 reads an hour without a token, shared by everyone
+behind a cluster's login node; it ran out there. The data commit comes
+from a clone of the hub's commits and trees (git over HTTPS), and the
+data from its raw files (`nowcastbdbv.data.tidy.fetch_hub_data`).
+"""
+
 import re
+import subprocess
 from pathlib import Path
 
-from flowlib import hubdata
+from flowlib import doctor, hubdata
 
 ROOT = Path(__file__).parents[2]
 
 
-class _Opener:
-    """Answers each URL from `answers`, recording the requests."""
-
-    def __init__(self, answers):
-        self.answers = answers
-        self.requests = []
-
-    def __call__(self, request, timeout):  # noqa: ARG002
-        self.requests.append(request)
-        return io.BytesIO(json.dumps(self.answers[request.full_url]).encode())
-
-
-def test_the_head_is_the_last_commit_of_the_target_data():
-    opener = _Opener({hubdata.HEAD_URL: [{"sha": "abc123"}]})
-    assert hubdata.head(opener=opener) == "abc123"
-    assert "Authorization" not in opener.requests[0].headers
-
-
-def test_a_token_is_sent_when_there_is_one():
-    opener = _Opener({hubdata.HEAD_URL: [{"sha": "abc123"}]})
-    hubdata.head(token="t0k", opener=opener)
-    assert opener.requests[0].headers["Authorization"] == "Bearer t0k"
+def _git(repo, *args):
+    return subprocess.run(
+        ["git", "-C", str(repo), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        env={
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+            "HOME": str(repo),
+        },
+    ).stdout.strip()
 
 
-def test_the_reads_left_this_hour_come_from_the_rate_limit():
-    opener = _Opener(
-        {hubdata.RATE_URL: {"resources": {"core": {"remaining": 42}}}}
-    )
-    assert hubdata.reads_left(opener=opener) == 42
+def _commit(repo, path, text):
+    dest = repo / path
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(text)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", path)
+    return _git(repo, "rev-parse", "HEAD")
 
 
-def test_no_rule_needs_gh_for_the_hub_data():
-    # Neither a login nor gh on the cluster: the head and the data come
-    # over plain HTTPS. A token, from GITHUB_TOKEN or a logged-in gh where
-    # there is one, only raises GitHub's limit; none is needed.
+def test_the_head_is_the_last_commit_of_the_target_data(tmp_path):
+    repo = tmp_path / "hub"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    data = _commit(repo, hubdata.TARGET, "a\n")
+    _commit(repo, "README.md", "x\n")
+    mirror = tmp_path / "hub.git"
+    assert hubdata.head(mirror, url=f"file://{repo}") == data
+    # A later fetch takes the new commits.
+    newer = _commit(repo, hubdata.TARGET, "b\n")
+    assert hubdata.head(mirror, url=f"file://{repo}") == newer
+
+
+def test_no_hub_rule_reads_the_api_or_needs_a_token():
     text = (ROOT / "workflow" / "rules" / "report.smk").read_text()
     for rule in ("hub_head", "hub_data"):
         body = re.search(rf"rule {rule}:\n(.*?)\n\n\n", text, re.S)[1]
-        assert "gh api" not in body, rule
-        assert "gh auth token 2>/dev/null" in body, rule
-        assert "hubdata.py head" in body or rule == "hub_data", rule
+        assert "gh " not in body, rule
+        assert "TOKEN" not in body, rule
+    assert "hubdata.py head" in text
+    assert not hasattr(hubdata, "HEAD_URL")
+
+
+def test_the_doctor_checks_github_answers_over_git(tmp_path):
+    cfg = {"ROOT": str(tmp_path)}
+    got = doctor.check_hub_data(cfg, reach=lambda: None)
+    assert got.status == doctor.OK
+    assert "API" in got.detail
+    got = doctor.check_hub_data(cfg, reach=lambda: "timed out")
+    assert got.status == doctor.FAIL
+    assert "timed out" in got.detail
+    data = tmp_path / "hub" / "data"
+    data.mkdir(parents=True)
+    (data / "target.csv").write_text("x\n")
+    assert doctor.check_hub_data(cfg, reach=lambda: "x").status == doctor.OK

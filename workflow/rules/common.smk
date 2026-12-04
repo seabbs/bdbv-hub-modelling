@@ -34,6 +34,21 @@ from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, SIDECAR
 
 localconfig.check()
 LOCAL = localconfig.read()
+# A cluster holds each job to its request: there a measured rule asks for
+# at least its peak (flowlib.memory.cluster_mb).
+ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
+
+
+def cluster_rule(rule):
+    """`rule` on a cluster, whose measured peak its jobs ask for at least;
+    None elsewhere (`memory.from_benchmark`'s `cluster`)."""
+    return rule if ON_CLUSTER else None
+
+
+def cluster_mb(rule):
+    """The memory `rule`'s jobs ask for on a cluster, else 0."""
+    return memory.cluster_mb(rule) if ON_CLUSTER else 0
+
 # A variant's overlay and its runs' names, and the runs to train, from
 # VARIANT and RUNS (task options; flowlib.variants), checked against the
 # schema again; every job reads the same, passed in its environment.

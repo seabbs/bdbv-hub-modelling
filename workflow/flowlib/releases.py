@@ -11,9 +11,11 @@ takes.
 
 `released_seeds`: the simulation batches a `sims-r<N>` release holds.
 
-`listing` and `release_seeds` read the releases over plain HTTPS
-(flowlib.hubdata): the repository is public, so neither gh nor a login is
-needed, and a token, where there is one, only lifts GitHub's limit.
+`listing` and `release_seeds` read the releases from GitHub's API over
+plain HTTPS (`nowcastutils.web.fetch`, which waits out its rate limit):
+the repository is public, so neither gh nor a login is needed, and a
+token (`GH_TOKEN` or `GITHUB_TOKEN`), where there is one, only lifts
+GitHub's limit. A listing is one read per 100 releases.
 
     python3 workflow/flowlib/releases.py list OWNER/REPO   # as JSON
 """
@@ -24,16 +26,12 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
-
-if __package__ in (None, ""):
-    sys.path.insert(0, str(Path(__file__).parents[1]))
-
-from flowlib import hubdata
 
 API_ENV = "BDBV_GITHUB_API"
 """The GitHub API's base, if not GitHub's own (a test's file:// folder)."""
@@ -45,6 +43,9 @@ def _api() -> str:
 
 LIMIT = 500
 """The most releases listed, as the workflow listed them with gh."""
+
+SLEEP: Callable[[float], Any] = time.sleep
+"""How a read waits for GitHub's limit (`nowcastutils.web.fetch`)."""
 
 FT = "chronos-ft-"
 SLOTS = "chronos-slots-"
@@ -115,8 +116,8 @@ def release_seeds(
     """
     url = f"{_api()}/{repo}/releases/tags/sims-r{round_}"
     try:
-        found = hubdata.get_json(url, token or _token(), opener)
-    except (urllib.error.URLError, OSError, ValueError):
+        found = _get_json(url, token, opener)
+    except (urllib.error.URLError, OSError, ValueError, RuntimeError):
         return set()
     return released_seeds(a["name"] for a in found.get("assets", []))
 
@@ -136,7 +137,7 @@ def listing(
     page = 1
     while len(rows) < limit:
         url = f"{_api()}/{repo}/releases?per_page=100&page={page}"
-        got = hubdata.get_json(url, token or _token(), opener)
+        got = _get_json(url, token, opener)
         rows += [
             {
                 "tagName": r["tag_name"],
@@ -150,8 +151,13 @@ def listing(
     return rows[:limit]
 
 
-def _token() -> str | None:
-    return os.environ.get("GITHUB_TOKEN") or None
+def _get_json(url: str, token: str | None, opener: Callable[..., Any]) -> Any:
+    """Return GitHub's answer at `url`, waiting out its rate limit."""
+    from nowcastutils import web
+
+    return web.fetch_json(
+        url, token or web.env_token(), opener=opener, sleep=SLEEP
+    )
 
 
 def _listing(path: Path | str) -> list[dict[str, Any]] | None:

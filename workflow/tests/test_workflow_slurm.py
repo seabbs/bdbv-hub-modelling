@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import compute
+from flowlib import compute, memory
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm" / "config.yaml"
@@ -119,13 +119,12 @@ def test_the_example_partitions_send_gpu_jobs_to_a_gpu_partition():
 
 
 def test_batches_and_the_trainer_claim_what_they_use():
-    # A batch claims no memory on one machine (it is run by count); a
-    # Slurm job without a claim gets the whole node or the partition's
-    # default. The trainer's GPU comes from its rule (`gpu=1`), its
-    # memory from its last peak (flowlib.memory).
+    # A Slurm job without a claim gets the whole node or the partition's
+    # default. Each one's memory is its rule's (flowlib.memory: its last
+    # peak, at least its measured one on a cluster), never the profile's;
+    # the trainer's GPU comes from its rule (`gpu=1`).
     sized = _set("set-resources")
-    assert int(sized["simulate_batch"]["mem_mb"]) > 0
-    assert "mem_mb" not in sized["train_segment"]
+    assert not any("mem_mb" in v for v in sized.values())
     for rule in ("simulate_batch", "train_segment"):
         assert int(sized[rule]["runtime"]) > 0, rule
     threads = dict(r.split("=") for r in _profile()["set-threads"])
@@ -152,7 +151,7 @@ def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
     pytest.importorskip("snakemake_executor_plugin_slurm")
     snakemake = Path(sys.executable).parent / "snakemake"
     local = tmp_path / "local.env"
-    local.write_text(f"ROOT={tmp_path}\nHOST_NAME=test-host\n")
+    local.write_text(f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\n")
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text("rounds: [4]\n")
     out = subprocess.run(
@@ -178,7 +177,8 @@ def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
     assert out.returncode == 0, out.stderr + out.stdout
     batches = out.stdout.split("rule simulate_batch:")[1:]
     assert len(batches) == 40
-    assert all("mem_mb=8192" in b and "runtime=120" in b for b in batches)
+    mem = f"mem_mb={memory.cluster_mb('simulate_batch')},"
+    assert all(mem in b and "runtime=120" in b for b in batches)
 
 
 def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):
