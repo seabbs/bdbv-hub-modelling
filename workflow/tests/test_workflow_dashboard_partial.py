@@ -1,0 +1,223 @@
+"""Partial scores from a checkpoint's finished shard jobs, before the join.
+
+Fake shard files stand for the shard jobs' outputs; the readers only
+read them.
+"""
+
+import pickle
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from flowlib.dashboard import partial
+
+
+def test_progress_says_the_share_done_until_joined():
+    assert partial.Progress((0, 2, 5), 8).label() == "partial: 3/8 shards"
+    assert partial.Progress((0, 2, 5), 8).partial
+    joined = partial.Progress(tuple(range(8)), 8, gathered=True)
+    assert joined.label() == ""
+    assert not joined.partial
+
+
+def test_shard_counts_are_the_workflows():
+    config = {
+        "score": {
+            "germany_shards": 8,
+            "eval_shards": 8,
+            "validation": {"shards": 8, "outbreaks": 5},
+        },
+        "ebola_dev": {"shards": 6},
+    }
+    got = partial.shard_counts(config, {"GERMANY_SHARDS": "4"})
+    assert got == {
+        "germany-days": 4,
+        "held-out": 8,
+        "validation": 5,
+        "ebola-hub": 6,
+    }
+
+
+def test_a_units_progress_reads_its_shard_stamps(tmp_path):
+    scores = tmp_path / "scores"
+    shards = scores / "germany-days" / "shards"
+    shards.mkdir(parents=True)
+    for k in (0, 3):
+        (shards / f"n200-{k}.done").touch()
+    # Another checkpoint's stamp is not this one's.
+    (shards / "n400-1.done").touch()
+    got = partial.unit_progress(scores, "germany-days", "n200", 8)
+    assert got.done == (0, 3)
+    assert got.partial
+    (scores / "germany-days" / "n200.done").touch()
+    assert not partial.unit_progress(scores, "germany-days", "n200", 8).partial
+
+
+def test_an_ebola_units_shards_are_its_forecasts(tmp_path):
+    scores = tmp_path / "scores"
+    shards = scores / "ebola-forecasts" / "shards"
+    shards.mkdir(parents=True)
+    (shards / "n200-1.done").touch()
+    got = partial.unit_progress(scores, "ebola-hub", "n200", 6)
+    assert got.done == (1,)
+    assert got.label() == "partial: 1/6 shards"
+
+
+def test_only_finished_release_folders_are_read(tmp_path):
+    releases = tmp_path / "n200" / "releases"
+    (releases / "2025-10-01").mkdir(parents=True)
+    (releases / "2025-10-08").mkdir()
+    (releases / ".2025-10-15.tmp").mkdir()
+    got = partial.release_folders(tmp_path / "n200")
+    assert [p.name for p in got] == ["2025-10-01", "2025-10-08"]
+    assert partial.release_folders(tmp_path / "none") == []
+
+
+def _entry(loss, nowcast, forecast, n=2):
+    return {
+        "n": n,
+        "loss": np.array(loss, dtype=float),
+        "nowcast": np.array(nowcast, dtype=float),
+        "forecast": np.array(forecast, dtype=float),
+    }
+
+
+def _write(path, shard, shards, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(
+        pickle.dumps({"entries": entries, "shard": shard, "shards": shards})
+    )
+
+
+def test_a_partial_held_out_loss_sums_the_finished_shards(tmp_path):
+    train = tmp_path / "train"
+    folder = train / "n200" / "held-out-shards"
+    _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
+    _write(folder / "2.pkl", 2, 4, {5: _entry([2, 2], [1, 1], [1, 1])})
+    # A shard being written is not read.
+    (folder / "1.pkl.tmp").write_bytes(b"half")
+    # Step 0's shards hold every block, here twice the loss.
+    base = train / "evals" / "step-0000000-shards"
+    _write(
+        base / "0.pkl",
+        0,
+        4,
+        {
+            0: _entry([2, 6], [2, 2], [0, 4]),
+            5: _entry([4, 4], [2, 2], [2, 2]),
+            7: _entry([9, 9], [9, 9], [0, 0]),
+        },
+    )
+    got = partial.heldout(train, "n200", 8)
+    # Rows' summed loss over their count, as the join sums them.
+    assert got["loss"] == pytest.approx(8 / 4)
+    assert got["nowcast"] == pytest.approx(4 / 4)
+    assert got["forecast"] == pytest.approx(4 / 4)
+    # Step 0 on the same blocks, not its block 7.
+    assert got["start"]["loss"] == pytest.approx(16 / 4)
+    assert got["blocks"] == 2
+    assert got["progress"].done == (0, 2)
+    assert got["progress"].total == 4
+    assert got["progress"].label() == "partial: 2/4 shards"
+
+
+def test_no_start_loss_unless_step_0_has_every_block(tmp_path):
+    train = tmp_path / "train"
+    folder = train / "n200" / "held-out-shards"
+    _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
+    # Step 0 taken from the cache: its shards are empty.
+    _write(train / "evals" / "step-0000000-shards" / "0.pkl", 0, 4, {})
+    assert partial.heldout(train, "n200", 4)["start"] is None
+
+
+def test_the_joined_sidecar_replaces_the_partial_loss(tmp_path):
+    train = tmp_path / "train"
+    folder = train / "n200" / "held-out-shards"
+    _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
+    (train / "n200" / partial.SIDECAR).write_text("{}")
+    assert partial.heldout(train, "n200", 4) is None
+    assert partial.heldout(train, "n400", 4) is None
+
+
+def _scores(model: str, wis: float, outbreak: int) -> pd.DataFrame:
+    rows = [
+        {
+            "study": "synthetic",
+            "model": model,
+            "metric": "wis",
+            "location": f"{outbreak}_CD",
+            "stratum": "all",
+            "origin_date": "2026-01-03",
+            "target_date": "2026-01-03",
+            "horizon": horizon,
+            "score": wis,
+            "log_score": 0.1,
+            "bias": 0.0,
+            "coverage_50": 1.0,
+            "coverage_90": 0.5,
+        }
+        for horizon in (-7, 0, 7)
+    ]
+    return pd.DataFrame(rows)
+
+
+def _shard_files(folder: Path, k: int, obs: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{k}.csv.gz"
+    path.write_text(f"forecasts {k}")
+    partial.observations(path).write_text(obs)
+    return path
+
+
+def test_partial_validation_is_relative_to_zero_shot_on_its_shards(tmp_path):
+    root = tmp_path / "root"
+    run = root / "runs" / "r"
+    mine = run / "train" / "n200" / "validation-synthetic-shards"
+    zs = root / "validation-synthetic" / "zero-shot-abc" / "shards"
+    other = root / "validation-synthetic" / "zero-shot-def" / "shards"
+    for k in (0, 3):
+        _shard_files(mine, k, f"obs {k}")
+        _shard_files(zs, k, f"obs {k}")
+    # A shard zero-shot has not finished is not scored yet.
+    _shard_files(mine, 5, "obs 5")
+    # Another run's zero-shot, of other simulations, is not matched.
+    _shard_files(other, 5, "other obs 5")
+    # Each shard's scores: the checkpoint half zero-shot's WIS on
+    # shard 0, the same on shard 3.
+    wis = {
+        str(mine / "0.csv.gz"): _scores("foundation", 1.0, 0),
+        str(zs / "0.csv.gz"): _scores("foundation_zeroshot", 2.0, 0),
+        str(mine / "3.csv.gz"): _scores("foundation", 4.0, 3),
+        str(zs / "3.csv.gz"): _scores("foundation_zeroshot", 4.0, 3),
+    }
+    got = partial.validation(run, "r", 8, score=lambda p: wis[str(p)])
+    assert len(got) == 1
+    name, progress, rows = got[0]
+    assert name == "n200"
+    assert progress.done == (0, 3)
+    assert progress.label() == "partial: 2/8 shards"
+    one = next(
+        r for r in rows if r["horizons"] == "all" and r["level"] == "all"
+    )
+    assert one["checkpoint"] == "n200"
+    assert one["outbreaks"] == 200
+    assert one["wis"] == pytest.approx(2.5)
+    assert one["rel_wis"] == pytest.approx(5 / 6)
+    assert one["n"] == 6
+    assert all(r["checkpoint"] == "n200" for r in rows)
+
+
+def test_a_checkpoint_in_the_joined_table_is_not_partial(tmp_path):
+    root = tmp_path / "root"
+    run = root / "runs" / "r"
+    mine = run / "train" / "n200" / "validation-synthetic-shards"
+    zs = root / "validation-synthetic" / "zero-shot-abc" / "shards"
+    _shard_files(mine, 0, "obs 0")
+    _shard_files(zs, 0, "obs 0")
+    (run / "reports").mkdir(parents=True)
+    (run / partial.VALIDATION_SCORES).write_text(
+        "run,checkpoint,outbreaks\nr,n200,200\n"
+    )
+    assert partial.validation(run, "r", 8, score=lambda p: None) == []
