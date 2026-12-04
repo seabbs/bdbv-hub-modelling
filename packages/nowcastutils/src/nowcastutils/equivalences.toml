@@ -77,3 +77,13 @@ test = "packages/nowcastfoundation/tests/test_release_names.py::test_a_checkpoin
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_settings_besides_the_main_run_are_as_they_were"
 parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["c3486dc75456acb9", "01aefc69dedcaf03"] }
+
+# Without gradients, group attention's steps that observe the same
+# series share one mask and one call: each step's attention is its own
+# in the kernel, so every forecast and held-out loss is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_group_attention.py::test_shared_step_masks_forecast_as_one_step_a_call_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.group_attention:_sdpa" = ["8aad61ff0787dd42", "3cbb9cc6b1dbb7e8"]
+"nowcastfoundation.group_attention:step_runs" = ["", "0a5d0ae7497cfabf"]

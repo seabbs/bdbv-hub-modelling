@@ -29,7 +29,8 @@ Two kernels compute it (`KERNELS`):
   device's free memory, so peak memory grows linearly with the series.
   Each chunk of query series builds its bias once for all its time
   steps, and while training it is recomputed in backward rather than
-  held.
+  held. Without gradients, steps that observe the same series share
+  one mask and one call (`step_runs`).
 
 `auto` (the default) takes `flex` where the device can run it (a CUDA
 GPU with Triton, of compute capability `FLEX_CAPABILITY` or above) and
@@ -74,6 +75,7 @@ __all__ = [
     "kernel_for",
     "query_bias",
     "series_chunk",
+    "step_runs",
 ]
 
 log = logging.getLogger(__name__)
@@ -428,6 +430,26 @@ def chunk_mask(
     return torch.where(allowed, on, off)
 
 
+def step_runs(valid: Any) -> list[tuple[int, int]]:
+    """Return the runs `[a, b)` of steps that observe the same series.
+
+    `valid` is whether each series is observed at each time step,
+    `[time, series]` (`GroupMask.valid`); consecutive steps alike in
+    every series are one run, so they share one mask.
+    """
+    steps = int(valid.shape[0])
+    if steps == 0:
+        return []
+    alike = (valid[1:] == valid[:-1]).all(dim=1).tolist()
+    runs, start = [], 0
+    for t, same in enumerate(alike, start=1):
+        if not same:
+            runs.append((start, t))
+            start = t
+    runs.append((start, steps))
+    return runs
+
+
 def _sdpa(
     attention: Any,
     run: Any,
@@ -444,7 +466,11 @@ def _sdpa(
     of query series builds its bias once (`query_bias`) for all its
     time steps; while training it is recomputed in backward rather than
     held, unless the bias's rows are assigned to be kept
-    (`series_bias.assigned`).
+    (`series_bias.assigned`). Without gradients each run of steps that
+    observe the same series (`step_runs`) is one call, its one step's
+    mask broadcast over the run: each step's attention is computed on
+    its own in the kernel, so the outputs are those of a call a step, to
+    the bit, without building a mask a step.
     """
     import torch
     from torch.utils.checkpoint import checkpoint
@@ -462,10 +488,20 @@ def _sdpa(
     else:
         recompute = chunks > 1
     recompute = recompute and torch.is_grad_enabled()
+    # Without gradients, steps that observe the same series share one
+    # mask, broadcast over them.
+    runs = None if torch.is_grad_enabled() else step_runs(mask.valid)
 
     def unit(q: slice, qc: Any, kc: Any, vc: Any) -> Any:
         values = query_bias(mask, q, bias)
         parts = []
+        if runs is not None:
+            for a, b in runs:
+                chunk = chunk_mask(mask, slice(a, a + 1), q, values=values)
+                parts.append(
+                    run(attention, qc[a:b], kc[a:b], vc[a:b], chunk)[0]
+                )
+            return parts[0] if len(parts) == 1 else torch.cat(parts)
         for t0 in range(0, steps, n_steps):
             t = slice(t0, t0 + n_steps)
             chunk = chunk_mask(mask, t, q, values=values)
