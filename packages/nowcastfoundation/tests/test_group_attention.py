@@ -422,3 +422,56 @@ def test_flex_blocks_cover_every_pair_in_a_group():
     hit = pad.reshape(n, ga.FLEX_BLOCK, n, ga.FLEX_BLOCK).any(3).any(1)
     assert torch.equal(dense, hit)
     assert ga._block_mask(torch.zeros(10, dtype=torch.long)) is None
+
+
+def test_step_runs_are_the_steps_that_observe_the_same_series():
+    valid = torch.tensor(
+        [[0, 1], [0, 1], [1, 1], [1, 1], [1, 1], [0, 1]], dtype=torch.bool
+    )
+    assert ga.step_runs(valid) == [(0, 2), (2, 5), (5, 6)]
+    assert ga.step_runs(valid[:1]) == [(0, 1)]
+
+
+def group_calls(monkeypatch) -> list:
+    """Record the query shape of each group attention SDPA call."""
+    calls = []
+    sdpa = torch.nn.functional.scaled_dot_product_attention
+
+    def counted(query, *args, **kwargs):
+        if query.shape[2] == 2 * PER:
+            calls.append(tuple(query.shape))
+        return sdpa(query, *args, **kwargs)
+
+    monkeypatch.setattr(
+        torch.nn.functional, "scaled_dot_product_attention", counted
+    )
+    return calls
+
+
+@pytest.mark.parametrize("pairs", [None, series_bias.PAIRS])
+def test_a_forecast_runs_one_call_for_steps_that_observe_the_same_series(
+    monkeypatch, pairs
+):
+    # The second toy block's first patch is unobserved, every later step
+    # observes every series: two runs of steps, each one call a layer.
+    calls = group_calls(monkeypatch)
+    forecast(installed_model(pairs, kernel="sdpa"), pairs)
+    runs = [c[0] for c in calls]
+    assert runs == [1, 4] * 2
+
+
+@pytest.mark.parametrize("pairs", BIASES)
+@pytest.mark.parametrize("chunk", [None, 1, 7, 4 * 18 * 5])
+def test_shared_step_masks_forecast_as_one_step_a_call_bit_for_bit(
+    monkeypatch, pairs, chunk
+):
+    # Each step's attention is its own in the kernel, so a mask shared
+    # over steps gives what one call a step gives, to the bit.
+    model = installed_model(pairs, kernel="sdpa", chunk=chunk)
+    shared = forecast(copy.deepcopy(model), pairs)
+    monkeypatch.setattr(
+        ga, "step_runs", lambda valid: [(t, t + 1) for t in range(len(valid))]
+    )
+    torch.testing.assert_close(
+        forecast(model, pairs), shared, rtol=0, atol=0
+    )
