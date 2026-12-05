@@ -434,7 +434,7 @@ def _predict(
     (`pass_budget`, `_passes`), each pass exactly one of Chronos-2's
     batches; a pass that runs out of memory is split in two. With the
     series bias each pass carries its groups' rows' places and parents,
-    kept apart (`series_bias.batch_rows`), as in held-out losses.
+    kept apart (`series_bias.batch_rows`), as in validation losses.
     """
     import torch
 

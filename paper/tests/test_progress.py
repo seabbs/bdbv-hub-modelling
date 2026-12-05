@@ -159,7 +159,7 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
 
 
 def test_the_reported_checkpoint_is_marked() -> None:
-    # The checkpoint the run reports, its lowest held-out loss.
+    # The checkpoint the run reports, its lowest validation loss.
     fig = progress_figure(
         _loss(), _horizons(), _seven_day(), None, run="finetuned", reported=100
     )

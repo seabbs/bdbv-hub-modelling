@@ -188,7 +188,7 @@ def test_outbreaks_come_from_the_first_settings_found(tmp_path):
     assert segments.outbreaks_or_full([tmp_path / "a.csv", settings], 20) == 2
 
 
-def test_a_segment_takes_its_seeds_one_spare_and_the_held_out():
+def test_a_segment_takes_its_seeds_one_spare_and_the_validation():
     got = segments.segment_seeds(40, [1, 2, 3, 4], [9], lambda _: 20)
     assert got == [1, 2, 3, 9]
 

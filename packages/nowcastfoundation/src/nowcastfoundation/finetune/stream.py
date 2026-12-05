@@ -14,11 +14,11 @@ saved in `OUT/n<N>` with its consumed order and settings hash; the
 workflow's `publish_checkpoint` stages it locally (`stage`), and
 `task workflow:release-checkpoint` releases the one a run reports
 (`release_run`).
-Held-out loss is on the first `--holdout` outbreaks of the held-out
+Validation loss is on the first `--holdout` outbreaks of the validation
 seeds, simulated first.
 
     uv run --group chronos python scripts/finetune_stream.py SIM_DIR OUT \
-        --train-seeds FIRST LAST --held-out-seeds FIRST LAST
+        --train-seeds FIRST LAST --validation-seeds FIRST LAST
 
 The workflow's `finetune` rule runs it (workflow/rules/finetune.smk).
 
@@ -77,21 +77,21 @@ CHUNK = 500
 """Outbreaks per chunk."""
 
 LEVEL_BLOCKS = 300
-"""Held-out blocks scored by level at each checkpoint."""
+"""Validation blocks scored by level at each checkpoint."""
 
 SAVE_EVERY = 50
 """Steps between saves of the trainer's state, which a restarted trainer
 resumes from."""
 BY_SOURCE_EVERY = 200
-"""Steps between held-out losses by source, which cost three monitor
+"""Steps between validation losses by source, which cost three monitor
 evals (the default of `--by-source-every`)."""
 
 EVAL_MODES = ("local", "offload")
-"""Where held-out evaluation runs (`--eval`)."""
-HELD_OUT_BLOCKS = "held-out-blocks.pkl"
-"""The held-out blocks an offloaded run saves for its evaluator."""
-HELD_OUT_KEY = "held-out-blocks.json"
-"""What the saved held-out blocks were cut from (`held_out_blocks`)."""
+"""Where validation-loss evaluation runs (`--eval`)."""
+VALIDATION_SET = "held-out-blocks.pkl"
+"""The validation blocks an offloaded run saves for its evaluator."""
+VALIDATION_SET_KEY = "held-out-blocks.json"
+"""What the saved validation blocks were cut from (`validation_blocks`)."""
 CHUNK_SLOTS = 2
 """Cut chunks kept saved (`save_chunk`, `chunk-blocks-<i>.pkl` and their
 keys): the chunk in training and the next, so a restart within a chunk
@@ -311,7 +311,7 @@ def record_views(
         return "every system within the block limit"
     frame = pd.DataFrame(rows)
     path = out / VIEWS_FILE
-    # A resumed run cuts its held-out blocks and its chunk again.
+    # A resumed run cuts its validation blocks and its chunk again.
     kept = (
         pd.read_csv(path, dtype=str, keep_default_na=False)
         if path.exists()
@@ -367,7 +367,7 @@ def record_releases(
         ]
     )
     path = out / RELEASES_FILE
-    # A resumed run cuts its held-out blocks and its chunk again.
+    # A resumed run cuts its validation blocks and its chunk again.
     kept = (
         pd.read_csv(path, dtype=str, keep_default_na=False)
         if path.exists()
@@ -784,7 +784,7 @@ def cut_code_value() -> Any:
     The parts of the repository's code the cut reaches (`stages`
     "blocks"): the sampling, the block design, the lag rule, the truth
     and the layout. Not training, evaluation or status, so an edit to
-    those leaves saved blocks valid (`held_out_blocks`). Not the
+    those leaves saved blocks valid (`validation_blocks`). Not the
     simulator: the blocks are cut from sims already on disk, whose own
     files the key hashes (`sims_sha256`).
     """
@@ -1691,7 +1691,7 @@ def batch_progress(report: Callable[[int, int], None]) -> Iterator[None]:
     """Tell `report` of each batch of a pass while open.
 
     `report(k, n)` follows batch `k` of the pass's `n`
-    (`ByLength.indices`), so a long held-out evaluation shows how far it
+    (`ByLength.indices`), so a long validation-loss evaluation shows how far it
     has got.
     """
     _PROGRESS["report"] = report
@@ -1877,7 +1877,7 @@ class _LossSplit:
         Chronos2Model._compute_loss = self.original
 
 
-def held_out_parts(
+def validation_parts(
     model: Any, blocks: list[dict[str, Any]], batch_size: int
 ) -> dict[str, float]:
     """Return the mean quantile loss of a model on blocks, and its parts.
@@ -1937,7 +1937,7 @@ def _described(parts: dict[str, float]) -> str:
     )
 
 
-def held_out_loss(
+def validation_loss(
     model: Any, blocks: list[dict[str, Any]], batch_size: int
 ) -> float:
     """Return the mean quantile loss of a Chronos-2 model on blocks."""
@@ -1976,7 +1976,7 @@ def settle_heap() -> None:
     """Collect garbage, then leave what survives out of later collections.
 
     `free_memory` collects every step, and each collection walks every
-    object Python tracks: a chunk's blocks, the held-out blocks and the
+    object Python tracks: a chunk's blocks, the validation blocks and the
     model's modules. Frozen (`gc.freeze`), they are skipped, while the
     step's own garbage is still collected and reference counting still
     frees them. Called once a chunk, it first unfreezes, so cycles left by
@@ -2087,7 +2087,7 @@ def release_run(
 
     The release `checkpoint-<run>` holds the checkpoint the run reports
     only (workflow/scripts/release_endpoint.py chooses it): its adapter,
-    settings, what it trained on, its held-out losses if scored and
+    settings, what it trained on, its validation losses if scored and
     `SUMS_FILE`. An existing release's assets are replaced
     only with `force`, which also deletes any asset of the checkpoint
     before that this one lacks; with `dry_run` nothing is uploaded and
@@ -2113,10 +2113,10 @@ def release_run(
     chosen = (
         f"Development checkpoint {where.name} of fine-tuning run "
         f"{run_name}, named by hand before the run's selection (not its "
-        "lowest held-out loss)"
+        "lowest validation loss)"
         if dev
         else f"The reported checkpoint of fine-tuning run {run_name}, its "
-        "lowest held-out loss"
+        "lowest validation loss"
     )
     endpoints.release(
         tag,
@@ -2353,13 +2353,13 @@ def finite_step(
     return finite
 
 
-def held_out_by_source(
+def validation_by_source(
     model: Any,
     blocks: list[dict[str, Any]],
     batch_size: int,
     n: int | None = None,
 ) -> dict[str, Any]:
-    """Return held-out loss by source (weekly, daily, 3day).
+    """Return validation loss by source (weekly, daily, 3day).
 
     Each source's loss is on its first `n` blocks, or all of them, so a
     source's curve compares across runs that cut it alike.
@@ -2368,7 +2368,7 @@ def held_out_by_source(
     for block in blocks:
         by.setdefault(block["source"], []).append(block)
     return {
-        source: held_out_loss(model, group[:n], batch_size)
+        source: validation_loss(model, group[:n], batch_size)
         for source, group in sorted(by.items())
     }
 
@@ -2378,10 +2378,10 @@ def _by_source(losses: dict[str, Any]) -> str:
     return ", ".join(f"{s} {v:.4f}" for s, v in losses.items())
 
 
-def held_out_by_level(
+def validation_by_level(
     model: Any, blocks: list[dict[str, Any]], n: int
 ) -> dict[str, Any]:
-    """Return held-out loss by level (national, intermediate, leaf).
+    """Return validation loss by level (national, intermediate, leaf).
 
     Each of the first `n` blocks is scored once per level it holds, with
     the other rows' targets masked, so each level's loss is on its own
@@ -2645,7 +2645,7 @@ def backfill(
     batch_size: int,
     report: Callable[..., None],
 ) -> None:
-    """Write the held-out sidecar of each pending checkpoint, newest first.
+    """Write each pending checkpoint's validation-loss sidecar, newest first.
 
     Each is scored on a copy of base Chronos-2 with its adapter
     (`evaluate.write_checkpoint_sidecar`), freed before the next.
@@ -2657,19 +2657,19 @@ def backfill(
         return
     base = fe.load_base("cpu")
     for where in todo:
-        report(stage=f"backfilling held-out losses of {where.name}")
+        report(stage=f"backfilling validation losses of {where.name}")
         got = fe.write_checkpoint_sidecar(
             where, base, blocks, device, batch_size
         )
         log(
-            f"{where.name}: backfilled held-out loss "
+            f"{where.name}: backfilled validation loss "
             f"{got['held_out_loss']:.4f} in {got['seconds']:.0f} s"
         )
         free_memory()
 
 
 def pending_checkpoints(train: Path, prefixes: Sequence[int]) -> list[Path]:
-    """Return the saved checkpoints without held-out losses, newest first.
+    """Return the saved checkpoints without validation losses, newest first.
 
     A checkpoint has them in its settings (evaluated in the trainer) or in
     its sidecar (`sidecar.SIDECAR`, evaluated offloaded or backfilled).
@@ -2799,7 +2799,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Real-data training blocks (for example the German data's first 40%,
     # cut with `finetune.chronos` functions), spread over the chunks.
     parser.add_argument("--real-training", type=Path)
-    parser.add_argument("--held-out-seeds", type=int, nargs=2, required=True)
+    parser.add_argument("--validation-seeds", type=int, nargs=2, required=True)
     parser.add_argument("--outbreaks", type=int, default=ft.PREFIXES[-1])
     parser.add_argument("--holdout", type=int, default=80)
     parser.add_argument("--learning-rate", type=float, default=LEARNING_RATE)
@@ -2821,11 +2821,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--univariate-share", type=float, default=ft.UNIVARIATE_SHARE
     )
-    # Days after the cut-off the training loss covers (and the held-out
+    # Days after the cut-off the training loss covers (and the validation
     # loss, cut the same way); none: the whole horizon.
     parser.add_argument("--loss-horizon-days", type=int)
     # Cases a block needs reported in the 28 days up to its cut-off to be
-    # trained on (or held out); none: every block.
+    # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
     # Series a training step packs blocks up to (`plan_batches`).
     parser.add_argument(
@@ -2889,7 +2889,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "folder of cut blocks shared by runs (`blockstore`): each "
-            "held-out set and chunk is cut once for every run that cuts "
+            "validation set and chunk is cut once for every run that cuts "
             "the same; without it the run keeps its own in OUT"
         ),
     )
@@ -2916,7 +2916,7 @@ def build_parser() -> argparse.ArgumentParser:
     # rules/evaluate.smk).
     # Training and the settings hash are the same either way.
     parser.add_argument("--eval", choices=EVAL_MODES, default="local")
-    # Steps between held-out evaluations: the monitor, and by source on
+    # Steps between validation-loss evaluations: the monitor, and by source on
     # a multiple of its steps. They only score, so the steps trained and
     # the settings hash are the same whatever they are.
     parser.add_argument("--eval-every", type=int, default=ft.EVAL_EVERY)
@@ -2953,7 +2953,7 @@ def offloaded_step(model: Any, optimiser: Any, step: int) -> dict[str, Any]:
 
 
 def save_blocks(blocks: list[dict[str, Any]], path: Path) -> None:
-    """Save the held-out blocks, so an evaluator scores exactly these."""
+    """Save the validation blocks, so an evaluator scores exactly these."""
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("wb") as f:
         pickle.dump(blocks, f, protocol=pickle.HIGHEST_PROTOCOL)
@@ -2982,7 +2982,7 @@ def save_chunk(
     """Save a cut chunk's blocks with their key, keeping the last saved.
 
     `key` holds the chunk's outbreaks and everything the cut depends on,
-    as the held-out key does (`held_out_blocks`). With a `store` the
+    as the validation key does (`validation_blocks`). With a `store` the
     chunk is kept there under its key, beside every other chunk, for any
     run that cuts the same. Else it takes its own slot in `out` if saved
     before, else an empty one, else the oldest, so the `CHUNK_SLOTS`
@@ -3031,26 +3031,26 @@ def chunk_stored(store: Path | None, key: dict[str, Any]) -> bool:
     return store is not None and blockstore.has(store, "chunk", key)
 
 
-def held_out_blocks(
+def validation_blocks(
     out: Path,
     key: dict[str, Any],
     cut: Callable[[], list[dict[str, Any]]],
     store: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Return the held-out blocks, cut once for each `key`.
+    """Return the validation blocks, cut once for each `key`.
 
     `key` holds everything the cut depends on: the outbreaks, seeds,
     settings and code. Blocks saved under the same key are loaded, so a
     restart or the next segment skips the cut (about 20 minutes on the
-    CPU for the held-out set); otherwise `cut()`'s are saved with the key.
+    CPU for the validation set); otherwise `cut()`'s are saved with the key.
     With a `store` they are saved there, once for every run that cuts
-    the same, and `out`'s held-out file, which its evaluators read, is a
+    the same, and `out`'s validation file, which its evaluators read, is a
     relative link to them.
     """
     key = json.loads(json.dumps(key))
-    path, saved = out / HELD_OUT_BLOCKS, out / HELD_OUT_KEY
+    path, saved = out / VALIDATION_SET, out / VALIDATION_SET_KEY
     if store is not None:
-        return _stored_held_out(out, key, cut, store)
+        return _stored_validation(out, key, cut, store)
     if (
         path.is_file()
         and saved.is_file()
@@ -3064,18 +3064,18 @@ def held_out_blocks(
     return blocks
 
 
-def _stored_held_out(
+def _stored_validation(
     out: Path,
     key: dict[str, Any],
     cut: Callable[[], list[dict[str, Any]]],
     store: Path,
 ) -> list[dict[str, Any]]:
-    """Return `held_out_blocks` kept in `store`, linked from `out`.
+    """Return `validation_blocks` kept in `store`, linked from `out`.
 
     Files already as they should be are left alone, so evaluations that
     read them are not run again.
     """
-    path, saved = out / HELD_OUT_BLOCKS, out / HELD_OUT_KEY
+    path, saved = out / VALIDATION_SET, out / VALIDATION_SET_KEY
     stored = blockstore.paths(store, "held-out", key)[0]
     if blockstore.has(store, "held-out", key):
         blocks = load_blocks(stored)
@@ -3171,19 +3171,19 @@ def _main(root: Path | None = None) -> None:
             return read_seed_list(args.seed_list)
         return range(args.train_seeds[0], args.train_seeds[1] + 1)
 
-    held_seeds = range(args.held_out_seeds[0], args.held_out_seeds[1] + 1)
+    held_seeds = range(args.validation_seeds[0], args.validation_seeds[1] + 1)
     prefixes = [p for p in args.prefixes if p < args.outbreaks]
     prefixes.append(args.outbreaks)
     check_until(args.until, prefixes)
     k = args.blocks_per_simulation
 
-    # Held-out outbreaks first.
-    report(stage="waiting for held-out simulations")
+    # Validation outbreaks first.
+    report(stage="waiting for validation simulations")
     since = time.time()
     while len(held := ready_outbreaks(sim_dir, held_seeds)) < args.holdout:
         if all(seed_done(sim_dir, s) for s in held_seeds):
             raise RuntimeError(
-                f"{len(held)} held-out outbreaks, fewer than {args.holdout}"
+                f"{len(held)} validation outbreaks, fewer than {args.holdout}"
             )
         check_wait(sim_dir, held_seeds, since)
         time.sleep(POLL)
@@ -3209,17 +3209,17 @@ def _main(root: Path | None = None) -> None:
         ),
     )
 
-    def cut_held_out() -> list[dict[str, Any]]:
-        what = f"cutting held-out blocks of {len(held)} outbreaks"
+    def cut_validation() -> list[dict[str, Any]]:
+        what = f"cutting validation blocks of {len(held)} outbreaks"
         report(stage=what)
         held_pairs, empty = _join(
             submit_cut(pool, sim_dir, held, args.seed, k),
             lambda i, n: report(stage=f"{what}: {i} of {n} cut"),
         )
-        log(f"held-out: {record_views(out, held_pairs, 'held-out')}")
+        log(f"validation: {record_views(out, held_pairs, 'held-out')}")
         if line := record_releases(out, held_pairs, "held-out"):
-            log(f"held-out: {line}")
-        log(f"held-out: {len(empty)} skipped with no rows")
+            log(f"validation: {line}")
+        log(f"validation: {len(empty)} skipped with no rows")
         return [b for _, b in held_pairs]
 
     # Everything the cut depends on; the same key loads the saved blocks.
@@ -3245,18 +3245,18 @@ def _main(root: Path | None = None) -> None:
         "code_sha256": cut_code_value(),
         "sims_sha256": sims_sha256(sim_dir, held),
     }
-    val = held_out_blocks(out, key, cut_held_out, args.block_store)
+    val = validation_blocks(out, key, cut_validation, args.block_store)
 
     cut_key = dict(key)
 
     def chunk_key(ids: Sequence[str]) -> dict[str, Any]:
-        # A training chunk's blocks depend on what the held-out cut does.
+        # A training chunk's blocks depend on what the validation cut does.
         return cut_key | {
             "outbreaks": list(ids),
             "sims_sha256": sims_sha256(sim_dir, ids),
         }
 
-    log(f"{len(held)} held-out outbreaks, {len(val)} blocks")
+    log(f"{len(held)} validation outbreaks, {len(val)} blocks")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
     device = torch_device(args.device)
@@ -3267,7 +3267,7 @@ def _main(root: Path | None = None) -> None:
         args.checkpoint_above, device, precision
     )
     log(f"group attention recomputed above {args.checkpoint_above} series")
-    # Saved held-out blocks load in seconds: say so, not still waiting.
+    # Saved validation blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
     pipeline = Chronos2Pipeline.from_pretrained(
         CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
@@ -3396,14 +3396,14 @@ def _main(root: Path | None = None) -> None:
         start_loss = None
         history = [{"step": 0}]
         save_snapshot(model, out / "evals" / "step-0000000", request(["start"]))
-        log("held-out loss at the start left to the evaluator")
+        log("validation loss at the start left to the evaluator")
     elif state is None:
         consumed.write_text("")
         report(stage="validation at the start (base Chronos-2)")
-        start_parts = held_out_parts(model, val, args.batch_size)
+        start_parts = validation_parts(model, val, args.batch_size)
         start_loss = start_parts["loss"]
-        by_level = held_out_by_level(model, val, LEVEL_BLOCKS)
-        by_source = held_out_by_source(
+        by_level = validation_by_level(model, val, LEVEL_BLOCKS)
+        by_source = validation_by_source(
             model, val, args.batch_size, ft.EVAL_BLOCKS
         )
         history = [
@@ -3416,7 +3416,7 @@ def _main(root: Path | None = None) -> None:
             }
         ]
         log(
-            f"held-out loss at the start {start_loss:.4f}"
+            f"validation loss at the start {start_loss:.4f}"
             f"{_described(start_parts)}; first "
             f"{ft.EVAL_BLOCKS} blocks by source {_by_source(by_source)}"
         )
@@ -3709,7 +3709,7 @@ def _main(root: Path | None = None) -> None:
                 (out / "history.json").write_text(json.dumps(history))
             elif step % args.eval_every == 0:
                 since = time.perf_counter()
-                parts = held_out_parts(
+                parts = validation_parts(
                     model, val[: ft.EVAL_BLOCKS], args.batch_size
                 )
                 monitor = parts["loss"]
@@ -3720,7 +3720,7 @@ def _main(root: Path | None = None) -> None:
                 }
                 described = ""
                 if step % args.by_source_every == 0:
-                    entry["by_source"] = held_out_by_source(
+                    entry["by_source"] = validation_by_source(
                         model, val, args.batch_size, ft.EVAL_BLOCKS
                     )
                     described = f"by source {_by_source(entry['by_source'])}, "
@@ -3734,7 +3734,7 @@ def _main(root: Path | None = None) -> None:
                 split["eval_s"] += time.perf_counter() - since
                 history.append(entry)
                 log(
-                    f"step {step}: loss {value:.4f}, held-out "
+                    f"step {step}: loss {value:.4f}, validation "
                     f"(first {ft.EVAL_BLOCKS} blocks) {monitor:.4f}"
                     f"{_described(parts)}, "
                     f"{described}{time.perf_counter() - t0:.0f} s; {memory()}"
@@ -3809,13 +3809,13 @@ def _main(root: Path | None = None) -> None:
             else:
                 settings["held_out_loss_start"] = start_loss
                 report(stage=checkpoint_stage(done))
-                parts = held_out_parts(model, val, args.batch_size)
+                parts = validation_parts(model, val, args.batch_size)
                 settings["held_out_loss"] = parts["loss"]
                 settings |= loss_parts("held_out_loss", parts)
-                settings["held_out_loss_by_level"] = held_out_by_level(
+                settings["held_out_loss_by_level"] = validation_by_level(
                     model, val, LEVEL_BLOCKS
                 )
-                settings["held_out_loss_by_source"] = held_out_by_source(
+                settings["held_out_loss_by_source"] = validation_by_source(
                     model, val, args.batch_size
                 )
                 entry["held_out_loss"] = parts["loss"]
@@ -3838,7 +3838,7 @@ def _main(root: Path | None = None) -> None:
             (out / "history.json").write_text(json.dumps(history))
             log(
                 f"checkpoint n{done}: hash {settings_key}, "
-                f"held-out loss {described}; {memory()}"
+                f"validation loss {described}; {memory()}"
             )
             report(last_checkpoint=f"n{done} {settings_key}")
         split["eval_s"] += time.perf_counter() - tick
@@ -3865,7 +3865,7 @@ def _main(root: Path | None = None) -> None:
     pool.shutdown(cancel_futures=True)
     if done == args.outbreaks:
         # After the final checkpoint, nothing else trains: score each saved
-        # checkpoint still without held-out losses, newest first.
+        # checkpoint still without validation losses, newest first.
         backfill(out, args.prefixes, val, str(device), args.batch_size, report)
     if args.until is not None and done == args.until:
         # A segment: the next one resumes from the state kept with n<N>.

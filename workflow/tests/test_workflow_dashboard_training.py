@@ -213,7 +213,7 @@ def test_loss_runs_carry_checkpoint_losses_by_layout_and_level(tmp_path):
 
 
 def test_an_offloaded_run_s_losses_reach_the_loss_plot(tmp_path):
-    # The trainer logs no held-out losses; the evaluate rules write
+    # The trainer logs no validation losses; the evaluate rules write
     # them per step, and the plot reads them as if logged.
     folder = tmp_path / "run"
     train = folder / "train"
@@ -259,14 +259,14 @@ def test_block_views_are_summarised_from_the_run_s_record(tmp_path):
     )
     assert training.views_summary(tmp_path) == {
         "systems_over_limit": 2,
-        "held_out": 1,
+        "validation": 1,
         "blocks": 5,
         "largest_series_before": 3990,
         "largest_series_after": 900,
     }
 
 
-def test_an_offloaded_run_s_steps_are_read_without_a_held_out_loss(tmp_path):
+def test_an_offloaded_run_s_steps_are_read_without_a_validation_loss(tmp_path):
     path = tmp_path / "n100.log"
     path.write_text(
         "2026-11-22 12:22:31 [train] step 200: loss 0.0792, held-out "
@@ -279,7 +279,7 @@ def test_an_offloaded_run_s_steps_are_read_without_a_held_out_loss(tmp_path):
 
 def test_an_offloaded_run_s_steps_give_the_rate_and_etas(tmp_path):
     # The offloaded trainer logs a step's loss and time alone
-    # (finetune.stream), with no held-out part; its steps are the
+    # (finetune.stream), with no validation part; its steps are the
     # points the rate, the segments' ETAs and the final ETA come from.
     path = tmp_path / "n4800.log"
     path.write_text(
@@ -318,7 +318,7 @@ def test_the_recent_rate_starts_at_the_trainer_s_resume(tmp_path):
     train = tmp_path / "train"
     train.mkdir()
     (train / "n3200.log").write_text(
-        "2026-11-23 13:09:17 [train] 80 held-out outbreaks, 3660 blocks\n"
+        "2026-11-23 13:09:17 [train] 80 validation outbreaks, 3660 blocks\n"
         "2026-11-23 13:09:18 [train] resumed at step 41800, outbreaks 1801-\n"
     )
     (train / "n3200.log.pin-014a2bac5").write_text("")

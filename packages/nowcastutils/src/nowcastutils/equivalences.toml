@@ -80,7 +80,7 @@ parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["c3486dc7545
 
 # Without gradients, group attention's steps that observe the same
 # series share one mask and one call: each step's attention is its own
-# in the kernel, so every forecast and held-out loss is as it was.
+# in the kernel, so every forecast and validation loss is as it was.
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_group_attention.py::test_shared_step_masks_forecast_as_one_step_a_call_bit_for_bit"
 
@@ -170,28 +170,104 @@ test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_
 parts = { "nowcastgermany.checkpoint:unit_keys" = ["3cb699b28e4aed52", "7f0fc8e453c57692"] }
 
 
-# Held-out shards record their device, as provenance: the keys and
-# losses are as they were.
+# Validation-loss shards record their device, as provenance: the keys
+# and losses are as they were.
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
-parts = { "workflow/scripts/evaluate_offloaded.py:_gathered" = ["439dc8e08376e28e", "10e1689dc47dd448"] }
+parts = { "workflow/scripts/evaluate_offloaded.py:_gathered" = ["d1df50c668d19fa5", "191daac448dcbd29"] }
 
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
-parts = { "workflow/scripts/evaluate_offloaded.py:base_gather" = ["11aab5f90779d2a8", "07788754a847ceb9"] }
+parts = { "workflow/scripts/evaluate_offloaded.py:base_gather" = ["ce9d636633f2ac72", "a9aa2537016acff2"] }
 
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
-parts = { "workflow/scripts/evaluate_offloaded.py:base_shard" = ["98378967e7132d98", "12aa02d5027a0946"] }
+parts = { "workflow/scripts/evaluate_offloaded.py:base_shard" = ["c90dcc742abe7ac4", "aacc6883b6d8239d"] }
 
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
-parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_gather" = ["59d98f8bb6f8687b", "ab40caa061e1e8ee"] }
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_gather" = ["e724a85f0d3b7b47", "357e8d3749ece6f2"] }
 
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
-parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_shard" = ["2df0b80877cba2fe", "13282a29b68ae6c2"] }
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_shard" = ["35ebdbf9cfba9a4e", "986cbd135c986c9e"] }
 
 [[equivalence]]
 test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
 parts = { "workflow/scripts/evaluate_offloaded.py:shard_devices" = ["", "ae6d240eab1221d2"] }
+
+# The trainer's validation-round loss code renamed from held-out to
+# validation (identifiers and log text): the steps trained, the
+# checkpoints and every loss are as they were.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_evaluator_scores_a_snapshot_as_the_trainer_would"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_worker_batch" = ["2b70806a20402dc8", "bd7e6634f6b6e4c5"]
+"nowcastfoundation.finetune.evaluate:evaluate" = ["c0580449fcffe7aa", "73321f80cfe6794a"]
+"nowcastfoundation.finetune.evaluate:held_out_pass" = ["36ae9801daac17cd", ""]
+"nowcastfoundation.finetune.evaluate:load_blocks" = ["946539d82fe1c710", "11a3f77552f09940"]
+"nowcastfoundation.finetune.evaluate:precision_check" = ["382204d2d39e0c3a", "9d0ea9f78d1a478b"]
+"nowcastfoundation.finetune.evaluate:validation_pass" = ["", "9f35a5e63baefdb9"]
+"nowcastfoundation.finetune.stream:HELD_OUT_BLOCKS" = ["4ab2ef8ed4e7d4a7", ""]
+"nowcastfoundation.finetune.stream:HELD_OUT_KEY" = ["0a4f81fceefa164f", ""]
+"nowcastfoundation.finetune.stream:VALIDATION_SET" = ["", "e25dd747e40ba93a"]
+"nowcastfoundation.finetune.stream:VALIDATION_SET_KEY" = ["", "22956aca38212a29"]
+"nowcastfoundation.finetune.stream:_main" = ["fd8647646c39265a", "7d5c7af01526d19d"]
+"nowcastfoundation.finetune.stream:_stored_held_out" = ["697ae05f0182c4d2", ""]
+"nowcastfoundation.finetune.stream:_stored_validation" = ["", "8689df6d07774806"]
+"nowcastfoundation.finetune.stream:backfill" = ["abc1b50fc54ce20e", "75fedc001fb2bc35"]
+"nowcastfoundation.finetune.stream:build_parser" = ["f78b19b44b3b55de", "b1f36780cd32bf7a"]
+"nowcastfoundation.finetune.stream:held_out_blocks" = ["8d087283d7287a9b", ""]
+"nowcastfoundation.finetune.stream:held_out_by_level" = ["6277ee8cd28911c1", ""]
+"nowcastfoundation.finetune.stream:held_out_by_source" = ["7f3012c90748732f", ""]
+"nowcastfoundation.finetune.stream:held_out_loss" = ["5504d43637fe6ce5", ""]
+"nowcastfoundation.finetune.stream:held_out_parts" = ["c079cc1995f2b15c", ""]
+"nowcastfoundation.finetune.stream:validation_blocks" = ["", "4b5c240aa0985c7a"]
+"nowcastfoundation.finetune.stream:validation_by_level" = ["", "0a2303015d364c24"]
+"nowcastfoundation.finetune.stream:validation_by_source" = ["", "3b1001d249c09e11"]
+"nowcastfoundation.finetune.stream:validation_loss" = ["", "99eb562db02ab0a7"]
+"nowcastfoundation.finetune.stream:validation_parts" = ["", "0522e9289203018f"]
+
+# The real-data trainer's validation loss renamed from held-out to
+# validation (identifiers and log text): its checkpoints and losses
+# are as they were.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_realdata.py::test_the_last_german_dates_validate_and_every_other_date_trains"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.realdata:main" = ["b56f3c3681c4139a", "69f6a279cc1ab610"]
+"nowcastfoundation.finetune.stream:held_out_parts" = ["c079cc1995f2b15c", ""]
+"nowcastfoundation.finetune.stream:validation_parts" = ["", "0522e9289203018f"]
+
+# The evaluator's validation-loss code renamed from held-out to
+# validation (identifiers and log text): every validation loss,
+# coverage and 7-day check is as it was.
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_the_runner_s_shards_gather_to_one_pass_s_results"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_worker_batch" = ["2b70806a20402dc8", "bd7e6634f6b6e4c5"]
+"nowcastfoundation.finetune.evaluate:evaluate" = ["c0580449fcffe7aa", "73321f80cfe6794a"]
+"nowcastfoundation.finetune.evaluate:gather_shards" = ["97441e9d13cbed95", "f09d2f46039b40a7"]
+"nowcastfoundation.finetune.evaluate:held_out_coverage" = ["36e198a9580691e2", ""]
+"nowcastfoundation.finetune.evaluate:held_out_pass" = ["36ae9801daac17cd", ""]
+"nowcastfoundation.finetune.evaluate:load_blocks" = ["946539d82fe1c710", "11a3f77552f09940"]
+"nowcastfoundation.finetune.evaluate:precision_check" = ["382204d2d39e0c3a", "9d0ea9f78d1a478b"]
+"nowcastfoundation.finetune.evaluate:shard_entries" = ["33742fc08ebe84cb", "2e4ccb3c3c1b377b"]
+"nowcastfoundation.finetune.evaluate:validation_coverage" = ["", "98c61458e00856cf"]
+"nowcastfoundation.finetune.evaluate:validation_pass" = ["", "9f35a5e63baefdb9"]
+"nowcastfoundation.finetune.stream:HELD_OUT_BLOCKS" = ["4ab2ef8ed4e7d4a7", ""]
+"nowcastfoundation.finetune.stream:HELD_OUT_KEY" = ["0a4f81fceefa164f", ""]
+"nowcastfoundation.finetune.stream:VALIDATION_SET" = ["", "e25dd747e40ba93a"]
+"nowcastfoundation.finetune.stream:VALIDATION_SET_KEY" = ["", "22956aca38212a29"]
+"workflow/scripts/evaluate_offloaded.py:_gathered" = ["439dc8e08376e28e", "d1df50c668d19fa5"]
+"workflow/scripts/evaluate_offloaded.py:base_gather" = ["11aab5f90779d2a8", "ce9d636633f2ac72"]
+"workflow/scripts/evaluate_offloaded.py:base_key" = ["7ab73102fce3320d", "e2e4ba606a4af51e"]
+"workflow/scripts/evaluate_offloaded.py:base_shard" = ["98378967e7132d98", "c90dcc742abe7ac4"]
+"workflow/scripts/evaluate_offloaded.py:checkpoint" = ["a00993601dac92df", "fdd3e7fdc30e1fec"]
+"workflow/scripts/evaluate_offloaded.py:checkpoint_gather" = ["59d98f8bb6f8687b", "e724a85f0d3b7b47"]
+"workflow/scripts/evaluate_offloaded.py:checkpoint_shard" = ["2df0b80877cba2fe", "35ebdbf9cfba9a4e"]
+"workflow/scripts/evaluate_offloaded.py:score_snapshots" = ["c6566e9e4252ff23", "c449c3be0470d5ac"]
+"workflow/scripts/evaluate_offloaded.py:seven_day" = ["48f474f4d7acb10c", "eb7484e644fb0fa5"]
+"workflow/scripts/evaluate_offloaded.py:validation" = ["e1d3d68abdb3ba3b", "02c8caea4a4caa0a"]

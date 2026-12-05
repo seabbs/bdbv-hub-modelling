@@ -27,38 +27,38 @@ def _cutter(cuts, tag):
     return go
 
 
-def test_runs_with_one_store_cut_the_held_out_blocks_once(tmp_path):
+def test_runs_with_one_store_cut_the_validation_blocks_once(tmp_path):
     store, a, b = tmp_path / "blocks", tmp_path / "a", tmp_path / "b"
     a.mkdir()
     b.mkdir()
     key = {"outbreaks": ["x", "y"], "seed": 1}
     cuts = []
-    first = fs.held_out_blocks(a, key, _cutter(cuts, "a"), store)
-    second = fs.held_out_blocks(b, key, _cutter(cuts, "b"), store)
+    first = fs.validation_blocks(a, key, _cutter(cuts, "a"), store)
+    second = fs.validation_blocks(b, key, _cutter(cuts, "b"), store)
     assert cuts == ["a"]
     assert first[0]["tag"] == second[0]["tag"] == "a"
     # Each run's own file, as its evaluators read it, links to the store.
     for run in (a, b):
-        path = run / fs.HELD_OUT_BLOCKS
+        path = run / fs.VALIDATION_SET
         assert path.is_symlink()
         assert not path.readlink().is_absolute()
         assert fs.load_blocks(path)[0]["tag"] == "a"
-        assert json.loads((run / fs.HELD_OUT_KEY).read_text()) == key
+        assert json.loads((run / fs.VALIDATION_SET_KEY).read_text()) == key
     # Other settings cut afresh.
-    fs.held_out_blocks(b, {**key, "seed": 2}, _cutter(cuts, "c"), store)
+    fs.validation_blocks(b, {**key, "seed": 2}, _cutter(cuts, "c"), store)
     assert cuts == ["a", "c"]
-    assert fs.load_blocks(b / fs.HELD_OUT_BLOCKS)[0]["tag"] == "c"
-    assert fs.load_blocks(a / fs.HELD_OUT_BLOCKS)[0]["tag"] == "a"
+    assert fs.load_blocks(b / fs.VALIDATION_SET)[0]["tag"] == "c"
+    assert fs.load_blocks(a / fs.VALIDATION_SET)[0]["tag"] == "a"
 
 
 def test_a_restart_with_the_store_rewrites_nothing(tmp_path):
     store, run = tmp_path / "blocks", tmp_path / "run"
     run.mkdir()
     key = {"outbreaks": ["x"], "seed": 1}
-    fs.held_out_blocks(run, key, _cutter([], "a"), store)
-    files = [run / fs.HELD_OUT_BLOCKS, run / fs.HELD_OUT_KEY]
+    fs.validation_blocks(run, key, _cutter([], "a"), store)
+    files = [run / fs.VALIDATION_SET, run / fs.VALIDATION_SET_KEY]
     before = [p.lstat().st_mtime_ns for p in files]
-    fs.held_out_blocks(run, key, _cutter([], "b"), store)
+    fs.validation_blocks(run, key, _cutter([], "b"), store)
     assert [p.lstat().st_mtime_ns for p in files] == before
 
 

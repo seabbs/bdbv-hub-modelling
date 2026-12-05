@@ -1,6 +1,6 @@
 """The device and threads of every forecasting job, from the config.
 
-Checkpoint scoring (the German units), held-out evaluation, backtests
+Checkpoint scoring (the German units), validation-loss evaluation, backtests
 (German, Ebola), hub forecasts and the paper's runs all forecast on the
 workflow config's `forecast.device` with `forecast.threads` CPU threads.
 A machine overrides either with `FORECAST_DEVICE` or `FORECAST_THREADS`

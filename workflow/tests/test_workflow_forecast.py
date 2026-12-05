@@ -131,18 +131,18 @@ EVALUATION_RULES = (
     "validation_synthetic_shard",
     "validation_synthetic_base_shard",
 )
-"""A checkpoint's held-out scoring: on the CPU while a run trains, a
+"""A checkpoint's validation-loss scoring: on the CPU while a run trains, a
 whole GPU once none does, never pausing training."""
 
 
 SHARD_RULES = ("evaluate_base_shard", "evaluate_checkpoint_shard")
-"""The held-out passes, each in `score.eval_shards` small jobs."""
+"""The validation-loss passes, each in `score.eval_shards` small jobs."""
 
 GATHER_RULES = ("evaluate_base", "evaluate_checkpoint")
 """Each pass's shards joined: one cheap job off the forecasting device."""
 
 
-def test_the_held_out_pass_runs_in_shards_then_a_gather():
+def test_the_validation_loss_pass_runs_in_shards_then_a_gather():
     for name in SHARD_RULES:
         text = _rule_text(name)
         assert "--shard {wildcards.shard}" in text, name
@@ -193,13 +193,13 @@ def test_evaluation_never_pauses_training():
         assert "BOUNDARY" not in text, name
 
 
-def test_evaluation_reruns_only_when_its_code_or_held_out_set_moves():
+def test_evaluation_reruns_only_when_its_code_or_validation_set_moves():
     # Sam, 25 Nov: outputs keyed by their inputs' content, so a restart
     # or another module's change never recomputes them.
     for name in EVALUATION_RULES[:5]:
         text = _rule_text(name)
         assert "code=SCORING.evaluator_key_input" in text, name
-        assert "held_out=held_out_key" in text, name
+        assert "validation_set=validation_set_key" in text, name
 
 
 def test_jobs_ask_for_the_memory_their_benchmarks_show():
@@ -208,9 +208,8 @@ def test_jobs_ask_for_the_memory_their_benchmarks_show():
     assert "memory" not in CONFIG
     assert "mem_mb" not in CONFIG["score"]
     # The trainer's, capped at the reserve made at launch (`memory.within`).
-    assert "mem_mb=memory.within(\n            TRAINER_MB," in _rule_text(
-        "train_segment"
-    )
+    trainer = re.sub(r"\s+", "", _rule_text("train_segment"))
+    assert "mem_mb=memory.within(TRAINER_MB," in trainer
     for name in (
         "ft_check_forecast_shard",
         "ebola_run_forecast_shard",

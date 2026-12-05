@@ -164,8 +164,8 @@ def ft_check_key(root: Path | str = ".") -> str:
 
 
 EVALUATOR_ENTRY = "nowcastfoundation.finetune.evaluate"
-"""The held-out evaluator's module (`workflow/scripts/evaluate_offloaded.py`
-runs it)."""
+"""The validation-loss evaluator's module
+(`workflow/scripts/evaluate_offloaded.py` runs it)."""
 
 EVALUATOR_FILES = (
     "workflow/scripts/evaluate_offloaded.py",
@@ -175,7 +175,7 @@ EVALUATOR_FILES = (
 
 
 def evaluator_code() -> list[str]:
-    """Return the files the held-out evaluation's results depend on."""
+    """Return the files the validation-loss evaluation's results depend on."""
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
 
 
@@ -250,14 +250,14 @@ COORDINATOR_MB = 1024
 """The memory (MB) a German unit's coordinator holds beside its workers."""
 
 EVALUATION_WORKER_MB = 3072
-"""The least memory (MB) of a held-out shard's model and batches: base
+"""The least memory (MB) of a validation-loss shard's model and batches: base
 Chronos-2 with the adapter merged and one batch's activations
 (`nowcastfoundation.finetune.evaluate.shard_entries`). Its benchmark's
 peak takes over once it has one."""
 
 EVALUATION_COORDINATOR_MB = 2048
-"""The memory (MB) a held-out shard holds beside its model: the held-out
-blocks and its entries."""
+"""The memory (MB) a validation-loss shard holds beside its model: the
+validation blocks and its entries."""
 
 
 class Scoring:
@@ -305,11 +305,11 @@ class Scoring:
         self.germany_shard_count = int(
             local.get("GERMANY_SHARDS") or self.sc["germany_shards"]
         )
-        # Each held-out evaluation job (a pass's shard, the 7-day check,
+        # Each validation-loss evaluation job (a pass's shard, the 7-day check,
         # the validation forecasts) takes a forecasting job's threads, so
         # it starts on the cores any one job frees.
         self.evaluation_threads = self.unit_threads
-        # The shards a held-out pass is scored in: the machine's
+        # The shards a validation-loss pass is scored in: the machine's
         # `EVAL_SHARDS`, else the config's `score.eval_shards`.
         self.eval_shards = int(
             local.get("EVAL_SHARDS") or self.sc["eval_shards"]
@@ -425,7 +425,7 @@ class Scoring:
         ]
 
     def evaluation_memory_floor(self) -> int:
-        """Return a held-out shard's least memory: one process's."""
+        """Return a validation-loss shard's least memory: one process's."""
         return EVALUATION_WORKER_MB + EVALUATION_COORDINATOR_MB
 
     def unit_priority(
@@ -470,7 +470,7 @@ class Scoring:
         return self._env(self.forecast, threads, resources)
 
     def evaluation_priority(self, wc: Any) -> float:
-        """Return a held-out evaluation job's priority (`flowlib.compute`).
+        """Return a validation-loss job's priority (`flowlib.compute`).
 
         `EVALUATION_PRIORITY`, after the hand-offs and the next segment's
         batches, before the other CPU jobs: step 0 (no `n`)

@@ -26,7 +26,11 @@ from flowlib import (
 )
 from flowlib.rounds import Rounds
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
-from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, HELD_OUT_KEY, SIDECAR
+from nowcastfoundation.sidecar import (
+    SIDECAR,
+    VALIDATION_SET,
+    VALIDATION_SET_KEY,
+)
 
 SEGMENT_COPY_BACK: tuple[str, ...] = (
     "outbreaks.txt",
@@ -133,13 +137,14 @@ class Training:
             if p < n
         ]
 
-    def held_out_key(self, wc: Any) -> list[str]:
-        """Return the run's held-out set key (`HELD_OUT_KEY`), once written.
+    def validation_set_key(self, wc: Any) -> list[str]:
+        """Return the run's validation set key, once written.
 
-        An input of every evaluation, so a new held-out set reruns them.
+        `VALIDATION_SET_KEY`: an input of every evaluation, so a new
+        validation set reruns them.
         The trainer writes it before step 0; until then there is none.
         """
-        path = Path(self.train_dir(wc.run)) / HELD_OUT_KEY
+        path = Path(self.train_dir(wc.run)) / VALIDATION_SET_KEY
         return [str(path)] if path.is_file() else []
 
     def evaluate_inputs_from(self, wc: Any) -> list[str]:
@@ -147,7 +152,7 @@ class Training:
         r, n, train = self.run_of(wc), int(wc.n), self.train_dir(wc.run)
         return [
             f"{train}/n{n}/finetuned-ckpt/",
-            f"{train}/{HELD_OUT_BLOCKS}",
+            f"{train}/{VALIDATION_SET}",
             *(f"{train}/n{p}/{SIDECAR}" for p in r.ft["prefixes"] if p < n),
         ]
 
@@ -199,7 +204,7 @@ class Training:
     def selected(self, run: str) -> int | None:
         """Return the run's reported checkpoint, None before it is chosen.
 
-        Its lowest held-out loss once every checkpoint is scored, as
+        Its lowest validation loss once every checkpoint is scored, as
         rule select_checkpoint recorded it.
         """
         record = read_selection(self.train_dir(run))
@@ -239,14 +244,14 @@ class Training:
         )
 
     def held_seeds(self, run: str) -> list[int]:
-        """Return the run's held-out seeds, its validation round's."""
+        """Return the run's validation seeds, its validation round's."""
         return self.rounds.seeds_of(self.runs[run].ft["validation_round"])
 
     def validation_seeds(self, run: str) -> list[int]:
         """Return the seeds the run's checkpoints are scored on by WIS.
 
         Its validation round's (`held_seeds`), the simulations its
-        held-out loss is on; never the test round (`test_seeds`).
+        validation loss is on; never the test round (`test_seeds`).
         """
         return self.held_seeds(run)
 
@@ -256,7 +261,7 @@ class Training:
         return self.rounds.seeds_of(test) if test is not None else []
 
     def held_range(self, run: str) -> str:
-        """Return the run's held-out seeds as the trainer takes them."""
+        """Return the run's validation seeds as the trainer takes them."""
         seeds = self.held_seeds(run)
         return f"{seeds[0]} {seeds[-1]}"
 
@@ -311,7 +316,7 @@ class Training:
         )
 
     def segment_seeds(self, run: str, n: int) -> list[int]:
-        """Return segment n's seeds: n outbreaks, a spare, the held-out."""
+        """Return segment n's seeds: n outbreaks, a spare, the validation."""
         return segments.segment_seeds(
             n,
             self.available_seeds(run),
@@ -470,7 +475,7 @@ class Training:
         ]
 
     def finetune_inputs(self, wc: Any) -> list[str]:  # noqa: ARG002
-        """Return each trained run's checkpoints, held-out losses, checks."""
+        """Return each trained run's checkpoints, validation losses, checks."""
         out = []
         for run in self.trained_runs():
             there, train, ns = (
@@ -483,13 +488,13 @@ class Training:
             if there.ft["prefixes"][-1] in ns:
                 out.append(self.selection(run))
             if there.real:
-                # Its held-out loss is the trainer's, on real data: no
-                # simulated held-out checks, and no BDBV check (BDBV is
+                # Its validation loss is the trainer's, on real data: no
+                # simulated validation checks, and no BDBV check (BDBV is
                 # in its training data).
                 if self.local["PUBLISH"]:
                     out += [f"{train}/n{n}/published.json" for n in ns]
                 continue
-            # An offloaded run's held-out losses, scored after each segment.
+            # An offloaded run's validation losses, scored after each segment.
             out += [f for n in ns for f in self.offloaded(run, n)]
             # Each checkpoint's 7-day check (rule seven_day_check).
             out += [f"{train}/n{n}/seven-day.json" for n in ns]
@@ -502,7 +507,7 @@ class Training:
             out += [f"{there.dir}/reports/validation-scores.csv"] if ns else []
             # A machine that publishes as it trains (PUBLISH in local.env):
             # each checkpoint staged locally (no upload), a saved
-            # checkpoint's BDBV check, and its held-out losses once scored.
+            # checkpoint's BDBV check, and its validation losses once scored.
             if self.local["PUBLISH"]:
                 out += [f"{train}/n{n}/published.json" for n in ns]
                 out += [
@@ -510,15 +515,17 @@ class Training:
                     for n in ns
                     if self.saved(run, n)
                 ]
-                out += [f for n in ns for f in self.released_held_out(run, n)]
+                out += [
+                    f for n in ns for f in self.released_validation_loss(run, n)
+                ]
             # The check once its checkpoint is within reach, so it never
             # pulls the training past the batches there are.
             if there.check in ns:
                 out.append(f"{there.dir}/reports/n{there.check}-check.txt")
         return out
 
-    def released_held_out(self, run: str, n: int) -> list[str]:
-        """Return checkpoint n's held-out losses, if offloaded.
+    def released_validation_loss(self, run: str, n: int) -> list[str]:
+        """Return checkpoint n's validation losses, if offloaded.
 
         They join its staged folder once scored, so a release made after
         holds them (`finetune.stream.release_run`).
@@ -526,7 +533,7 @@ class Training:
         return self.offloaded(run, n)
 
     def published_checkpoints(self, wc: Any) -> list[str]:  # noqa: ARG002
-        """Return the saved checkpoints' staged records and held-out losses."""
+        """Return the saved checkpoints' staged records, validation losses."""
         return [
             f
             for run in self.trained_runs()
@@ -534,6 +541,6 @@ class Training:
             if self.saved(run, n)
             for f in [
                 f"{self.train_dir(run)}/n{n}/published.json",
-                *self.released_held_out(run, n),
+                *self.released_validation_loss(run, n),
             ]
         ]

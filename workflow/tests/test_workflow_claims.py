@@ -267,6 +267,11 @@ def test_the_guard_runs_the_command_only_when_the_job_holds_the_shard(
     assert not list((root / claims.FOLDER / "claims").glob("*.json"))
 
 
+def test_the_guard_names_its_output_rather_than_indexing_it():
+    # `snakemake --lint` flags `{output[0]}` in a shell command.
+    assert "{output[" not in claims.guard("/root", "true")
+
+
 def test_the_helper_runs_on_the_host_from_its_stdin(tmp_path):
     root, co = tmp_path / "root", tmp_path / "co"
     co.mkdir()

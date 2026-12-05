@@ -244,7 +244,8 @@ class RealdataWindow:
     truth_delay : int
         Days a count must have had by `as_of` to be truth.
     validation_dates : int
-        The latest nowcast dates, held out to choose the checkpoint.
+        The latest nowcast dates, kept for validation to choose the
+        checkpoint.
     """
 
     as_of: str

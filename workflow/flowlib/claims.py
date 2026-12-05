@@ -502,12 +502,13 @@ def untake(root: str, output: str) -> None:
             cpath.unlink(missing_ok=True)
 
 
-def guard(root: str, command: str, output: str = "{output[0]}") -> str:
+def guard(root: str, command: str, output: str = "{output}") -> str:
     """Return a shard rule's shell `command` behind the claim guard.
 
     The job runs `command` only when `take` gives it the shard; a
     helper's committed result stands for it otherwise. Either way it
-    drops its claim when it ends.
+    drops its claim when it ends. `output` is the rule's one output, or
+    the named one that stands for the shard where it has several.
     """
     me = "python3 workflow/flowlib/claims.py"
     r = shlex.quote(root)

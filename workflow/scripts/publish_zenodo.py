@@ -12,7 +12,7 @@ WHAT is one of three records (workflow/README.md, "Zenodo records"):
   file's hash, so a new grid is a new version.
 - `checkpoints`: every saved checkpoint of each run in `train_runs`,
   one archive per run, `checkpoints-<run>.tar`, each checkpoint with its
-  adapter, settings, training data record and held-out losses, and the
+  adapter, settings, training data record and validation losses, and the
   run's selection record. A run with no reported checkpoint is refused.
   Its version is the hash of each checkpoint's settings hash.
 - `outputs`: each staged paper set (`paperpipe.stored`), as
@@ -282,7 +282,7 @@ ablations.
 |---|---|---|
 {rows}
 
-Each run reports the checkpoint with the lowest held-out loss
+Each run reports the checkpoint with the lowest validation loss
 (`selected.json`). The fine-tuned models of the paper and the hub
 submissions load the main run's reported checkpoint; the ablations
 compare against theirs.
@@ -295,7 +295,7 @@ Each `checkpoints-<run>.tar` holds `<run>/`:
 - `n<N>/finetuned-ckpt/`: the LoRA adapter after N simulations.
 - `n<N>/settings.json`: the training settings and their hash.
 - `n<N>/outbreaks.txt`, `n<N>/blocks.txt`: what it trained on.
-- `n<N>/held-out.json`: its held-out losses.
+- `n<N>/held-out.json`: its validation losses.
 
 ## Links
 

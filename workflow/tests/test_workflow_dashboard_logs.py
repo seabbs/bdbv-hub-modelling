@@ -26,6 +26,24 @@ def test_steps_are_parsed_with_their_losses(tmp_path):
     assert rows[0]["loss"] == 0.5
 
 
+def test_steps_logged_with_their_validation_loss_are_parsed(tmp_path):
+    # The trainer logs its validation loss; older logs say held-out.
+    path = tmp_path / "train.log"
+    path.write_text(
+        LINE.format(step=10, loss=0.5, held=0.4)
+        + SOURCES
+        + "\n"
+        + LINE.replace("held-out", "validation").format(
+            step=20, loss=0.45, held=0.39
+        )
+        + SOURCES
+        + "\n"
+    )
+    rows = logs.Log(path).rows()
+    assert [r["step"] for r in rows] == [10, 20]
+    assert [r["loss"] for r in rows] == [0.5, 0.45]
+
+
 def test_only_whole_lines_are_read_and_new_ones_appended(tmp_path):
     path = tmp_path / "train.log"
     path.write_text(LINE.format(step=10, loss=0.5, held=0.4) + "\n" + "2026")
@@ -185,7 +203,7 @@ def test_a_run_with_no_logs_has_no_last_line(tmp_path):
     assert logs.RunLog(tmp_path).last_line() is None
 
 
-def test_an_offloaded_checkpoint_lists_its_held_out_losses(tmp_path):
+def test_an_offloaded_checkpoint_lists_its_validation_losses(tmp_path):
     d = tmp_path / "train" / "n250"
     d.mkdir(parents=True)
     (d / "settings.json").write_text(json.dumps({"hash": "h"}))

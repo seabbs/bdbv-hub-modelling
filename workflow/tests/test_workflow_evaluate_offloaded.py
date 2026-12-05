@@ -134,7 +134,7 @@ def test_evaluation_logs_each_batch(tmp_path, fake, monkeypatch, capsys):
     assert "batch" not in capsys.readouterr().out
 
 
-def test_base_chronos_2_s_step_0_is_cached_by_model_and_held_out_set(
+def test_base_chronos_2_s_step_0_is_cached_by_model_and_validation_set(
     tmp_path, fake
 ):
     mod, calls = fake
@@ -170,7 +170,7 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
         train = tmp_path / f"w{n}" / "train"
         train.mkdir(parents=True)
         val = blocks(7)
-        fs.save_blocks(val, train / fs.HELD_OUT_BLOCKS)
+        fs.save_blocks(val, train / fs.VALIDATION_SET)
         model = trained()
         request = {"n_validation": len(val), "batch_size": 2}
         fs.save_snapshot(
@@ -218,7 +218,7 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
         train = tmp_path / f"s{sharded}" / "train"
         train.mkdir(parents=True)
         val = blocks(7)
-        fs.save_blocks(val, train / fs.HELD_OUT_BLOCKS)
+        fs.save_blocks(val, train / fs.VALIDATION_SET)
         model = trained()
         request = {"n_validation": len(val), "batch_size": 2}
         fs.save_snapshot(
@@ -290,7 +290,7 @@ def _main_base_key(mod, train, device):
     key = {
         "model": mod.fe.CHRONOS_MODEL,
         "revision": mod.fe.CHRONOS_REVISION,
-        "held_out": json.loads((train / mod.fs.HELD_OUT_KEY).read_text()),
+        "held_out": json.loads((train / mod.fs.VALIDATION_SET_KEY).read_text()),
         "request": {k: v for k, v in request.items() if k != "step"},
         "evaluator": hashlib.sha256(
             Path(mod.fe.__file__).read_bytes()
@@ -310,7 +310,7 @@ def test_step_0_s_cache_key_names_its_precision_not_its_device(
     mod = runner()
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
-    (train / mod.fs.HELD_OUT_KEY).write_text('{"outbreaks": [1]}')
+    (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
     monkeypatch.delenv("PRECISION", raising=False)
     cpu = mod.base_key(train, "cpu")
     assert cpu == _main_base_key(mod, train, "cpu")

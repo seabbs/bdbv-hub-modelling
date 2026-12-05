@@ -94,11 +94,11 @@ STAGES: dict[str, Stage] = {
 
 - simulation: a batch of `simulate_batch` (`python -m
   nowcastfoundation.simulator`).
-- blocks: held-out and training blocks cut from saved simulations (the
+- blocks: validation and training blocks cut from saved simulations (the
   block store).
 - trainer, realdata-trainer: a checkpoint's code (`code_sha256`); a
   variant per series-bias setting.
-- evaluator: held-out evaluation, its 7-day check and the base model's
+- evaluator: validation-loss evaluation, its 7-day check and the base model's
   forecasts (workflow/scripts/evaluate_offloaded.py).
 - german-model: one German model's rows; a variant per model.
 - bdbv-check: the BDBV check and the runs' Ebola forecasts (`bdbvhub

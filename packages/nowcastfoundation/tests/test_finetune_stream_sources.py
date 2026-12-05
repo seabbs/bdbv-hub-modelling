@@ -1,11 +1,11 @@
-"""Held-out loss of the fine-tune by source."""
+"""Validation loss of the fine-tune by source."""
 
 import pytest
 
 from nowcastfoundation.finetune import stream as fs
 
 
-def test_held_out_loss_is_reported_by_source(monkeypatch):
+def test_validation_loss_is_reported_by_source(monkeypatch):
     blocks = [
         {"source": s, "value": v}
         for s, v in [
@@ -20,14 +20,14 @@ def test_held_out_loss_is_reported_by_source(monkeypatch):
     def mean_value(_model, blocks, _batch_size):
         return sum(b["value"] for b in blocks) / len(blocks)
 
-    monkeypatch.setattr(fs, "held_out_loss", mean_value)
-    assert fs.held_out_by_source(None, blocks, 8) == {
+    monkeypatch.setattr(fs, "validation_loss", mean_value)
+    assert fs.validation_by_source(None, blocks, 8) == {
         "3day": 4.0,
         "daily": 2.0,
         "weekly": 3.0,
     }
     # The first `n` blocks of each source.
-    assert fs.held_out_by_source(None, blocks, 8, n=2)["weekly"] == 2.0
+    assert fs.validation_by_source(None, blocks, 8, n=2)["weekly"] == 2.0
 
 
 def test_layouts_are_drawn_at_their_shares(monkeypatch):

@@ -31,7 +31,7 @@ from flowlib import (
     zenodo,
 )
 
-from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, SIDECAR
+from nowcastfoundation.sidecar import SIDECAR, VALIDATION_SET
 
 localconfig.check()
 LOCAL = localconfig.read()
@@ -52,6 +52,7 @@ def cluster_rule(rule):
 def cluster_mb(rule):
     """The memory `rule`'s jobs ask for on a cluster, else 0."""
     return memory.cluster_mb(rule) if ON_CLUSTER else 0
+
 
 # A variant's overlay and its runs' names, and the runs to train, from
 # VARIANT and RUNS (task options; flowlib.variants), checked against the
@@ -235,7 +236,7 @@ evaluate_inputs_from = TRAINING.evaluate_inputs_from
 offloaded = TRAINING.offloaded
 selection_inputs = TRAINING.selection_inputs
 selected = TRAINING.selected
-held_out_key = TRAINING.held_out_key
+validation_set_key = TRAINING.validation_set_key
 check_report = TRAINING.check_report
 training_seeds = TRAINING.training_seeds
 held_range = TRAINING.held_range
@@ -404,7 +405,7 @@ def synthetic_device(device):
 def realdata_inputs(wc=None):
     """What `finetune_realdata` asks of each real run: every checkpoint,
     its German unit, the run's tables and German report, the reported
-    checkpoint's selection (its lowest held-out loss on the held-out
+    checkpoint's selection (its lowest validation loss on the validation
     real dates) and, once chosen, that checkpoint staged locally."""
     out = []
     for name in TRAINING.real_runs():

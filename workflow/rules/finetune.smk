@@ -5,7 +5,7 @@
 # cut into one segment per checkpoint prefix: segment N resumes from the
 # state kept with the prefix before and stops once n<N> is saved
 # (`--until N`). Its inputs are the batches that hold the first N
-# outbreaks of the seed list, one spare, and the held-out batches,
+# outbreaks of the seed list, one spare, and the validation batches,
 # gathered in <ROOT>/runs/<run>/sims/ from this machine's rounds, the rounds
 # host's
 # (REMOTE) or the sims-r<N> releases (`fetch_batch`).
@@ -127,9 +127,7 @@ rule train_segment:
     # None of the cores or memory the jobs beside it share
     # (flowlib.machine): its own are kept for it.
     resources:
-        mem_mb=memory.within(
-            TRAINER_MB, memory.reserve_mb(workflow.global_resources)
-        ),
+        mem_mb=memory.within(TRAINER_MB, memory.reserve_mb(workflow.global_resources)),
         gpu=1,
         # On Slurm, the run's GPUs less those kept for scoring
         # (flowlib.compute.slurm_gpus); where scoring shares its card,
@@ -196,7 +194,7 @@ rule train_segment:
             PYTORCH_MPS_LOW_WATERMARK_RATIO=0.6 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" \
             uv run --group chronos finetune-stream \
             {params.run}/sims {params.train} --grid-file {params.grid_file} \
-            --seed-list {input.seeds} --held-out-seeds {params.held} \
+            --seed-list {input.seeds} --validation-seeds {params.held} \
             --holdout {params.holdout} --outbreaks {params.outbreaks} \
             --prefixes {params.prefixes} \
             --blocks-per-simulation {params.blocks} \
@@ -225,7 +223,7 @@ rule train_segment:
 
 rule checkpoint_check:
     # A report, never a gate: does checkpoint `check_at` beat zero-shot on
-    # the held-out simulations? An offloaded run's losses are in the
+    # the validation simulations? An offloaded run's losses are in the
     # checkpoint's sidecar (rules/evaluate.smk).
     input:
         f"{TRAIN}/n{{n}}/settings.json",
@@ -241,11 +239,11 @@ rule checkpoint_check:
 
 rule select_checkpoint:
     # The checkpoint a run reports: the saved one with the lowest
-    # held-out loss, once every checkpoint has one, as Chronos-2 picks
+    # validation loss, once every checkpoint has one, as Chronos-2 picks
     # its best checkpoint given validation data
     # (nowcastfoundation.selection). A simulated run's loss is on its
-    # held-out simulations, the real-data run's on its held-out real
-    # dates; no other score chooses.
+    # validation simulations, the real-data run's on its validation
+    # real dates; no other score chooses.
     input:
         selection_inputs,
     output:

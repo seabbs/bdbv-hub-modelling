@@ -108,7 +108,7 @@ def _shard(path, k, shards, entries):
     )
 
 
-def test_a_partial_held_out_loss_is_drawn_apart_with_its_share(tmp_path):
+def test_a_partial_validation_loss_is_drawn_apart_with_its_share(tmp_path):
     run = _run(tmp_path, n=200)
     train = run / "train"
     (train / "history.json").write_text(

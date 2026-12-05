@@ -24,7 +24,7 @@ def short_context(monkeypatch):
 
 
 def blocks(n: int = 4) -> list[dict]:
-    """Toy held-out blocks with levels and a source each."""
+    """Toy validation blocks with levels and a source each."""
     return [
         {
             **toy_block(i),
@@ -49,7 +49,7 @@ def trained(bias: bool = True):
 
 def test_evaluation_mode_defaults_to_local():
     args = fs.build_parser().parse_args(
-        ["sims", "out", "--held-out-seeds", "1", "2"]
+        ["sims", "out", "--validation-seeds", "1", "2"]
     )
     assert args.eval == "local"
 
@@ -117,23 +117,26 @@ def test_the_evaluator_scores_a_snapshot_as_the_trainer_would(
         return a == pytest.approx(b, rel=1e-5)
 
     assert near(
-        got["eval_loss"], fs.held_out_loss(model, val[: fs.ft.EVAL_BLOCKS], 100)
+        got["eval_loss"],
+        fs.validation_loss(model, val[: fs.ft.EVAL_BLOCKS], 100),
     )
     assert near(
         got["by_source"],
-        fs.held_out_by_source(model, val, 100, fs.ft.EVAL_BLOCKS),
+        fs.validation_by_source(model, val, 100, fs.ft.EVAL_BLOCKS),
     )
-    assert near(got["held_out_loss"], fs.held_out_loss(model, val, 100))
-    parts = fs.held_out_parts(model, val, 100)
+    assert near(got["held_out_loss"], fs.validation_loss(model, val, 100))
+    parts = fs.validation_parts(model, val, 100)
     assert near(got["held_out_loss_nowcast"], parts["nowcast"])
     assert near(
         got["held_out_loss_by_level"],
-        fs.held_out_by_level(model, val, fs.LEVEL_BLOCKS),
+        fs.validation_by_level(model, val, fs.LEVEL_BLOCKS),
     )
     assert near(
-        got["held_out_loss_by_source"], fs.held_out_by_source(model, val, 100)
+        got["held_out_loss_by_source"], fs.validation_by_source(model, val, 100)
     )
-    assert near(got["held_out_coverage"], fe.held_out_coverage(model, val, 100))
+    assert near(
+        got["held_out_coverage"], fe.validation_coverage(model, val, 100)
+    )
     assert np.isfinite(got["eval_loss"])
     # Each total comes with its nowcast and forecast parts.
     for name in ("eval_loss", "held_out_loss"):
@@ -160,7 +163,7 @@ def test_blocks_pack_by_length_into_a_series_token_budget():
 
 
 def _widths(n: int = 8) -> list[dict]:
-    """Held-out blocks, every other one seen only in its last 16 steps."""
+    """Validation blocks, every other one seen only in its last 16 steps."""
     out = []
     for i, block in enumerate(blocks(n)):
         if i % 2 == 0:
@@ -198,8 +201,8 @@ def test_cpu_batches_give_the_trainer_s_batches_losses():
     rows = int(val[0]["context"].shape[0])
     data = fs.ByLength(val, 2 * rows, DatasetMode.VALIDATION, True)
     assert fe.plan(data, None) != data.plan()
-    ours = fe.held_out_pass(model, val, 2 * rows)
-    theirs = fe.held_out_pass(model, val, 2 * rows, groups=data.plan())
+    ours = fe.validation_pass(model, val, 2 * rows)
+    theirs = fe.validation_pass(model, val, 2 * rows, groups=data.plan())
     for a, b in zip(theirs, ours, strict=True):
         for part in ("loss", "nowcast", "forecast"):
             assert b[part] == pytest.approx(a[part], rel=1e-5, abs=1e-7)
@@ -212,8 +215,8 @@ def test_cpu_batches_give_the_trainer_s_batches_losses():
 def test_packed_batches_give_the_same_losses():
     model = trained()
     val = blocks(6)
-    one = fe.held_out_pass(model, val, 100)
-    packed = fe.held_out_pass(model, val, 100, budget=10**9)
+    one = fe.validation_pass(model, val, 100)
+    packed = fe.validation_pass(model, val, 100, budget=10**9)
     for a, b in zip(one, packed, strict=True):
         assert b["loss"] == pytest.approx(a["loss"], rel=1e-5)
 
@@ -222,7 +225,7 @@ def test_packed_batches_give_the_same_losses():
 def test_a_batch_out_of_memory_is_split(monkeypatch):
     model = trained()
     val = blocks(4)
-    want = fe.held_out_pass(model, val, 100)
+    want = fe.validation_pass(model, val, 100)
     forward = fs.forward
 
     def tight(model, batch, *args, **kwargs):
@@ -231,7 +234,7 @@ def test_a_batch_out_of_memory_is_split(monkeypatch):
         return forward(model, batch, *args, **kwargs)
 
     monkeypatch.setattr(fs, "forward", tight)
-    got = fe.held_out_pass(model, val, 100, budget=10**9)
+    got = fe.validation_pass(model, val, 100, budget=10**9)
     for a, b in zip(want, got, strict=True):
         assert b["loss"] == pytest.approx(a["loss"], rel=1e-5)
 
@@ -252,7 +255,7 @@ def test_half_precision_is_checked_against_fp32(monkeypatch):
     assert got["rel"] < fe.PRECISION_TOLERANCE
 
 
-def test_held_out_blocks_round_trip_with_their_count(tmp_path):
+def test_validation_blocks_round_trip_with_their_count(tmp_path):
     val = blocks(3)
     path = tmp_path / "held-out-blocks.pkl"
     fs.save_blocks(val, path)
@@ -264,12 +267,12 @@ def test_held_out_blocks_round_trip_with_their_count(tmp_path):
 
 
 def _snapshot_run(tmp_path, monkeypatch, n_validation: int) -> Path:
-    """A run with a step snapshot and its held-out blocks, base stubbed."""
+    """A run with a step snapshot and its validation blocks, base stubbed."""
     monkeypatch.setattr(fe, "load_base", lambda _device: tiny_model())
     train = tmp_path / "train"
     train.mkdir()
     val = blocks()
-    fs.save_blocks(val, train / fs.HELD_OUT_BLOCKS)
+    fs.save_blocks(val, train / fs.VALIDATION_SET)
     where = train / "evals" / "step-0000100"
     fs.save_snapshot(
         trained(),
@@ -287,7 +290,7 @@ def _snapshot_run(tmp_path, monkeypatch, n_validation: int) -> Path:
 @pytest.mark.usefixtures("short_context")
 def test_a_snapshot_is_scored_as_its_request_asks(tmp_path, monkeypatch):
     where = _snapshot_run(tmp_path, monkeypatch, n_validation=4)
-    blocks = fe.load_blocks(tmp_path / "train" / fs.HELD_OUT_BLOCKS, 4)
+    blocks = fe.load_blocks(tmp_path / "train" / fs.VALIDATION_SET, 4)
     got = fe.snapshot_result(fe.load_base("cpu"), where, blocks, "cpu")
     assert got["step"] == 100
     assert got["kinds"] == ["monitor", "by_source"]
@@ -320,7 +323,7 @@ def test_the_evaluate_rules_runner_gives_the_trainer_s_losses(
     val = blocks()
     train = tmp_path / "train"
     train.mkdir()
-    fs.save_blocks(val, train / fs.HELD_OUT_BLOCKS)
+    fs.save_blocks(val, train / fs.VALIDATION_SET)
     request = {"n_validation": len(val), "batch_size": 100}
     fs.save_snapshot(
         model,
@@ -343,10 +346,10 @@ def test_the_evaluate_rules_runner_gives_the_trainer_s_losses(
     assert not (train / "evals" / "step-0000200.json").exists()
     sidecar = json.loads((where / "held-out.json").read_text())
     assert sidecar["held_out_loss"] == pytest.approx(
-        fs.held_out_loss(model, val, 100), rel=1e-5
+        fs.validation_loss(model, val, 100), rel=1e-5
     )
     assert sidecar["held_out_loss_by_source"] == pytest.approx(
-        fs.held_out_by_source(model, val, 100), rel=1e-5
+        fs.validation_by_source(model, val, 100), rel=1e-5
     )
     start = json.loads((train / "evals" / "step-0000000.json").read_text())
     assert sidecar["held_out_loss_start"] == start["held_out_loss"]
@@ -387,7 +390,7 @@ def rolling_toy(seed: int) -> dict:
 @pytest.mark.usefixtures("short_context")
 def test_a_checkpoint_s_7_day_check_runs_on_its_7_day_blocks(tmp_path):
     # One 7-day check per checkpoint (rule seven_day_check),
-    # not a second one inside the held-out evaluation.
+    # not a second one inside the validation-loss evaluation.
     model = trained()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
@@ -425,12 +428,12 @@ def test_the_adapter_is_merged_before_scoring(tmp_path, monkeypatch):
     assert lora
     assert not any(lora)
     assert got["held_out_loss"] == pytest.approx(
-        fs.held_out_loss(model, val, 100), rel=1e-5
+        fs.validation_loss(model, val, 100), rel=1e-5
     )
 
 
 def _mixed(n: int = 4) -> list[dict]:
-    """Held-out blocks of two prediction lengths, interleaved."""
+    """Validation blocks of two prediction lengths, interleaved."""
     out = []
     for i, block in enumerate(blocks(n)):
         if i % 2:
@@ -519,7 +522,7 @@ def test_a_split_evaluation_gives_what_one_process_does(tmp_path, kinds):
     from chronos_toy import toy_base
 
     val = blocks(7)
-    path = tmp_path / fs.HELD_OUT_BLOCKS
+    path = tmp_path / fs.VALIDATION_SET
     fs.save_blocks(val, path)
     where = tmp_path / "step-0000100"
     fs.save_snapshot(trained(), where, {"step": 100})

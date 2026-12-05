@@ -2,7 +2,7 @@
 #
 # Each checkpoint label gets the units of nowcastgermany.checkpoint:
 # `germany` (WIS on the German development half) and `release` (the
-# release's settings, with the trainer's held-out loss).
+# release's settings, with the trainer's validation loss).
 # No BDBV unit runs here: each released checkpoint's BDBV check is
 # `finetune`'s (`ft_check_page`); BDBV rows already in the tables stay.
 # A unit caches one file per date or origin in <SCORE_CACHE>/<study>/
@@ -194,7 +194,7 @@ rule run_scores:
 
 rule run_table:
     # A run's saved checkpoints in the tables' rows (German relative
-    # scores and held-out losses), under the run's name.
+    # scores and validation losses), under the run's name.
     input:
         references=references(),
         units=lambda wc: run_units(wc.run),

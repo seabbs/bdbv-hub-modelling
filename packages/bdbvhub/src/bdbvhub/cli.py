@@ -1138,7 +1138,9 @@ def _write_release(out: ReleaseBacktest, results: Path, delay: int) -> None:
 
 
 def _fit_store_forecasts(
-    args: argparse.Namespace, zones: bool = True
+    args: argparse.Namespace,
+    zones: bool = True,
+    rounds: Sequence[str] | None = None,
 ) -> pd.DataFrame:
     """Return the real forecasts of every whole fit in the results' status.
 
@@ -1146,7 +1148,10 @@ def _fit_store_forecasts(
     to `STATUS_FILE`, with a walk's zone run beside its fit
     (`store.read_zones`). Empty if either is missing. Without `zones`,
     each fit's zone rows, most of its rows, are dropped as it is read,
-    and no zone run is read.
+    and no zone run is read. With `rounds`, each fit keeps only those
+    hub rounds' rows, in `_ROUND_COLUMNS` with `reference_date` as the
+    day, and the fits are stacked with their text as categories
+    (`compare.compact`).
     """
     status = Path(args.results) / store.STATUS_FILE
     root = Path(args.store)
@@ -1165,17 +1170,52 @@ def _fit_store_forecasts(
         keep = (fc["kind"] == "real") & fc["as_of"].isna()
         if not zones:
             keep &= ~fc["location"].map(is_zone)
-        frames.append(fc.loc[keep])
+        frames.append(_of_rounds(fc.loc[keep], rounds))
         if zones:
-            frames.append(
-                store.read_zones(
-                    store.zones_path(
-                        root, entry["model"], entry["origin"], entry["used"]
-                    )
+            run = store.read_zones(
+                store.zones_path(
+                    root, entry["model"], entry["origin"], entry["used"]
                 )
             )
+            frames.append(_of_rounds(run, rounds))
     frames = [f for f in frames if not f.empty]
+    if rounds is not None:
+        from bdbvhub import compare as hc
+
+        return hc.compact(frames)
     return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+
+_ROUND_COLUMNS = (
+    "model",
+    "kind",
+    "reference_date",
+    "location",
+    "target_end_date",
+    "sample",
+    "value",
+)
+"""The columns of a fit the hub comparison reads (`_comparison_stored`)."""
+
+
+def _day(col: pd.Series) -> pd.Series:
+    """Return dates as their day, `YYYY-MM-DD`.
+
+    A timestamp read back prints with its time. Categories stay
+    categories.
+    """
+    if isinstance(col.dtype, pd.CategoricalDtype):
+        return col.map(lambda v: str(v)[:10])
+    return col.astype(str).str.slice(0, 10)
+
+
+def _of_rounds(fc: pd.DataFrame, rounds: Sequence[str] | None) -> pd.DataFrame:
+    """Keep `rounds`' rows of a fit in `_ROUND_COLUMNS`; all if None."""
+    if rounds is None or fc.empty:
+        return fc
+    fc = fc.assign(reference_date=_day(fc["reference_date"]))
+    on = fc["reference_date"].isin(list(rounds))
+    return fc.loc[on, list(_ROUND_COLUMNS)].reset_index(drop=True)
 
 
 def _with_whole_fits(
@@ -1184,13 +1224,19 @@ def _with_whole_fits(
     """Replace each model and `by`'s rows with the whole fit's, if any."""
     if whole.empty:
         return rows
-    have = set(zip(whole["model"], whole[by].astype(str), strict=True))
+    pairs = whole[["model", by]].drop_duplicates()
+    have = set(zip(pairs["model"], pairs[by].astype(str), strict=True))
     keep = [
         (m, str(v)) not in have
         for m, v in zip(rows["model"], rows[by], strict=True)
     ]
     cols = [c for c in rows.columns if c in whole.columns]
-    return pd.concat([whole[cols], rows.loc[keep, cols]], ignore_index=True)
+    parts = [whole[cols], rows.loc[keep, cols]]
+    if any(isinstance(whole[c].dtype, pd.CategoricalDtype) for c in cols):
+        from bdbvhub import compare as hc
+
+        return hc.compact([p for p in parts if not p.empty])
+    return pd.concat(parts, ignore_index=True)
 
 
 def _comparison_stored(
@@ -1205,9 +1251,7 @@ def _comparison_stored(
 
     if whole.empty:
         return stored
-    # A date read back as a timestamp prints with its time, so keep the day.
-    day = whole["reference_date"].astype(str).str.slice(0, 10)
-    whole = whole.assign(reference_date=day)
+    whole = whole.assign(reference_date=_day(whole["reference_date"]))
     whole = whole.loc[whole["reference_date"].isin(list(rounds))].rename(
         columns={"kind": "source"}
     )
@@ -1974,19 +2018,26 @@ def _compare_hub(args: argparse.Namespace) -> int:
     stored = hc.stored_forecasts(
         cfg.stored if args.stored is None else args.stored, rounds
     )
-    stored = _comparison_stored(stored, _fit_store_forecasts(args), rounds)
-    hub_ids = hc.own_hub_ids()
-    forecasts = hc.as_submitted(
-        pd.concat([f for f in (hub, stored) if not f.empty], ignore_index=True),
-        hub_ids,
+    stored = _comparison_stored(
+        stored, _fit_store_forecasts(args, rounds=rounds), rounds
     )
+    hub_ids = hc.own_hub_ids()
+    hub_models = set(hub["model"])
+    # Text as categories, and no other copy of the samples kept: tens of
+    # millions of rows, on a runner with 16 GB.
+    forecasts = hc.as_submitted(
+        hc.compact([f for f in (hub, stored) if not f.empty]), hub_ids
+    )
+    del hub, stored
     table_file = Path(args.submissions_table or cfg.submissions_table)
     if table_file.exists():
         table = pd.read_csv(table_file, dtype=str, keep_default_na=False)
     else:
         print(f"No {table_file} (run with --fetch): no week is split.")
         table = pd.DataFrame()
-    forecasts = hc.split_substituted(forecasts, table, cfg.substituted)
+    forecasts = hc.compact(
+        [hc.split_substituted(forecasts, table, cfg.substituted)]
+    )
     zones = hc.zone_truth(load_health_zones(args.data), codes, target)
     scores, energy, pending = hc.score_comparison(
         forecasts, target, delays, config, daily, zones
@@ -1998,9 +2049,7 @@ def _compare_hub(args: argparse.Namespace) -> int:
     write_csv(pending, out / "pending.csv")
     write_csv(hc.forecast_quantiles(forecasts), out / "quantiles.csv.gz")
     teams = hc.load_team_metadata(hub_dir)
-    write_csv(
-        teams.loc[teams["model"].isin(set(hub["model"]))], out / "teams.csv"
-    )
+    write_csv(teams.loc[teams["model"].isin(hub_models)], out / "teams.csv")
     write_csv(
         hc.trajectory_samples(forecasts, teams, TRAJECTORY_DRAWS),
         out / "samples.csv.gz",

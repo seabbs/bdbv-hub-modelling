@@ -11,7 +11,7 @@ of `evidence/checkpoint-scores.csv` with `rule` = `RULE`:
   (packages/nowcastgermany/config/germany.toml), quantile WIS and log WIS on
   each model's own
   quantiles (`nowcastgermany.evaluation.germany_forecasts`), by level.
-- `held_out`: the trainer's held-out loss from the release's
+- `held_out`: the trainer's validation loss from the release's
   settings.json (unit `release`).
 
 No BDBV rows are scored here: the workflow's BDBV check (`bdbvhub.ftcheck`)
@@ -80,11 +80,11 @@ tasks (states, ages): small enough for `score.mem_mb`."""
 FINAL_OUTBREAKS: Final = 8400
 """The old `one-model` run's reported model: its final checkpoint, at
 8,400 outbreaks of grid r5 (`chosen`). Runs since report the checkpoint
-with the lowest held-out loss (`nowcastfoundation.selection`)."""
+with the lowest validation loss (`nowcastfoundation.selection`)."""
 FINAL_GRID: Final = "r5"
 CURRENT_RUNS: Final = frozenset({"one-model"})
 """Runs whose adapters this code loads (series bias, mixed layouts)."""
-HELD_OUT_LEVELS: Final = ("leaf", "national", "intermediate")
+VALIDATION_LOSS_LEVELS: Final = ("leaf", "national", "intermediate")
 GERMANY_CELL: Final = ["origin", "location", "target_end_date"]
 HORIZON_PARTS: Final = {
     "all": lambda h: h.notna(),
@@ -222,7 +222,7 @@ def chosen(rows: pd.DataFrame) -> pd.Series:
     """Mark the old `one-model` run's reported model's rows.
 
     Its final checkpoint (`FINAL_OUTBREAKS`, `FINAL_GRID`); runs since
-    report their lowest held-out loss (`nowcastfoundation.selection`).
+    report their lowest validation loss (`nowcastfoundation.selection`).
     """
     return (
         rows["run"].astype(str).isin(CURRENT_RUNS)
@@ -231,8 +231,10 @@ def chosen(rows: pd.DataFrame) -> pd.Series:
     )
 
 
-def held_out_rows(checkpoint: str, settings: Mapping[str, Any]) -> pd.DataFrame:
-    """Return the trainer's held-out losses as rows."""
+def validation_loss_rows(
+    checkpoint: str, settings: Mapping[str, Any]
+) -> pd.DataFrame:
+    """Return the trainer's validation losses as rows."""
     by = settings.get("held_out_loss_by_level") or {}
     rows = [
         {
@@ -242,7 +244,9 @@ def held_out_rows(checkpoint: str, settings: Mapping[str, Any]) -> pd.DataFrame:
         }
     ]
     rows += [
-        {"level": lv, "loss": by[lv]} for lv in HELD_OUT_LEVELS if lv in by
+        {"level": lv, "loss": by[lv]}
+        for lv in VALIDATION_LOSS_LEVELS
+        if lv in by
     ]
     out = pd.DataFrame(rows).assign(
         study="held_out",
@@ -863,7 +867,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
 
 
 def release_unit(cache: Path, label: str) -> None:
-    """Write a checkpoint's settings.json, with its held-out sidecar if any.
+    """Write a checkpoint's settings.json, with any validation-loss sidecar.
 
     From the checkpoint staged under the local root first, else from the
     release that holds it (`nowcastgermany.store.holding_release`), as
@@ -900,7 +904,7 @@ def release_unit(cache: Path, label: str) -> None:
         settings = store.release_file(tag, "settings.json")
         if settings is None:
             raise FileNotFoundError(f"The release {tag} has no settings.json.")
-        # Offloaded checkpoints keep their held-out losses in a sidecar.
+        # Offloaded checkpoints keep their validation losses in a sidecar.
         sidecar = store.release_file(tag, SIDECAR)
     if sidecar is not None:
         settings = with_sidecar(settings, sidecar)
@@ -1005,7 +1009,7 @@ def table(
     new = pd.concat(
         [
             germany_rows({lb: cache / GERMANY_UNIT / lb for lb in labels}),
-            *(held_out_rows(h, m[0]) for h, m in meta.items()),
+            *(validation_loss_rows(h, m[0]) for h, m in meta.items()),
         ],
         ignore_index=True,
     )
@@ -1129,7 +1133,7 @@ def run_table(
 
     Each saved segment `n<N>` of `train` is a checkpoint labelled `n<N>`:
     its German unit cached in `scores/n<N>` (rule score_run_germany),
-    beside zero-shot's in `reference`, and its held-out losses from its
+    beside zero-shot's in `reference`, and its validation losses from its
     settings and sidecar. Rows carry the run's name as `run`.
     """
     segments = _segments(train)
@@ -1148,7 +1152,7 @@ def run_table(
     new = pd.concat(
         [
             germany_rows(folders),
-            *(held_out_rows(lb, s) for lb, s in settings.items()),
+            *(validation_loss_rows(lb, s) for lb, s in settings.items()),
         ],
         ignore_index=True,
     )

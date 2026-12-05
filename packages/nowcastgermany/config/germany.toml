@@ -36,7 +36,7 @@ split_date = "2022-02-10"
 plot_start = "2021-05-10"
 # Days ahead of each nowcast date the checkpoint units also forecast, the
 # zero-shot reference and every checkpoint alike: 7-day sums ending up to
-# 28 days after it (4 weeks), as the held-out loss splits them. The hub's
+# 28 days after it (4 weeks), as the validation loss splits them. The hub's
 # horizons, 0 to 28 days back, stay the scored nowcast.
 forecast_days = 28
 # The views the checkpoint units forecast and the page shows, both on daily

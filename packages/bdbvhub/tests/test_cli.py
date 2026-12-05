@@ -948,6 +948,38 @@ def test_hub_comparison_takes_the_whole_fits_of_its_rounds() -> None:
     assert set(out["model"]) == {"renewal", "renewalsp", "randomwalk"}
 
 
+def test_hub_comparison_reads_only_its_rounds_of_the_fits(
+    tmp_path: Path,
+) -> None:
+    # The fits' other rounds and columns are dropped as each is read, and
+    # the text kept as categories, so the store fits a CI runner's memory.
+    import argparse
+    import json
+
+    from bdbvhub.cli import _comparison_stored, _fit_store_forecasts
+    from bdbvhub.compare import SAMPLE_COLUMNS
+
+    store = tmp_path / "store"
+    _stored_fit(store, ["2026-10-03"], ["CD", "CD-BC"])
+    results = tmp_path / "results"
+    results.mkdir()
+    (results / "fit-store.json").write_text(
+        json.dumps([{"model": "renewal", "origin": "2026-10-17", "used": "k1"}])
+    )
+    args = argparse.Namespace(results=str(results), store=str(store))
+    assert _fit_store_forecasts(args, rounds=["2026-10-31"]).empty
+    whole = _fit_store_forecasts(args, rounds=["2026-10-24"])
+    assert isinstance(whole["location"].dtype, pd.CategoricalDtype)
+    assert "horizon" not in whole
+    assert sorted(whole["location"].astype(str)) == ["CD", "CD-BC"]
+    out = _comparison_stored(
+        pd.DataFrame(columns=list(SAMPLE_COLUMNS)), whole, ["2026-10-24"]
+    )
+    assert list(out.columns) == list(SAMPLE_COLUMNS)
+    assert set(out["source"].astype(str)) == {"real"}
+    assert set(out["reference_date"].astype(str)) == {"2026-10-24"}
+
+
 @pytest.mark.slow
 @pytest.mark.usefixtures("in_root")
 def test_cli_nowcast_records_a_walk_models_copula(tmp_path: Path) -> None:

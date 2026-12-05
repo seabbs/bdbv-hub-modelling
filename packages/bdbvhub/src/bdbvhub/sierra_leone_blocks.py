@@ -107,7 +107,7 @@ class RealdataSierraLeone:
     truth_delay : int
         $T$, the days after a step its truth count is read.
     validation_weeks : int
-        The last weeks of nowcast dates, held out to choose the
+        The last weeks of nowcast dates, kept for validation to choose the
         checkpoint.
     """
 

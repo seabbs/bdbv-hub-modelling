@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from paperfigs.schema import FORECAST_KEYS, validate_forecasts
+from paperfigs.schema import DEFAULT_TARGETS, FORECAST_KEYS, validate_forecasts
 from paperfigs.scores import score_forecasts
 
 HERE = Path(__file__).parent
@@ -73,8 +73,10 @@ def compared(tmp_path_factory: pytest.TempPathFactory) -> pd.DataFrame:
         )
     )
     want = _scoringutils(tmp_path_factory.mktemp("su") / "expected.csv")
-    # The fixture has no strata, so the validator sets them to "all".
+    # The fixture has no strata or targets, so the validator sets them to
+    # "all" and each study's default target.
     want["stratum"] = "all"
+    want["target"] = want["study"].map(DEFAULT_TARGETS)
     # scoringutils' crps_sample is the nrg form.
     got = score_forecasts(
         fc, coverage=(0.5, 0.9, 0.95), crps_estimator="nrg", samples="crps"

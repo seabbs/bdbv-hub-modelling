@@ -227,7 +227,7 @@ def test_summary_quotes_the_validation_set_size(tmp_path) -> None:
 
 
 def test_summary_quotes_each_run_s_reported_checkpoint(tmp_path) -> None:
-    # The checkpoint each run reports, its lowest held-out loss
+    # The checkpoint each run reports, its lowest validation loss
     # (nowcastfoundation.selection), and that loss, for development.
     path = tmp_path / "results.yml"
     write_summary(

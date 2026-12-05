@@ -178,13 +178,13 @@ def test_a_run_on_real_data_alone_is_its_final_checkpoint() -> None:
     assert not real.empty
     assert set(real["outbreaks"]) == {125, 1000}
     assert set(real["score"]) == {2.2}
-    # Its loss is on real held-out blocks, not the validation round.
+    # Its loss is on real-data validation blocks, not the validation round.
     assert not real["set"].str.startswith("Validation").any()
     assert set(out.loc[out["run"] == labels[0], "outbreaks"]) == {125, 1000}
 
 
 def test_a_run_on_real_data_alone_is_its_selected_checkpoint() -> None:
-    # Once selected, the reported checkpoint (the lowest held-out loss),
+    # Once selected, the reported checkpoint (the lowest validation loss),
     # not the final one, is the line.
     from paperpipe.evidence import comparison_rows
 

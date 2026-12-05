@@ -106,14 +106,14 @@ def _settings(tmp_path, root, name="laptop", sleep=0.0, fail=False):
     return scorehere.Settings(
         root=tmp_path / name,
         host_root=str(root),
-        counts=scorehere.Counts(heldout=2, germany=2, ebola=2, validation=2),
+        counts=scorehere.Counts(loss=2, germany=2, ebola=2, validation=2),
         snakemake=(sys.executable, str(fake)),
     )
 
 
 def _planner(link, root, kinds=("germany",), me="laptop"):
     run = scorehere.run_of(scorehere.workflow_config(), "finetuned")
-    counts = scorehere.Counts(heldout=2, germany=2, ebola=2, validation=2)
+    counts = scorehere.Counts(loss=2, germany=2, ebola=2, validation=2)
     return lambda: scorehere.plan(link, str(root), run, counts, kinds, (), me)
 
 
@@ -139,7 +139,7 @@ def test_hosts_are_named_in_the_local_config():
 def test_the_host_s_shard_counts_win_over_the_config():
     config = scorehere.workflow_config()
     counts = scorehere.counts_of(config, {"EVAL_SHARDS": "3"})
-    assert counts.heldout == 3
+    assert counts.loss == 3
     assert counts.germany == config["score"]["germany_shards"]
     assert counts.ebola == config["ebola_dev"]["shards"]
 
@@ -147,7 +147,7 @@ def test_the_host_s_shard_counts_win_over_the_config():
 def test_a_run_on_simulations_has_every_kind_of_shard():
     config = scorehere.workflow_config()
     run = scorehere.run_of(config, "finetuned")
-    counts = scorehere.Counts(heldout=8, germany=8, ebola=6, validation=8)
+    counts = scorehere.Counts(loss=8, germany=8, ebola=6, validation=8)
     found = scorehere.shards(run, [100, 200], counts)
     kinds = {s.kind for s in found}
     assert kinds == set(scorehere.KINDS)
@@ -172,7 +172,7 @@ def test_each_shard_s_files_are_those_its_rule_names(tmp_path, rule):
     scorehere._merge(config, overlay)
     run = scorehere.run_of(config, "finetuned")
     _checkpoint(tmp_path, 250)
-    counts = scorehere.Counts(heldout=8, germany=8, ebola=6, validation=8)
+    counts = scorehere.Counts(loss=8, germany=8, ebola=6, validation=8)
     (shard,) = [
         s
         for s in scorehere.shards(run, [250], counts)
@@ -193,7 +193,7 @@ def test_each_shard_s_files_are_those_its_rule_names(tmp_path, rule):
 def test_shards_are_done_running_claimed_or_left():
     config = scorehere.workflow_config()
     run = scorehere.run_of(config, "finetuned")
-    counts = scorehere.Counts(heldout=1, germany=4, ebola=1, validation=1)
+    counts = scorehere.Counts(loss=1, germany=4, ebola=1, validation=1)
     found = scorehere.shards(run, [100], counts, ["germany"])
     a, b, c, d = (s.output for s in found)
     answer = {
@@ -244,7 +244,7 @@ def test_this_checkout_scores_with_the_host_s_own_code(tmp_path):
     assert scorehere.guarded(link)
     elsewhere = scorehere.Host("old", "local", str(tmp_path))
     assert not scorehere.guarded(scorehere.Link(elsewhere, tmp_path / "s"))
-    files = scorehere.code_files(["heldout"])
+    files = scorehere.code_files(["loss"])
     assert "workflow/scripts/evaluate_offloaded.py" in files
     assert "workflow/config.yaml" in files
 
@@ -478,7 +478,7 @@ def test_real_shard_jobs_find_every_input_on_the_host(tmp_path):
     s = scorehere.Settings(
         root=tmp_path / "laptop",
         host_root=str(root),
-        counts=scorehere.Counts(heldout=8, germany=8, ebola=6, validation=8),
+        counts=scorehere.Counts(loss=8, germany=8, ebola=6, validation=8),
         snakemake=(str(SNAKEMAKE), f"--configfile={over}"),
     )
     link = _link(tmp_path, env)

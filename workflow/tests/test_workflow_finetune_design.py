@@ -28,7 +28,7 @@ DESIGN = {
     "univariate_share": 0.2,
     "chunk": 100,
     "subset_seed": 1,
-    # Held-out evaluation, which never changes the steps trained.
+    # Validation-loss evaluation, which never changes the steps trained.
     "eval_every": 200,
     "by_source_every": 200,
 }
@@ -154,10 +154,10 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
 
     args = fs.build_parser().parse_args(_trainer_args(tmp_path))
     assert args.until == 100
-    # Main's default: held-out round 57, seeds 35700 to 35739
+    # Main's default: validation round 57, seeds 35700 to 35739
     # (grid_rounds), on the simulator's grid file.
     assert args.grid_file == Path(CONFIG["simulate"]["grid_file"])
-    assert args.held_out_seeds == [35700, 35739]
+    assert args.validation_seeds == [35700, 35739]
     assert args.holdout == 80
     # The schedule runs over all 8,000 from the first segment.
     assert args.outbreaks == 8000
@@ -176,7 +176,7 @@ def test_the_trainer_gets_the_agreed_design(tmp_path):
     assert args.sources == CONFIG["grid_rounds"]["sources"]
     assert args.univariate_share == 0.2
     assert args.chunk == 100
-    # The held-out evaluations' cadence comes from the config.
+    # The validation-loss evaluations' cadence comes from the config.
     assert args.eval_every == CONFIG["finetune"]["eval_every"]
     assert args.by_source_every == CONFIG["finetune"]["by_source_every"]
     # Evaluation runs off the trainer, on the evaluate rules' machine.

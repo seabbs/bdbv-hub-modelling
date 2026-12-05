@@ -115,7 +115,7 @@ _UNITS: Final[dict[str, str]] = {
 
 _FORECAST_FROM: Final[dict[str, int]] = {"ebola": 0}
 """The first forecast horizon of a study, 1 unless given here. Daily
-horizons up to the nowcast date (0) are nowcasts, as the held-out loss
+horizons up to the nowcast date (0) are nowcasts, as the validation loss
 splits them (`paperpipe.validation.HORIZON_PARTS`). An Ebola round
 closes before the week of its reference date ends, so that week (0) is
 a forecast."""

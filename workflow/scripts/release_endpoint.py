@@ -6,7 +6,7 @@
         [--dry-run]
 
 `checkpoint` uploads run RUN's reported checkpoint (`reported_checkpoint`:
-its lowest held-out loss, the workflow's `select_checkpoint`; staged
+its lowest validation loss, the workflow's `select_checkpoint`; staged
 by `task workflow:publish` or a run that publishes) to the run's one
 release, `checkpoint-<run>` (`nowcastfoundation.finetune.stream.release_run`).
 With `--checkpoint DIR` it uploads the staged checkpoint copy DIR instead,
@@ -52,7 +52,7 @@ def reported_checkpoint(run_dir: Path) -> Path:
     """Return the folder of the checkpoint a run reports, once staged.
 
     The run's selection (`nowcastfoundation.selection.selected_dir`): its
-    checkpoint with the lowest held-out loss, as the workflow's
+    checkpoint with the lowest validation loss, as the workflow's
     `select_checkpoint` recorded it, the one choice every reader takes.
     """
     try:

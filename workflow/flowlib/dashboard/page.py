@@ -732,7 +732,7 @@ def loss_section(ctx: Context, live: Run, st: Status) -> str:
             ctx.sims(r),
             None,
             r.colour,
-            ctx.shards.get("held-out"),
+            ctx.shards.get("loss"),
         )
         for r in ctx.runs
     ]
@@ -769,7 +769,7 @@ def loss_section(ctx: Context, live: Run, st: Status) -> str:
         "<button class=tog data-rng=full>full range</button>"
         + tip("lossscale")
         + "</div>"
-        # Which held-out loss the held-out panel draws, for every run.
+        # Which validation loss the validation panel draws, for every run.
         + '<div class="sctl modebar"><span class=mut>Loss type</span>'
         + "".join(
             f"<button class=tog data-lt={k}>{v}</button>"
@@ -795,7 +795,7 @@ def validation_card(ctx: Context) -> str:
     """Return the validation forecasts' card: forecasts against truth.
 
     A run's checkpoints' and base Chronos-2's forecasts of a sample of
-    its held-out blocks (flowlib.dashboard.validation), fetched from the
+    its validation blocks (flowlib.dashboard.validation), fetched from the
     server a block at a time; a static page has none.
     """
     data = _json(
@@ -880,7 +880,7 @@ def checkpoint_table(
 ) -> str:
     """Return one run's checkpoint table at one loss scale.
 
-    `sources` are the held-out sources given a column each.
+    `sources` are the validation sources given a column each.
     """
     rows = info["ck"]
     if not rows:
@@ -906,7 +906,7 @@ def checkpoint_table(
         ratio, inside, rough = seven_day_check(s)
         losses = [
             _fmt(ho / den if ho and den else None) or "n/a",
-            # The held-out loss's two parts (labels.HORIZON_PARTS), at the
+            # The validation loss's two parts (labels.HORIZON_PARTS), at the
             # same scale as the loss.
             *(
                 _fmt(part / den if part is not None and den else None) or "n/a"
@@ -937,7 +937,7 @@ def checkpoint_table(
 
 
 def partial_losses(point: Mapping[str, Any], mode: str) -> list[str]:
-    """Return a partial held-out loss and its parts, as table cells.
+    """Return a partial validation loss and its parts, as table cells.
 
     Over the blocks its finished shards scored, each with the share done:
     raw, or relative to step 0 on the same blocks (both relative scales,
@@ -1514,7 +1514,7 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
             ctx.sims(r),
             None,
             r.colour,
-            ctx.shards.get("held-out"),
+            ctx.shards.get("loss"),
         )
         | {"ck": _checkpoints(r)}
         for r in ctx.runs

@@ -9,7 +9,7 @@ var SRCS=[];D.runs.forEach(function(r){Object.keys(r.ck_src||{}).concat(Object.k
 var SRC={};SRCS.forEach(function(k,i){SRC[k]=(D.layouts||{})[k]||SPAL[i%SPAL.length]});
 var LVLS=[];D.runs.forEach(function(r){Object.keys(r.ck_lvl||{}).concat(Object.keys(r.lvl0||{})).forEach(function(k){if(LVLS.indexOf(k)<0)LVLS.push(k)})});
 var LVL={};LVLS.forEach(function(k,i){LVL[k]=(D.levels||{})[k]||SPAL[i%SPAL.length]});
-// The held-out loss type shown (Loss type), kept for the session.
+// The validation loss type shown (Loss type), kept for the session.
 var LT="total";try{LT=sessionStorage.getItem("ftlt")||"total"}catch(e){}
 document.addEventListener("click",function(e){var b=e.target.closest("[data-lt]");if(!b)return;LT=b.dataset.lt;try{sessionStorage.setItem("ftlt",LT)}catch(x){}draw()});
 function sw(c,d){return '<svg width=22 height=8 viewBox="0 0 22 8"><line x1=0 x2=22 y1=4 y2=4 stroke="'+c+'" stroke-width=2'+(d?' stroke-dasharray="'+d+'"':"")+' /></svg>'}
@@ -73,7 +73,7 @@ function draw(){
   if(r.live)tr.push({color:r.color,pts:p,kind:"dots"});
   tr.push({label:r.label,color:r.color,pts:roll(p,20),kind:r.live?"line":"faint"});
   // The validation loss of the chosen type (Loss type): the full
-  // held-out set at step 0 and at each checkpoint, joined by a line.
+  // validation set at step 0 and at each checkpoint, joined by a line.
   function scaled(pts,d){return d?pts.map(function(q){return [q[0],q[1]/d]}):[]}
   function add(lab,colour,dash,z,bz,ck,shape,key){
    var f=(z!=null?[[0,z]]:[]).concat(ck||[]);if(!f.length)return;
@@ -102,7 +102,7 @@ function draw(){
   +(held.length?'<span>'+msw("o")+' step 0 and each checkpoint</span>':"")
   +(has(function(h){return h.partial})?'<span>'+msw("p")+' partial: the finished shards\' blocks alone (shards done / all)</span>':"");
  var trLeg=(runs.some(function(r){return r.live})?'<span><svg width=12 height=10><circle cx=6 cy=5 r=1.8 fill="var(--fg)" opacity=".3"/></svg> logged values (live run)</span>':"")+'<span>'+sw("var(--fg)","")+' rolling mean of 20</span>';
- var ttl="Validation loss on the full held-out set, "+{total:"all steps",nowcast:"nowcast steps",forecast:"forecast steps",layout:"by layout",level:"by level"}[LT];
+ var ttl="Validation loss on the full validation set, "+{total:"all steps",nowcast:"nowcast steps",forecast:"forecast steps",layout:"by layout",level:"by level"}[LT];
  cards([{title:"Training loss"+suf,info:"train",series:tr,xmax:xmax,hl:hl,leg:trLeg},{title:ttl+suf,info:"held",series:held,xmax:xmax,hl:hl,leg:heldLeg}]);
  [].forEach.call(document.querySelectorAll("[data-lt]"),function(b){b.classList.toggle("on",b.dataset.lt==LT)});
  var refs=ftSel.refsOn();

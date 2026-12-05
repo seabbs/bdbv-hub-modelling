@@ -55,7 +55,7 @@ VIEW = {
     "studies": {
         "germany": "Germany",
         "ebola": "BDBV",
-        "held_out": "held-out synthetic",
+        "held_out": "validation loss",
     },
     "levels": ["national", "states", "age", "provinces"],
     "defaults": {
@@ -129,7 +129,7 @@ def test_a_row_with_both_scores_gives_two_rows():
     assert {r[8] for r in got["rows"]} == {"wis", "crps"}
 
 
-def test_held_out_rows_are_by_layout():
+def test_validation_loss_rows_are_by_layout():
     rs, refs = _setup()
     rows = [
         _row(
@@ -169,7 +169,7 @@ def test_studies_and_levels_are_ordered_and_labelled_by_config():
     ]
     got = scores.payload(rows, rs, refs, RULE, local=[], view=VIEW)
     assert got["studies"] == ["germany", "ebola", "held_out"]
-    assert got["studylab"]["held_out"] == "held-out synthetic"
+    assert got["studylab"]["held_out"] == "validation loss"
     assert got["levels"]["germany"] == ["national", "age"]
     assert got["view_defaults"] == VIEW["defaults"]
 

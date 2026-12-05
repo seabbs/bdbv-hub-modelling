@@ -1,4 +1,4 @@
-"""An offloaded checkpoint's held-out sidecar merged into its settings."""
+"""An offloaded checkpoint's validation-loss sidecar, merged into settings."""
 
 from nowcastfoundation.sidecar import with_sidecar
 

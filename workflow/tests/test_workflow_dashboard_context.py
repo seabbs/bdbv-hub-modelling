@@ -110,7 +110,7 @@ def test_the_partial_scores_take_the_workflows_shard_counts(tmp_path):
         "ebola_dev": {"shards": 6},
     }
     ctx = context.build(cfg, {**local, "EVAL_SHARDS": "4"})
-    assert ctx.shards == {"germany-days": 8, "held-out": 4, "ebola-hub": 6}
+    assert ctx.shards == {"germany-days": 8, "loss": 4, "ebola-hub": 6}
 
 
 def test_no_runs_at_all_is_an_error(tmp_path):

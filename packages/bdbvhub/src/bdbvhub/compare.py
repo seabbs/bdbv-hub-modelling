@@ -233,6 +233,46 @@ def own_hub_ids(
     }
 
 
+def _is_text(col: pd.Series) -> bool:
+    """Return whether `col` holds text, as strings or categories."""
+    return isinstance(col.dtype, pd.CategoricalDtype) or (
+        pd.api.types.is_string_dtype(col.dtype)
+    )
+
+
+def compact(frames: Sequence[pd.DataFrame]) -> pd.DataFrame:
+    """Stack sample tables with each text column as shared categories.
+
+    The comparison holds tens of millions of samples, and a string per
+    cell does not fit a CI runner's memory; codes into one set of
+    categories per column do.
+
+    Parameters
+    ----------
+    frames : sequence of pandas.DataFrame
+        Tables with the same columns; text as strings or categories.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The rows of `frames` in order, every text column a category with
+        the values of all of them. Empty if `frames` is.
+    """
+    if not frames:
+        return pd.DataFrame()
+    text = [c for c in frames[0].columns if all(_is_text(f[c]) for f in frames)]
+    dtypes = {}
+    for c in text:
+        values = [
+            f[c].cat.categories
+            if isinstance(f[c].dtype, pd.CategoricalDtype)
+            else pd.Index(f[c].dropna().unique())
+            for f in frames
+        ]
+        dtypes[c] = pd.CategoricalDtype(values[0].append(values[1:]).unique())
+    return pd.concat([f.astype(dtypes) for f in frames], ignore_index=True)
+
+
 def as_submitted(
     forecasts: pd.DataFrame, hub_ids: Mapping[str, str]
 ) -> pd.DataFrame:
@@ -255,9 +295,12 @@ def as_submitted(
     ours = forecasts["model"].isin(list(hub_ids.values())) & (
         forecasts["source"] == "hub"
     )
-    return forecasts.assign(
-        source=forecasts["source"].where(~ours, "submitted")
-    )
+    source = forecasts["source"]
+    if isinstance(source.dtype, pd.CategoricalDtype) and (
+        "submitted" not in source.cat.categories
+    ):
+        source = source.cat.add_categories(["submitted"])
+    return forecasts.assign(source=source.where(~ours, "submitted"))
 
 
 SUBSTITUTED_MODES: Final = ("apart", "together")

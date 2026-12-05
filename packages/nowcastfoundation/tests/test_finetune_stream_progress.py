@@ -1,4 +1,4 @@
-"""Batch progress of a held-out pass (`finetune.stream.batch_progress`)."""
+"""A validation-loss pass's batch progress (`stream.batch_progress`)."""
 
 import pytest
 
