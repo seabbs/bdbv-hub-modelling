@@ -19,11 +19,11 @@ The German benchmark and the paper score its checkpoints.
 - [`backends`](src/nowcastfoundation/backends/): the Chronos-2 backend, with its device, precision and batched quantiles.
 - [`checkpoints`](src/nowcastfoundation/checkpoints.py): loading a released checkpoint for your own reporting triangle.
 - [`simulator`](src/nowcastfoundation/simulator/): the grid simulator. It draws each simulation's design and values (`draws`) and runs batches (`batch`) through the joint model in `nowcastrenewal.simulation`.
-- [`finetune`](src/nowcastfoundation/finetune/): training blocks (`chronos`), the streaming trainer (`stream`), held-out scoring (`evaluate`) and hash checks (`verify`).
+- [`finetune`](src/nowcastfoundation/finetune/): training blocks (`chronos`), the streaming trainer (`stream`), validation-loss scoring (`evaluate`) and hash checks (`verify`).
 - [`hubpublish`](src/nowcastfoundation/hubpublish.py), [`modelcard`](src/nowcastfoundation/modelcard.py): a checkpoint published to the Hugging Face Hub, with its model card.
 - [`series_bias`](src/nowcastfoundation/series_bias.py): the attention bias that ties a place's series together and to its parent.
 - [`group_attention`](src/nowcastfoundation/group_attention.py): Chronos-2's group attention with its mask and the series bias computed as they are used, so memory grows linearly with the series.
-- [`sidecar`](src/nowcastfoundation/sidecar.py): an offloaded checkpoint's held-out losses.
+- [`sidecar`](src/nowcastfoundation/sidecar.py): an offloaded checkpoint's validation losses.
 - [`live_checkpoint`](src/nowcastfoundation/live_checkpoint.py), [`live_checkpoint_page`](src/nowcastfoundation/live_checkpoint_page.py): the live run's newest checkpoints as preliminary results.
 
 ## Next

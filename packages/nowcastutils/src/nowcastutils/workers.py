@@ -7,7 +7,7 @@ worker is a fresh interpreter (`START_METHOD`) with its share of the
 job's threads (`worker_threads`) and, on Linux, of its cores
 (`worker_cores`, `pin_worker`). A worker exits when its coordinator does
 (`watch_parent`), and a coordinator stopped by SIGTERM stops its workers.
-The German scoring units (`nowcastgermany.checkpoint`) and the held-out
+The German scoring units (`nowcastgermany.checkpoint`) and the validation-loss
 evaluation (`nowcastfoundation.finetune.evaluate`) run this way.
 """
 

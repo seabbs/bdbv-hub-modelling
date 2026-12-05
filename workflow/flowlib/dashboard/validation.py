@@ -1,7 +1,7 @@
-"""Validation forecasts: checkpoints' forecasts of held-out blocks.
+"""Validation forecasts: checkpoints' forecasts of validation blocks.
 
 A run's train folder holds base Chronos-2's forecasts of a fixed sample
-of its held-out (validation) blocks (`evaluations.VALIDATION_BASE`) and
+of its validation blocks (`evaluations.VALIDATION_BASE`) and
 each checkpoint's of the same blocks (`n<N>/` +
 `evaluations.VALIDATION_FILE`), each block with its rows' history and
 truth (nowcastfoundation.finetune.evaluate.forecast_record). The loss

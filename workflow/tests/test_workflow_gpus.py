@@ -193,7 +193,7 @@ def test_the_locks_are_this_node_s_not_the_shared_root(monkeypatch):
 
 
 def _evaluation_threads(tmp_path, device):
-    """Return the threads of each held-out shard and gather job."""
+    """Return the threads of each validation-loss shard and gather job."""
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nGPUS=0\n"
         f"FORECAST_DEVICE={device}\nFORECAST_THREADS=2\nCORES=8\n"
@@ -209,7 +209,7 @@ def _evaluation_threads(tmp_path, device):
     return got
 
 
-def test_a_held_out_shard_takes_a_forecast_s_threads(tmp_path):
+def test_a_validation_loss_shard_takes_a_forecast_s_threads(tmp_path):
     # Each shard a forecasting job's threads, so it starts on the cores
     # any one job frees; the gather one.
     for device in ("cpu", "cuda"):

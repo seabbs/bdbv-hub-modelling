@@ -405,7 +405,7 @@ def main() -> None:
     consumed = out / "consumed.txt"
     if state is None:
         consumed.write_text("")
-        start = fs.held_out_parts(model, held, args.batch_size)
+        start = fs.validation_parts(model, held, args.batch_size)
         state = {
             "step": 0,
             "epoch": 0,
@@ -413,7 +413,7 @@ def main() -> None:
             "start": start,
             "history": [{"step": 0, "held_out_loss": start["loss"]}],
         }
-        log(f"held-out loss at the start {start['loss']:.4f}")
+        log(f"validation loss at the start {start['loss']:.4f}")
     else:
         lines = consumed.read_text().splitlines()[: state["step"]]
         consumed.write_text("".join(f"{line}\n" for line in lines))
@@ -470,7 +470,7 @@ def main() -> None:
     shutil.copy(consumed, where / "consumed.txt")
     shutil.copy(out / BLOCKS_FILE, where / BLOCKS_FILE)
     model.save_pretrained(where / "finetuned-ckpt")
-    parts = fs.held_out_parts(model, held, args.batch_size)
+    parts = fs.validation_parts(model, held, args.batch_size)
     epochs = state["epoch"] + state["position"] / max(1, len(plan))
     settings = checkpoint_settings(
         base, until, ft._sha256(where / "consumed.txt"), epochs
@@ -499,7 +499,7 @@ def main() -> None:
     snapshot()
     fs.keep_state(live, where)
     log(
-        f"checkpoint n{args.until}: hash {settings['hash']}, held-out loss "
+        f"checkpoint n{args.until}: hash {settings['hash']}, validation loss "
         f"{parts['loss']:.4f} (start {start['loss']:.4f})"
     )
 

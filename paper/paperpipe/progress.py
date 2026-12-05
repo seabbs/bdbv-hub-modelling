@@ -7,7 +7,7 @@ horizon_table, `flowlib.progress`), so no run waits on another:
 - loss: the trainer's training loss by step, the validation loss by
   source at each evaluated step and by level at the start and at each
   checkpoint, with the checkpoints marked and the reported one (the
-  lowest held-out loss, `nowcastfoundation.selection`) solid;
+  lowest validation loss, `nowcastfoundation.selection`) solid;
 - the 7-day check by checkpoint: the 7-day row's median over the 7-day
   sums of the daily medians, the share of those sums in the row's 90%
   interval, and the roughness of its median over the truth's;
@@ -122,7 +122,7 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
             label=f"Validation by level, {name}",
         )
     for _, mark in loss.loc[loss["kind"] == "checkpoint"].iterrows():
-        # The run's reported checkpoint, its lowest held-out loss, solid.
+        # The run's reported checkpoint, its lowest validation loss, solid.
         chosen = reported is not None and mark["series"] == f"n{reported}"
         ax.axvline(
             mark["step"],
@@ -282,7 +282,7 @@ def progress_figure(
     run : str
         The run's name, the figure's title.
     reported : int, optional
-        The run's reported checkpoint `n<N>`, its lowest held-out loss
+        The run's reported checkpoint `n<N>`, its lowest validation loss
         (`nowcastfoundation.selection`), marked on the loss panel; none
         before it is selected.
     validation : pandas.DataFrame, optional

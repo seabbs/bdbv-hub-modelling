@@ -115,12 +115,12 @@ finetune:
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
   # it) and fp32 elsewhere. Mixed precision enters the settings hash;
   # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
-  # 60 steps a minute against fp32's 45, with held-out loss 0.0003 from
+  # 60 steps a minute against fp32's 45, with validation loss 0.0003 from
   # fp32's on the same seed, against 0.0027 between two fp32 seeds,
   # so auto is the default. The resolved precision is recorded in each
   # checkpoint's settings.
   precision: auto
-  # Most series in a training or held-out block. auto is the most the
+  # Most series in a training or validation block. auto is the most the
   # training GPU fits with every block recomputed, from its memory less
   # a margin, at up to block_limit_cap (finetune.chronos.
   # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
@@ -159,13 +159,13 @@ finetune:
   # and itself as cores, so jobs beside it fit in what is left. Speed
   # only: the steps and the hash stay.
   cut_workers: 3
-  # Steps between the trainer's held-out evaluations: the monitor on the
-  # first 100 held-out blocks, and by source (100 blocks a source) on a
+  # Steps between the trainer's validation-loss evaluations: the monitor on the
+  # first 100 validation blocks, and by source (100 blocks a source) on a
   # multiple of it. They only score: the steps trained are the same.
   eval_every: 200
   by_source_every: 200
-  # Where the trainer's held-out evaluation runs: `local` (in the trainer)
-  # or `offload` (the trainer saves adapter snapshots and the `evaluate`
+  # Where the trainer's validation-loss evaluation runs: `local` (in the
+  # trainer) or `offload` (the trainer saves adapter snapshots and the `evaluate`
   # rules score them after each segment, on whichever machine
   # WORKER_GROUPS gives `evaluate`; rules/evaluate.smk). Training is the
   # same either way.
@@ -204,7 +204,7 @@ finetune:
   data: simulations
   # Part of the settings hash: changing it changes every checkpoint's hash.
   note: 8,000 simulations, 48 cuts
-  # The checkpoint checked against zero-shot on the held-out simulations.
+  # The checkpoint checked against zero-shot on the validation simulations.
   check_at: 800
 
 # The fine-tuning runs, by name: each takes `finetune` with its entry's
@@ -262,7 +262,7 @@ runs:
 train_runs: [finetuned, nobiases, withinplace, parentchild, nodelays]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
-# (the German units), held-out evaluation, backtests (German, Ebola), hub
+# (the German units), validation-loss evaluation, backtests (German, Ebola), hub
 # forecasts and the paper's runs (flowlib.forecast). A machine overrides
 # them with FORECAST_DEVICE and FORECAST_THREADS in config/local.env.
 # With device cuda a job takes a whole GPU (the `gpu` resource), so it
@@ -298,19 +298,19 @@ score:
   # Worker processes each shard of a German unit splits its dates over,
   # one thread each: the shard's rule's threads (SCORE_WORKERS in the
   # local config overrides it). The scheduler starts shards only on free
-  # cores, so more shards at once never take the held-out evaluation's.
+  # cores, so more shards at once never take the validation-loss evaluation's.
   workers: 1
   # The jobs each German unit's dates are forecast in, then joined by the
   # unit itself, which finds them done (GERMANY_SHARDS overrides it).
   germany_shards: 8
-  # The jobs each held-out pass (step 0, a checkpoint) is scored in, each
+  # The jobs each validation-loss pass (step 0, a checkpoint) is scored in, each
   # on a forecasting job's threads (`forecast.threads`), then joined
   # (EVAL_SHARDS in the local config overrides it).
   eval_shards: 8
   # The German units' device: cpu, cuda or mps, or null for the
   # checkpoint scoring device (compute.scoring_forecast), a whole GPU
   # once no run trains on it. On the CPU, so the GPU is left to training
-  # and the held-out evaluation: an 8 GB GPU runs out of memory on a
+  # and the validation-loss evaluation: an 8 GB GPU runs out of memory on a
   # unit and is slower than two CPU workers.
   device: cpu
   # Each checkpoint's WIS on the first `outbreaks` simulations of its
@@ -421,7 +421,9 @@ dashboard:
   studies:
     germany: Germany
     ebola: Ebola (development rounds)
-    held_out: held-out synthetic
+    # The tables' `held_out` rows: each release's validation loss on the
+    # validation round's blocks, never the test round.
+    held_out: validation loss
   levels: [national, states, age, provinces]
   score_defaults: {target: 7day, metric: wis, source: daily, level: national}
   # Checkpoints no panel shows.

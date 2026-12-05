@@ -6,7 +6,7 @@ forecasts and scores it unchanged.
 
 - `bdbv VARIANT --src DATA --out DIR`: the hub data with one change
   towards the simulations (`BDBV_VARIANTS`).
-- `sim VARIANT --sims FILE... --out DIR`: held-out simulated outbreaks as
+- `sim VARIANT --sims FILE... --out DIR`: simulated validation outbreaks as
   hub data, each outbreak one province and its leaves that province's
   zones, with one BDBV feature imposed (`SIM_VARIANTS`).
 - `summary DIR --out FILE`: the check's tables of one variant's folders
@@ -530,7 +530,7 @@ SIM_VARIANTS = (
 def sim_variant(
     name: str, files: list[Path], out: Path, src: Path, k: int, seed: int
 ) -> None:
-    """Write held-out outbreaks with the BDBV feature `name` as hub data.
+    """Write validation outbreaks with the BDBV feature `name` as hub data.
 
     Each outbreak's dates are shifted so its peak week ends on the anchor
     Saturday; the scored origins are the eight Saturdays from three weeks

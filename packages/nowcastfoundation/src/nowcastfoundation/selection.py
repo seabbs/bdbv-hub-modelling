@@ -1,11 +1,11 @@
-"""The checkpoint a fine-tuning run reports: its lowest held-out loss.
+"""The checkpoint a fine-tuning run reports: its lowest validation loss.
 
 Every run, on simulations or on real data, trains to its full budget
 with the learning rate falling linearly to zero, saving a checkpoint at
 each prefix. Afterwards the run reports the saved checkpoint with the
-lowest held-out loss, as Chronos-2's own fine-tuning does when given
-validation data. A simulated run's held-out loss is on its
-held-out (validation) simulations, never the test round; the real-data
+lowest validation loss, as Chronos-2's own fine-tuning does when given
+validation data. A simulated run's validation loss is on its
+validation simulations, never the test round; the real-data
 run's is on its validation dates (`finetune.realdata`). Nothing else,
 such as a German or BDBV score, enters the choice.
 
@@ -39,17 +39,17 @@ __all__ = [
     "RULE",
     "SELECTION_FILE",
     "choose",
-    "held_out_losses",
     "read_selection",
     "select",
     "selected_dir",
+    "validation_losses",
     "write_selection",
 ]
 
 SELECTION_FILE: Final = "selected.json"
 """The record of a run's reported checkpoint, in its train folder."""
 
-RULE: Final = "lowest held-out loss"
+RULE: Final = "lowest validation loss"
 """How the reported checkpoint is chosen, as the record states it."""
 
 
@@ -69,10 +69,10 @@ def _settings(where: Path) -> dict[str, Any]:
     )
 
 
-def held_out_losses(
+def validation_losses(
     train: Path | str, prefixes: Iterable[int]
 ) -> dict[int, float | None]:
-    """Return each prefix's held-out loss, None where it has none yet.
+    """Return each prefix's validation loss, None where it has none yet.
 
     A loss that is not finite is None too, as if missing.
     """
@@ -89,7 +89,7 @@ def held_out_losses(
 def choose(losses: Mapping[int, float | None]) -> int | None:
     """Return the prefix with the lowest loss; None if any is missing.
 
-    A loss that is not finite counts as missing: `held_out_losses`
+    A loss that is not finite counts as missing: `validation_losses`
     already maps those to None, but `choose` is public and may be given
     raw losses, so it checks again. A tie keeps the earlier prefix.
     """
@@ -106,10 +106,10 @@ def select(train: Path | str, prefixes: Iterable[int]) -> dict[str, Any] | None:
     """Return the record of run `train`'s reported checkpoint.
 
     The checkpoint `n`, its folder name, settings hash, steps and
-    held-out loss, every prefix's loss and the `RULE`; None until every
-    prefix has a finite held-out loss.
+    validation loss, every prefix's loss and the `RULE`; None until every
+    prefix has a finite validation loss.
     """
-    losses = held_out_losses(train, prefixes)
+    losses = validation_losses(train, prefixes)
     n = choose(losses)
     if n is None:
         return None
@@ -133,16 +133,18 @@ def write_selection(
     Raises
     ------
     ValueError
-        If a prefix has no finite held-out loss yet.
+        If a prefix has no finite validation loss yet.
     """
     prefixes = list(prefixes)
     record = select(train, prefixes)
     if record is None:
         missing = [
-            n for n, v in held_out_losses(train, prefixes).items() if v is None
+            n
+            for n, v in validation_losses(train, prefixes).items()
+            if v is None
         ]
         raise ValueError(
-            f"{train}: no finite held-out loss yet for checkpoints "
+            f"{train}: no finite validation loss yet for checkpoints "
             f"{', '.join(f'n{n}' for n in missing)}"
         )
     path = Path(out) if out else Path(train) / SELECTION_FILE
@@ -193,7 +195,7 @@ def main(argv: list[str] | None = None) -> None:
     record = write_selection(args.train, args.prefixes, args.out)
     print(
         f"{args.train}: {record['checkpoint']} "
-        f"(held-out loss {record['held_out_loss']:.4f})"
+        f"(validation loss {record['held_out_loss']:.4f})"
     )
 
 

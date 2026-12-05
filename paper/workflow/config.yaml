@@ -12,7 +12,7 @@ render: development
 studies: [synthetic, germany, ebola]
 # The paper's final fine-tuning run: its folder, a `runs` entry of the
 # workflow (workflow/config.yaml), under the machine's ROOT. Every `_ft`
-# model loads its reported checkpoint, the lowest held-out loss
+# model loads its reported checkpoint, the lowest validation loss
 # (train/selected.json, the workflow's select_checkpoint), whose release
 # record (published.json, rule publish_checkpoint) is an input of each
 # rule that runs one, so a new reported checkpoint reruns them. With no

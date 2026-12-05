@@ -1,12 +1,12 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Score adapter snapshots and checkpoints of an offloaded run.
 
-Scores the trainer's saved held-out blocks with its own loss functions,
+Scores the trainer's saved validation blocks with its own loss functions,
 so the losses are those the trainer would have logged.
 workflow/scripts/evaluate_offloaded.py runs it (rules/evaluate.smk).
 
-Kinds: `start` (step 0), `monitor` (the logged held-out loss),
-`by_source` and `checkpoint` (a checkpoint's held-out settings).
+Kinds: `start` (step 0), `monitor` (the logged validation loss),
+`by_source` and `checkpoint` (a checkpoint's validation settings).
 
 On the CPU the one-pass evaluation splits its batches over
 `EVALUATE_WORKERS` worker processes (`evaluate_workers`, `Split`), each
@@ -45,12 +45,12 @@ from nowcastutils import workers
 KINDS = ("start", "monitor", "by_source", "checkpoint")
 
 WORKERS_ENV = "EVALUATE_WORKERS"
-"""The environment variable with the worker processes a held-out pass
+"""The environment variable with the worker processes a validation-loss pass
 splits its batches over (the rule's, `flowlib.scoring`)."""
 
 
 def evaluate_workers(device: str) -> int:
-    """Return the worker processes a held-out pass on `device` splits over.
+    """Return the processes a validation-loss pass on `device` splits over.
 
     `EVALUATE_WORKERS` (`WORKERS_ENV`) on the CPU, else one: off the CPU
     the pass runs in its own process, which holds the device.
@@ -62,9 +62,9 @@ def evaluate_workers(device: str) -> int:
 
 @dataclasses.dataclass(frozen=True)
 class Split:
-    """The worker processes a held-out pass splits its batches over.
+    """The worker processes a validation-loss pass splits its batches over.
 
-    Each loads the held-out blocks from `blocks` (`load_blocks`, checked
+    Each loads the validation blocks from `blocks` (`load_blocks`, checked
     against `n`) and base Chronos-2 with the adapter scored, from
     `loader(device)` (`load_base` when None), which the workers import
     by name.
@@ -77,11 +77,11 @@ class Split:
 
 
 def load_blocks(path: Path, n: int | None = None) -> list[dict[str, Any]]:
-    """Return the trainer's held-out blocks, checking their count."""
+    """Return the trainer's validation blocks, checking their count."""
     blocks = fs.load_blocks(Path(path))
     if n is not None and len(blocks) != n:
         raise ValueError(
-            f"{path} holds {len(blocks)} held-out blocks, the run {n}"
+            f"{path} holds {len(blocks)} validation blocks, the run {n}"
         )
     return blocks
 
@@ -98,7 +98,7 @@ def evaluate(
 
     `base` is a base Chronos-2 model, with the series bias attached if
     the adapter holds one. One forward pass over the blocks the kinds
-    need (`held_out_pass`) gives every loss and the coverage, each as the
+    need (`validation_pass`) gives every loss and the coverage, each as the
     trainer's own functions give it (`finetune.stream`). With `split`,
     over its worker processes (`split_pass`).
     """
@@ -112,7 +112,7 @@ def evaluate(
             split, adapter, list(need), rows, batch_size, device
         )
     else:
-        passed = held_out_pass(model, rows, batch_size, eval_budget(device))
+        passed = validation_pass(model, rows, batch_size, eval_budget(device))
     scored = dict(zip(need, passed, strict=True))
     out = summarise(val, kinds, scored)
     if _full(kinds):
@@ -123,12 +123,12 @@ def evaluate(
 
 
 def _full(kinds: Sequence[str]) -> bool:
-    """Return whether `kinds` need every held-out block."""
+    """Return whether `kinds` need every validation block."""
     return "start" in kinds or "checkpoint" in kinds
 
 
 def _needs(val: Sequence[dict[str, Any]], kinds: Sequence[str]) -> list[int]:
-    """Return the held-out blocks `kinds` need, checking the kinds."""
+    """Return the validation blocks `kinds` need, checking the kinds."""
     unknown = set(kinds) - set(KINDS)
     if unknown:
         raise ValueError(f"unknown kinds: {sorted(unknown)}")
@@ -144,7 +144,7 @@ def summarise(
 ) -> dict[str, Any]:
     """Return the losses `kinds` ask for from each block's pass entry.
 
-    `scored` maps a held-out block's index to its `held_out_pass` entry;
+    `scored` maps a validation block's index to its `validation_pass` entry;
     every block `kinds` need has one. No precision check: `evaluate`
     and `gather_shards` add it.
     """
@@ -200,7 +200,7 @@ def shard_entries(
     shard: int,
     shards: int,
 ) -> dict[str, Any]:
-    """Return one shard's `held_out_pass` entries, by held-out block.
+    """Return one shard's `validation_pass` entries, by validation block.
 
     `base` has the adapter's series bias attached, if any. Shard 0 also
     carries the precision check when `kinds` need every block.
@@ -216,7 +216,7 @@ def shard_entries(
     data = fs.ByLength(
         rows, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
     )
-    got = held_out_pass(model, rows, batch_size, groups=groups, data=data)
+    got = validation_pass(model, rows, batch_size, groups=groups, data=data)
     out: dict[str, Any] = {
         "entries": {need[i]: got[i] for g in groups for i in g},
         "shard": shard,
@@ -256,7 +256,7 @@ def gather_shards(
     missing = sorted(set(_needs(val, kinds)) - set(scored))
     if missing:
         raise ValueError(
-            f"no shard scored held-out blocks {missing[:5]}"
+            f"no shard scored validation blocks {missing[:5]}"
             f"{' ...' if len(missing) > 5 else ''}"
         )
     out = summarise(val, kinds, scored)
@@ -323,7 +323,7 @@ def _by_level(
 ) -> dict[str, float]:
     """Return the loss by level of the first `n` blocks.
 
-    As `finetune.stream.held_out_by_level`: a block's loss at a level is
+    As `finetune.stream.validation_by_level`: a block's loss at a level is
     its rows of that level's, the other rows' targets masked, over all
     its rows; the levels' losses are means over blocks.
     """
@@ -546,7 +546,7 @@ def by_width(data: Any) -> list[list[int]]:
 
 
 def plan(data: Any, budget: int | None) -> list[list[int]]:
-    """Return a held-out pass's batches of `data` (`fs.ByLength`).
+    """Return a validation-loss pass's batches of `data` (`fs.ByLength`).
 
     Blocks of like context within the batch size (`by_width`) without a
     `budget`, else blocks packed to it (`pack`).
@@ -555,7 +555,7 @@ def plan(data: Any, budget: int | None) -> list[list[int]]:
 
 
 def eval_budget(device: str) -> int | None:
-    """Return a held-out batch's series x tokens on `device`, or None.
+    """Return a validation batch's series x tokens on `device`, or None.
 
     On CUDA the backend's pass budget (`backends.chronos2.pass_budget`),
     so a batch fills the device; elsewhere None, for batches of like
@@ -580,7 +580,7 @@ def _each_batch(
     groups: Sequence[Sequence[int]] | None = None,
     data: Any = None,
 ) -> None:
-    """Run each batch of held-out blocks through the model once.
+    """Run each batch of validation blocks through the model once.
 
     Batches are `groups`, by default `plan`'s of `data` (the blocks'
     `stream.ByLength`, built if not given); a batch that runs out of
@@ -634,7 +634,7 @@ def _each_batch(
     model.train(training)
 
 
-def held_out_pass(
+def validation_pass(
     model: Any,
     blocks: Sequence[dict[str, Any]],
     batch_size: int,
@@ -718,10 +718,10 @@ def _start_worker(
     n_workers: int,
     parent: int,
 ) -> None:
-    """Set up a held-out pass's worker: its cores, model and blocks.
+    """Set up a validation-loss pass's worker: its cores, model and blocks.
 
     Base Chronos-2 on `device` (`loader`) with `adapter` (and its series
-    bias) merged, as `score` loads it, and the held-out blocks `need` of those
+    bias) merged, as `score` loads it, and the validation blocks `need` of those
     at `blocks`, in the batches one process builds. It exits when its
     coordinator, process `parent`, does.
     """
@@ -744,8 +744,8 @@ def _start_worker(
 
 
 def _worker_batch(group: tuple[int, ...]) -> list[dict[str, Any]]:
-    """Return a batch's blocks' `held_out_pass` entries, in a worker."""
-    got = held_out_pass(
+    """Return a batch's blocks' `validation_pass` entries, in a worker."""
+    got = validation_pass(
         _WORKER["model"],
         _WORKER["rows"],
         _WORKER["batch_size"],
@@ -763,9 +763,9 @@ def split_pass(
     batch_size: int,
     device: str,
 ) -> list[dict[str, Any]]:
-    """Return `held_out_pass` of `rows` over `split`'s worker processes.
+    """Return `validation_pass` of `rows` over `split`'s worker processes.
 
-    `rows` are the held-out blocks `need`, scored with `adapter` on
+    `rows` are the validation blocks `need`, scored with `adapter` on
     `device`. The batches are those one process runs (`plan`), the
     costliest (`block_cost`) given out first, so the entries are the same
     however many workers run them, up to float rounding. Each batch is
@@ -802,10 +802,10 @@ def split_pass(
 
 
 PRECISION_BLOCKS = 20
-"""Held-out blocks `precision_check` scores at fp32 too."""
+"""Validation blocks `precision_check` scores at fp32 too."""
 
 PRECISION_TOLERANCE = 0.005
-"""The relative difference in held-out loss between half precision and
+"""The relative difference in validation loss between half precision and
 fp32 that `precision_check` accepts (0.5%)."""
 
 
@@ -823,7 +823,7 @@ def precision_check(
     batch_size: int,
     device: str,
 ) -> dict[str, Any] | None:
-    """Return the held-out loss at half precision against fp32, or None.
+    """Return the validation loss at half precision against fp32, or None.
 
     On `PRECISION_BLOCKS` blocks spread over the set, when the inference
     precision on `device` is not fp32; `rel` is their relative
@@ -835,14 +835,14 @@ def precision_check(
     if precision == "fp32":
         return None
     sample = spread(blocks, PRECISION_BLOCKS)
-    half = _losses("loss", held_out_pass(model, sample, batch_size))["loss"]
+    half = _losses("loss", validation_pass(model, sample, batch_size))["loss"]
     full = _losses(
-        "loss", held_out_pass(model, sample, batch_size, precision="fp32")
+        "loss", validation_pass(model, sample, batch_size, precision="fp32")
     )["loss"]
     rel = abs(half - full) / full
     if rel > PRECISION_TOLERANCE:
         fs.log(
-            f"held-out loss at {precision} is {rel:.2%} off fp32, over"
+            f"validation loss at {precision} is {rel:.2%} off fp32, over"
             f" {PRECISION_TOLERANCE:.1%}"
         )
     return {
@@ -935,7 +935,7 @@ def _predictions(
     batch_size: int,
     budget: int | None = None,
 ) -> list[tuple[dict[str, Any], np.ndarray, np.ndarray]]:
-    """Return each held-out block, its quantiles and its future targets.
+    """Return each validation block, its quantiles and its future targets.
 
     In the blocks' order, however they are batched (`_each_batch`). The
     quantiles are the model's own levels, `[rows, Q, steps]`, and the
@@ -956,10 +956,10 @@ def _predictions(
     return out
 
 
-def held_out_coverage(
+def validation_coverage(
     model: Any, blocks: Sequence[dict[str, Any]], batch_size: int
 ) -> dict[str, float]:
-    """Return the held-out 50% and 90% interval coverage of target steps.
+    """Return the validation 50% and 90% interval coverage of target steps.
 
     Over every step, then the nowcast and forecast steps, then by source
     and by level (`<prefix>cover50`, `<prefix>cover90`, `<prefix>n`).
@@ -996,7 +996,7 @@ SEVEN_DAY_LEVELS = (0.05, 0.5, 0.95)
 median."""
 
 SEVEN_DAY_BLOCKS = 100
-"""Held-out blocks with 7-day rows each checkpoint's 7-day check scores
+"""Validation blocks with 7-day rows each checkpoint's 7-day check scores
 (`seven_day_check`)."""
 
 
@@ -1021,7 +1021,7 @@ def seven_day_parts(
     Parameters
     ----------
     block : dict
-        A held-out block, its target rows first.
+        A validation block, its target rows first.
     median, lower, upper : numpy.ndarray
         The model's median and 90% interval ends of each target row's
         future steps, `[targets, steps]`.
@@ -1100,7 +1100,7 @@ def seven_day_check(
 ) -> dict[str, float]:
     """Return a checkpoint's 7-day check (`seven_day_parts`) on its blocks.
 
-    The first `most` held-out blocks with 7-day rows are predicted with
+    The first `most` validation blocks with 7-day rows are predicted with
     `base` and `adapter`, as `evaluate` loads them; the levels are read
     as `at_levels` gives them.
     """
@@ -1121,7 +1121,7 @@ VALIDATION_LEVELS = (0.025, 0.1, 0.25, 0.5, 0.75, 0.9, 0.975)
 """The levels a validation forecast keeps, the dashboard's seven."""
 
 VALIDATION_BLOCKS = 20
-"""Held-out blocks in a run's validation forecasts (`validation_sample`)."""
+"""Validation blocks in a run's validation forecasts (`validation_sample`)."""
 
 VALIDATION_ROWS = 12
 """Target rows a validation forecast keeps of a block, national first."""
@@ -1142,7 +1142,7 @@ SECOND_SERIES = {
 def validation_sample(
     n_blocks: int, most: int = VALIDATION_BLOCKS
 ) -> list[int]:
-    """Return the held-out blocks a run's validation forecasts show.
+    """Return the validation blocks a run's validation forecasts show.
 
     `most` indices spread evenly over the blocks, the first included;
     the same for every checkpoint of a run.
@@ -1163,7 +1163,7 @@ def forecast_record(
     target: np.ndarray,
     tail: int = VALIDATION_TAIL,
 ) -> dict[str, Any]:
-    """Return one held-out block's forecast, for the dashboard.
+    """Return one validation block's forecast, for the dashboard.
 
     `q` is the block's quantiles at `VALIDATION_LEVELS`, `[rows, 7,
     steps]`, and `target` its truth, `[rows, steps]`. Each kept row
@@ -1222,7 +1222,7 @@ def forecast_record(
 def validation_forecasts(
     model: Any, blocks: Sequence[dict[str, Any]], batch_size: int
 ) -> list[dict[str, Any]]:
-    """Return `model`'s forecasts of the run's sampled held-out blocks.
+    """Return `model`'s forecasts of the run's sampled validation blocks.
 
     The blocks `validation_sample` picks, each as `forecast_record`
     gives it. `model` is base Chronos-2, with an adapter for a
@@ -1319,10 +1319,10 @@ def write_checkpoint_sidecar(
     batch_size: int = 256,
     split: Split | None = None,
 ) -> dict[str, Any]:
-    """Score checkpoint `where` on the held-out blocks; write its sidecar.
+    """Score checkpoint `where` on the validation blocks; write its sidecar.
 
     The sidecar (`sidecar.SIDECAR`, beside its settings) holds the
-    checkpoint's held-out losses and base Chronos-2's (`sidecar.start_loss`).
+    checkpoint's validation losses and base Chronos-2's (`sidecar.start_loss`).
     With `split`, the pass runs over its worker processes.
 
     Raises

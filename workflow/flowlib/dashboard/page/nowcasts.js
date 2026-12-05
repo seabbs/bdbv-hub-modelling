@@ -10,7 +10,7 @@ var KEY="ftg5";
 try{var sv=JSON.parse(sessionStorage.getItem(KEY)||"null");if(sv)Object.keys(sv).forEach(function(k){S[k]=sv[k]})}catch(e){}
 if(!(S.nd>=2)&&S.nd!==0)S.nd=4;
 function cur(){return DSS.find(function(d){return d.key==S.ds})||DSS[0]}
-// A dataset with no nowcasts yet (held-out simulations until they are scored) shows why.
+// A dataset with no nowcasts yet (validation simulations until they are scored) shows why.
 function empty(){$("gdate").textContent="";$("gck").innerHTML="";$("glocs").innerHTML="";$("gsum").textContent="Locations";
  $("gplot").innerHTML='<p class=mut>No nowcasts for '+C.label+' yet.</p>';$("gwis").innerHTML='';save()}
 var C=cur();S.ds=C.key;

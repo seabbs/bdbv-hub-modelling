@@ -111,7 +111,7 @@ def test_release_checkpoint_needs_the_run_s_staged_reported_checkpoint(
     (last / "published.json").write_text("{}")
     with pytest.raises(SystemExit, match="select_checkpoint"):
         release_endpoint.reported_checkpoint(run)
-    # The reported checkpoint, its lowest held-out loss, not the last.
+    # The reported checkpoint, its lowest validation loss, not the last.
     _selected(run, 100)
     with pytest.raises(SystemExit, match="task workflow:publish"):
         release_endpoint.reported_checkpoint(run)

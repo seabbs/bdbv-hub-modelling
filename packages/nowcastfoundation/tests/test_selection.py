@@ -1,4 +1,4 @@
-"""The reported checkpoint: the lowest held-out loss of a run's checkpoints."""
+"""The reported checkpoint: the lowest validation loss of a run's."""
 
 import json
 import subprocess
@@ -21,7 +21,7 @@ def _checkpoint(train: Path, n: int, loss: float | None, **extra) -> Path:
     return where
 
 
-def test_the_lowest_held_out_loss_is_reported(tmp_path):
+def test_the_lowest_validation_loss_is_reported(tmp_path):
     for n, loss in [(100, 0.5), (200, 0.3), (400, 0.4)]:
         _checkpoint(tmp_path, n, loss)
     record = selection.select(tmp_path, [100, 200, 400])
@@ -57,7 +57,7 @@ def test_nothing_is_chosen_before_every_checkpoint_has_a_loss(tmp_path):
 
 
 def test_real_or_german_scores_never_choose(tmp_path):
-    # Only the held-out loss counts: a German score in the settings that
+    # Only the validation loss counts: a German score in the settings that
     # would favour the other checkpoint is ignored.
     _checkpoint(tmp_path, 100, 0.5, germany_rel_wis=0.1)
     _checkpoint(tmp_path, 200, 0.4, germany_rel_wis=0.9)
@@ -76,7 +76,7 @@ def test_the_record_names_the_folder_the_release_takes(tmp_path):
 
 def test_a_selection_needs_every_loss(tmp_path):
     _checkpoint(tmp_path, 100, None)
-    with pytest.raises(ValueError, match="held-out loss"):
+    with pytest.raises(ValueError, match="validation loss"):
         selection.write_selection(tmp_path, [100])
     assert not (tmp_path / selection.SELECTION_FILE).exists()
 
@@ -112,7 +112,7 @@ def test_a_non_finite_loss_counts_as_missing(tmp_path, bad):
     assert selection.choose({250: bad, 500: 0.4, 1000: 0.3}) is None
     _checkpoint(tmp_path, 250, bad)
     _checkpoint(tmp_path, 500, 0.4)
-    assert selection.held_out_losses(tmp_path, [250, 500])[250] is None
+    assert selection.validation_losses(tmp_path, [250, 500])[250] is None
     assert selection.select(tmp_path, [250, 500]) is None
     with pytest.raises(ValueError, match="n250"):
         selection.write_selection(tmp_path, [250, 500])

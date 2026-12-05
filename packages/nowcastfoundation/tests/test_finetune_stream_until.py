@@ -10,7 +10,7 @@ def test_until_is_a_flag():
         [
             "sims",
             "out",
-            "--held-out-seeds",
+            "--validation-seeds",
             "1",
             "2",
             "--until",
@@ -19,7 +19,7 @@ def test_until_is_a_flag():
     )
     assert args.until == 500
     defaults = fs.build_parser().parse_args(
-        ["sims", "out", "--held-out-seeds", "1", "2"]
+        ["sims", "out", "--validation-seeds", "1", "2"]
     )
     assert defaults.until is None
 

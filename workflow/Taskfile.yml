@@ -180,7 +180,7 @@ tasks:
 
   score:
     dir: ..
-    desc: Score every released checkpoint (German and held-out), then the slots check and aggregation rows; the releases are listed afresh in a run of their own first
+    desc: Score every released checkpoint (German and validation loss), then the slots check and aggregation rows; the releases are listed afresh in a run of their own first
     cmds:
       - task: wf
         vars: {WF_TARGET: "release_list --forcerun release_list"}
@@ -375,7 +375,7 @@ tasks:
   # Scoring a host's shards here (workflow/README.md, "Score on a laptop").
   score-here:
     dir: ..
-    desc: "Score here the scoring shards host HOST (SCORE_HOSTS) still needs for RUN (finetuned by default): WHAT=heldout,germany,ebola,validation, CHECKPOINTS=100,200, JOBS=N, UNTIL=HH:MM or OVERNIGHT=1, AWAKE=1 keeps the laptop awake; Ctrl-C or score-here-stop stops it safely"
+    desc: "Score here the scoring shards host HOST (SCORE_HOSTS) still needs for RUN (finetuned by default): WHAT=loss,germany,ebola,validation, CHECKPOINTS=100,200, JOBS=N, UNTIL=HH:MM or OVERNIGHT=1, AWAKE=1 keeps the laptop awake; Ctrl-C or score-here-stop stops it safely"
     requires:
       vars: [HOST]
     cmds:

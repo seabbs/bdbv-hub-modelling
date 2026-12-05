@@ -1,4 +1,4 @@
-"""A restarted trainer reuses its held-out blocks when nothing changed."""
+"""A restarted trainer reuses its validation blocks when nothing changed."""
 
 import numpy as np
 
@@ -17,7 +17,7 @@ def _blocks(tag):
     ]
 
 
-def test_held_out_blocks_are_cut_once_per_key(tmp_path):
+def test_validation_blocks_are_cut_once_per_key(tmp_path):
     cuts = []
 
     def cut(tag):
@@ -28,20 +28,20 @@ def test_held_out_blocks_are_cut_once_per_key(tmp_path):
         return go
 
     key = {"outbreaks": ["a", "b"], "seed": 1}
-    first = fs.held_out_blocks(tmp_path, key, cut("first"))
+    first = fs.validation_blocks(tmp_path, key, cut("first"))
     # A restart with the same outbreaks and settings cuts nothing.
-    again = fs.held_out_blocks(tmp_path, key, cut("again"))
+    again = fs.validation_blocks(tmp_path, key, cut("again"))
     assert cuts == ["first"]
     assert first[0]["tag"] == again[0]["tag"] == "first"
     # Any change to what the cut depends on cuts afresh.
-    other = fs.held_out_blocks(tmp_path, {**key, "seed": 2}, cut("other"))
+    other = fs.validation_blocks(tmp_path, {**key, "seed": 2}, cut("other"))
     assert cuts == ["first", "other"]
     assert other[0]["tag"] == "other"
 
 
 def test_the_saved_blocks_are_keyed_on_the_sims_not_the_simulator(tmp_path):
     # A change to the simulator's source alone must not recut the
-    # held-out blocks at a restart. The blocks depend on the sims' files,
+    # validation blocks at a restart. The blocks depend on the sims' files,
     # which the key hashes instead.
     from nowcastfoundation.finetune import stream as fs
     from nowcastutils import stages
@@ -72,8 +72,8 @@ def test_each_trainer_constant_has_its_own_docstring():
 
     body = ast.parse(inspect.getsource(fs)).body
     names = (
-        "HELD_OUT_BLOCKS",
-        "HELD_OUT_KEY",
+        "VALIDATION_SET",
+        "VALIDATION_SET_KEY",
         "CHUNK_SLOTS",
     )
     for i, node in enumerate(body):
@@ -83,8 +83,8 @@ def test_each_trainer_constant_has_its_own_docstring():
             assert isinstance(doc.value, ast.Constant), node.targets[0].id
 
 
-def test_the_held_out_key_is_the_cut_s_stage_value_not_the_trainer_s():
-    # A trainer edit outside the cut must not re-key the saved held-out
+def test_the_validation_key_is_the_cut_s_stage_value_not_the_trainer_s():
+    # A trainer edit outside the cut must not re-key the saved validation
     # blocks: the key is the code the cut reaches (stage "blocks").
     from nowcastfoundation.finetune import stream as fs
     from nowcastutils import stages

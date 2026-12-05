@@ -12,17 +12,17 @@ the shard jobs already write are read; nothing is written.
 - Ebola releases: one folder a release, moved into place whole
   (`bdbvhub.ftcheck.forecast`), turned into the unit's quantile rows
   here as the unit job does (`ebola_rows`).
-- Held-out loss: a shard's block entries, one pickle a shard
+- Validation loss: a shard's block entries, one pickle a shard
   (`workflow/scripts/evaluate_offloaded.py`); summed here as
   `nowcastfoundation.finetune.evaluate.gather_shards` sums them
-  (`heldout`).
+  (`validation_loss`).
 - Validation WIS: a shard's forecasts of every S-th validation outbreak,
   scored here against zero-shot's same shard (`validation`).
 
 A partial score is over the shards done, not every date, release, block
 or outbreak, so it is compared only on the same part: the nowcast
 panels' means are over the dates every model shown has, a partial
-held-out loss is scaled by step 0's loss on the same blocks, and a
+validation loss is scaled by step 0's loss on the same blocks, and a
 partial validation WIS is relative to zero-shot on the same outbreaks.
 """
 
@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 SIDECAR = "held-out.json"
-"""A checkpoint's joined held-out losses (`nowcastfoundation.sidecar`)."""
+"""A checkpoint's joined validation losses (`nowcastfoundation.sidecar`)."""
 
 FORECASTS = {"ebola-hub": "ebola-forecasts"}
 """A nowcast unit whose shards write forecasts, not its files: the
@@ -74,7 +74,7 @@ def shard_counts(
 ) -> dict[str, int]:
     """Return each kind's shard count, as the workflow sets it.
 
-    `germany-days`, `held-out` and `validation` from `score` (the local
+    `germany-days`, `loss` and `validation` from `score` (the local
     `GERMANY_SHARDS`, `EVAL_SHARDS` and `VALIDATION_SHARDS` first, the
     validation shards at most one an outbreak), `ebola-hub` from
     `ebola_dev` (flowlib.scoring.Scoring, rules/common.smk).
@@ -87,7 +87,7 @@ def shard_counts(
             local.get("GERMANY_SHARDS") or sc["germany_shards"]
         )
     if sc.get("eval_shards"):
-        out["held-out"] = int(local.get("EVAL_SHARDS") or sc["eval_shards"])
+        out["loss"] = int(local.get("EVAL_SHARDS") or sc["eval_shards"])
     if val.get("shards"):
         n = int(local.get("VALIDATION_SHARDS") or val["shards"])
         out["validation"] = min(n, int(val.get("outbreaks") or n))
@@ -201,8 +201,10 @@ def _losses(entries: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     return out
 
 
-def heldout(train: Path, name: str, total: int) -> dict[str, Any] | None:
-    """Return a checkpoint's held-out loss over its finished shards.
+def validation_loss(
+    train: Path, name: str, total: int
+) -> dict[str, Any] | None:
+    """Return a checkpoint's validation loss over its finished shards.
 
     None once the checkpoint has its joined sidecar, or with no shard
     yet. The loss and its parts are over the blocks the finished shards

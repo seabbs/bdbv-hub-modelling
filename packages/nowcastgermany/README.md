@@ -18,7 +18,7 @@ The paper's German study runs its commands, and `bdbvhub` builds the docs site's
 - [`data`](src/nowcastgermany/data.py): the hub's reporting triangles and forecasts as tasks.
 - [`evaluation`](src/nowcastgermany/evaluation.py): the benchmark, our models scored beside the hub's teams.
 - [`store`](src/nowcastgermany/store.py): our models' German development forecasts, stacked from the fine-tuning workflow's units and read back from the paper's `paper-germany` release.
-- [`checkpoint`](src/nowcastgermany/checkpoint.py): scoring each published fine-tuned checkpoint on the benchmark (and its held-out loss) against the references.
+- [`checkpoint`](src/nowcastgermany/checkpoint.py): scoring each published fine-tuned checkpoint on the benchmark (and its validation loss) against the references.
 - [`pairing`](src/nowcastgermany/pairing.py): the walk models' pairing sensitivity on the benchmark.
 - [`finetune_blocks`](src/nowcastgermany/finetune_blocks.py): German real-data training blocks, for the real-data ablation.
 - [`reporting`](src/nowcastgermany/reporting.py): the benchmark's docs page.

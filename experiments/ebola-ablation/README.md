@@ -7,7 +7,7 @@ Findings are in #1123.
 
 The fine-tuned Chronos-2 does much worse than zero-shot on the BDBV hub data, while it does well on simulations.
 The experiment finds the feature of the BDBV data that causes this.
-Six held-out simulated outbreaks become six provinces of a hub-shaped data set, and one BDBV feature at a time is imposed on them (`ebola_ablation.py sim`): the release history, late-starting zones, small counts, a weekday cycle, longer delays and zones that stop reporting.
+Six simulated validation outbreaks become six provinces of a hub-shaped data set, and one BDBV feature at a time is imposed on them (`ebola_ablation.py sim`): the release history, late-starting zones, small counts, a weekday cycle, longer delays and zones that stop reporting.
 The hub data can also be moved one feature at a time towards the simulations (`ebola_ablation.py bdbv`).
 Each variant runs through the BDBV check (`bdbvhub ft-check forecast`) with zero-shot and fine-tuned Chronos-2, scored against `randomwalknowcast`.
 
@@ -19,7 +19,7 @@ Each variant runs through the BDBV check (`bdbvhub ft-check forecast`) with zero
 
 ## Running it
 
-From the repository root, with the tidy hub data in `data/` (`uv run bdbvhub data --raw data/raw --out data`), the held-out simulations `counts-33300.csv.gz` to `counts-33309.csv.gz` of the training run in `SIMS`, and that run's `releases.csv` in `RELEASES`.
+From the repository root, with the tidy hub data in `data/` (`uv run bdbvhub data --raw data/raw --out data`), the validation simulations `counts-33300.csv.gz` to `counts-33309.csv.gz` of the training run in `SIMS`, and that run's `releases.csv` in `RELEASES`.
 Everything is written to `output/ebola-ablation/`.
 
 ```sh

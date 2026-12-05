@@ -36,7 +36,7 @@ SUMS = (
     ("adapter_config.json", "a" * 64),
     ("adapter_model.safetensors", "b" * 64),
 )
-HELD_OUT = {
+VALIDATION_LOSS = {
     "held_out_loss_start": 0.74,
     "held_out_loss": 0.27,
     "held_out_loss_by_level": {"national": 0.15, "leaf": 0.30},
@@ -61,7 +61,7 @@ def _front(card: str) -> dict:
 
 
 def _card(**kw: object) -> str:
-    evaluation = mc.CardEvaluation(HELD_OUT, SEVEN_DAY, SCORES)
+    evaluation = mc.CardEvaluation(VALIDATION_LOSS, SEVEN_DAY, SCORES)
     args = {
         "settings": SETTINGS,
         "sha256": SUMS,

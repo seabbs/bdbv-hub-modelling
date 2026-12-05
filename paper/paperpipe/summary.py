@@ -303,7 +303,7 @@ def training_summary(
 
 
 def _loss(record: Mapping[str, Any] | None) -> str:
-    """Return a selection's held-out loss to four decimals, or pending."""
+    """Return a selection's validation loss to four decimals, or pending."""
     if not record or record.get("held_out_loss") is None:
         return PENDING
     return f"{float(record['held_out_loss']):.4f}"
@@ -316,7 +316,7 @@ def reported_summary(
 
     `record` is the run's selection (`nowcastfoundation.selection`); the
     checkpoint is given by its `size`, `n` (simulations) or `steps`,
-    with its held-out loss; both pending before it is selected.
+    with its validation loss; both pending before it is selected.
     """
     key = "reported" if size == "n" else f"reported_{size}"
     value = f"{int(record[size]):,}" if record and record.get(size) else PENDING
@@ -343,7 +343,7 @@ def write_summary(
 
     `selections` are the final run's (`finetuned`) and the real-data
     run's (`realdata`) selection records: each reports its checkpoint
-    with the lowest held-out loss (`reported_summary`), under `training`
+    with the lowest validation loss (`reported_summary`), under `training`
     by simulations and under `realdata` by steps.
 
     `realdata_after` is the last BDBV release the real-data model trained

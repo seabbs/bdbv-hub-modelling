@@ -40,7 +40,7 @@ The truth should be close to final while leaving weeks to score. On the
 hub's releases to 2026-11-22 (`nowcasteval.nowcast.truth_sensitivity`)
 the delay is 35 days at 0.98 and at 0.99, 28 at 0.95 and 21 at 0.9: 0.98
 is the lowest level that reaches the age where reporting levels off, so
-a stricter level would give the same truth. The held-out simulations'
+a stricter level would give the same truth. The validation simulations'
 truth delay and the fine-tune's training targets take the same level
 (`nowcastfoundation.finetune.truth_delay_days`)."""
 

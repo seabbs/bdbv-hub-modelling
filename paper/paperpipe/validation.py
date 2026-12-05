@@ -1,16 +1,16 @@
 """Each checkpoint's WIS on its run's validation simulations.
 
-A fine-tuning run's checkpoints are scored on the run's held-out
-(validation) simulations as the paper scores its studies: the synthetic
-runner's forecasts (`scripts/run_synthetic.py`) of the validation seeds
-by the checkpoint (`foundation`) and by zero-shot Chronos-2
+A fine-tuning run's checkpoints are scored on the run's validation
+simulations as the paper scores its studies: the synthetic runner's
+forecasts (`scripts/run_synthetic.py`) of the validation seeds by the
+checkpoint (`foundation`) and by zero-shot Chronos-2
 (`foundation_zeroshot`), read, given their truth and scored by the
 paper's own steps (`paperpipe.studies`, `paperfigs.truth`,
 `paperfigs.scores`). The rows give the WIS, the WIS relative to
 zero-shot and the 50% and 90% coverage of each checkpoint on every
 horizon, the nowcasts and the forecasts to four weeks, by level and over
 all levels. They are for reporting and the checkpoint curves; the
-reported checkpoint is chosen by held-out loss alone
+reported checkpoint is chosen by validation loss alone
 (`nowcastfoundation.selection`). The paper's held-out test seeds are
 never scored here (`check_seeds`).
 """

@@ -33,7 +33,7 @@ def test_shard_counts_are_the_workflows():
     got = partial.shard_counts(config, {"GERMANY_SHARDS": "4"})
     assert got == {
         "germany-days": 4,
-        "held-out": 8,
+        "loss": 8,
         "validation": 5,
         "ebola-hub": 6,
     }
@@ -90,7 +90,7 @@ def _write(path, shard, shards, entries):
     )
 
 
-def test_a_partial_held_out_loss_sums_the_finished_shards(tmp_path):
+def test_a_partial_validation_loss_sums_the_finished_shards(tmp_path):
     train = tmp_path / "train"
     folder = train / "n200" / "held-out-shards"
     _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
@@ -109,7 +109,7 @@ def test_a_partial_held_out_loss_sums_the_finished_shards(tmp_path):
             7: _entry([9, 9], [9, 9], [0, 0]),
         },
     )
-    got = partial.heldout(train, "n200", 8)
+    got = partial.validation_loss(train, "n200", 8)
     # Rows' summed loss over their count, as the join sums them.
     assert got["loss"] == pytest.approx(8 / 4)
     assert got["nowcast"] == pytest.approx(4 / 4)
@@ -128,7 +128,7 @@ def test_no_start_loss_unless_step_0_has_every_block(tmp_path):
     _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
     # Step 0 taken from the cache: its shards are empty.
     _write(train / "evals" / "step-0000000-shards" / "0.pkl", 0, 4, {})
-    assert partial.heldout(train, "n200", 4)["start"] is None
+    assert partial.validation_loss(train, "n200", 4)["start"] is None
 
 
 def test_the_joined_sidecar_replaces_the_partial_loss(tmp_path):
@@ -136,8 +136,8 @@ def test_the_joined_sidecar_replaces_the_partial_loss(tmp_path):
     folder = train / "n200" / "held-out-shards"
     _write(folder / "0.pkl", 0, 4, {0: _entry([1, 3], [1, 1], [0, 2])})
     (train / "n200" / partial.SIDECAR).write_text("{}")
-    assert partial.heldout(train, "n200", 4) is None
-    assert partial.heldout(train, "n400", 4) is None
+    assert partial.validation_loss(train, "n200", 4) is None
+    assert partial.validation_loss(train, "n400", 4) is None
 
 
 def _scores(model: str, wis: float, outbreak: int) -> pd.DataFrame:

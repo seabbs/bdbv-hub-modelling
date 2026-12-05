@@ -445,7 +445,7 @@ def test_wis_parts_are_told_apart_by_fill_and_stack_in_one_order(tmp_path):
     assert data["stack"] == ["underprediction", "dispersion", "overprediction"]
 
 
-def test_checkpoint_tables_split_the_held_out_loss_by_horizon(tmp_path):
+def test_checkpoint_tables_split_the_validation_loss_by_horizon(tmp_path):
     ctx = _machine(tmp_path)
     s = ctx.runs[0].folder / "train" / "n250" / "settings.json"
     settings = json.loads(s.read_text())
@@ -486,7 +486,7 @@ def _status(folder, step, outbreaks, stage="training"):
 def test_an_offloaded_run_shows_its_speed_steps_and_segment_etas(tmp_path):
     ctx = _machine(tmp_path)
     folder = ctx.runs[0].folder
-    # An offloaded run logs steps with no held-out loss.
+    # An offloaded run logs steps with no validation loss.
     (folder / "train" / "n250.log").write_text(
         "\n".join(OFFLOADED.format(m=i, s=60 * i) for i in range(30)) + "\n"
     )
@@ -582,7 +582,7 @@ def test_a_just_restarted_run_shows_its_position_from_the_status(tmp_path):
     (folder / "train" / "stream-status.json").write_text(
         json.dumps(
             {
-                "stage": "cutting held-out blocks of 80 outbreaks",
+                "stage": "cutting validation blocks of 80 outbreaks",
                 "step": 51250,
                 "outbreaks": 2200,
                 "segment": "n3200",

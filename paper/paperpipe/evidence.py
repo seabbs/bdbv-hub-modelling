@@ -223,7 +223,7 @@ def _on_live_axis(
     outbreaks, so its rows have none. Its reported checkpoint's German
     rows (`selected`, else its final checkpoint until it is selected) are
     repeated at each of the live run's outbreaks, a line to compare
-    with; its held-out loss, on real blocks, is left out. Any other
+    with; its validation loss, on real blocks, is left out. Any other
     variant's rows are returned as they are.
     """
     mine = rows["run"] == other

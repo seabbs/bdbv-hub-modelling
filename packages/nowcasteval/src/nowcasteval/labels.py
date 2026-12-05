@@ -96,7 +96,7 @@ HORIZON_PARTS: Final[dict[str, str]] = {
     "nowcast": "Nowcast (reference dates up to the nowcast date)",
     "forecast": "Forecast (reference dates after it)",
 }
-"""The two parts of a horizon a score is split into, as the held-out loss,
+"""The two parts of a horizon a score is split into, as the validation loss,
 the dashboard and the paper split them."""
 
 HORIZON_FILLS: Final[dict[str, str]] = {

@@ -380,7 +380,7 @@ def truth_delay_days(counts: pd.DataFrame, level: float = TRUTH_LEVEL) -> int:
     `nowcastutils.releases.TRUTH_LEVEL`) of its cases are reported, over
     every case with an onset at least its longest delay
     (`longest_delay_weeks`) before the last report, so every delay of
-    theirs is seen. The held-out scoring takes each simulation's truth
+    theirs is seen. The validation-loss scoring takes each simulation's truth
     this many days after each target, and training blocks take their
     targets the same way (`training_block`).
 
@@ -777,7 +777,7 @@ def training_block(
         end on (`period_totals`). Sources with rolling sums (`ROLLING`)
         have a sum on every day instead.
     truth_delay : int, optional
-        $T$ in days. By default the held-out scoring's rule on `counts`
+        $T$ in days. By default the validation-loss scoring's rule on `counts`
         (`truth_delay_days`); a real-data block takes its study's.
     system : sequence of str, optional
         For a view of a larger block, the block's places, `places` among
@@ -803,7 +803,7 @@ def training_block(
     if truth_delay is None:
         truth_delay = truth_delay_days(counts)
     # The simulation's last report: a step due after it is masked, as the
-    # held-out scoring leaves it out.
+    # validation-loss scoring leaves it out.
     last_report = pd.Timestamp(counts["report_date"].max()).date()
 
     def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:

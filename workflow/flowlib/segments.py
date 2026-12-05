@@ -57,8 +57,9 @@ def batch_priority(seed: int, base: float, seed_base: int) -> float:
 
 
 EVAL_MODES = ("local", "offload")
-"""Where the trainer's held-out evaluation runs: in the trainer, or in the
-`evaluate` rules on whichever machine `WORKER_GROUPS` gives that group.
+"""Where the trainer's validation-loss evaluation runs: in the trainer,
+or in the `evaluate` rules on whichever machine `WORKER_GROUPS` gives
+that group.
 Must match `EVAL_MODES` in nowcastfoundation.finetune.stream (tested)."""
 
 
@@ -276,7 +277,7 @@ def available_seeds(
     """Return the training seeds whose batches can be had now, in order.
 
     `listed` None means this machine simulates them all. Else those
-    before the first batch not listed, and none until every held-out
+    before the first batch not listed, and none until every validation
     batch is listed.
     """
     if listed is None:
@@ -303,7 +304,7 @@ def segment_seeds(
     held: Sequence[int],
     kept: Callable[[int], int],
 ) -> list[int]:
-    """Return segment n's seeds: n outbreaks, one spare, the held-out."""
+    """Return segment n's seeds: n outbreaks, one spare, the validation."""
     need = seeds_for(n, order, kept)
     spare = list(order[len(need) : len(need) + 1])
     return need + spare + list(held)

@@ -264,7 +264,7 @@ def wis_split(
     `scored` holds (target date, seven quantiles, truth). The nowcast part
     is the target dates up to the nowcast date `origin`; the forecast part
     the dates after it, by week ahead (days 1 to 7 after are week 1), as
-    the held-out loss and the paper split them (`labels.HORIZON_PARTS`).
+    the validation loss and the paper split them (`labels.HORIZON_PARTS`).
     Each part is [mean WIS, dates], the mean None with no dates. `each`
     is each date's WIS, if already scored (`wis_each`).
     """

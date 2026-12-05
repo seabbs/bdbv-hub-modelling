@@ -368,7 +368,7 @@ def _comparison() -> pd.DataFrame:
     """Rows of a fine-tuning comparison: two runs scored by set."""
     return pd.DataFrame(
         {
-            "set": ["held-out weekly"] * 4 + ["germany national"] * 2,
+            "set": ["validation weekly"] * 4 + ["germany national"] * 2,
             "run": [
                 "full",
                 "full",
@@ -389,7 +389,7 @@ def test_a_comparison_figure_draws_each_run_by_checkpoint() -> None:
     fig = comparison_figure(_comparison())
     axes = [ax for ax in fig.axes if ax.get_visible()]
     assert [ax.get_title() for ax in axes] == [
-        "held-out weekly",
+        "validation weekly",
         "germany national",
     ]
     lines = {line.get_label(): line for line in axes[0].get_lines()}
@@ -770,7 +770,7 @@ def test_each_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
 
 def test_each_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:
     # Once selected, each run is compared at its own reported
-    # checkpoint, its lowest held-out loss, not the last shared one.
+    # checkpoint, its lowest validation loss, not the last shared one.
     from paperpipe.evidence import ablation_numbers
 
     pairs = {"nobiases": "nobiases", "nodelays": "nodelays"}

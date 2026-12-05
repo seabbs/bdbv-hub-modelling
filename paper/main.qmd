@@ -276,7 +276,7 @@ Teams without the capacity to set up specialist models could also use them direc
     If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.
 
 - **Reported checkpoint.**
-  - We report the checkpoint with the lowest loss on the held-out validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
+  - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
   - This is the same loss as in training (Training simulations and loss), over the same horizons.
   - Real data never choose this checkpoint.
 
@@ -841,7 +841,7 @@ The views expressed are those of the author(s) and not necessarily those of the 
 
 The code is on GitHub and archived on Zenodo at each tagged release [@abbott_bdbv_hub_modelling_2026].
 The simulated outbreaks used to fine-tune, validate and test the models are archived on Zenodo, one archive per round with its seeds and checksums ([simulations DOI]).
-Every checkpoint of the fine-tuning runs is archived on Zenodo with its settings, training data record and held-out losses ([checkpoints DOI]).
+Every checkpoint of the fine-tuning runs is archived on Zenodo with its settings, training data record and validation losses ([checkpoints DOI]).
 The stored outputs the paper reads are archived on Zenodo ([paper outputs DOI]).
 The Sierra Leone Ebola line list [@Fang2016] is included in the repository with its licence [@abbott_bdbv_hub_modelling_2026].
 

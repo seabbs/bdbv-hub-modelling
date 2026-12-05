@@ -44,8 +44,8 @@ Freed cores go to the waiting job of highest priority, in one order:
 2. the simulation batches the segments still to train read
    (`NEXT_BATCH_PRIORITY`, `Training.next_seeds`), earliest seed first,
    so the trainer never waits for them;
-3. the held-out evaluation (`EVALUATION_PRIORITY`): step 0, each
-   checkpoint's held-out losses, 7-day check and validation forecasts,
+3. the validation-loss evaluation (`EVALUATION_PRIORITY`): step 0, each
+   checkpoint's validation losses, 7-day check and validation forecasts,
    newest checkpoint first, so the dashboard's validation loss never
    waits behind the scoring;
 4. the references every checkpoint is compared with
@@ -68,7 +68,7 @@ batch's for each simulation slot (`machine.other_mem`). Where the
 executor brings its own resources (Slurm, or a profile of its own) no
 pool is set and the claim changes nothing.
 
-Training has the GPU. A checkpoint's held-out evaluation and 7-day
+Training has the GPU. A checkpoint's validation-loss evaluation and 7-day
 check run on the forecasting device while every GPU has a run to train,
 and on a GPU of its own, the whole GPU, once one has none
 (`scoring_forecast`): another GPU of the machine, or its only GPU when
@@ -152,15 +152,15 @@ trainer, and a checkpoint's verification and release
 and the check's own quick jobs (`hub_head`, `hub_data`, `ft_check_page`,
 `ft_check_release`), so its page never queues behind the CPU jobs.
 Below the trainer, above every other job. A release never waits for the
-held-out evaluation (`EVALUATION_PRIORITY`)."""
+validation-loss evaluation (`EVALUATION_PRIORITY`)."""
 
 NEXT_BATCH_PRIORITY = 70
 """The simulation batches the segments still to train read: below the
-hand-offs, above the held-out evaluation, so the trainer never waits for
+hand-offs, above the validation-loss evaluation, so the trainer never waits for
 them."""
 
 EVALUATION_PRIORITY = 50
-"""The offloaded held-out evaluation (rules/evaluate.smk,
+"""The offloaded validation-loss evaluation (rules/evaluate.smk,
 `Scoring.evaluation_priority`): below the next segment's batches, above
 the references, scoring and other batches, so the dashboard's validation
 loss comes first among the CPU jobs. No release or check waits for it;

@@ -22,7 +22,7 @@ Two kernels compute it (`KERNELS`):
   the bias's gradient is accumulated there too, so memory grows only
   linearly with the series. FlexAttention has no attention dropout, so
   it runs where dropout is off and no gradients are needed: forecasting
-  and held-out scoring.
+  and validation-loss scoring.
 - `sdpa`: PyTorch's scaled dot-product attention over chunks of query
   series and time steps, each chunk's mask built just before its call.
   A chunk is at most `chunk_elements` mask elements, sized to the

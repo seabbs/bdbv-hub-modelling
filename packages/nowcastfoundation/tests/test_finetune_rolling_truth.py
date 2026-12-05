@@ -1,7 +1,7 @@
 """Training targets are the rolling truth the evaluations score against.
 
 Each step's target is its count as reported $T$ days after the step ends,
-with $T$ each simulation's 98% reporting delay, the held-out scoring's.
+with $T$ each simulation's 98% reporting delay, the validation-loss scoring's.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def test_targets_due_after_the_last_report_are_masked() -> None:
     start, x = block["start"], block["context"]
     # The last report is on 10-23, so a day after 10-18 is not reported
     # 5 days on in the simulation: its target is missing, not its final
-    # count, as the held-out scoring leaves it out.
+    # count, as the validation-loss scoring leaves it out.
     days = _days("2026-10-07", x.shape[1] - start)
     late = np.array([d > "2026-10-18" for d in days])
     assert late.any()

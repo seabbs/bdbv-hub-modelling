@@ -33,7 +33,7 @@ MODELS = tuple((m, model_label(m)) for m in (ZS, FT))
 SIM_LABELS = {
     "daily": (
         "Control",
-        "The held-out outbreaks as simulated, released daily from the "
+        "The validation outbreaks as simulated, released daily from the "
         "first report (most training blocks).",
     ),
     "weekly": (
@@ -221,10 +221,10 @@ def training_releases(
 ) -> pd.DataFrame:
     """Return the training run's daily-step blocks by releases at the cut.
 
-    Training blocks only (not the held-out part), with a daily source,
-    as BDBV's model runs on daily data. Rows: all, each `releases or
-    fewer` in `at_most`, and those whose first release backfills (a late
-    start). Columns `blocks` and `share`.
+    Training blocks only (not the validation part, `held-out`), with a
+    daily source, as BDBV's model runs on daily data. Rows: all, each
+    `releases or fewer` in `at_most`, and those whose first release
+    backfills (a late start). Columns `blocks` and `share`.
     """
     t = releases.loc[
         (releases["part"] != "held-out")
@@ -500,7 +500,7 @@ def report(
         "<h2>Conclusion</h2>",
         *(f"<p>{p}</p>" for p in _conclusion(found)),
         "<h2>Variants</h2>",
-        "<p>Six held-out simulated outbreaks become six provinces, each "
+        "<p>Six simulated validation outbreaks become six provinces, each "
         "outbreak's leaves its zones.\n"
         "Each is shifted so its peak week ends on 3 October.\n"
         "Eight weekly rounds run from 3 weeks before to 4 weeks after it.\n"
@@ -544,7 +544,7 @@ def report(
         "The draws, the longest delay and the block limit are the "
         "experiment's settings, so BDBV scores differ from the published "
         "check.\n"
-        "The variants change the held-out simulations' reports after "
+        "The variants change the validation simulations' reports after "
         "simulation; they are not new simulator runs.</p>",
         "<p class=mut>Code: <code>experiments/ebola-ablation/</code>, an "
         "exploratory experiment, not part of the paper.</p>",

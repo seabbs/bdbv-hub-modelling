@@ -242,7 +242,7 @@ FT = {
 def test_finetune_trains_one_segment_per_prefix(tmp_path):
     jobs = dry(tmp_path, "finetune", config=FT)
     assert jobs["train_segment"] == 2
-    # 500 outbreaks are 25 batches of 20, one spare, and the held-out
+    # 500 outbreaks are 25 batches of 20, one spare, and the validation
     # round's 40 batches.
     assert jobs["fetch_batch"] == 66
     # On one machine the batches are simulated here.
@@ -353,7 +353,7 @@ def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
     # the trainer, the quick hand-offs (its batches' copies, a
     # checkpoint's release for its BDBV check), the references, each
     # checkpoint's scoring (newest first), then simulation batches. The
-    # held-out evaluation goes right after the hand-offs and the batches
+    # validation-loss evaluation goes right after the hand-offs and the batches
     # the next segment reads, so the dashboard's validation loss never
     # waits hours behind the CPU jobs.
     _hub(tmp_path)
@@ -547,16 +547,18 @@ def test_finetune_takes_batches_from_releases(tmp_path):
 
 
 def test_from_releases_only_released_batches_are_trained_on(tmp_path):
-    # The held-out round and 14 batches of round 2: 280 outbreaks, enough
+    # The validation round and 14 batches of round 2: 280 outbreaks, enough
     # for n250 and its spare batch but not n500.
     _released(tmp_path, [*range(30100, 30140), *range(30200, 30214)])
     jobs = dry(tmp_path, "finetune", config=RELEASE)
     assert jobs["train_segment"] == 1
-    # 13 batches hold 260 outbreaks, then one spare, then the held-out.
+    # 13 batches hold 260 outbreaks, then one spare, then the validation round.
     assert jobs["fetch_batch"] == 13 + 1 + 40
 
 
-def test_from_releases_nothing_trains_before_the_held_out_round_is_in(tmp_path):
+def test_from_releases_nothing_trains_before_the_validation_round(
+    tmp_path,
+):
     _released(tmp_path, [*range(30100, 30139), *range(30200, 30240)])
     jobs = dry(tmp_path, "finetune", config=RELEASE)
     assert "train_segment" not in jobs
@@ -635,10 +637,10 @@ def test_local_evaluation_plans_no_evaluation_rules(tmp_path):
     assert not any(k.startswith("evaluate") for k in jobs)
 
 
-def test_an_offloaded_checkpoint_publishes_before_its_held_out_losses(
+def test_an_offloaded_checkpoint_publishes_before_its_validation_losses(
     tmp_path,
 ):
-    # The held-out losses take hours on the CPU, so the
+    # The validation losses take hours on the CPU, so the
     # staged checkpoint and its BDBV check never wait for them; they join
     # its staged folder once scored.
     for n in (250, 500):
@@ -1378,7 +1380,7 @@ def test_one_unit_runs_before_the_release_list_exists(tmp_path):
 # The grid's rounds, never an earlier version's (flowlib.grids).
 
 
-def test_the_grid_simulates_its_held_out_round_57(tmp_path):
+def test_the_grid_simulates_its_validation_round_57(tmp_path):
     jobs = dry(tmp_path, "simulate", config={"rounds": [57]})
     assert jobs["simulate_batch"] == 40
 
@@ -1628,7 +1630,7 @@ def test_rt_check_is_one_job_per_model_and_origin(tmp_path):
 
 def test_each_checkpoint_gets_its_7_day_check(tmp_path):
     # The 7-day check is a workflow rule per checkpoint,
-    # on the held-out blocks, whichever way the run evaluates.
+    # on the validation blocks, whichever way the run evaluates.
     where = tmp_path / "runs" / "finetuned" / "train" / "n250"
     (where / "finetuned-ckpt").mkdir(parents=True)
     (where / "settings.json").write_text("{}")
@@ -1685,7 +1687,7 @@ def test_publish_hf_runs_where_huggingface_hub_is_installed(tmp_path):
 def test_a_scored_step_0_is_kept(tmp_path):
     # finetuned's step 0 was scored once on the laptop and copied in: a later
     # run never scores it again, the evaluator's code key and the
-    # held-out set being older than it.
+    # validation set being older than it.
     import os
 
     for n in (250, 500):

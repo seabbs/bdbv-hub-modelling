@@ -5,7 +5,7 @@
 
 CHECKPOINT is a verified checkpoint folder, a run's `n<N>/` or
 `interim/s<step>/`: its `settings.json`, its adapter in
-`finetuned-ckpt/` and, when there, its held-out losses
+`finetuned-ckpt/` and, when there, its validation losses
 (`sidecar.SIDECAR`) and 7-day check (`seven-day.json`). `build_folder`
 writes what the Hub repository holds, the files a release holds
 (`forecaster.ADAPTER_FILES`, `settings.json`, `forecaster.SUMS_FILE`) and

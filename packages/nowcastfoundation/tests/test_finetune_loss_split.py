@@ -1,4 +1,4 @@
-"""Held-out loss split into nowcast and forecast steps."""
+"""Validation loss split into nowcast and forecast steps."""
 
 import numpy as np
 import pytest
@@ -18,7 +18,7 @@ def short_context(monkeypatch):
 
 
 def blocks(n: int = 4) -> list[dict]:
-    """Toy held-out blocks, each place with `LAG` lag series."""
+    """Toy validation blocks, each place with `LAG` lag series."""
     return [
         {**toy_block(i), "places": tuple(f"P{p}" for p in range(N_PLACES))}
         for i in range(n)
@@ -40,11 +40,11 @@ def test_nowcast_steps_are_the_release_lags_of_each_place():
 
 
 @pytest.mark.usefixtures("short_context")
-def test_the_parts_sum_to_the_held_out_loss_which_is_unchanged():
+def test_the_parts_sum_to_the_validation_loss_which_is_unchanged():
     model = tiny_model()
     val = blocks()
-    parts = fs.held_out_parts(model, val, batch_size=7)
-    assert parts["loss"] == fs.held_out_loss(model, val, batch_size=7)
+    parts = fs.validation_parts(model, val, batch_size=7)
+    assert parts["loss"] == fs.validation_loss(model, val, batch_size=7)
     assert parts["nowcast"] + parts["forecast"] == pytest.approx(
         parts["loss"], rel=1e-6
     )
@@ -56,8 +56,8 @@ def test_the_parts_sum_to_the_held_out_loss_which_is_unchanged():
 def test_the_nowcast_part_is_the_loss_on_the_steps_to_the_cut_off():
     model = tiny_model()
     val = blocks()
-    parts = fs.held_out_parts(model, val, batch_size=100)
-    masked = fs.held_out_loss(model, [only_nowcast(b) for b in val], 100)
+    parts = fs.validation_parts(model, val, batch_size=100)
+    masked = fs.validation_loss(model, [only_nowcast(b) for b in val], 100)
     assert parts["nowcast"] == pytest.approx(masked, rel=1e-5)
 
 

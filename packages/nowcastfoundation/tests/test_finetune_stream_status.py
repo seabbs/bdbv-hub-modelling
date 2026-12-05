@@ -15,9 +15,9 @@ class CutError(Exception):
     """Stops the trainer once it starts cutting."""
 
 
-def test_the_held_out_cut_is_its_own_stage(tmp_path, monkeypatch):
+def test_the_validation_cut_is_its_own_stage(tmp_path, monkeypatch):
     # The cut takes about 20 minutes: the status must not still say the
-    # trainer waits for held-out simulations.
+    # trainer waits for validation simulations.
     out = tmp_path / "train"
     seen = {}
 
@@ -41,7 +41,7 @@ def test_the_held_out_cut_is_its_own_stage(tmp_path, monkeypatch):
             "--train-seeds",
             "1",
             "2",
-            "--held-out-seeds",
+            "--validation-seeds",
             "3",
             "4",
             "--holdout",
@@ -50,7 +50,7 @@ def test_the_held_out_cut_is_its_own_stage(tmp_path, monkeypatch):
     )
     with pytest.raises(CutError):
         fs.main()
-    assert seen["stage"] == "cutting held-out blocks of 2 outbreaks"
+    assert seen["stage"] == "cutting validation blocks of 2 outbreaks"
 
 
 def test_a_resumed_run_s_status_carries_its_step_and_segment(
@@ -85,7 +85,7 @@ def test_a_resumed_run_s_status_carries_its_step_and_segment(
             "--train-seeds",
             "1",
             "2",
-            "--held-out-seeds",
+            "--validation-seeds",
             "3",
             "4",
             "--holdout",
@@ -111,11 +111,11 @@ def test_a_fresh_run_s_status_starts_at_step_zero(tmp_path):
     }
 
 
-def test_the_status_names_the_model_load_after_saved_held_out_blocks(
+def test_the_status_names_the_model_load_after_saved_validation_blocks(
     tmp_path, monkeypatch
 ):
-    # A run that loads its saved held-out blocks and goes on to the
-    # model says it trains, not that it waits for held-out
+    # A run that loads its saved validation blocks and goes on to the
+    # model says it trains, not that it waits for validation
     # simulations.
     import chronos
 
@@ -131,7 +131,7 @@ def test_the_status_names_the_model_load_after_saved_held_out_blocks(
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
-    monkeypatch.setattr(fs, "held_out_blocks", lambda *_: [])
+    monkeypatch.setattr(fs, "validation_blocks", lambda *_: [])
     monkeypatch.setattr(chronos.Chronos2Pipeline, "from_pretrained", load)
     monkeypatch.setattr(
         sys,
@@ -143,7 +143,7 @@ def test_the_status_names_the_model_load_after_saved_held_out_blocks(
             "--train-seeds",
             "1",
             "2",
-            "--held-out-seeds",
+            "--validation-seeds",
             "3",
             "4",
             "--holdout",
@@ -163,6 +163,6 @@ def test_the_status_names_a_checkpoint_s_evaluation():
     assert fs.checkpoint_stage(100) == "evaluating checkpoint n100"
     source = inspect.getsource(fs._main)
     named = source.index("report(stage=checkpoint_stage(done))")
-    # Just before the checkpoint's held-out evaluation.
-    gap = source.index("parts = held_out_parts(model, val", named) - named
+    # Just before the checkpoint's validation-loss evaluation.
+    gap = source.index("parts = validation_parts(model, val", named) - named
     assert gap < 400

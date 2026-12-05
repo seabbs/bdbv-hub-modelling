@@ -181,14 +181,14 @@ def test_merge_keeps_only_the_rules_rows():
     assert set(got["rule"]) == {ck.RULE}
 
 
-def test_held_out_rows_from_settings():
+def test_validation_loss_rows_from_settings():
     settings = {
         "held_out_loss": 1.5,
         "held_out_loss_start": 2.0,
         "held_out_loss_by_level": {"leaf": 1.2},
         "n_validation": 30,
     }
-    got = ck.held_out_rows("abc", settings)
+    got = ck.validation_loss_rows("abc", settings)
     assert list(got["level"]) == ["all", "leaf"]
     assert got["loss"].tolist() == [1.5, 1.2]
     assert list(got.columns) == ck.COLUMNS
@@ -239,7 +239,7 @@ def test_release_unit_reads_the_main_run_s_release_that_holds_it(
     assert {tag for tag, _ in reads} == {MAIN}
 
 
-def test_release_unit_merges_an_offloaded_release_s_held_out_losses(
+def test_release_unit_merges_an_offloaded_release_s_validation_losses(
     tmp_path, monkeypatch
 ):
     _releases(
@@ -274,7 +274,7 @@ def test_release_unit_reads_a_named_release(tmp_path, monkeypatch):
 
 def test_release_unit_reads_a_staged_checkpoint_first(tmp_path, monkeypatch):
     # A checkpoint staged under the local root (`nowcastutils.endpoints`)
-    # is read in place, with its held-out losses: no release is read.
+    # is read in place, with its validation losses: no release is read.
     from nowcastutils import endpoints
 
     staged = endpoints.local_dir("checkpoint-abc")

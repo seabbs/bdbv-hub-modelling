@@ -28,7 +28,7 @@ SETTINGS = {
 
 @pytest.fixture
 def checkpoint(tmp_path: Path) -> Path:
-    """A verified checkpoint folder with its held-out losses."""
+    """A verified checkpoint folder with its validation losses."""
     folder = tmp_path / "train" / "n100"
     adapter = folder / "finetuned-ckpt"
     adapter.mkdir(parents=True)
