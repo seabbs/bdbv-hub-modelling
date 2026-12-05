@@ -81,11 +81,14 @@ rule ebola_run_forecast_shard:
         out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
         shards=EBOLA_SHARDS,
     shell:
-        "env {params.env} BDBV_DATA_DIR={params.data} "
-        "uv run --group chronos bdbvhub ft-check forecast "
-        "--model {params.model} --checkpoint {params.segment} "
-        "--data {params.data} --out {params.out} "
-        "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+        claims.guard(
+            ROOT_DIR,
+            "env {params.env} BDBV_DATA_DIR={params.data} "
+            "uv run --group chronos bdbvhub ft-check forecast "
+            "--model {params.model} --checkpoint {params.segment} "
+            "--data {params.data} --out {params.out} "
+            "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1",
+        )
 
 
 rule ebola_run_forecast:

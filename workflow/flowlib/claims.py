@@ -527,7 +527,8 @@ def main(argv: list[str]) -> int:
         out = state(args[0], args[1], json.loads(args[2]))
     elif cmd == "claim":
         stale = float(args[5]) if len(args) > 5 else STALE
-        out = {"status": claim(*args[:5], stale=stale)}
+        root, co, rel, owner, token = args[:5]
+        out = {"status": claim(root, co, rel, owner, token, stale=stale)}
     elif cmd == "beat":
         out = {"held": beat(args[0], args[1])}
     elif cmd == "release":
