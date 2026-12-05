@@ -85,7 +85,7 @@ def _prefixes(config: Mapping[str, Any], key: str = "final_run") -> list[int]:
 def _selected(config: Mapping[str, Any], key: str = "final_run") -> int | None:
     """Return run `config[key]`'s reported checkpoint, None until chosen.
 
-    Its lowest held-out loss, as the workflow's `select_checkpoint`
+    Its lowest validation loss, as the workflow's `select_checkpoint`
     recorded it in the run's train folder (`nowcastfoundation.selection`).
     """
     if not config.get(key):
@@ -183,7 +183,7 @@ class PaperFlow:
         rounds' folders and evidence `file`s. `finetuned_record` is the
         release record (`published.json`, rule publish_checkpoint) of the
         final run's reported checkpoint (`finetuned_selected`, its lowest
-        held-out loss), which every rule running an `_ft` model takes as
+        validation loss), which every rule running an `_ft` model takes as
         an input; None until the run's selection is recorded.
 
         Parameters
@@ -229,7 +229,7 @@ class PaperFlow:
                 config[key] = expand(config[key])
         germany["units"] = expand(germany["units"])
         # The `_ft` models load the final run's reported checkpoint, its
-        # lowest held-out loss, a rule input, so each new one reruns
+        # lowest validation loss, a rule input, so each new one reruns
         # their forecasts. Until the run's selection is recorded they
         # are pending in a paper build. A development build loads the
         # run's newest saved checkpoint in the meantime.

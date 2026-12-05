@@ -126,7 +126,7 @@ A checkpoint is named by its settings hash, of the blocks, the code and the trai
 Retraining from this repository gives the same hash.
 
 - The workflow stages each checkpoint locally as `checkpoint-slots-<hash>` (with the series bias) or `checkpoint-<hash>`, with a `sha256sums.txt`, and uploads nothing.
-- Each run reports the checkpoint with the lowest held-out loss.
+- Each run reports the checkpoint with the lowest validation loss.
 - That checkpoint is released by hand to the run's one release, `checkpoint-<run>`, and replaced only when forced (`task workflow:release-checkpoint`, see [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
 
 ### Which checkpoint the models load

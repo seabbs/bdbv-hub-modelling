@@ -499,7 +499,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 
 A local dashboard, part of the fine-tuning workflow, was used to review training as it ran (@fig-dashboard).
 It showed the training and validation loss by source, each checkpoint's scores against `randomwalknowcast` with the zero-shot and complete-only references, and the German nowcasts by checkpoint.
-At each checkpoint we also check the 7-day forecasts on up to 100 held-out blocks with a 7-day row per place.
+At each checkpoint we also check the 7-day forecasts on up to 100 validation blocks with a 7-day row per place.
 We compare the median of the 7-day row with the 7-day sums of the same block's daily medians, and give the share of those sums inside the row's 90% interval.
 We compare the roughness of the 7-day median, the mean absolute second difference of its log, with the truth's, so a ratio of 1 is as smooth as the truth.
 The dashboard shows these in its checkpoint tables.
