@@ -1,7 +1,7 @@
-"""Backfilling the held-out evaluation of checkpoints that lack it.
+"""Backfilling the validation-loss evaluation of checkpoints that lack it.
 
 After the final checkpoint the trainer scores, on its GPU, each saved
-checkpoint without held-out losses, newest first.
+checkpoint without validation losses, newest first.
 """
 
 import json

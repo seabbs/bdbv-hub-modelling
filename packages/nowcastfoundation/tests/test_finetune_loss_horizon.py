@@ -70,7 +70,7 @@ def sims(tmp_path):
     return tmp_path, sim_dir(tmp_path)
 
 
-def test_held_out_blocks_match_training_blocks_on_the_whole_horizon(
+def test_validation_blocks_match_training_blocks_on_the_whole_horizon(
     sims, monkeypatch
 ):
     from nowcastfoundation.finetune.stream import cut, cut_in_workers
@@ -80,7 +80,7 @@ def test_held_out_blocks_match_training_blocks_on_the_whole_horizon(
     assert days is None
     monkeypatch.setattr(ft, "LOSS_HORIZON_DAYS", days)
     train = cut(path, ids, 1, 6)
-    # The held-out set is cut by the trainer's workers.
+    # The validation set is cut by the trainer's workers.
     held, _ = cut_in_workers(None, path, ids, 1, 6)
     assert _steps(held) == _steps(train)
 

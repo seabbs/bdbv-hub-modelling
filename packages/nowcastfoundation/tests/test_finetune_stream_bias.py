@@ -54,11 +54,11 @@ def test_block_parents_come_from_place_names():
 
 
 @pytest.mark.usefixtures("short_context")
-def test_held_out_loss_with_a_zero_bias_is_base_chronos():
+def test_validation_loss_with_a_zero_bias_is_base_chronos():
     block = padded(toy_block())
     model = tiny_model()
     series_bias.attach(model)
-    assert fs.held_out_loss(model, [block], 100) == fs.held_out_loss(
+    assert fs.validation_loss(model, [block], 100) == fs.validation_loss(
         tiny_model(), [block], 100
     )
 
@@ -93,7 +93,7 @@ def test_a_subset_of_pairs_states_only_its_relations():
 
 
 def _args(*extra: str):
-    base = ["sims", "out", "--held-out-seeds", "1", "2", "--series-bias"]
+    base = ["sims", "out", "--validation-seeds", "1", "2", "--series-bias"]
     return fs.build_parser().parse_args([*base, *extra])
 
 
@@ -216,7 +216,7 @@ def test_a_places_period_totals_row_is_in_its_place():
 
 def test_the_bias_learning_rate_of_1e3_reaches_the_optimiser():
     parser = fs.build_parser()
-    args = parser.parse_args(["sims", "out", "--held-out-seeds", "1", "2"])
+    args = parser.parse_args(["sims", "out", "--validation-seeds", "1", "2"])
     assert args.bias_lr == 1e-3
     model = tiny_model()
     series_bias.attach(model)

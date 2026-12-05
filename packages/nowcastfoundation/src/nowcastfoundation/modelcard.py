@@ -3,7 +3,7 @@
 
 `model_card` writes the card, `README.md` in a Hub repository, from the
 checkpoint's `settings.json`, the SHA-256 of its adapter files and its
-evaluation (`CardEvaluation`): the held-out losses (`sidecar.SIDECAR`),
+evaluation (`CardEvaluation`): the validation losses (`sidecar.SIDECAR`),
 the 7-day check (`finetune.evaluate.summarise_seven_day`) and its scores
 against the reference models. The card opens with the Hub's metadata
 (base model, licence, library, pipeline tag and tags).
@@ -81,8 +81,8 @@ class CardEvaluation:
 
     Attributes
     ----------
-    held_out : mapping
-        The held-out losses (`sidecar.SIDECAR`): `held_out_loss`,
+    validation_loss : mapping
+        The validation losses (`sidecar.SIDECAR`): `held_out_loss`,
         `held_out_loss_start` (base Chronos-2's) and
         `held_out_loss_by_level`, each optional.
     seven_day : mapping
@@ -91,7 +91,7 @@ class CardEvaluation:
         Scores relative to a reference model, `SCORE_COLUMNS`.
     """
 
-    held_out: Mapping[str, Any] = field(default_factory=dict)
+    validation_loss: Mapping[str, Any] = field(default_factory=dict)
     seven_day: Mapping[str, Any] = field(default_factory=dict)
     scores: pd.DataFrame | None = None
 
@@ -265,18 +265,18 @@ def _number(value: Any) -> str:
     return f"{float(value):.2f}"
 
 
-def _held_out(held_out: Mapping[str, Any]) -> list[str]:
-    """Return the held-out loss section."""
-    lines = ["### Held-out loss", ""]
-    if "held_out_loss" not in held_out:
+def _validation_loss(losses: Mapping[str, Any]) -> list[str]:
+    """Return the validation loss section."""
+    lines = ["### Validation loss", ""]
+    if "held_out_loss" not in losses:
         return [*lines, NOT_EVALUATED]
-    loss = _number(held_out["held_out_loss"])
-    start = held_out.get("held_out_loss_start")
+    loss = _number(losses["held_out_loss"])
+    start = losses.get("held_out_loss_start")
     lines.append(
-        f"Weighted quantile loss on held-out simulated blocks: {loss}"
+        f"Weighted quantile loss on validation blocks of simulations: {loss}"
         + (f" (base Chronos-2: {_number(start)})." if start else ".")
     )
-    by_level = held_out.get("held_out_loss_by_level") or {}
+    by_level = losses.get("held_out_loss_by_level") or {}
     if by_level:
         lines += ["", "| Level | Loss |", "|---|---|"]
         lines += [f"| {k} | {_number(v)} |" for k, v in by_level.items()]
@@ -290,7 +290,7 @@ def _seven_day(check: Mapping[str, Any]) -> list[str]:
         return [*lines, NOT_EVALUATED]
     return [
         *lines,
-        "On held-out blocks with 7-day rows: the median of the 7-day row "
+        "On validation blocks with 7-day rows: the median of the 7-day row "
         f"over the sum of the daily medians is {_number(check['ratio'])}, "
         f"{float(check['inside90']):.0%} of the daily sums fall in the "
         "7-day row's 90% interval, and the 7-day median is "
@@ -405,7 +405,7 @@ def model_card(
         "",
         "## Evaluation",
         "",
-        *_held_out(evaluation.held_out),
+        *_validation_loss(evaluation.validation_loss),
         "",
         *_seven_day(evaluation.seven_day),
         "",

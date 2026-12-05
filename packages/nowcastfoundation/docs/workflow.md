@@ -6,7 +6,7 @@ The [workflow](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/R
 |---|---|---|
 | Simulate | `workflow/rules/simulate.smk` | `python -m nowcastfoundation.simulator` for each batch of simulated outbreaks |
 | Fine-tune | `workflow/rules/finetune.smk` | the streaming trainer, `nowcastfoundation.finetune.stream` |
-| Evaluate | `workflow/rules/evaluate.smk` | held-out losses of each checkpoint on held-out simulations |
+| Evaluate | `workflow/rules/evaluate.smk` | validation losses of each checkpoint on validation simulations |
 | Publish | `workflow/rules/publish.smk` | checks each checkpoint and stages it locally. `nowcastfoundation.hubpublish` writes its Hugging Face Hub folder on request |
 
 Uploading a checkpoint is a separate manual task, `task workflow:release-checkpoint`.

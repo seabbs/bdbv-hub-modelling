@@ -10,7 +10,7 @@ from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 
 def test_the_cli_rates_match_the_workflow_config():
-    argv = "sims out --train-seeds 1 2 --held-out-seeds 3 4"
+    argv = "sims out --train-seeds 1 2 --validation-seeds 3 4"
     args = fs.build_parser().parse_args(argv.split())
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     assert args.learning_rate == 1e-5
@@ -31,14 +31,14 @@ def test_the_loss_horizon_enters_the_settings():
 
 
 def test_the_loss_horizon_defaults_to_the_full_horizon():
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     assert fs.build_parser().parse_args(argv).loss_horizon_days is None
     args = fs.build_parser().parse_args([*argv, "--loss-horizon-days", "7"])
     assert args.loss_horizon_days == 7
 
 
 def test_dropping_quiet_cut_offs_is_off_until_set():
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     assert fs.build_parser().parse_args(argv).quiet_min_cases is None
     args = fs.build_parser().parse_args([*argv, "--quiet-min-cases", "10"])
     assert args.quiet_min_cases == 10
@@ -51,7 +51,7 @@ def test_dropping_quiet_cut_offs_is_off_until_set():
 def test_the_batch_and_checkpoint_defaults_are_the_workflow_config_s():
     # One source: the trainer reads the run's defaults from the config.
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args(argv)
     assert args.batch_size == config["finetune"]["batch_size"]
     assert args.checkpoint_above == config["finetune"]["checkpoint_above"]
@@ -63,7 +63,7 @@ def test_the_checkpoint_threshold_is_a_machine_setting_outside_the_hash():
     # hash.
     from nowcastfoundation.finetune import verify as finetune_verify
 
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args([*argv, "--checkpoint-above", "0"])
     assert args.checkpoint_above == 0
     assert "checkpoint_above" in finetune_verify.NOT_HASHED
@@ -73,7 +73,7 @@ def test_the_checkpoint_threshold_is_a_machine_setting_outside_the_hash():
 
 def test_the_block_limit_is_the_workflow_config_s_and_hashed():
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args(argv)
     assert args.block_limit == config["finetune"]["block_limit"]
     args = fs.build_parser().parse_args([*argv, "--block-limit", "900"])
@@ -116,7 +116,7 @@ def test_views_are_recorded_once_per_block(tmp_path):
 
 
 def test_the_layout_is_ragged_and_out_of_the_settings_until_set():
-    argv = ["sims", "out", "--held-out-seeds", "1", "2"]
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
     assert fs.build_parser().parse_args(argv).layout == "ragged"
     args = fs.build_parser().parse_args([*argv, "--layout", "complete"])
     assert args.layout == "complete"
@@ -138,6 +138,6 @@ def test_the_trainer_does_not_publish():
     # second, half-wired way that refused offloaded runs.
     import pytest
 
-    argv = "SIM OUT --train-seeds 1 2 --held-out-seeds 3 4 --publish"
+    argv = "SIM OUT --train-seeds 1 2 --validation-seeds 3 4 --publish"
     with pytest.raises(SystemExit):
         fs.build_parser().parse_args(argv.split())

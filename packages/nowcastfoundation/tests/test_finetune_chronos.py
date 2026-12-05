@@ -205,7 +205,7 @@ def test_training_never_stops_early():
     assert not hasattr(stream, "check_offload")
     with pytest.raises(SystemExit):
         stream.build_parser().parse_args(
-            ["sims", "out", "--held-out-seeds", "1", "2", "--stop-from", "9"]
+            ["sims", "out", "--validation-seeds", "1", "2", "--stop-from", "9"]
         )
 
 
@@ -1214,7 +1214,7 @@ def test_evaluation_cadence_defaults_to_the_recipe_s():
     from nowcastfoundation.finetune import stream as fs
 
     args = fs.build_parser().parse_args(
-        ["sims", "out", "--held-out-seeds", "1", "2"]
+        ["sims", "out", "--validation-seeds", "1", "2"]
     )
     assert args.eval_every == fs.ft.EVAL_EVERY == 100
     assert args.by_source_every == fs.BY_SOURCE_EVERY == 200
@@ -1238,7 +1238,7 @@ def test_the_trainer_takes_its_design_from_the_grid():
     from nowcastfoundation.finetune import stream as fs
 
     args = fs.build_parser().parse_args(
-        ["sims", "out", "--held-out-seeds", "1", "2"]
+        ["sims", "out", "--validation-seeds", "1", "2"]
     )
     assert args.sources is None
     try:

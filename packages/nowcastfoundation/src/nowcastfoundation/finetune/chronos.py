@@ -338,10 +338,10 @@ PREFIXES = (1000, 2000, 4000, 8000, 16000, 32000, 64000)
 outbreak."""
 
 EVAL_BLOCKS = 100
-"""Held-out blocks whose loss is logged during training."""
+"""Validation blocks whose loss is logged during training."""
 
 EVAL_EVERY = 100
-"""Steps between logged held-out losses."""
+"""Steps between logged validation losses."""
 
 OUTPUT_PATCH = 16
 """Chronos-2's output patch length."""

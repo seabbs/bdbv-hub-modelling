@@ -267,7 +267,7 @@ def test_a_state_saved_without_a_scaler_still_loads(tmp_path):
 def test_the_cli_precision_is_fp32_unless_given():
     # The workflow passes --precision only when it is not fp32
     # (`flowlib.runs.trainer_options`), so the default must be fp32.
-    argv = "sims out --train-seeds 1 2 --held-out-seeds 3 4"
+    argv = "sims out --train-seeds 1 2 --validation-seeds 3 4"
     args = fs.build_parser().parse_args(argv.split())
     assert args.precision == "fp32"
     args = fs.build_parser().parse_args([*argv.split(), "--precision", "fp16"])

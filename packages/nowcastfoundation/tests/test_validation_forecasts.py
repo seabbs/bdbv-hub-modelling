@@ -1,7 +1,7 @@
-"""Validation forecasts: a sample of held-out blocks' forecasts to view.
+"""Validation forecasts: a sample of validation blocks' forecasts to view.
 
 Each checkpoint's (and base Chronos-2's) forecasts of a fixed sample of
-the run's held-out blocks, with the blocks' recent history and truth,
+the run's validation blocks, with the blocks' recent history and truth,
 for the dashboard to set against the truth as it does German nowcasts.
 """
 
