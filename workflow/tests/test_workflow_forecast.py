@@ -208,9 +208,8 @@ def test_jobs_ask_for_the_memory_their_benchmarks_show():
     assert "memory" not in CONFIG
     assert "mem_mb" not in CONFIG["score"]
     # The trainer's, capped at the reserve made at launch (`memory.within`).
-    assert "mem_mb=memory.within(\n            TRAINER_MB," in _rule_text(
-        "train_segment"
-    )
+    trainer = re.sub(r"\s+", "", _rule_text("train_segment"))
+    assert "mem_mb=memory.within(TRAINER_MB," in trainer
     for name in (
         "ft_check_forecast_shard",
         "ebola_run_forecast_shard",
