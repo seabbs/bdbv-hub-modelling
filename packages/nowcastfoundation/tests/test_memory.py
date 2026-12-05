@@ -84,3 +84,38 @@ def test_the_block_limit_takes_the_same_fit():
 
     fits = memory.training_capacity(CARD_48GB)
     assert ft.auto_block_limit(CARD_48GB, cap=100_000) == fits // 50 * 50
+
+
+def test_a_job_without_a_share_sizes_itself_to_the_card():
+    assert memory.within_share(5 * GIB, CARD_8GB, GIB, None) == (
+        5 * GIB,
+        CARD_8GB,
+    )
+
+
+def test_a_job_sharing_a_card_sizes_itself_to_its_share():
+    share = 2 * GIB
+    # Its share is its total, and what of it it has not allocated is free.
+    assert memory.within_share(5 * GIB, CARD_8GB, GIB // 2, share) == (
+        share - GIB // 2,
+        share,
+    )
+    # Never more than the card has free.
+    assert memory.within_share(GIB, CARD_8GB, 0, share) == (GIB, share)
+
+
+def test_the_share_comes_from_the_environment_less_the_context(monkeypatch):
+    monkeypatch.delenv(memory.SHARE_ENV, raising=False)
+    assert memory.share_bytes() is None
+    monkeypatch.setenv(memory.SHARE_ENV, "2048")
+    assert memory.share_bytes() == 2048 * 2**20 - memory.CONTEXT_BYTES
+
+
+def test_a_scorer_s_need_holds_a_pass_and_its_chunks():
+    need = memory.scorer_bytes(1000, 27)
+    pass_bytes = memory.FORECAST.need(1000, 27)
+    assert need > memory.CONTEXT_BYTES + memory.WEIGHTS_BYTES + pass_bytes
+    # A pass of its series fits in what its share leaves past the weights.
+    room = need - memory.CONTEXT_BYTES - memory.WEIGHTS_BYTES
+    assert memory.forecast_budget(room, room, 0) >= 1000 * 27 - 1
+    assert memory.scorer_bytes(1000, 27, "fp32") > need

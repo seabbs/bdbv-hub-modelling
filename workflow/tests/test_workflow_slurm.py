@@ -74,7 +74,7 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
     assert "side_cores" not in flat
     assert "--nice" not in flat
     assert "cluster_cores=threads" in _option(args, "--default-resources")
-    assert _caps({}) == {"cluster_cores": "64", "gpu": "1"}
+    assert _caps({}) == {"cluster_cores": "64", "gpu": "1", "train_gpus": "1"}
     # One node is the partitions file's CPU partition's cores.
     parts = tmp_path / "partitions.yaml"
     parts.write_text(
@@ -84,15 +84,19 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
     assert _caps({"SLURM_PARTITIONS": str(parts)}) == {
         "cluster_cores": "40",
         "gpu": "1",
+        "train_gpus": "1",
     }
     # A larger share, named; or set outright.
+    # With two GPUs one is kept for the scoring: the trainers take one.
     assert _caps({"SLURM_PARTITIONS": str(parts), "HPC_SHARE": "large"}) == {
         "cluster_cores": "80",
         "gpu": "2",
+        "train_gpus": "1",
     }
     assert _caps({"MAX_CORES": "16", "MAX_GPUS": "2"}) == {
         "cluster_cores": "16",
         "gpu": "2",
+        "train_gpus": "1",
     }
     with pytest.raises(ValueError, match="HPC_SHARE"):
         _caps({"HPC_SHARE": "huge"})
@@ -257,3 +261,68 @@ def test_the_launcher_is_off_under_slurm_and_on_one_machine(tmp_path):
                 compute_mode,
                 rule,
             )
+
+
+@pytest.mark.parametrize(
+    ("cfg", "expected"),
+    [
+        ({}, (1, 0)),
+        ({"HPC_SHARE": "large"}, (2, 1)),
+        ({"HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"}, (2, 0)),
+        ({"MAX_GPUS": "4", "SLURM_SCORE_GPUS": "2"}, (4, 2)),
+    ],
+)
+def test_a_slurm_run_keeps_its_second_gpu_for_scoring(cfg, expected):
+    assert compute.slurm_gpus(cfg) == expected
+    gpus, kept = expected
+    caps = _caps(cfg)
+    assert (caps["gpu"], caps["train_gpus"]) == (str(gpus), str(gpus - kept))
+
+
+def test_a_trainer_always_keeps_a_gpu():
+    with pytest.raises(ValueError, match="SLURM_SCORE_GPUS"):
+        compute.slurm_gpus({"SLURM_SCORE_GPUS": "1"})
+
+
+def _gpu_rules(tmp_path, share):
+    """Return each rule's `gpu=1` claims in a Slurm dry run at `share`."""
+    pytest.importorskip("snakemake")
+    pytest.importorskip("snakemake_executor_plugin_slurm")
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_workflow_dryrun import FT, dry_run
+
+    cfg = {"COMPUTE": "slurm", "HPC_SHARE": share}
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\n"
+        f"HPC_SHARE={share}\nDEVICE=cuda\n"
+    )
+    config = {**FT, "finetune": {**FT["finetune"], "eval": "offload"}}
+    out = dry_run(
+        tmp_path,
+        "finetune",
+        config=config,
+        quiet=False,
+        extra=[*compute.args(cfg), "--cores", "1"],
+    )
+    assert out.returncode == 0, out.stderr + out.stdout
+    gpu = {}
+    for block in out.stdout.split("\nrule ")[1:]:
+        rule = block.split(":", 1)[0]
+        res = re.search(r"resources: (.*)", block)
+        if res:
+            gpu.setdefault(rule, set()).add("gpu=1" in res[1])
+    return gpu
+
+
+@pytest.mark.parametrize(
+    ("share", "on_gpu"), [("normal", False), ("large", True)]
+)
+def test_slurm_scoring_takes_the_kept_gpu_or_the_cpu(tmp_path, share, on_gpu):
+    # With one GPU (normal) the trainer has it and the held-out scoring
+    # runs on the CPU while the run trains; with two (large) the scoring
+    # takes the second, whole, by the same gres as the trainer.
+    gpu = _gpu_rules(tmp_path, share)
+    assert gpu["train_segment"] == {True}
+    for rule in ("evaluate_base_shard", "evaluate_checkpoint_shard"):
+        assert gpu[rule] == {on_gpu}, (share, rule)
+    assert gpu["evaluate_base"] == {False}

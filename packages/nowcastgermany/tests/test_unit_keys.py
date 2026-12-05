@@ -43,3 +43,13 @@ def test_a_unit_s_code_value_moves_with_one_of_its_models(monkeypatch):
     keys["foundation"] = "e"
     keys["foundation_zeroshot"] = "b"
     assert checkpoint.unit_code_value(checkpoint.REFERENCE) == before
+
+
+def test_rows_off_the_cpu_carry_their_device(monkeypatch):
+    # The CPU at fp32 ("") keeps every key as it was; rows forecast on a
+    # GPU are kept apart from them.
+    monkeypatch.setattr(checkpoint, "model_key", lambda m: f"code-{m}")
+    cpu = checkpoint.unit_keys(("foundation",), TASKS, "")
+    gpu = checkpoint.unit_keys(("foundation",), TASKS, "cuda-fp16")
+    assert cpu == checkpoint.unit_keys(("foundation",), TASKS)
+    assert gpu["foundation"] == f"{cpu['foundation']}-cuda-fp16"

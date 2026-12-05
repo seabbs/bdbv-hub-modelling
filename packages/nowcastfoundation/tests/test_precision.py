@@ -94,3 +94,44 @@ def test_predict_runs_under_the_precision(
     pipe = _Pipeline()
     foundation._predict(pipe, [_group()], 3, np.asarray(pipe.quantiles))
     assert pipe.seen == [None if want is None else getattr(torch, want)]
+
+
+@pytest.mark.parametrize(
+    ("device", "precision", "want"),
+    [
+        ("cpu", None, ""),
+        ("cpu", "bf16", "cpu-bf16"),
+        ("mps", None, "mps-bf16"),
+        ("cuda", None, "cuda-fp16"),
+    ],
+)
+def test_a_score_cache_key_names_every_device_but_the_cpu_at_fp32(
+    monkeypatch: pytest.MonkeyPatch,
+    device: str,
+    precision: str | None,
+    want: str,
+) -> None:
+    # The CPU at fp32 adds nothing, so every key made before devices were
+    # keyed stays; any other device or precision is its own.
+    import torch
+
+    monkeypatch.delenv("PRECISION", raising=False)
+    if precision:
+        monkeypatch.setenv("PRECISION", precision)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d: (7, 5))
+    assert chronos2.device_key(device) == want
+
+
+def test_the_provenance_names_the_device_precision_and_machine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import platform
+
+    monkeypatch.delenv("PRECISION", raising=False)
+    got = chronos2.device_provenance("cpu")
+    assert got == {
+        "device": "cpu",
+        "precision": "fp32",
+        "machine": platform.machine(),
+        "gpu": "",
+    }
