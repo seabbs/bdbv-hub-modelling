@@ -278,8 +278,8 @@ def test_a_pass_records_the_devices_its_shards_ran_on():
     assert mod.shard_devices([{}], "cpu") == "cpu"
 
 
-def _old_base_key(mod, train, device):
-    """Step 0's key as it was before devices were keyed."""
+def _main_base_key(mod, train, device):
+    """Step 0's key as CPU caches were made with it."""
     import hashlib
 
     from nowcastfoundation.backends.chronos2 import inference_precision
@@ -301,17 +301,23 @@ def _old_base_key(mod, train, device):
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def test_step_0_s_cache_key_names_its_device_off_the_cpu(tmp_path, monkeypatch):
-    # The CPU's keys stay as they were, so its cached step 0 is kept; a
-    # step 0 scored on MPS (bf16, as CUDA's from compute capability 8) is
+def test_step_0_s_cache_key_names_its_precision_not_its_device(
+    tmp_path, monkeypatch
+):
+    # The CPU's keys stay as they were; a GPU at fp32 shares them, and a
+    # step 0 scored at a reduced precision (MPS's bf16 by default) is
     # kept apart.
     mod = runner()
-    monkeypatch.delenv("PRECISION", raising=False)
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
     (train / mod.fs.HELD_OUT_KEY).write_text('{"outbreaks": [1]}')
-    assert mod.base_key(train, "cpu") == _old_base_key(mod, train, "cpu")
-    assert mod.base_key(train, "mps") != _old_base_key(mod, train, "mps")
+    monkeypatch.delenv("PRECISION", raising=False)
+    cpu = mod.base_key(train, "cpu")
+    assert cpu == _main_base_key(mod, train, "cpu")
+    assert mod.base_key(train, "mps") != cpu
+    monkeypatch.setenv("PRECISION", "fp32")
+    assert mod.base_key(train, "mps") == cpu
+    assert mod.base_key(train, "cuda") == cpu
 
 
 def test_a_shard_records_its_device(tmp_path, fake):
