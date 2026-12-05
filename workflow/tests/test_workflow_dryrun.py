@@ -1351,7 +1351,7 @@ def test_score_workers_are_a_machine_setting(tmp_path):
     for block in units:
         assert re.search(r"threads: 3\b", block)
         assert "SCORE_WORKERS=3 " in block
-        mem = int(re.search(r"mem_mb=(\d+)", block)[1])
+        mem = int(re.search(r"\bmem_mb=(\d+)", block)[1])
         assert mem >= 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
 
 

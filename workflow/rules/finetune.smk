@@ -190,7 +190,7 @@ rule train_segment:
         """
         uv run python workflow/scripts/prepare_segment.py {params.train} \
             {params.prev_args} --n {wildcards.n} 2>&1 | tee -a {params.trainer_log} >{log}
-        {params.claim} {params.gpu_plan}{params.launch}DEVICE={params.device} \
+        {params.claim} {params.launch}{params.gpu_plan}DEVICE={params.device} \
             HF_HOME={params.hf_home} \
             HF_HUB_OFFLINE=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO={params.watermark} \
             PYTORCH_MPS_LOW_WATERMARK_RATIO=0.6 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" \
