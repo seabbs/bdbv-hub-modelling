@@ -131,9 +131,15 @@ rule train_segment:
             TRAINER_MB, memory.reserve_mb(workflow.global_resources)
         ),
         gpu=1,
+        # On Slurm, the run's GPUs less those kept for scoring
+        # (flowlib.compute.slurm_gpus); where scoring shares its card,
+        # the part of it the trainer plans in (flowlib.gpushare).
+        train_gpus=1,
+        gpu_mem_mb=TRAINER_GPU_MB,
         side_cores=0,
         side_mem_mb=0,
     params:
+        gpu_plan=TRAINER_GPU_ENV,
         prev_args=lambda wc: runs.resume_options(run_of(wc), int(wc.n)),
         held=lambda wc: held_range(wc.run),
         prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
@@ -184,7 +190,7 @@ rule train_segment:
         """
         uv run python workflow/scripts/prepare_segment.py {params.train} \
             {params.prev_args} --n {wildcards.n} 2>&1 | tee -a {params.trainer_log} >{log}
-        {params.claim} {params.launch}DEVICE={params.device} \
+        {params.claim} {params.gpu_plan}{params.launch}DEVICE={params.device} \
             HF_HOME={params.hf_home} \
             HF_HUB_OFFLINE=1 PYTORCH_MPS_HIGH_WATERMARK_RATIO={params.watermark} \
             PYTORCH_MPS_LOW_WATERMARK_RATIO=0.6 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" \

@@ -70,6 +70,11 @@ DEFAULTS = (
     # The most Slurm jobs a run holds queued or running at once (empty:
     # the slurm profile's `jobs`, 32), below the site's per-user limits.
     ("SLURM_JOBS", ""),
+    # The run's GPUs kept for checkpoint scoring, whole, beside its
+    # trainers (flowlib.compute.slurm_gpus; empty: one with two or more
+    # GPUs, HPC_SHARE=large, else none, and scoring runs on the CPU
+    # while a run trains).
+    ("SLURM_SCORE_GPUS", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.
@@ -97,6 +102,17 @@ DEFAULTS = (
     # CUDA_VISIBLE_DEVICES', else every one nvidia-smi lists;
     # flowlib.machine.gpu_ids).
     ("GPUS", ""),
+    # Scoring beside a trainer on its GPU (flowlib.gpushare): on or off,
+    # scoring jobs a card at once, each one's claim in MB (empty: the
+    # memory model's for a pass of GPU_SCORER_SERIES series), the most
+    # estimated trainer slowdown, and one card's memory (empty:
+    # nvidia-smi's).
+    ("GPU_SHARE", "on"),
+    ("GPU_SCORERS", "1"),
+    ("GPU_SCORER_MB", ""),
+    ("GPU_SCORER_SERIES", "1000"),
+    ("GPU_SHARE_SLOWDOWN", "0.05"),
+    ("GPU_CARD_MB", ""),
     # Series above which a training step recomputes activations in
     # backward (empty: the trainer's memory budget sets it); lower on a
     # small GPU. Memory only, outside the checkpoint's hash.

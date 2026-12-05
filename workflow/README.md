@@ -374,7 +374,11 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - One forward pass gives every loss and the coverage (`finetune.evaluate.held_out_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
   - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
   - Shards start on whatever cores free up, so the evaluation goes on beside the German and BDBV scoring.
-  - The shards run on the forecasting device: the CPU while a run trains, a whole GPU once no run trains (`compute.scoring_forecast`).
+  - The shards run on a whole GPU once a GPU has no run to train (`compute.scoring_forecast`).
+    While every GPU trains, they share the trainer's card where it has room for both, else run on the CPU (`flowlib.gpushare`).
+    A shared card's trainer plans its steps in the rest of the card (`TRAINER_GPU_MB`) and recomputes those that would not fit: the same gradients and checkpoint hashes, more slowly.
+    A card is shared only when the trainer's measured steps (`memory.csv`) fit beside `GPU_SCORERS` scoring jobs (1) of `GPU_SCORER_MB` each (from the GPU memory model) and the estimated slowdown is at most `GPU_SHARE_SLOWDOWN` (5%); `GPU_SHARE=off` turns it off.
+    Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys name the device off the CPU at fp32 (`chronos2.device_key`), so CPU scores keep their keys.
   - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
@@ -483,7 +487,7 @@ Each unit caches one file per date and resumes from it.
 - The baselinenowcast models' nowcast to the cut-off does not depend on the checkpoint, so every scoring job keeps it in `<SCORE_CACHE>/baselinenowcast/` (`BASELINENOWCAST_CACHE`, `nowcastfoundation.forecaster.cached_nowcast`), keyed by a digest of its inputs, the code and the numpy and JAX versions, and each task and stream is nowcast once across checkpoints. Deleting the folder only makes them nowcast again.
 - Chronos-2's quantiles of each group are kept in `<SCORE_CACHE>/chronos-quantiles/` (`CHRONOS_QUANTILE_CACHE`, `nowcastfoundation.forecaster.cached_quantiles`), one file a group under the quantile code key (`nowcastutils.stages` `chronos-quantiles`, the torch and Chronos versions, the device and its precision) and the weights. A block Chronos-2 sees again, at the same release, horizon and weights, is read instead of predicted: within a forecast's copula fit, across releases, shards, runs and reruns. The forecasts are bit for bit those of predicting it each time. Each code key and checkpoint has its own folder, so an old one can be deleted whole; deleting any of it only makes them predict again.
 - German units run on `score.device` (the CPU), leaving GPUs to training and held-out evaluation. With `score.device: null` they follow the held-out evaluation.
-- Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU, so jobs never share one.
+- Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU. Only checkpoint scoring shares a trainer's card (`flowlib.gpushare`).
 - The `gpu` resource has a slot per CUDA GPU (`GPUS`, else those `nvidia-smi` lists). `workflow/flowlib/gpus.py` gives each job its own GPU.
 - Each job asks for the memory its last benchmark used, with a margin (`flowlib.memory`). A job that runs out reruns with twice as much.
 - On a shared machine, `workflow/flowlib/launch.py` starts the trainer and forecasting jobs once memory is free, pinned to cores no other job holds. Under Slurm it is left out.
@@ -770,8 +774,9 @@ Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has j
 On the LSHTM cluster (14 CPU nodes of 20 to 64 cores and 320 GB to 1 TB, and one GPU node with two A40s of 48 GB):
 
 - Simulation batches go 16 to a job and scoring shards 4 to a job, on the CPU nodes; the plugin keeps CPU jobs off the GPU partition while a CPU partition fits them.
-- Only the trainers (and evaluation with `FORECAST_DEVICE=cuda`) take a GPU, one A40 each, with its 8 cores on the GPU node; cutting runs in the trainer's own job.
-- By default the run holds one CPU node's cores and one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores and both A40s.
+- The trainers take a GPU, one A40 each, with its 8 cores on the GPU node; cutting runs in the trainer's own job.
+- With one A40 (the default share) the held-out scoring runs on the CPU nodes while a run trains, and on the A40 once none does. With `HPC_SHARE=large` one A40 is kept for the scoring, whole, by the same gres as the trainer's (`SLURM_SCORE_GPUS`, `compute.slurm_gpus`), so the runs train one at a time on the other. Two Slurm jobs never share a GPU.
+- By default the run holds one CPU node's cores and one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores and both A40s, one for training and one for scoring.
 - Precision `auto` picks bf16 on the A40s (compute capability 8.6).
 - `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
 
@@ -808,7 +813,7 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 
 Slurm places and sizes every job.
 The single-machine budgets, including `TRAINER_CORES`, do not apply.
-Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs at once (`HPC_SHARE`), so the runs in `train_runs` train one after another on one GPU, two at once on two.
+Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs at once (`HPC_SHARE`), and its trainers take those not kept for scoring (`SLURM_SCORE_GPUS`), so the runs in `train_runs` train one after another.
 With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
 
 To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.

@@ -117,9 +117,15 @@ rule train_real:
     resources:
         mem_mb=cluster_mb("train_real"),
         gpu=1,
+        # On Slurm, the run's GPUs less those kept for scoring
+        # (flowlib.compute.slurm_gpus); where scoring shares its card,
+        # the part of it the trainer plans in (flowlib.gpushare).
+        train_gpus=1,
+        gpu_mem_mb=TRAINER_GPU_MB,
         side_cores=0,
         side_mem_mb=0,
     params:
+        gpu_plan=TRAINER_GPU_ENV,
         train=lambda wc: train_dir(wc.run),
         prev=lambda wc, input: (
             f"--prev {Path(input.get('prev')).parent}/state"
@@ -137,7 +143,7 @@ rule train_real:
         claim=machine.CLAIM,
         hf_home=machine.hf_home(LOCAL),
     shell:
-        "{params.claim} DEVICE={params.device} HF_HOME={params.hf_home} "
+        "{params.claim} {params.gpu_plan}DEVICE={params.device} HF_HOME={params.hf_home} "
         'HF_HUB_OFFLINE=1 MPLCONFIGDIR="${{TMPDIR:-/tmp}}" '
         "uv run --group chronos finetune-real {params.train} "
         "--blocks {input.germany} {input.bdbv} {input.sierra_leone} "

@@ -10,9 +10,9 @@
 # documentation.
 #
 # As the LSHTM cluster has them: 14 CPU nodes of 20 to 64 cores and
-# 320 GB to 1 TB, and one GPU node with two NVIDIA A40s (48 GB), so two
-# runs train at once. The CPU limits are the smallest node's memory, so
-# any job fits any node.
+# 320 GB to 1 TB, and one GPU node with two NVIDIA A40s (48 GB): with
+# HPC_SHARE=large one trains and one scores. The CPU limits are the
+# smallest node's memory, so any job fits any node.
 partitions:
   normal:
     max_runtime: 25200

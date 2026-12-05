@@ -78,6 +78,8 @@ rule score_germany_shard:
             cluster=cluster_rule("score_germany_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
+        gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
+        gpu_scorers=GERMANY_FORECAST.gpu_scorers,
     params:
         env=germany_env,
         copy_back=unit_rows(GERMANY_UNIT),
@@ -141,6 +143,8 @@ rule score_run_germany_shard:
             cluster=cluster_rule("score_run_germany_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
+        gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
+        gpu_scorers=GERMANY_FORECAST.gpu_scorers,
     params:
         env=germany_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",
