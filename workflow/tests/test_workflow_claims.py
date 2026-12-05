@@ -1,6 +1,7 @@
 """Claims on scoring shards between a host and a helper (flowlib.claims)."""
 
 import base64
+import copy
 import json
 import multiprocessing
 import os
@@ -10,6 +11,7 @@ import threading
 import time
 from pathlib import Path
 
+import pytest
 from flowlib import claims
 
 CLAIMS_PY = Path(claims.__file__)
@@ -286,3 +288,38 @@ def test_the_helper_runs_on_the_host_from_its_stdin(tmp_path):
         "runs/r/train/n100/settings.json"
     ]
     assert answer["exists"] == []
+
+
+SHARDS = {
+    "evaluate_base_shard": (
+        "runs/finetuned/train/evals/step-0000000-shards/0.pkl"
+    ),
+    "evaluate_checkpoint_shard": (
+        "runs/finetuned/train/n250/held-out-shards/0.pkl"
+    ),
+    "score_run_germany_shard": (
+        "runs/finetuned/scores/germany-days/shards/n250-0.done"
+    ),
+    "ebola_run_forecast_shard": (
+        "runs/finetuned/scores/ebola-forecasts/shards/n250-0.done"
+    ),
+    "validation_synthetic_shard": (
+        "runs/finetuned/train/n250/validation-synthetic-shards/0.csv.gz"
+    ),
+}
+"""The shard rules a helper may run, and one output of each."""
+
+
+def test_every_shard_rule_runs_behind_the_claim_guard(tmp_path):
+    pytest.importorskip("snakemake")
+    from test_workflow_dryrun import FT, _checkpoint, dry_run
+
+    config = copy.deepcopy(FT)
+    config["finetune"]["eval"] = "offload"
+    _checkpoint(tmp_path, 250)
+    for rule, rel in SHARDS.items():
+        target = str(tmp_path / rel)
+        out = dry_run(tmp_path, target, config=config, quiet=False)
+        assert out.returncode == 0, out.stderr + out.stdout
+        block = out.stdout.split(f"rule {rule}:", 1)[1]
+        assert f"claims.py take {tmp_path} {target}" in block, rule
