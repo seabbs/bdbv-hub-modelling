@@ -26,24 +26,31 @@ auto`).
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 __all__ = [
     "CHUNK_SHARE",
+    "CONTEXT_BYTES",
     "FORECAST",
     "FORECAST_HELD",
     "MARGIN",
+    "SHARE_ENV",
     "TRAIN_HELD",
     "TRAIN_RECOMPUTED",
     "TRAIN_TOKENS",
     "WEIGHTS_BYTES",
     "Cost",
+    "cuda_room",
     "forecast_budget",
     "held_capacity",
     "room",
+    "scorer_bytes",
     "series_chunk",
+    "share_bytes",
     "training_capacity",
+    "within_share",
 ]
 
 
@@ -160,3 +167,71 @@ def forecast_budget(free: int, total: int, margin: float = 0.1) -> int:
     """
     spare = (free - margin * total) * (1 - CHUNK_SHARE) - FORECAST.fixed
     return max(1, int(spare // FORECAST.per_token))
+
+
+CONTEXT_BYTES: Final = 500_000_000
+"""What a process's CUDA context holds on the card beside its tensors,
+which PyTorch's allocator does not count."""
+
+SHARE_ENV: Final = "GPU_MEM_MB"
+"""The environment variable with the GPU memory (MB) a forecasting job
+sharing a card with a trainer may hold, its CUDA context included
+(`share_bytes`); unset, the job has the card to itself."""
+
+
+def scorer_bytes(series: int, tokens: int, precision: str = "fp16") -> int:
+    """Return the card memory a forecasting job of `series` a pass needs.
+
+    Its CUDA context, the weights and a forecast pass of `series` series
+    over `tokens` tokens (`FORECAST`), with the group attention chunks'
+    share on top (`CHUNK_SHARE`). A block of more series still fits:
+    its per-series layers run in chunks (`series_chunk`).
+    """
+    pass_bytes = FORECAST.at(precision).need(series, tokens)
+    return int(CONTEXT_BYTES + WEIGHTS_BYTES + pass_bytes / (1 - CHUNK_SHARE))
+
+
+def share_bytes() -> int | None:
+    """Return the bytes this process's tensors may hold, or None.
+
+    The job's share (`SHARE_ENV`) less its CUDA context; None without a
+    share.
+    """
+    given = os.environ.get(SHARE_ENV)
+    if not given:
+        return None
+    return max(0, int(float(given) * 2**20) - CONTEXT_BYTES)
+
+
+def within_share(
+    free: int, total: int, allocated: int, share: int | None
+) -> tuple[int, int]:
+    """Return the free and total bytes a forecast sizes itself to.
+
+    The card's `free` and `total` without a `share`; with one, the share
+    is the total and what of it this process has not `allocated` the
+    free, at most what the card has free. A pass then never reaches into
+    the memory a trainer beside it is kept.
+    """
+    if share is None:
+        return free, total
+    return min(free, max(0, share - allocated)), share
+
+
+def cuda_room(device: Any) -> tuple[int, int]:
+    """Return the free and total CUDA bytes a forecast on `device` may use.
+
+    Free counts what PyTorch caches but does not use. Within the job's
+    share where it has one (`within_share`), and torch's allocator is
+    then held to it, so a pass sized wrongly fails in this job rather
+    than in the trainer.
+    """
+    import torch
+
+    free, total = torch.cuda.mem_get_info(device)
+    allocated = torch.cuda.memory_allocated(device)
+    cached = torch.cuda.memory_reserved(device) - allocated
+    share = share_bytes()
+    if share is not None and share < total:
+        torch.cuda.set_per_process_memory_fraction(share / total, device)
+    return within_share(free + cached, total, allocated, share)

@@ -95,6 +95,10 @@ CLAIM = "python3 workflow/flowlib/gpus.py"
 """The command a GPU job runs through: it claims a free GPU
 (flowlib.gpus), then runs `KEY=VALUE ... COMMAND` as `env` does."""
 
+SHARE_FLAG = "--share"
+"""`CLAIM`'s option for a job sharing a trainer's card: it takes one of
+the card's `GPU_SCORERS` share slots, not the card (flowlib.gpushare)."""
+
 
 def gpu_ids(
     cfg: Mapping[str, str],
@@ -112,6 +116,64 @@ def gpu_ids(
         if got:
             return got
     return [str(i) for i in range(gpus(path))]
+
+
+def gpu_card_mb(cfg: Mapping[str, str], path: str | None = None) -> int | None:
+    """Return the memory (MB) of one of the workflow's CUDA GPUs, or None.
+
+    `GPU_CARD_MB` if set, else the smallest of `gpu_ids` as `nvidia-smi`
+    lists it; None without CUDA.
+    """
+    if cfg.get("GPU_CARD_MB"):
+        return int(cfg["GPU_CARD_MB"])
+    ids = gpu_ids(cfg, path)
+    smi = shutil.which("nvidia-smi", path=path)
+    if not ids or not smi:
+        return None
+    out = subprocess.run(
+        [
+            smi,
+            "--query-gpu=index,memory.total",
+            "--format=csv,noheader,nounits",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    if out.returncode:
+        return None
+    sizes = {}
+    for line in out.stdout.splitlines():
+        index, _, mb = line.partition(",")
+        if mb.strip().isdigit():
+            sizes[index.strip()] = int(mb.strip())
+    got = [sizes[i] for i in ids if i in sizes]
+    return min(got) if got else None
+
+
+GPU_MEM = "gpu_mem_mb"
+"""The resource of the CUDA GPUs' memory (MB) that a trainer and the
+scoring jobs sharing its card claim from (flowlib.gpushare)."""
+
+GPU_SCORERS = "gpu_scorers"
+"""The resource capping the scoring jobs sharing a trainer's card."""
+
+
+def share_resources(
+    cfg: Mapping[str, str], path: str | None = None
+) -> list[str]:
+    """Return `gpu_mem_mb` and `gpu_scorers` for this machine's GPUs.
+
+    Every card's memory (`gpu_card_mb`) and `GPU_SCORERS` scoring jobs
+    a card (1 by default); none without CUDA or with `GPU_SHARE=off`.
+    """
+    if str(cfg.get("GPU_SHARE") or "on").lower() in ("off", "0", "false"):
+        return []
+    card = gpu_card_mb(cfg, path)
+    n = len(gpu_ids(cfg, path))
+    if not card or not n:
+        return []
+    scorers = int(cfg.get("GPU_SCORERS") or 1)
+    return [f"{GPU_MEM}={card * n}", f"{GPU_SCORERS}={scorers * n}"]
 
 
 def gpu_slots(cfg: Mapping[str, str], path: str | None = None) -> int:
@@ -354,7 +416,9 @@ def args(
     `gpu` is a slot per GPU, one on a machine without CUDA
     (`gpu_slots`); `sim_slots`
     (`SIM_SLOTS`, default 2) caps simulation batches; `synth_slots`
-    (`SYNTH_SLOTS`, default 2) caps synthetic validations; `awaiting` lets one
+    (`SYNTH_SLOTS`, default 2) caps synthetic validations; `gpu_mem_mb`
+    and `gpu_scorers` share a trainer's card with scoring jobs
+    (`share_resources`, flowlib.gpushare); `awaiting` lets one
     batch from another host be waited for at a time. Every job but the
     trainer, which claims none, takes its threads of `side_cores`
     (`side_cores`), at most all of them, and its memory of `side_mem_mb`
@@ -378,6 +442,7 @@ def args(
         *([f"{SIDE_MEM}={mem}"] if mem else []),
         *([f"{OTHER_MEM}={other}"] if other else []),
         f"gpu={gpu_slots(cfg, path)}",
+        *share_resources(cfg, path),
         *slot_resources(cfg),
         "awaiting=1",
     ]

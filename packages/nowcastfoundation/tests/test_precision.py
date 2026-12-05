@@ -94,3 +94,61 @@ def test_predict_runs_under_the_precision(
     pipe = _Pipeline()
     foundation._predict(pipe, [_group()], 3, np.asarray(pipe.quantiles))
     assert pipe.seen == [None if want is None else getattr(torch, want)]
+
+
+@pytest.mark.parametrize(
+    ("device", "precision", "want"),
+    [
+        ("cpu", None, ""),
+        ("cpu", "fp32", ""),
+        ("cuda", "fp32", ""),
+        ("cuda:1", "fp32", ""),
+        ("mps", "fp32", ""),
+        ("cpu", "bf16", "bf16"),
+        ("cuda", "bf16", "bf16"),
+        ("mps", None, "bf16"),
+        ("cuda", None, "fp16"),
+    ],
+)
+def test_a_score_key_names_the_precision_not_the_device(
+    monkeypatch: pytest.MonkeyPatch,
+    device: str,
+    precision: str | None,
+    want: str,
+) -> None:
+    # Devices at one precision differ only at float rounding, as CPUs of
+    # two architectures do, so fp32 on any device adds nothing and keeps
+    # every CPU key; a reduced precision is its own.
+    import torch
+
+    monkeypatch.delenv("PRECISION", raising=False)
+    if precision:
+        monkeypatch.setenv("PRECISION", precision)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d: (7, 5))
+    assert chronos2.precision_key(device) == want
+
+
+def test_a_gpu_at_fp32_scores_under_the_cpu_s_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PRECISION", "fp32")
+    cpu = chronos2.precision_key("cpu")
+    assert chronos2.precision_key("cuda") == cpu
+    assert chronos2.precision_key("mps") == cpu
+    monkeypatch.setenv("PRECISION", "bf16")
+    assert chronos2.precision_key("mps") != cpu
+
+
+def test_the_provenance_names_the_device_precision_and_machine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import platform
+
+    monkeypatch.delenv("PRECISION", raising=False)
+    got = chronos2.device_provenance("cpu")
+    assert got == {
+        "device": "cpu",
+        "precision": "fp32",
+        "machine": platform.machine(),
+        "gpu": "",
+    }

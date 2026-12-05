@@ -88,6 +88,114 @@ test = "packages/nowcastfoundation/tests/test_group_attention.py::test_shared_st
 "nowcastfoundation.group_attention:_sdpa" = ["8aad61ff0787dd42", "3cbb9cc6b1dbb7e8"]
 "nowcastfoundation.group_attention:step_runs" = ["", "0a5d0ae7497cfabf"]
 
+# A German unit's row keys name its precision when it is not fp32
+# (chronos2.precision_key); at fp32, on any device, the keys and rows
+# are as they were.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
+parts = { "nowcastfoundation.backends.chronos2:precision_key" = ["", "058d64ba8207fcca"] }
+
+
+# A forecast sizes its passes and chunks to its share of a card it
+# shares with a trainer (GPU_MEM_MB); without one, to the card as
+# before: every forecast and step as it was. One entry a part, as
+# stages reach different ones.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.backends.chronos2:device_memory" = ["8ed28c1189368826", "51ae5ab419319015"] }
+
+
+# A trainer plans in the whole card unless TRAINER_GPU_MB keeps it
+# to less, where scoring shares its card: without it the same
+# budget, steps and checkpoints.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:TRAINER_GPU_ENV" = ["", "70fc8f29298494f5"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:memory_rule" = ["8f6ee073ae6260cb", "fd026ce91f81cf41"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:trainer_card" = ["", "b38db535b2e05d4d"] }
+
+
+# A forecast sizes its passes and chunks to its share of a card it
+# shares with a trainer (GPU_MEM_MB); without one, to the card as
+# before: every forecast and step as it was. One entry a part, as
+# stages reach different ones.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.group_attention:chunk_elements" = ["28ef00ac19f1dbf5", "f10c9b45ff705d86"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.group_attention:series_chunk" = ["ec666c52d4d33ca7", "e3a4f0269f098071"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:CONTEXT_BYTES" = ["", "203a37164fc99dc3"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:SHARE_ENV" = ["", "e1796e1ad52c273a"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:cuda_room" = ["", "51e39a0d5ed1c785"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:share_bytes" = ["", "5158eef4f7f61e2c"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:within_share" = ["", "7f1b454e3d39854b"] }
+
+
+# A German unit's row keys name its precision when it is not fp32
+# (chronos2.precision_key); at fp32, on any device, the keys and rows
+# are as they were.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
+parts = { "nowcastgermany.checkpoint:germany_unit" = ["4c5b825497775736", "a6a040b2d0e1ca15"] }
+
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
+parts = { "nowcastgermany.checkpoint:unit_precision_key" = ["", "a3123d8afaa33121"] }
+
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
+parts = { "nowcastgermany.checkpoint:unit_keys" = ["3cb699b28e4aed52", "7f0fc8e453c57692"] }
+
+
+# Validation-loss shards record their device, as provenance: the keys
+# and losses are as they were.
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:_gathered" = ["d1df50c668d19fa5", "191daac448dcbd29"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:base_gather" = ["ce9d636633f2ac72", "a9aa2537016acff2"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:base_shard" = ["c90dcc742abe7ac4", "aacc6883b6d8239d"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_gather" = ["e724a85f0d3b7b47", "357e8d3749ece6f2"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_shard" = ["35ebdbf9cfba9a4e", "986cbd135c986c9e"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_precision_not_its_device"
+parts = { "workflow/scripts/evaluate_offloaded.py:shard_devices" = ["", "ae6d240eab1221d2"] }
+
 # The trainer's validation-round loss code renamed from held-out to
 # validation (identifiers and log text): the steps trained, the
 # checkpoints and every loss are as they were.

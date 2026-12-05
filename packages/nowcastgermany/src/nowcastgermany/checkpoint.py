@@ -430,6 +430,20 @@ def record_precision(root: Path) -> None:
     tmp.rename(out)
 
 
+def unit_precision_key() -> str:
+    """Return the precision part of a unit's row keys (`unit_keys`).
+
+    `chronos2.precision_key` on the unit's device (`DEVICE`): "" at fp32
+    on any device, so rows forecast on a GPU at fp32 are the CPU's rows.
+    """
+    from nowcastfoundation.backends.chronos2 import (
+        precision_key,
+        torch_device,
+    )
+
+    return precision_key(torch_device())
+
+
 def unit_precision(root: Path) -> str:
     """Return the precision a unit forecast in, fp32 if it records none."""
     path = Path(root) / PRECISION_FILE
@@ -574,12 +588,15 @@ cut-off are the sample quantiles of all nowcast draws, not one draw per
 level."""
 
 
-def unit_keys(models: Sequence[str], tasks: str) -> dict[str, str]:
+def unit_keys(
+    models: Sequence[str], tasks: str, precision: str = ""
+) -> dict[str, str]:
     """Return the key each model's rows of a unit are written with.
 
     The task store's name (`german_tasks_dir`), the model's code key
-    (`model_key`) where it has one, and the model's revision, if it has
-    one (`MODEL_REVISIONS`).
+    (`model_key`) where it has one, the model's revision, if it has
+    one (`MODEL_REVISIONS`), and the precision the unit forecasts in
+    (`chronos2.precision_key`), "" at fp32, which adds nothing.
     """
     out = {}
     for m in models:
@@ -587,6 +604,8 @@ def unit_keys(models: Sequence[str], tasks: str) -> dict[str, str]:
         key = f"{tasks}-{code}" if code else tasks
         if m in MODEL_REVISIONS:
             key = f"{key}-r{MODEL_REVISIONS[m]}"
+        if precision:
+            key = f"{key}-{precision}"
         out[m] = key
     return out
 
@@ -785,7 +804,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     # reference's do not depend on a checkpoint, so each model's are also
     # keyed on its own code and the German config (`model_key`), and a
     # change redoes that model's rows alone.
-    want = unit_keys(models, tasks_dir.name)
+    want = unit_keys(models, tasks_dir.name, unit_precision_key())
     have = written(root)
     groups: dict[tuple[str, ...], list[str]] = {}
     for d in dates:

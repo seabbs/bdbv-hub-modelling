@@ -267,3 +267,66 @@ def test_a_scored_step_0_s_shards_are_empty(tmp_path, fake):
     mod.main(["base", str(first), "--device", "cpu", *shard])
     assert mod.read_shards([out])[0]["entries"] == {}
     assert calls["loads"] == 0
+
+
+def test_a_pass_records_the_devices_its_shards_ran_on():
+    mod = runner()
+    assert mod.shard_devices(
+        [{"device": "cuda"}, {"device": "cuda"}], "cpu"
+    ) == ("cuda")
+    assert mod.shard_devices([{"device": "cuda"}, {}], "cpu") == "cpu+cuda"
+    assert mod.shard_devices([{}], "cpu") == "cpu"
+
+
+def _main_base_key(mod, train, device):
+    """Step 0's key as CPU caches were made with it."""
+    import hashlib
+
+    from nowcastfoundation.backends.chronos2 import inference_precision
+
+    request = json.loads(
+        (train / "evals/step-0000000/request.json").read_text()
+    )
+    key = {
+        "model": mod.fe.CHRONOS_MODEL,
+        "revision": mod.fe.CHRONOS_REVISION,
+        "held_out": json.loads((train / mod.fs.VALIDATION_SET_KEY).read_text()),
+        "request": {k: v for k, v in request.items() if k != "step"},
+        "evaluator": hashlib.sha256(
+            Path(mod.fe.__file__).read_bytes()
+        ).hexdigest(),
+        "precision": inference_precision(device),
+    }
+    text = json.dumps(key, sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def test_step_0_s_cache_key_names_its_precision_not_its_device(
+    tmp_path, monkeypatch
+):
+    # The CPU's keys stay as they were; a GPU at fp32 shares them, and a
+    # step 0 scored at a reduced precision (MPS's bf16 by default) is
+    # kept apart.
+    mod = runner()
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
+    monkeypatch.delenv("PRECISION", raising=False)
+    cpu = mod.base_key(train, "cpu")
+    assert cpu == _main_base_key(mod, train, "cpu")
+    assert mod.base_key(train, "mps") != cpu
+    monkeypatch.setenv("PRECISION", "fp32")
+    assert mod.base_key(train, "mps") == cpu
+    assert mod.base_key(train, "cuda") == cpu
+
+
+def test_a_shard_records_its_device(tmp_path, fake):
+    mod, _calls = fake
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    (train / "evals" / "step-0000000.json").write_text('{"held_out_loss": 1}')
+    first = checkpoint_at(train, 250, 200)
+    out = tmp_path / "shard.pkl"
+    shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
+    mod.main(["base", str(first), "--device", "cpu", *shard])
+    assert mod.read_shards([out])[0]["device"] == "cpu"

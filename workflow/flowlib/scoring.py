@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import os
 import shlex
+import sys
 import tempfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from functools import cache
 from pathlib import Path
 from typing import Any
 
-from flowlib import compute, forecast, machine, notify, releases
+from flowlib import compute, forecast, gpushare, machine, notify, releases
 from flowlib.training import Training
 from nowcastutils import codekey
 
@@ -321,11 +322,18 @@ class Scoring:
             int(local.get("VALIDATION_SHARDS") or validation["shards"]),
             int(validation["outbreaks"]),
         )
-        # A checkpoint's scoring takes a GPU no run trains on, if any.
+        # A checkpoint's scoring takes a GPU no run trains on, if any;
+        # else, on one machine, a share of a trainer's card where it has
+        # room (flowlib.gpushare), or on Slurm a GPU kept for it.
         gpus = self._gpus()
         training = len(training.still_training()) if gpus else 0
+        self.gpu_share = self._share() if gpus <= training else None
+        kept = self._kept()
         self.checkpoint_forecast = compute.scoring_forecast(
-            self.forecast, gpus, training
+            self.forecast,
+            gpus,
+            0 if kept else training,
+            self.gpu_share.scorer_mb if self.gpu_share else 0,
         )
         # The German units take `score.device`, the CPU, where their
         # workers beat a small GPU; unset, the checkpoint scoring device.
@@ -334,14 +342,50 @@ class Scoring:
         )
 
     def _gpus(self) -> int:
-        """Return this machine's CUDA GPUs.
+        """Return the CUDA GPUs the run's scoring may take.
 
-        None where jobs may run elsewhere (`COMPUTE` other than single),
-        whose GPUs this machine cannot count.
+        This machine's under `COMPUTE=single`; a Slurm run's share
+        (`compute.slurm_gpus`); else none, where jobs run on machines
+        whose GPUs this one cannot count.
         """
-        if compute.mode(self.local) != "single":
+        got = compute.mode(self.local)
+        if got == "slurm":
+            return compute.slurm_gpus(self.local)[0]
+        if got != "single":
             return 0
         return len(machine.gpu_ids(self.local))
+
+    def _kept(self) -> int:
+        """Return a Slurm run's GPUs kept for scoring (0 elsewhere)."""
+        if compute.mode(self.local) != "slurm":
+            return 0
+        return compute.slurm_gpus(self.local)[1]
+
+    def _share(self) -> gpushare.Share | None:
+        """Return how a trainer's card is shared with scoring, or None.
+
+        Only under `COMPUTE=single` (flowlib.gpushare), from this
+        machine's settings, its card and the trainers' steps under ROOT.
+        Said once in the run's log.
+        """
+        if compute.mode(self.local) != "single":
+            return None
+        given = gpushare.settings(self.local)
+        if not given.enabled:
+            return None
+        card = machine.gpu_card_mb(self.local)
+        rows = gpushare.trainer_rows(self.local.get("ROOT"))
+        got = gpushare.plan(given, card, rows, gpushare.scorer_mb(given))
+        print(gpushare.explain(got, given, card), file=sys.stderr)
+        return got
+
+    def trainer_gpu_mb(self) -> int:
+        """Return the card memory (MB) a trainer plans in, 0 for all of it.
+
+        `gpushare.Share.trainer_mb` where scoring shares its card; the
+        trainer's `gpu_mem_mb` claim and its `TRAINER_GPU_MB`.
+        """
+        return self.gpu_share.trainer_mb if self.gpu_share else 0
 
     def checkpoint_labels(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the checkpoints to score, less `score.skip`."""
@@ -468,9 +512,15 @@ class Scoring:
         """
         env = machine.torch_env(self.local, threads, fc.device)
         env["JAX_PLATFORMS"] = forecast.JAX_PLATFORM[fc.device]
+        if fc.shared:
+            env[forecast.SHARE_ENV] = str(fc.gpu_mem_mb)
         env["BASELINENOWCAST_CACHE"] = f"{self.cache}/{NOWCAST_CACHE}"
         env["CHRONOS_QUANTILE_CACHE"] = f"{self.cache}/{QUANTILE_CACHE}"
-        claim = f"{machine.CLAIM} " if fc.gpu else ""
+        claim = ""
+        if fc.gpu:
+            claim = f"{machine.CLAIM} "
+        elif fc.shared:
+            claim = f"{machine.CLAIM} {machine.SHARE_FLAG} "
         launch = machine.launch_prefix(
             self.local, threads, mem_mb=int(getattr(resources, "mem_mb", 0))
         )

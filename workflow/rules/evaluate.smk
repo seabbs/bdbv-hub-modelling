@@ -2,8 +2,9 @@
 # score step 0 and each checkpoint, in the `evaluate` group
 # (WORKER_GROUPS places it). With the 7-day check and the validation
 # forecasts, each runs on the checkpoint scoring device
-# (`compute.scoring_forecast`): the CPU while a run trains, a whole GPU
-# once none does, right after the hand-offs and the next segment's
+# (`compute.scoring_forecast`): a share of the trainer's card where it
+# has room (flowlib.gpushare), else the CPU, while a run trains; a whole
+# GPU once none does, right after the hand-offs and the next segment's
 # batches (`Scoring.evaluation_priority`). It never pauses training, and
 # no release or check waits for it. Each validation-loss pass (step 0, a
 # checkpoint) runs as `score.eval_shards` jobs on a forecasting job's
@@ -43,6 +44,8 @@ rule evaluate_base_shard:
             cluster=cluster_rule("evaluate_base_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -122,6 +125,8 @@ rule evaluate_checkpoint_shard:
             cluster=cluster_rule("evaluate_checkpoint_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -201,6 +206,8 @@ rule seven_day_check:
             cluster=cluster_rule("seven_day_check"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -244,6 +251,8 @@ rule validation_forecasts:
             cluster=cluster_rule("validation_forecasts"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -285,6 +294,8 @@ rule validation_forecasts_base:
             cluster=cluster_rule("validation_forecasts_base"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -385,6 +396,8 @@ rule validation_synthetic_base_shard:
             cluster=cluster_rule("validation_synthetic_base_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
@@ -460,6 +473,8 @@ rule validation_synthetic_shard:
             cluster=cluster_rule("validation_synthetic_shard"),
         ),
         gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:

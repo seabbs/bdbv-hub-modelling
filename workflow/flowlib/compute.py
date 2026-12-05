@@ -68,12 +68,16 @@ batch's for each simulation slot (`machine.other_mem`). Where the
 executor brings its own resources (Slurm, or a profile of its own) no
 pool is set and the claim changes nothing.
 
-Training has the GPU. A checkpoint's validation-loss evaluation and 7-day
-check run on the forecasting device while every GPU has a run to train,
-and on a GPU of its own, the whole GPU, once one has none
-(`scoring_forecast`): another GPU of the machine, or its only GPU when
-no segment of any run is left to train. Each run re-plans this, so the
-tick after a run's last segment moves them to the GPU. The German units
+Training has the GPU. A checkpoint's validation-loss evaluation and
+7-day check run on a GPU of its own, the whole GPU, once one has no run to
+train (`scoring_forecast`): another GPU of the machine, or its only GPU
+when no segment of any run is left to train. While every GPU has a run
+to train they share a trainer's card where it has room for both
+(flowlib.gpushare: one machine, `GPU_SHARE`), else run on the
+forecasting device. On Slurm a run's GPUs are whole: one of them is kept
+for the scoring with `HPC_SHARE=large` (`slurm_gpus`), and with one GPU
+the scoring runs on the CPU while a run trains. Each run re-plans this,
+so the tick after a run's last segment moves them to the GPU. The German units
 run on the config's `score.device` (`germany_forecast`), the CPU, where
 their worker processes beat an 8 GB GPU; unset, they follow the
 evaluation. The BDBV check's forecasts stay on the forecasting device:
@@ -181,7 +185,10 @@ a segment still to train reads it (`NEXT_BATCH_PRIORITY`)."""
 
 
 def scoring_forecast(
-    default: forecast.Forecast, gpus: int, training: int
+    default: forecast.Forecast,
+    gpus: int,
+    training: int,
+    share_mb: int = 0,
 ) -> forecast.Forecast:
     """Return the device and threads of a checkpoint's scoring.
 
@@ -190,18 +197,25 @@ def scoring_forecast(
     default : Forecast
         The forecasting device and threads (`forecast` in the config).
     gpus : int
-        This machine's CUDA GPUs (`machine.gpu_ids`).
+        The CUDA GPUs the run's jobs may take (`machine.gpu_ids`, or a
+        Slurm run's share, `slurm_gpus`).
     training : int
         The runs with a segment left to train (`Training.still_training`).
+    share_mb : int
+        The GPU memory (MB) a scoring job may hold on a trainer's card
+        (`gpushare.Share.scorer_mb`), 0 where cards are not shared.
 
     Returns
     -------
     Forecast
-        A whole CUDA GPU when the machine has more GPUs than runs to
-        train, else `default`.
+        A whole CUDA GPU when there are more GPUs than runs to train;
+        else, with `share_mb`, CUDA on a trainer's card with that share
+        when the forecasting device is the CPU; else `default`.
     """
     if gpus > training:
         return dataclasses.replace(default, device="cuda")
+    if share_mb and gpus and default.device == "cpu":
+        return dataclasses.replace(default, device="cuda", gpu_mem_mb=share_mb)
     return default
 
 
@@ -225,7 +239,7 @@ def germany_forecast(
     """
     if device is None:
         return scoring
-    return dataclasses.replace(scoring, device=device)
+    return scoring.on(device)
 
 
 def newest_first(base: float) -> Callable[[Any], float]:
@@ -262,6 +276,12 @@ MACHINE_KEYS = frozenset(
         "DEVICE",
         "TRAINER_CORES",
         "GPUS",
+        "GPU_SHARE",
+        "GPU_SCORERS",
+        "GPU_SCORER_MB",
+        "GPU_SCORER_SERIES",
+        "GPU_SHARE_SLOWDOWN",
+        "GPU_CARD_MB",
         "CHECKPOINT_ABOVE",
         "TARGETS",
         "SCHEDULE_TARGETS",
@@ -638,12 +658,15 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     most that many cores (each claims its threads of `cluster_cores`) and
     GPUs at once, at normal priority unless `SLURM_NICE` sets a `--nice`,
     and at most `SLURM_JOBS` jobs in flight if set (else the profile's).
+    The trainers take at most `train_gpus` of the GPUs, the rest kept for
+    the scoring (`slurm_gpus`).
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
     nice = cfg.get("SLURM_NICE")
     jobs = cfg.get("SLURM_JOBS")
     cores, gpus = share(cfg)
+    kept = slurm_gpus(cfg)[1]
     return [
         *(["--jobs", str(int(jobs))] if jobs else []),
         "--default-resources",
@@ -654,12 +677,35 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
         "--resources",
         f"cluster_cores={cores}",
         f"gpu={gpus}",
+        f"train_gpus={gpus - kept}",
         *(["--slurm-partition-config", partitions] if partitions else []),
     ]
 
 
 NODE_CORES = 64
 """A CPU node's cores when the partitions file does not say."""
+
+
+def slurm_gpus(cfg: Mapping[str, str]) -> tuple[int, int]:
+    """Return a Slurm run's GPUs, and those of them kept for scoring.
+
+    Its GPUs are its share's (`share`). Its trainers and its scoring take
+    them whole, by the same `gpu` gres; two Slurm jobs never share a GPU.
+    `SLURM_SCORE_GPUS` of them are kept for the scoring, which then runs
+    on CUDA, and the trainers take the rest (`train_gpus`); unset, one
+    where the share has two or more (`HPC_SHARE` large), else none, so
+    the trainer has the one GPU while a run trains and the scoring runs
+    on the CPU (`scoring_forecast`).
+    """
+    gpus = share(cfg)[1]
+    given = cfg.get("SLURM_SCORE_GPUS")
+    kept = int(given) if given else int(gpus >= 2)
+    if not 0 <= kept < max(gpus, 1):
+        raise ValueError(
+            f"SLURM_SCORE_GPUS={kept}: at least 0 and below the run's"
+            f" {gpus} GPUs, so a trainer keeps one"
+        )
+    return gpus, kept
 
 
 def node_cores(partitions: str | Path | None) -> int:
@@ -698,7 +744,8 @@ def share(cfg: Mapping[str, str]) -> tuple[int, int]:
 
     `HPC_SHARE` normal (the default): one CPU node's cores (`node_cores`)
     and one GPU, so runs train one after another; large: two nodes' cores
-    and two GPUs. `MAX_CORES` and `MAX_GPUS` set them outright.
+    and two GPUs, one kept for scoring (`slurm_gpus`). `MAX_CORES` and
+    `MAX_GPUS` set them outright.
     """
     name = cfg.get("HPC_SHARE") or "normal"
     if name not in SHARES:

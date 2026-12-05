@@ -27,8 +27,10 @@ __all__ = [
     "apply_threads",
     "check_cuda",
     "chronos_batch",
+    "device_provenance",
     "grad_scaler",
     "inference_precision",
+    "precision_key",
     "torch_device",
     "training_autocast",
     "training_precision",
@@ -122,6 +124,45 @@ def inference_precision(device: str, precision: str | None = None) -> str:
         major, _ = torch.cuda.get_device_capability(device)
         return "bf16" if major >= 8 else "fp16"
     return "bf16" if kind == "mps" else "fp32"
+
+
+def device_provenance(device: str) -> dict[str, str]:
+    """Return what a forecast on `device` ran on, to record beside it.
+
+    The device's kind (cpu, cuda, mps), its precision
+    (`inference_precision`), the machine type and, on CUDA, the GPU's
+    name ("" elsewhere), recorded beside scores and in logs. Forecasts
+    on two devices at one precision differ only at float rounding, so
+    score keys hold the precision alone (`precision_key`).
+    """
+    import platform
+
+    kind = device.split(":")[0]
+    gpu = ""
+    if kind == "cuda":
+        import torch
+
+        gpu = torch.cuda.get_device_name(device)
+    return {
+        "device": kind,
+        "precision": inference_precision(device),
+        "machine": platform.machine(),
+        "gpu": gpu,
+    }
+
+
+def precision_key(device: str) -> str:
+    """Return the part of a score's key that names its precision.
+
+    "" at fp32 on any device, so a GPU's fp32 scores share the CPU's
+    keys, as an Apple CPU's share an x86 CPU's: at one precision they
+    differ only at float rounding. Else the reduced precision
+    (`inference_precision`: `fp16`, `bf16`), so those scores never stand
+    in for fp32 ones. The device is provenance (`device_provenance`),
+    never a key.
+    """
+    precision = inference_precision(device)
+    return "" if precision == "fp32" else precision
 
 
 def autocast(device: str, precision: str | None = None) -> Any:
@@ -293,15 +334,16 @@ def device_memory() -> tuple[int, int] | None:
     """Return the CUDA device's free and total bytes, or None off CUDA.
 
     Free counts what PyTorch caches but does not use, as a pass can take
-    it.
+    it; within the job's share of a card it shares with a trainer
+    (`memory.cuda_room`).
     """
     import torch
 
+    from nowcastfoundation import memory as gpu_memory
+
     if not torch.cuda.is_available():
         return None
-    free, total = torch.cuda.mem_get_info()
-    cached = torch.cuda.memory_reserved() - torch.cuda.memory_allocated()
-    return free + cached, total
+    return gpu_memory.cuda_room(None)
 
 
 def pass_budget(device: str) -> tuple[int | None, int | None]:

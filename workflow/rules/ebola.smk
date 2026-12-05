@@ -73,6 +73,8 @@ rule ebola_run_forecast_shard:
             cluster=cluster_rule("ebola_run_forecast_shard"),
         ),
         gpu=GERMANY_FORECAST.gpu,
+        gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
+        gpu_scorers=GERMANY_FORECAST.gpu_scorers,
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,

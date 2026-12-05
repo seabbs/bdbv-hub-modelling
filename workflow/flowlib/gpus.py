@@ -13,7 +13,11 @@ Where the executor assigns the GPUs (`assigned`: inside a Slurm job, or
 any `COMPUTE` but single and ssh), it runs the job as it is, on the GPUs
 the executor gave it.
 
-    python3 workflow/flowlib/gpus.py [KEY=VALUE ...] COMMAND [ARG ...]
+A scoring job sharing a trainer's card (`--share`, flowlib.gpushare)
+takes none of those locks but one of a card's `GPU_SCORERS` share slots
+(`share_take`), so at most that many share a card, beside its trainer.
+
+    python3 workflow/flowlib/gpus.py [--share] [KEY=VALUE ...] COMMAND [ARG ...]
 """
 
 from __future__ import annotations
@@ -73,10 +77,41 @@ def take(ids: Sequence[str], folder: Path) -> tuple[str, int] | None:
     return None
 
 
-def claim(ids: Sequence[str], folder: Path) -> tuple[str, int]:
-    """Return a free GPU of `ids` and its held lock, waiting for one."""
+def share_take(
+    ids: Sequence[str], folder: Path, slots: int
+) -> tuple[str, int] | None:
+    """Return a GPU of `ids` with a free share slot and its lock, or None.
+
+    Each card has `slots` share slots (`gpu-<id>-share-<k>.lock`), apart
+    from its own lock, which its trainer holds.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    for k in range(slots):
+        for gpu in ids:
+            path = folder / f"gpu-{gpu}-share-{k}.lock"
+            fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                continue
+            return gpu, fd
+    return None
+
+
+def claim(ids: Sequence[str], folder: Path, slots: int = 0) -> tuple[str, int]:
+    """Return a free GPU of `ids` and its held lock, waiting for one.
+
+    With `slots`, a share slot of a card (`share_take`) instead.
+    """
     said = False
-    while (got := take(ids, folder)) is None:
+
+    def attempt() -> tuple[str, int] | None:
+        if slots:
+            return share_take(ids, folder, slots)
+        return take(ids, folder)
+
+    while (got := attempt()) is None:
         if not said:
             print(
                 f"every GPU ({','.join(ids)}) is held: waiting", file=sys.stderr
@@ -88,12 +123,17 @@ def claim(ids: Sequence[str], folder: Path) -> tuple[str, int]:
 
 def main(argv: Sequence[str]) -> None:
     """Claim a GPU, if this machine has CUDA, and run `argv` as `env` does."""
+    argv = list(argv)
+    shared = bool(argv) and argv[0] == machine.SHARE_FLAG
+    if shared:
+        argv = argv[1:]
     if not argv:
-        sys.exit("usage: gpus.py [KEY=VALUE ...] COMMAND [ARG ...]")
+        sys.exit("usage: gpus.py [--share] [KEY=VALUE ...] COMMAND [ARG ...]")
     cfg = localconfig.read()
     ids = [] if assigned(cfg) else machine.gpu_ids(cfg)
     if ids:
-        gpu, fd = claim(ids, claims_dir())
+        slots = int(cfg.get("GPU_SCORERS") or 1) if shared else 0
+        gpu, fd = claim(ids, claims_dir(), slots)
         # The job's processes inherit the lock and hold it until they exit.
         os.set_inheritable(fd, True)
         os.environ["CUDA_VISIBLE_DEVICES"] = gpu

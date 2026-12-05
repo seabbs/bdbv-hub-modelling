@@ -279,6 +279,11 @@ checkpoint_shards = SCORING.checkpoint_shards
 FORECAST = SCORING.forecast
 CHECKPOINT_FORECAST = SCORING.checkpoint_forecast
 GERMANY_FORECAST = SCORING.germany_forecast
+# The card memory (MB) a trainer plans in where scoring shares its card
+# (flowlib.gpushare), 0 for all of it: its `gpu_mem_mb` claim and its
+# TRAINER_GPU_MB.
+TRAINER_GPU_MB = SCORING.trainer_gpu_mb()
+TRAINER_GPU_ENV = f"TRAINER_GPU_MB={TRAINER_GPU_MB} " if TRAINER_GPU_MB else ""
 GERMANY_UNIT = scoring.GERMANY_UNIT
 EVALUATE = scoring.EVALUATE
 newest_first = compute.newest_first

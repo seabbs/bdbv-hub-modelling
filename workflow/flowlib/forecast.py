@@ -8,8 +8,11 @@ in config/local.env. No rule or script picks a device itself: each
 forecasting rule puts `Forecast.env` before its command and asks for
 `Forecast.gpu` of the `gpu` resource.
 
-Jobs never share a GPU: with `device: cuda` a forecasting job takes a
-whole `gpu` slot, as the trainer does, so it waits for a free GPU.
+With `device: cuda` a forecasting job takes a whole `gpu` slot, as the
+trainer does, so it waits for a free GPU. The one exception is a
+checkpoint's scoring sharing a trainer's card (flowlib.gpushare): it
+takes no `gpu` slot but `gpu_mem_mb` of the card's memory and one
+`gpu_scorers` slot.
 """
 
 from __future__ import annotations
@@ -30,6 +33,10 @@ without CUDA, as JAX starts every platform listed. JAX has no MPS backend.
 """
 
 
+SHARE_ENV = "GPU_MEM_MB"
+"""The GPU memory (MB) a job sharing a trainer's card holds
+(`nowcastfoundation.memory.SHARE_ENV`)."""
+
 THREAD_VARS = (
     "TORCH_THREADS",
     "OMP_NUM_THREADS",
@@ -44,30 +51,56 @@ EIGEN = "--xla_cpu_multi_thread_eigen=false"
 
 @dataclasses.dataclass(frozen=True)
 class Forecast:
-    """A forecasting job's device and CPU threads."""
+    """A forecasting job's device and CPU threads.
+
+    `gpu_mem_mb`, above 0 only on CUDA, is the share of a trainer's card
+    the job holds (flowlib.gpushare); 0 for a GPU of its own.
+    """
 
     device: str
     threads: int
+    gpu_mem_mb: int = 0
 
     def __post_init__(self) -> None:
-        """Refuse a device or thread count not allowed."""
+        """Refuse a device, thread count or share not allowed."""
         if self.device not in DEVICES:
             raise ValueError(
                 f"forecast device {self.device!r} is not one of {DEVICES}"
             )
         if self.threads < 1:
             raise ValueError(f"forecast threads {self.threads} is below 1")
+        if self.gpu_mem_mb and self.device != "cuda":
+            raise ValueError("only a cuda forecast shares a GPU")
+
+    @property
+    def shared(self) -> bool:
+        """Whether the job shares a trainer's card."""
+        return self.gpu_mem_mb > 0
 
     @property
     def gpu(self) -> int:
-        """Return the `gpu` resource a job takes: a whole GPU for CUDA."""
-        return int(self.device == "cuda")
+        """Return the `gpu` resource a job takes: a whole GPU for CUDA.
+
+        None for a job sharing a trainer's card (`shared`).
+        """
+        return int(self.device == "cuda" and not self.shared)
+
+    @property
+    def gpu_scorers(self) -> int:
+        """Return the `gpu_scorers` slots a job takes: one when `shared`."""
+        return int(self.shared)
+
+    def on(self, device: str) -> Forecast:
+        """Return this forecast on `device`, sharing a card only on CUDA."""
+        mem = self.gpu_mem_mb if device == "cuda" else 0
+        return dataclasses.replace(self, device=device, gpu_mem_mb=mem)
 
     def variables(self) -> dict[str, str]:
         """Return the environment a forecasting job runs with.
 
         `DEVICE` for torch (Chronos-2), `JAX_PLATFORMS` for JAX (the
-        renewal and walk models; for cuda, JAX's own choice), the thread
+        renewal and walk models; for cuda, JAX's own choice), the share
+        of a trainer's card (`SHARE_ENV`) where it has one, the thread
         counts torch and BLAS read, and a single-threaded XLA Eigen pool,
         kept beside flags already set.
         """
@@ -76,6 +109,8 @@ class Forecast:
             "JAX_PLATFORMS": JAX_PLATFORM[self.device],
         }
         env |= dict.fromkeys(THREAD_VARS, str(self.threads))
+        if self.shared:
+            env[SHARE_ENV] = str(self.gpu_mem_mb)
         flags = os.environ.get("XLA_FLAGS", "").split()
         if EIGEN not in flags:
             flags.append(EIGEN)
