@@ -307,8 +307,7 @@ rule hub_data:
     shell:
         # The history over git and the files from GitHub's raw URLs, with
         # no API read (nowcastbdbv.data.tidy.fetch_hub_data): no token.
-        "uv run bdbvhub data --raw {params.out}/raw --out {params.out} "
-        "> {log} 2>&1"
+        "uv run bdbvhub data --raw {params.out}/raw --out {params.out} > {log} 2>&1"
 
 
 rule delay_reference:
