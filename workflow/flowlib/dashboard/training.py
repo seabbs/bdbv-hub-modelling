@@ -260,7 +260,7 @@ def views_summary(folder: Path | str) -> dict[str, int] | None:
 
     From `train/views.csv`, which the trainer writes for each system over
     the block limit (`finetune.stream.record_views`): how many systems
-    were cut, how many of them are held out, the blocks they became and
+    were cut, how many of them are validation, the blocks they became and
     the largest series counts before and after.
     """
     path = Path(folder) / "train" / "views.csv"
@@ -276,7 +276,7 @@ def views_summary(folder: Path | str) -> dict[str, int] | None:
     after = max(int(r["series_after"]) for r in rows)
     return {
         "systems_over_limit": len(systems),
-        "held_out": held,
+        "validation": held,
         "blocks": len(rows),
         "largest_series_before": before,
         "largest_series_after": after,
@@ -303,7 +303,7 @@ def sims_at(
 def history(run: Run) -> list:
     """Return a run's logged history (`train/history.json`), if any.
 
-    An offloaded run's held-out losses are merged in by step from
+    An offloaded run's validation losses are merged in by step from
     `train/evals/step-<k>.json` (`flowlib.evaluations.merged_history`).
     """
     if run.folder is None:
@@ -315,7 +315,7 @@ def history(run: Run) -> list:
 
 
 PARTS = ("nowcast", "forecast")
-"""The parts of held-out loss: the steps to each block's cut-off and
+"""The parts of validation loss: the steps to each block's cut-off and
 those after it."""
 
 
@@ -337,7 +337,7 @@ def loss_run(
     """Return one run's loss plot data, against simulations trained.
 
     Training losses from the history, else the log rows. Validation is
-    the full held-out set at step 0 (the history's, or a checkpoint's
+    the full validation set at step 0 (the history's, or a checkpoint's
     start loss) and at each checkpoint: its loss, nowcast and forecast
     parts and losses by layout and level. No subset or step snapshot is
     read. `sims` gives the simulations trained by a step (`sims_at`);
@@ -345,8 +345,8 @@ def loss_run(
     references (`full0`, `src0`) of the run that stands for base
     Chronos-2, or None for the run's own.
 
-    A checkpoint with no joined held-out loss yet has its finished
-    shards' (`partial.heldout`, of `shards`) in `ck_partial`: its loss
+    A checkpoint with no joined validation loss yet has its finished
+    shards' (`partial.validation_loss`, of `shards`) in `ck_partial`: its loss
     and parts over the blocks they scored, step 0's over the same
     blocks (`start`, or None) and the share done (`label`).
     """
@@ -402,7 +402,9 @@ def loss_run(
     def partial_point(nm: str, s: Mapping[str, Any]) -> dict | None:
         if s.get("held_out_loss") or run.folder is None:
             return None
-        got = partial.heldout(Path(run.folder) / "train", nm, shards or 0)
+        got = partial.validation_loss(
+            Path(run.folder) / "train", nm, shards or 0
+        )
         if got is None:
             return None
         return {

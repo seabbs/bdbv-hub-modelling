@@ -1,5 +1,5 @@
 // Validation forecasts: a run's checkpoints' (and base Chronos-2's)
-// forecasts of a sample of its held-out blocks against the truth, one
+// forecasts of a sample of its validation blocks against the truth, one
 // block and row at a time, as the German nowcasts are shown. The index
 // and each block come from the server (validation/<run>/index.json and
 // validation/<run>/<block>.json), relative to the page.

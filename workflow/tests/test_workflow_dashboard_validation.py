@@ -1,7 +1,7 @@
 """Validation forecasts: planned with fine-tuning, shown on the dashboard.
 
 Each checkpoint's and base Chronos-2's forecasts of a sample of the
-run's held-out (validation) blocks (`rule validation_forecasts`), at the
+run's validation blocks (`rule validation_forecasts`), at the
 lowest priority on the checkpoint scoring device, which the loss section
 sets against the truth.
 """

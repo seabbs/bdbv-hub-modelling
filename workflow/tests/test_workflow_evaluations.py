@@ -121,7 +121,10 @@ def test_the_check_alerts_only_when_zero_shot_is_not_beaten(tmp_path):
     text, line = evaluations.check_report(
         where, "finetuned", 800, [100, 800, 1600]
     )
-    assert text == "finetuned n800 beats zero-shot: validation loss 0.3000 vs 0.4000"
+    assert (
+        text
+        == "finetuned n800 beats zero-shot: validation loss 0.3000 vs 0.4000"
+    )
     assert line == text
     losses = {"held_out_loss": 0.5, "held_out_loss_start": 0.4}
     write(where / "held-out.json", losses)

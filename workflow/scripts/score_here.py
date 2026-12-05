@@ -1,7 +1,7 @@
 """Score a host's scoring shards on this machine (flowlib.scorehere).
 
     python3 workflow/scripts/score_here.py run --host NAME [--run RUN]
-        [--what heldout,germany,ebola,validation] [--checkpoints 100,200]
+        [--what loss,germany,ebola,validation] [--checkpoints 100,200]
         [--variant V] [--jobs N] [--until HH:MM | --overnight] [--awake]
     python3 workflow/scripts/score_here.py status --host NAME [...]
     python3 workflow/scripts/score_here.py stop --host NAME

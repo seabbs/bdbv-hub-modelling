@@ -4,8 +4,8 @@ Rule `run_progress` (rules/evaluate.smk) writes three tables of one run
 from its own files, read as they stand, so a run still training shows the
 checkpoints it has saved:
 
-- `loss_rows`: the trainer's training loss by step, the held-out loss by
-  source at each evaluated step, the held-out loss by level at the start
+- `loss_rows`: the trainer's training loss by step, the validation loss by
+  source at each evaluated step, the validation loss by level at the start
   and at each saved checkpoint, and each checkpoint's step and outbreaks;
 - `seven_day_rows`: each checkpoint's 7-day check (rule
   `seven_day_check`);

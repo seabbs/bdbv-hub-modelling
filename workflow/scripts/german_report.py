@@ -353,11 +353,11 @@ def chart(
     )
 
 
-def held_out(path: Path | None) -> str:
-    """Return the held-out validation table, if its file has landed."""
+def validation_table(path: Path | None) -> str:
+    """Return the validation loss table, if its file has landed."""
     if path is None or not path.exists():
         return (
-            "<p class=mut>Held-out validation-round loss and coverage: "
+            "<p class=mut>Validation-round loss and coverage: "
             "not landed yet.</p>"
         )
     t = pd.read_csv(path)
@@ -459,7 +459,7 @@ def build(
     folders: Mapping[str, Path],
     out_dir: Path,
     names: Mapping[str, str],
-    heldout: Path | None = None,
+    validation: Path | None = None,
 ) -> Path:
     """Write OUT_DIR/index.html and return its path."""
     s = scores(folders, out_dir, names)
@@ -512,8 +512,8 @@ def build(
         "the source (weekly or daily models), places and date.</p>"
     )
     parts.append(panels)
-    parts.append("<h2>Held-out validation round</h2>")
-    parts.append(held_out(heldout))
+    parts.append("<h2>Validation round</h2>")
+    parts.append(validation_table(validation))
     style = (ROOT / "workflow/flowlib/dashboard/page/style.css").read_text()
     where = ", ".join(sorted({str(f.parent) for f in folders.values()}))
     doc = (
@@ -538,10 +538,10 @@ def main(argv: Sequence[str]) -> None:
     """Build the report from the command line."""
     in_dir, out_dir = Path(argv[0]), Path(argv[1])
     rest = list(argv[2:])
-    heldout = None
-    if "--heldout" in rest:
-        i = rest.index("--heldout")
-        heldout = Path(rest[i + 1])
+    validation = None
+    if "--validation" in rest:
+        i = rest.index("--validation")
+        validation = Path(rest[i + 1])
         del rest[i : i + 2]
     given = {}
     while "--from" in rest:
@@ -551,7 +551,7 @@ def main(argv: Sequence[str]) -> None:
         del rest[i : i + 2]
     names = dict(a.split("=", 1) for a in rest)
     folders = {label: given.get(label, in_dir / label) for label in names}
-    print(build(folders, out_dir, names, heldout))
+    print(build(folders, out_dir, names, validation))
 
 
 if __name__ == "__main__":

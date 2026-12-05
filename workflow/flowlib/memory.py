@@ -58,8 +58,9 @@ CLUSTER_PEAK_MB = {
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts). A segment's
 trainer peaked at 14.8 GB with `PEAK_CUT_WORKERS` cutting workers (n100,
 73 minutes); the real-data trainer is taken as one. A simulation batch
-peaked at 2.7 to 5.4 GB; the scoring, held-out and validation shards
-(`workflow/scripts/evaluate_offloaded.py` among them) near 6 GB each."""
+peaked at 2.7 to 5.4 GB; the scoring, validation-loss and synthetic
+validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
+near 6 GB each."""
 
 PEAK_CUT_WORKERS = 3
 """The cutting workers beside the trainer when it was measured."""

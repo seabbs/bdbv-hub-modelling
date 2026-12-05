@@ -26,16 +26,16 @@ SEVEN_DAY = "seven-day.json"
 STEP = re.compile(
     r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[train\] step (\d+): "
     r"loss ([\d.eE+-]+)"
-    r"(?:, held-out \([^)]*\) "
+    r"(?:, (?:validation|held-out) \([^)]*\) "
     r"(?:([\d.eE+-]+)|left to the evaluator)"
     r"(?: \(nowcast ([\d.eE+-]+), forecast ([\d.eE+-]+)\))?"
     r"(?:, by source ((?:[\w+]+ [\d.eE+-]+(?:, |$))+))?)?"
 )
-"""A logged step of the trainer: time, step and loss, then its held-out
-part if any, which the dashboard does not read (validation is the full
-set at each checkpoint, flowlib.evaluations); an offloaded trainer logs
-none. The bias relations' means and ranges after it are read with
-`BIAS`."""
+"""A logged step of the trainer: time, step and loss, then its validation
+loss if any (`held-out` in older logs), which the dashboard does not read
+(validation is the full set at each checkpoint, flowlib.evaluations); an
+offloaded trainer logs none. The bias relations' means and ranges after
+it are read with `BIAS`."""
 
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) \[\w+\] (.*)$")
 """Any line of the trainer: its time and message."""
@@ -577,7 +577,7 @@ def waiting_batches(folder: Path | str, n: int) -> list[int]:
     until they hold `n` outbreaks, and one spare. A batch here counts its
     outbreaks (`sims/settings-<seed>.csv`); a missing one counts as the
     size of those here (20 if none), so a stopped run can say which
-    batch it waits on. Held-out batches are not counted.
+    batch it waits on. Validation batches are not counted.
     """
     folder = Path(folder)
     try:

@@ -70,7 +70,7 @@ def payload(
     dict
         `rows` as [study, level, source, series, size, hash, value,
         target, metric]: the source is the row's layout when it has one
-        (held-out synthetic scores), else daily or weekly from the model;
+        (validation loss rows), else daily or weekly from the model;
         a row with no target is the 7-day target. Also, by study, the
         `targets`, `metrics`, `levels` and run `variants` (sources), each
         source's base source (`vbase`) and what a study's sources are

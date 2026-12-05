@@ -40,7 +40,7 @@ def test_finetune_plans_no_held_out_job(tmp_path):
     text = out.stdout
     assert "germany_heldout" not in text
     # The German held-out half's flags; the trainer's own validation
-    # round is --held-out-seeds.
+    # round is --validation-seeds.
     assert not re.search(r"--held-?out(?![-\w])", text)
     assert "/held-out/" not in text
     assert f"/r{TEST_ROUND}/" not in text

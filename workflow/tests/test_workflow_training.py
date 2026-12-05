@@ -88,7 +88,7 @@ def test_batches_come_from_local_rounds_only_when_the_run_reads_them(
     )
 
 
-def test_the_held_out_seeds_are_one_range(tmp_path: Path) -> None:
+def test_the_validation_seeds_are_one_range(tmp_path: Path) -> None:
     t = _training(tmp_path)
     seeds = t.held_seeds("x")
     assert t.held_range("x") == f"{seeds[0]} {seeds[-1]}"
@@ -154,7 +154,8 @@ def test_batches_in_next_seeds_go_first(
         t.batch_priority(SimpleNamespace(seed=str(s)))
         for s in (30200, 30201, 30202)
     )
-    # Seeds in the set above the held-out evaluation, earlier seeds first.
+    # Seeds in the set above the validation-loss evaluation, earlier
+    # seeds first.
     assert first > second > compute.NEXT_BATCH_PRIORITY
     assert compute.BATCH_PRIORITY <= later < compute.BATCH_PRIORITY + 1
 
@@ -258,10 +259,10 @@ def test_validation_scores_read_the_validation_round_never_the_test_seeds(
     assert set(test) <= set(t.test_seeds())
 
 
-def test_a_real_run_selects_on_its_own_held_out_dates_alone(
+def test_a_real_run_selects_on_its_own_validation_dates_alone(
     tmp_path: Path,
 ) -> None:
-    # Its held-out loss is the trainer's, on its held-out real dates:
+    # Its validation loss is the trainer's, on its validation dates:
     # never a simulated sidecar, whatever its evaluation setting.
     t = _training(tmp_path, data="real", eval="offload")
     assert t.runs["x"].real

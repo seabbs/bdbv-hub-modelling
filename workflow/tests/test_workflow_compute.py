@@ -375,7 +375,7 @@ def test_only_the_profiles_this_setup_uses_ship():
 
 
 def test_evaluation_is_a_group_a_host_can_place():
-    # Held-out evaluation runs off the trainer's machine, wherever
+    # Validation-loss evaluation runs off the trainer's machine, wherever
     # WORKER_GROUPS puts `evaluate`.
     assert "evaluate" in compute.GROUPS
     for rule in ("evaluate_base", "evaluate_checkpoint"):

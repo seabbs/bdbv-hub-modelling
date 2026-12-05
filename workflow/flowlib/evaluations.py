@@ -1,14 +1,18 @@
-"""Offloaded held-out evaluation: where its results are and who reads them.
+"""Offloaded validation-loss evaluation: its results and their readers.
 
 With `finetune.eval: offload` the trainer saves an adapter snapshot and a
 request at step 0 (`train/evals/step-0000000/`) and writes checkpoints
-without their held-out losses (`finetune-stream`). The `evaluate` rules
+without their validation losses (`finetune-stream`). The `evaluate` rules
 (rules/evaluate.smk, run by workflow/scripts/evaluate_offloaded.py) score
 them: step 0's result is `train/evals/step-0000000.json` and a
 checkpoint's is the sidecar
 `n<N>/held-out.json`, beside its `settings.json`, which is a protected
 output of its segment. Readers take both through `checkpoint_settings`
 and `merged_history`, so a run evaluated either way reads the same.
+
+The validation loss is on the validation round's blocks, never the test
+round. Its files are named `held-out.json`, `held-out-blocks.pkl` and
+`held-out-blocks.json`, and its settings keys `held_out_loss*`.
 """
 
 from __future__ import annotations
@@ -39,7 +43,7 @@ __all__ = [
 
 
 VALIDATION_FILE = "validation-forecasts.json.gz"
-"""A checkpoint's forecasts of a sample of its run's held-out blocks
+"""A checkpoint's forecasts of a sample of its run's validation blocks
 (rule validation_forecasts), beside its settings."""
 
 VALIDATION_BASE = "validation-forecasts-base.json.gz"
@@ -142,7 +146,7 @@ def check_report(
 ) -> tuple[str, str]:
     """Return whether checkpoint n<n> beats zero-shot, as a report and a line.
 
-    On the held-out simulations only: BDBV is the BDBV check's
+    On the validation simulations only: BDBV is the BDBV check's
     (`ft_check_page`).
     The line is an ALERT when it does not, naming the next checkpoint.
     """
@@ -150,7 +154,7 @@ def check_report(
     ok = s["held_out_loss"] < s["held_out_loss_start"]
     text = (
         f"{run} n{n} {'beats' if ok else 'does NOT beat'} zero-shot: "
-        f"held-out {s['held_out_loss']:.4f} vs "
+        f"validation loss {s['held_out_loss']:.4f} vs "
         f"{s['held_out_loss_start']:.4f}"
     )
     after = [p for p in sorted(prefixes) if p > n]

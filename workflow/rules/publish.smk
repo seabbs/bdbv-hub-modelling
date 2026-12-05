@@ -7,7 +7,7 @@
 # commit (`finetune-verify`); `publish_checkpoint` stages a verified one
 # under the local root (workflow/scripts/publish_checkpoint.py,
 # `nowcastutils.endpoints`), where readers find it before any release; its
-# held-out losses join it there once scored (rules/evaluate.smk), as the
+# validation losses join it there once scored (rules/evaluate.smk), as the
 # staged folder is the checkpoint's own; and `publish_hf` uploads a
 # verified one to the Hugging Face Hub (opt-in, named by its output
 # only). No rule here uploads to GitHub: a run's reported checkpoint is

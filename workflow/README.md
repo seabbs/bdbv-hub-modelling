@@ -257,7 +257,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 
 | Task | Uploads to | Uploads |
 |---|---|---|
-| `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, held-out losses and `sha256sums.txt` |
+| `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, validation losses and `sha256sums.txt` |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -280,7 +280,7 @@ Zenodo holds the archival copy, as four records, each with its own concept DOI.
 | Record | Made by | Holds | New version when |
 |---|---|---|---|
 | Simulations | `task workflow:publish-zenodo WHAT=sims` | every round of the current grid (validation, training and test), one `sims-r<N>.tar` per round, about 72 MB each | the grid file changes |
-| Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, held-out losses and the run's reported checkpoint | a run's checkpoints change |
+| Checkpoints | `task workflow:publish-zenodo WHAT=checkpoints` | every checkpoint of each run in `train_runs`, one `checkpoints-<run>.tar` per run, with its settings, training data record, validation losses and the run's reported checkpoint | a run's checkpoints change |
 | Paper outputs | `task workflow:publish-zenodo WHAT=outputs` | each staged paper set, as `paper-<set>.tar.gz` | a set changes |
 | Code | Zenodo's GitHub integration | the repository at each tagged GitHub release | a release is tagged |
 
@@ -343,7 +343,7 @@ Its learning rate falls linearly to zero over the whole budget (`finetune.outbre
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
 Each segment resumes from the state saved with the one before, so the segments together match a run that never stopped.
 If the trainer stopped after reaching a segment's prefix but before Snakemake recorded the checkpoint, the next attempt sets that state aside as `train/state.n<N>-unsaved` and retrains the segment from the prefix before (`flowlib.segments.resume_state`).
-Every run trains to its full budget, then reports the checkpoint with the lowest held-out loss (`select_checkpoint`).
+Every run trains to its full budget, then reports the checkpoint with the lowest validation loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
 Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
@@ -367,24 +367,26 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   The trainer stops if a batch it waits for failed, is linked to round files that disagree, or has not come in six hours.
   A finished checkpoint is never retrained.
   Its cut blocks are kept in `<ROOT>/blocks/` (`--block-store`), compressed and keyed by everything the cut depends on.
-  Runs that cut the same simulations with the same settings and code cut each held-out set and chunk once.
-  A run's `train/held-out-blocks.pkl` links there.
-- `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): held-out losses, with `finetune.eval: offload`.
+  Runs that cut the same simulations with the same settings and code cut each validation set and chunk once.
+  A run's validation blocks, `train/held-out-blocks.pkl`, link there.
+- `evaluate_base`, `evaluate_checkpoint` (`rules/evaluate.smk`): validation losses on the validation round's blocks, with `finetune.eval: offload`.
+  Their files are named `held-out*` but hold the validation round alone.
+  The test round is never read.
   - The trainer only trains and saves an adapter snapshot at step 0.
   - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
-  - One forward pass gives every loss and the coverage (`finetune.evaluate.held_out_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
+  - One forward pass gives every loss and the coverage (`finetune.evaluate.validation_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
   - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
   - Shards start on whatever cores free up, so the evaluation goes on beside the German and BDBV scoring.
   - The shards run on the forecasting device: the CPU while a run trains, a whole GPU once no run trains (`compute.scoring_forecast`).
-  - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
+  - They rerun only when the checkpoint, the validation set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
-- `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
+- `seven_day_check`: each checkpoint's 7-day check on the validation blocks (`n<N>/seven-day.json`).
   It compares the 7-day row's median with the 7-day sums of the daily medians, and the roughness of the 7-day median with the truth's.
 - `run_progress`: a run's progress tables from its saved checkpoints (`<run>/reports/progress/`), which the paper's `progress_<run>` rules plot.
 - `select_checkpoint`: a run's reported checkpoint, `<run>/train/selected.json` (`nowcastfoundation.selection`).
-  Once every checkpoint has a held-out loss, it picks the lowest.
-  A simulated run's held-out loss is on its validation simulations, the real-data run's on its validation dates.
+  Once every checkpoint has a validation loss, it picks the lowest.
+  A simulated run's validation loss is on its validation simulations, the real-data run's on its validation dates.
   The paper, the releases and the progress figures use this checkpoint.
   `uv run python -m nowcastfoundation.selection <run>/train --dir` prints its folder.
 - `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`. At most `synth_slots` (`SYNTH_SLOTS`) synthetic validations run at once.
@@ -396,7 +398,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   - A shard claims the memory its last run took (`benchmarks/validation_synthetic_shard/`, `<ROOT>/validation-synthetic/benchmarks/`), at least that of one Chronos-2 process.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).
-- `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the held-out simulations. It never stops training.
+- `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the validation simulations. It never stops training.
 - `finetune`: every checkpoint and its scoring: German units (`score_run_germany`), reference units (`score_germany`), German reports (`german_report`), the Ebola hub rounds (`rules/ebola.smk`) and BDBV check pages (`ft_check_page`).
 
 </details>
@@ -434,7 +436,7 @@ Every earlier German date trains, with its target cells on the days the validati
 - `realdata_blocks_germany`: the German triangle as available on the last day of the development half (2022-02-09), changes after 80 days left out. Each nowcast date whose truth is at least 40 days old by then (2021-04-20 to 2021-12-03) gives its two German tasks (Germany with its states, Germany with its age groups), as the benchmark builds them (`nowcastgermany.finetune_blocks --realdata`, `<run>/real/germany.pkl`). The window is `[realdata_germany]` in `packages/nowcastfoundation/config/finetune.toml`.
 - `realdata_blocks_bdbv`: every public BDBV release up to `[realdata_bdbv]` `release` (2026-11-08), from the hub's tidy data (`hub_data`): each release's Ebola task as the forecasts build it, with the joint block of the country, its provinces and the active zones and a block per province of its zones, with the truth masked after `truth_until` (`bdbvhub.finetune_blocks`, `<run>/real/bdbv.pkl`).
 - `realdata_blocks_sierra_leone`: the Sierra Leone Ebola line list of Fang et al. (2016), committed in `data/sierra-leone-ebola/` with its licence and checked against its SHA-256. Its strata are laid out as the simulation grid's systems (chiefdoms within districts, districts by age group, sexes) and cut as the simulated blocks are (`finetune.training_block`), at every day with daily releases and every seventh day with weekly releases, each block's layout drawn at the grid's shares. The last `validation_weeks` weeks of nowcast dates validate with the German validation dates; earlier blocks whose targets reach them are left out (`bdbvhub.sierra_leone_blocks`, `<run>/real/sierra-leone.pkl`). The source and cut are `[realdata_sierra_leone]` in `packages/nowcastfoundation/config/finetune.toml`.
-- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's held-out loss.
+- `train_real`: checkpoint `n<N>` on the GPU, resumed from the state kept with the one before (`finetune-real`, `nowcastfoundation.finetune.realdata`). The blocks of the validation dates, German and Sierra Leone, are not trained on and their loss is the checkpoint's validation loss.
 - `finetune_realdata`: every checkpoint of each real run, its German unit (`score_run_germany`), the run's tables (`run_table`, `horizon_table`) and German report (`german_report`), the reported checkpoint (`select_checkpoint`) and, once selected, that checkpoint staged locally as `checkpoint-<hash>` (`verify_checkpoint`, `publish_checkpoint`); `task workflow:release-checkpoint RUN=realdata` releases it as `checkpoint-realdata`. Run it with `task workflow:finetune-realdata` on a machine with a GPU and the German and BDBV data (`germany_triangle` and `hub_data` fetch them); the Sierra Leone line list is in the repository.
 The paper's German held-out and Ebola backtest rules take the reported checkpoint's staged record as an input and load it through `BDBV_CHRONOS_REAL` (`realdata_run` in `paper/workflow/config.yaml`).
 Other users pin its hash, or `checkpoint-realdata`, as `realdata` in `packages/nowcastfoundation/config/finetune.toml`.
@@ -447,7 +449,7 @@ Nothing is uploaded.
 <details><summary>Rules</summary>
 
 - `verify_checkpoint`: the checkpoint's hash recomputes from its commit (`finetune-verify`).
-- `publish_checkpoint`: stages the checkpoint under the local root as `checkpoint-slots-<hash>` or `checkpoint-<hash>`, with its `sha256sums.txt`. Its held-out losses join it once scored.
+- `publish_checkpoint`: stages the checkpoint under the local root as `checkpoint-slots-<hash>` or `checkpoint-<hash>`, with its `sha256sums.txt`. Its validation losses join it once scored.
 - `ft_check_release`: a staged checkpoint's BDBV check page (`<ck>/ft-check.done`).
 - `publish_hf`: opt-in. Writes a verified checkpoint's adapter, settings, `sha256sums.txt` and model card to `<ck>/huggingface/`, and uploads it to `[huggingface] repo` (`finetune.toml`) with the token `HF_TOKEN`. With `huggingface.dry_run` or no repository it only writes the folder.
 - `publish`: every saved checkpoint staged.
@@ -468,7 +470,7 @@ Each unit caches one file per date and resumes from it.
 - `score_run_germany`: a run's own saved checkpoint `n<N>`, with no release, cached in `<ROOT>/runs/<run>/scores/`.
 - `run_scores`: every trained run's checkpoints and report. `score` includes it.
   On a machine that trains, asking for a run's table trains what is missing. On a machine that only scores, it uses the checkpoints already saved.
-- `run_table`: a run's checkpoints as rows of German relative scores and held-out losses (`<run>/reports/checkpoint-scores.csv`).
+- `run_table`: a run's checkpoints as rows of German relative scores and validation losses (`<run>/reports/checkpoint-scores.csv`).
 - `comparison`: the live and comparison runs' `run_table` in one table (`<ROOT>/runs/comparison.csv`).
 - `daily_table`: a run's checkpoints on daily counts and 7-day sums (`<run>/reports/compare-daily.csv`).
 - `compare_daily`: the live and comparison runs' `daily_table` in one table (`<ROOT>/runs/compare-daily.csv`).
@@ -484,7 +486,7 @@ Each unit caches one file per date and resumes from it.
 - A German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - The baselinenowcast models' nowcast to the cut-off does not depend on the checkpoint, so every scoring job keeps it in `<SCORE_CACHE>/baselinenowcast/` (`BASELINENOWCAST_CACHE`, `nowcastfoundation.forecaster.cached_nowcast`), keyed by a digest of its inputs, the code and the numpy and JAX versions, and each task and stream is nowcast once across checkpoints. Deleting the folder only makes them nowcast again.
 - Chronos-2's quantiles of each group are kept in `<SCORE_CACHE>/chronos-quantiles/` (`CHRONOS_QUANTILE_CACHE`, `nowcastfoundation.forecaster.cached_quantiles`), one file a group under the quantile code key (`nowcastutils.stages` `chronos-quantiles`, the torch and Chronos versions, the device and its precision) and the weights. A block Chronos-2 sees again, at the same release, horizon and weights, is read instead of predicted: within a forecast's copula fit, across releases, shards, runs and reruns. The forecasts are bit for bit those of predicting it each time. Each code key and checkpoint has its own folder, so an old one can be deleted whole; deleting any of it only makes them predict again.
-- German units run on `score.device` (the CPU), leaving GPUs to training and held-out evaluation. With `score.device: null` they follow the held-out evaluation.
+- German units run on `score.device` (the CPU), leaving GPUs to training and validation-loss evaluation. With `score.device: null` they follow the validation-loss evaluation.
 - Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU, so jobs never share one.
 - The `gpu` resource has a slot per CUDA GPU (`GPUS`, else those `nvidia-smi` lists). `workflow/flowlib/gpus.py` gives each job its own GPU.
 - Each job asks for the memory its last benchmark used, with a margin (`flowlib.memory`). A job that runs out reruns with twice as much.
@@ -556,13 +558,13 @@ It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active 
 
 The fine-tuning page has sections for status, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
 Every chart has an info marker (`page/explain.json`).
-The loss section also shows each checkpoint's and base Chronos-2's forecasts of a fixed sample of held-out blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
+The loss section also shows each checkpoint's and base Chronos-2's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 A mixed-layout block's rows are named by series, daily counts then period totals or rolling sums, and period totals are drawn on period-end days only.
 
 A checkpoint's scores are made in shard jobs, then joined.
 Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
 The German and Ebola nowcast panels read each date or release as it is written, and their means are over the dates every model shown has.
-A partial held-out loss is over the finished shards' blocks, relative to step 0 on the same blocks.
+A partial validation loss is over the finished shards' blocks, relative to step 0 on the same blocks.
 A partial validation WIS is over the finished shards' outbreaks, relative to zero-shot on the same outbreaks.
 The Ebola skill table lists a checkpoint still forecasting with its shards and releases done, its skill blank until it is scored.
 
@@ -818,9 +820,9 @@ That profile replaces the one `COMPUTE` gives, so add the account and partitions
 
 ## Score on a laptop
 
-The training host scores its checkpoints on its own CPU, which can be slow: a held-out shard takes about 3 hours on archie and about 10 minutes on an M4 Max.
+The training host scores its checkpoints on its own CPU, which can be slow: a validation-loss shard takes about 3 hours on archie and about 10 minutes on an M4 Max.
 `task workflow:score-here` runs on a laptop the scoring shards a host still needs and puts their outputs into the host's `ROOT`, so the host's Snakemake and the dashboard treat them as done.
-It covers held-out evaluation (step 0 and each checkpoint), the German units, the Ebola rounds and the synthetic validation of one run's saved checkpoints.
+It covers the validation loss (`WHAT=loss`: step 0 and each checkpoint), the German units, the Ebola rounds and the synthetic validation of one run's saved checkpoints.
 The host's running jobs are left alone.
 
 Once, in the laptop's `config/local.env`, name the host (an ssh host and its checkout, relative to its home or absolute):
@@ -835,7 +837,7 @@ Then, from the laptop:
 
 ```sh
 task workflow:score-here HOST=trainer                 # every kind, run finetuned
-task workflow:score-here HOST=trainer WHAT=heldout CHECKPOINTS=800,1600
+task workflow:score-here HOST=trainer WHAT=loss CHECKPOINTS=800,1600
 task workflow:score-here HOST=trainer OVERNIGHT=1     # until 07:00, kept awake
 task workflow:score-here HOST=trainer UNTIL=18:30
 task workflow:score-here-status HOST=trainer          # done, running, claimed, left
@@ -862,7 +864,7 @@ A later run starts again from what is left.
   Side files the host already has are kept.
 - Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, threads), and its log ends with the same line.
   Outputs with no record were made on the host.
-- The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-2's quantiles, the baselinenowcast nowcasts, held-out step 0) are never pushed, so the host's caches hold only what its CPU made.
+- The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-2's quantiles, the baselinenowcast nowcasts, validation-loss step 0) are never pushed, so the host's caches hold only what its CPU made.
 - `JOBS` (`SCORE_HERE_JOBS`) shards run at once, by default as many as the laptop's cores hold at `SCORE_HERE_THREADS` each, within its memory less 8 GB.
 
 </details>
@@ -871,7 +873,7 @@ A later run starts again from what is left.
 
 The laptop scores on the CPU, as the host does, so no cache or score key moves.
 Results on an Apple CPU and on the host's x86 CPU agree only to float rounding, as results already do across shard and worker counts on one machine.
-The CPU's kind is not in any key: the held-out loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding, and each handed-back shard records the machine that made it, so any can be found and made again on the host.
+The CPU's kind is not in any key: the validation loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding, and each handed-back shard records the machine that made it, so any can be found and made again on the host.
 `SCORE_HERE_DEVICE` names another device (`mps`) and is warned about.
 Its outputs record that device, and the shared device key (`device_key` beside `inference_precision` in `nowcastfoundation.backends.chronos2`) keys them apart from the host's CPU results, so the host's targets may not count them.
 

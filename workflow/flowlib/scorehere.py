@@ -1,7 +1,7 @@
 """Score a host's scoring shards on this machine, then hand them back.
 
 `task workflow:score-here HOST=<name>` runs here the scoring shards a
-host (the training machine) still needs: held-out evaluation, the German
+host (the training machine) still needs: validation loss, the German
 units, the Ebola rounds and the synthetic validation of one run's saved
 checkpoints. The host's Snakemake owns the work; this machine only helps:
 
@@ -77,10 +77,11 @@ from flowlib import (
 CHECKOUT = Path(__file__).resolve().parents[2]
 CLAIMS_PY = Path(claims.__file__)
 
-KINDS = ("heldout", "germany", "ebola", "validation")
-"""What a helper scores (`WHAT`): held-out evaluation (step 0 and each
-checkpoint), the German units, the Ebola hub rounds and the synthetic
-validation of the run's saved checkpoints."""
+KINDS = ("loss", "germany", "ebola", "validation")
+"""What a helper scores (`WHAT`): `loss`, the validation loss on the
+validation blocks (step 0 and each checkpoint), the German units, the
+Ebola hub rounds and the synthetic validation (forecast scores on the
+validation outbreaks) of the run's saved checkpoints."""
 
 BEAT = 60.0
 """Seconds between heartbeats of this machine's claims."""
@@ -88,7 +89,7 @@ BEAT = 60.0
 REPLAN = 600.0
 """Seconds between looks for new work while waiting for `--until`."""
 
-JOB_MB = {"heldout": 6000, "germany": 8000, "ebola": 16384, "validation": 4000}
+JOB_MB = {"loss": 6000, "germany": 8000, "ebola": 16384, "validation": 4000}
 """The memory (MB) a shard is given room for here, near its peak on the
 host (its benchmarks) with a margin."""
 
@@ -323,7 +324,7 @@ class Shard:
 class Counts:
     """The host's shard counts, as its rules split each pass."""
 
-    heldout: int
+    loss: int
     germany: int
     ebola: int
     validation: int
@@ -367,7 +368,7 @@ def counts_of(config: Mapping[str, Any], host: Mapping[str, str]) -> Counts:
         int(sc["validation"]["outbreaks"]),
     )
     return Counts(
-        heldout=int(host.get("EVAL_SHARDS") or sc["eval_shards"]),
+        loss=int(host.get("EVAL_SHARDS") or sc["eval_shards"]),
         germany=int(host.get("GERMANY_SHARDS") or sc["germany_shards"]),
         ebola=int(config["ebola_dev"]["shards"]),
         validation=validation,
@@ -398,24 +399,28 @@ def shards(
     """Return every shard of `kinds` for the run's `saved` checkpoints.
 
     As the host's rules name them (rules/evaluate.smk, score.smk,
-    ebola.smk): held-out evaluation only for a run that evaluates
+    ebola.smk): validation loss only for a run that evaluates
     offloaded, and the Ebola rounds and synthetic validation only for a
     run on simulations.
     """
-    from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, HELD_OUT_KEY, SIDECAR
+    from nowcastfoundation.sidecar import (
+        SIDECAR,
+        VALIDATION_SET,
+        VALIDATION_SET_KEY,
+    )
 
     train, rd = _rel(run.train), _rel(run.dir)
     prefixes = list(run.ft["prefixes"])
     first = next(n for n, p in run.prev.items() if p is None)
     unit = f"{rd}/scores/{scoring.GERMANY_UNIT}"
     out: list[Shard] = []
-    blocks = (f"{train}/{HELD_OUT_BLOCKS}", f"{train}/{HELD_OUT_KEY}")
-    if "heldout" in kinds and run.ft["eval"] == "offload":
+    blocks = (f"{train}/{VALIDATION_SET}", f"{train}/{VALIDATION_SET_KEY}")
+    if "loss" in kinds and run.ft["eval"] == "offload":
         if first in saved:
-            for k in range(counts.heldout):
+            for k in range(counts.loss):
                 out.append(
                     Shard(
-                        "heldout",
+                        "loss",
                         "evaluate_base_shard",
                         run.name,
                         None,
@@ -434,10 +439,10 @@ def shards(
             earlier = tuple(
                 f"{train}/n{p}/{SIDECAR}" for p in prefixes if p < n
             )
-            for k in range(counts.heldout):
+            for k in range(counts.loss):
                 out.append(
                     Shard(
-                        "heldout",
+                        "loss",
                         "evaluate_checkpoint_shard",
                         run.name,
                         n,
@@ -624,7 +629,7 @@ def code_files(kinds: Sequence[str], checkout: Path = CHECKOUT) -> list[str]:
         ]
 
     files = {"workflow/config.yaml", "paper/workflow/config.yaml"}
-    if "heldout" in kinds:
+    if "loss" in kinds:
         files |= set(scoring.evaluator_code())
     if "germany" in kinds:
         files |= set(mods(scoring.REFERENCE_ENTRY)) | set(
@@ -831,7 +836,7 @@ def job_env(s: Settings, root: Path, run: str) -> dict[str, str]:
             "TARGETS": "score",
             "COMPUTE": "single",
             "TRAINER_CORES": "0",
-            "EVAL_SHARDS": str(s.counts.heldout),
+            "EVAL_SHARDS": str(s.counts.loss),
             "GERMANY_SHARDS": str(s.counts.germany),
             "VALIDATION_SHARDS": str(s.counts.validation),
             "FORECAST_DEVICE": s.device,

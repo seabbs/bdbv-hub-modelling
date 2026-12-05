@@ -227,7 +227,7 @@ def test_a_german_unit_on_a_gpu_is_one_worker_s_memory(tmp_path):
 
 def test_german_units_stay_on_the_cpu_beside_a_free_gpu(tmp_path, monkeypatch):
     # The config's `score.device: cpu`: with a GPU no run trains on, the
-    # held-out evaluation takes it and the German units keep their CPU
+    # validation-loss evaluation takes it and the German units keep their CPU
     # workers.
     monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
@@ -277,7 +277,7 @@ def test_the_shards_come_from_the_config_or_the_machine(tmp_path):
 
 
 def test_a_pass_s_shards_are_always_its_inputs(tmp_path):
-    # So a new evaluator or held-out set reruns the shards, then the
+    # So a new evaluator or validation set reruns the shards, then the
     # gather; a restart finds them done.
     from types import SimpleNamespace
 

@@ -1,11 +1,11 @@
-# Offloaded held-out evaluation: with `finetune.eval: offload`,
+# Offloaded validation-loss evaluation: with `finetune.eval: offload`,
 # score step 0 and each checkpoint, in the `evaluate` group
 # (WORKER_GROUPS places it). With the 7-day check and the validation
 # forecasts, each runs on the checkpoint scoring device
 # (`compute.scoring_forecast`): the CPU while a run trains, a whole GPU
 # once none does, right after the hand-offs and the next segment's
 # batches (`Scoring.evaluation_priority`). It never pauses training, and
-# no release or check waits for it. Each held-out pass (step 0, a
+# no release or check waits for it. Each validation-loss pass (step 0, a
 # checkpoint) runs as `score.eval_shards` jobs on a forecasting job's
 # threads, so they start on whatever cores free up, and one cheap job
 # joins them (nowcastfoundation.finetune.evaluate.gather_shards).
@@ -13,16 +13,16 @@
 
 
 rule evaluate_base_shard:
-    # Shard `shard` of step 0's pass (base Chronos-2 on every held-out
+    # Shard `shard` of step 0's pass (base Chronos-2 on every validation
     # block): the start loss each checkpoint's sidecar needs.
     input:
         settings=lambda wc: (
             f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
         ),
-        # Its code and held-out set, by content (`key_file`), so it
+        # Its code and validation set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
     output:
         f"{TRAIN}/evals/step-0000000-shards/{{shard}}.pkl",
     log:
@@ -50,7 +50,7 @@ rule evaluate_base_shard:
         hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [
             f"{train_dir(wc.run)}/evals/step-0000000/",
-            f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}",
+            f"{train_dir(wc.run)}/{VALIDATION_SET}",
         ],
         cache=f"{CACHE}/held-out-base",
         shards=EVAL_SHARDS,
@@ -65,14 +65,14 @@ rule evaluate_base_shard:
 
 
 rule evaluate_base:
-    # Step 0's shards joined. Kept in the score cache by model, held-out
+    # Step 0's shards joined. Kept in the score cache by model, validation
     # set, evaluator and precision, so it is scored once.
     input:
         settings=lambda wc: (
             f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
         ),
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
         shards=base_shards,
     output:
         f"{TRAIN}/evals/step-0000000.json",
@@ -94,14 +94,14 @@ rule evaluate_base:
 
 
 rule evaluate_checkpoint_shard:
-    # Shard `shard` of checkpoint n<N>'s held-out pass.
+    # Shard `shard` of checkpoint n<N>'s validation-loss pass.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
-        # Its code and held-out set, by content (`key_file`), so it
+        # Its code and validation set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
     output:
         f"{TRAIN}/n{{n}}/held-out-shards/{{shard}}.pkl",
     log:
@@ -140,7 +140,7 @@ rule evaluate_checkpoint_shard:
 
 
 rule evaluate_checkpoint:
-    # Checkpoint n<N>'s shards joined into its held-out sidecar.
+    # Checkpoint n<N>'s shards joined into its validation-loss sidecar.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         # Step 0 (base Chronos-2) only, for the start loss: not the
@@ -150,7 +150,7 @@ rule evaluate_checkpoint:
         # held_out_loss_start when the run evaluated them in the trainer.
         earlier=earlier_settings,
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
         shards=checkpoint_shards,
     output:
         f"{TRAIN}/n{{n}}/{SIDECAR}",
@@ -173,16 +173,16 @@ rule evaluate_checkpoint:
 rule seven_day_check:
     # Each checkpoint's 7-day row against the 7-day sums
     # of its daily rows (median ratio, sums in its 90% interval) and the
-    # roughness of its median against the truth's, on the run's held-out
+    # roughness of its median against the truth's, on the run's validation
     # blocks (nowcastfoundation.finetune.evaluate.seven_day_check), on the
     # forecasting device beside the trainer, however the run evaluates.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
-        # Its code and held-out set, by content (`key_file`), so it
+        # Its code and validation set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
     output:
         f"{TRAIN}/n{{n}}/seven-day.json",
     log:
@@ -206,7 +206,7 @@ rule seven_day_check:
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
         hf_home=machine.hf_home(LOCAL),
-        copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
+        copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
         f"{EVALUATE_PY} seven-day {{params.where}} --device {{params.device}} "
@@ -214,18 +214,18 @@ rule seven_day_check:
 
 
 rule validation_forecasts:
-    # Each checkpoint's forecasts of a fixed sample of the run's held-out
-    # (validation) blocks, with their history and truth, which the
+    # Each checkpoint's forecasts of a fixed sample of the run's validation
+    # blocks, with their history and truth, which the
     # dashboard sets against the truth
     # (nowcastfoundation.finetune.evaluate.validation_forecasts), on the
-    # checkpoint scoring device, at the held-out evaluation's priority.
+    # checkpoint scoring device, at the validation-loss evaluation's priority.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
-        # Its code and held-out set, by content (`key_file`), so it
+        # Its code and validation set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
     output:
         f"{TRAIN}/n{{n}}/{evaluations.VALIDATION_FILE}",
     log:
@@ -249,7 +249,7 @@ rule validation_forecasts:
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
         hf_home=machine.hf_home(LOCAL),
-        copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
+        copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
         f"{EVALUATE_PY} validation {{params.where}} --device {{params.device}} "
@@ -263,10 +263,10 @@ rule validation_forecasts_base:
         settings=lambda wc: (
             f"{train_dir(wc.run)}/n{first_prefix(wc.run)}/settings.json"
         ),
-        # Its code and held-out set, by content (`key_file`), so it
+        # Its code and validation set, by content (`key_file`), so it
         # reruns when either changes, never on a restart.
         code=SCORING.evaluator_key_input,
-        held_out=held_out_key,
+        validation_set=validation_set_key,
     output:
         f"{TRAIN}/{evaluations.VALIDATION_BASE}",
     log:
@@ -290,7 +290,7 @@ rule validation_forecasts_base:
         env=checkpoint_env,
         device=CHECKPOINT_FORECAST.device,
         hf_home=machine.hf_home(LOCAL),
-        copy_in=lambda wc: [f"{train_dir(wc.run)}/{HELD_OUT_BLOCKS}"],
+        copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
         "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
         f"{EVALUATE_PY} validation-base {{params.where}} "
@@ -340,7 +340,7 @@ rule run_progress:
 # `VALIDATION_SHARDS`-th outbreak each on a forecasting job's threads,
 # then one cheap job joins them in the whole run's order
 # (paper/scripts/gather_synthetic.py). For reporting and the checkpoint
-# curves only: the reported checkpoint is the lowest held-out loss (rule
+# curves only: the reported checkpoint is the lowest validation loss (rule
 # select_checkpoint). The test round is never read.
 RUN_SYNTHETIC = (
     "PYTHONPATH=paper uv run --group chronos python paper/scripts/run_synthetic.py"
