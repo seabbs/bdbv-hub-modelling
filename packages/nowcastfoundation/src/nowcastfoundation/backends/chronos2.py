@@ -27,10 +27,10 @@ __all__ = [
     "apply_threads",
     "check_cuda",
     "chronos_batch",
-    "device_key",
     "device_provenance",
     "grad_scaler",
     "inference_precision",
+    "precision_key",
     "torch_device",
     "training_autocast",
     "training_precision",
@@ -131,10 +131,9 @@ def device_provenance(device: str) -> dict[str, str]:
 
     The device's kind (cpu, cuda, mps), its precision
     (`inference_precision`), the machine type and, on CUDA, the GPU's
-    name ("" elsewhere). Forecasts on two of them differ at float
-    rounding, or more at half precision. The quantile cache's key
-    (`forecaster._quantile_code`) and the score caches' (`device_key`)
-    are made from it.
+    name ("" elsewhere), recorded beside scores and in logs. Forecasts
+    on two devices at one precision differ only at float rounding, so
+    score keys hold the precision alone (`precision_key`).
     """
     import platform
 
@@ -152,19 +151,18 @@ def device_provenance(device: str) -> dict[str, str]:
     }
 
 
-def device_key(device: str) -> str:
-    """Return the part of a score cache's key that names its device.
+def precision_key(device: str) -> str:
+    """Return the part of a score's key that names its precision.
 
-    "" on the CPU at fp32, where every score was made before devices were
-    keyed, so those keys stay as they were; else `<kind>-<precision>`
-    (`cuda-fp16`, `cuda-bf16`, `mps-bf16`, `cpu-bf16`), so scores made on
-    another device or precision never stand in for them.
+    "" at fp32 on any device, so a GPU's fp32 scores share the CPU's
+    keys, as an Apple CPU's share an x86 CPU's: at one precision they
+    differ only at float rounding. Else the reduced precision
+    (`inference_precision`: `fp16`, `bf16`), so those scores never stand
+    in for fp32 ones. The device is provenance (`device_provenance`),
+    never a key.
     """
-    kind = device.split(":")[0]
     precision = inference_precision(device)
-    if (kind, precision) == ("cpu", "fp32"):
-        return ""
-    return f"{kind}-{precision}"
+    return "" if precision == "fp32" else precision
 
 
 def autocast(device: str, precision: str | None = None) -> Any:

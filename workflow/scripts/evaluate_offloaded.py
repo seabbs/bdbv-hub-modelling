@@ -83,16 +83,13 @@ def base_key(train: Path, device: str) -> str:
 
     Base Chronos-2 and its revision, the held-out set
     (`stream.HELD_OUT_KEY`), step 0's request, the evaluator's code and
-    the inference precision on `device`, and the device where it is not
-    the CPU at fp32 (`chronos2.device_key`), so the CPU's keys stay as
-    they were.
+    the inference precision on `device`. Not the device: at one
+    precision devices differ only at float rounding, so a GPU's fp32
+    step 0 is the CPU's.
     """
     import hashlib
 
-    from nowcastfoundation.backends.chronos2 import (
-        device_key,
-        inference_precision,
-    )
+    from nowcastfoundation.backends.chronos2 import inference_precision
 
     request = json.loads(
         (train / "evals/step-0000000/request.json").read_text()
@@ -105,8 +102,6 @@ def base_key(train: Path, device: str) -> str:
         "evaluator": hashlib.sha256(Path(fe.__file__).read_bytes()).hexdigest(),
         "precision": inference_precision(device),
     }
-    if device_key(device):
-        key["device"] = device_key(device)
     text = json.dumps(key, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
