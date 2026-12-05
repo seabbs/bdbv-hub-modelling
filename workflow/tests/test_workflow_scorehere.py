@@ -260,7 +260,7 @@ def test_shards_here_forecast_at_fp32_so_the_host_counts_them(
     s = scorehere.Settings(
         root=tmp_path,
         host_root="/host",
-        counts=scorehere.Counts(heldout=2, germany=2, ebola=2, validation=2),
+        counts=scorehere.Counts(loss=2, germany=2, ebola=2, validation=2),
         device=device,
     )
     env = scorehere.job_env(s, tmp_path / "job", "finetuned")
