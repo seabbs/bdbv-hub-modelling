@@ -155,8 +155,10 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
     )
     overlay = tmp_path / "overlay.yaml"
     overlay.write_text(yaml.safe_dump(FT))
-    # A dry run takes one core unless told; the controller's Slurm run
-    # has no such limit, so each job keeps the profile's threads.
+    # A dry run takes one core unless told, and no more than it is told;
+    # the controller's Slurm run has no such limit, so each job keeps the
+    # profile's threads, however few cores the machine running this has.
+    threads = _threads()
     out = subprocess.run(
         [
             str(SNAKEMAKE),
@@ -166,7 +168,7 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
             "-n",
             *compute.args({"COMPUTE": "slurm"}),
             "--cores",
-            "all",
+            str(max(threads.values())),
             "--configfile",
             str(overlay),
         ],
@@ -187,7 +189,6 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None
         if mem:
             asked.setdefault(rule, set()).add(int(mem[1]))
-    threads = _threads()
     assert asked["train_segment"] == {
         memory.cluster_mb("train_segment", threads["train_segment"])
     }
