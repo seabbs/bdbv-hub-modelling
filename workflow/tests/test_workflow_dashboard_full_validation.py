@@ -1,4 +1,4 @@
-"""One synthetic validation: the full held-out set, step 0 and checkpoints.
+"""One synthetic validation: the full validation set, step 0 and checkpoints.
 
 The subset monitor and the step snapshots are no longer scored, so the
 loss section reads none of them: its validation panel is the full set
@@ -85,7 +85,7 @@ def test_the_loss_plot_reads_the_full_set_only(tmp_path):
     assert got["ck_lvl"] == {"national": [[250, 0.3]]}
 
 
-def test_the_log_keeps_no_held_out_loss(tmp_path):
+def test_the_log_keeps_no_validation_loss(tmp_path):
     path = tmp_path / "n100.log"
     path.write_text(
         "2026-11-17 10:00:00 [train] step 200: loss 0.5, held-out (first 100)"
@@ -101,4 +101,4 @@ def test_the_log_keeps_no_held_out_loss(tmp_path):
 def test_the_validation_panel_is_the_full_set_by_checkpoint():
     js = (PAGE / "loss.js").read_text()
     assert "subset" not in js
-    assert "Validation loss on the full held-out set" in js
+    assert "Validation loss on the full validation set" in js

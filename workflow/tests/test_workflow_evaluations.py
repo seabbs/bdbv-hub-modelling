@@ -11,7 +11,7 @@ def write(path, data):
     path.write_text(json.dumps(data))
 
 
-def test_checkpoint_settings_merge_the_held_out_sidecar(tmp_path):
+def test_checkpoint_settings_merge_the_validation_loss_sidecar(tmp_path):
     where = tmp_path / "train" / "n500"
     write(where / "settings.json", {"hash": "h", "steps": 10})
     assert evaluations.checkpoint_settings(where) == {"hash": "h", "steps": 10}
@@ -108,8 +108,8 @@ def test_the_blocks_file_is_the_trainer_s():
     from nowcastfoundation import sidecar
     from nowcastfoundation.finetune import stream as fs
 
-    assert sidecar.HELD_OUT_BLOCKS == fs.HELD_OUT_BLOCKS
-    assert sidecar.HELD_OUT_KEY == fs.HELD_OUT_KEY
+    assert sidecar.VALIDATION_SET == fs.VALIDATION_SET
+    assert sidecar.VALIDATION_SET_KEY == fs.VALIDATION_SET_KEY
     assert segments.EVAL_MODES == fs.EVAL_MODES
 
 
@@ -121,7 +121,7 @@ def test_the_check_alerts_only_when_zero_shot_is_not_beaten(tmp_path):
     text, line = evaluations.check_report(
         where, "finetuned", 800, [100, 800, 1600]
     )
-    assert text == "finetuned n800 beats zero-shot: held-out 0.3000 vs 0.4000"
+    assert text == "finetuned n800 beats zero-shot: validation loss 0.3000 vs 0.4000"
     assert line == text
     losses = {"held_out_loss": 0.5, "held_out_loss_start": 0.4}
     write(where / "held-out.json", losses)
