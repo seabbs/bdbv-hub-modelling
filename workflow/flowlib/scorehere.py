@@ -144,6 +144,17 @@ def host_of(spec: str, cfg: Mapping[str, str]) -> Host:
     )
 
 
+def sockets() -> Path:
+    """Return the folder of the shared ssh connections' sockets.
+
+    Under /tmp, as a socket's path must be short (104 bytes on macOS),
+    which a macOS TMPDIR is not; one per user, private.
+    """
+    path = Path("/tmp") / f"score-here-{os.getuid()}"
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
 class Link:
     """Commands and copies to and from a host.
 
@@ -155,10 +166,10 @@ class Link:
         self, host: Host, sockets: Path, env: Mapping[str, str] | None = None
     ) -> None:
         self.host = host
+        sockets.mkdir(parents=True, exist_ok=True)
         # A `local` host's commands run with this environment (its own
         # LOCAL_CONFIG, say); an ssh host's with its own login's.
         self.env = dict(env) if env is not None else None
-        sockets.mkdir(parents=True, exist_ok=True)
         self.ssh = [
             *compute.SSH,
             "-o",
@@ -674,6 +685,17 @@ def same_code(link: Link, kinds: Sequence[str]) -> str | None:
             + ", ".join(differ[:5])
         )
     return None
+
+
+def guarded(link: Link) -> bool:
+    """Return whether the host's shard rules take a claim first.
+
+    Its checkout's evaluate rules call `claims.guard`. Without it, a host
+    job planned before a helper hands a shard back would make it again.
+    """
+    rules = f"{link.host.checkout}/workflow/rules/evaluate.smk"
+    got = link.run(f"grep -q 'claims.guard' {shlex.quote(rules)}", check=False)
+    return got.returncode == 0
 
 
 # Provenance.
@@ -1270,7 +1292,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     base = Path(cfg.get("SCORE_HERE_ROOT") or f"{cfg['ROOT']}/score-here")
     root = base / host.name
     root.mkdir(parents=True, exist_ok=True)
-    link = Link(host, Path(os.environ.get("TMPDIR", "/tmp")) / "score-here-ssh")
+    link = Link(host, sockets())
     kinds = [k.strip() for k in a.what.split(",") if k.strip()]
     if bad := [k for k in kinds if k not in KINDS]:
         raise SystemExit(f"WHAT takes {', '.join(KINDS)}, not {', '.join(bad)}")
@@ -1305,6 +1327,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise SystemExit(problem)
     if problem := same_code(link, kinds):
         raise SystemExit(f"refusing to score for {host.name}: {problem}")
+    if not guarded(link):
+        raise SystemExit(
+            f"refusing to score for {host.name}: its checkout's shard rules "
+            "take no claim (flowlib.claims.guard), so its own jobs could "
+            "make the same shards; move its run to code that has it first "
+            "(task workflow:update-run)"
+        )
     old = state_file(root)
     if old.is_file():
         rec = json.loads(old.read_text())

@@ -829,7 +829,9 @@ Once, in the laptop's `config/local.env`, name the host (an ssh host and its che
 SCORE_HOSTS=trainer=gpu-box:/home/me/bdbv-hub-modelling
 ```
 
-Then, from a laptop checkout at the host's scoring code:
+The laptop needs Chronos-2 in its `HF_HOME`, GNU rsync 3.1 or later first on `PATH`, and a checkout at the host's scoring code.
+The host's run must be on code whose shard rules take a claim (this page's version or later); `score-here` refuses otherwise.
+Then, from the laptop:
 
 ```sh
 task workflow:score-here HOST=trainer                 # every kind, run finetuned

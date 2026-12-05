@@ -239,6 +239,10 @@ def test_this_checkout_scores_with_the_host_s_own_code(tmp_path):
     _, env = _host(tmp_path)
     link = _link(tmp_path, env)
     assert scorehere.same_code(link, scorehere.KINDS) is None
+    # Its shard rules take a claim before they run.
+    assert scorehere.guarded(link)
+    elsewhere = scorehere.Host("old", "local", str(tmp_path))
+    assert not scorehere.guarded(scorehere.Link(elsewhere, tmp_path / "s"))
     files = scorehere.code_files(["heldout"])
     assert "workflow/scripts/evaluate_offloaded.py" in files
     assert "workflow/config.yaml" in files
