@@ -380,7 +380,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
     While every GPU trains, they share the trainer's card where it has room for both, else run on the CPU (`flowlib.gpushare`).
     A shared card's trainer plans its steps in the rest of the card (`TRAINER_GPU_MB`) and recomputes those that would not fit: the same gradients and checkpoint hashes, more slowly.
     A card is shared only when the trainer's measured steps (`memory.csv`) fit beside `GPU_SCORERS` scoring jobs (1) of `GPU_SCORER_MB` each (from the GPU memory model) and the estimated slowdown is at most `GPU_SHARE_SLOWDOWN` (5%); `GPU_SHARE=off` turns it off.
-    Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys name the device off the CPU at fp32 (`chronos2.device_key`), so CPU scores keep their keys.
+    Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys hold the inference precision, never the device (`chronos2.precision_key`): a GPU at fp32 shares the CPU's keys, and a reduced precision (fp16, bf16) has its own.
   - They rerun only when the checkpoint, the held-out set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the held-out blocks (`n<N>/seven-day.json`).
@@ -861,11 +861,11 @@ A later run starts again from what is left.
 - Everything on the host goes through `flowlib/claims.py`, run there with the host's `python3` from the laptop's copy, standard library only.
 - Inputs are copied from the host read-only into `<SCORE_HERE_ROOT>/<host>/inputs/` and hard-linked into a folder of each job's own, which stands in for `ROOT`.
   Snakemake's `--summary` of the shard names what the laptop must copy; the job runs only once its plan is that one shard.
-- The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config), on the CPU, niced (`SCORE_HERE_NICE`).
+- The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config) and the host's precision (`PRECISION`, fp32 unless the host names another), on the CPU by default (`SCORE_HERE_DEVICE`), niced (`SCORE_HERE_NICE`).
   It refuses to run when the code the shards run differs from the host checkout's (each file's blob at both `HEAD`s, and no uncommitted change).
 - Finished files (outputs, log, benchmark, side files such as a German unit's dates) are pushed to `<ROOT>/.score-here/stage/` and moved into place one rename each, the declared outputs last and dated now (`claims.commit`).
   Side files the host already has are kept.
-- Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, threads), and its log ends with the same line.
+- Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, precision, threads), and its log ends with the same line.
   Outputs with no record were made on the host.
 - The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-2's quantiles, the baselinenowcast nowcasts, held-out step 0) are never pushed, so the host's caches hold only what its CPU made.
 - `JOBS` (`SCORE_HERE_JOBS`) shards run at once, by default as many as the laptop's cores hold at `SCORE_HERE_THREADS` each, within its memory less 8 GB.
@@ -874,11 +874,12 @@ A later run starts again from what is left.
 
 <details><summary>Scoring device and float rounding</summary>
 
-The laptop scores on the CPU, as the host does, so no cache or score key moves.
+The laptop scores at the host's precision, fp32 unless the host's `PRECISION` names another, so no cache or score key moves.
 Results on an Apple CPU and on the host's x86 CPU agree only to float rounding, as results already do across shard and worker counts on one machine.
-The CPU's kind is not in any key: the held-out loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding, and each handed-back shard records the machine that made it, so any can be found and made again on the host.
-`SCORE_HERE_DEVICE` names another device (`mps`) and is warned about.
-Its outputs record that device, and the shared device key (`device_key` beside `inference_precision` in `nowcastfoundation.backends.chronos2`) keys them apart from the host's CPU results, so the host's targets may not count them.
+Results on a GPU and a CPU at one precision likewise agree only to float rounding.
+So score keys hold the precision (`precision_key` beside `inference_precision` in `nowcastfoundation.backends.chronos2`), not the CPU's kind or the device: the held-out loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding.
+`SCORE_HERE_DEVICE=mps` scores on the laptop's GPU at that precision, and the host counts its shards as its own.
+Each handed-back shard records the machine, device and precision that made it, so any can be found and made again on the host.
 
 </details>
 
