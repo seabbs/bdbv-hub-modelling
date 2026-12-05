@@ -72,6 +72,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:hpc-setup`, `task workflow:hpc-submit`, `task workflow:hpc-status`, `task workflow:hpc-stop`, `task workflow:hpc-results` | Drive a cluster run from a laptop (`CLUSTER`). |
 | `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
 | `task workflow:dashboard-remote` | Serve a cluster run's dashboards on a laptop. |
+| `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
 | `task workflow:tick` | Run this machine's scheduled targets once. |
@@ -136,6 +137,7 @@ With no file, everything runs on this machine with the defaults.
 | `SIM_SEEDS` | Seeds this machine simulates (seeds, `first-last` or `r<N>`) | all |
 | `REMOTE`, `REMOTE_ROOT` | The rounds host and its rounds folder, on a helping machine | this machine, `ROOT` |
 | `COMPUTE` | Where jobs run: `single`, `ssh` or `slurm` | `single` |
+| `SCORE_HOSTS` | Hosts this machine may score for, as `name=host:CHECKOUT`; see [Score on a laptop](#score-on-a-laptop) | none |
 | `SCHEDULE_TARGETS` | What each tick runs | none |
 | `HOST_NAME` | This machine's name in manifests | `hostname -s` |
 
@@ -813,6 +815,65 @@ With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
 
 To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
 That profile replaces the one `COMPUTE` gives, so add the account and partitions file to its `default-resources` and `slurm-partition-config`.
+
+## Score on a laptop
+
+The training host scores its checkpoints on its own CPU, which can be slow: a held-out shard takes about 3 hours on archie and about 10 minutes on an M4 Max.
+`task workflow:score-here` runs on a laptop the scoring shards a host still needs and puts their outputs into the host's `ROOT`, so the host's Snakemake and the dashboard treat them as done.
+It covers held-out evaluation (step 0 and each checkpoint), the German units, the Ebola rounds and the synthetic validation of one run's saved checkpoints.
+The host's running jobs are left alone.
+
+Once, in the laptop's `config/local.env`, name the host (an ssh host and its checkout):
+
+```sh
+SCORE_HOSTS=trainer=gpu-box:/home/me/bdbv-hub-modelling
+```
+
+Then, from a laptop checkout at the host's scoring code:
+
+```sh
+task workflow:score-here HOST=trainer                 # every kind, run finetuned
+task workflow:score-here HOST=trainer WHAT=heldout CHECKPOINTS=800,1600
+task workflow:score-here HOST=trainer OVERNIGHT=1     # until 07:00, kept awake
+task workflow:score-here HOST=trainer UNTIL=18:30
+task workflow:score-here-status HOST=trainer          # done, running, claimed, left
+task workflow:score-here-stop HOST=trainer
+```
+
+Stopping is always safe.
+Ctrl-C, `score-here-stop` and `UNTIL` end the jobs on the laptop and drop its claims; nothing half-made reaches the host.
+A closed lid stops the laptop's heartbeat: after 15 minutes the host's own jobs take its shards back, and what the laptop finishes later is refused.
+A later run starts again from what is left.
+
+<details><summary>How it works</summary>
+
+- Claims (`flowlib.claims`): before a shard runs on the laptop it is claimed in `<ROOT>/.score-here/claims/` on the host.
+  The host's shard jobs take the same claim first (`claims.guard`), so a shard runs in one place only.
+  A host job that meets a laptop's live claim waits for it and keeps its result.
+  A shard a host job marks incomplete (`.snakemake/incomplete/` in any worktree of the host's checkout) is never claimed.
+- Everything on the host goes through `flowlib/claims.py`, run there with the host's `python3` from the laptop's copy, standard library only.
+- Inputs are copied from the host read-only into `<SCORE_HERE_ROOT>/<host>/inputs/` and hard-linked into a folder of each job's own, which stands in for `ROOT`.
+  Snakemake's `--summary` of the shard names what the laptop must copy; the job runs only once its plan is that one shard.
+- The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config), on the CPU, niced (`SCORE_HERE_NICE`).
+  It refuses to run when the code the shards run differs from the host checkout's (each file's blob at both `HEAD`s, and no uncommitted change).
+- Finished files (outputs, log, benchmark, side files such as a German unit's dates) are pushed to `<ROOT>/.score-here/stage/` and moved into place one rename each, the declared outputs last and dated now (`claims.commit`).
+  Side files the host already has are kept.
+- Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, threads), and its log ends with the same line.
+  Outputs with no record were made on the host.
+- The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-2's quantiles, the baselinenowcast nowcasts, held-out step 0) are never pushed, so the host's caches hold only what its CPU made.
+- `JOBS` (`SCORE_HERE_JOBS`) shards run at once, by default as many as the laptop's cores hold at `SCORE_HERE_THREADS` each, within its memory less 8 GB.
+
+</details>
+
+<details><summary>Scoring device and float rounding</summary>
+
+The laptop scores on the CPU, as the host does, so no cache or score key moves.
+Results on an Apple CPU and on the host's x86 CPU agree only to float rounding, as results already do across shard and worker counts on one machine.
+The CPU's kind is not in any key: the held-out loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding, and each handed-back shard records the machine that made it, so any can be found and made again on the host.
+`SCORE_HERE_DEVICE` names another device (`mps`) and is warned about.
+Its outputs record that device, and the shared device key (`device_key` beside `inference_precision` in `nowcastfoundation.backends.chronos2`) keys them apart from the host's CPU results, so the host's targets may not count them.
+
+</details>
 
 ## Monitor
 
