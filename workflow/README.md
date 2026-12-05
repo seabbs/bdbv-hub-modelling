@@ -823,10 +823,10 @@ The training host scores its checkpoints on its own CPU, which can be slow: a he
 It covers held-out evaluation (step 0 and each checkpoint), the German units, the Ebola rounds and the synthetic validation of one run's saved checkpoints.
 The host's running jobs are left alone.
 
-Once, in the laptop's `config/local.env`, name the host (an ssh host and its checkout):
+Once, in the laptop's `config/local.env`, name the host (an ssh host and its checkout, relative to its home or absolute):
 
 ```sh
-SCORE_HOSTS=trainer=gpu-box:/home/me/bdbv-hub-modelling
+SCORE_HOSTS=trainer=gpu-box:bdbv-hub-modelling
 ```
 
 The laptop needs Chronos-2 in its `HF_HOME`, GNU rsync 3.1 or later first on `PATH`, and a checkout at the host's scoring code.
