@@ -127,9 +127,7 @@ rule train_segment:
     # None of the cores or memory the jobs beside it share
     # (flowlib.machine): its own are kept for it.
     resources:
-        mem_mb=memory.within(
-            TRAINER_MB, memory.reserve_mb(workflow.global_resources)
-        ),
+        mem_mb=memory.within(TRAINER_MB, memory.reserve_mb(workflow.global_resources)),
         gpu=1,
         side_cores=0,
         side_mem_mb=0,

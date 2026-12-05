@@ -53,6 +53,7 @@ def cluster_mb(rule):
     """The memory `rule`'s jobs ask for on a cluster, else 0."""
     return memory.cluster_mb(rule) if ON_CLUSTER else 0
 
+
 # A variant's overlay and its runs' names, and the runs to train, from
 # VARIANT and RUNS (task options; flowlib.variants), checked against the
 # schema again; every job reads the same, passed in its environment.
