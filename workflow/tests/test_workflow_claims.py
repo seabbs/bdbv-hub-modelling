@@ -1,0 +1,288 @@
+"""Claims on scoring shards between a host and a helper (flowlib.claims)."""
+
+import base64
+import json
+import multiprocessing
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from flowlib import claims
+
+CLAIMS_PY = Path(claims.__file__)
+REL = "runs/r/train/n100/held-out-shards/0.pkl"
+
+
+def _stage(root, token, rel, files):
+    """Stage `files` ({rel: text}) of shard `rel` as a helper pushes them."""
+    stage = root / claims.FOLDER / "stage" / token / claims.shard_id(rel)
+    for name, text in files.items():
+        (stage / name).parent.mkdir(parents=True, exist_ok=True)
+        (stage / name).write_text(text)
+
+
+def _spec(rel, files, outputs, logs=()):
+    return {
+        "rel": rel,
+        "outputs": list(outputs),
+        "files": list(files),
+        "logs": list(logs),
+        "provenance": {"machine": "laptop", "device": "cpu"},
+    }
+
+
+def _mark(checkout, path):
+    """Mark `path` incomplete as a running Snakemake job does."""
+    folder = checkout / ".snakemake" / "incomplete"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / base64.urlsafe_b64encode(str(path).encode()).decode()).write_text(
+        "{}"
+    )
+
+
+def test_one_helper_claims_a_shard_and_another_is_refused(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    assert claims.claim(str(root), str(co), REL, "laptop", "t1") == "ok"
+    assert claims.claim(str(root), str(co), REL, "other", "t2") == "taken"
+    # The holder asking again keeps it.
+    assert claims.claim(str(root), str(co), REL, "laptop", "t1") == "ok"
+
+
+def test_a_lapsed_claim_is_free_again(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t1")
+    assert claims.claim(str(root), str(co), REL, "b", "t2", stale=0) == "ok"
+
+
+def test_a_shard_made_or_running_on_the_host_is_not_claimed(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    (root / REL).parent.mkdir(parents=True)
+    (root / REL).write_text("x")
+    assert claims.claim(str(root), str(co), REL, "laptop", "t") == "exists"
+    other = "runs/r/train/n100/held-out-shards/1.pkl"
+    _mark(co, root / other)
+    assert claims.claim(str(root), str(co), other, "laptop", "t") == "running"
+
+
+def _race(args):
+    root, co, token = args
+    return claims.claim(root, co, REL, token, token)
+
+
+def test_of_many_helpers_claiming_at_once_exactly_one_wins(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    with multiprocessing.get_context("spawn").Pool(8) as pool:
+        jobs = [(str(root), str(co), f"t{i}") for i in range(16)]
+        got = pool.map(_race, jobs)
+    assert got.count("ok") == 1
+    assert got.count("taken") == 15
+
+
+def test_a_commit_puts_every_file_in_place_with_its_record(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    log = "runs/r/train/logs/evaluate-checkpoint-n100-shard-0.log"
+    bench = "runs/r/train/benchmarks/evaluate_checkpoint_shard/n100-0.tsv"
+    files = {REL: "pkl", log: "log", bench: "s\tmax_rss\n1\t2\n"}
+    _stage(root, "t", REL, files)
+    old = time.time() - 3600
+    stage = root / claims.FOLDER / "stage" / "t" / claims.shard_id(REL)
+    os.utime(stage / REL, (old, old))
+    spec = _spec(REL, files, [REL], [log])
+    got = claims.commit(str(root), str(co), "t", spec)
+    assert got["status"] == "committed"
+    for name, text in files.items():
+        assert (root / name).read_text() == text
+    # Dated now, so Snakemake finds it newer than its inputs.
+    assert (root / REL).stat().st_mtime > time.time() - 60
+    record = json.loads(
+        (
+            root / claims.FOLDER / "done" / claims.shard_id(REL) / "record.json"
+        ).read_text()
+    )
+    assert record["provenance"]["machine"] == "laptop"
+    lines = (root / claims.FOLDER / "provenance.jsonl").read_text().splitlines()
+    assert json.loads(lines[0])["rel"] == REL
+    # The claim and the staging are gone.
+    assert not list((root / claims.FOLDER / "claims").glob("*.json"))
+    assert not stage.exists()
+
+
+def test_a_helper_that_lost_its_claim_commits_nothing(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    # The host took the shard over while the laptop slept.
+    claims.claim(str(root), str(co), REL, "host", "h", stale=0)
+    _stage(root, "t", REL, {REL: "pkl"})
+    got = claims.commit(str(root), str(co), "t", _spec(REL, [REL], [REL]))
+    assert got["status"] == "lost"
+    assert not (root / REL).exists()
+
+
+def test_a_shard_the_host_made_meanwhile_is_not_overwritten(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    (root / REL).parent.mkdir(parents=True)
+    (root / REL).write_text("host")
+    _stage(root, "t", REL, {REL: "laptop"})
+    got = claims.commit(str(root), str(co), "t", _spec(REL, [REL], [REL]))
+    assert got["status"] == "exists"
+    assert (root / REL).read_text() == "host"
+
+
+def test_side_files_the_host_already_has_are_kept(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    out = "runs/r/scores/germany-days/shards/n100-0.done"
+    side = "runs/r/scores/germany-days/truth.csv.gz"
+    new = "runs/r/scores/germany-days/n100/2024-01-01.json"
+    claims.claim(str(root), str(co), out, "laptop", "t")
+    (root / side).parent.mkdir(parents=True)
+    (root / side).write_text("host")
+    files = {out: "", side: "laptop", new: "rows"}
+    _stage(root, "t", out, files)
+    got = claims.commit(str(root), str(co), "t", _spec(out, files, [out]))
+    assert got["kept"] == [side]
+    assert (root / side).read_text() == "host"
+    assert (root / new).read_text() == "rows"
+
+
+def test_release_drops_a_helpers_claims_and_staging(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    _stage(root, "t", REL, {REL: "half"})
+    assert claims.release(str(root), "t") == [REL]
+    assert not (root / claims.FOLDER / "stage" / "t").exists()
+    assert claims.claim(str(root), str(co), REL, "b", "u") == "ok"
+
+
+def test_beat_keeps_a_claim_and_says_which_are_held(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    assert claims.beat(str(root), "t") == [REL]
+    assert claims.beat(str(root), "other") == []
+
+
+def test_a_host_job_runs_a_shard_nobody_holds_and_holds_it(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    out = str(root / REL)
+    assert claims.take(str(root), out, started=time.time()) == 0
+    # While its shell runs, no helper claims it.
+    assert claims.claim(str(root), str(co), REL, "laptop", "t") == "taken"
+    claims.untake(str(root), out)
+    assert claims.claim(str(root), str(co), REL, "laptop", "t") == "ok"
+
+
+def test_a_host_job_waits_for_a_helper_and_adopts_its_result(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+
+    def finish():
+        time.sleep(0.3)
+        _stage(root, "t", REL, {REL: "laptop"})
+        claims.commit(str(root), str(co), "t", _spec(REL, [REL], [REL]))
+
+    thread = threading.Thread(target=finish)
+    thread.start()
+    rc = claims.take(str(root), str(root / REL), poll=0.1, started=time.time())
+    thread.join()
+    assert rc == claims.ADOPTED
+    assert (root / REL).read_text() == "laptop"
+
+
+def test_a_host_job_takes_over_a_lapsed_helper_claim(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    rc = claims.take(str(root), str(root / REL), stale=0, started=time.time())
+    assert rc == 0
+    # The helper, back from sleep, commits nothing.
+    _stage(root, "t", REL, {REL: "laptop"})
+    got = claims.commit(str(root), str(co), "t", _spec(REL, [REL], [REL]))
+    assert got["status"] == "lost"
+
+
+def test_a_result_committed_after_the_host_planned_the_job_is_put_back(
+    tmp_path,
+):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    planned = time.time() - 10
+    log = "runs/r/train/logs/x.log"
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    _stage(root, "t", REL, {REL: "laptop", log: "laptop log"})
+    claims.commit(str(root), str(co), "t", _spec(REL, [REL, log], [REL], [log]))
+    # Snakemake removes a job's outputs and log before it starts.
+    (root / REL).unlink()
+    (root / log).unlink()
+    assert claims.take(str(root), str(root / REL), started=planned) == (
+        claims.ADOPTED
+    )
+    assert (root / REL).read_text() == "laptop"
+    assert (root / log).read_text() == "laptop log"
+
+
+def test_a_result_older_than_the_hosts_plan_is_made_again(tmp_path):
+    # The host plans a shard again (its inputs moved): the old result
+    # does not stand for it.
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    claims.claim(str(root), str(co), REL, "laptop", "t")
+    _stage(root, "t", REL, {REL: "old"})
+    claims.commit(str(root), str(co), "t", _spec(REL, [REL], [REL]))
+    (root / REL).unlink()
+    assert claims.take(str(root), str(root / REL), started=time.time()) == 0
+    assert not (root / claims.FOLDER / "done" / claims.shard_id(REL)).exists()
+
+
+def test_the_guard_runs_the_command_only_when_the_job_holds_the_shard(
+    tmp_path,
+):
+    root = tmp_path / "root"
+    out = root / REL
+    out.parent.mkdir(parents=True)
+    shell = claims.guard(str(root), f"echo made > {out}", output=str(out))
+    repo = CLAIMS_PY.parents[2]
+    subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell], cwd=repo, check=True
+    )
+    assert out.read_text() == "made\n"
+    # Its claim is dropped when it ends.
+    assert not list((root / claims.FOLDER / "claims").glob("*.json"))
+
+
+def test_the_helper_runs_on_the_host_from_its_stdin(tmp_path):
+    root, co = tmp_path / "root", tmp_path / "co"
+    co.mkdir()
+    (root / "runs/r/train/n100").mkdir(parents=True)
+    (root / "runs/r/train/n100/settings.json").write_text("{}")
+    spec = json.dumps(
+        {"globs": ["runs/r/train/n*/settings.json"], "paths": [REL]}
+    )
+    got = subprocess.run(
+        [sys.executable, "-", "state", str(root), str(co), spec],
+        input=CLAIMS_PY.read_text(),
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=tmp_path,
+    )
+    answer = json.loads(got.stdout)
+    assert answer["globs"]["runs/r/train/n*/settings.json"] == [
+        "runs/r/train/n100/settings.json"
+    ]
+    assert answer["exists"] == []
