@@ -149,7 +149,10 @@ rule score_run_germany_shard:
         segment=lambda wc, input: Path(input.settings).parent,
         shards=GERMANY_SHARDS,
     shell:
-        unit_shell("germany", "{params.segment} ", shard="each")
+        claims.guard(
+            ROOT_DIR,
+            unit_shell("germany", "{params.segment} ", shard="each"),
+        )
 
 
 rule score_run_germany:

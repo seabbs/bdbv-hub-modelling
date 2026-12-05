@@ -55,10 +55,13 @@ rule evaluate_base_shard:
         cache=f"{CACHE}/held-out-base",
         shards=EVAL_SHARDS,
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
-        "--shard {wildcards.shard} --shards {params.shards} --out {output} "
-        "--cache {params.cache} > {log} 2>&1"
+        claims.guard(
+            ROOT_DIR,
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
+            "--shard {wildcards.shard} --shards {params.shards} --out {output} "
+            "--cache {params.cache} > {log} 2>&1",
+        )
 
 
 rule evaluate_base:
@@ -127,10 +130,13 @@ rule evaluate_checkpoint_shard:
         copy_in=evaluate_inputs_from,
         shards=EVAL_SHARDS,
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
-        "--shard {wildcards.shard} --shards {params.shards} --out {output} "
-        "> {log} 2>&1"
+        claims.guard(
+            ROOT_DIR,
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
+            "--shard {wildcards.shard} --shards {params.shards} --out {output} "
+            "> {log} 2>&1",
+        )
 
 
 rule evaluate_checkpoint:
@@ -467,13 +473,16 @@ rule validation_synthetic_shard:
         samples=VALIDATION["samples"],
         shards=VALIDATION_SHARDS,
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        "BDBV_CHRONOS_FT={params.where} "
-        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
-        "--seeds {params.seeds} --models foundation "
-        "--outbreaks {params.outbreaks} --samples {params.samples} "
-        "--shard {wildcards.shard} --shards {params.shards} "
-        "--device {params.device} --threads {threads} > {log} 2>&1"
+        claims.guard(
+            ROOT_DIR,
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            "BDBV_CHRONOS_FT={params.where} "
+            f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+            "--seeds {params.seeds} --models foundation "
+            "--outbreaks {params.outbreaks} --samples {params.samples} "
+            "--shard {wildcards.shard} --shards {params.shards} "
+            "--device {params.device} --threads {threads} > {log} 2>&1",
+        )
 
 
 rule validation_synthetic:

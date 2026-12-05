@@ -372,6 +372,47 @@ tasks:
       - python3 workflow/scripts/hpc.py dashboard
 
 
+  # Scoring a host's shards here (workflow/README.md, "Score on a laptop").
+  score-here:
+    dir: ..
+    desc: "Score here the scoring shards host HOST (SCORE_HOSTS) still needs for RUN (finetuned by default): WHAT=heldout,germany,ebola,validation, CHECKPOINTS=100,200, JOBS=N, UNTIL=HH:MM or OVERNIGHT=1, AWAKE=1 keeps the laptop awake; Ctrl-C or score-here-stop stops it safely"
+    requires:
+      vars: [HOST]
+    cmds:
+      - >-
+        uv run --group paper python workflow/scripts/score_here.py run
+        --host "{{.HOST}}" --run "{{.RUN | default "finetuned"}}"
+        {{if .WHAT}}--what "{{.WHAT}}"{{end}}
+        {{if .CHECKPOINTS}}--checkpoints "{{.CHECKPOINTS}}"{{end}}
+        {{if .VARIANT}}--variant "{{.VARIANT}}"{{end}}
+        {{if .JOBS}}--jobs {{.JOBS}}{{end}}
+        {{if .UNTIL}}--until "{{.UNTIL}}"{{end}}
+        {{if eq (.OVERNIGHT | default "0") "1"}}--overnight{{end}}
+        {{if eq (.AWAKE | default "0") "1"}}--awake{{end}}
+
+
+  score-here-status:
+    dir: ..
+    desc: "Show RUN's scoring shards on host HOST: done, running there, claimed by a helper, left"
+    requires:
+      vars: [HOST]
+    cmds:
+      - >-
+        uv run --group paper python workflow/scripts/score_here.py status
+        --host "{{.HOST}}" --run "{{.RUN | default "finetuned"}}"
+        {{if .WHAT}}--what "{{.WHAT}}"{{end}}
+        {{if .VARIANT}}--variant "{{.VARIANT}}"{{end}}
+
+
+  score-here-stop:
+    dir: ..
+    desc: "Stop scoring for host HOST here: its jobs here end, their claims on the host are dropped, nothing half-made reaches it"
+    requires:
+      vars: [HOST]
+    cmds:
+      - uv run --group paper python workflow/scripts/score_here.py stop --host "{{.HOST}}"
+
+
   dashboard-static:
     dir: ..
     desc: Write the dashboard once as a static page (<ROOT>/reports/dashboard.html)
