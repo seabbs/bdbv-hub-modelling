@@ -482,6 +482,7 @@ rule validation_synthetic_shard:
             "--outbreaks {params.outbreaks} --samples {params.samples} "
             "--shard {wildcards.shard} --shards {params.shards} "
             "--device {params.device} --threads {threads} > {log} 2>&1",
+            output="{output.forecasts}",
         )
 
 
