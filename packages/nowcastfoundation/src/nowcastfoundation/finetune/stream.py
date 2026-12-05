@@ -1612,15 +1612,40 @@ class CudaPeak:
         return int(torch.cuda.max_memory_allocated()) - self.base
 
 
+TRAINER_GPU_ENV = "TRAINER_GPU_MB"
+"""The environment variable with the GPU memory (MB) a trainer plans its
+steps in, where it shares its card with forecasting jobs; unset, the
+whole card."""
+
+
+def trainer_card(total: int, given: str | None) -> int:
+    """Return the card bytes a trainer plans in: `total`, or `given` MB.
+
+    The smaller of the two. A trainer kept to less recomputes the steps
+    that would not fit (`MemoryRule`): the same gradients, in less
+    memory, more slowly.
+    """
+    if not given:
+        return total
+    return min(total, int(float(given) * 2**20))
+
+
 def memory_rule(
     model: Any, device: Any, state: dict[str, Any] | None
 ) -> MemoryRule | None:
-    """Return the trainer's `MemoryRule` on CUDA, or None elsewhere."""
+    """Return the trainer's `MemoryRule` on CUDA, or None elsewhere.
+
+    It plans in the card's memory, or in what `TRAINER_GPU_ENV` keeps it
+    to (`trainer_card`).
+    """
     import torch
 
     if not torch.cuda.is_available() or str(device).startswith(("cpu", "mps")):
         return None
-    total = torch.cuda.get_device_properties(device).total_memory
+    total = trainer_card(
+        torch.cuda.get_device_properties(device).total_memory,
+        os.environ.get(TRAINER_GPU_ENV),
+    )
     return MemoryRule(total, fixed_footprint(model), state, bias_shape(model))
 
 

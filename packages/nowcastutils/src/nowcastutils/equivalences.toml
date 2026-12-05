@@ -87,3 +87,116 @@ test = "packages/nowcastfoundation/tests/test_group_attention.py::test_shared_st
 [equivalence.parts]
 "nowcastfoundation.group_attention:_sdpa" = ["8aad61ff0787dd42", "3cbb9cc6b1dbb7e8"]
 "nowcastfoundation.group_attention:step_runs" = ["", "0a5d0ae7497cfabf"]
+
+# A German unit's row keys name its device off the CPU at fp32
+# (chronos2.device_key); on the CPU at fp32 the keys and rows are
+# as they were.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_off_the_cpu_carry_their_device"
+parts = { "nowcastfoundation.backends.chronos2:device_key" = ["", "c2b6bb214c01d820"] }
+
+
+# A forecast sizes its passes and chunks to its share of a card it
+# shares with a trainer (GPU_MEM_MB); without one, to the card as
+# before: every forecast and step as it was. One entry a part, as
+# stages reach different ones.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.backends.chronos2:device_memory" = ["8ed28c1189368826", "51ae5ab419319015"] }
+
+
+# A trainer plans in the whole card unless TRAINER_GPU_MB keeps it
+# to less, where scoring shares its card: without it the same
+# budget, steps and checkpoints.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:TRAINER_GPU_ENV" = ["", "70fc8f29298494f5"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:memory_rule" = ["8f6ee073ae6260cb", "fd026ce91f81cf41"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_trainer_not_kept_to_less_plans_in_the_whole_card"
+parts = { "nowcastfoundation.finetune.stream:trainer_card" = ["", "b38db535b2e05d4d"] }
+
+
+# A forecast sizes its passes and chunks to its share of a card it
+# shares with a trainer (GPU_MEM_MB); without one, to the card as
+# before: every forecast and step as it was. One entry a part, as
+# stages reach different ones.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.group_attention:chunk_elements" = ["28ef00ac19f1dbf5", "f10c9b45ff705d86"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.group_attention:series_chunk" = ["ec666c52d4d33ca7", "e3a4f0269f098071"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:CONTEXT_BYTES" = ["", "203a37164fc99dc3"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:SHARE_ENV" = ["", "e1796e1ad52c273a"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:cuda_room" = ["", "51e39a0d5ed1c785"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:share_bytes" = ["", "5158eef4f7f61e2c"] }
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
+parts = { "nowcastfoundation.memory:within_share" = ["", "7f1b454e3d39854b"] }
+
+
+# A German unit's row keys name its device off the CPU at fp32
+# (chronos2.device_key); on the CPU at fp32 the keys and rows are
+# as they were.
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_off_the_cpu_carry_their_device"
+parts = { "nowcastgermany.checkpoint:germany_unit" = ["4c5b825497775736", "6891a7eeebd2e3f3"] }
+
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_off_the_cpu_carry_their_device"
+parts = { "nowcastgermany.checkpoint:unit_device_key" = ["", "6e4938bf62664844"] }
+
+[[equivalence]]
+test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_off_the_cpu_carry_their_device"
+parts = { "nowcastgermany.checkpoint:unit_keys" = ["3cb699b28e4aed52", "12f4aefbc70f0e32"] }
+
+
+# Held-out shards record their device, and step 0's cache key names
+# it off the CPU at fp32: on the CPU at fp32 the keys and losses
+# are as they were.
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:_gathered" = ["439dc8e08376e28e", "10e1689dc47dd448"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:base_gather" = ["11aab5f90779d2a8", "07788754a847ceb9"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:base_key" = ["7ab73102fce3320d", "6bd3b4e7075a9d29"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:base_shard" = ["98378967e7132d98", "12aa02d5027a0946"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_gather" = ["59d98f8bb6f8687b", "ab40caa061e1e8ee"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:checkpoint_shard" = ["2df0b80877cba2fe", "13282a29b68ae6c2"] }
+
+[[equivalence]]
+test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_step_0_s_cache_key_names_its_device_off_the_cpu"
+parts = { "workflow/scripts/evaluate_offloaded.py:shard_devices" = ["", "ae6d240eab1221d2"] }

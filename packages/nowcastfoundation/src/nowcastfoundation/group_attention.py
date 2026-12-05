@@ -216,19 +216,17 @@ def chunk_elements(device: Any, settings: Settings, grad: bool = False) -> int:
     the free memory (with what PyTorch caches but does not use) less
     `settings.margin` of the total, over `ELEMENT_BYTES`, and at least
     `FEWEST_ELEMENTS`. The share is `CHUNK_SHARE`, or `GRAD_SHARE` for a
-    pass that needs gradients (`grad`).
+    pass that needs gradients (`grad`). Within the job's share of a card
+    it shares with a trainer (`memory.cuda_room`).
     """
-    import torch
+    from nowcastfoundation import memory
 
     if settings.chunk:
         return int(settings.chunk)
     if getattr(device, "type", str(device).split(":")[0]) != "cuda":
         return CPU_ELEMENTS
-    free, total = torch.cuda.mem_get_info(device)
-    cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(
-        device
-    )
-    spare = free + cached - int(settings.margin * total)
+    free, total = memory.cuda_room(device)
+    spare = free - int(settings.margin * total)
     share = GRAD_SHARE if grad else CHUNK_SHARE
     return max(FEWEST_ELEMENTS, int(share * spare) // ELEMENT_BYTES)
 
@@ -242,21 +240,14 @@ def series_chunk(
     (`memory.series_chunk`), None when the pass fits whole; off CUDA
     None.
     """
-    import torch
-
     from nowcastfoundation import memory
 
     if settings.series_chunk:
         return int(settings.series_chunk)
     if getattr(device, "type", str(device).split(":")[0]) != "cuda":
         return None
-    free, total = torch.cuda.mem_get_info(device)
-    cached = torch.cuda.memory_reserved(device) - torch.cuda.memory_allocated(
-        device
-    )
-    return memory.series_chunk(
-        free + cached, total, series, tokens, settings.margin
-    )
+    free, total = memory.cuda_room(device)
+    return memory.series_chunk(free, total, series, tokens, settings.margin)
 
 
 def _chunked_block(block: Any, hidden: Any, chunk: int, **kwargs: Any) -> Any:

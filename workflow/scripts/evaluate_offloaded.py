@@ -83,11 +83,16 @@ def base_key(train: Path, device: str) -> str:
 
     Base Chronos-2 and its revision, the held-out set
     (`stream.HELD_OUT_KEY`), step 0's request, the evaluator's code and
-    the inference precision on `device`.
+    the inference precision on `device`, and the device where it is not
+    the CPU at fp32 (`chronos2.device_key`), so the CPU's keys stay as
+    they were.
     """
     import hashlib
 
-    from nowcastfoundation.backends.chronos2 import inference_precision
+    from nowcastfoundation.backends.chronos2 import (
+        device_key,
+        inference_precision,
+    )
 
     request = json.loads(
         (train / "evals/step-0000000/request.json").read_text()
@@ -100,6 +105,8 @@ def base_key(train: Path, device: str) -> str:
         "evaluator": hashlib.sha256(Path(fe.__file__).read_bytes()).hexdigest(),
         "precision": inference_precision(device),
     }
+    if device_key(device):
+        key["device"] = device_key(device)
     text = json.dumps(key, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
@@ -193,7 +200,10 @@ def base_shard(
     train, snap, result = _step_zero(where)
     kept = cache / f"{base_key(train, device)}.json" if cache else None
     if result.exists() or (kept is not None and kept.is_file()):
-        write_shard(out, {"entries": {}, "shard": shard, "shards": shards})
+        write_shard(
+            out,
+            {"entries": {}, "shard": shard, "shards": shards, "device": device},
+        )
         fs.log(f"{snap.name}: scored already, shard {shard} is empty")
         return
     request = json.loads((snap / "request.json").read_text())
@@ -213,16 +223,30 @@ def base_shard(
             shard,
             shards,
         )
-    write_shard(out, got)
+    write_shard(out, {**got, "device": device})
     fs.log(f"{snap.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
 
 
+def shard_devices(shards: Sequence[dict[str, Any]], device: str) -> str:
+    """Return the devices a pass's shards ran on, joined by `+`.
+
+    Each shard's own record, else `device` (shards written before they
+    recorded it), so a pass scored partly on a GPU says so.
+    """
+    return "+".join(sorted({str(s.get("device", device)) for s in shards}))
+
+
 def _gathered(
-    train: Path, n: int | None, kinds: list[str], paths: Sequence[Path]
+    train: Path,
+    n: int | None,
+    kinds: list[str],
+    paths: Sequence[Path],
+    device: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Return a pass's losses from its shard files, and its time.
 
-    The time is the shards' `seconds` summed, and their count.
+    The time is the shards' `seconds` summed, their count and the
+    devices they ran on (`shard_devices`), `device` where they say none.
     """
     blocks = fe.load_blocks(train / fs.HELD_OUT_BLOCKS, n)
     shards = read_shards(paths)
@@ -230,6 +254,7 @@ def _gathered(
     took = {
         "seconds": sum(s.get("seconds", 0.0) for s in shards),
         "shards": len(shards),
+        "device": shard_devices(shards, device),
     }
     return losses, took
 
@@ -249,7 +274,7 @@ def base_gather(
         return
     request = json.loads((snap / "request.json").read_text())
     losses, took = _gathered(
-        train, request.get("n_validation"), request["kinds"], paths
+        train, request.get("n_validation"), request["kinds"], paths, device
     )
     fe.write_json(
         result,
@@ -257,7 +282,6 @@ def base_gather(
             **{k: request[k] for k in ("step", "n_outbreaks") if k in request},
             **losses,
             "kinds": list(request["kinds"]),
-            "device": device,
             **took,
         },
     )
@@ -289,7 +313,7 @@ def checkpoint_shard(
             shard,
             shards,
         )
-    write_shard(out, got)
+    write_shard(out, {**got, "device": device})
     fs.log(f"{where.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
 
 
@@ -308,11 +332,15 @@ def checkpoint_gather(where: Path, device: str, paths: Sequence[Path]) -> None:
         )
     settings = json.loads((where / "settings.json").read_text())
     losses, took = _gathered(
-        where.parent, settings.get("n_validation"), ["checkpoint"], paths
+        where.parent,
+        settings.get("n_validation"),
+        ["checkpoint"],
+        paths,
+        device,
     )
     fe.write_json(
         where / sidecar.SIDECAR,
-        {"held_out_loss_start": start, **losses, "device": device, **took},
+        {"held_out_loss_start": start, **losses, **took},
     )
     fs.log(f"{where.name}: held-out loss {losses['held_out_loss']:.4f}")
 
