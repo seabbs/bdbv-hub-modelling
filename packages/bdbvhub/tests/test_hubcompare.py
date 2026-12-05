@@ -549,6 +549,41 @@ def test_the_hub_copy_of_our_submissions_is_marked_submitted() -> None:
     }
 
 
+def test_the_hub_copy_is_marked_submitted_with_compact_text() -> None:
+    from bdbvhub.compare import as_submitted
+
+    forecasts = pd.DataFrame(
+        {
+            "model": ["seabbs-rwnowcast", "teamA"],
+            "source": pd.Categorical(["hub", "hub"]),
+            "sample": [1, 1],
+        }
+    )
+    out = as_submitted(forecasts, {"randomwalknowcast": "seabbs-rwnowcast"})
+    assert list(out["source"].astype(str)) == ["submitted", "hub"]
+
+
+def test_compact_stacks_text_columns_as_shared_categories() -> None:
+    # Tens of millions of sample rows: each text cell as its own string
+    # does not fit a CI runner's memory, so the stack keeps codes.
+    from bdbvhub.compare import compact
+
+    a = pd.DataFrame({"model": ["m1", "m1"], "sample": [1, 2], "value": 1.0})
+    b = pd.DataFrame(
+        {
+            "model": pd.Categorical(["m2"]),
+            "sample": [1],
+            "value": 2.0,
+        }
+    )
+    out = compact([a, b])
+    assert isinstance(out["model"].dtype, pd.CategoricalDtype)
+    assert list(out["model"].astype(str)) == ["m1", "m1", "m2"]
+    assert list(out["sample"]) == [1, 2, 1]
+    assert out["sample"].dtype == "int64"
+    assert compact([]).empty
+
+
 def test_comparison_label_names_our_hub_models() -> None:
     from nowcasteval.plots import comparison_label
 
