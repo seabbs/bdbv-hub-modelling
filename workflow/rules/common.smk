@@ -9,6 +9,7 @@ import shlex
 import tomllib
 
 from flowlib import (
+    claims,
     codestate,
     compute,
     evaluations,
@@ -34,6 +35,9 @@ from nowcastfoundation.sidecar import HELD_OUT_BLOCKS, SIDECAR
 
 localconfig.check()
 LOCAL = localconfig.read()
+# This machine's ROOT, under which a scoring shard's claim is kept, so a
+# helping machine never runs a shard a job here runs (flowlib.claims).
+ROOT_DIR = LOCAL["ROOT"]
 # A cluster holds each job to its request: there a measured rule asks for
 # at least its peak (flowlib.memory.cluster_mb).
 ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
