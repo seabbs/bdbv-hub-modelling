@@ -1,0 +1,208 @@
+"""Shards of a zone model's fit, fitted apart and gathered."""
+
+from __future__ import annotations
+
+import base64
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from bdbvhub.store import shards, store
+from nowcastbdbv.data.zones import load_zone_data
+from nowcasteval.backtest import BacktestConfig
+from nowcastrenewal import forecaster as rn
+from nowcastrenewal import zones as zr
+from nowcastutils.base import ForecastTask
+
+ROOT = Path(__file__).resolve().parents[3]
+DATA = ROOT / "tests" / "fixtures" / "data"
+MODEL = "renewalsp"
+
+
+@pytest.fixture
+def task(
+    target: pd.DataFrame,
+    delays: pd.DataFrame,
+    daily: pd.DataFrame,
+    config: BacktestConfig,
+    monkeypatch: pytest.MonkeyPatch,
+) -> ForecastTask:
+    """The newest stored origin's task, with its three busiest zones fitted.
+
+    The other zones are silent and take zero introductions, so the test
+    fits three zones, not every zone with a recent case.
+    """
+    monkeypatch.chdir(ROOT)
+    monkeypatch.setattr(
+        "nowcastrenewal.forecaster.bvd_release", lambda *_: None
+    )
+    tasks = store.origin_tasks(
+        target, delays, config, daily, load_zone_data(DATA)
+    )
+    task = tasks[max(tasks)]
+    zones = zr.task_zones(task)
+    counts = zr.zone_target(task).groupby("location")["total"].sum()
+    busy = set(counts.sort_values().index[-3:])
+    silent = {z for z in zones if z not in busy}
+    rows = pd.DataFrame(
+        [
+            (z, date, k, 0.0)
+            for z in sorted(silent)
+            for date in task.target_end_dates
+            for k in range(1, task.n_samples + 1)
+        ],
+        columns=["location", "target_end_date", "sample", "value"],
+    )
+    monkeypatch.setattr(zr, "_silent_walk", lambda _: (rows, silent))
+    return replace(task, n_samples=20)
+
+
+TINY = {
+    MODEL: {
+        "num_chains": 1,
+        "num_warmup": 4,
+        "num_samples": 4,
+        "target_accept": 0.8,
+        "max_tree_depth": 2,
+        "seed": 1,
+    }
+}
+
+
+def _files(stored: store.StoredFit) -> dict[str, Any]:
+    """Decoded fit files, without the run time, which is a clock."""
+    out: dict[str, Any] = {}
+    for name, body in stored.files.items():
+        raw = base64.b64decode(body)
+        if name == "diagnostics.json":
+            record = json.loads(raw)
+            record.pop("runtime_seconds")
+            out[name] = record
+        else:
+            out[name] = raw
+    return out
+
+
+def _assert_same(got: store.StoredFit, want: store.StoredFit) -> None:
+    clock = {"fitted_at"}
+    assert {k: v for k, v in got.meta.items() if k not in clock} == {
+        k: v for k, v in want.meta.items() if k not in clock
+    }
+    pd.testing.assert_frame_equal(got.forecasts, want.forecasts)
+    pd.testing.assert_frame_equal(got.delays, want.delays)
+    pd.testing.assert_frame_equal(
+        got.fits.drop(columns="seconds"), want.fits.drop(columns="seconds")
+    )
+    assert _files(got) == _files(want)
+
+
+def _sharded(
+    task: ForecastTask, parts: Path, n: int, skip: tuple[int, ...] = ()
+) -> store.StoredFit:
+    for i in range(n):
+        if i not in skip:
+            shards.fit_shard(MODEL, task, TINY, "c", i, n, parts)
+    return shards.gather(MODEL, task, TINY, "c", n, parts)
+
+
+def test_shards_split_the_zones_by_size_and_cover_each_once(
+    task: ForecastTask,
+) -> None:
+    zones = {z: replace(task, locations=(z,)) for z in zr.task_zones(task)[:7]}
+    owner = shards.assign(zones, 3)
+    assert set(owner) == set(zones)
+    assert set(owner.values()) == {0, 1, 2}
+    # The same zones give the same shards, in any order.
+    assert shards.assign(dict(reversed(zones.items())), 3) == owner
+    # No shard holds more than one more zone than another.
+    counts = pd.Series(owner).value_counts()
+    assert counts.max() - counts.min() <= 1
+
+
+@pytest.mark.slow
+def test_gathered_shards_are_the_joint_fit(
+    task: ForecastTask, tmp_path: Path
+) -> None:
+    joint = store.fit(MODEL, task, TINY, "c")
+    assert joint.meta["status"] == "ok"
+    # More shards than fitted zones leaves one shard with none.
+    for n in (2, 4):
+        gathered = _sharded(task, tmp_path / f"parts{n}", n)
+        _assert_same(gathered, joint)
+
+
+def test_gathered_shards_of_stand_in_runs_are_the_joint_fit(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_zonerenewal import _fake_run
+
+    monkeypatch.setattr(
+        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
+    )
+    joint = store.fit(MODEL, task, TINY, "c")
+    assert joint.meta["status"] == "ok"
+    _assert_same(_sharded(task, tmp_path, 2), joint)
+
+
+def test_a_missing_shard_stores_the_fit_as_failed(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_zonerenewal import _fake_run
+
+    monkeypatch.setattr(
+        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
+    )
+    gathered = _sharded(task, tmp_path, 3, skip=(1,))
+    joint = store.fit(MODEL, task, TINY, "c")
+    # Failed at the current key, so it is not planned again.
+    assert gathered.meta["status"] == "failed"
+    assert gathered.meta["key"] == joint.meta["key"]
+    assert "shard 2 of 3" in gathered.meta["error"]
+    assert gathered.forecasts.empty
+
+
+def test_a_zone_that_fails_in_a_shard_fails_the_gathered_fit(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_zonerenewal import _fake_run
+
+    bad = sorted(set(zr.task_zones(task)) - zr._silent_walk(task)[1])[0]
+
+    def run(self: rn.RenewalModel, t: ForecastTask) -> rn.RenewalRun:
+        if t.locations == (bad,):
+            raise RuntimeError(f"{bad} did not fit")
+        return _fake_run(t, self.variant)
+
+    monkeypatch.setattr(rn.RenewalModel, "run", run)
+    joint = store.fit(MODEL, task, TINY, "c")
+    assert joint.meta["status"] == "failed"
+    gathered = _sharded(task, tmp_path, 2)
+    assert gathered.meta["status"] == "failed"
+    assert gathered.meta["error"] == joint.meta["error"]
+
+
+def test_a_shard_of_other_data_is_not_gathered(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from test_zonerenewal import _fake_run
+
+    monkeypatch.setattr(
+        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
+    )
+    shards.fit_shard(MODEL, task, TINY, "c", 0, 2, tmp_path)
+    shards.fit_shard(MODEL, task, TINY, "old", 1, 2, tmp_path)
+    gathered = shards.gather(MODEL, task, TINY, "c", 2, tmp_path)
+    assert gathered.meta["status"] == "failed"
+    assert "shard 2 of 2" in gathered.meta["error"]
+
+
+def test_the_shard_code_keys_no_stored_fit() -> None:
+    # Sharding changes where a fit runs, not what it fits: the module is
+    # in no model's key, so no stored fit is made again.
+    module = "packages/bdbvhub/src/bdbvhub/store/shards.py"
+    for name in store.stored_models():
+        assert module not in store.fit_code(name, ROOT), name
