@@ -95,8 +95,13 @@ def test_a_development_run_s_ebola_analyses_stop_at_the_prospective_rounds(
         assert f"rule {rule}:" in out.stdout
     for rule in ("pairing_germany", "pairing_synthetic"):
         assert f"rule {rule}:" not in out.stdout
-    before = re.findall(r"--(?:ebola-)?before (\S+)", out.stdout)
-    assert len(before) == 4
-    assert len(set(before)) == 1
+    before = set(re.findall(r"--(?:ebola-)?before (\S+)", out.stdout))
+    assert len(before) == 1
+    (day,) = before
+    for step in ("pairing", "coupling", "renewal-variants"):
+        assert re.search(rf"paperpipe {step} [^\n]*--before {day}", out.stdout)
+    assert re.search(
+        rf"paperpipe evidence [^\n]*--ebola-before {day}", out.stdout
+    )
     assert "--si-copula" in out.stdout
     assert "--copula-rho" in out.stdout
