@@ -618,16 +618,47 @@ def test_the_evidence_reads_the_workflow_rules_outputs() -> None:
     }
 
 
-def test_the_copula_evidence_is_the_ebola_hub_s_in_a_paper_run_only() -> None:
+def test_the_ebola_analyses_are_each_run_s_own() -> None:
     flow = _flow()
-    assert flow.ebola_evidence("development") == {}
     files = flow.ebola_evidence("paper")
     assert files["si_copula"].endswith("paper/evidence/si-copula.csv")
-    assert files["copula_rho"].endswith("pairing/pairing-bdbv-rho.csv.gz")
+    assert files["copula_rho"].endswith(
+        "paper/evidence/pairing/pairing-bdbv-rho.csv.gz"
+    )
     assert files["coupling"].endswith("paper/evidence/coupling.csv")
-    assert files["renewal_variants"].endswith("evidence/renewal-variants.csv")
+    assert files["renewal_variants"].endswith(
+        "paper/evidence/renewal-variants.csv"
+    )
+    dev = flow.ebola_evidence("development")
+    assert dev == {
+        k: v.replace("/paper/", "/development/") for k, v in files.items()
+    }
     assert "si_copula" not in flow.workflow_evidence()
     assert "copula_rho" not in flow.workflow_evidence()
+
+
+def test_development_s_ebola_analyses_stop_before_the_prospective_rounds() -> (
+    None
+):
+    # The prospective rounds stay the paper run's.
+    flow = _flow()
+    assert flow.ebola_before("development") == "--before 2026-12-05"
+    assert flow.ebola_before("paper") == ""
+    assert _flow(ebola__prospective_from=None).ebola_before("development") == ""
+
+
+def test_a_development_run_has_no_ebola_analyses_without_the_hub_s_data() -> (
+    None
+):
+    # On dummy data there is nothing to analyse; the SI says pending.
+    assert _flow(ebola__hub=None).ebola_evidence("development") == {}
+
+
+def test_the_pages_render_leaves_the_pairing_sensitivity_to_the_hosts() -> None:
+    files = _flow(host_outputs=False).ebola_evidence("development")
+    assert "si_copula" not in files
+    assert "copula_rho" not in files
+    assert "coupling" in files
 
 
 def test_the_simulations_and_their_ready_file_are_always_inputs(

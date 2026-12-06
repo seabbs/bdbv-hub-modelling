@@ -217,3 +217,19 @@ def test_the_comparison_is_quoted_and_tabled(tmp_path) -> None:
     assert doc["renewal"]["pooling"]["zones"] == 0.5
     table = (tmp_path / "si" / "renewal-variants.md").read_text()
     assert "Zones" in table
+
+
+def test_a_development_renewal_step_keeps_the_rounds_before_the_cut(
+    tmp_path,
+) -> None:
+    from paperpipe.__main__ import main
+
+    scores, ledger = _round_scores(tmp_path)
+    path = tmp_path / "ebola.csv.gz"
+    scores.to_csv(path, index=False)
+    out = tmp_path / "renewal-variants.csv"
+    args = ["renewal-variants", "--scores", str(path), "--ledger", str(ledger)]
+    main([*args, "--out", str(out), "--before", ROUND])
+    assert pd.read_csv(out).empty
+    main([*args, "--out", str(out), "--before", "2026-11-21"])
+    assert not pd.read_csv(out).empty

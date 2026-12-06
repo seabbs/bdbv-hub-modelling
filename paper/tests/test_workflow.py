@@ -267,6 +267,40 @@ def test_every_run_scores_every_ebola_round_split_at_the_start(
             assert f"--split {EBOLA_START}" in line, line
 
 
+def test_development_runs_the_ebola_analyses_on_the_retrospective_rounds(
+    tmp_path: Path,
+) -> None:
+    # Each analysis stops at the first prospective round, which stays the
+    # paper run's.
+    cfg = tmp_path / "real.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "results": str(tmp_path / "results"),
+                "build": str(tmp_path / "build"),
+                "germany": {"real": False},
+                "ebola": {**CONFIG["ebola"], "hub": str(tmp_path / "hub")},
+            }
+        )
+    )
+    base = str(PAPER / "workflow" / "config.yaml")
+    res = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
+    assert res.returncode == 0, res.stderr
+    log = res.stdout + res.stderr
+    for rule in ("pairing_ebola", "coupling_ebola"):
+        assert f"rule {rule}:" in log
+    lines = [
+        ln
+        for ln in log.splitlines()
+        if "paperpipe pairing" in ln or "paperpipe coupling" in ln
+    ]
+    assert len(lines) == 2
+    for line in lines:
+        assert f"--before {EBOLA_START}" in line, line
+        assert "/development/" in line, line
+    assert f"{tmp_path}/results/paper/" not in log
+
+
 def test_benchmark_commands_run_from_the_repository_root(
     tmp_path: Path,
 ) -> None:

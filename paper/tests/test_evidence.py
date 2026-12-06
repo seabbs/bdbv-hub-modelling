@@ -579,27 +579,53 @@ def test_the_ebola_evidence_is_kept_apart_from_the_development_inputs() -> None:
     assert {"si_copula", "copula_rho"} <= set(EBOLA_EVIDENCE)
 
 
-def test_a_development_run_refuses_ebola_evidence(tmp_path) -> None:
+def test_a_development_run_reads_ebola_evidence(tmp_path) -> None:
     from paperpipe.__main__ import main
 
     rows = tmp_path / "si-copula.csv"
     _si_copula().to_csv(rows, index=False)
-    with pytest.raises(ValueError, match="paper run"):
-        main(
-            [
-                "evidence",
-                "--mode",
-                "development",
-                "--si-copula",
-                str(rows),
-                "--si-dir",
-                str(tmp_path),
-                "--fig-dir",
-                str(tmp_path),
-                "--out",
-                str(tmp_path / "e.yml"),
-            ]
-        )
+    main(
+        [
+            "evidence",
+            "--mode",
+            "development",
+            "--si-copula",
+            str(rows),
+            "--si-dir",
+            str(tmp_path),
+            "--fig-dir",
+            str(tmp_path),
+            "--out",
+            str(tmp_path / "e.yml"),
+        ]
+    )
+    assert (tmp_path / "e.yml").is_file()
+
+
+def test_a_development_run_refuses_rho_from_a_prospective_round(
+    tmp_path,
+) -> None:
+    from paperpipe.__main__ import main
+
+    rho = tmp_path / "rho.csv"
+    _copula_rho().to_csv(rho, index=False)
+    args = [
+        "evidence",
+        "--mode",
+        "development",
+        "--copula-rho",
+        str(rho),
+        "--si-dir",
+        str(tmp_path),
+        "--fig-dir",
+        str(tmp_path),
+        "--out",
+        str(tmp_path / "e.yml"),
+    ]
+    # 2026-10-18 feeds the round of 2026-10-24.
+    with pytest.raises(ValueError, match="prospective"):
+        main([*args, "--ebola-before", "2026-10-24"])
+    main([*args, "--ebola-before", "2026-10-31"])
 
 
 def test_the_ebola_evidence_keeps_its_bdbv_rows(tmp_path) -> None:
@@ -668,6 +694,54 @@ def test_the_pairing_step_summarises_the_scores(tmp_path) -> None:
     assert sorted(got["study"].unique()) == ["germany", "synthetic"]
     rolling = got.loc[got["variant"] == "rolling", "relative"]
     assert (rolling == 0.5).all()
+
+
+def test_a_development_pairing_keeps_the_rounds_before_the_cut(
+    tmp_path,
+) -> None:
+    # The scores and rho_p of releases feeding a round from the cut are
+    # dropped before the summary.
+    from paperpipe.__main__ import main
+
+    base = {
+        "level": "national",
+        "model": "randomwalknowcast",
+        "target": "sum",
+        "metric": "crps",
+        "n": 1,
+        "study": "bdbv",
+    }
+    scores = pd.DataFrame(
+        [
+            {**base, "variant": v, "origin": o, "value": x}
+            for v, x in (("off", 2.0), ("rolling", 1.0))
+            for o in ("2026-10-04", "2026-10-11", "2026-10-18")
+        ]
+    )
+    path = tmp_path / "pairing-bdbv.csv.gz"
+    scores.to_csv(path, index=False)
+    rho = tmp_path / "pairing-bdbv-rho.csv.gz"
+    _copula_rho().to_csv(rho, index=False)
+    out = tmp_path / "si-copula.csv"
+    main(
+        [
+            "pairing",
+            str(path),
+            "--out",
+            str(out),
+            "--before",
+            "2026-10-24",
+            "--rho",
+            str(rho),
+        ]
+    )
+    # 2026-10-18 feeds the round of 2026-10-24.
+    assert sorted(pd.read_csv(path)["origin"].unique()) == [
+        "2026-10-04",
+        "2026-10-11",
+    ]
+    assert "2026-10-18" not in set(pd.read_csv(rho)["origin"])
+    assert out.is_file()
 
 
 def _coupling() -> pd.DataFrame:

@@ -146,3 +146,34 @@ def test_the_coupling_step_writes_its_scores_and_summary(
     got = pd.read_csv(tmp_path / "coupling.csv")
     assert set(got["coupling"]) == {"gaussian", "independent", "comonotone"}
     assert set(got["level"]) == {"national", "provinces", "zones"}
+
+
+def test_a_development_coupling_keeps_the_rounds_before_the_cut(
+    ebola, tmp_path
+) -> None:
+    from paperpipe.__main__ import main
+
+    fc, truth = ebola
+    paths = {
+        "forecasts": tmp_path / "forecasts.csv.gz",
+        "truth": tmp_path / "truth.csv.gz",
+    }
+    fc.to_csv(paths["forecasts"], index=False)
+    truth.to_csv(paths["truth"], index=False)
+    origins = sorted(pd.to_datetime(fc["origin_date"]).unique())
+    cut = origins[len(origins) // 2]
+    main(
+        [
+            "coupling",
+            *(f"--{k}={v}" for k, v in paths.items()),
+            "--out-scores",
+            str(tmp_path / "scores.csv.gz"),
+            "--out",
+            str(tmp_path / "coupling.csv"),
+            "--before",
+            f"{cut:%Y-%m-%d}",
+        ]
+    )
+    got = pd.to_datetime(pd.read_csv(tmp_path / "scores.csv.gz")["origin_date"])
+    assert not got.empty
+    assert (got < cut).all()
