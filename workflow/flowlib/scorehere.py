@@ -83,6 +83,11 @@ validation blocks (step 0 and each checkpoint), the German units, the
 Ebola hub rounds and the synthetic validation (forecast scores on the
 validation outbreaks) of the run's saved checkpoints."""
 
+HUB_DATA = "hub/data/"
+"""The hub's tidy data (`hub_data`), which an Ebola shard reads whole:
+its rule declares only `target.csv`, but its forecasts read the delays,
+health zones and hub config beside it."""
+
 BEAT = 60.0
 """Seconds between heartbeats of this machine's claims."""
 
@@ -484,7 +489,7 @@ def shards(
                         (f"{rd}/scores/ebola-forecasts/shards/n{n}-{k}.done",),
                         f"{rd}/scores/log/ebola-forecast-n{n}-shard-{k}.log",
                         f"{rd}/scores/ebola-forecasts/n{n}.done",
-                        ckpt,
+                        (*ckpt, HUB_DATA),
                     )
                 )
         if "validation" in kinds:
