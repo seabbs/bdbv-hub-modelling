@@ -111,6 +111,22 @@ def test_the_footprint_sums_the_planned_cluster_jobs():
     assert "GPU-hours" in text
 
 
+def test_the_slurm_footprint_plans_the_profile_s_threads(monkeypatch):
+    # A login node with fewer cores than a trainer's threads would cap
+    # them, and so the memory each job asks for (#1500).
+    seen = []
+
+    def run(argv, **_):
+        seen.append(argv)
+        return doctor.subprocess.CompletedProcess(argv, 0, DRY, "")
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    doctor.plan({"COMPUTE": "slurm"}, "all")
+    argv = seen[0]
+    threads = [int(t.split("=")[1]) for t in _profile()["set-threads"]]
+    assert argv[argv.index("--cores") + 1] == str(max(threads))
+
+
 @pytest.mark.parametrize(
     ("name", "mem", "cc", "precision"),
     [
