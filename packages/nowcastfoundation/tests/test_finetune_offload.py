@@ -585,3 +585,42 @@ def test_a_gather_of_a_shard_without_its_index_fails():
     shards = [{"entries": {}, "shards": 1}]
     with pytest.raises(ValueError, match="not one set"):
         fe.gather_shards(blocks(4), ["checkpoint"], shards)
+
+
+def _devices() -> list:
+    """The CPU, and CUDA and Apple's GPU where this host has them."""
+    return [
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not torch.cuda.is_available(), reason="no CUDA"
+            ),
+        ),
+        pytest.param(
+            "mps",
+            marks=pytest.mark.skipif(
+                not torch.backends.mps.is_available(), reason="no MPS"
+            ),
+        ),
+    ]
+
+
+@pytest.mark.usefixtures("short_context")
+@pytest.mark.parametrize("device", _devices())
+def test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device(
+    device,
+):
+    # Row losses come back as float64 arrays on the host, each the fp32
+    # loss upcast exactly, whatever device ran the pass (Apple's GPU has
+    # no float64).
+    val = blocks()
+    got = fe.validation_pass(trained().to(device), val, 100, precision="fp32")
+    cpu = fe.validation_pass(trained(), val, 100, precision="fp32")
+    for entry, ref in zip(got, cpu, strict=True):
+        for part in ("loss", "nowcast", "forecast"):
+            rows = entry[part]
+            assert isinstance(rows, np.ndarray)
+            assert rows.dtype == np.float64
+            assert np.array_equal(rows, rows.astype(np.float32))
+            assert rows == pytest.approx(ref[part], rel=1e-4, abs=1e-6)

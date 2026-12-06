@@ -271,3 +271,10 @@ test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_the_runner_s_sh
 "workflow/scripts/evaluate_offloaded.py:score_snapshots" = ["c6566e9e4252ff23", "c449c3be0470d5ac"]
 "workflow/scripts/evaluate_offloaded.py:seven_day" = ["48f474f4d7acb10c", "eb7484e644fb0fa5"]
 "workflow/scripts/evaluate_offloaded.py:validation" = ["e1d3d68abdb3ba3b", "02c8caea4a4caa0a"]
+
+# Row losses moved to the host before their float64 cast, so Apple's GPU
+# (no float64) can score: the fp32 losses upcast exactly either way, so
+# every validation loss is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device"
+parts = { "nowcastfoundation.finetune.evaluate:_RowLosses" = ["562112c9d1eda583", "39ed41c7604708c4"] }
