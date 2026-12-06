@@ -863,8 +863,10 @@ A later run starts again from what is left.
 - Everything on the host goes through `flowlib/claims.py`, run there with the host's `python3` from the laptop's copy, standard library only.
 - Inputs are copied from the host read-only into `<SCORE_HERE_ROOT>/<host>/inputs/` and hard-linked into a folder of each job's own, which stands in for `ROOT`.
   Snakemake's `--summary` of the shard names what the laptop must copy; the job runs only once its plan is that one shard.
+  An Ebola shard also takes the hub's whole `hub/data/`, which its forecasts read beside the `target.csv` its rule declares.
 - The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config) and the host's precision (`PRECISION`, fp32 unless the host names another), on the CPU by default (`SCORE_HERE_DEVICE`), niced (`SCORE_HERE_NICE`).
   It refuses to run when the code the shards run differs from the host checkout's (each file's blob at both `HEAD`s, and no uncommitted change).
+  Each job's Snakemake log is `<SCORE_HERE_ROOT>/<host>/logs/<id>.log`; a failed job's rule log is kept beside it as `<id>-rule.log` before its folder is removed.
 - Finished files (outputs, log, benchmark, side files such as a German unit's dates) are pushed to `<ROOT>/.score-here/stage/` and moved into place one rename each, the declared outputs last and dated now (`claims.commit`).
   Side files the host already has are kept.
 - Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, precision, threads), and its log ends with the same line.
