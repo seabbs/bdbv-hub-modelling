@@ -20,6 +20,7 @@ from __future__ import annotations
 import base64
 import json
 import pickle
+import sys
 import tempfile
 import time
 from collections.abc import Mapping
@@ -162,23 +163,33 @@ def fit_shard(
         "runs": {},
         "error": None,
     }
-    joint = model._run_all  # type: ignore[attr-defined]
+    # Patched on the class, not the model: the zone fits send the model
+    # to worker processes, which import the class as it is.
+    cls = type(model)
+    joint = cls._run_all  # type: ignore[attr-defined]
 
-    def run_mine(tasks: Mapping[str, ForecastTask]) -> dict[str, Any]:
+    def run_mine(
+        self: object, tasks: Mapping[str, ForecastTask]
+    ) -> dict[str, Any]:
         owner = assign(tasks, shards)
         mine = {k: t for k, t in tasks.items() if owner[k] == shard}
         record["zones"] = list(mine)
-        record["runs"] = joint(mine) if mine else {}
+        record["runs"] = joint(self, mine) if mine else {}
         raise _ShardDoneError
 
     start = time.monotonic()
-    with mock.patch.object(model, "_run_all", run_mine):
+    with mock.patch.object(cls, "_run_all", run_mine):
         try:
             model.forecast(task)
         except _ShardDoneError:
             pass
         except Exception as err:
             record["error"] = err
+            # The gather stores the fit as failed with this error.
+            print(
+                f"ERROR: shard {shard + 1} of {shards}: {err!r}",
+                file=sys.stderr,
+            )
     record["seconds"] = time.monotonic() - start
     path = part_path(parts, name, task.vintage, shard, shards)
     path.parent.mkdir(parents=True, exist_ok=True)
