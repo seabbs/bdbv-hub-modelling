@@ -374,8 +374,8 @@ class PaperFlow:
                     files[name] = stored[name]
         return files
 
-    def ebola_files(self) -> dict[str, str]:
-        """Return the paper run's Ebola analyses, by evidence name.
+    def ebola_files(self, mode: str) -> dict[str, str]:
+        """Return a run's Ebola analyses, by evidence name.
 
         randomwalknowcast's pairing scores, summarised, and its rolling
         rho_p on the Ebola release backtest (rule pairing_ebola), and
@@ -385,7 +385,7 @@ class PaperFlow:
         renewal_variants), which needs the round releases' ledger
         (`submission_ledger`).
         """
-        evidence = f"{self.results}/paper/evidence"
+        evidence = f"{self.results}/{mode}/evidence"
         files = {
             "si_copula": f"{evidence}/si-copula.csv",
             "copula_rho": f"{evidence}/pairing/pairing-bdbv-rho.csv.gz",
@@ -396,14 +396,40 @@ class PaperFlow:
         return files
 
     def ebola_evidence(self, mode: str) -> dict[str, str]:
-        """Return the evidence step's Ebola inputs, a paper run's only.
+        """Return the Ebola inputs the evidence step reads.
 
-        The Ebola analyses run once, for the paper, so a development run
-        has none.
+        A development run has none on dummy Ebola data, and none of the
+        pairing sensitivity's where the hosts' outputs are not made
+        (Pages).
         """
-        if mode != "paper" or "ebola" not in self.studies(mode):
+        if "ebola" not in self.studies(mode):
             return {}
-        return self.ebola_files()
+        files = self.ebola_files(mode)
+        if mode == "paper":
+            return files
+        if not self.ebola.get("hub"):
+            return {}
+        if not self.host_outputs:
+            for name in ("si_copula", "copula_rho"):
+                files.pop(name)
+        return files
+
+    def ebola_before(self, mode: str) -> str | None:
+        """Return the first Ebola round a run's Ebola analyses leave out.
+
+        A development run's is the first prospective round
+        (`ebola.prospective_from`), as those stay the paper run's. None
+        for a paper run, and while it is unset (every round).
+        """
+        split = run_settings(self.config, mode).ebola_split
+        if mode == "paper" or split is None:
+            return None
+        return f"{split:%Y-%m-%d}"
+
+    def ebola_flag(self, mode: str, flag: str = "--before") -> str:
+        """Return `ebola_before` as the option `flag`, or nothing."""
+        before = self.ebola_before(mode)
+        return f"{flag} {before}" if before else ""
 
     @property
     def stored(self) -> Mapping[str, str]:

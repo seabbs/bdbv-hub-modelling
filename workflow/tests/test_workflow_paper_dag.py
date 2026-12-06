@@ -83,17 +83,23 @@ def test_the_copula_scores_are_the_ebola_hub_s_in_a_paper_run(tmp_path):
     assert "--models randomwalknowcast " in out.stdout
 
 
-def test_a_development_run_has_no_copula_scores(tmp_path):
-    # The copula analyses are the Ebola hub's, which development holds out.
+def test_a_development_run_s_ebola_analyses_stop_at_the_prospective_rounds(
+    tmp_path,
+):
+    # The Ebola analyses' development copies keep the rounds before the
+    # first prospective one, which stay the paper run's; the German and
+    # synthetic pairing analyses are not the paper's.
     out = _dry_run(tmp_path, "development")
     assert out.returncode == 0, out.stderr + out.stdout
-    for rule in (
-        "pairing_ebola",
-        "coupling_ebola",
-        "renewal_variants",
-        "pairing_germany",
-        "pairing_synthetic",
-    ):
+    for rule in ("pairing_ebola", "coupling_ebola", "renewal_variants"):
+        assert f"rule {rule}:" in out.stdout
+    for rule in ("pairing_germany", "pairing_synthetic"):
         assert f"rule {rule}:" not in out.stdout
-    assert "--si-copula" not in out.stdout
-    assert "--copula-rho" not in out.stdout
+    (day,) = set(re.findall(r"--ebola-before (\S+)", out.stdout))
+    for step in ("pairing", "coupling", "renewal-variants"):
+        assert re.search(rf"paperpipe {step} [^\n]*--before {day}", out.stdout)
+    assert re.search(
+        rf"paperpipe evidence [^\n]*--ebola-before {day}", out.stdout
+    )
+    assert "--si-copula" in out.stdout
+    assert "--copula-rho" in out.stdout
