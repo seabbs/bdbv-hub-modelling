@@ -63,7 +63,9 @@ def test_each_ablation_has_its_own_model_name() -> None:
 def test_an_ablation_s_forecasts_take_its_name() -> None:
     # The run's reported checkpoint forecasts as the fine-tuned model
     # (`foundation`, or `foundation_complete` without delays).
-    frame = pd.DataFrame({"model": ["foundation_complete"] * 2, "value": [1, 2]})
+    frame = pd.DataFrame(
+        {"model": ["foundation_complete"] * 2, "value": [1, 2]}
+    )
     out = relabel(frame, "nodelays")
     assert out["model"].unique().tolist() == ["foundation_nodelays"]
     assert out["value"].tolist() == [1, 2]
@@ -93,7 +95,11 @@ def test_each_ablation_is_scored_relative_to_the_fine_tuned_model() -> None:
 
 
 def test_without_ablation_forecasts_the_table_is_empty() -> None:
-    plain = {m: s for m, s in SCORES.items() if m in ("foundation", "randomwalknowcast")}
+    plain = {
+        m: s
+        for m, s in SCORES.items()
+        if m in ("foundation", "randomwalknowcast")
+    }
     assert ablation_table(_scores(plain), SPLIT).empty
 
 

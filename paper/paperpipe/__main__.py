@@ -36,6 +36,7 @@ import pandas as pd
 from nowcastfoundation.live_checkpoint import LIVE_RUN
 
 from paperdata import germany
+from paperfigs.checkpoints import drop_ablations
 from paperfigs.joint import joint_scores
 from paperfigs.schema import validate_forecasts, validate_observations
 from paperfigs.scores import score_forecasts
@@ -131,7 +132,16 @@ def _sources(a: argparse.Namespace) -> Sources:
         ebola_draws_models=tuple(a.ebola_draws_models),
         round_releases=a.round_releases,
         submission_ledger=a.submission_ledger,
+        ablations=tuple(_ablation(v) for v in a.ablation),
     )
+
+
+def _ablation(value: str) -> tuple[str, Path]:
+    """Return an `--ablation NAME=FILE` option as its name and file."""
+    name, sep, path = value.partition("=")
+    if not sep or not path:
+        raise ValueError(f"`--ablation` takes NAME=FILE, not {value!r}.")
+    return name, Path(path)
 
 
 def _data(a: argparse.Namespace) -> None:
@@ -236,7 +246,8 @@ def _figures(a: argparse.Namespace) -> None:
 
 
 def _joint(a: argparse.Namespace) -> None:
-    fc = validate_forecasts(_read(a.forecasts))
+    # The ablations are compared with the fine-tuned model in the SI only.
+    fc = drop_ablations(validate_forecasts(_read(a.forecasts)))
     scores = joint_scores(attach_truth(fc, _read(a.truth)))
     _write(scores, a.out)
     joint_table(scores, a.table, baseline_of(read_meta(a.meta)))
@@ -472,6 +483,12 @@ def _limits(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ebola-draws-models", nargs="*", default=[])
     p.add_argument("--round-releases", type=Path, default=None)
     p.add_argument("--submission-ledger", type=Path, default=None)
+    p.add_argument(
+        "--ablation",
+        action="append",
+        default=[],
+        help="An ablation's forecasts in the study's layout, as NAME=FILE.",
+    )
 
 
 def _outputs(p: argparse.ArgumentParser) -> None:

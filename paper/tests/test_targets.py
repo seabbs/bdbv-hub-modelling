@@ -133,4 +133,6 @@ def test_the_german_rules_ask_for_both_targets():
     snakefile = (
         Path(__file__).resolve().parents[1] / "workflow" / "Snakefile"
     ).read_text()
-    assert snakefile.count("--targets 7day daily") == 2
+    # germany_development and germany_heldout, and their ablation
+    # counterparts.
+    assert snakefile.count("--targets 7day daily") == 4

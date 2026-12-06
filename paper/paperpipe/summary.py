@@ -222,7 +222,8 @@ def _ablations(table: pd.DataFrame | None) -> dict[str, float | str]:
         table = table.loc[table["period"] == PERIODS[-1]]
     rel = table.set_index("model")["rel_score"].dropna()
     return {
-        a: round(float(rel[m]), 2) if (m := ablation_model(a)) in rel.index
+        a: round(float(rel[m]), 2)
+        if (m := ablation_model(a)) in rel.index
         else PENDING
         for a in ABLATIONS
     }

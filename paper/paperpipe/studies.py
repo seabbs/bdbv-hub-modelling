@@ -50,6 +50,7 @@ import pandas as pd
 
 from paperdata import ebola, germany, synthetic
 from paperfigs.dummy import dummy_factors, dummy_study
+from paperpipe.ablations import relabel
 from paperpipe.config import last_release, seed_of, synthetic_location
 from paperpipe.ensemble import pool_trajectories
 
@@ -103,6 +104,12 @@ class Sources:
     submission_ledger : pathlib.Path, optional
         The ledger's table of which model went out under each hub id
         each round (`ebola.submitted`).
+    ablations : tuple of (str, pathlib.Path)
+        Each ablation run's reported checkpoint's forecasts, by ablation,
+        in the study's own layout: a German paper table, an Ebola
+        release-backtest table or the synthetic runner's table. They join
+        the study's forecasts under the ablation's model name
+        (`paperpipe.ablations.relabel`).
     """
 
     synthetic_forecasts: Path | None = None
@@ -117,6 +124,7 @@ class Sources:
     ebola_draws_models: tuple[str, ...] = ()
     round_releases: Path | None = None
     submission_ledger: Path | None = None
+    ablations: tuple[tuple[str, Path], ...] = ()
 
 
 log = logging.getLogger(__name__)
@@ -249,7 +257,16 @@ def _synthetic_forecasts(
 ) -> pd.DataFrame:
     """Return the runner's forecasts of the run's seeds, `truth` empty."""
     assert sources.synthetic_forecasts is not None
-    fc = pd.read_csv(sources.synthetic_forecasts)
+    fc = pd.concat(
+        [
+            pd.read_csv(sources.synthetic_forecasts),
+            *(
+                relabel(pd.read_csv(path), name)
+                for name, path in sources.ablations
+            ),
+        ],
+        ignore_index=True,
+    )
     for col in ("origin_date", "target_date"):
         fc[col] = pd.to_datetime(fc[col])
     keep = fc["location"].map(seed_of).isin(set(seeds))
@@ -260,7 +277,16 @@ def _germany_forecasts(
     sources: Sources, before: pd.Timestamp | None
 ) -> pd.DataFrame:
     """Return the benchmark's forecasts, failing on any from `before`."""
-    fc = germany.forecasts(sources.germany_forecasts)
+    fc = pd.concat(
+        [
+            germany.forecasts(sources.germany_forecasts),
+            *(
+                relabel(germany.forecasts([path]), name)
+                for name, path in sources.ablations
+            ),
+        ],
+        ignore_index=True,
+    )
     if before is not None and (fc["origin_date"] >= before).any():
         raise ValueError(
             f"German forecast tables hold nowcast dates from {before:%Y-%m-%d}"
@@ -335,6 +361,10 @@ def _ebola_forecasts(
             draws.loc[draws["model"].isin(own)],
         ]
     parts += [ebola.backtest_samples(p) for p in sources.ebola_extra]
+    parts += [
+        relabel(ebola.backtest_samples(path), name)
+        for name, path in sources.ablations
+    ]
     backtest = pd.concat(parts, ignore_index=True)
     if sources.hub is None:
         return _by_round(backtest, before, split)
