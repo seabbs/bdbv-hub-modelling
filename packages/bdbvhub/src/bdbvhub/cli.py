@@ -384,7 +384,8 @@ def build_parser() -> argparse.ArgumentParser:
         "fit-store", help="Plan, make or load the fitted models' stored fits."
     )
     fst.add_argument(
-        "action", choices=["plan", "fit", "load", "unpack", "archive"]
+        "action",
+        choices=["plan", "fit", "shard", "gather", "load", "unpack", "archive"],
     )
     fst.add_argument("--store", default="output/fit-store")
     fst.add_argument("--data", default=data_dir)
@@ -393,11 +394,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fst.add_argument("--policy", default="packages/bdbvsubmission/policy.toml")
     fst.add_argument(
-        "--model", help="With `fit` or `unpack`: the model to fit or read."
+        "--model",
+        help="With `fit`, `shard`, `gather` or `unpack`: the model to fit "
+        "or read.",
     )
     fst.add_argument(
         "--origin",
-        help="With `fit`, `unpack` or `archive`: the real origin.",
+        help="With `fit`, `shard`, `gather`, `unpack` or `archive`: the "
+        "real origin.",
     )
     fst.add_argument(
         "--reference-date",
@@ -446,6 +450,24 @@ def build_parser() -> argparse.ArgumentParser:
         "--keys",
         default=None,
         help="With `plan`: write every current key here, for pruning.",
+    )
+    fst.add_argument(
+        "--shard",
+        type=int,
+        default=None,
+        help="With `shard`: the shard of the zones to fit, from 0.",
+    )
+    fst.add_argument(
+        "--shards",
+        type=int,
+        default=None,
+        help="With `shard` or `gather`: how many shards the zones are split "
+        "into (bdbvhub.store.shards).",
+    )
+    fst.add_argument(
+        "--parts",
+        default="parts",
+        help="With `shard` or `gather`: the directory of the shards' runs.",
     )
 
     plot = sub.add_parser("plot-submission", help="Plot a submitted hub file.")
