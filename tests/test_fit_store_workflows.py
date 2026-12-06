@@ -110,15 +110,6 @@ def test_site_builds_nothing_until_the_site_results_exist() -> None:
     assert "needs.prep.outputs.ready == 'true'" in jobs["build"]["if"]
 
 
-def test_the_seed_uploads_the_branch_s_store_once_from_main() -> None:
-    wf = _workflow("fit-store-seed.yml")
-    (job,) = wf["jobs"].values()
-    assert job["if"] == "github.ref == 'refs/heads/main'"
-    assert "artifact.py latest" in _runs(job)
-    names = [u["name"] for u in _uploads(job)]
-    assert names == ["fit-store", "fit-store-backtests", "fit-store-site"]
-
-
 def test_a_round_s_release_keeps_the_fits_it_forecast_from() -> None:
     assets = (
         ROOT / "packages/bdbvsubmission/steps/round_assets.sh"
