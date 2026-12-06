@@ -42,14 +42,15 @@ if not need.exists():
     sys.exit("no triangle")
 Path(os.environ["FAKE_STARTED"], rel.replace("/", "_")).touch()
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
-if os.environ.get("FAKE_FAIL"):
-    sys.exit(1)
 run = rel.split("/")[1]
 name = target.name.removesuffix(".done")
 unit = root / "runs" / run / "scores" / "germany-days"
 n, k = name.split("-")
 log = root / "runs" / run / "scores" / "log" / f"germany-days-{n}-shard-{k}.log"
 log.parent.mkdir(parents=True, exist_ok=True)
+if os.environ.get("FAKE_FAIL"):
+    log.write_text("no forecasts: delays.csv.gz is missing\n")
+    sys.exit(1)
 log.write_text(f"made {rel}\n")
 bench = root / "runs" / run / "scores" / "benchmarks" / f"{name}.tsv"
 bench.parent.mkdir(parents=True, exist_ok=True)
@@ -338,6 +339,17 @@ def test_a_failed_shard_is_released_for_the_host(tmp_path):
     assert scorehere.run(session, _planner(link, root), 2, 10**6) == 1
     assert not (root / "runs/finetuned/scores/germany-days/shards").exists()
     assert not list((root / claims.FOLDER / "claims").glob("*"))
+    # The rule's own log outlives the job's folder, beside its Snakemake
+    # log, so the failure can be read here.
+    for shard in scorehere.shards(
+        scorehere.run_of(scorehere.workflow_config(), "finetuned"),
+        [100],
+        s.counts,
+        ["germany"],
+    ):
+        sid = claims.shard_id(shard.output)
+        kept = s.root / "logs" / f"{sid}-rule.log"
+        assert "delays.csv.gz is missing" in kept.read_text()
 
 
 def test_stopping_leaves_nothing_half_made_and_a_later_run_resumes(tmp_path):
