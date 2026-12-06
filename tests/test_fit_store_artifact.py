@@ -261,13 +261,13 @@ def _git(*args: str, cwd: Path) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
 
 
-def test_fetch_reads_the_old_store_branch_until_a_store_is_uploaded(
+def test_fetch_never_reads_a_store_branch(
     tmp_path: Path, gh: tuple[Path, dict[str, str]]
 ) -> None:
-    # The fit-store branch held the store before the artifacts did. Until
-    # the first store artifact is uploaded, its fits are read, so nothing
-    # is refitted, and its bundles' parts are joined.
-    server, env = gh
+    # The store is only ever an artifact: a git branch of the store's
+    # name (the old fit-store branch) is not read, so a missing artifact
+    # leaves the store empty (#1261).
+    _, env = gh
     _git("init", "-q", "--bare", "remote.git", cwd=tmp_path)
     _git("clone", "-q", "remote.git", "clone", cwd=tmp_path)
     clone = tmp_path / "clone"
@@ -275,29 +275,14 @@ def test_fetch_reads_the_old_store_branch_until_a_store_is_uploaded(
         _git("config", key, value, cwd=clone)
     (clone / "m" / "o").mkdir(parents=True)
     (clone / "m" / "o" / "k.json.gz").write_bytes(b"fit")
-    (clone / "site").mkdir()
-    (clone / "site" / "latest.tar.gz.000").write_bytes(b"01")
-    (clone / "site" / "latest.tar.gz.001").write_bytes(b"23")
-    (clone / "site" / "latest.json").write_text("{}")
     _git("add", "-A", cwd=clone)
     _git("commit", "-q", "-m", "store", cwd=clone)
     _git("push", "-q", "origin", "HEAD:fit-store", cwd=clone)
     got = tmp_path / "got"
     out = _run("fetch", str(got), "site", cwd=clone, env=env)
     assert out.returncode == 0, out.stderr
-    assert _files(got) == [
-        ".commit",
-        "m/o/k.json.gz",
-        "site/latest.json",
-        "site/latest.tar.gz",
-    ]
-    assert (got / "site" / "latest.tar.gz").read_bytes() == b"0123"
-    # Once a store artifact exists, the branch is not read.
-    _serve(server, 1, "fit-store", {"m/o/new.json.gz": b"x"})
-    got = tmp_path / "again"
-    out = _run("fetch", str(got), cwd=clone, env=env)
-    assert out.returncode == 0, out.stderr
-    assert _files(got) == [".commit", "m/o/new.json.gz"]
+    assert _files(got) == []
+    assert "::warning::" in out.stderr
 
 
 def _fit(root: Path, name: str, status: str, fitted_at: str) -> None:
