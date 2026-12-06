@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -71,6 +72,15 @@ TINY = {
         "seed": 1,
     }
 }
+
+
+def _stand_in(self: rn.RenewalModel, t: ForecastTask) -> rn.RenewalRun:
+    """A run as `RenewalModel.run` gives it, with no sampling."""
+    from test_zonerenewal import _fake_run
+
+    run = _fake_run(t, self.variant)
+    draws = {**run.draws, "draw": np.arange(t.n_samples)[::-1]}
+    return replace(run, draws=draws)
 
 
 def _files(stored: store.StoredFit) -> dict[str, Any]:
@@ -138,11 +148,7 @@ def test_gathered_shards_are_the_joint_fit(
 def test_gathered_shards_of_stand_in_runs_are_the_joint_fit(
     task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_zonerenewal import _fake_run
-
-    monkeypatch.setattr(
-        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
-    )
+    monkeypatch.setattr(rn.RenewalModel, "run", _stand_in)
     joint = store.fit(MODEL, task, TINY, "c")
     assert joint.meta["status"] == "ok"
     _assert_same(_sharded(task, tmp_path, 2), joint)
@@ -151,11 +157,7 @@ def test_gathered_shards_of_stand_in_runs_are_the_joint_fit(
 def test_a_missing_shard_stores_the_fit_as_failed(
     task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_zonerenewal import _fake_run
-
-    monkeypatch.setattr(
-        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
-    )
+    monkeypatch.setattr(rn.RenewalModel, "run", _stand_in)
     gathered = _sharded(task, tmp_path, 3, skip=(1,))
     joint = store.fit(MODEL, task, TINY, "c")
     # Failed at the current key, so it is not planned again.
@@ -168,14 +170,12 @@ def test_a_missing_shard_stores_the_fit_as_failed(
 def test_a_zone_that_fails_in_a_shard_fails_the_gathered_fit(
     task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_zonerenewal import _fake_run
-
     bad = sorted(set(zr.task_zones(task)) - zr._silent_walk(task)[1])[0]
 
     def run(self: rn.RenewalModel, t: ForecastTask) -> rn.RenewalRun:
         if t.locations == (bad,):
             raise RuntimeError(f"{bad} did not fit")
-        return _fake_run(t, self.variant)
+        return _stand_in(self, t)
 
     monkeypatch.setattr(rn.RenewalModel, "run", run)
     joint = store.fit(MODEL, task, TINY, "c")
@@ -188,11 +188,7 @@ def test_a_zone_that_fails_in_a_shard_fails_the_gathered_fit(
 def test_a_shard_of_other_data_is_not_gathered(
     task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from test_zonerenewal import _fake_run
-
-    monkeypatch.setattr(
-        rn.RenewalModel, "run", lambda self, t: _fake_run(t, self.variant)
-    )
+    monkeypatch.setattr(rn.RenewalModel, "run", _stand_in)
     shards.fit_shard(MODEL, task, TINY, "c", 0, 2, tmp_path)
     shards.fit_shard(MODEL, task, TINY, "old", 1, 2, tmp_path)
     gathered = shards.gather(MODEL, task, TINY, "c", 2, tmp_path)
