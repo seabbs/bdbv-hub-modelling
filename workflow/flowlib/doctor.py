@@ -838,15 +838,34 @@ def footprint_check(
     )
 
 
+def _profile_path(name: str) -> Path:
+    return CHECKOUT / "workflow" / "profiles" / name / "config.yaml"
+
+
+def profile_threads(profile: Path = PROFILE) -> int:
+    """Return the largest of a profile's `set-threads` (1 if none)."""
+    found = [1]
+    inside = False
+    for line in profile.read_text().splitlines():
+        if line and not line.startswith((" ", "#")):
+            inside = line.split(":")[0] == "set-threads"
+        elif inside and line.strip().startswith("- "):
+            value = line.strip()[2:].split("#")[0].strip()
+            found.append(int(value.split("=", 1)[1]))
+    return max(found)
+
+
 def plan(cfg: Mapping[str, str], target: str) -> Check:
     """Dry-run `target` with this machine's profile; report its footprint."""
     from flowlib import compute
 
-    # A dry run takes one core unless told; a cluster run has no such
-    # limit, so its jobs keep their threads and the memory those ask.
+    # A dry run takes one core unless told, and no more than it is told;
+    # a cluster run has no such limit, so its jobs keep their profile's
+    # threads and the memory those ask, whatever this machine's cores.
+    name = cfg.get("COMPUTE") or "single"
     cores = (
-        ["--cores", "all"]
-        if (cfg.get("COMPUTE") or "single") not in compute.MODES
+        ["--cores", str(profile_threads(_profile_path(name)))]
+        if name not in compute.MODES
         else []
     )
     got = subprocess.run(
