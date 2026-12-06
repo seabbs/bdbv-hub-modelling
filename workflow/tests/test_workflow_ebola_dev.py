@@ -44,9 +44,8 @@ def test_finetune_scores_the_ebola_development_rounds(tmp_path):
     config = _ft()
     _checkpoint(tmp_path, 250)
     jobs = dry(tmp_path, "finetune", config=config)
-    # The walk and zero-shot on its three inputs, forecast once for every
-    # run.
-    assert jobs["ft_check_forecast"] == 4
+    # The walk and zero-shot on both inputs, forecast once for every run.
+    assert jobs["ft_check_forecast"] == 3
     assert jobs["ebola_reference"] == 1
     assert jobs["ebola_reference_skill"] == 1
     # Each checkpoint in reach, n250 saved and n500 to train.
@@ -55,8 +54,7 @@ def test_finetune_scores_the_ebola_development_rounds(tmp_path):
     assert jobs["ebola_run_skill"] == 2
 
 
-def test_the_reference_is_the_walk_and_each_zero_shot(tmp_path):
-    # #1370: zero-shot on the random walk nowcast too.
+def test_the_reference_is_the_walk_and_both_zero_shots(tmp_path):
     config = _ft()
     (unit,) = _blocks(tmp_path, config, "ebola_reference")
     cache = tmp_path / "scores"
@@ -65,7 +63,6 @@ def test_the_reference_is_the_walk_and_each_zero_shot(tmp_path):
         "randomwalknowcast",
         "foundation_zeroshot",
         "foundation_zeroshot_complete",
-        "foundation_zeroshot_baselinenowcast",
     ):
         assert f"/hub/ft-check/forecasts/{model}@" in unit
     assert "--before" not in unit

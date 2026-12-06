@@ -165,30 +165,20 @@ def test_a_checkpoint_s_runner_forecasts_are_scored_end_to_end(
 
 
 def _layouts_file(tmp_path, name: str, model: str, value: float):
-    """A runner output of one outbreak under weekly and a further layout."""
-    from test_synthetic_runner import _Constant, _counts
+    """A runner output of one outbreak with a further layout's rows.
 
-    from paperdata import synthetic_runner as runner
+    The weekly rows again as `7day`, with their observations, so both
+    are scorable.
+    """
     from paperdata.synthetic import outputs
 
-    counts = runner.hub_codes(_counts(("P01", "P02")))
-    settings = pd.DataFrame({"outbreak": ["9-0001"], "n_places": [2]})
-    path = tmp_path / f"{name}.csv.gz"
-    layouts = ("weekly", "daily")
-    pd.concat(
-        [
-            runner.evaluate(
-                counts, [_Constant(model, value)], 2, 20, aggregation=a
-            )
-            for a in layouts
-        ],
-        ignore_index=True,
-    ).to_csv(path, index=False)
-    _, obs, factors = outputs(path)
-    runner.observation_table(counts, "9-0001", 2, layouts).to_csv(
-        obs, index=False
-    )
-    runner.factor_table(counts, settings).to_csv(factors, index=False)
+    path = _runner_file(tmp_path, name, model, value)
+    _, obs_file, _ = outputs(path)
+    for f in (path, obs_file):
+        rows = pd.read_csv(f)
+        pd.concat([rows, rows.assign(target="7day")], ignore_index=True).to_csv(
+            f, index=False
+        )
     return path
 
 
@@ -198,7 +188,7 @@ def test_only_the_weekly_totals_are_scored(tmp_path) -> None:
     from paperpipe.validation import score_file
 
     path = _layouts_file(tmp_path, "n100", "foundation", 10.0)
-    assert set(pd.read_csv(path)["target"]) == {"weekly", "daily"}
+    assert set(pd.read_csv(path)["target"]) == {"weekly", "7day"}
     scores = score_file(path, [9])
     assert not scores.empty
     assert set(scores["target"]) == {"weekly"}

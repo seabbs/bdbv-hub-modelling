@@ -300,3 +300,21 @@ def test_partial_validation_never_takes_another_zero_shot_model(tmp_path):
     _shard_files(mine, 0, "obs 0")
     _shard_files(walk, 0, "obs 0")
     assert partial.zero_shot_shard(run, mine / "0.csv.gz") is None
+
+
+def test_the_validation_table_names_a_further_zero_shot_model():
+    from flowlib.dashboard import page
+
+    def row(model, checkpoint):
+        return {"model": model, "checkpoint": checkpoint}
+
+    assert page._validation_checkpoint(row("foundation", "n200")) == "n200"
+    assert (
+        page._validation_checkpoint(row("foundation_zeroshot", "zero-shot"))
+        == "zero-shot"
+    )
+    walk = page._validation_checkpoint(
+        row("foundation_zeroshot_baselinenowcast", "zero-shot")
+    )
+    assert walk.startswith("zero-shot (")
+    assert walk != "zero-shot"
