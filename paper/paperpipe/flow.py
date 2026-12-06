@@ -688,9 +688,13 @@ class PaperFlow:
         return out
 
     def ablation_args(self, mode: str, study: str) -> list[str]:
-        """Return the `--ablation NAME=FILE` options of `ablation_files`."""
+        """Return the `--ablation NAME:MODEL=FILE` options of `ablation_files`.
+
+        MODEL is the model the ablation's checkpoint forecasts as
+        (`ablation_base`), whose rows its files give.
+        """
         return [
-            f"--ablation {name}={shlex.quote(f)}"
+            f"--ablation {name}:{self.ablation_base(name)}={shlex.quote(f)}"
             for name, files in self.ablation_files(mode, study).items()
             for f in files
         ]

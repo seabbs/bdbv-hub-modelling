@@ -104,10 +104,11 @@ class Sources:
     submission_ledger : pathlib.Path, optional
         The ledger's table of which model went out under each hub id
         each round (`ebola.submitted`).
-    ablations : tuple of (str, pathlib.Path)
-        Each ablation run's reported checkpoint's forecasts, by ablation,
-        in the study's own layout: a German paper table, an Ebola
-        release-backtest table or the synthetic runner's table. They join
+    ablations : tuple of (str, str, pathlib.Path)
+        Each ablation run's reported checkpoint's forecasts: the ablation,
+        the model it forecasts as and its file, in the study's own layout
+        (a German paper table, an Ebola release-backtest table or the
+        synthetic runner's table). They join
         the study's forecasts under the ablation's model name
         (`paperpipe.ablations.relabel`).
     """
@@ -124,7 +125,7 @@ class Sources:
     ebola_draws_models: tuple[str, ...] = ()
     round_releases: Path | None = None
     submission_ledger: Path | None = None
-    ablations: tuple[tuple[str, Path], ...] = ()
+    ablations: tuple[tuple[str, str, Path], ...] = ()
 
 
 log = logging.getLogger(__name__)
@@ -261,8 +262,8 @@ def _synthetic_forecasts(
         [
             pd.read_csv(sources.synthetic_forecasts),
             *(
-                relabel(pd.read_csv(path), name)
-                for name, path in sources.ablations
+                relabel(pd.read_csv(path), name, model)
+                for name, model, path in sources.ablations
             ),
         ],
         ignore_index=True,
@@ -281,8 +282,8 @@ def _germany_forecasts(
         [
             germany.forecasts(sources.germany_forecasts),
             *(
-                relabel(germany.forecasts([path]), name)
-                for name, path in sources.ablations
+                relabel(germany.forecasts([path]), name, model)
+                for name, model, path in sources.ablations
             ),
         ],
         ignore_index=True,
@@ -362,8 +363,8 @@ def _ebola_forecasts(
         ]
     parts += [ebola.backtest_samples(p) for p in sources.ebola_extra]
     parts += [
-        relabel(ebola.backtest_samples(path), name)
-        for name, path in sources.ablations
+        relabel(ebola.backtest_samples(path), name, model)
+        for name, model, path in sources.ablations
     ]
     backtest = pd.concat(parts, ignore_index=True)
     if sources.hub is None:

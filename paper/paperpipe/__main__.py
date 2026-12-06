@@ -136,12 +136,13 @@ def _sources(a: argparse.Namespace) -> Sources:
     )
 
 
-def _ablation(value: str) -> tuple[str, Path]:
-    """Return an `--ablation NAME=FILE` option as its name and file."""
-    name, sep, path = value.partition("=")
-    if not sep or not path:
-        raise ValueError(f"`--ablation` takes NAME=FILE, not {value!r}.")
-    return name, Path(path)
+def _ablation(value: str) -> tuple[str, str, Path]:
+    """Return an `--ablation NAME:MODEL=FILE` option's parts."""
+    head, sep, path = value.partition("=")
+    name, colon, model = head.partition(":")
+    if not (sep and colon and name and model and path):
+        raise ValueError(f"`--ablation` takes NAME:MODEL=FILE, not {value!r}.")
+    return name, model, Path(path)
 
 
 def _data(a: argparse.Namespace) -> None:
@@ -487,7 +488,8 @@ def _limits(p: argparse.ArgumentParser) -> None:
         "--ablation",
         action="append",
         default=[],
-        help="An ablation's forecasts in the study's layout, as NAME=FILE.",
+        help="An ablation's forecasts in the study's layout, as "
+        "NAME:MODEL=FILE, MODEL the model its checkpoint forecasts as.",
     )
 
 

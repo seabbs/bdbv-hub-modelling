@@ -10,10 +10,6 @@ a study's forecasts beside the fine-tuned model's, and
 
 from __future__ import annotations
 
-import argparse
-from collections.abc import Sequence
-from pathlib import Path
-
 import pandas as pd
 
 from paperfigs.checkpoints import ABLATIONS, ablation_model
@@ -23,42 +19,26 @@ __all__ = [
     "ABLATIONS",
     "ablation_model",
     "ablation_table",
-    "main",
     "relabel",
 ]
 
 
-def relabel(frame: pd.DataFrame, name: str) -> pd.DataFrame:
+def relabel(frame: pd.DataFrame, name: str, model: str) -> pd.DataFrame:
     """Return one ablation's forecasts under its own model name.
+
+    Only the rows of `model`, the model the ablation's checkpoint
+    forecasts as, are kept: a checkpoint's German unit also holds the
+    other models fine-tuned on simulations.
 
     Raises
     ------
     ValueError
-        If `frame` holds more than one model.
+        If `frame` holds no rows of `model`.
     """
-    models = frame["model"].unique()
-    if len(models) > 1:
+    rows = frame.loc[frame["model"] == model]
+    if rows.empty:
+        models = sorted(frame["model"].unique())
         raise ValueError(
-            f"An ablation's forecasts hold one model, not {sorted(models)}."
+            f"Ablation {name}'s forecasts hold no {model} rows, only {models}."
         )
-    return frame.assign(model=ablation_model(name))
-
-
-def main(argv: Sequence[str] | None = None) -> None:
-    """Relabel an ablation's forecast file.
-
-    `python -m paperpipe.ablations NAME INPUT OUTPUT`.
-    """
-    parser = argparse.ArgumentParser(description=main.__doc__)
-    parser.add_argument("name", choices=ABLATIONS)
-    parser.add_argument("input", type=Path)
-    parser.add_argument("output", type=Path)
-    args = parser.parse_args(argv)
-    frame = pd.read_csv(args.input, dtype=str, keep_default_na=False)
-    frame = relabel(frame, args.name)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(args.output, index=False)
-
-
-if __name__ == "__main__":
-    main()
+    return rows.assign(model=ablation_model(name)).reset_index(drop=True)
