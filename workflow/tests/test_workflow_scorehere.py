@@ -42,14 +42,15 @@ if not need.exists():
     sys.exit("no triangle")
 Path(os.environ["FAKE_STARTED"], rel.replace("/", "_")).touch()
 time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
-if os.environ.get("FAKE_FAIL"):
-    sys.exit(1)
 run = rel.split("/")[1]
 name = target.name.removesuffix(".done")
 unit = root / "runs" / run / "scores" / "germany-days"
 n, k = name.split("-")
 log = root / "runs" / run / "scores" / "log" / f"germany-days-{n}-shard-{k}.log"
 log.parent.mkdir(parents=True, exist_ok=True)
+if os.environ.get("FAKE_FAIL"):
+    log.write_text("no forecasts: delays.csv.gz is missing\n")
+    sys.exit(1)
 log.write_text(f"made {rel}\n")
 bench = root / "runs" / run / "scores" / "benchmarks" / f"{name}.tsv"
 bench.parent.mkdir(parents=True, exist_ok=True)
@@ -154,6 +155,17 @@ def test_a_run_on_simulations_has_every_kind_of_shard():
     # Step 0's eight, and each checkpoint's of every kind.
     assert len(found) == 8 + 2 * (8 + 8 + 6 + 8)
     assert len({s.output for s in found}) == len(found)
+
+
+def test_an_ebola_shard_brings_the_hub_s_whole_data_folder():
+    # Its rule declares only target.csv, but its forecasts read the rest
+    # of the hub's tidy data (delays, health zones, hub-config).
+    config = scorehere.workflow_config()
+    run = scorehere.run_of(config, "finetuned")
+    counts = scorehere.Counts(loss=1, germany=1, ebola=2, validation=1)
+    for shard in scorehere.shards(run, [100], counts, ["ebola"]):
+        assert "hub/data/" in shard.extras
+        assert "runs/finetuned/train/n100/finetuned-ckpt/" in shard.extras
 
 
 @pytest.mark.parametrize(
@@ -327,6 +339,17 @@ def test_a_failed_shard_is_released_for_the_host(tmp_path):
     assert scorehere.run(session, _planner(link, root), 2, 10**6) == 1
     assert not (root / "runs/finetuned/scores/germany-days/shards").exists()
     assert not list((root / claims.FOLDER / "claims").glob("*"))
+    # The rule's own log outlives the job's folder, beside its Snakemake
+    # log, so the failure can be read here.
+    for shard in scorehere.shards(
+        scorehere.run_of(scorehere.workflow_config(), "finetuned"),
+        [100],
+        s.counts,
+        ["germany"],
+    ):
+        sid = claims.shard_id(shard.output)
+        kept = s.root / "logs" / f"{sid}-rule.log"
+        assert "delays.csv.gz is missing" in kept.read_text()
 
 
 def test_stopping_leaves_nothing_half_made_and_a_later_run_resumes(tmp_path):
@@ -500,6 +523,8 @@ def test_real_shard_jobs_find_every_input_on_the_host(tmp_path):
                 rel = Path(cols[0]).relative_to(where)
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text("x")
+    (root / "hub/data").mkdir(parents=True, exist_ok=True)
+    (root / "hub/data/delays.csv.gz").write_text("d")
     # As the host made them: its hub data after the commit it read.
     old = time.time() - 3600
     os.utime(root / "hub" / "head.txt", (old, old))
@@ -509,4 +534,6 @@ def test_real_shard_jobs_find_every_input_on_the_host(tmp_path):
         where.mkdir(parents=True)
         session.inputs(job, where)
         assert (where / "runs/finetuned/train/n250/finetuned-ckpt").is_dir()
+        if shard.kind == "ebola":
+            assert (where / "hub/data/delays.csv.gz").is_file()
         assert not list(where.glob("rounds/*/sims/*")), shard.label

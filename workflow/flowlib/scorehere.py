@@ -83,6 +83,11 @@ validation blocks (step 0 and each checkpoint), the German units, the
 Ebola hub rounds and the synthetic validation (forecast scores on the
 validation outbreaks) of the run's saved checkpoints."""
 
+HUB_DATA = "hub/data/"
+"""The hub's tidy data (`hub_data`), which an Ebola shard reads whole:
+its rule declares only `target.csv`, but its forecasts read the delays,
+health zones and hub config beside it."""
+
 BEAT = 60.0
 """Seconds between heartbeats of this machine's claims."""
 
@@ -484,7 +489,7 @@ def shards(
                         (f"{rd}/scores/ebola-forecasts/shards/n{n}-{k}.done",),
                         f"{rd}/scores/log/ebola-forecast-n{n}-shard-{k}.log",
                         f"{rd}/scores/ebola-forecasts/n{n}.done",
-                        ckpt,
+                        (*ckpt, HUB_DATA),
                     )
                 )
         if "validation" in kinds:
@@ -783,6 +788,21 @@ def link_tree(cache: Path, root: Path, rels: Iterable[str]) -> set[str]:
             dst.parent.mkdir(parents=True, exist_ok=True)
             os.link(f, dst)
     return linked
+
+
+def keep_rule_log(root: Path, shard: Shard, log: Path) -> Path | None:
+    """Copy a failed job's rule log beside its Snakemake log `log`.
+
+    The job's folder `root` is removed after it, so the rule's own log
+    (`shard.log`) is kept as `<id>-rule.log` next to `log`. Returns the
+    copy, or None when the rule wrote no log.
+    """
+    src = root / shard.log
+    if not src.is_file():
+        return None
+    dest = log.with_name(f"{log.stem}-rule.log")
+    shutil.copyfile(src, dest)
+    return dest
 
 
 def written(root: Path, run: str, linked: set[str]) -> list[str]:
@@ -1113,7 +1133,9 @@ class Session:
         except Exception as err:
             job.status = "failed"
             self.failed.append(shard.output)
-            self.say(f"{shard.label}: failed: {err}")
+            kept = keep_rule_log(root, shard, log)
+            where = f" (its rule's log: {kept})" if kept else ""
+            self.say(f"{shard.label}: failed: {err}{where}")
             with contextlib.suppress(Exception):
                 self.link.helper(
                     "release", self.s.host_root, self.token, shard.output
