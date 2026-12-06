@@ -22,6 +22,7 @@ from nowcastfoundation.forecaster import FINETUNED_ENV, REALDATA_ENV
 from nowcastfoundation.selection import SELECTION_FILE, read_selection
 from nowcastgermany.checkpoint import GERMANY_UNIT, REFERENCE
 
+from paperfigs.checkpoints import ABLATIONS
 from paperpipe.config import run_settings, run_studies
 from paperpipe.outputs import (
     DEVELOPMENT_FILES,
@@ -583,6 +584,112 @@ class PaperFlow:
         pairs = self.config.get("comparisons") or {}
         return " ".join(f"--comparison {n}={r}" for n, r in pairs.items())
 
+    # The ablations -------------------------------------------------------
+
+    def ablation_runs(self) -> dict[str, str]:
+        """Return each ablation's workflow run, by its `comparisons` name."""
+        pairs = self.config.get("comparisons") or {}
+        return {name: pairs[name] for name in ABLATIONS if name in pairs}
+
+    def ablation_segments(self) -> dict[str, Path]:
+        """Return each ablation's reported checkpoint folder, once selected.
+
+        Its run's lowest validation loss, as `select_checkpoint` recorded
+        it under `runs_dir` (`nowcastfoundation.selection`). An ablation
+        whose run has no selection yet is pending in every build, so no
+        build forecasts a checkpoint still training; none without
+        `runs_dir`.
+        """
+        runs_dir = self.config.get("runs_dir")
+        if not runs_dir:
+            return {}
+        out = {}
+        for name, run in self.ablation_runs().items():
+            record = read_selection(Path(runs_dir) / run / "train")
+            if record:
+                out[name] = Path(runs_dir) / run / "train" / f"n{record['n']}"
+        return out
+
+    def ablation_inputs(self, name: str) -> list[str]:
+        """Return an ablation checkpoint's record, an input of its rules."""
+        return [_record(self.ablation_segments()[name])]
+
+    def ablation_env(self, name: str) -> str:
+        """Return the `BDBV_CHRONOS_FT` setting of an ablation's checkpoint."""
+        return f"{FINETUNED_ENV}={self.ablation_segments()[name]}"
+
+    def ablation_base(self, name: str) -> str:
+        """Return the model an ablation's checkpoint forecasts as, by layout."""
+        run = self.ablation_runs()[name]
+        entry = (self.config.get("runs") or {}).get(run) or {}
+        layout = entry.get("layout", self.config["finetune"]["layout"])
+        return "foundation_complete" if layout == "complete" else "foundation"
+
+    def ablation_unit(self, name: str) -> str:
+        """Return an ablation checkpoint's German unit (score_run_germany)."""
+        segment = self.ablation_segments()[name]
+        return f"{segment.parent.parent}/scores/{GERMANY_UNIT}/{segment.name}"
+
+    def ablation_files(self, mode: str, study: str) -> dict[str, list[str]]:
+        """Return each selected ablation's forecasts a run reads, by name.
+
+        A development run reads development data only; only a paper run
+        asks for the test-data files, so a development build never plans
+        their rules.
+        """
+        r, out = self.results, {}
+        for name in self.ablation_segments():
+            files = []
+            if study == "germany" and self.germany["real"]:
+                if self.host_outputs:
+                    files.append(
+                        f"{self.germany['results']}/ablations/{name}/"
+                        "paper-forecasts.csv.gz"
+                    )
+                if mode == "paper":
+                    files.append(
+                        f"{r}/paper/ablations/germany-{name}/held-out/"
+                        "paper-forecasts.csv.gz"
+                    )
+            elif study == "ebola" and self.ebola["hub"]:
+                files.append(
+                    f"{r}/paper/ablations/ebola-{name}/forecasts.csv.gz"
+                    if mode == "paper"
+                    else f"{r}/ablations/ebola-{name}-development/"
+                    "forecasts.csv.gz"
+                )
+            elif (
+                study == "synthetic"
+                and mode == "paper"
+                and self.synthetic["forecasts"]["paper"]
+                and self.synthetic["simulations"]["paper"]
+            ):
+                files.append(f"{r}/paper/ablations/synthetic-{name}.csv.gz")
+            if files:
+                out[name] = files
+        return out
+
+    def ablation_args(self, mode: str, study: str) -> list[str]:
+        """Return the `--ablation NAME:MODEL=FILE` options of `ablation_files`.
+
+        MODEL is the model the ablation's checkpoint forecasts as
+        (`ablation_base`), whose rows its files give.
+        """
+        return [
+            f"--ablation {name}:{self.ablation_base(name)}={shlex.quote(f)}"
+            for name, files in self.ablation_files(mode, study).items()
+            for f in files
+        ]
+
+    def ebola_before_arg(self) -> str:
+        """Return the Ebola development backtest's cut, as an argument.
+
+        The first prospective round (`ebola.prospective_from`), so the
+        development rounds are those before it; none while it is unset.
+        """
+        start = self.ebola.get("prospective_from")
+        return f"--before {start}" if start else ""
+
     # Further forecasts ---------------------------------------------------
 
     def provisional(self, study: str) -> str:
@@ -811,6 +918,11 @@ class PaperFlow:
 
     def sources(self, w: Wildcards) -> str:
         """Return a study's real data, as command line arguments."""
+        args = " ".join(self.ablation_args(w.mode, w.study))
+        return f"{self._sources(w)} {args}".strip()
+
+    def _sources(self, w: Wildcards) -> str:
+        """Return a study's real data but the ablations', as arguments."""
         if w.study == "synthetic":
             fc = self.synthetic["forecasts"][w.mode]
             return f"--synthetic-forecasts {shlex.quote(fc)}" if fc else ""
@@ -860,6 +972,15 @@ class PaperFlow:
 
     def source_files(self, w: Wildcards) -> list[str]:
         """Files a study's real data come from, built by other rules."""
+        ablations = [
+            f
+            for files in self.ablation_files(w.mode, w.study).values()
+            for f in files
+        ]
+        return [*self._source_files(w), *ablations]
+
+    def _source_files(self, w: Wildcards) -> list[str]:
+        """Files a study's real data but the ablations' come from."""
         if w.study == "germany":
             triangle = [self.triangle] if self.germany["real"] else []
             return [*self.germany_tables(w.mode), *triangle]

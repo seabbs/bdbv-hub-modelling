@@ -36,6 +36,7 @@ import pandas as pd
 from nowcastfoundation.live_checkpoint import LIVE_RUN
 
 from paperdata import germany
+from paperfigs.checkpoints import drop_ablations
 from paperfigs.joint import joint_scores
 from paperfigs.schema import validate_forecasts, validate_observations
 from paperfigs.scores import score_forecasts
@@ -99,6 +100,16 @@ def _write(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, index=False)
 
 
+def _read_table(path: Path) -> pd.DataFrame | None:
+    """Return a table, None if it is missing or has no columns."""
+    if not path.exists():
+        return None
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return None
+
+
 def _date(value: str | None) -> pd.Timestamp | None:
     return None if value is None else pd.Timestamp(value)
 
@@ -121,7 +132,17 @@ def _sources(a: argparse.Namespace) -> Sources:
         ebola_draws_models=tuple(a.ebola_draws_models),
         round_releases=a.round_releases,
         submission_ledger=a.submission_ledger,
+        ablations=tuple(_ablation(v) for v in a.ablation),
     )
+
+
+def _ablation(value: str) -> tuple[str, str, Path]:
+    """Return an `--ablation NAME:MODEL=FILE` option's parts."""
+    head, sep, path = value.partition("=")
+    name, colon, model = head.partition(":")
+    if not (sep and colon and name and model and path):
+        raise ValueError(f"`--ablation` takes NAME:MODEL=FILE, not {value!r}.")
+    return name, model, Path(path)
 
 
 def _data(a: argparse.Namespace) -> None:
@@ -226,7 +247,8 @@ def _figures(a: argparse.Namespace) -> None:
 
 
 def _joint(a: argparse.Namespace) -> None:
-    fc = validate_forecasts(_read(a.forecasts))
+    # The ablations are compared with the fine-tuned model in the SI only.
+    fc = drop_ablations(validate_forecasts(_read(a.forecasts)))
     scores = joint_scores(attach_truth(fc, _read(a.truth)))
     _write(scores, a.out)
     joint_table(scores, a.table, baseline_of(read_meta(a.meta)))
@@ -387,6 +409,7 @@ def _summary(a: argparse.Namespace) -> None:
         # The SI's breakdown table, which the same step writes.
         levels = t.parent.parent / "si" / f"{meta['study']}-scores-by-level.csv"
         scored = t.parent / f"{meta['study']}-scored.csv"
+        ablations = t.parent.parent / "si" / f"{meta['study']}-ablations.csv"
         studies[meta["study"]] = study_summary(
             meta,
             pd.read_csv(t),
@@ -394,6 +417,7 @@ def _summary(a: argparse.Namespace) -> None:
             breakdown=pd.read_csv(levels) if levels.exists() else None,
             aggregation_outbreaks=a.aggregation_outbreaks,
             dates=pd.read_csv(scored) if scored.exists() else None,
+            ablations=_read_table(ablations),
         )
     write_summary(
         a.out,
@@ -460,6 +484,13 @@ def _limits(p: argparse.ArgumentParser) -> None:
     p.add_argument("--ebola-draws-models", nargs="*", default=[])
     p.add_argument("--round-releases", type=Path, default=None)
     p.add_argument("--submission-ledger", type=Path, default=None)
+    p.add_argument(
+        "--ablation",
+        action="append",
+        default=[],
+        help="An ablation's forecasts in the study's layout, as "
+        "NAME:MODEL=FILE, MODEL the model its checkpoint forecasts as.",
+    )
 
 
 def _outputs(p: argparse.ArgumentParser) -> None:

@@ -603,6 +603,9 @@ Outputs are in `paper/results/<mode>/`.
 - Data: `germany_fetch`, `germany_triangle`, `germany_dev_stats`, `ebola_hub`, `ebola_data`, `data`, `synthetic_forecasts_development` and `synthetic_forecasts_paper`.
 - German development table: `germany_development` stacks the reference unit and the final run's reported checkpoint unit, so the German development half is forecast once.
 - Benchmarks: `germany_heldout` (paper mode only), `ebola_backtest` and `ebola_backtest_draws`.
+- Ablations: each ablation run's reported checkpoint, once selected, forecast as the fine-tuned model and scored relative to it (`<study>-ablations` SI tables).
+  Development data: `germany_ablation_development` stacks its German unit, and `ebola_ablation_development` backtests the Ebola rounds before `ebola.prospective_from`.
+  Test data, paper mode only: `synthetic_ablation` (the test round), `germany_ablation` (the German test period) and `ebola_ablation` (every Ebola round).
 - Round releases: `round_releases` reads the models each round did not submit from that round's release (`round-<reference date>`).
 - Forecasts and scores: `forecasts`, `table`, `truth`, `scores`, `crps_scores` (fair CRPS of samples, Ebola only), `joint_scores` and `real_finetune`.
 - Evidence read from git: `evidence_checkpoint_scores`, gathered by `evidence`.

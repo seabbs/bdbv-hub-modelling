@@ -1239,3 +1239,41 @@ def test_a_model_forecast_logs_its_checkpoint_and_time(
         "adapter SHA-256 abcdef012345"
     ) in text
     assert re.search(r"foundation: forecast done in \d+\.\d s", text)
+
+
+@pytest.mark.usefixtures("in_root")
+def test_the_paper_backtest_forecasts_only_rounds_before_a_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `--before` keeps the releases of later rounds out of every forecast,
+    # the stored models' origins and the walks' releases alike.
+    from bdbvhub import cli
+    from nowcastutils.dates import reference_date_for_vintage
+
+    seen: dict[str, object] = {}
+
+    class RanError(Exception):
+        pass
+
+    def run(*_args, before=None, **_kwargs):
+        seen["development"] = before
+        return pd.DataFrame()
+
+    def release(tasks, *_args, **_kwargs):
+        seen["releases"] = sorted({t.vintage for t in tasks})
+        raise RanError
+
+    monkeypatch.setattr(cli.bdbv_bt, "run_development", run)
+    monkeypatch.setattr(cli, "release_backtest", release)
+    monkeypatch.setattr(cli, "get_model", lambda n: type("M", (), {"name": n}))
+    args = ["--data", str(DATA), "--models", "randomwalk", "foundation"]
+    out = ["--results", str(tmp_path), "--output", str(tmp_path)]
+    cut = "2026-11-08"
+    with pytest.raises(RanError):
+        cli.paper_backtest([*args, *out, "--before", cut])
+    assert seen["development"] == cut
+    assert seen["releases"]
+    assert "2026-11-08" not in seen["releases"]
+    assert all(
+        str(reference_date_for_vintage(v)) < cut for v in seen["releases"]
+    )

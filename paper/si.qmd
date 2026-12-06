@@ -1478,6 +1478,36 @@ Zero-shot Chronos-2 and each attention bias setup at the most simulations every 
 
 ![Progress of the no-delay run (`nodelays`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nodelays.png){#fig-progress-nodelays}
 
+### Ablations against the fine-tuned model
+
+- We forecast each ablation run's reported checkpoint in the same way as the fine-tuned model: the no-delay run as the complete-count model and the others as the reporting-triangle model.
+- We scored each relative to the fine-tuned model on the forecasts both made.
+- During development we scored them on the German development period, from the same checkpoint scoring as the fine-tuned model, and on the retrospective Ebola rounds.
+- At the paper run we also scored them on the simulated test set, the German test period and the prospective Ebola rounds.
+- @tbl-synthetic-ablations and @tbl-germany-ablations give the scores on the simulations and the German hub.
+
+::: {#tbl-synthetic-ablations}
+{{< include build/tables/si/synthetic-ablations.md >}}
+
+Held-out synthetic data: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+:::
+
+::: {#tbl-germany-ablations}
+{{< include build/tables/si/germany-ablations.md >}}
+
+German nowcast hub: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+:::
+
+:::: {.content-visible when-meta="results.ebola.shown"}
+@tbl-ebola-ablations gives the scores on the Ebola hub.
+
+::: {#tbl-ebola-ablations}
+{{< include build/tables/si/ebola-ablations.md >}}
+
+Ebola hub: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+:::
+::::
+
 ### Impact of correlated trajectories
 
 - @fig-copula-impact compares the rolling $\rho_p$ with no pairing on the Ebola hub, at the national level and for provinces.

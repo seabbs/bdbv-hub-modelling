@@ -214,6 +214,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run the leave-one-province-out check instead.",
     )
+    back.add_argument(
+        "--before",
+        default=None,
+        help="A hub round's reference date (YYYY-MM-DD): forecast only the "
+        "releases of earlier rounds. Not with --forecast-only or --lopo.",
+    )
 
     now = sub.add_parser("nowcast", help="Forecast and write a hub file.")
     now.add_argument(
@@ -923,6 +929,13 @@ def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
             file=sys.stderr,
         )
         return 1
+    if args.before and (args.forecast_only or args.lopo):
+        print(
+            "ERROR: --before cuts the release backtest only, not "
+            "--forecast-only or --lopo.",
+            file=sys.stderr,
+        )
+        return 1
     results, output = Path(args.results), Path(args.output)
     results.mkdir(parents=True, exist_ok=True)
     output.mkdir(parents=True, exist_ok=True)
@@ -954,6 +967,7 @@ def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
         learnt=learnt,
         daily=load_daily(args.data),
         zones=_zone_data(args.data),
+        before=args.before,
     )
     _write_fits(fits, results / "backtest-fits.csv")
     _write_fits(learnt, output / DELAY_SUMMARY_FILE)
@@ -1083,6 +1097,7 @@ def _release_backtest(
             target, delays, config, daily, _zone_data(args.data)
         ).values()
     )
+    tasks = bdbv_bt.rounds_before(tasks, args.before)
     stored, learnt = _stored(args, target, forecasts)
     delay = resolve_truth_delay(config, target)
     # The baselines run here take `[samples] backtest` draws; the stored

@@ -1,5 +1,6 @@
 """The Snakemake DAG stays valid and the development target runs."""
 
+import json
 import os
 import re
 import subprocess
@@ -612,3 +613,204 @@ def test_the_german_development_table_reads_the_fine_tuning_units() -> None:
     assert "FLOW.germany_units()" in block
     assert "{params.germany} units " in block
     assert " backtest " not in block
+
+
+def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
+    """Runs whose reported checkpoints are saved, selected and scored on
+    the German development half, as the workflow leaves them."""
+    runs = tmp / "runs"
+    segments = {}
+    for run, n, layout in (
+        ("finetuned", 8000, None),
+        ("nobiases", 6400, None),
+        ("withinplace", 8000, None),
+        ("parentchild", 4800, None),
+        ("nodelays", 3200, "complete"),
+    ):
+        segment = runs / run / "train" / f"n{n}"
+        (segment / "finetuned-ckpt").mkdir(parents=True)
+        (segment / "finetuned-ckpt" / "adapter_model.safetensors").write_text(
+            ""
+        )
+        settings = {"hash": f"{run}123456"} | (
+            {"layout": layout} if layout else {}
+        )
+        (segment / "settings.json").write_text(json.dumps(settings))
+        (segment / "published.json").write_text("{}")
+        (runs / run / "train" / "selected.json").write_text(
+            f'{{"n": {n}, "checkpoint": "n{n}", "held_out_loss": 0.1}}'
+        )
+        unit = runs / run / "scores" / "germany-days"
+        unit.mkdir(parents=True)
+        (unit / f"n{n}.done").write_text("")
+        # Its progress tables (workflow rules run_progress, horizon_table
+        # and validation_scores).
+        reports = runs / run / "reports"
+        (reports / "progress").mkdir(parents=True)
+        for table in ("loss", "seven-day", "bdbv"):
+            (reports / "progress" / f"{table}.csv").write_text("")
+        for table in ("horizon-scores", "validation-scores"):
+            (reports / f"{table}.csv").write_text("")
+        segments[run] = segment
+    return runs, segments
+
+
+ABLATION_LAYOUTS = {
+    "nobiases": "foundation",
+    "withinplace": "foundation",
+    "parentchild": "foundation",
+    "nodelays": "foundation_complete",
+}
+TEST_RULES = ("synthetic_ablation", "germany_ablation", "ebola_ablation")
+DEV_RULES = ("germany_ablation_development", "ebola_ablation_development")
+
+
+def _ablation_config(tmp_path: Path) -> tuple[str, Path, dict[str, Path]]:
+    runs, segments = _ablation_runs(tmp_path)
+    sims = tmp_path / "r38" / "sims"
+    sims.mkdir(parents=True)
+    for mode in ("development", "heldout"):
+        for seed in CONFIG[mode]["synthetic_seeds"]:
+            (sims / f"counts-{seed}.csv.gz").write_text("")
+            (sims / f"settings-{seed}.csv").write_text("")
+    (sims.parent / "READY").write_text("")
+    cfg = tmp_path / "ablations.yaml"
+    cfg.write_text(
+        yaml.safe_dump(
+            {
+                "results": str(tmp_path / "results"),
+                "build": str(tmp_path / "build"),
+                "final_run": str(runs / "finetuned"),
+                "runs_dir": str(runs),
+                "rounds_dir": None,
+                "realdata_run": None,
+                # The real-data run's progress figure is not this test's.
+                "progress": [],
+                "evidence": None,
+                "germany": {
+                    "data": str(tmp_path / "germany"),
+                    "results": str(tmp_path / "germany-results"),
+                },
+                "ebola": {**CONFIG["ebola"], "hub": str(tmp_path / "hub")},
+                "synthetic": {
+                    **CONFIG["synthetic"],
+                    "simulations": {
+                        "development": str(sims),
+                        "paper": str(sims),
+                    },
+                    "forecasts": {
+                        "development": str(
+                            tmp_path / "out" / "synthetic-dev.csv.gz"
+                        ),
+                        "paper": str(tmp_path / "out" / "synthetic.csv.gz"),
+                    },
+                },
+            }
+        )
+    )
+    return str(PAPER / "workflow" / "config.yaml"), cfg, segments
+
+
+def _jobs(log: list[str], rule: str) -> int:
+    return sum(f"rule {rule}:" in ln for ln in log)
+
+
+def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
+    tmp_path: Path,
+) -> None:
+    # Each ablation run's reported checkpoint forecasts the held-out
+    # simulations, the German test period and every Ebola round, as the
+    # fine-tuned model does: the same runner, seeds, draws and caches,
+    # with only its own model and checkpoint.
+    base, cfg, segments = _ablation_config(tmp_path)
+    paper = _snakemake("paper", "-n", "-p", "--configfile", base, str(cfg))
+    assert paper.returncode == 0, paper.stderr
+    log = (paper.stdout + paper.stderr).splitlines()
+    for rule in TEST_RULES:
+        assert _jobs(log, rule) == 4, rule
+    # The German development half too, from the workflow's units.
+    assert _jobs(log, "germany_ablation_development") == 4
+    assert _jobs(log, "ebola_ablation_development") == 0
+    heldout = " ".join(str(s) for s in CONFIG["heldout"]["synthetic_seeds"])
+    for name, model in ABLATION_LAYOUTS.items():
+        env = f"BDBV_CHRONOS_FT={segments[name]} "
+        mine = [ln for ln in log if env in ln]
+        runner = [ln for ln in mine if "run_synthetic.py" in ln]
+        german = [ln for ln in mine if "backtest" in ln and "--held-out" in ln]
+        ebola = [ln for ln in mine if "ebola_backtest.py" in ln]
+        assert len(runner) == len(german) == len(ebola) == 1, name
+        for line in (runner[0], ebola[0]):
+            assert line.split("--models")[-1].split()[0] == model, (name, line)
+        assert f"--models {model} " in german[0]
+        assert "teams" not in german[0]
+        # The held-out seeds and draws of the fine-tuned model's runs.
+        assert f"--seeds {heldout}" in runner[0]
+        assert f"--samples {CONFIG['ebola']['n_samples']}" in ebola[0]
+        assert "BASELINENOWCAST_CACHE=" in ebola[0]
+        # Every Ebola round: no cut.
+        assert "--before" not in ebola[0]
+        # Each study's paper table reads the ablation's forecasts.
+        for study in ("synthetic", "germany", "ebola"):
+            assert any(
+                f"paperpipe data {study}" in ln
+                and f"--ablation {name}:{model}=" in ln
+                for ln in log
+            ), (study, name)
+
+
+def test_a_development_build_scores_ablations_on_development_data_only(
+    tmp_path: Path,
+) -> None:
+    # A development build forecasts each ablation on the German
+    # development half and the Ebola rounds before the first prospective
+    # one, and plans no job on test data: not the synthetic test round,
+    # the German test period or the prospective Ebola rounds.
+    base, cfg, segments = _ablation_config(tmp_path)
+    dev = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
+    assert dev.returncode == 0, dev.stderr
+    log = (dev.stdout + dev.stderr).splitlines()
+    for rule in TEST_RULES:
+        assert _jobs(log, rule) == 0, rule
+    for rule in DEV_RULES:
+        assert _jobs(log, rule) == 4, rule
+    assert "/paper/ablations/" not in dev.stdout + dev.stderr
+    heldout = {str(s) for s in CONFIG["heldout"]["synthetic_seeds"]}
+    for name, model in ABLATION_LAYOUTS.items():
+        mine = [ln for ln in log if str(segments[name]) in ln]
+        assert mine, name
+        for line in mine:
+            assert "--held-out" not in line
+            assert "run_synthetic.py" not in line
+            assert not heldout & set(line.split()), line
+        ebola = [ln for ln in mine if "ebola_backtest.py" in ln]
+        assert len(ebola) == 1, name
+        assert f"--models {model} " in ebola[0]
+        assert f"--before {CONFIG['ebola']['prospective_from']} " in ebola[0]
+        # The German development half from the run's own unit.
+        run = segments[name].parent.parent
+        unit = f"{run}/scores/germany-days/{segments[name].name} "
+        assert any(" units " in ln and unit in ln for ln in log), name
+        for study in ("germany", "ebola"):
+            assert any(
+                f"paperpipe data {study}" in ln
+                and f"--ablation {name}:{model}=" in ln
+                for ln in log
+            ), (study, name)
+    assert not any(
+        "paperpipe data synthetic" in ln and "--ablation" in ln for ln in log
+    )
+
+
+def test_a_development_build_waits_on_an_unselected_ablation(
+    tmp_path: Path,
+) -> None:
+    # An ablation run still training has no selection: no build forecasts
+    # any of its checkpoints.
+    base, cfg, segments = _ablation_config(tmp_path)
+    (segments["nobiases"].parent / "selected.json").unlink()
+    dev = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
+    assert dev.returncode == 0, dev.stderr
+    log = (dev.stdout + dev.stderr).splitlines()
+    for rule in DEV_RULES:
+        assert _jobs(log, rule) == 3, rule
+    assert "--ablation nobiases:" not in dev.stdout + dev.stderr
