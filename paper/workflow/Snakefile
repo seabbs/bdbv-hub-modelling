@@ -746,15 +746,18 @@ rule sim_summary:
 
 # The scores of randomwalknowcast, the walk submitted to the Ebola hub,
 # with no pairing and with the rolling rho_p on the Ebola release
-# backtest (`bdbvhub pairing-sensitivity`), summarised for the SI's
-# copula figure, with each origin's rho_p. A development run keeps the
-# releases of the rounds before the first prospective one
+# backtest (`bdbvhub pairing-sensitivity`, in pairing-raw/), summarised
+# for the SI's copula figure, with each origin's rho_p. A development run
+# keeps the releases of the rounds before the first prospective one
 # (`FLOW.ebola_before`).
 rule pairing_ebola:
     input:
         f"{EBOLA['data']}/target.csv",
     output:
+        raw_scores=f"{R}/{{mode}}/evidence/pairing-raw/pairing-bdbv.csv.gz",
+        raw_rho=f"{R}/{{mode}}/evidence/pairing-raw/pairing-bdbv-rho.csv.gz",
         scores=f"{R}/{{mode}}/evidence/pairing/pairing-bdbv.csv.gz",
+        # `{mode}` as the wildcard, so each run has its own.
         rho=FLOW.ebola_files("{mode}")["copula_rho"],
         summary=FLOW.ebola_files("{mode}")["si_copula"],
     log:
@@ -773,19 +776,16 @@ rule pairing_ebola:
         python=PYTHON,
         data=lambda w, input: Path(input[0]).parent,
         config=EBOLA["config"],
-        out=lambda w, output: Path(output.scores).parent,
-        before=lambda w, output: (
-            f"{FLOW.ebola_before(w.mode)} --rho {output.rho}"
-            if FLOW.ebola_before(w.mode)
-            else ""
-        ),
+        out=lambda w, output: Path(output.raw_scores).parent,
+        before=lambda w: FLOW.ebola_flag(w.mode),
     shell:
         "exec >{log} 2>&1; {params.env} "
         "{params.bdbv} pairing-sensitivity --data {params.data} "
         "--config {params.config} --models randomwalknowcast "
         "--out {params.out} && "
-        "{params.python} -m paperpipe pairing {output.scores} "
-        "--out {output.summary} {params.before}"
+        "{params.python} -m paperpipe pairing {output.raw_scores} "
+        "--out-scores {output.scores} --rho {output.raw_rho} "
+        "--out-rho {output.rho} --out {output.summary} {params.before}"
 
 
 # Chronos-2's Ebola trajectories scored as drawn (its Gaussian copula),
@@ -798,6 +798,7 @@ rule coupling_ebola:
         truth=f"{R}/{{mode}}/truth/ebola.csv.gz",
     output:
         scores=f"{R}/{{mode}}/evidence/coupling-scores.csv.gz",
+        # `{mode}` as the wildcard, so each run has its own.
         summary=FLOW.ebola_files("{mode}")["coupling"],
     log:
         f"{R}/{{mode}}/logs/coupling_ebola.log",
@@ -809,7 +810,7 @@ rule coupling_ebola:
         heavy=1,
     params:
         python=PYTHON,
-        before=lambda w: FLOW.ebola_before(w.mode),
+        before=lambda w: FLOW.ebola_flag(w.mode),
     shell:
         "exec >{log} 2>&1; "
         "{params.python} -m paperpipe coupling --forecasts {input.forecasts} "
@@ -837,7 +838,7 @@ if FLOW.submission_ledger():
             TOOLS_ENV
         params:
             python=PYTHON,
-            before=lambda w: FLOW.ebola_before(w.mode),
+            before=lambda w: FLOW.ebola_flag(w.mode),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe renewal-variants "
@@ -922,11 +923,9 @@ rule evidence:
         python=PYTHON,
         args=FLOW.evidence_args(EVIDENCE_NAMES),
         workflow=FLOW.options(FLOW.workflow_evidence()),
-        ebola=lambda w: " ".join(
-            [
-                FLOW.options(FLOW.ebola_evidence(w.mode)),
-                FLOW.ebola_before(w.mode).replace("--before", "--ebola-before"),
-            ]
+        ebola=lambda w: (
+            f"{FLOW.options(FLOW.ebola_evidence(w.mode))} "
+            f"{FLOW.ebola_flag(w.mode, '--ebola-before')}"
         ),
         si=f"{R}/{{mode}}/tables/si",
         fig=f"{R}/{{mode}}/figures/si",

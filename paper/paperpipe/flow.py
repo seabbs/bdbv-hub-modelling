@@ -383,7 +383,7 @@ class PaperFlow:
         coupling_ebola), and the
         renewal variants compared on the rounds as submitted (rule
         renewal_variants), which needs the round releases' ledger
-        (`submission_ledger`). `mode` may be the rules' `{mode}`.
+        (`submission_ledger`).
         """
         evidence = f"{self.results}/{mode}/evidence"
         files = {
@@ -396,12 +396,11 @@ class PaperFlow:
         return files
 
     def ebola_evidence(self, mode: str) -> dict[str, str]:
-        """Return the evidence step's Ebola inputs.
+        """Return the Ebola inputs the evidence step reads.
 
-        A development run's stop before the first prospective round
-        (`ebola_before`), and it has none on dummy Ebola data. Where the
-        hosts' outputs are not made (Pages), it leaves out the pairing
-        sensitivity, which forecasts every release.
+        A development run has none on dummy Ebola data, and none of the
+        pairing sensitivity's where the hosts' outputs are not made
+        (Pages).
         """
         if "ebola" not in self.studies(mode):
             return {}
@@ -415,17 +414,22 @@ class PaperFlow:
                 files.pop(name)
         return files
 
-    def ebola_before(self, mode: str) -> str:
-        """Return a run's Ebola analyses' cut, as an argument.
+    def ebola_before(self, mode: str) -> str | None:
+        """Return the first Ebola round a run's Ebola analyses leave out.
 
-        A development run keeps the rounds before the first prospective
-        one (`ebola.prospective_from`), which stay the paper run's; every
-        round while it is unset.
+        A development run's is the first prospective round
+        (`ebola.prospective_from`), as those stay the paper run's. None
+        for a paper run, and while it is unset (every round).
         """
         split = run_settings(self.config, mode).ebola_split
         if mode == "paper" or split is None:
-            return ""
-        return f"--before {split:%Y-%m-%d}"
+            return None
+        return f"{split:%Y-%m-%d}"
+
+    def ebola_flag(self, mode: str, flag: str = "--before") -> str:
+        """Return `ebola_before` as the option `flag`, or nothing."""
+        before = self.ebola_before(mode)
+        return f"{flag} {before}" if before else ""
 
     @property
     def stored(self) -> Mapping[str, str]:

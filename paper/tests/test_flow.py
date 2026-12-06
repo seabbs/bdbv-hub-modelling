@@ -642,9 +642,16 @@ def test_development_s_ebola_analyses_stop_before_the_prospective_rounds() -> (
 ):
     # The prospective rounds stay the paper run's.
     flow = _flow()
-    assert flow.ebola_before("development") == "--before 2026-12-05"
-    assert flow.ebola_before("paper") == ""
-    assert _flow(ebola__prospective_from=None).ebola_before("development") == ""
+    assert flow.ebola_before("development") == "2026-12-05"
+    assert flow.ebola_flag("development") == "--before 2026-12-05"
+    assert flow.ebola_flag("development", "--ebola-before") == (
+        "--ebola-before 2026-12-05"
+    )
+    assert flow.ebola_before("paper") is None
+    assert flow.ebola_flag("paper") == ""
+    unset = _flow(ebola__prospective_from=None)
+    assert unset.ebola_before("development") is None
+    assert unset.ebola_flag("development") == ""
 
 
 def test_a_development_run_has_no_ebola_analyses_without_the_hub_s_data() -> (

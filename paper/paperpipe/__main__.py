@@ -99,6 +99,9 @@ def _write(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, index=False)
 
 
+BEFORE_HELP = "Keep the Ebola rounds before this date."
+
+
 def _date(value: str | None) -> pd.Timestamp | None:
     return None if value is None else pd.Timestamp(value)
 
@@ -118,11 +121,11 @@ def _rounds_before(
 def _dated_before(
     frame: pd.DataFrame, before: pd.Timestamp | None
 ) -> pd.DataFrame:
-    """Keep the rows of rounds (`origin_date`) before `before`.
+    """Keep the rows whose `origin_date` (a round's) is before `before`.
 
-    A paper table's Ebola rows are dated by their release only before
-    the first round dated by round, so a row before `before` is of a
-    round before it (`paperpipe.studies._by_round`).
+    A forecast or score table's Ebola rows are dated by release only
+    before its first round-dated row, so any row before `before` is of a
+    round before it.
     """
     if before is None:
         return frame
@@ -261,14 +264,17 @@ def _joint(a: argparse.Namespace) -> None:
 
 def _evidence(a: argparse.Namespace) -> None:
     paths = {name: getattr(a, name) for name in EVIDENCE | EBOLA_EVIDENCE}
+    # Of the Ebola inputs only rho_p keeps its origins; the others are
+    # summaries of rows cut the same way. Without a cut (no prospective
+    # round set) every round is development data.
     before = _date(a.ebola_before)
     rho = paths["copula_rho"]
     if before is not None and rho is not None:
         rows = pd.read_csv(rho)
         if len(_rounds_before(rows, "origin", before)) < len(rows):
             raise ValueError(
-                f"{rho} holds rho_p of prospective Ebola rounds, from "
-                f"{before:%Y-%m-%d}, which a {a.mode} run must not read."
+                f"{rho} holds rho_p of Ebola rounds from {before:%Y-%m-%d},"
+                f" which a {a.mode} run must not read."
             )
     pairs = dict(c.split("=", 1) for c in a.comparison)
     selected = {r: int(n) for r, n in (c.split("=", 1) for c in a.selected)}
@@ -372,18 +378,16 @@ def _pairing(a: argparse.Namespace) -> None:
     from nowcasteval.pairing import summarise_pairing
 
     before = _date(a.before)
-    parts = []
-    # A development run's releases of the prospective rounds are dropped
-    # from the scores and rho_p as kept, not only from the summary.
-    for path in [*a.scores, *([a.rho] if a.rho else [])]:
-        rows = _rounds_before(pd.read_csv(path), "origin", before)
-        if before is not None:
-            rows.to_csv(path, index=False)
-        if path != a.rho:
-            parts.append(rows)
-    summarise_pairing(pd.concat(parts, ignore_index=True)).to_csv(
-        a.out, index=False
+    rows = pd.concat(
+        [_rounds_before(pd.read_csv(p), "origin", before) for p in a.scores],
+        ignore_index=True,
     )
+    if a.out_scores:
+        _write(rows, a.out_scores)
+    if a.rho:
+        rho = _rounds_before(pd.read_csv(a.rho), "origin", before)
+        _write(rho, a.out_rho)
+    summarise_pairing(rows).to_csv(a.out, index=False)
 
 
 def _coupling(a: argparse.Namespace) -> None:
@@ -665,10 +669,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("pairing")
     p.add_argument("scores", type=Path, nargs="+")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--before", default=None, help=BEFORE_HELP)
     p.add_argument(
-        "--before",
+        "--out-scores",
+        type=Path,
         default=None,
-        help="Keep the Ebola rounds before this date.",
+        help="Where the scores, cut, are written.",
     )
     p.add_argument(
         "--rho",
@@ -676,6 +682,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="The rolling rho_p beside the scores, cut with them.",
     )
+    p.add_argument("--out-rho", type=Path, default=None)
     p.set_defaults(run=_pairing)
 
     p = sub.add_parser("coupling")
@@ -683,22 +690,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--truth", type=Path, required=True)
     p.add_argument("--out-scores", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument(
-        "--before",
-        default=None,
-        help="Keep the Ebola rounds before this date.",
-    )
+    p.add_argument("--before", default=None, help=BEFORE_HELP)
     p.set_defaults(run=_coupling)
 
     p = sub.add_parser("renewal-variants")
     p.add_argument("--scores", type=Path, required=True)
     p.add_argument("--ledger", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument(
-        "--before",
-        default=None,
-        help="Keep the Ebola rounds before this date.",
-    )
+    p.add_argument("--before", default=None, help=BEFORE_HELP)
     p.set_defaults(run=_renewal_variants)
 
     p = sub.add_parser("ebola-extra")

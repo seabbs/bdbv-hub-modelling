@@ -723,6 +723,7 @@ def test_a_development_pairing_keeps_the_rounds_before_the_cut(
     rho = tmp_path / "pairing-bdbv-rho.csv.gz"
     _copula_rho().to_csv(rho, index=False)
     out = tmp_path / "si-copula.csv"
+    cut = {"scores": tmp_path / "cut.csv.gz", "rho": tmp_path / "rho.csv.gz"}
     main(
         [
             "pairing",
@@ -731,16 +732,22 @@ def test_a_development_pairing_keeps_the_rounds_before_the_cut(
             str(out),
             "--before",
             "2026-10-24",
+            "--out-scores",
+            str(cut["scores"]),
             "--rho",
             str(rho),
+            "--out-rho",
+            str(cut["rho"]),
         ]
     )
     # 2026-10-18 feeds the round of 2026-10-24.
-    assert sorted(pd.read_csv(path)["origin"].unique()) == [
+    assert sorted(pd.read_csv(cut["scores"])["origin"].unique()) == [
         "2026-10-04",
         "2026-10-11",
     ]
-    assert "2026-10-18" not in set(pd.read_csv(rho)["origin"])
+    assert "2026-10-18" not in set(pd.read_csv(cut["rho"])["origin"])
+    # The inputs are left as they were.
+    assert "2026-10-18" in set(pd.read_csv(rho)["origin"])
     assert out.is_file()
 
 

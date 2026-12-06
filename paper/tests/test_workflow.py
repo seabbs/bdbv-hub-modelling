@@ -287,17 +287,21 @@ def test_development_runs_the_ebola_analyses_on_the_retrospective_rounds(
     res = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
-    for rule in ("pairing_ebola", "coupling_ebola"):
+    steps = ("pairing", "coupling", "renewal-variants")
+    for rule in ("pairing_ebola", "coupling_ebola", "renewal_variants"):
         assert f"rule {rule}:" in log
     lines = [
         ln
         for ln in log.splitlines()
-        if "paperpipe pairing" in ln or "paperpipe coupling" in ln
+        if any(f"paperpipe {step} " in ln for step in steps)
     ]
-    assert len(lines) == 2
+    assert len(lines) == len(steps)
     for line in lines:
         assert f"--before {EBOLA_START}" in line, line
         assert "/development/" in line, line
+    (evidence,) = [ln for ln in log.splitlines() if "paperpipe evidence" in ln]
+    assert f"--ebola-before {EBOLA_START}" in evidence
+    assert "--si-copula" in evidence
     assert f"{tmp_path}/results/paper/" not in log
 
 
