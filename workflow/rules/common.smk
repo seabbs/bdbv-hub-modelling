@@ -378,6 +378,48 @@ def zero_shot(run):
     return f"{ZERO_SHOT.format(key=zero_shot_key(run))}/zero-shot.csv.gz"
 
 
+# Further zero-shot models on the validation simulations, each a
+# reference row of the runs' validation scores beside zero-shot: by its
+# folder's prefix, its model (#1370). Made once for every run, as
+# zero-shot is, in folders of their own, so zero-shot's are left as
+# they are.
+REFERENCE = f"{ZERO_SHOT_DIR}/{{prefix}}-{{key}}"
+REFERENCE_MODELS = {
+    "baselinenowcast-zero-shot": "foundation_zeroshot_baselinenowcast",
+}
+
+
+def reference_key(run, prefix):
+    """The key of reference `prefix`'s forecasts of run `run`'s validation
+    simulations, as `zero_shot_key` with its own model."""
+    what = {
+        "seeds": validation_scored_seeds(run),
+        "outbreaks": VALIDATION["outbreaks"],
+        "samples": VALIDATION["samples"],
+        "model": REFERENCE_MODELS[prefix],
+    }
+    text = json.dumps(what, sort_keys=True).encode()
+    return hashlib.sha256(text).hexdigest()[:12]
+
+
+def reference_run(prefix, key):
+    """The run whose simulations reference `prefix` `key` reads, as
+    `zero_shot_run`."""
+    for run in dict.fromkeys([*trained_runs(), *RUNS]):
+        if not RUNS[run].real and reference_key(run, prefix) == key:
+            return run
+    raise ValueError(f"No simulated run is scored on {prefix} {key}.")
+
+
+def zero_shot_references(run):
+    """The further zero-shot models' forecasts of run `run`'s validation
+    simulations."""
+    return [
+        f"{REFERENCE.format(prefix=p, key=reference_key(run, p))}/forecasts.csv.gz"
+        for p in REFERENCE_MODELS
+    ]
+
+
 def synthetic_shards(folder):
     """The runner's shard forecasts in `folder`, `VALIDATION_SHARDS` of
     them (rules validation_synthetic_shard, _base_shard)."""

@@ -54,6 +54,7 @@ CLUSTER_PEAK_MB = {
     "validation_forecasts_base": 6_000,
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
+    "validation_synthetic_reference_shard": 6_000,
 }
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts). A segment's
 trainer peaked at 14.8 GB with `PEAK_CUT_WORKERS` cutting workers (n100,

@@ -444,6 +444,94 @@ rule validation_synthetic_base:
         "{output} {input.shards} > {log} 2>&1"
 
 
+REFERENCE_SHARD_BENCHMARK = (
+    f"{ZERO_SHOT_DIR}/benchmarks/validation_synthetic_reference_shard/"
+    "{prefix}-{key}-{shard}.tsv"
+)
+
+
+rule validation_synthetic_reference_shard:
+    # Shard `shard` of a further zero-shot model (`REFERENCE_MODELS`) on
+    # the scored validation simulations of every run keyed `key`
+    # (`reference_key`), as validation_synthetic_base_shard runs zero-shot.
+    input:
+        settings=lambda wc: (
+            f"{train_dir(reference_run(wc.prefix, wc.key))}/"
+            f"n{first_prefix(reference_run(wc.prefix, wc.key))}/settings.json"
+        ),
+        sims=lambda wc: run_validation_sims(reference_run(wc.prefix, wc.key)),
+    output:
+        **synthetic_outputs(f"{REFERENCE}/shards/{{shard}}.csv.gz"),
+    log:
+        f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}-shard-{{shard}}.log",
+    benchmark:
+        REFERENCE_SHARD_BENCHMARK
+    wildcard_constraints:
+        prefix="|".join(REFERENCE_MODELS),
+        key=r"[0-9a-f]{12}",
+        shard=r"\d+",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: EVALUATION_THREADS
+    resources:
+        mem_mb=memory.from_benchmark(
+            REFERENCE_SHARD_BENCHMARK,
+            VALIDATION_MEMORY,
+            like=[("prefix", "shard"), ("prefix", "key", "shard")],
+            cluster=cluster_rule("validation_synthetic_reference_shard"),
+        ),
+        gpu=CHECKPOINT_FORECAST.gpu,
+        gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
+        gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        # At most SYNTH_SLOTS at once: each can run for days.
+        synth_slots=1,
+    params:
+        env=checkpoint_env,
+        device=synthetic_device(CHECKPOINT_FORECAST.device),
+        hf_home=machine.hf_home(LOCAL),
+        sims=lambda wc: f"{RUNS[reference_run(wc.prefix, wc.key)].dir}/sims",
+        seeds=lambda wc: " ".join(
+            map(str, validation_scored_seeds(reference_run(wc.prefix, wc.key)))
+        ),
+        outbreaks=VALIDATION["outbreaks"],
+        samples=VALIDATION["samples"],
+        model=lambda wc: REFERENCE_MODELS[wc.prefix],
+        shards=VALIDATION_SHARDS,
+    shell:
+        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+        "--seeds {params.seeds} --models {params.model} "
+        "--outbreaks {params.outbreaks} --samples {params.samples} "
+        "--shard {wildcards.shard} --shards {params.shards} "
+        "--device {params.device} --threads {threads} > {log} 2>&1"
+
+
+rule validation_synthetic_reference:
+    # A further zero-shot model's shards joined: what every run keyed
+    # `key` reads.
+    input:
+        shards=lambda wc: synthetic_shards(
+            os.path.join(REFERENCE.format(prefix=wc.prefix, key=wc.key), "shards")
+        ),
+    output:
+        f"{REFERENCE}/forecasts.csv.gz",
+    log:
+        f"{ZERO_SHOT_DIR}/logs/{{prefix}}-{{key}}.log",
+    wildcard_constraints:
+        prefix="|".join(REFERENCE_MODELS),
+        key=r"[0-9a-f]{12}",
+    priority: evaluation_priority
+    conda:
+        TOOLS_ENV
+    threads: 1
+    resources:
+        mem_mb=VALIDATION_GATHER_MEMORY,
+    shell:
+        "PYTHONPATH=paper uv run python paper/scripts/gather_synthetic.py "
+        "{output} {input.shards} > {log} 2>&1"
+
+
 rule validation_synthetic_shard:
     # Shard `shard` of checkpoint n<N> (`foundation`, loaded from its
     # folder) on the run's scored validation simulations.
@@ -527,6 +615,7 @@ rule validation_scores:
     # simulations, in one table (paperpipe validation-scores).
     input:
         base=lambda wc: zero_shot(wc.run),
+        references=lambda wc: zero_shot_references(wc.run),
         checkpoints=lambda wc: [
             f"{train_dir(wc.run)}/n{n}/validation-synthetic.csv.gz"
             for n in run_prefixes(wc.run)
@@ -543,10 +632,14 @@ rule validation_scores:
             f"{Path(f).parent.name.removeprefix('n')}={f}"
             for f in input.checkpoints
         ),
+        references=lambda wc, input: " ".join(
+            f"--reference {f}" for f in input.references
+        ),
         seeds=lambda wc: " ".join(map(str, validation_scored_seeds(wc.run))),
         test=" ".join(map(str, TRAINING.test_seeds())),
     shell:
         "PYTHONPATH=paper uv run python -m paperpipe validation-scores "
-        "--run-name {wildcards.run} --base {input.base} {params.checkpoints} "
+        "--run-name {wildcards.run} --base {input.base} {params.references} "
+        "{params.checkpoints} "
         "--seeds {params.seeds} --held-out-seeds {params.test} "
         "--out {output} > {log} 2>&1"

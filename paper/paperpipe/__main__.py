@@ -266,11 +266,14 @@ def _validation_scores(a: argparse.Namespace) -> None:
 
     check_seeds(a.seeds, a.held_out_seeds)
     base = score_file(a.base, a.seeds)
+    references = [score_file(path, a.seeds) for path in a.reference]
     parts = []
     for entry in a.checkpoint:
         label, outbreaks, path = entry.split("=", 2)
         tuned = score_file(Path(path), a.seeds)
-        rows = validation_rows(tuned, base, a.run_name, label, int(outbreaks))
+        rows = validation_rows(
+            tuned, base, a.run_name, label, int(outbreaks), references
+        )
         # Zero-shot's rows once, with the first checkpoint's.
         parts.append(rows if not parts else rows[rows["outbreaks"] > 0])
     a.out.parent.mkdir(parents=True, exist_ok=True)
@@ -575,6 +578,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--run-name", required=True)
     # Zero-shot's and each checkpoint's synthetic runner forecasts.
     p.add_argument("--base", type=Path, required=True)
+    p.add_argument(
+        "--reference",
+        type=Path,
+        action="append",
+        default=[],
+        help="A further untuned model's forecasts, such as zero-shot on "
+        "the random walk nowcast, relative to zero-shot as each checkpoint.",
+    )
     p.add_argument(
         "--checkpoint",
         action="append",

@@ -78,8 +78,10 @@ set-resources:
   - validation_forecasts_base:runtime=240
   - validation_synthetic_shard:runtime=240
   - validation_synthetic_base_shard:runtime=240
+  - validation_synthetic_reference_shard:runtime=240
   - validation_synthetic:runtime=30
   - validation_synthetic_base:runtime=30
+  - validation_synthetic_reference:runtime=30
   - validation_scores:runtime=30
   - score_germany_shard:runtime=240
   - score_run_germany_shard:runtime=240
