@@ -907,7 +907,7 @@ def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
             file=sys.stderr,
         )
         return 1
-    if getattr(args, "before", None) and (args.forecast_only or args.lopo):
+    if args.before and (args.forecast_only or args.lopo):
         print(
             "ERROR: --before cuts the release backtest only, not "
             "--forecast-only or --lopo.",
@@ -945,7 +945,7 @@ def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
         learnt=learnt,
         daily=load_daily(args.data),
         zones=_zone_data(args.data),
-        **_before(args),
+        before=args.before,
     )
     _write_fits(fits, results / "backtest-fits.csv")
     _write_fits(learnt, output / DELAY_SUMMARY_FILE)
@@ -956,12 +956,6 @@ def _backtest(args: argparse.Namespace, run_here: Sequence[str] = ()) -> int:
     write_csv(forecasts, output / "forecasts.csv.gz")
     print(f"Development: {len(forecasts)} forecast rows. Written to {results}.")
     return 0
-
-
-def _before(args: argparse.Namespace) -> dict[str, str]:
-    """Return `run_development`'s round cut, `--before`, if it is set."""
-    before = getattr(args, "before", None)
-    return {"before": before} if before else {}
 
 
 def _forecast_parts(
@@ -1081,8 +1075,7 @@ def _release_backtest(
             target, delays, config, daily, _zone_data(args.data)
         ).values()
     )
-    if getattr(args, "before", None):
-        tasks = bdbv_bt.rounds_before(tasks, args.before)
+    tasks = bdbv_bt.rounds_before(tasks, args.before)
     stored, learnt = _stored(args, target, forecasts)
     delay = resolve_truth_delay(config, target)
     # The baselines run here take `[samples] backtest` draws; the stored
@@ -1115,8 +1108,6 @@ def _release_scores(
             target, delays, config, daily, _zone_data(args.data)
         ).values()
     )
-    if getattr(args, "before", None):
-        tasks = bdbv_bt.rounds_before(tasks, args.before)
     stored, learnt = _stored(args, target, forecasts)
     delay = resolve_truth_delay(config, target)
     out = score_releases(

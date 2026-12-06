@@ -615,45 +615,27 @@ class PaperFlow:
         return [_record(self.ablation_segments()[name])]
 
     def ablation_env(self, name: str) -> str:
-        """Return the setting that loads an ablation's checkpoint.
-
-        Its segment folder as `BDBV_CHRONOS_FT`, which the fine-tuned
-        models load, before the command it prefixes.
-        """
+        """Return the `BDBV_CHRONOS_FT` setting of an ablation's checkpoint."""
         return f"{FINETUNED_ENV}={self.ablation_segments()[name]}"
 
     def ablation_base(self, name: str) -> str:
-        """Return the model an ablation's checkpoint forecasts as.
-
-        `foundation_complete` for a run on complete counts (its `layout`),
-        else `foundation`, as the fine-tuned model forecasts.
-        """
+        """Return the model an ablation's checkpoint forecasts as, by layout."""
         run = self.ablation_runs()[name]
         entry = (self.config.get("runs") or {}).get(run) or {}
         layout = entry.get("layout", self.config["finetune"]["layout"])
         return "foundation_complete" if layout == "complete" else "foundation"
 
     def ablation_unit(self, name: str) -> str:
-        """Return an ablation checkpoint's German development unit.
-
-        The fine-tuning workflow's unit of the run's reported checkpoint
-        (rule score_run_germany), as `germany_units` takes the final
-        run's.
-        """
+        """Return an ablation checkpoint's German unit (score_run_germany)."""
         segment = self.ablation_segments()[name]
         return f"{segment.parent.parent}/scores/{GERMANY_UNIT}/{segment.name}"
 
     def ablation_files(self, mode: str, study: str) -> dict[str, list[str]]:
         """Return each selected ablation's forecasts a run reads, by name.
 
-        A development run reads the development data only: the German
-        development half, stacked from the workflow's unit as the
-        fine-tuned model's is, and the Ebola rounds before
-        `ebola.prospective_from`. A paper run adds the test data: the
-        German test period, every Ebola round and the synthetic test
-        round. The test-data files sit under the paper run's folder and
-        only a paper run asks for them, so a development build never
-        plans their rules.
+        A development run reads development data only; only a paper run
+        asks for the test-data files, so a development build never plans
+        their rules.
         """
         r, out = self.results, {}
         for name in self.ablation_segments():

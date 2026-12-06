@@ -12,15 +12,9 @@ from __future__ import annotations
 
 import pandas as pd
 
-from paperfigs.checkpoints import ABLATIONS, ablation_model
-from paperpipe.outputs import ablation_table
+from paperfigs.checkpoints import ablation_model
 
-__all__ = [
-    "ABLATIONS",
-    "ablation_model",
-    "ablation_table",
-    "relabel",
-]
+__all__ = ["relabel"]
 
 
 def relabel(frame: pd.DataFrame, name: str, model: str) -> pd.DataFrame:
