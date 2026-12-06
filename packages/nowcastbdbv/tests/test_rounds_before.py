@@ -12,8 +12,8 @@ def _tasks(*vintages: str) -> list[SimpleNamespace]:
 
 
 def test_only_the_releases_of_earlier_rounds_are_kept() -> None:
-    # 2026-11-24 (a Tuesday) feeds round 2026-11-29, before the cut; the
-    # Wednesday after, 2026-11-25, feeds round 2026-12-06, from it.
+    # 2026-11-24 (a Tuesday) feeds round 2026-11-28, before the cut; the
+    # Wednesday after, 2026-11-25, feeds round 2026-12-05, the cut.
     tasks = _tasks("2026-11-18", "2026-11-24", "2026-11-25", "2026-12-02")
     kept = bdbv_bt.rounds_before(tasks, "2026-12-05")
     assert [t.vintage for t in kept] == ["2026-11-18", "2026-11-24"]
