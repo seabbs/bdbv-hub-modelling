@@ -44,7 +44,7 @@ def task(
     tasks = store.origin_tasks(
         target, delays, config, daily, load_zone_data(DATA)
     )
-    task = tasks[max(tasks)]
+    task = replace(tasks[max(tasks)], n_samples=20)
     zones = zr.task_zones(task)
     counts = zr.zone_target(task).groupby("location")["total"].sum()
     busy = set(counts.sort_values().index[-3:])
@@ -59,7 +59,7 @@ def task(
         columns=["location", "target_end_date", "sample", "value"],
     )
     monkeypatch.setattr(zr, "_silent_walk", lambda _: (rows, silent))
-    return replace(task, n_samples=20)
+    return task
 
 
 TINY = {
@@ -84,13 +84,19 @@ def _stand_in(self: rn.RenewalModel, t: ForecastTask) -> rn.RenewalRun:
 
 
 def _files(stored: store.StoredFit) -> dict[str, Any]:
-    """Decoded fit files, without the run time, which is a clock."""
+    """Decoded fit files, without their clocks."""
     out: dict[str, Any] = {}
     for name, body in stored.files.items():
         raw = base64.b64decode(body)
         if name == "diagnostics.json":
             record = json.loads(raw)
-            record.pop("runtime_seconds")
+            # The clocks of the fit and its sampling.
+            for clock in (
+                "runtime_seconds",
+                "sampling_seconds",
+                "sampling_cpu_seconds",
+            ):
+                record.pop(clock)
             out[name] = record
         else:
             out[name] = raw
