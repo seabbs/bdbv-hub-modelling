@@ -445,7 +445,7 @@ class _RowLosses:
                             "quantile_preds": kwargs["quantile_preds"].float(),
                         },
                     )
-                self.rows[part] = got.double().cpu().numpy()
+                self.rows[part] = got.cpu().double().numpy()
             return loss
 
         Chronos2Model._compute_loss = compute
