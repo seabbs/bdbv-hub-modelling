@@ -264,9 +264,8 @@ def _git(*args: str, cwd: Path) -> None:
 def test_fetch_never_reads_a_store_branch(
     tmp_path: Path, gh: tuple[Path, dict[str, str]]
 ) -> None:
-    # The store is only ever an artifact: a git branch of the store's
-    # name (the old fit-store branch) is not read, so a missing artifact
-    # leaves the store empty (#1261).
+    # The store is only ever an artifact: a git branch named like the
+    # store is not read, so with no artifact the store is empty.
     _, env = gh
     _git("init", "-q", "--bare", "remote.git", cwd=tmp_path)
     _git("clone", "-q", "remote.git", "clone", cwd=tmp_path)
