@@ -45,7 +45,20 @@ from flowlib import codestate, hubdata, localconfig, machine, memory
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 CHECKOUT = Path(__file__).parents[2]
-PROFILE = CHECKOUT / "workflow" / "profiles" / "slurm" / "config.yaml"
+
+
+def _profile_path(cfg: Mapping[str, str]) -> Path:
+    """Return the config of the profile a run uses (`compute.args`).
+
+    `SNAKEMAKE_PROFILE` if set, else `workflow/profiles/<COMPUTE>`.
+    """
+    profile = cfg.get("SNAKEMAKE_PROFILE") or (
+        f"workflow/profiles/{cfg.get('COMPUTE') or 'single'}"
+    )
+    return CHECKOUT / profile / "config.yaml"
+
+
+PROFILE = _profile_path({"COMPUTE": "slurm"})
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
 CHRONOS = "amazon/chronos-2"
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -838,12 +851,13 @@ def footprint_check(
     )
 
 
-def _profile_path(name: str) -> Path:
-    return CHECKOUT / "workflow" / "profiles" / name / "config.yaml"
-
-
 def profile_threads(profile: Path = PROFILE) -> int:
-    """Return the largest of a profile's `set-threads` (1 if none)."""
+    """Return the largest of a profile's `set-threads` (1 if none).
+
+    Read line by line, as `profile_jobs` is, so the doctor needs no YAML
+    parser outside the project's environment: the block list the shipped
+    profiles use, one `- rule=threads` a line.
+    """
     found = [1]
     inside = False
     for line in profile.read_text().splitlines():
@@ -851,7 +865,9 @@ def profile_threads(profile: Path = PROFILE) -> int:
             inside = line.split(":")[0] == "set-threads"
         elif inside and line.strip().startswith("- "):
             value = line.strip()[2:].split("#")[0].strip()
-            found.append(int(value.split("=", 1)[1]))
+            threads = value.partition("=")[2].strip()
+            if threads.isdigit():
+                found.append(int(threads))
     return max(found)
 
 
@@ -859,13 +875,11 @@ def plan(cfg: Mapping[str, str], target: str) -> Check:
     """Dry-run `target` with this machine's profile; report its footprint."""
     from flowlib import compute
 
-    # A dry run takes one core unless told, and no more than it is told;
-    # a cluster run has no such limit, so its jobs keep their profile's
-    # threads and the memory those ask, whatever this machine's cores.
-    name = cfg.get("COMPUTE") or "single"
+    # A cluster run is not capped by this machine's cores, so plan its
+    # jobs at the profile's threads (and the memory those ask).
     cores = (
-        ["--cores", str(profile_threads(_profile_path(name)))]
-        if name not in compute.MODES
+        ["--cores", str(profile_threads(_profile_path(cfg)))]
+        if (cfg.get("COMPUTE") or "single") not in compute.MODES
         else []
     )
     got = subprocess.run(
