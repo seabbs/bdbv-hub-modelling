@@ -273,8 +273,8 @@ def _evidence(a: argparse.Namespace) -> None:
         rows = pd.read_csv(rho)
         if len(_rounds_before(rows, "origin", before)) < len(rows):
             raise ValueError(
-                f"{rho} holds rho_p of Ebola rounds from {before:%Y-%m-%d},"
-                f" which a {a.mode} run must not read."
+                f"{rho} holds rho_p of prospective Ebola rounds, from "
+                f"{before:%Y-%m-%d}, which a {a.mode} run must not read."
             )
     pairs = dict(c.split("=", 1) for c in a.comparison)
     selected = {r: int(n) for r, n in (c.split("=", 1) for c in a.selected)}
