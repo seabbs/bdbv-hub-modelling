@@ -174,6 +174,6 @@ def test_a_development_coupling_keeps_the_rounds_before_the_cut(
             f"{cut:%Y-%m-%d}",
         ]
     )
-    got = pd.to_datetime(pd.read_csv(tmp_path / "scores.csv.gz")["origin_date"])
+    got = pd.to_datetime(pd.read_csv(tmp_path / "scores.csv.gz")["origin"])
     assert not got.empty
     assert (got < cut).all()

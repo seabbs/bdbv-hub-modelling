@@ -374,8 +374,8 @@ class PaperFlow:
                     files[name] = stored[name]
         return files
 
-    def ebola_files(self) -> dict[str, str]:
-        """Return the paper run's Ebola analyses, by evidence name.
+    def ebola_files(self, mode: str) -> dict[str, str]:
+        """Return a run's Ebola analyses, by evidence name.
 
         randomwalknowcast's pairing scores, summarised, and its rolling
         rho_p on the Ebola release backtest (rule pairing_ebola), and
@@ -383,9 +383,9 @@ class PaperFlow:
         coupling_ebola), and the
         renewal variants compared on the rounds as submitted (rule
         renewal_variants), which needs the round releases' ledger
-        (`submission_ledger`).
+        (`submission_ledger`). `mode` may be the rules' `{mode}`.
         """
-        evidence = f"{self.results}/paper/evidence"
+        evidence = f"{self.results}/{mode}/evidence"
         files = {
             "si_copula": f"{evidence}/si-copula.csv",
             "copula_rho": f"{evidence}/pairing/pairing-bdbv-rho.csv.gz",
@@ -396,14 +396,36 @@ class PaperFlow:
         return files
 
     def ebola_evidence(self, mode: str) -> dict[str, str]:
-        """Return the evidence step's Ebola inputs, a paper run's only.
+        """Return the evidence step's Ebola inputs.
 
-        The Ebola analyses run once, for the paper, so a development run
-        has none.
+        A development run's stop before the first prospective round
+        (`ebola_before`), and it has none on dummy Ebola data. Where the
+        hosts' outputs are not made (Pages), it leaves out the pairing
+        sensitivity, which forecasts every release.
         """
-        if mode != "paper" or "ebola" not in self.studies(mode):
+        if "ebola" not in self.studies(mode):
             return {}
-        return self.ebola_files()
+        files = self.ebola_files(mode)
+        if mode == "paper":
+            return files
+        if not self.ebola.get("hub"):
+            return {}
+        if not self.host_outputs:
+            for name in ("si_copula", "copula_rho"):
+                files.pop(name)
+        return files
+
+    def ebola_before(self, mode: str) -> str:
+        """Return a run's Ebola analyses' cut, as an argument.
+
+        A development run keeps the rounds before the first prospective
+        one (`ebola.prospective_from`), which stay the paper run's; every
+        round while it is unset.
+        """
+        split = run_settings(self.config, mode).ebola_split
+        if mode == "paper" or split is None:
+            return ""
+        return f"--before {split:%Y-%m-%d}"
 
     @property
     def stored(self) -> Mapping[str, str]:

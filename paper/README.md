@@ -70,6 +70,8 @@ The long table every study writes is in [`schema.md`](schema.md).
   It never reads the held-out data.
 - `paper`: the held-out synthetic seeds, both German halves, split at `heldout.germany_from`, and every Ebola round.
 - Both split the Ebola rounds at `ebola.prospective_from`, the fine-tuned model's first hub submission, into retrospective and prospective rounds.
+- A development run's Ebola SI analyses (the pairing sensitivity, the couplings and the renewal variants) use the retrospective rounds only.
+  A paper run's use every round.
 - `render`: renders `main.qmd` and `si.qmd` from the run set by `render` in [`workflow/config.yaml`](workflow/config.yaml), `development` by default, running it first if it has not been published.
   After a paper run, use `task render -- --config render=paper`.
 

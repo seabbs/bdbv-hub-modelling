@@ -747,17 +747,20 @@ rule sim_summary:
 # The scores of randomwalknowcast, the walk submitted to the Ebola hub,
 # with no pairing and with the rolling rho_p on the Ebola release
 # backtest (`bdbvhub pairing-sensitivity`), summarised for the SI's
-# copula figure, with each origin's rho_p. Only a paper run asks for
-# them (`FLOW.ebola_evidence`).
+# copula figure, with each origin's rho_p. A development run keeps the
+# releases of the rounds before the first prospective one
+# (`FLOW.ebola_before`).
 rule pairing_ebola:
     input:
         f"{EBOLA['data']}/target.csv",
     output:
-        scores=f"{R}/paper/evidence/pairing/pairing-bdbv.csv.gz",
-        rho=FLOW.ebola_files()["copula_rho"],
-        summary=FLOW.ebola_files()["si_copula"],
+        scores=f"{R}/{{mode}}/evidence/pairing/pairing-bdbv.csv.gz",
+        rho=FLOW.ebola_files("{mode}")["copula_rho"],
+        summary=FLOW.ebola_files("{mode}")["si_copula"],
     log:
-        f"{R}/logs/pairing_ebola.log",
+        f"{R}/{{mode}}/logs/pairing_ebola.log",
+    wildcard_constraints:
+        mode="development|paper",
     conda:
         TOOLS_ENV
     threads: FORECAST.threads
@@ -771,61 +774,75 @@ rule pairing_ebola:
         data=lambda w, input: Path(input[0]).parent,
         config=EBOLA["config"],
         out=lambda w, output: Path(output.scores).parent,
+        before=lambda w, output: (
+            f"{FLOW.ebola_before(w.mode)} --rho {output.rho}"
+            if FLOW.ebola_before(w.mode)
+            else ""
+        ),
     shell:
         "exec >{log} 2>&1; {params.env} "
         "{params.bdbv} pairing-sensitivity --data {params.data} "
         "--config {params.config} --models randomwalknowcast "
         "--out {params.out} && "
         "{params.python} -m paperpipe pairing {output.scores} "
-        "--out {output.summary}"
+        "--out {output.summary} {params.before}"
 
 
 # Chronos-2's Ebola trajectories scored as drawn (its Gaussian copula),
 # with each cell's draws independent and comonotone, by level
-# (`paperpipe.coupling`), a paper run's only.
+# (`paperpipe.coupling`), a development run's on the rounds before the
+# first prospective one.
 rule coupling_ebola:
     input:
-        forecasts=f"{R}/paper/forecasts/ebola.csv.gz",
-        truth=f"{R}/paper/truth/ebola.csv.gz",
+        forecasts=f"{R}/{{mode}}/forecasts/ebola.csv.gz",
+        truth=f"{R}/{{mode}}/truth/ebola.csv.gz",
     output:
-        scores=f"{R}/paper/evidence/coupling-scores.csv.gz",
-        summary=FLOW.ebola_files()["coupling"],
+        scores=f"{R}/{{mode}}/evidence/coupling-scores.csv.gz",
+        summary=FLOW.ebola_files("{mode}")["coupling"],
     log:
-        f"{R}/logs/coupling_ebola.log",
+        f"{R}/{{mode}}/logs/coupling_ebola.log",
+    wildcard_constraints:
+        mode="development|paper",
     conda:
         TOOLS_ENV
     resources:
         heavy=1,
     params:
         python=PYTHON,
+        before=lambda w: FLOW.ebola_before(w.mode),
     shell:
         "exec >{log} 2>&1; "
         "{params.python} -m paperpipe coupling --forecasts {input.forecasts} "
         "--truth {input.truth} --out-scores {output.scores} "
-        "--out {output.summary}"
+        "--out {output.summary} {params.before}"
 
 
 # The renewal variants compared on the Ebola hub rounds, from our
-# submissions as submitted: the paper run's Ebola scores, named by the
-# ledger's table of what each round sent (`paperpipe.renewal`).
+# submissions as submitted: the run's Ebola scores, named by the
+# ledger's table of what each round sent (`paperpipe.renewal`), a
+# development run's on the rounds before the first prospective one.
 if FLOW.submission_ledger():
 
     rule renewal_variants:
         input:
-            scores=f"{R}/paper/scores/ebola.csv.gz",
+            scores=f"{R}/{{mode}}/scores/ebola.csv.gz",
             ledger=FLOW.submission_ledger(),
         output:
-            FLOW.ebola_files()["renewal_variants"],
+            FLOW.ebola_files("{mode}")["renewal_variants"],
         log:
-            f"{R}/logs/renewal_variants.log",
+            f"{R}/{{mode}}/logs/renewal_variants.log",
+        wildcard_constraints:
+            mode="development|paper",
         conda:
             TOOLS_ENV
         params:
             python=PYTHON,
+            before=lambda w: FLOW.ebola_before(w.mode),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe renewal-variants "
-            "--scores {input.scores} --ledger {input.ledger} --out {output}"
+            "--scores {input.scores} --ledger {input.ledger} --out {output} "
+            "{params.before}"
 
 
 # The grid's training rounds against the German development half, for
@@ -890,7 +907,8 @@ rule evidence:
         # The validation loss curve, the published-range rows and the
         # realism step's outputs, from workflow rules.
         **FLOW.workflow_evidence(),
-        # The paper run's Ebola analyses, which development holds out.
+        # The run's Ebola analyses, a development run's before the first
+        # prospective round.
         ebola=lambda w: list(FLOW.ebola_evidence(w.mode).values()),
         # Each run's reported checkpoint, which the ablations quote.
         selected=FLOW.selection_files(),
@@ -904,7 +922,12 @@ rule evidence:
         python=PYTHON,
         args=FLOW.evidence_args(EVIDENCE_NAMES),
         workflow=FLOW.options(FLOW.workflow_evidence()),
-        ebola=lambda w: FLOW.options(FLOW.ebola_evidence(w.mode)),
+        ebola=lambda w: " ".join(
+            [
+                FLOW.options(FLOW.ebola_evidence(w.mode)),
+                FLOW.ebola_before(w.mode).replace("--before", "--ebola-before"),
+            ]
+        ),
         si=f"{R}/{{mode}}/tables/si",
         fig=f"{R}/{{mode}}/figures/si",
         # The live fine-tuning run, whose newest scored checkpoints are

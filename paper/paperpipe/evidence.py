@@ -798,10 +798,10 @@ EBOLA_EVIDENCE: Final = {
     "coupling": "Chronos-2's Ebola trajectories scored under each coupling",
     "renewal_variants": "the renewal variants' Ebola scores",
 }
-"""Each Ebola input and what it waits on until set: the paper run's own
-analyses of the Ebola study (rules pairing_ebola and the like), which
-a development run never reads. Their rows are BDBV rows, so
-`drop_bdbv` leaves them be."""
+"""Each Ebola input and what it waits on until set: each run's own
+analyses of the Ebola study (rules pairing_ebola and the like), a
+development run's on the rounds before the first prospective one. Their
+rows are BDBV rows, so `drop_bdbv` leaves them be."""
 
 
 NOT_YET: Final = "(not yet available)"

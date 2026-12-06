@@ -103,6 +103,33 @@ def _date(value: str | None) -> pd.Timestamp | None:
     return None if value is None else pd.Timestamp(value)
 
 
+def _rounds_before(
+    frame: pd.DataFrame, column: str, before: pd.Timestamp | None
+) -> pd.DataFrame:
+    """Keep the rows of releases (`column`) feeding rounds before `before`."""
+    from paperdata import ebola
+
+    if before is None:
+        return frame
+    rounds = ebola.rounds_of(pd.to_datetime(frame[column]))
+    return frame.loc[rounds < before].reset_index(drop=True)
+
+
+def _dated_before(
+    frame: pd.DataFrame, before: pd.Timestamp | None
+) -> pd.DataFrame:
+    """Keep the rows of rounds (`origin_date`) before `before`.
+
+    A paper table's Ebola rows are dated by their release only before
+    the first round dated by round, so a row before `before` is of a
+    round before it (`paperpipe.studies._by_round`).
+    """
+    if before is None:
+        return frame
+    dates = pd.to_datetime(frame["origin_date"])
+    return frame.loc[dates < before].reset_index(drop=True)
+
+
 def _delays(locations: pd.DataFrame) -> pd.Series:
     return locations.set_index("location")["delay_days"].astype(int)
 
@@ -234,12 +261,15 @@ def _joint(a: argparse.Namespace) -> None:
 
 def _evidence(a: argparse.Namespace) -> None:
     paths = {name: getattr(a, name) for name in EVIDENCE | EBOLA_EVIDENCE}
-    ebola = [n for n in EBOLA_EVIDENCE if paths[n] is not None]
-    if a.mode != "paper" and ebola:
-        raise ValueError(
-            "The Ebola analyses run only in a paper run, so a "
-            f"{a.mode} run cannot read {', '.join(ebola)}."
-        )
+    before = _date(a.ebola_before)
+    rho = paths["copula_rho"]
+    if before is not None and rho is not None:
+        rows = pd.read_csv(rho)
+        if len(_rounds_before(rows, "origin", before)) < len(rows):
+            raise ValueError(
+                f"{rho} holds rho_p of prospective Ebola rounds, from "
+                f"{before:%Y-%m-%d}, which a {a.mode} run must not read."
+            )
     pairs = dict(c.split("=", 1) for c in a.comparison)
     selected = {r: int(n) for r, n in (c.split("=", 1) for c in a.selected)}
     if a.mode == "paper":
@@ -341,14 +371,26 @@ def _realism(a: argparse.Namespace) -> None:
 def _pairing(a: argparse.Namespace) -> None:
     from nowcasteval.pairing import summarise_pairing
 
-    rows = pd.concat([pd.read_csv(p) for p in a.scores], ignore_index=True)
-    summarise_pairing(rows).to_csv(a.out, index=False)
+    before = _date(a.before)
+    parts = []
+    # A development run's releases of the prospective rounds are dropped
+    # from the scores and rho_p as kept, not only from the summary.
+    for path in [*a.scores, *([a.rho] if a.rho else [])]:
+        rows = _rounds_before(pd.read_csv(path), "origin", before)
+        if before is not None:
+            rows.to_csv(path, index=False)
+        if path != a.rho:
+            parts.append(rows)
+    summarise_pairing(pd.concat(parts, ignore_index=True)).to_csv(
+        a.out, index=False
+    )
 
 
 def _coupling(a: argparse.Namespace) -> None:
     from paperpipe.coupling import coupling_rows, ebola_coupling
 
-    rows = coupling_rows(_read(a.forecasts), _read(a.truth))
+    forecasts = _dated_before(_read(a.forecasts), _date(a.before))
+    rows = coupling_rows(forecasts, _read(a.truth))
     scores, summary = ebola_coupling(rows)
     _write(scores, a.out_scores)
     _write(summary, a.out)
@@ -357,7 +399,8 @@ def _coupling(a: argparse.Namespace) -> None:
 def _renewal_variants(a: argparse.Namespace) -> None:
     from paperpipe.renewal import renewal_variants
 
-    _write(renewal_variants(_read(a.scores), a.ledger), a.out)
+    scores = _dated_before(_read(a.scores), _date(a.before))
+    _write(renewal_variants(scores, a.ledger), a.out)
 
 
 def _ebola_extra(a: argparse.Namespace) -> None:
@@ -549,6 +592,12 @@ def build_parser() -> argparse.ArgumentParser:
     for name in EVIDENCE | EBOLA_EVIDENCE:
         p.add_argument(f"--{name.replace('_', '-')}", type=Path, default=None)
     p.add_argument("--mode", required=True)
+    p.add_argument(
+        "--ebola-before",
+        default=None,
+        help="The first prospective Ebola round, which the run's Ebola "
+        "analyses must not reach.",
+    )
     p.add_argument("--si-dir", type=Path, required=True)
     p.add_argument("--fig-dir", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
@@ -616,6 +665,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("pairing")
     p.add_argument("scores", type=Path, nargs="+")
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--before",
+        default=None,
+        help="Keep the Ebola rounds before this date.",
+    )
+    p.add_argument(
+        "--rho",
+        type=Path,
+        default=None,
+        help="The rolling rho_p beside the scores, cut with them.",
+    )
     p.set_defaults(run=_pairing)
 
     p = sub.add_parser("coupling")
@@ -623,12 +683,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--truth", type=Path, required=True)
     p.add_argument("--out-scores", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--before",
+        default=None,
+        help="Keep the Ebola rounds before this date.",
+    )
     p.set_defaults(run=_coupling)
 
     p = sub.add_parser("renewal-variants")
     p.add_argument("--scores", type=Path, required=True)
     p.add_argument("--ledger", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument(
+        "--before",
+        default=None,
+        help="Keep the Ebola rounds before this date.",
+    )
     p.set_defaults(run=_renewal_variants)
 
     p = sub.add_parser("ebola-extra")
