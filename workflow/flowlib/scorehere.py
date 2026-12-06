@@ -790,6 +790,21 @@ def link_tree(cache: Path, root: Path, rels: Iterable[str]) -> set[str]:
     return linked
 
 
+def keep_rule_log(root: Path, shard: Shard, log: Path) -> Path | None:
+    """Copy a failed job's rule log beside its Snakemake log `log`.
+
+    The job's folder `root` is removed after it, so the rule's own log
+    (`shard.log`) is kept as `<id>-rule.log` next to `log`. Returns the
+    copy, or None when the rule wrote no log.
+    """
+    src = root / shard.log
+    if not src.is_file():
+        return None
+    dest = log.with_name(f"{log.stem}-rule.log")
+    shutil.copyfile(src, dest)
+    return dest
+
+
 def written(root: Path, run: str, linked: set[str]) -> list[str]:
     """Return the files a job wrote under the run's folder in `root`.
 
@@ -1118,7 +1133,9 @@ class Session:
         except Exception as err:
             job.status = "failed"
             self.failed.append(shard.output)
-            self.say(f"{shard.label}: failed: {err}")
+            kept = keep_rule_log(root, shard, log)
+            where = f" (its rule's log: {kept})" if kept else ""
+            self.say(f"{shard.label}: failed: {err}{where}")
             with contextlib.suppress(Exception):
                 self.link.helper(
                     "release", self.s.host_root, self.token, shard.output
