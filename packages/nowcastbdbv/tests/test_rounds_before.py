@@ -28,7 +28,7 @@ def test_the_development_backtest_forecasts_only_earlier_rounds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     tasks = _tasks("2026-11-18", "2026-11-25")
-    monkeypatch.setattr(bdbv_bt, "development_tasks", lambda *a, **k: tasks)
+    monkeypatch.setattr(bdbv_bt, "development_tasks", lambda *_a, **_k: tasks)
     ran: list[str] = []
 
     def run(models, tasks, fits, learnt):

@@ -1248,13 +1248,14 @@ def test_the_paper_backtest_forecasts_only_rounds_before_a_cut(
     # `--before` keeps the releases of later rounds out of every forecast,
     # the stored models' origins and the walks' releases alike.
     from bdbvhub import cli
+    from nowcastutils.dates import reference_date_for_vintage
 
     seen: dict[str, object] = {}
 
     class RanError(Exception):
         pass
 
-    def run(origins, *_args, before=None, **_kwargs):
+    def run(*_args, before=None, **_kwargs):
         seen["development"] = before
         return pd.DataFrame()
 
@@ -1274,5 +1275,5 @@ def test_the_paper_backtest_forecasts_only_rounds_before_a_cut(
     assert seen["releases"]
     assert "2026-11-08" not in seen["releases"]
     assert all(
-        str(cli.reference_date_for_vintage(v)) < cut for v in seen["releases"]
+        str(reference_date_for_vintage(v)) < cut for v in seen["releases"]
     )
