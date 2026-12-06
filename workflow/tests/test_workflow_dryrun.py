@@ -1816,9 +1816,8 @@ def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
 
 
 def test_zero_shot_s_validation_key_is_as_it_was(tmp_path):
-    # Adding zero-shot on the random walk nowcast (#1370) leaves
-    # zero-shot's own forecasts where they are: its key is of the same
-    # seeds, outbreaks, draws and model as before.
+    # Zero-shot's forecasts are keyed by its seeds, outbreaks, draws and
+    # model alone, so the further reference models leave its folder.
     import hashlib
     import json
 
@@ -1852,9 +1851,8 @@ def test_zero_shot_s_validation_key_is_as_it_was(tmp_path):
 
 
 def test_a_finished_zero_shot_is_not_run_again(tmp_path):
-    # Zero-shot's finished forecasts, logs and benchmarks are where they
-    # were: adding the further reference model plans none of its jobs,
-    # only the reference's.
+    # A finished zero-shot, its forecasts, logs and benchmarks, plans
+    # none of its jobs; the further reference models still run.
     _validation_checkpoints(tmp_path, "finetuned")
     target = _scores(tmp_path, "finetuned")
     out = dry_run(tmp_path, target, config=VALIDATION_SHARDS, quiet=False)

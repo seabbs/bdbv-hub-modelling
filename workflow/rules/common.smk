@@ -350,27 +350,28 @@ ZERO_SHOT = f"{ZERO_SHOT_DIR}/zero-shot-{{key}}"
 ZERO_SHOT_MODEL = "foundation_zeroshot"
 
 
-def zero_shot_key(run):
-    """The key of zero-shot's forecasts of run `run`'s validation
+def zero_shot_key(run, model=ZERO_SHOT_MODEL):
+    """The key of a zero-shot model's forecasts of run `run`'s validation
     simulations: its scored seeds, outbreaks, draws and model."""
     what = {
         "seeds": validation_scored_seeds(run),
         "outbreaks": VALIDATION["outbreaks"],
         "samples": VALIDATION["samples"],
-        "model": ZERO_SHOT_MODEL,
+        "model": model,
     }
     text = json.dumps(what, sort_keys=True).encode()
     return hashlib.sha256(text).hexdigest()[:12]
 
 
-def zero_shot_run(key):
-    """The run whose simulations zero-shot `key` reads: the first trained
-    run on them (`trained_runs`), else the first other simulated run.
-    The runs' batches are the same rounds' (rule fetch_batch)."""
+def zero_shot_run(key, model=ZERO_SHOT_MODEL):
+    """The run whose simulations a zero-shot model's `key` reads: the
+    first trained run on them (`trained_runs`), else the first other
+    simulated run. The runs' batches are the same rounds' (rule
+    fetch_batch)."""
     for run in dict.fromkeys([*trained_runs(), *RUNS]):
-        if not RUNS[run].real and zero_shot_key(run) == key:
+        if not RUNS[run].real and zero_shot_key(run, model) == key:
             return run
-    raise ValueError(f"No simulated run is scored on zero-shot {key}.")
+    raise ValueError(f"No simulated run is scored on {model} {key}.")
 
 
 def zero_shot(run):
@@ -379,10 +380,8 @@ def zero_shot(run):
 
 
 # Further zero-shot models on the validation simulations, each a
-# reference row of the runs' validation scores beside zero-shot: by its
-# folder's prefix, its model (#1370). Made once for every run, as
-# zero-shot is, in folders of their own, so zero-shot's are left as
-# they are.
+# reference row beside zero-shot, in a folder of its own: by the
+# folder's prefix, its model.
 REFERENCE = f"{ZERO_SHOT_DIR}/{{prefix}}-{{key}}"
 REFERENCE_MODELS = {
     "baselinenowcast-zero-shot": "foundation_zeroshot_baselinenowcast",
@@ -390,25 +389,13 @@ REFERENCE_MODELS = {
 
 
 def reference_key(run, prefix):
-    """The key of reference `prefix`'s forecasts of run `run`'s validation
-    simulations, as `zero_shot_key` with its own model."""
-    what = {
-        "seeds": validation_scored_seeds(run),
-        "outbreaks": VALIDATION["outbreaks"],
-        "samples": VALIDATION["samples"],
-        "model": REFERENCE_MODELS[prefix],
-    }
-    text = json.dumps(what, sort_keys=True).encode()
-    return hashlib.sha256(text).hexdigest()[:12]
+    """The key of reference `prefix`'s forecasts (`zero_shot_key`)."""
+    return zero_shot_key(run, REFERENCE_MODELS[prefix])
 
 
 def reference_run(prefix, key):
-    """The run whose simulations reference `prefix` `key` reads, as
-    `zero_shot_run`."""
-    for run in dict.fromkeys([*trained_runs(), *RUNS]):
-        if not RUNS[run].real and reference_key(run, prefix) == key:
-            return run
-    raise ValueError(f"No simulated run is scored on {prefix} {key}.")
+    """The run whose simulations reference `prefix` `key` reads."""
+    return zero_shot_run(key, REFERENCE_MODELS[prefix])
 
 
 def zero_shot_references(run):

@@ -289,7 +289,7 @@ def test_validation_skips_files_named_like_checkpoints(tmp_path):
 
 
 def test_partial_validation_never_takes_another_zero_shot_model(tmp_path):
-    # #1370: zero-shot on the random walk nowcast forecasts the same
+    # Zero-shot on the random walk nowcast forecasts the same
     # outbreaks, in a folder of its own; it is never the reference.
     root = tmp_path / "root"
     run = root / "runs" / "r"

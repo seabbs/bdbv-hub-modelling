@@ -183,7 +183,7 @@ def _layouts_file(tmp_path, name: str, model: str, value: float):
 
 
 def test_only_the_weekly_totals_are_scored(tmp_path) -> None:
-    # #1406: the runner forecasts some outbreaks under further layouts;
+    # The runner forecasts some outbreaks under further layouts;
     # the validation WIS is of the weekly totals alone, as the paper's.
     from paperpipe.validation import score_file
 
@@ -195,7 +195,7 @@ def test_only_the_weekly_totals_are_scored(tmp_path) -> None:
 
 
 def test_zero_shot_on_the_random_walk_nowcast_is_a_reference_row() -> None:
-    # #1370: a further zero-shot model is a row of its own at 0
+    # A further zero-shot model is a row of its own at 0
     # simulations, relative to zero-shot as the checkpoints are.
     base = _scores("foundation_zeroshot", 2.0)
     tuned = _scores("foundation", 1.0)
