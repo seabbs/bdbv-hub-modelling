@@ -156,6 +156,17 @@ def test_a_run_on_simulations_has_every_kind_of_shard():
     assert len({s.output for s in found}) == len(found)
 
 
+def test_an_ebola_shard_brings_the_hub_s_whole_data_folder():
+    # Its rule declares only target.csv, but its forecasts read the rest
+    # of the hub's tidy data (delays, health zones, hub-config).
+    config = scorehere.workflow_config()
+    run = scorehere.run_of(config, "finetuned")
+    counts = scorehere.Counts(loss=1, germany=1, ebola=2, validation=1)
+    for shard in scorehere.shards(run, [100], counts, ["ebola"]):
+        assert "hub/data/" in shard.extras
+        assert "runs/finetuned/train/n100/finetuned-ckpt/" in shard.extras
+
+
 @pytest.mark.parametrize(
     "rule", sorted(__import__("test_workflow_claims").SHARDS)
 )
@@ -500,6 +511,8 @@ def test_real_shard_jobs_find_every_input_on_the_host(tmp_path):
                 rel = Path(cols[0]).relative_to(where)
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text("x")
+    (root / "hub/data").mkdir(parents=True, exist_ok=True)
+    (root / "hub/data/delays.csv.gz").write_text("d")
     # As the host made them: its hub data after the commit it read.
     old = time.time() - 3600
     os.utime(root / "hub" / "head.txt", (old, old))
@@ -509,4 +522,6 @@ def test_real_shard_jobs_find_every_input_on_the_host(tmp_path):
         where.mkdir(parents=True)
         session.inputs(job, where)
         assert (where / "runs/finetuned/train/n250/finetuned-ckpt").is_dir()
+        if shard.kind == "ebola":
+            assert (where / "hub/data/delays.csv.gz").is_file()
         assert not list(where.glob("rounds/*/sims/*")), shard.label
