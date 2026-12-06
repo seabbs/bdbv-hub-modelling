@@ -384,10 +384,9 @@ def test_a_run_hashes_unchanged_code_once(tmp_path, monkeypatch):
 def test_the_evaluation_rules_are_keyed_on_the_evaluator_s_stage_value(
     tmp_path, monkeypatch
 ):
-    # #1503: a proven no-op change to the evaluator (`[[equivalence]]`)
-    # leaves its key, so no evaluation reruns; a real change moves it.
-    # Under its own name, so the first such key is dated from the epoch
-    # (`key_file`) and the switch from file digests reruns nothing.
+    # A proven no-op change to the evaluator (`[[equivalence]]`) leaves
+    # its key, so no evaluation reruns; a real change moves it. Its files
+    # have their own name, whose first key is dated from the epoch.
     from flowlib import scoring
 
     monkeypatch.setattr(scoring.stages, "stage_value", lambda *_a: "aaa")

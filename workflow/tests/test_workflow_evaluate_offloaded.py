@@ -309,8 +309,8 @@ def test_step_0_s_cache_key_names_its_precision_not_its_device(
 def test_step_0_s_cache_key_follows_the_evaluator_s_stage_key(
     tmp_path, monkeypatch
 ):
-    # #1503: keyed on the evaluator's stage value, which maps proven
-    # no-op changes back (`[[equivalence]]`), not on evaluate.py's bytes.
+    # Keyed on the evaluator's stage value, which maps proven no-op
+    # changes back (`[[equivalence]]`), not on evaluate.py's bytes.
     mod = runner()
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
@@ -393,7 +393,7 @@ def _gather(mod, first, files, cache):
 def test_a_re_key_scores_step_0_s_shards_once_and_then_reads_the_cache(
     tmp_path, sharded, monkeypatch
 ):
-    # #1503: after a re-key Snakemake runs the shards while the old
+    # After a re-key Snakemake runs the shards while the old
     # step-0000000.json is still there, then removes it before the
     # gather. The shards score, the gather joins them, and the next pass
     # under the same key reads the cache.
@@ -429,9 +429,9 @@ def test_a_re_key_scores_step_0_s_shards_once_and_then_reads_the_cache(
 
 
 def test_the_gather_never_joins_shards_that_skipped_scoring(tmp_path, sharded):
-    # Shards that skipped (before #1503 on the old result, or on a cache
-    # entry since gone) are removed so the next run scores them, and the
-    # gather fails rather than joining them.
+    # Shards that skipped, unmarked or on a cache entry since gone, are
+    # removed so the next run scores them, and the gather fails rather
+    # than joining them.
     mod, calls = sharded
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
@@ -463,8 +463,22 @@ def test_only_a_valid_cache_entry_skips_step_0_s_shards(tmp_path, sharded):
     cache = tmp_path / "cache"
     cache.mkdir()
     kept = cache / f"{mod.base_key(train, 'cpu')}.json"
-    files = [tmp_path / "0.pkl"]
-    for bad in ("", "{", "{}", '{"held_out_loss": null}', "[1]"):
-        kept.write_text(bad)
-        _shards(mod, first, files, cache)
-    assert calls["shards"] == [0] * 5
+    kept.write_text('{"held_out_loss": 0.4}')
+    assert mod.cached(train, "cpu", cache) == kept
+    assert mod.cached(train, "cpu", None) is None
+    bad = (
+        "",
+        "{",
+        "{}",
+        '{"held_out_loss": null}',
+        '{"held_out_loss": NaN}',
+        '{"held_out_loss": Infinity}',
+        '{"held_out_loss": true}',
+        "[1]",
+    )
+    for text in bad:
+        kept.write_text(text)
+        assert mod.cached(train, "cpu", cache) is None, text
+    # A shard scores past an invalid entry.
+    _shards(mod, first, [tmp_path / "0.pkl"], cache)
+    assert calls["shards"] == [0]

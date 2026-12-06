@@ -74,8 +74,8 @@ def base_step(where: Path, device: str, cache: Path | None = None) -> None:
         fs.log(f"{out}: step 0 from {kept}")
         return
     score_snapshots(train, evaluations.pending(train, -1, 0), device)
-    if cache is not None and out.is_file():
-        keep(train, device, cache, out)
+    if out.is_file():
+        keep(cache, train, device, out)
 
 
 def base_key(train: Path, device: str) -> str:
@@ -100,7 +100,7 @@ def base_key(train: Path, device: str) -> str:
         "revision": fe.CHRONOS_REVISION,
         "held_out": json.loads((train / fs.VALIDATION_SET_KEY).read_text()),
         "request": {k: v for k, v in request.items() if k != "step"},
-        "evaluator": stages.stage_value("evaluator", ROOT),
+        "evaluator": stages.stage_value("evaluator"),
         "precision": inference_precision(device),
     }
     text = json.dumps(key, sort_keys=True)
@@ -123,13 +123,15 @@ def cached(train: Path, device: str, cache: Path | None) -> Path | None:
     except (OSError, ValueError):
         return None
     loss = got.get("held_out_loss") if isinstance(got, dict) else None
-    if not isinstance(loss, int | float) or not math.isfinite(loss):
+    if isinstance(loss, bool) or not isinstance(loss, int | float):
         return None
-    return kept
+    return kept if math.isfinite(loss) else None
 
 
-def keep(train: Path, device: str, cache: Path, result: Path) -> None:
-    """Keep step 0's `result` in `cache` under `base_key`."""
+def keep(cache: Path | None, train: Path, device: str, result: Path) -> None:
+    """Keep step 0's `result` in `cache`, if any, under `base_key`."""
+    if cache is None:
+        return
     cache.mkdir(parents=True, exist_ok=True)
     kept = cache / f"{base_key(train, device)}.json"
     fe.write_json(kept, json.loads(result.read_text()))
@@ -218,10 +220,8 @@ def base_shard(
 ) -> None:
     """Score shard `shard` of `shards` of step 0's pass into `out`.
 
-    Nothing to score only when `cache` holds a valid result under this
-    key (`cached`): the shard is then empty, marked with the key, and
-    `base_gather` takes the cache's result. Never on step 0's own result,
-    which the workflow removes before the gather once the key moves.
+    The shard is empty, marked with the key, only when `cache` holds a
+    valid result for this key (`cached`).
     """
     train, snap, _ = _step_zero(where)
     kept = cached(train, device, cache)
@@ -260,12 +260,11 @@ def base_shard(
 
 
 def skipped(shard: dict[str, Any]) -> bool:
-    """Return whether a shard skipped scoring rather than scored.
+    """Return whether a shard skipped scoring: it has no time.
 
-    Marked with the cache key it skipped on (`base_shard`), or, as
-    written before that, with no time: a scored shard always has one.
+    A scored shard always records its time, even one given no blocks.
     """
-    return "cached" in shard or "seconds" not in shard
+    return "seconds" not in shard
 
 
 def shard_devices(shards: Sequence[dict[str, Any]], device: str) -> str:
@@ -305,10 +304,8 @@ def base_gather(
 ) -> None:
     """Write step 0's result from its shards, as `base_step` writes it.
 
-    From `cache` when it holds a valid result (`cached`). Otherwise every
-    shard must have scored: shards that skipped (`skipped`), on a cache
-    entry since gone or, before they were marked, on an old result, are
-    removed so the next run scores them, and the gather fails.
+    From `cache` when it holds a valid result (`cached`); otherwise it
+    fails on shards that skipped (`skipped`), removing them.
     """
     train, snap, result = _step_zero(where)
     if result.exists():
@@ -345,8 +342,7 @@ def base_gather(
             **took,
         },
     )
-    if cache is not None:
-        keep(train, device, cache, result)
+    keep(cache, train, device, result)
     fs.log(f"{snap.name}: validation loss {losses['held_out_loss']:.4f}")
 
 

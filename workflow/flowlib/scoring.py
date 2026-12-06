@@ -181,9 +181,8 @@ def evaluator_code() -> list[str]:
 
 EVALUATOR_KEY = "evaluator_stage"
 """The name of the evaluation rules' key files (`key_file`), keyed on the
-evaluator's stage value (`nowcastutils.stages`). Not `evaluator`, the
-name of the file digests it replaced, so its first key is dated from
-the epoch and the switch reruns nothing."""
+evaluator's stage value (`nowcastutils.stages`), apart from the file
+digests' `evaluator` files."""
 
 
 def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
