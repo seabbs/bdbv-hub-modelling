@@ -383,7 +383,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
     A shared card's trainer plans its steps in the rest of the card (`TRAINER_GPU_MB`) and recomputes those that would not fit: the same gradients and checkpoint hashes, more slowly.
     A card is shared only when the trainer's measured steps (`memory.csv`) fit beside `GPU_SCORERS` scoring jobs (1) of `GPU_SCORER_MB` each (from the GPU memory model) and the estimated slowdown is at most `GPU_SHARE_SLOWDOWN` (5%); `GPU_SHARE=off` turns it off.
     Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys hold the inference precision, never the device (`chronos2.precision_key`): a GPU at fp32 shares the CPU's keys, and a reduced precision (fp16, bf16) has its own.
-  - They rerun only when the checkpoint, the validation set or the evaluator's code changes (`flowlib.scoring.evaluator_code`). The German reference and BDBV check are keyed the same way.
+  - They rerun only when the checkpoint, the validation set or the evaluator's stage value changes (`nowcastutils.stages`, which maps a change recorded as `[[equivalence]]` back to the code it replaced). The German reference and BDBV check are keyed on their code's files.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the validation blocks (`n<N>/seven-day.json`).
   It compares the 7-day row's median with the 7-day sums of the daily medians, and the roughness of the 7-day median with the truth's.

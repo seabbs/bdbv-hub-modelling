@@ -19,7 +19,7 @@ from typing import Any
 
 from flowlib import compute, forecast, gpushare, machine, notify, releases
 from flowlib.training import Training
-from nowcastutils import codekey
+from nowcastutils import codekey, stages
 
 EVALUATE = "uv run --group chronos python -m nowcastgermany.checkpoint"
 """The scoring CLI."""
@@ -177,6 +177,12 @@ EVALUATOR_FILES = (
 def evaluator_code() -> list[str]:
     """Return the files the validation-loss evaluation's results depend on."""
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
+
+
+EVALUATOR_KEY = "evaluator_stage"
+"""The name of the evaluation rules' key files (`key_file`), keyed on the
+evaluator's stage value (`nowcastutils.stages`), apart from the file
+digests' `evaluator` files."""
 
 
 def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
@@ -586,10 +592,12 @@ class Scoring:
         """Return the evaluator's code-key file (`key_file`).
 
         The evaluation rules' input, so they rerun when the evaluator's
-        code changes, not on a checkout.
+        code changes, not on a checkout. Keyed on its stage value, which
+        maps a proven no-op change back to the code it replaced
+        (`[[equivalence]]`), so such a change reruns nothing.
         """
-        key = _digest(evaluator_code())
-        return [key_file(f"{self.cache}/keys", "evaluator", key)]
+        key = str(stages.stage_value("evaluator"))
+        return [key_file(f"{self.cache}/keys", EVALUATOR_KEY, key)]
 
     def references(self) -> list[str]:
         """Return the reference labels' German units, shared by every run."""

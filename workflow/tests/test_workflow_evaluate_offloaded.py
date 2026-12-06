@@ -58,6 +58,10 @@ def fake(monkeypatch):
 
 
 def checkpoint_at(train, n, steps):
+    key = train / "held-out-blocks.json"
+    if not key.exists():
+        key.parent.mkdir(parents=True, exist_ok=True)
+        key.write_text('{"outbreaks": [0]}')
     where = train / f"n{n}"
     (where / "finetuned-ckpt").mkdir(parents=True)
     (where / "settings.json").write_text(
@@ -256,16 +260,23 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
     assert out[True] == [_approx(r) for r in out[False]]
 
 
-def test_a_scored_step_0_s_shards_are_empty(tmp_path, fake):
+def test_a_cached_step_0_s_shards_are_empty(tmp_path, fake):
     mod, calls = fake
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
-    (train / "evals" / "step-0000000.json").write_text('{"held_out_loss": 1}')
     first = checkpoint_at(train, 250, 200)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    key = mod.base_key(train, "cpu")
+    (cache / f"{key}.json").write_text('{"held_out_loss": 1, "kinds": []}')
     out = tmp_path / "shard.pkl"
     shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
-    mod.main(["base", str(first), "--device", "cpu", *shard])
-    assert mod.read_shards([out])[0]["entries"] == {}
+    mod.main(
+        ["base", str(first), "--device", "cpu", *shard, "--cache", str(cache)]
+    )
+    got = mod.read_shards([out])[0]
+    assert got["entries"] == {}
+    assert got["cached"] == key
     assert calls["loads"] == 0
 
 
@@ -278,55 +289,196 @@ def test_a_pass_records_the_devices_its_shards_ran_on():
     assert mod.shard_devices([{}], "cpu") == "cpu"
 
 
-def _main_base_key(mod, train, device):
-    """Step 0's key as CPU caches were made with it."""
-    import hashlib
-
-    from nowcastfoundation.backends.chronos2 import inference_precision
-
-    request = json.loads(
-        (train / "evals/step-0000000/request.json").read_text()
-    )
-    key = {
-        "model": mod.fe.CHRONOS_MODEL,
-        "revision": mod.fe.CHRONOS_REVISION,
-        "held_out": json.loads((train / mod.fs.VALIDATION_SET_KEY).read_text()),
-        "request": {k: v for k, v in request.items() if k != "step"},
-        "evaluator": hashlib.sha256(
-            Path(mod.fe.__file__).read_bytes()
-        ).hexdigest(),
-        "precision": inference_precision(device),
-    }
-    text = json.dumps(key, sort_keys=True)
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
-
-
 def test_step_0_s_cache_key_names_its_precision_not_its_device(
     tmp_path, monkeypatch
 ):
-    # The CPU's keys stay as they were; a GPU at fp32 shares them, and a
-    # step 0 scored at a reduced precision (MPS's bf16 by default) is
-    # kept apart.
+    # A GPU at fp32 shares the CPU's key; a step 0 scored at a reduced
+    # precision (MPS's bf16 by default) is kept apart.
     mod = runner()
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
     (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
     monkeypatch.delenv("PRECISION", raising=False)
     cpu = mod.base_key(train, "cpu")
-    assert cpu == _main_base_key(mod, train, "cpu")
     assert mod.base_key(train, "mps") != cpu
     monkeypatch.setenv("PRECISION", "fp32")
     assert mod.base_key(train, "mps") == cpu
     assert mod.base_key(train, "cuda") == cpu
 
 
+def test_step_0_s_cache_key_follows_the_evaluator_s_stage_key(
+    tmp_path, monkeypatch
+):
+    # Keyed on the evaluator's stage value, which maps proven no-op
+    # changes back (`[[equivalence]]`), not on evaluate.py's bytes.
+    mod = runner()
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
+    monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "a")
+    key = mod.base_key(train, "cpu")
+    edited = tmp_path / "evaluate.py"
+    edited.write_text("# a no-op edit\n")
+    monkeypatch.setattr(mod.fe, "__file__", str(edited))
+    assert mod.base_key(train, "cpu") == key
+    monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "b")
+    assert mod.base_key(train, "cpu") != key
+
+
 def test_a_shard_records_its_device(tmp_path, fake):
     mod, _calls = fake
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
-    (train / "evals" / "step-0000000.json").write_text('{"held_out_loss": 1}')
     first = checkpoint_at(train, 250, 200)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    key = mod.base_key(train, "cpu")
+    (cache / f"{key}.json").write_text('{"held_out_loss": 1, "kinds": []}')
     out = tmp_path / "shard.pkl"
     shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
-    mod.main(["base", str(first), "--device", "cpu", *shard])
+    mod.main(
+        ["base", str(first), "--device", "cpu", *shard, "--cache", str(cache)]
+    )
     assert mod.read_shards([out])[0]["device"] == "cpu"
+
+
+@pytest.fixture
+def sharded(fake, monkeypatch):
+    """`fake` with shard scoring and joining stubbed."""
+    mod, calls = fake
+    calls["shards"] = []
+
+    def shard_entries(_adapter, _base, _blocks, _kinds, _batch, _dev, k, n):
+        calls["shards"].append(k)
+        return {"entries": {k: 0.4}, "shard": k, "shards": n, "seconds": 1.0}
+
+    def gather_shards(_blocks, _kinds, shards):
+        if not any(s["entries"] for s in shards):
+            raise ValueError("no shard scored validation blocks")
+        return {"held_out_loss": 0.4}
+
+    monkeypatch.setattr(mod.fe, "shard_entries", shard_entries)
+    monkeypatch.setattr(mod.fe, "gather_shards", gather_shards)
+    return mod, calls
+
+
+def _shards(mod, first, files, cache):
+    for k, f in enumerate(files):
+        mod.main(
+            [
+                "base",
+                str(first),
+                "--device",
+                "cpu",
+                "--shard",
+                str(k),
+                "--shards",
+                str(len(files)),
+                "--out",
+                str(f),
+                "--cache",
+                str(cache),
+            ]
+        )
+
+
+def _gather(mod, first, files, cache):
+    mod.main(
+        ["base", str(first), "--device", "cpu", "--gather"]
+        + [str(f) for f in files]
+        + ["--cache", str(cache)]
+    )
+
+
+def test_a_re_key_scores_step_0_s_shards_once_and_then_reads_the_cache(
+    tmp_path, sharded, monkeypatch
+):
+    # After a re-key Snakemake runs the shards while the old
+    # step-0000000.json is still there, then removes it before the
+    # gather. The shards score, the gather joins them, and the next pass
+    # under the same key reads the cache.
+    mod, calls = sharded
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    first = checkpoint_at(train, 250, 200)
+    cache = tmp_path / "cache"
+    result = train / "evals" / "step-0000000.json"
+    files = [tmp_path / f"{k}.pkl" for k in range(2)]
+    monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "old")
+    _shards(mod, first, files, cache)
+    _gather(mod, first, files, cache)
+    assert calls["shards"] == [0, 1]
+    assert json.loads(result.read_text())["held_out_loss"] == 0.4
+    # The evaluator's key moves; the old result is still there.
+    monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "new")
+    _shards(mod, first, files, cache)
+    assert calls["shards"] == [0, 1, 0, 1]
+    assert all(s["entries"] for s in mod.read_shards(files))
+    result.unlink()
+    _gather(mod, first, files, cache)
+    assert json.loads(result.read_text())["held_out_loss"] == 0.4
+    assert len(list(cache.glob("*.json"))) == 2
+    # Under the same key again the shards are empty and the gather reads
+    # the cache.
+    result.unlink()
+    _shards(mod, first, files, cache)
+    assert calls["shards"] == [0, 1, 0, 1]
+    assert all(s.get("cached") for s in mod.read_shards(files))
+    _gather(mod, first, files, cache)
+    assert json.loads(result.read_text())["held_out_loss"] == 0.4
+
+
+def test_the_gather_never_joins_shards_that_skipped_scoring(tmp_path, sharded):
+    # Shards that skipped, unmarked or on a cache entry since gone, are
+    # removed so the next run scores them, and the gather fails rather
+    # than joining them.
+    mod, calls = sharded
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    first = checkpoint_at(train, 250, 200)
+    cache = tmp_path / "cache"
+    files = [tmp_path / f"{k}.pkl" for k in range(3)]
+    mod.write_shard(files[0], {"entries": {}, "shard": 0, "shards": 3})
+    mod.write_shard(
+        files[1], {"entries": {}, "shard": 1, "shards": 3, "cached": "x"}
+    )
+    mod.write_shard(
+        files[2],
+        {"entries": {2: 0.4}, "shard": 2, "shards": 3, "seconds": 1.0},
+    )
+    with pytest.raises(SystemExit, match="skipped"):
+        _gather(mod, first, files, cache)
+    assert not files[0].exists()
+    assert not files[1].exists()
+    assert files[2].exists()
+    assert not (train / "evals" / "step-0000000.json").exists()
+    assert calls["shards"] == []
+
+
+def test_only_a_valid_cache_entry_skips_step_0_s_shards(tmp_path, sharded):
+    mod, calls = sharded
+    train = tmp_path / "train"
+    snapshot(train, 0, ["start"])
+    first = checkpoint_at(train, 250, 200)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    kept = cache / f"{mod.base_key(train, 'cpu')}.json"
+    kept.write_text('{"held_out_loss": 0.4}')
+    assert mod.cached(train, "cpu", cache) == kept
+    assert mod.cached(train, "cpu", None) is None
+    bad = (
+        "",
+        "{",
+        "{}",
+        '{"held_out_loss": null}',
+        '{"held_out_loss": NaN}',
+        '{"held_out_loss": Infinity}',
+        '{"held_out_loss": true}',
+        "[1]",
+    )
+    for text in bad:
+        kept.write_text(text)
+        assert mod.cached(train, "cpu", cache) is None, text
+    # A shard scores past an invalid entry.
+    _shards(mod, first, [tmp_path / "0.pkl"], cache)
+    assert calls["shards"] == [0]
