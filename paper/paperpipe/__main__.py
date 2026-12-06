@@ -99,6 +99,16 @@ def _write(df: pd.DataFrame, path: Path) -> None:
     df.to_csv(path, index=False)
 
 
+def _read_table(path: Path) -> pd.DataFrame | None:
+    """Return a table, None if it is missing or has no columns."""
+    if not path.exists():
+        return None
+    try:
+        return pd.read_csv(path)
+    except pd.errors.EmptyDataError:
+        return None
+
+
 def _date(value: str | None) -> pd.Timestamp | None:
     return None if value is None else pd.Timestamp(value)
 
@@ -387,6 +397,7 @@ def _summary(a: argparse.Namespace) -> None:
         # The SI's breakdown table, which the same step writes.
         levels = t.parent.parent / "si" / f"{meta['study']}-scores-by-level.csv"
         scored = t.parent / f"{meta['study']}-scored.csv"
+        ablations = t.parent.parent / "si" / f"{meta['study']}-ablations.csv"
         studies[meta["study"]] = study_summary(
             meta,
             pd.read_csv(t),
@@ -394,6 +405,7 @@ def _summary(a: argparse.Namespace) -> None:
             breakdown=pd.read_csv(levels) if levels.exists() else None,
             aggregation_outbreaks=a.aggregation_outbreaks,
             dates=pd.read_csv(scored) if scored.exists() else None,
+            ablations=_read_table(ablations),
         )
     write_summary(
         a.out,

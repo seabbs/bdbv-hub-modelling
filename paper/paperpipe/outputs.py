@@ -23,7 +23,13 @@ from matplotlib.figure import Figure
 from nowcasteval.labels import model_label
 from nowcastgermany.data import STATES
 
-from paperfigs.checkpoints import drop_checkpoints, drop_real_data
+from paperfigs.checkpoints import (
+    ABLATIONS,
+    ablation_model,
+    drop_ablations,
+    drop_checkpoints,
+    drop_real_data,
+)
 from paperfigs.factors import factor_label
 from paperfigs.joint import (
     pairwise_joint,
@@ -94,6 +100,7 @@ __all__ = [
     "joint_table",
     "own_rows",
     "real_finetune_combined",
+    "ablation_table",
     "real_finetune_table",
     "score_tables",
     "to_markdown",
@@ -188,6 +195,7 @@ SI_TABLES: Final = (
     "scores-by-horizon",
     "scores-by-location",
     "scores-by-level",
+    "ablations",
 )
 
 STUDY_SI_TABLES: Final[dict[str, tuple[str, ...]]] = {
@@ -615,6 +623,12 @@ def write_figures(
             for name, frame in own.items()
         }
         forecasts, observations, truth, scores = stacked.values()
+    # The ablations appear in their own SI table only
+    # (`ablation_table`).
+    forecasts = drop_ablations(forecasts)
+    scores = drop_ablations(scores)
+    if crps_scores is not None:
+        crps_scores = drop_ablations(crps_scores)
     # The real-data models appear in their own SI table and with the
     # variants only.
     variant_scores = scores
@@ -833,6 +847,41 @@ def real_finetune_table(
     )
 
 
+ABLATION_BASELINE: Final = "foundation"
+"""The fine-tuned model, which each ablation is scored relative to."""
+
+
+def ablation_table(
+    scores: pd.DataFrame, split: pd.Timestamp | None
+) -> pd.DataFrame:
+    """Score each ablation relative to the fine-tuned model.
+
+    Each ablation run's reported checkpoint (`ablation_model`) against the
+    fine-tuned model (`ABLATION_BASELINE`) on the forecasts both have,
+    split by `period` with a `split`. Empty without any ablation's
+    forecasts or the fine-tuned model's.
+
+    Parameters
+    ----------
+    scores : pandas.DataFrame
+        One study's scores, every model.
+    split : pandas.Timestamp or None
+        First held-out origin date.
+
+    Returns
+    -------
+    pandas.DataFrame
+    """
+    models = [ablation_model(a) for a in ABLATIONS]
+    present = set(scores["model"])
+    if ABLATION_BASELINE not in present or not present & set(models):
+        return pd.DataFrame(columns=["study", "model"])
+    rows = scores.loc[scores["model"].isin([ABLATION_BASELINE, *models])]
+    rows = add_period(rows, split)
+    period = ["period"] if split is not None else []
+    return _table(rows, period, ABLATION_BASELINE)
+
+
 REAL_LEVELS: Final = (
     ("national", "national", "National"),
     ("states", "provinces", "States / provinces"),
@@ -889,6 +938,12 @@ PENDING: Final = {
 }
 """What an empty real-data comparison says, by study."""
 
+ABLATIONS_PENDING: Final = (
+    "*No ablation forecasts in this run: each ablation waits on its "
+    "run's reported checkpoint.*\n"
+)
+"""What an empty ablation table says."""
+
 
 def score_tables(
     study: str,
@@ -941,7 +996,7 @@ def score_tables(
     baseline = baseline or STUDY_BASELINES[study]
     # The breakdowns hold every target, against the random walk nowcast.
     levels = breakdown_table(
-        drop_checkpoints(drop_real_data(scores)), split=split
+        drop_checkpoints(drop_real_data(drop_ablations(scores))), split=split
     )
     # The other tables score the hub's target; daily scores are in the
     # SI's daily-nowcast section and the breakdowns.
@@ -949,7 +1004,10 @@ def score_tables(
         scores, HUB_TARGETS.get(study) or DEFAULT_TARGETS[study]
     )
     every = scores
-    scores = add_period(drop_checkpoints(drop_real_data(scores)), split)
+    ablations = ablation_table(every, split)
+    scores = add_period(
+        drop_checkpoints(drop_real_data(drop_ablations(scores))), split
+    )
     period = ["period"] if split is not None else []
     tables = {
         main_dir / f"{study}-scores.csv": _table(scores, period, baseline),
@@ -962,6 +1020,7 @@ def score_tables(
         main_dir / f"{study}-breakdown.csv": key_breakdown(levels, study),
         main_dir / f"{study}-scored.csv": _scored(scores, baseline),
         si_dir / f"{study}-scores-by-level.csv": levels,
+        si_dir / f"{study}-ablations.csv": ablations,
     }
     if study == "synthetic":
         tables[main_dir / f"{study}-grid.csv"] = panel_grid(locations)
@@ -976,7 +1035,9 @@ def score_tables(
         if path.name == f"{study}-breakdown.csv":
             shown = table.rename(columns=lambda c: _breakdown_column(study, c))
         text = to_markdown(shown)
-        if table.empty:
+        if table.empty and path.name == f"{study}-ablations.csv":
+            text = ABLATIONS_PENDING
+        elif table.empty:
             text = PENDING.get(study, PENDING["germany"])
         path.with_suffix(".md").write_text(text)
     return list(tables)
