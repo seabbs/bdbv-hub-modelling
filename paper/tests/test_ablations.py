@@ -66,15 +66,29 @@ def test_an_ablation_s_forecasts_take_its_name() -> None:
     frame = pd.DataFrame(
         {"model": ["foundation_complete"] * 2, "value": [1, 2]}
     )
-    out = relabel(frame, "nodelays")
+    out = relabel(frame, "nodelays", "foundation_complete")
     assert out["model"].unique().tolist() == ["foundation_nodelays"]
     assert out["value"].tolist() == [1, 2]
 
 
-def test_an_ablation_file_holds_one_model() -> None:
-    frame = pd.DataFrame({"model": ["foundation", "randomwalknowcast"]})
-    with pytest.raises(ValueError, match="one model"):
-        relabel(frame, "nobiases")
+def test_an_ablation_keeps_only_the_model_it_forecasts_as() -> None:
+    # A checkpoint's German unit holds each model fine-tuned on
+    # simulations: only the one the ablation forecasts as is kept.
+    frame = pd.DataFrame(
+        {
+            "model": ["foundation", "foundation_baselinenowcast"],
+            "value": [1, 2],
+        }
+    )
+    out = relabel(frame, "nobiases", "foundation")
+    assert out["model"].tolist() == ["foundation_nobiases"]
+    assert out["value"].tolist() == [1]
+
+
+def test_an_ablation_file_without_its_model_fails() -> None:
+    frame = pd.DataFrame({"model": ["randomwalknowcast"]})
+    with pytest.raises(ValueError, match="foundation"):
+        relabel(frame, "nobiases", "foundation")
 
 
 def test_ablations_are_dropped_from_the_other_outputs() -> None:

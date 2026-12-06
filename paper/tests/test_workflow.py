@@ -752,7 +752,8 @@ def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
         # Each study's paper table reads the ablation's forecasts.
         for study in ("synthetic", "germany", "ebola"):
             assert any(
-                f"paperpipe data {study}" in ln and f"--ablation {name}=" in ln
+                f"paperpipe data {study}" in ln
+                and f"--ablation {name}:{model}=" in ln
                 for ln in log
             ), (study, name)
 
@@ -791,7 +792,8 @@ def test_a_development_build_scores_ablations_on_development_data_only(
         assert any(" units " in ln and unit in ln for ln in log), name
         for study in ("germany", "ebola"):
             assert any(
-                f"paperpipe data {study}" in ln and f"--ablation {name}=" in ln
+                f"paperpipe data {study}" in ln
+                and f"--ablation {name}:{model}=" in ln
                 for ln in log
             ), (study, name)
     assert not any(
@@ -811,4 +813,4 @@ def test_a_development_build_waits_on_an_unselected_ablation(
     log = (dev.stdout + dev.stderr).splitlines()
     for rule in DEV_RULES:
         assert _jobs(log, rule) == 3, rule
-    assert "--ablation nobiases=" not in dev.stdout + dev.stderr
+    assert "--ablation nobiases:" not in dev.stdout + dev.stderr
