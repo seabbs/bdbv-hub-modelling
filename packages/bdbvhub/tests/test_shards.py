@@ -237,3 +237,39 @@ def test_a_shard_s_model_can_go_to_worker_processes(
     assert record["error"] is None
     assert record["runs"]
     assert sent
+
+
+def test_the_gathered_run_time_is_the_slowest_shard_s_and_more(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pickle
+
+    monkeypatch.setattr(rn.RenewalModel, "run", _stand_in)
+    for i in range(2):
+        path = shards.fit_shard(MODEL, task, TINY, "c", i, 2, tmp_path)
+        with path.open("rb") as fh:
+            record = pickle.load(fh)
+        record["seconds"] = 1000.0 * (i + 1)
+        with path.open("wb") as fh:
+            pickle.dump(record, fh)
+    gathered = shards.gather(MODEL, task, TINY, "c", 2, tmp_path)
+    diag = json.loads(base64.b64decode(gathered.files["diagnostics.json"]))
+    assert 2000.0 <= diag["runtime_seconds"] < 2000.0 + 600
+
+
+def test_an_error_that_will_not_pickle_is_kept_as_its_repr(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class StuckError(Exception):
+        def __init__(self, a: int, b: int) -> None:
+            super().__init__(f"{a} {b}")
+
+    def run(*_: object) -> rn.RenewalRun:
+        raise StuckError(1, 2)
+
+    monkeypatch.setattr(rn.RenewalModel, "run", run)
+    for i in range(2):
+        shards.fit_shard(MODEL, task, TINY, "c", i, 2, tmp_path)
+    gathered = shards.gather(MODEL, task, TINY, "c", 2, tmp_path)
+    assert gathered.meta["status"] == "failed"
+    assert "StuckError" in gathered.meta["error"]

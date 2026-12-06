@@ -2,17 +2,12 @@
 
 A model that fits each zone on its own (`renewalsp`,
 `nowcastrenewal.zones.SingleZoneRenewalModel`) runs every zone fit
-through one call, `_run_all`. Here that call is replaced: in a shard
-(`fit_shard`), it fits only the zones the shard owns (`assign`) and keeps
-their runs; in the gather (`gather`), it returns every shard's runs, and
-the store's own `fit` makes the stored fit from them. Each zone fit is
-seeded by its own task, so the gathered fit is the joint one, and its key
-is the joint fit's. This module is in no model's key
-(`store.fit_code`): sharding changes where the zones are fitted, not what.
-
-A shard that never wrote its runs (it timed out) or that failed gathers
-to a fit stored as failed at the current key, so it is not planned again
-until its inputs change or a dispatch retries failed fits.
+through one call, `_run_all`, the contract this module relies on. Each
+zone fit is seeded by its own task, so the fit the store's own `fit`
+makes from every shard's runs is the joint fit, at the joint fit's key.
+This module is in no model's key (`store.fit_code`), as it changes where
+the zones are fitted, not what. Editing `nowcastrenewal` to give the
+zone fits a public seam would move the keys of every renewal model.
 """
 
 from __future__ import annotations
@@ -48,9 +43,7 @@ __all__ = [
 ]
 
 SHARDS: Final[dict[str, int]] = {"renewalsp": 6}
-"""Shards each model's fit is split into in the fit store's runs. At
-2026-11-29 renewalsp fitted 54 zones in about 9.6 hours of sampling, two
-at a time on a hosted runner, and the slowest zone took 40 minutes."""
+"""Shards each zone model's fit is split into in the fit store's runs."""
 
 DIAGNOSTICS: Final = "diagnostics.json"
 
@@ -64,7 +57,11 @@ class _ShardDoneError(Exception):
 
 
 def _size(task: ForecastTask) -> float:
-    """Return a zone task's cases in its own place, as `_run_all` sizes it."""
+    """Return a zone task's cases in its own place.
+
+    `_run_all` sizes zones the same way; this only balances the shards,
+    so a change to either changes no fit.
+    """
     target = task.target
     own = target["location"].isin(task.locations)
     return float(target.loc[own, "total"].sum())
@@ -101,22 +98,7 @@ def assign(tasks: Mapping[str, ForecastTask], shards: int) -> dict[str, int]:
 def part_path(
     parts: Path | str, model: str, origin: str, shard: int, shards: int
 ) -> Path:
-    """Return where a shard's runs are kept.
-
-    Parameters
-    ----------
-    parts : pathlib.Path or str
-        The directory of the shards' runs.
-    model, origin : str
-        The fit.
-    shard, shards : int
-        The shard (from 0) and how many there are.
-
-    Returns
-    -------
-    pathlib.Path
-        `<parts>/<model>/<origin>/<shard>-of-<shards>.pkl`.
-    """
+    """Return where shard `shard` (from 0) of `shards` keeps its runs."""
     return Path(parts) / model / origin / f"{shard}-of-{shards}.pkl"
 
 
@@ -184,7 +166,7 @@ def fit_shard(
         except _ShardDoneError:
             pass
         except Exception as err:
-            record["error"] = err
+            record["error"] = _picklable(err)
             # The gather stores the fit as failed with this error.
             print(
                 f"ERROR: shard {shard + 1} of {shards}: {err!r}",
@@ -200,6 +182,15 @@ def fit_shard(
         pickle.dump(record, fh)
     partial.replace(path)
     return path
+
+
+def _picklable(err: Exception) -> Exception:
+    """Return the error, or its repr in a `RuntimeError` if it won't pickle."""
+    try:
+        pickle.loads(pickle.dumps(err))
+    except Exception:
+        return RuntimeError(repr(err))
+    return err
 
 
 def _read(
@@ -258,10 +249,12 @@ def gather(
 
     The store's `fit` runs as for the joint fit, but its zones come from
     the shards' runs, in the joint fit's order. A shard missing, or of
-    another key, stores the fit as failed (`ShardMissingError`); a shard
-    that raised stores it as failed with that error, as the joint fit
-    would. The diagnostics' `runtime_seconds` is the slowest shard's
-    and the gather's.
+    another key (a shard that timed out), stores the fit as failed
+    (`ShardMissingError`), so a fit too slow for a runner is not fitted
+    again every run until its inputs change or a dispatch sets
+    `retry_failed`. A shard that raised stores it as failed with that
+    error, as the joint fit would. The diagnostics' `runtime_seconds` is
+    the slowest shard's and the gather's.
 
     Parameters
     ----------
