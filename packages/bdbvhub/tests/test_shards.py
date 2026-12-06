@@ -135,7 +135,7 @@ def test_shards_split_the_zones_by_size_and_cover_each_once(
 
 @pytest.mark.slow
 def test_gathered_shards_are_the_joint_fit(
-    task: ForecastTask, tmp_path: Path
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     joint = store.fit(MODEL, task, TINY, "c")
     assert joint.meta["status"] == "ok"
@@ -143,6 +143,9 @@ def test_gathered_shards_are_the_joint_fit(
     for n in (2, 4):
         gathered = _sharded(task, tmp_path / f"parts{n}", n)
         _assert_same(gathered, joint)
+    # Zones fitted two at a time, in worker processes, as on CI.
+    monkeypatch.setenv(rn.PROVINCE_WORKERS_ENV, "2")
+    _assert_same(_sharded(task, tmp_path / "workers", 1), joint)
 
 
 def test_gathered_shards_of_stand_in_runs_are_the_joint_fit(
@@ -202,3 +205,29 @@ def test_the_shard_code_keys_no_stored_fit() -> None:
     module = "packages/bdbvhub/src/bdbvhub/store/shards.py"
     for name in store.stored_models():
         assert module not in store.fit_code(name, ROOT), name
+
+
+def test_a_shard_s_model_can_go_to_worker_processes(
+    task: ForecastTask, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # With more than one zone fit at a time, `_run_all` sends the model
+    # to worker processes, so it must pickle while the shard fits.
+    import pickle
+
+    joint = zr.SingleZoneRenewalModel._run_all
+    sent: list[bytes] = []
+
+    def run_all(
+        self: zr.SingleZoneRenewalModel, tasks: dict[str, ForecastTask]
+    ) -> dict[str, Any]:
+        sent.append(pickle.dumps(self.run))
+        return joint(self, tasks)
+
+    monkeypatch.setattr(zr.SingleZoneRenewalModel, "_run_all", run_all)
+    monkeypatch.setattr(rn.RenewalModel, "run", _stand_in)
+    path = shards.fit_shard(MODEL, task, TINY, "c", 0, 2, tmp_path)
+    with path.open("rb") as fh:
+        record = pickle.load(fh)
+    assert record["error"] is None
+    assert record["runs"]
+    assert sent
