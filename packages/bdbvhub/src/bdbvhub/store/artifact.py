@@ -22,10 +22,6 @@ with `latest.json` beside it. Artifacts expire: a store that has
 expired reads as empty, so its fits are made again, and a missing
 bundle as not yet made.
 
-Until the first store artifact is uploaded, `fetch` reads the git
-branch of the store's name, which held the store before, so nothing is
-refitted; each bundle's parts there are joined into `latest.tar.gz`.
-
 KEYS is the JSON list of current keys, `<model>/<origin>/<key>`, and
 PLAN the matrix of planned fits, as `fit-store plan --keys --out` write
 them. Only planned files are copied, each fit with its zone run beside it
@@ -33,7 +29,7 @@ them. Only planned files are copied, each fit with its zone run beside it
 the current key's fit and the newest good fit of older code, and deletes
 the rest with their zone runs.
 
-Standard library, `gh` and git only, so a CI job with no forecast
+Standard library and `gh` only, so a CI job with no forecast
 environment runs it as `python3 -I <this file> ...` with GH_TOKEN set.
 GITHUB_REPOSITORY names the repository (default: `gh repo view`'s).
 """
@@ -41,13 +37,11 @@ GITHUB_REPOSITORY names the repository (default: `gh repo view`'s).
 from __future__ import annotations
 
 import gzip
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 import time
 import zipfile
@@ -186,40 +180,6 @@ def _fetch_one(repo: str, name: str, store: str, where: Path) -> str | None:
     return None
 
 
-def _from_branch(store: str, where: Path) -> bool:
-    """Copy the git branch STORE into WHERE, if it exists, parts joined."""
-    found = subprocess.run(
-        ["git", "ls-remote", "-q", "--exit-code", "--heads", "origin", store],
-        capture_output=True, check=False,
-    ).returncode  # fmt: skip
-    if found != 0:
-        return False
-    fetched = subprocess.run(
-        ["git", "fetch", "-q", "--depth", "1", "origin", store],
-        capture_output=True, check=False,
-    )  # fmt: skip
-    if fetched.returncode != 0:
-        raise StoreError(f"could not fetch the branch {store}")
-    archive = subprocess.run(
-        ["git", "archive", "FETCH_HEAD"], capture_output=True, check=True
-    ).stdout
-    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
-        tar.extractall(where, filter="data")
-    for bundle in BUNDLES:
-        parts = sorted((where / bundle).glob("latest.tar.gz.*"))
-        if parts:
-            with (where / bundle / "latest.tar.gz").open("wb") as out:
-                for part in parts:
-                    out.write(part.read_bytes())
-                    part.unlink()
-    tip = subprocess.run(
-        ["git", "rev-parse", "FETCH_HEAD"], capture_output=True, check=True
-    ).stdout.decode()
-    (where / VERSION_FILE).write_text(tip)
-    print(f"Read the store from the branch {store}, as no artifact holds it.")
-    return True
-
-
 def fetch(where: Path, bundles: Sequence[str] = ()) -> int:
     """Unpack the newest store into WHERE and each of BUNDLES beside it."""
     store = _name()
@@ -231,10 +191,6 @@ def fetch(where: Path, bundles: Sequence[str] = ()) -> int:
             (where / VERSION_FILE).write_text(found + "\n")
             for bundle in BUNDLES:
                 shutil.rmtree(where / bundle, ignore_errors=True)
-        elif _from_branch(store, where):
-            for bundle in BUNDLES:
-                if bundle not in bundles:
-                    shutil.rmtree(where / bundle, ignore_errors=True)
         else:
             _warn(f"no store artifact {store}: the store is empty")
         for bundle in bundles:
