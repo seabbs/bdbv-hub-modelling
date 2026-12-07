@@ -372,9 +372,7 @@ tasks:
       - python3 workflow/scripts/hpc.py dashboard
 
 
-  # The hub reports (workflow/README.md, "Reports"): our hub rounds
-  # against every team (hub_rounds) and this week's candidates
-  # (this_round), in <ROOT>/hub/ and copied to REVIEW_DIR.
+  # The hub reports (workflow/README.md, "Reports").
   hub-reports:
     dir: ..
     desc: "Build the hub reports now: <ROOT>/hub/hub-rounds.html (our rounds against every hub team) and this-round.html (this week's candidates), copied to REVIEW_DIR"
