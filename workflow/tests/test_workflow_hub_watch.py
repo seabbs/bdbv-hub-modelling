@@ -1,0 +1,58 @@
+"""The hub reports build on demand, or whenever their inputs move."""
+
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+
+
+def _stub(folder: Path, name: str, body: str) -> None:
+    path = folder / name
+    path.write_text(f"#!/usr/bin/env bash\n{body}\n")
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+
+
+def _watch(tmp_path, **env):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    calls = tmp_path / "calls.txt"
+    # Nothing has moved on the hub or GitHub: gh and the store say
+    # nothing new.
+    _stub(bin_, "gh", "exit 0")
+    _stub(bin_, "uv", f'echo "$@" >> {calls}')
+    out = tmp_path / "root"
+    (out / "hub" / "round").mkdir(parents=True)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_}:{os.environ['PATH']}",
+        "ROOT": str(out),
+        "ONCE": "true",
+        **env,
+    }
+    subprocess.run(
+        ["bash", "workflow/scripts/hub_watch.sh"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return calls.read_text() if calls.exists() else ""
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_nothing_moved_builds_nothing(tmp_path):
+    calls = _watch(tmp_path)
+    assert "snakemake" not in calls
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_always_builds_both_reports(tmp_path):
+    calls = _watch(tmp_path, ALWAYS="true")
+    assert "hub_rounds" in calls
+    assert "this_round" in calls

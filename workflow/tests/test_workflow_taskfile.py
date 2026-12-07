@@ -420,3 +420,24 @@ def test_release_paper_inputs_names_no_set_unless_given():
     text = " ".join((out.stdout + out.stderr).split())
     assert "paperpipe.stored release" in text
     assert "synthetic" not in text
+
+
+@pytest.mark.parametrize(
+    ("task", "has", "lacks"),
+    [
+        (
+            "workflow:hub-reports",
+            ["ALWAYS=true", "ONCE=true", "workflow/scripts/hub_watch.sh"],
+            [],
+        ),
+        ("workflow:hub-watch", ["workflow/scripts/hub_watch.sh"], ["ONCE"]),
+    ],
+)
+def test_the_hub_reports_build_on_demand_or_watched(task, has, lacks):
+    out = subprocess.run(
+        ["task", "--dry", task], cwd=ROOT, capture_output=True, text=True
+    )
+    assert out.returncode == 0, out.stderr
+    text = out.stdout + out.stderr
+    assert [h for h in has if h not in text] == []
+    assert [x for x in lacks if x in text] == []
