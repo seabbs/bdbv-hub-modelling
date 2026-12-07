@@ -17,14 +17,14 @@ def _stub(folder: Path, name: str, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
-def _watch(tmp_path, **env):
+def _watch(tmp_path, uv_exit=0, check=True, **env):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     calls = tmp_path / "calls.txt"
     # Nothing has moved on the hub or GitHub: gh and the store say
     # nothing new.
     _stub(bin_, "gh", "exit 0")
-    _stub(bin_, "uv", f'echo "$@" >> {calls}')
+    _stub(bin_, "uv", f'echo "$@" >> {calls}; exit {uv_exit}')
     out = tmp_path / "root"
     (out / "hub" / "round").mkdir(parents=True)
     env = {
@@ -34,14 +34,16 @@ def _watch(tmp_path, **env):
         "ONCE": "true",
         **env,
     }
-    subprocess.run(
+    out = subprocess.run(
         ["bash", "workflow/scripts/hub_watch.sh"],
         cwd=ROOT,
         env=env,
-        check=True,
+        check=check,
         capture_output=True,
         text=True,
     )
+    if not check:
+        return out
     return calls.read_text() if calls.exists() else ""
 
 
@@ -56,3 +58,10 @@ def test_always_builds_both_reports(tmp_path):
     calls = _watch(tmp_path, ALWAYS="true")
     assert "hub_rounds" in calls
     assert "this_round" in calls
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_a_failed_build_fails_a_single_check(tmp_path):
+    out = _watch(tmp_path, uv_exit=1, check=False, ALWAYS="true")
+    assert out.returncode != 0
+    assert "moved" not in out.stdout
