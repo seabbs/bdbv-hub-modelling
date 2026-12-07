@@ -525,6 +525,7 @@ Hub reports are not part of `all`.
 - `benchmarks`: opt-in. Seconds and peak memory of every forecast and score job, in `<SCORE_CACHE>/` (`flowlib.benchmarks`).
 
 Hub reports are copied to `REVIEW_DIR` when it is set.
+`task workflow:hub-reports` builds both hub reports now, and `task workflow:hub-watch` keeps them current, rebuilding when their inputs move.
 
 ### Ebola hub rounds (`rules/ebola.smk`)
 

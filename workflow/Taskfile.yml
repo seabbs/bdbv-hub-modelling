@@ -372,6 +372,23 @@ tasks:
       - python3 workflow/scripts/hpc.py dashboard
 
 
+  # The hub reports (workflow/README.md, "Reports"): our hub rounds
+  # against every team (hub_rounds) and this week's candidates
+  # (this_round), in <ROOT>/hub/ and copied to REVIEW_DIR.
+  hub-reports:
+    dir: ..
+    desc: "Build the hub reports now: <ROOT>/hub/hub-rounds.html (our rounds against every hub team) and this-round.html (this week's candidates), copied to REVIEW_DIR"
+    cmds:
+      - ALWAYS=true ONCE=true bash workflow/scripts/hub_watch.sh
+
+
+  hub-watch:
+    dir: ..
+    desc: "Keep the hub reports current: rebuild them when the hub's data, the latest Submit run, the fit store or a team's submission moves (every POLL seconds, 600 by default); runs until stopped"
+    cmds:
+      - bash workflow/scripts/hub_watch.sh
+
+
   # Scoring a host's shards here (workflow/README.md, "Score on a laptop").
   score-here:
     dir: ..

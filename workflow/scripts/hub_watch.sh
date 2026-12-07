@@ -11,8 +11,10 @@
 # from the workflow's worktree, for example under nohup; it never stops
 # by itself.
 #
-#   POLL       seconds between checks
-#   ONCE=true  check and build once, then exit
+#   POLL         seconds between checks
+#   ONCE=true    check and build once, then exit
+#   ALWAYS=true  build both reports whether or not anything moved
+#                (Snakemake still skips what is up to date)
 set -u
 root=$(python3 workflow/flowlib/localconfig.py ROOT)
 hub=InsightNet-US/BDBV-Modeling-Hub
@@ -47,11 +49,12 @@ while :; do
   subs=$(update "$root/hub/round/submissions.txt" "$(gh api \
     "repos/$hub/commits?path=model-output&per_page=1" \
     --jq '.[0].sha' 2>/dev/null)")
-  if [ -n "$data" ]; then
+  always=${ALWAYS:-false}
+  if [ -n "$data" ] || [ "$always" = true ]; then
     echo "$(date -u '+%F %T') hub data moved: building hub_rounds"
     build hub_rounds
   fi
-  if [ -n "$data$run$store$subs" ]; then
+  if [ -n "$data$run$store$subs" ] || [ "$always" = true ]; then
     echo "$(date -u '+%F %T') round inputs moved: building this_round"
     build this_round
   fi
