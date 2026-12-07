@@ -30,6 +30,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from bdbvhub.compare import own_hub_ids
 from bdbvhub.reporting import pages
 from nowcastbdbv.data.tidy import load_target
 from nowcasteval.explorer import (
@@ -48,8 +49,14 @@ from nowcasteval.scoring import pairwise_skill
 
 ROOT = Path(__file__).parents[2]
 
-OURS = {"seabbs-renewal": "renewalbvd", "seabbs-rwnowcast": "randomwalknowcast"}
-"""Our hub ids and the model whose colour each takes."""
+OURS = {
+    hub: model
+    for model, hub in own_hub_ids(
+        ROOT / "packages" / "bdbvhub" / "config" / "hub.toml"
+    ).items()
+}
+"""Our hub ids and the model whose colour each takes: every model the
+hub settings submit (`bdbvhub.compare.own_hub_ids`)."""
 
 REFERENCE = "seabbs-rwnowcast"
 """The hub id every relative score divides by."""

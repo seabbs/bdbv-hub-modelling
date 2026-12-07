@@ -61,5 +61,5 @@ def test_every_submitted_model_of_ours_has_a_colour(report):
     from bdbvhub.compare import own_hub_ids
 
     ids = own_hub_ids(ROOT / "packages" / "bdbvhub" / "config" / "hub.toml")
-    assert report.OURS == {hub: model for model, hub in ids.items()}
+    assert {hub: model for model, hub in ids.items()} == report.OURS
     assert report.OURS["seabbs-foundation"] == "foundation"
