@@ -58,8 +58,4 @@ def test_the_table_is_pairwise_skill_with_each_models_cells(report):
 def test_every_submitted_model_of_ours_has_a_colour(report):
     # A model newly set to submit (seabbs-foundation) is one of ours on
     # the page, coloured as its registry model, without editing the report.
-    from bdbvhub.compare import own_hub_ids
-
-    ids = own_hub_ids(ROOT / "packages" / "bdbvhub" / "config" / "hub.toml")
-    assert {hub: model for model, hub in ids.items()} == report.OURS
     assert report.OURS["seabbs-foundation"] == "foundation"

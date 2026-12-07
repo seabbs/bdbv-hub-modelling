@@ -55,8 +55,7 @@ OURS = {
         ROOT / "packages" / "bdbvhub" / "config" / "hub.toml"
     ).items()
 }
-"""Our hub ids and the model whose colour each takes: every model the
-hub settings submit (`bdbvhub.compare.own_hub_ids`)."""
+"""Our hub ids and the model whose colour each takes."""
 
 REFERENCE = "seabbs-rwnowcast"
 """The hub id every relative score divides by."""
