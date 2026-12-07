@@ -12,7 +12,8 @@
 # by itself.
 #
 #   POLL         seconds between checks
-#   ONCE=true    check and build once, then exit
+#   ONCE=true    check and build once, then exit (non-zero if a build
+#                failed)
 #   ALWAYS=true  build both reports whether or not anything moved
 #                (Snakemake still skips what is up to date)
 set -u
@@ -34,7 +35,7 @@ update() {
 build() {
   GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null)} \
     uv run --group paper snakemake -s workflow/Snakefile -c 1 "$@" ||
-    echo "$(date -u '+%F %T') $* failed"
+    { echo "$(date -u '+%F %T') $* failed"; failed=1; }
 }
 
 while :; do
@@ -50,14 +51,15 @@ while :; do
     "repos/$hub/commits?path=model-output&per_page=1" \
     --jq '.[0].sha' 2>/dev/null)")
   always=${ALWAYS:-false}
+  failed=0
   if [ -n "$data" ] || [ "$always" = true ]; then
-    echo "$(date -u '+%F %T') hub data moved: building hub_rounds"
+    echo "$(date -u '+%F %T') building hub_rounds"
     build hub_rounds
   fi
   if [ -n "$data$run$store$subs" ] || [ "$always" = true ]; then
-    echo "$(date -u '+%F %T') round inputs moved: building this_round"
+    echo "$(date -u '+%F %T') building this_round"
     build this_round
   fi
-  [ "${ONCE:-false}" = true ] && exit 0
+  [ "${ONCE:-false}" = true ] && exit "$failed"
   sleep "${POLL:-600}"
 done
