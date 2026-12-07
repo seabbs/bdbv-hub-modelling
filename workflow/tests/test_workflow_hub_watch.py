@@ -64,4 +64,7 @@ def test_always_builds_both_reports(tmp_path):
 def test_a_failed_build_fails_a_single_check(tmp_path):
     out = _watch(tmp_path, uv_exit=1, check=False, ALWAYS="true")
     assert out.returncode != 0
+    # A failed first build does not stop the second.
+    assert "hub_rounds failed" in out.stdout
+    assert "this_round failed" in out.stdout
     assert "moved" not in out.stdout
