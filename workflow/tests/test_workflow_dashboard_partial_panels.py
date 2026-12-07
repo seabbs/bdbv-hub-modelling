@@ -196,3 +196,16 @@ def test_the_ebola_table_lists_checkpoints_still_forecasting(tmp_path):
     html = page.ebola_table([r], tmp_path / "cache", {"ebola-hub": 6})
     assert "Ebola development" in html
     assert "partial: 1/6 shards, 2 releases forecast" in html
+
+
+def test_the_ebola_table_skips_a_joined_units_marker(tmp_path):
+    # A joined unit leaves `n<N>.done` beside its folder.
+    run = _run(tmp_path, n=200)
+    forecasts = run / "scores" / "ebola-forecasts"
+    (forecasts / "n200" / "releases" / "2025-10-01").mkdir(parents=True)
+    (forecasts / "n100").mkdir()
+    (forecasts / "n100.done").touch()
+    r = runs.make_run("finetuned", str(run), live=True)
+    html = page.ebola_table([r], tmp_path / "cache", {"ebola-hub": 6})
+    assert "n200" in html
+    assert "n100.done" not in html
