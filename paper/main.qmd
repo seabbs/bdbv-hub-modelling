@@ -177,6 +177,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Key references: [@hohle; @Wolffram2023].
 
 - **Series in a block.**
+  - We refer to each stratum the data that are reported by as a place. This includes geographical areas such as provinces or health zones, age groups or a place's age groups.
   - For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast.
     This count series has values up to the last complete date and is the target.
   - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
