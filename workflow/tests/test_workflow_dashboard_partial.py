@@ -286,3 +286,35 @@ def test_validation_skips_files_named_like_checkpoints(tmp_path):
     (train / "n100").mkdir(parents=True)
     (train / "n800.log").write_text("")
     assert partial.validation(tmp_path, "finetuned", 8) == []
+
+
+def test_partial_validation_never_takes_another_zero_shot_model(tmp_path):
+    # Zero-shot on the random walk nowcast forecasts the same
+    # outbreaks, in a folder of its own; it is never the reference.
+    root = tmp_path / "root"
+    run = root / "runs" / "r"
+    mine = run / "train" / "n200" / "validation-synthetic-shards"
+    walk = (
+        root / "validation-synthetic" / "baselinenowcast-zero-shot-abc"
+    ) / "shards"
+    _shard_files(mine, 0, "obs 0")
+    _shard_files(walk, 0, "obs 0")
+    assert partial.zero_shot_shard(run, mine / "0.csv.gz") is None
+
+
+def test_the_validation_table_names_a_further_zero_shot_model():
+    from flowlib.dashboard import page
+
+    def row(model, checkpoint):
+        return {"model": model, "checkpoint": checkpoint}
+
+    assert page._validation_checkpoint(row("foundation", "n200")) == "n200"
+    assert (
+        page._validation_checkpoint(row("foundation_zeroshot", "zero-shot"))
+        == "zero-shot"
+    )
+    walk = page._validation_checkpoint(
+        row("foundation_zeroshot_baselinenowcast", "zero-shot")
+    )
+    assert walk.startswith("zero-shot (")
+    assert walk != "zero-shot"

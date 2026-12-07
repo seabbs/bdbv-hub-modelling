@@ -23,6 +23,7 @@ from typing import Final
 
 import pandas as pd
 
+from paperfigs.schema import DEFAULT_TARGETS
 from paperfigs.scores import relative_scores, score_forecasts, summarise_scores
 from paperfigs.truth import attach_truth, rolling_truth
 from paperpipe.studies import Sources, load_data, run_forecasts
@@ -31,6 +32,7 @@ __all__ = [
     "BASE",
     "COLUMNS",
     "HORIZON_PARTS",
+    "TARGET",
     "TUNED",
     "check_seeds",
     "score_file",
@@ -43,6 +45,9 @@ BASE: Final = "foundation_zeroshot"
 
 TUNED: Final = "foundation"
 """The fine-tuned model, loading the checkpoint scored."""
+
+TARGET: Final = DEFAULT_TARGETS["synthetic"]
+"""The target scored: the weekly totals, as the paper's main results."""
 
 FORECAST_DAYS: Final = 28
 """The forecasts are scored to four weeks after the nowcast date."""
@@ -98,15 +103,19 @@ def check_seeds(seeds: Iterable[int], held_out: Iterable[int]) -> None:
 
 
 def score_file(forecasts: Path, seeds: Sequence[int]) -> pd.DataFrame:
-    """Return the scores of the synthetic runner's forecasts of `seeds`.
+    """Return the scores of the synthetic runner's weekly totals of `seeds`.
 
     As the paper's `data`, `forecasts`, `truth` and `scores` steps score
     the synthetic study, from the runner's file and the observations and
-    factors beside it.
+    factors beside it. Only the study's default target (`TARGET`, the
+    weekly totals): the runner also forecasts a few outbreaks under
+    further data aggregations, which would otherwise be pooled in.
     """
     sources = Sources(synthetic_forecasts=forecasts)
     obs, locations = load_data("synthetic", seeds, sources=sources)
     fc = run_forecasts("synthetic", seeds, sources=sources, source="real")
+    obs = obs.loc[obs["target"] == TARGET]
+    fc = fc.loc[fc["target"] == TARGET]
     delays = locations.set_index("location")["delay_days"].astype(int)
     return score_forecasts(attach_truth(fc, rolling_truth(obs, delays)))
 
@@ -127,6 +136,7 @@ def validation_rows(
     run: str,
     checkpoint: str,
     outbreaks: int,
+    references: Sequence[pd.DataFrame] = (),
 ) -> pd.DataFrame:
     """Return a checkpoint's and zero-shot's validation score rows.
 
@@ -139,14 +149,18 @@ def validation_rows(
         The run and the checkpoint's label, `n<N>`.
     outbreaks : int
         The simulations the checkpoint was fine-tuned on.
+    references : sequence of pandas.DataFrame
+        Further untuned models' scores on the same simulations, such as
+        zero-shot on the random walk nowcast, each relative to `BASE`.
 
     Returns
     -------
     pandas.DataFrame
         `COLUMNS`: by part of the horizons and by level (`all` over the
-        levels), zero-shot as checkpoint `zero-shot` at 0 simulations.
+        levels), zero-shot and each reference as checkpoint `zero-shot`
+        at 0 simulations.
     """
-    scores = pd.concat([tuned, base], ignore_index=True)
+    scores = pd.concat([tuned, base, *references], ignore_index=True)
     scores = scores.assign(level=scores["location"].map(synthetic_level))
     parts = []
     for part, keep in HORIZON_PARTS.items():
@@ -161,7 +175,7 @@ def validation_rows(
             )
         )
     out = pd.concat(parts, ignore_index=True)
-    zero = out["model"] == BASE
+    zero = out["model"] != TUNED
     out["checkpoint"] = checkpoint
     out.loc[zero, "checkpoint"] = "zero-shot"
     out["outbreaks"] = 0

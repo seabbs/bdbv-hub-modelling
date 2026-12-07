@@ -162,3 +162,92 @@ def test_a_checkpoint_s_runner_forecasts_are_scored_end_to_end(
     assert one["wis"] > 0
     assert one["rel_wis"] > 0
     assert 0 <= one["coverage_90"] <= 1
+
+
+def _layouts_file(tmp_path, name: str, model: str, value: float):
+    """A runner output of one outbreak with a further layout's rows.
+
+    The weekly rows again as `7day`, with their observations, so both
+    are scorable.
+    """
+    from paperdata.synthetic import outputs
+
+    path = _runner_file(tmp_path, name, model, value)
+    _, obs_file, _ = outputs(path)
+    for f in (path, obs_file):
+        rows = pd.read_csv(f)
+        pd.concat([rows, rows.assign(target="7day")], ignore_index=True).to_csv(
+            f, index=False
+        )
+    return path
+
+
+def test_only_the_weekly_totals_are_scored(tmp_path) -> None:
+    # The runner forecasts some outbreaks under further layouts;
+    # the validation WIS is of the weekly totals alone, as the paper's.
+    from paperpipe.validation import score_file
+
+    path = _layouts_file(tmp_path, "n100", "foundation", 10.0)
+    assert set(pd.read_csv(path)["target"]) == {"weekly", "7day"}
+    scores = score_file(path, [9])
+    assert not scores.empty
+    assert set(scores["target"]) == {"weekly"}
+
+
+def test_zero_shot_on_the_random_walk_nowcast_is_a_reference_row() -> None:
+    # A further zero-shot model is a row of its own at 0
+    # simulations, relative to zero-shot as the checkpoints are.
+    base = _scores("foundation_zeroshot", 2.0)
+    tuned = _scores("foundation", 1.0)
+    walk = _scores("foundation_zeroshot_baselinenowcast", 3.0)
+    out = validation_rows(
+        tuned, base, "finetuned", "n1600", 1600, references=[walk]
+    )
+    one = out.loc[(out["horizons"] == "all") & (out["level"] == "all")]
+    row = one.loc[one["model"] == "foundation_zeroshot_baselinenowcast"]
+    assert len(row) == 1
+    assert row.iloc[0]["checkpoint"] == "zero-shot"
+    assert row.iloc[0]["outbreaks"] == 0
+    assert row.iloc[0]["rel_wis"] == pytest.approx(1.5)
+    tuned_row = one.loc[one["checkpoint"] == "n1600"].iloc[0]
+    assert tuned_row["rel_wis"] == pytest.approx(0.5)
+
+
+def test_the_step_scores_the_further_zero_shot_models_once(tmp_path) -> None:
+    from paperpipe.__main__ import main
+
+    base = _runner_file(tmp_path, "base", "foundation_zeroshot", 3.0)
+    walk = _runner_file(
+        tmp_path, "walk", "foundation_zeroshot_baselinenowcast", 4.0
+    )
+    checkpoints = [
+        _runner_file(tmp_path, f"n{n}", "foundation", 10.0) for n in (1, 2)
+    ]
+    out = tmp_path / "validation-scores.csv"
+    main(
+        [
+            "validation-scores",
+            "--run-name",
+            "finetuned",
+            "--base",
+            str(base),
+            "--reference",
+            str(walk),
+            "--checkpoint",
+            f"n1=1={checkpoints[0]}",
+            "--checkpoint",
+            f"n2=2={checkpoints[1]}",
+            "--seeds",
+            "9",
+            "--out",
+            str(out),
+        ]
+    )
+    rows = pd.read_csv(out)
+    one = rows.loc[(rows["horizons"] == "all") & (rows["level"] == "all")]
+    assert sorted(one["model"]) == [
+        "foundation",
+        "foundation",
+        "foundation_zeroshot",
+        "foundation_zeroshot_baselinenowcast",
+    ]
