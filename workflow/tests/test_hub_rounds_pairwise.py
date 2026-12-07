@@ -53,3 +53,9 @@ def test_the_table_is_pairwise_skill_with_each_models_cells(report):
     assert got.loc["b", "cells"] == 4
     assert got.loc["b", "rounds"] == 2
     assert list(got.index) == list(got["relative_wis"].sort_values().index)
+
+
+def test_every_submitted_model_of_ours_has_a_colour(report):
+    # A model newly set to submit (seabbs-foundation) is one of ours on
+    # the page, coloured as its registry model, without editing the report.
+    assert report.OURS["seabbs-foundation"] == "foundation"
