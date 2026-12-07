@@ -446,7 +446,7 @@ The layouts of the training blocks and their shares.
 
 - No training block is skipped, as dropping large systems would bias training towards small ones.
 - Each training block is a view of the simulated system that fits the largest block that trains in memory, chosen by rule and never by dropping leaves.
-- A system that fits is trained whole.
+- A system that fits is trained whole except some with more than two nested levels (e.g. country, province, zone or country, place, place-by-age). 5% of all systems that fit and have this nested structure are cut into views in the same way as the Ebola forecast (Methods *Case study 2: Ebola forecasting hub*).
 - A larger system is aggregated up, by collapsing a level of places or dropping the age split, so its totals stay exact.
 - A block can also be a subtree, one region with its places and ages and the region's total at the top.
 - A simulation can give several views.
