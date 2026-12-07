@@ -1328,11 +1328,7 @@ def ebola_progress(run: Run, total: int) -> list[tuple[str, str]]:
     scores = Path(run.folder) / "scores"
     out = []
     forecasts = scores / partial.FORECASTS["ebola-hub"]
-    # Checkpoint folders only: a joined unit leaves `n<N>.done` beside.
-    folders = (
-        p for p in forecasts.glob("n*") if p.is_dir() and p.name[1:].isdigit()
-    )
-    for folder in sorted(folders, key=lambda p: int(p.name[1:])):
+    for folder in partial.checkpoint_folders(forecasts):
         name = folder.name
         if (scores / EBOLA_SKILL / f"{name}.csv").exists():
             continue

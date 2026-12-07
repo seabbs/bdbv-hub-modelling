@@ -119,6 +119,17 @@ def unit_progress(scores: Path, unit: str, name: str, total: int) -> Progress:
     return stamps(stamp, name, total, scores / unit / f"{name}.done")
 
 
+def checkpoint_folders(parent: Path) -> list[Path]:
+    """Return the checkpoint folders (`n<N>`) in `parent`, by `N`.
+
+    Files such as a joined unit's `n<N>.done` are not checkpoints.
+    """
+    folders = (
+        p for p in parent.glob("n*") if p.is_dir() and p.name[1:].isdigit()
+    )
+    return sorted(folders, key=lambda p: int(p.name[1:]))
+
+
 def release_folders(folder: Path) -> list[Path]:
     """Return a forecast folder's finished release folders, by date.
 
@@ -351,10 +362,7 @@ def validation(
     in_table = _table_checkpoints(run_folder)
     out = []
     train = run_folder / "train"
-    folders = [
-        p for p in train.glob("n*") if p.is_dir() and p.name[1:].isdigit()
-    ]
-    for where in sorted(folders, key=lambda p: int(p.name[1:])):
+    for where in checkpoint_folders(train):
         name = where.name
         if name in in_table:
             continue
