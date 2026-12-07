@@ -21,6 +21,15 @@ def test_progress_says_the_share_done_until_joined():
     assert not joined.partial
 
 
+def test_checkpoint_folders_are_n_digit_folders_in_order(tmp_path):
+    for name in ("n1600", "n200", "nfoo", "n"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "n1600.done").touch()
+    (tmp_path / "n50").touch()
+    got = partial.checkpoint_folders(tmp_path)
+    assert [p.name for p in got] == ["n200", "n1600"]
+
+
 def test_shard_counts_are_the_workflows():
     config = {
         "score": {
