@@ -7,9 +7,9 @@
 #                       unpack`), never fit, as the workflow does; `fit`
 #                       (the default) fits here, for a local run
 #   STORE               the fit store checkout (default output/fit-store)
-#   CHRONOS_COPULA      the fine-tuned model's copula fit (`bdbvhub
-#                       chronos-copula`), drawn by when it is of this
-#                       forecast (`nowcast --copula`)
+#   CHRONOS_COPULA      the fit store's latest fine-tuned copula fit
+#                       (`bdbvhub chronos-copula`), drawn by in place of
+#                       fitting one (`nowcast --copula`)
 #
 # A bad fit or a failed check does not fail this step: the verdicts are
 # written to the candidate's directory and the select step walks the
@@ -188,10 +188,15 @@ store="null"
 checkpoint="null"
 [ -f "$out/submission/checkpoint.json" ] \
   && checkpoint=$(cat "$out/submission/checkpoint.json")
+# Which stored copula fit the fine-tuned model drew by, if any.
+copula_source="null"
+[ -f "$out/submission/copula-source.json" ] \
+  && copula_source=$(cat "$out/submission/copula-source.json")
 cat > "$out/run.json" << EOF
 {"candidate": "$CAND_ID", "kind": "$CAND_KIND", "label": "$CAND_LABEL",
  "store": $store,
  "checkpoint": $checkpoint,
+ "copula_source": $copula_source,
  "model": "$model",
  "config": "$CAND_CONFIG", "sampler": $CAND_SAMPLER,
  "package_version": "$(cli --version 2> /dev/null || echo unknown)",

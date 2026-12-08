@@ -354,6 +354,33 @@ def checkpoint_line(provenance: Mapping[str, Any]) -> str:
     )
 
 
+def copula_source_line(provenance: Mapping[str, Any]) -> str:
+    """The stored copula fit the fine-tuned model drew by, or "".
+
+    From `run.json` `copula_source`, which `candidate.sh` copies from the
+    nowcast's `copula-source.json`: the fit store's fit for this round
+    (`stored`), its latest fit of another round, data or checkpoint
+    (`latest`), or none, so independent draws (`none`).
+    """
+    used = (provenance.get("run") or {}).get("copula_source")
+    if not used:
+        return ""
+    if used["source"] == "none":
+        return "Copula: independent draws, as no copula fit was stored."
+    fit = used["fit"]
+    head = (
+        f"Copula: rho {fit['rho']:.2f}, s {fit['s']:.2f} from "
+        f"{fit['n_origins']} earlier releases"
+    )
+    if used["source"] == "stored":
+        return f"{head}, fitted ahead for this round."
+    return (
+        f"{head}, the latest stored fit (round {used['reference_date']}, "
+        f"data as of {used['vintage']}, `{used['checkpoint']}`), as none "
+        "was stored for this round."
+    )
+
+
 def copula_line(provenance: Mapping[str, Any]) -> str:
     """The copula the submitted model's draws were paired by, or "".
 
@@ -463,6 +490,8 @@ def build(
         out.append(fit_line(provenance) + "\n")
     if checkpoint_line(provenance):
         out.append(checkpoint_line(provenance) + "\n")
+    if copula_source_line(provenance):
+        out.append(copula_source_line(provenance) + "\n")
     if copula_line(provenance):
         out.append(copula_line(provenance) + "\n")
     if dry_run:

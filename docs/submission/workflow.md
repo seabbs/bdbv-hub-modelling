@@ -74,7 +74,9 @@ Each round's `seabbs-foundation` submission loads the checkpoint in the release 
 - The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
 - The `chronos` job pins the round's release for every step (`bdbvhub finetuned-checkpoint --round`). If it is missing the job fails, and no other checkpoint is submitted.
 - The fit store fits the round's copula ahead, once the release and the round's data are in (`copula` job, `bdbvhub chronos-copula`), from the checkpoint's forecasts at the earlier releases. It stores the fit with Chronos-2's quantiles of each block, so a later release with the same checkpoint forecasts only the blocks not kept.
-- The `chronos` job draws by that fit when it is of the round's checkpoint, data and round (`nowcast --copula`), and forecasts only the round's own block.
+- The `chronos` job draws by the stored fit (`nowcast --copula`) and forecasts only the round's own block.
+  With no fit of the round's checkpoint, data and round it draws by the latest stored fit, and with none stored the draws are independent.
+  The PR body and the round's `run.json` in the ledger say which (`copula-source.json`).
 - The PR body and the ledger record the release and the adapter's SHA-256.
 - A round's record names the release it loaded, `foundation-hub-submission-<date>` or `checkpoint-<run>`, which resolves again (`nowcastfoundation.forecaster.recorded_checkpoint`).
 

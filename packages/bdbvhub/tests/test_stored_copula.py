@@ -116,7 +116,7 @@ def test_another_rounds_stored_fit_is_drawn_by_and_named(
     got: list = []
     _drawn(monkeypatch, got)
     sub = tmp_path / "ft"
-    later = ["--model", "foundation", "--vintage", "2026-10-31"]
+    later = ["--model", "foundation", "--vintage", "2026-11-08"]
     copula = ["--copula", str(out / "copula.json")]
     assert main(["nowcast", *later, *copula, "--out", str(sub)]) == 0
     assert got
