@@ -392,7 +392,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
 - The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
-- Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
+- Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@chronos_forecasting], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
