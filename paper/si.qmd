@@ -357,6 +357,7 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 - These are the defaults of Chronos-2's fine-tuning (`Chronos2Pipeline.fit`) and of AutoGluon [@chronos_forecasting; @autogluon].
 - We apply it to the query, key, value and output projections of the time and group attention of all 12 layers, and to the output layer.
 - $B$ starts at zero, so $W' = W$ at the start.
+- We use no dropout on the LoRA update - this is the PEFT default.
 
 #### Loss
 
