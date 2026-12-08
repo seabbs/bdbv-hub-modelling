@@ -1,0 +1,57 @@
+{
+  "attempts": [
+    {
+      "checks": "warn",
+      "fit": "skip",
+      "handled": [],
+      "id": "randomwalknowcast",
+      "kind": "randomwalk",
+      "label": "random walk on a nowcast",
+      "ppc": "skip",
+      "reasons": [],
+      "source": "",
+      "status": "warn",
+      "substituted": {},
+      "validation": "pass",
+      "warnings": [
+        "zones: 519 zones; 5350 province sample-weeks differ from the sum of their zones",
+        "bounds: CD-NK-29: 95th centile 168 is 6.73 times the bound base 25",
+        "previous: CD-HU: median 180 against last week's submission 366 over 2026-10-31 to 2026-12-26 (ratio 0.499) (and 6 more)"
+      ]
+    }
+  ],
+  "handled": [],
+  "kind": "randomwalk",
+  "locations_substituted": {},
+  "produced_by": "random walk on a nowcast",
+  "reason": "The random walk on a nowcast cleared every check, with warnings.",
+  "run": {
+    "as_of": "2026-12-06",
+    "candidate": "randomwalknowcast",
+    "checkpoint": null,
+    "config": "randomwalknowcast",
+    "kind": "randomwalk",
+    "label": "random walk on a nowcast",
+    "model": "randomwalknowcast",
+    "package_version": "0.1.0",
+    "reference_date": "2026-12-12",
+    "sampler": {},
+    "store": {
+      "commit": "9dfce8b55542cd66fcf0ad7839e6b69a5a4db846",
+      "current_key": "a1fcb82d743ed6ee",
+      "fitted_at": "2026-12-07T21:38:47+00:00",
+      "key": "a1fcb82d743ed6ee",
+      "model": "randomwalknowcast",
+      "origin": "2026-12-06",
+      "store_commit": "2c413d22d49b8726beefa404f9cc82d9339295aa6760d5f8b8a8049048b4fd86"
+    }
+  },
+  "selected": "randomwalknowcast",
+  "shadows": [],
+  "status": "warn",
+  "warnings": [
+    "zones: 519 zones; 5350 province sample-weeks differ from the sum of their zones",
+    "bounds: CD-NK-29: 95th centile 168 is 6.73 times the bound base 25",
+    "previous: CD-HU: median 180 against last week's submission 366 over 2026-10-31 to 2026-12-26 (ratio 0.499) (and 6 more)"
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "applicable": false,
+  "bvd": null,
+  "chains": [],
+  "failures": [],
+  "families": [],
+  "headline": {},
+  "id": "randomwalknowcast",
+  "status": "skip",
+  "thresholds": {
+    "fail": {
+      "divergent_fraction": 0.05,
+      "ess_bulk": 25,
+      "ess_tail": 25,
+      "rhat": 1.1
+    },
+    "warn": {
+      "divergent_fraction": 0.01,
+      "ess_bulk": 100,
+      "ess_tail": 100,
+      "rhat": 1.05
+    }
+  },
+  "warnings": [],
+  "worst": []
+}
