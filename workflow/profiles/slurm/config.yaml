@@ -96,6 +96,8 @@ set-resources:
   - ebola_run_skill:runtime=30
   - ebola_reference:runtime=120
   - ebola_reference_skill:runtime=30
+  - ebola_reference:mem_mb=8192
+  - ebola_reference_skill:mem_mb=8192
   # Reports and summaries.
   - round_summaries:runtime=60
   - grid_figures:runtime=60
