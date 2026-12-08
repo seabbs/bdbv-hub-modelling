@@ -420,6 +420,37 @@ def test_names_the_checkpoint_a_model_loaded(tmp_path: Path) -> None:
     ) in lines
 
 
+def test_names_the_fine_tuned_copula_fit_drawn_by(tmp_path: Path) -> None:
+    g = gate(tmp_path)
+    prov = read_json(g / "provenance.json")
+    assert not any(
+        line.startswith("Copula:") for line in visible(body(g, provenance=prov))
+    )
+    fit = {"rho": 0.42, "s": 0.18, "n_origins": 7}
+    of = {
+        "checkpoint": "foundation-hub-submission-2026-12-05",
+        "vintage": "2026-11-29",
+        "reference_date": "2026-12-05",
+    }
+    prov["run"]["copula_source"] = {"source": "stored", "fit": fit, **of}
+    assert (
+        "Copula: rho 0.42, s 0.18 from 7 earlier releases, fitted ahead "
+        "for this round."
+    ) in visible(body(g, provenance=prov))
+    prov["run"]["copula_source"] = {"source": "latest", "fit": fit, **of}
+    assert (
+        "Copula: rho 0.42, s 0.18 from 7 earlier releases, the latest "
+        "stored fit (round 2026-12-05, data as of 2026-11-29, "
+        "`foundation-hub-submission-2026-12-05`), as none was stored for "
+        "this round."
+    ) in visible(body(g, provenance=prov))
+    none = {"rho": 0.0, "s": 0.0, "n_origins": 0}
+    prov["run"]["copula_source"] = {"source": "none", "fit": none}
+    assert (
+        "Copula: independent draws, as no copula fit was stored."
+    ) in visible(body(g, provenance=prov))
+
+
 def test_names_the_copula_a_models_draws_were_paired_by(
     tmp_path: Path,
 ) -> None:

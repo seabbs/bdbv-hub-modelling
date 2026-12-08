@@ -217,3 +217,6 @@ def test_chronos_draws_by_the_stored_copula_and_quantiles() -> None:
         ROOT / "packages" / "bdbvsubmission" / "steps" / "candidate.sh"
     ).read_text()
     assert '--copula "$CHRONOS_COPULA"' in candidate
+    # Which fit it drew by goes into run.json, so the PR body and the
+    # ledger name it.
+    assert '"copula_source": $copula_source' in candidate
