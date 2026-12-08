@@ -27,6 +27,7 @@ The fit store is kept as GitHub Actions artifacts, not on a branch, so it adds n
 | --- | --- | --- |
 | `fit-store` | Fit store's `store-*` jobs | Every stored fit, `<model>/<origin>/<key>.json.gz`, with the walks' zone runs beside them. |
 | `fit-store-backtests` | Fit store's `backtests` job | The scored backtests, `latest.tar.gz`, and the commit that made them, `latest.json`. |
+| `fit-store-chronos` | Fit store's `copula` job | The fine-tuned model's copula fit for the open round, `copula.json`, and the Chronos-2 quantiles of its checkpoint it was fitted from, `quantiles/`. |
 | `fit-store-site` | Site results | The site's results, `latest.tar.gz`, with their commit and input hash, `latest.json`. |
 
 A reader takes the newest unexpired artifact of each name made by a run on `main` in this repository.

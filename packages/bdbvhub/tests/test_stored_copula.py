@@ -47,6 +47,7 @@ def test_the_copula_is_fitted_ahead_and_read_by_the_nowcast(
 
     seen: list = []
     monkeypatch.setattr(foundation, "fit_copula", _fitted(seen))
+    monkeypatch.setenv(foundation.QUANTILE_CACHE_ENV, str(tmp_path / "q"))
     out = tmp_path / "copula"
     args = ["--model", "foundation", "--vintage", "2026-10-24"]
     assert main(["chronos-copula", *args, "--out", str(out)]) == 0
@@ -58,6 +59,9 @@ def test_the_copula_is_fitted_ahead_and_read_by_the_nowcast(
     assert record["vintage"] == vintage
     assert record["reference_date"] == reference
     assert set(record["sha256"]) == set(foundation.ADAPTER_FILES)
+    # The checkpoint's quantile folder, which the fit store keeps.
+    code, weights = record["quantiles"].split("/")
+    assert len(code) == len(weights) == 16
 
     # The nowcast of that task draws by the stored fit and forecasts no
     # earlier release.

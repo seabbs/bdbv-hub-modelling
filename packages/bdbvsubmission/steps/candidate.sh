@@ -7,6 +7,9 @@
 #                       unpack`), never fit, as the workflow does; `fit`
 #                       (the default) fits here, for a local run
 #   STORE               the fit store checkout (default output/fit-store)
+#   CHRONOS_COPULA      the fine-tuned model's copula fit (`bdbvhub
+#                       chronos-copula`), drawn by when it is of this
+#                       forecast (`nowcast --copula`)
 #
 # A bad fit or a failed check does not fail this step: the verdicts are
 # written to the candidate's directory and the select step walks the
@@ -107,8 +110,11 @@ else
   progress "$CAND_ID: nowcast skipped, no fit"
 fi
 if $unfitted; then
+  # The fine-tuned model's copula fit, stored ahead by the fit store.
+  copula=()
+  [ -n "${CHRONOS_COPULA:-}" ] && copula=(--copula "$CHRONOS_COPULA")
   cli nowcast --model "$model" --vintage "$AS_OF" \
-    --reference-date "$REFERENCE_DATE" \
+    --reference-date "$REFERENCE_DATE" ${copula[@]+"${copula[@]}"} \
     --out "$out/submission" || echo "::warning::$model nowcast failed"
 elif $fit_ok; then
   cli nowcast --model "$model" --config "$CAND_CONFIG" --fit "$fit" \

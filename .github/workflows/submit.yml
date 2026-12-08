@@ -639,7 +639,9 @@ jobs:
       needs.foundation-release.result == 'success' &&
       needs.prepare.outputs.chronos == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # The round's own block (about half an hour on CPU), drawn by the
+    # copula the fit store fitted ahead.
+    timeout-minutes: 90
     # The bot's token on main only: GitHub refuses the environment to
     # other branches, whose dry runs use the workflow token.
     environment: ${{ github.ref == 'refs/heads/main' && 'hub-submission' || '' }}
@@ -717,14 +719,17 @@ jobs:
           gh auth setup-git
           git config --global user.name "seabbs-bot"
           git config --global user.email "signin@samabbott.co.uk"
-      # The walks' stored forecasts, which `prepare` waited for.
+      # The walks' stored forecasts, which `prepare` waited for, and the
+      # fine-tuned copula fitted ahead with its quantiles (`chronos`).
       - name: Fetch the fit store
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store
+        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store chronos
       - name: Check and submit
         id: track
         env:
+          CHRONOS_COPULA: ${{ github.workspace }}/output/fit-store/chronos/copula.json
+          CHRONOS_QUANTILE_CACHE: ${{ github.workspace }}/output/fit-store/chronos/quantiles
           GH_TOKEN: ${{ needs.detect.outputs.dry_run == 'false' && secrets.HUB_SUBMIT_TOKEN || github.token }}
           FIT_SOURCE: store
           STORE: output/fit-store

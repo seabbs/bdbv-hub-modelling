@@ -1541,6 +1541,10 @@ def _hub_forecast(
     return table, result, zones, zone_note, checkpoint, copula
 
 
+COPULA_OF = ("model", "checkpoint", "sha256", "vintage", "reference_date")
+"""What a stored copula fit (`_copula_record`) must match to be drawn by."""
+
+
 def _copula_record(
     model: Any, task: ForecastTask, fit: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1572,10 +1576,9 @@ def _stored_copula(model: Any, task: ForecastTask, path: Path) -> Any:
     except (OSError, ValueError):
         log.warning("%s: no stored copula fit at %s", model.name, path)
         return model
-    fit = record.pop("fit", None)
+    fit = record.get("fit")
     want = _copula_record(model, task, {})
-    want.pop("fit")
-    if fit is None or record != want:
+    if fit is None or any(record.get(k) != want[k] for k in COPULA_OF):
         log.warning(
             "%s: the stored copula fit is of %s, not this forecast",
             model.name,
@@ -1589,11 +1592,18 @@ def _stored_copula(model: Any, task: ForecastTask, path: Path) -> Any:
 
 
 def _chronos_copula(args: argparse.Namespace) -> int:
-    from nowcastfoundation.forecaster import fit_copula
+    from nowcastfoundation.forecaster import (
+        QUANTILE_CACHE_ENV,
+        FoundationModel,
+        cached_quantiles,
+        fit_copula,
+    )
 
     try:
         task, _ = _task(args)
         model = get_model(args.model)
+        if not isinstance(model, FoundationModel):
+            raise ValueError(f"{args.model}: not a Chronos-2 model")
         fit = fit_copula(model, task)
     except (LookupError, ValueError, OSError) as err:
         print(f"ERROR: {err}", file=sys.stderr)
@@ -1601,6 +1611,14 @@ def _chronos_copula(args: argparse.Namespace) -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     record = _copula_record(model, task, fit)
+    # The quantiles kept for its checkpoint, relative to the cache: the
+    # fit store keeps only these.
+    root = os.environ.get(QUANTILE_CACHE_ENV)
+    checkpoint = getattr(model, "checkpoint", None)
+    if root and checkpoint is not None:
+        folder = cached_quantiles(repr(checkpoint)).folder
+        assert folder is not None
+        record["quantiles"] = folder.relative_to(root).as_posix()
     (out / COPULA_FILE).write_text(json.dumps(record, default=str) + "\n")
     print(
         f"{args.model} copula at {task.vintage} for {task.reference_date}: "

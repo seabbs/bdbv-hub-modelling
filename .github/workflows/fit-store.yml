@@ -174,6 +174,9 @@ jobs:
       rest_gather_count: ${{ steps.plan.outputs.rest_gather_count }}
       write: ${{ steps.guard.outputs.write }}
       chronos_ft: ${{ steps.finetuned.outputs.hash }}
+      copula_round: ${{ steps.copula.outputs.round }}
+      copula_as_of: ${{ steps.copula.outputs.as_of }}
+      copula_tag: ${{ steps.copula.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -205,7 +208,7 @@ jobs:
           uv run bdbvhub data
           uv run bdbvhub bvd
       - name: Fetch the store
-        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch "$STORE"
+        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch "$STORE" chronos
       # The fine-tuned models' checkpoint, resolved once for the run so
       # every fit job keys and loads the same one without listing the
       # releases again.
@@ -217,6 +220,45 @@ jobs:
           hash=$(uv run bdbvhub finetuned-checkpoint)
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
           echo "BDBV_CHRONOS_FT=$hash" >> "$GITHUB_ENV"
+      # The open round, as the submission finds it, and its own
+      # checkpoint release (`task workflow:release-hub-checkpoint`). Its
+      # copula is fitted (`copula`) unless the stored one is already of
+      # that round, data and checkpoint; with no release, none is.
+      - name: Find the open round's copula to fit
+        id: copula
+        env:
+          HUB: InsightNet-US/BDBV-Modeling-Hub
+        run: |
+          tmp=$RUNNER_TEMP/copula
+          mkdir -p "$tmp"
+          echo '{"schema_version": 1, "rounds": {}}' > "$tmp/state.json"
+          GITHUB_OUTPUT=$tmp/detect-output uv run --project packages/bdbvsubmission \
+            detect-new-vintage detect --state "$tmp/state.json" \
+            --hub "$HUB" --force --ignore-window --out "$tmp/decision.json" \
+            > /dev/null || true
+          round=$(jq -r '.reference_date // ""' "$tmp/decision.json" 2> /dev/null || true)
+          as_of=$(jq -r '.as_of // ""' "$tmp/decision.json" 2> /dev/null || true)
+          tag=""
+          if [ -n "$round" ] && [ -n "$as_of" ]; then
+            tag=$(uv run bdbvhub finetuned-checkpoint --round "$round" 2> /dev/null) || tag=""
+          fi
+          stored=$STORE/chronos/copula.json
+          if [ -n "$tag" ] && [ -f "$stored" ] && jq -e \
+            --arg r "$round" --arg a "$as_of" --arg t "$tag" \
+            '.reference_date == $r and .vintage == $a and .checkpoint == $t' \
+            "$stored" > /dev/null; then
+            echo "Copula: stored for $round ($as_of, $tag)" >> "$GITHUB_STEP_SUMMARY"
+            tag=""
+          elif [ -n "$tag" ]; then
+            echo "Copula: to fit for $round ($as_of, $tag)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Copula: no round checkpoint release for ${round:-the open round}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          {
+            echo "round=$round"
+            echo "as_of=$as_of"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
       - name: Plan
         id: plan
         env:
@@ -316,6 +358,88 @@ jobs:
             current.json
             rest.json
           retention-days: 3
+
+  # The fine-tuned model's copula for the open round (`bdbvhub
+  # chronos-copula`), fitted from its own checkpoint's forecasts at the
+  # earlier releases, which the round's submission then draws by instead
+  # of forecasting them (`nowcast --copula`). Chronos-2's quantiles of
+  # each block are kept with it, so a later release or round with that
+  # checkpoint forecasts only the blocks not kept. Stored as the bundle
+  # `<store>-chronos`, the copula fit (copula.json) and the quantiles of
+  # its checkpoint alone; a fit that fails or times out still stores the
+  # quantiles it made, beside the copula fit stored before.
+  copula:
+    name: Fit the fine-tuned copula for ${{ needs.plan.outputs.copula_round }}
+    needs: plan
+    if: >-
+      needs.plan.outputs.write == 'true'
+      && needs.plan.outputs.copula_tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    env:
+      ROUND: ${{ needs.plan.outputs.copula_round }}
+      AS_OF: ${{ needs.plan.outputs.copula_as_of }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-forecast-env
+        with:
+          sync: 'false'
+          save-jax: 'false'
+      - name: Install Chronos-2
+        run: uv sync --frozen --group chronos
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: data
+          path: data
+      - name: Cache the Chronos-2 checkpoint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/huggingface
+          key: chronos-2-29ec3766d36d6f73f0696f85560a422f50e8498c
+      - name: Cache the round's fine-tuned checkpoint
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bdbv-hub-modelling
+          key: ${{ needs.plan.outputs.copula_tag }}
+      - name: Fetch the stored copula and quantiles
+        id: fetch
+        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch "$STORE" chronos
+      - name: Fit the copula
+        id: fit
+        timeout-minutes: 330
+        env:
+          BDBV_CHRONOS_FT: ${{ needs.plan.outputs.copula_tag }}
+          CHRONOS_QUANTILE_CACHE: ${{ github.workspace }}/output/fit-store/chronos/quantiles
+        run: |
+          uv run bdbvhub chronos-copula --model foundation \
+            --vintage "$AS_OF" --reference-date "$ROUND" \
+            --out "$RUNNER_TEMP/copula"
+          cp "$RUNNER_TEMP/copula/copula.json" "$STORE/chronos/copula.json"
+      # Only this checkpoint's quantiles, on this code, are kept.
+      - name: Keep only the fitted checkpoint's quantiles
+        run: |
+          keep=$(jq -r '.quantiles' "$STORE/chronos/copula.json")
+          find "$STORE/chronos/quantiles" -mindepth 2 -maxdepth 2 -type d \
+            | while read -r d; do
+              [ "${d#"$STORE/chronos/quantiles/"}" = "$keep" ] || rm -rf "$d"
+            done
+          find "$STORE/chronos/quantiles" -mindepth 1 -maxdepth 1 -type d -empty -delete
+          du -sh "$STORE/chronos"
+      - name: Store
+        if: always() && steps.fetch.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.FIT_STORE }}-chronos
+          path: ${{ env.STORE }}/chronos
+          if-no-files-found: ignore
+          overwrite: true
+          compression-level: 0
+          retention-days: ${{ env.RETENTION }}
 
   # One job per fit, chains in parallel (`chain_method` in each sampler
   # table). Read-only: the fit is handed to `store-current` as an
