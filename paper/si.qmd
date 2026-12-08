@@ -914,6 +914,7 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 - $\rho$ is the correlation of those scores at consecutive steps and $s$ that between series at the same step, each over all pairs.
 - Each is shrunk towards zero as far as its own sampling variance, clustered by release, says, and $s$ is kept at or above zero.
 - With fewer than two earlier releases there is no evidence, so $\rho = s = 0$ and the draws are independent.
+- For the hub submissions, $\rho$ and $s$ are fitted ahead of each round with the round's checkpoint, and a round with no such fit is drawn with the latest stored fit, or independently if none has been stored.
 - We score the fine-tuned model's samples as drawn, in the paper's retrospective Ebola backtest at its reported checkpoint, not its hub submissions, with each round's forecast from the last release before the round closed.
 - We compare them, with no refit, with each cell's draws shuffled on its own (independent) and sorted, one rank per trajectory across a level's places and weeks (comonotone).
 - Every cell keeps its draws, so each cell's scores are the same under every coupling.

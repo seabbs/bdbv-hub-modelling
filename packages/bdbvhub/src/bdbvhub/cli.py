@@ -239,6 +239,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     now.add_argument("--out", default="output/submission")
     now.add_argument(
+        "--copula",
+        default=None,
+        help="The fit store's latest copula fit of the fine-tuned model, as "
+        "`chronos-copula` writes it, drawn by in place of fitting it from "
+        "the earlier releases, whatever round it is of; with none there, "
+        "the draws are independent. Which it was goes in "
+        "copula-source.json.",
+    )
+    now.add_argument(
         "--tasks",
         default=None,
         help="The hub's tasks.json, for the weeks of the wk R_t target "
@@ -250,6 +259,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="The file's forecast_date. Defaults to today (UTC), the day a "
         "submission's PR is opened.",
     )
+
+    cop = sub.add_parser(
+        "chronos-copula",
+        help="Fit the fine-tuned model's copula for a round from its "
+        "forecasts at the earlier releases, drawing nothing, and write it "
+        "for `nowcast --copula`.",
+    )
+    cop.add_argument("--model", default="foundation")
+    _task_args(cop, data_dir)
+    cop.add_argument("--out", default="output/chronos-copula")
 
     zb = sub.add_parser(
         "zone-backtest",
@@ -1438,6 +1457,8 @@ def _hub_forecast(
     fit: Path | str | None = None,
     forecast: Forecast | None = None,
     forecast_date: str | None = None,
+    stored_copula: Path | str | None = None,
+    copula_source: dict[str, Any] | None = None,
 ) -> tuple[
     pd.DataFrame,
     Forecast,
@@ -1449,7 +1470,9 @@ def _hub_forecast(
     """Return the hub table `nowcast` writes, with its forecast and zones.
 
     A `forecast` given is used as it is. Otherwise, with `config` it
-    forecasts from the fit directory `fit`, else `model` forecasts. The
+    forecasts from the fit directory `fit`, else `model` forecasts. Given
+    `stored_copula` (`chronos-copula`'s record), it draws by that fit, and
+    which fit it was goes in `copula_source` (`_stored_copula`). The
     zones come from `_zones`, with the zone renewal fits' own zone samples
     (`ZONES_FILE` in `fit`, or the model's `zone_samples`) when there are.
 
@@ -1482,6 +1505,10 @@ def _hub_forecast(
             task.n_samples,
         )
         loaded = get_model(str(model))
+        if stored_copula is not None:
+            loaded, source = _stored_copula(loaded, task, Path(stored_copula))
+            if copula_source is not None:
+                copula_source.update(source)
         checkpoint = getattr(loaded, "checkpoint", None)
         if checkpoint is not None:
             from nowcastfoundation.forecaster import ADAPTER_FILES
@@ -1517,6 +1544,113 @@ def _hub_forecast(
         national="own" if own_national(name) else "sum",
     )
     return table, result, zones, zone_note, checkpoint, copula
+
+
+COPULA_OF = ("model", "checkpoint", "sha256", "vintage", "reference_date")
+"""What a stored copula fit (`_copula_record`) must match to be drawn by."""
+
+
+def _copula_record(
+    model: Any, task: ForecastTask, fit: dict[str, Any]
+) -> dict[str, Any]:
+    """Return what a copula fit is of, with the fit.
+
+    The model, the checkpoint's adapter files' SHA-256, the vintage and
+    the round: the fit is drawn by only in a forecast of those.
+    """
+    checkpoint = getattr(model, "checkpoint", None)
+    return {
+        "model": model.name,
+        "checkpoint": None if checkpoint is None else checkpoint.tag,
+        "sha256": {} if checkpoint is None else dict(checkpoint.sha256),
+        "vintage": str(task.vintage),
+        "reference_date": str(task.reference_date),
+        "fit": fit,
+    }
+
+
+COPULA_SOURCE_FILE = "copula-source.json"
+"""Which stored copula fit `nowcast --copula` drew by, beside the file."""
+
+
+def _stored_copula(
+    model: Any, task: ForecastTask, path: Path
+) -> tuple[Any, dict[str, Any]]:
+    """Return `model` drawing by the stored copula fit at `path`, and which.
+
+    The stored fit is the fit store's latest (`chronos-copula`). It is
+    drawn by whether or not it is of this model, checkpoint, vintage and
+    round (`_copula_record`), so no copula is fitted here: `source` says
+    `stored` if it is, `latest` if not. With none stored, the draws are
+    independent (`none`).
+    """
+    import numpy as np
+
+    from nowcastutils.trajectories import fit_coupling
+
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, ValueError):
+        record = {}
+    fit = record.get("fit")
+    if fit is None:
+        log.warning(
+            "%s: no stored copula fit at %s; the draws are independent",
+            model.name,
+            path,
+        )
+        fit = fit_coupling(np.empty((0, 0, 2)))
+        source: dict[str, Any] = {"source": "none", "fit": fit}
+        return dataclasses.replace(model, copula=fit), source
+    want = _copula_record(model, task, {})
+    own = all(record.get(k) == want[k] for k in COPULA_OF)
+    of = {k: record.get(k) for k in ("checkpoint", "vintage", "reference_date")}
+    if not own:
+        log.warning(
+            "%s: no stored copula fit of this forecast; drawn by the latest, "
+            "of %s",
+            model.name,
+            of,
+        )
+    source = {"source": "stored" if own else "latest", **of, "fit": fit}
+    return dataclasses.replace(model, copula=fit), source
+
+
+def _chronos_copula(args: argparse.Namespace) -> int:
+    from nowcastfoundation.forecaster import (
+        QUANTILE_CACHE_ENV,
+        FoundationModel,
+        cached_quantiles,
+        fit_copula,
+    )
+
+    try:
+        task, _ = _task(args)
+        model = get_model(args.model)
+        if not isinstance(model, FoundationModel):
+            raise ValueError(f"{args.model}: not a Chronos-2 model")
+        fit = fit_copula(model, task)
+    except (LookupError, ValueError, OSError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        return 1
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    record = _copula_record(model, task, fit)
+    # The quantiles kept for its checkpoint, relative to the cache: the
+    # fit store keeps only these.
+    root = os.environ.get(QUANTILE_CACHE_ENV)
+    checkpoint = getattr(model, "checkpoint", None)
+    if root and checkpoint is not None:
+        folder = cached_quantiles(repr(checkpoint)).folder
+        assert folder is not None
+        record["quantiles"] = folder.relative_to(root).as_posix()
+    (out / COPULA_FILE).write_text(json.dumps(record, default=str) + "\n")
+    print(
+        f"{args.model} copula at {task.vintage} for {task.reference_date}: "
+        f"rho {fit['rho']:.2f}, s {fit['s']:.2f} from {fit['n_origins']} "
+        "earlier releases."
+    )
+    return 0
 
 
 def _fit_store_archive(args: argparse.Namespace) -> int:
@@ -1685,6 +1819,7 @@ def _nowcast(args: argparse.Namespace) -> int:
 
     # A renewal model given by --model is fitted here.
     host_devices(int(sampler_settings()["num_chains"]))
+    drawn_by: dict[str, Any] = {}
     try:
         task, handled = _task(args)
         table, result, zones, zone_note, checkpoint, copula = _hub_forecast(
@@ -1694,6 +1829,8 @@ def _nowcast(args: argparse.Namespace) -> int:
             config=args.config,
             fit=args.fit,
             forecast_date=args.forecast_date,
+            stored_copula=args.copula,
+            copula_source=drawn_by,
         )
         if zone_note:
             handled.append(zone_note)
@@ -1728,6 +1865,11 @@ def _nowcast(args: argparse.Namespace) -> int:
     if copula is not None:
         (Path(args.out) / "copula.json").write_text(
             json.dumps(copula, default=str) + "\n"
+        )
+    # Which stored copula fit it drew by, for the PR body and the ledger.
+    if drawn_by:
+        (Path(args.out) / COPULA_SOURCE_FILE).write_text(
+            json.dumps(drawn_by, default=str) + "\n"
         )
     # The fine-tuned checkpoint the model loaded, for the PR body.
     if checkpoint is not None:
@@ -2354,6 +2496,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _metadata(args)
     if args.command == "bvd":  # pragma: no cover - network
         return _bvd(args)
+    if args.command == "chronos-copula":
+        return _chronos_copula(args)
     if args.command == "finetuned-checkpoint":
         from nowcastfoundation.forecaster import (
             finetuned_checkpoint,

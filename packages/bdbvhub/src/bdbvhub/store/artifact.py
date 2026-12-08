@@ -6,7 +6,8 @@
     fit-store-artifact fetch DIR [BUNDLE ...]
         unpack the newest store into DIR (left empty if there is none),
         with its version in DIR/.commit, and each BUNDLE (`backtests`,
-        `site`) into DIR/BUNDLE; fail if the artifacts cannot be read
+        `site`, `chronos`) into DIR/BUNDLE; fail if the artifacts cannot
+        be read
     fit-store-artifact merge DIR NEW KEYS PLAN
         add NEW's planned fits to the store in DIR and prune it
     fit-store-artifact latest
@@ -55,8 +56,10 @@ MAIN = "fit-store"
 SCRATCH_PREFIX = "fit-store-scratch"
 """The prefix a scratch store's name must have."""
 
-BUNDLES = ("backtests", "site")
-"""The bundles stored beside the fits, each its own artifact."""
+BUNDLES = ("backtests", "site", "chronos")
+"""The bundles stored beside the fits, each its own artifact. `chronos`
+is the fine-tuned model's copula fit for the open round and the
+Chronos-2 quantiles it was fitted from (`bdbvhub chronos-copula`)."""
 
 ZONES_SUFFIX = ".zones.csv.gz"
 """A fit's zone run beside it (`bdbvhub.store.store.ZONES_SUFFIX`)."""
