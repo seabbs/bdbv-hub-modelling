@@ -36,6 +36,12 @@ test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_d
 "nowcastfoundation.forecaster:_write_quantiles" = ["", "3ad500fb1bd80525"]
 "nowcastfoundation.forecaster:cached_quantiles" = ["", "1d48c45594af8f10"]
 
+# A copula fit given to the fine-tuned model (`copula`), or fitted on its
+# own (`fit_copula`): with neither, every forecast as it was.
+[[equivalence]]
+test = "packages/bdbvhub/tests/test_quantile_cache.py::test_a_stored_copula_fit_draws_as_fitting_it_and_skips_the_releases"
+parts = { "nowcastfoundation.forecaster:FoundationModel" = ["80f9c2e3a82fd13b", "6493e27339001505"] }
+
 # The trainer's cutting workers end with it, and a failing trainer stops
 # them before it exits: they cut with the settings they always had.
 [[equivalence]]
