@@ -195,3 +195,25 @@ def test_progress_lines_carry_the_time() -> None:
         env={**os.environ, "WORK": "/nonexistent"},
     )  # fmt: skip
     assert re.fullmatch(r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout)
+
+
+def test_chronos_draws_by_the_stored_copula_and_quantiles() -> None:
+    # The fit store's `chronos` bundle: the copula fit and the earlier
+    # releases' quantiles, so only the round's own block is forecast.
+    workflow = ROOT / ".github" / "workflows" / "submit.yml"
+    job = yaml.safe_load(workflow.read_text())["jobs"]["chronos"]
+    runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
+    assert "artifact.py fetch output/fit-store chronos" in runs
+    track = next(s for s in job["steps"] if s.get("id") == "track")
+    env = track["env"]
+    assert env["CHRONOS_COPULA"].endswith(
+        "output/fit-store/chronos/copula.json"
+    )
+    assert env["CHRONOS_QUANTILE_CACHE"].endswith(
+        "output/fit-store/chronos/quantiles"
+    )
+    assert job["timeout-minutes"] >= 75
+    candidate = (
+        ROOT / "packages" / "bdbvsubmission" / "steps" / "candidate.sh"
+    ).read_text()
+    assert '--copula "$CHRONOS_COPULA"' in candidate
