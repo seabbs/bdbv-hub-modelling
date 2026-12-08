@@ -272,7 +272,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Checkpoints and monitoring.**
   - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
-  - We scored every checkpoint of every fine-tuned model, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
+  - We scored every checkpoint of model fine-tuned on simulated data, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations, the German development period, and any past Ebola rounds. These are shown in the Supporting Information (*Checkpoint curve*).
   - At each checkpoint we monitored whether the 7-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*).
     If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.
 
