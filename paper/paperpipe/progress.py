@@ -8,9 +8,10 @@ horizon_table, `flowlib.progress`), so no run waits on another:
   source at each evaluated step and by level at the start and at each
   checkpoint, with the checkpoints marked and the reported one (the
   lowest validation loss, `nowcastfoundation.selection`) solid;
-- the 7-day check by checkpoint: the 7-day row's median over the 7-day
-  sums of the daily medians, the share of those sums in the row's 90%
-  interval, and the roughness of its median over the truth's;
+- the rolling-sum check by checkpoint: the rolling row's median over
+  the rolling sums of the daily medians, the share of those sums in
+  the row's 90% interval, and the roughness of its median over the
+  truth's;
 - the BDBV check by checkpoint, relative CRPS against
   `randomwalknowcast`, in a paper run only, as the Ebola study is held
   out of development runs;
@@ -53,11 +54,11 @@ SMOOTH: Final = 50
 """Training loss is shown as a rolling mean over this many logged steps."""
 
 SEVEN_DAY: Final = {
-    "ratio": ("7-day / summed daily medians", 1.0),
-    "inside90": ("Summed daily in 7-day 90% interval", 0.9),
+    "ratio": ("Rolling / summed daily medians", 1.0),
+    "inside90": ("Summed daily in rolling 90% interval", 0.9),
     "rough_ratio": ("Roughness / truth's", 1.0),
 }
-"""The 7-day check's measures, with each one's target value."""
+"""The rolling-sum check's measures, with each one's target value."""
 
 BDBV_TUNED: Final = "foundation"
 """The BDBV check's fine-tuned model; the others are references."""
@@ -148,7 +149,7 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
 
 
 def _seven_day_panel(ax: Axes, rows: pd.DataFrame) -> None:
-    ax.set_title("7-day check", fontsize=9)
+    ax.set_title("Rolling-sum check", fontsize=9)
     if rows.empty:
         _waiting(ax, "No checkpoint checked yet")
         return

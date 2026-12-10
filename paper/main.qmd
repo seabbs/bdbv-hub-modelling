@@ -177,6 +177,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Key references: [@hohle; @Wolffram2023].
 
 - **Series in a block.**
+  - We refer to each stratum the data that are reported by as a place. This includes geographical areas such as provinces or health zones, age groups or a place's age groups.
   - For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast.
     This count series has values up to the last complete date and is the target.
   - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
@@ -271,9 +272,10 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Checkpoints and monitoring.**
   - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
-  - We scored every checkpoint of every fine-tuned model, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
-  - At each checkpoint we monitored whether the 7-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*).
-    If they were rough, this would imply that the model is forecasting a weekday pattern that cannot be true for a rolling forecast.
+  - We scored every checkpoint of every model fine-tuned on simulated data, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations, the German development period, and every Ebola hub release available at the time. These are shown in the Supporting Information (*Checkpoint curve*).
+  - These scores are for monitoring purposes only.
+  - At each checkpoint we monitored whether the 7-day and 3-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*).
+    If they were rougher than the truth, this would imply that the model is forecasting a weekday pattern the rolling sums do not have.
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].

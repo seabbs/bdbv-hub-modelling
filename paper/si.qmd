@@ -357,6 +357,7 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 - These are the defaults of Chronos-2's fine-tuning (`Chronos2Pipeline.fit`) and of AutoGluon [@chronos_forecasting; @autogluon].
 - We apply it to the query, key, value and output projections of the time and group attention of all 12 layers, and to the output layer.
 - $B$ starts at zero, so $W' = W$ at the start.
+- We use no dropout on the LoRA update - this is the PEFT default.
 
 #### Loss
 
@@ -391,7 +392,7 @@ where $N$ is the number of training simulations, {{< meta results.training.simul
 - $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
 - The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
-- Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
+- Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@chronos_forecasting], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
@@ -446,7 +447,7 @@ The layouts of the training blocks and their shares.
 
 - No training block is skipped, as dropping large systems would bias training towards small ones.
 - Each training block is a view of the simulated system that fits the largest block that trains in memory, chosen by rule and never by dropping leaves.
-- A system that fits is trained whole.
+- A system that fits is trained whole, except 5% of systems that have more than two levels, which are cut into views in the same way as the Ebola forecast (*Fitting in GPU memory*).
 - A larger system is aggregated up, by collapsing a level of places or dropping the age split, so its totals stay exact.
 - A block can also be a subtree, one region with its places and ages and the region's total at the top.
 - A simulation can give several views.
@@ -499,10 +500,10 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 
 A local dashboard, part of the fine-tuning workflow, was used to review training as it ran (@fig-dashboard).
 It showed the training and validation loss by source, each checkpoint's scores against `randomwalknowcast` with the zero-shot and complete-only references, and the German nowcasts by checkpoint.
-At each checkpoint we also check the 7-day forecasts on up to 100 validation blocks with a 7-day row per place.
-We compare the median of the 7-day row with the 7-day sums of the same block's daily medians, and give the share of those sums inside the row's 90% interval.
-We compare the roughness of the 7-day median, the mean absolute second difference of its log, with the truth's, so a ratio of 1 is as smooth as the truth.
-The dashboard shows these in its checkpoint tables.
+At each checkpoint we also checked the 7-day and 3-day rolling sum forecasts on up to 100 validation blocks with a rolling 7-day or 3-day row per place.
+We compared the median of the rolling row with the rolling sums of the same block's daily medians, and gave the share of those sums inside the row's 90% interval.
+We compared the roughness of the rolling row's median, the mean absolute second difference of its log(x+1), with the truth's, so a ratio of 1 is as smooth as the truth.
+The dashboard showed these in its checkpoint tables.
 Reviewing it led to the complete-only reference in the German panels of each run's progress figure (@fig-progress-finetuned).
 The dashboard was built with the help of a large language model.
 
@@ -1385,7 +1386,7 @@ Ebola forecasting hub scores by target and level, with WIS, coverage and the num
 - @fig-progress-finetuned gives its progress over the checkpoints, in the panels every run's progress figure has.
 - Its loss panel gives the trainer's training loss and the validation loss by source and by level, and marks the reported checkpoint, the one with the lowest validation loss.
 - Its German panels give development-period relative scores at each checkpoint on every horizon, the nowcasts and the forecasts, with zero-shot Chronos-2 on the reporting-triangle layout and on complete data as reference lines.
-- Its 7-day panel gives the 7-day check, and in a paper run its BDBV panel gives the BDBV check, at each checkpoint.
+- Its rolling-sum panel gives the rolling-sum check, and in a paper run its BDBV panel gives the BDBV check, at each checkpoint.
 - Its last row gives each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-2, scored as the case studies are, on every horizon, the nowcasts and the forecasts to 4 weeks, by level.
 - These validation scores are for reporting only and do not choose the checkpoint.
 - @tbl-checkpoints gives the headline scores of each checkpoint, and @tbl-live-summary the newest scored checkpoint against zero-shot Chronos-2.
@@ -1393,7 +1394,7 @@ Ebola forecasting hub scores by target and level, with WIS, coverage and the num
 - The learning rate falls linearly to zero over the {{< meta results.training.simulations >}} simulations, so the earlier checkpoints are taken at {{< meta results.training.first_rate >}} ({{< meta results.training.first >}}) to {{< meta results.training.penultimate_rate >}} ({{< meta results.training.penultimate >}}) of the starting rate, and only the {{< meta results.training.simulations >}} checkpoint is annealed, so the reported checkpoint may be an earlier, unannealed one.
 - The reported checkpoint, with the lowest validation loss, is the {{< meta results.training.reported >}} checkpoint, with validation loss {{< meta results.training.reported_loss >}}.
 
-![Progress of the fine-tuned model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. 7-day check: the 7-day row's median over the 7-day sums of the daily medians, the share of those sums inside the row's 90% interval, and the roughness of its median over the truth's, each with its target dashed. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-2 on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-2 by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
+![Progress of the fine-tuned model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. Rolling-sum check: the rolling row's median over the sum of the daily medians across its window, the share of those sums inside the row's 90% interval, and the roughness of its median over the truth's, each with its target dashed. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-2 on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-2 by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
 
 ::: {#tbl-live-summary}
 {{< include build/tables/si/live-summary.md >}}
