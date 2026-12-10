@@ -864,10 +864,11 @@ def bias_section(ctx: Context, live: Run, st: Status) -> str:
 def seven_day_check(
     s: Mapping[str, Any],
 ) -> tuple[float | None, float | None, float | None]:
-    """Return a checkpoint's 7-day check (rule seven_day_check).
+    """Return a checkpoint's rolling-sum check (rule seven_day_check).
 
-    The 7-day row's median over the 7-day sums of the daily rows'
-    medians, the share of those sums inside its 90% interval, and the
+    The rolling row's median over the sum of the daily rows' medians
+    across the same window, the share of those sums inside its 90%
+    interval, and the
     roughness of its median over the truth's (1 is as smooth as the
     truth; more carries a weekday cycle). None where not scored.
     """
@@ -896,8 +897,8 @@ def checkpoint_table(
     by_head = "".join(f"<th>{html.escape(src)}" for src in sources)
     out = [
         f"<table><tr><th>run<th>ckpt<th>hash<th>{head}<th>nowcast part"
-        f"<th>forecast part<th>7-day / daily sums<th>sums in 7-day 90%"
-        f"<th>7-day roughness / truth"
+        f"<th>forecast part<th>rolling / daily sums<th>sums in rolling 90%"
+        f"<th>rolling roughness / truth"
         f"<th>validation start{by_head}<th>saved</tr>"
     ]
     for name, s, mtime in rows:
