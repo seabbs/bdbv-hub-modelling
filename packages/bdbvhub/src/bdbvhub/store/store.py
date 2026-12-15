@@ -39,6 +39,13 @@ Where the current key has not been fitted yet (pending), `load` uses
 the newest good stored fit of that pair and labels it pending
 (`StoreStatus`). Where the current key's fit failed, the model has no
 forecast at that origin: no older fit stands in for it.
+The fine-tuned model a hub round submits (`ROUND_MODELS`) is fitted at
+the open round's origin with the round's own checkpoint release
+(`ROUND_ENV`, `round_pin`), and every other origin with the main run's.
+Its stored fit (`forecast_fit`) keeps the checkpoint it loaded and the
+copula its draws were joined by beside the forecast, and `unpack` writes
+the forecast out with them, so the submission reads the forecast as it
+is.
 `command` runs `bdbvhub fit-store`.
 """
 
@@ -61,7 +68,8 @@ import tempfile
 import textwrap
 import time
 import tomllib
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -85,10 +93,14 @@ from nowcastutils.files import write_csv
 from nowcastutils.hierarchy import is_zone
 
 __all__ = [
+    "CHECKPOINT_FILE",
     "FIT_FUNCTIONS",
     "FIT_LABELS",
+    "FORECAST_FUNCTIONS",
     "KEY_PACKAGES",
     "KEY_SKIP",
+    "ROUND_ENV",
+    "ROUND_MODELS",
     "SAMPLE_FREE",
     "STATUS_FILE",
     "STORE_DATA",
@@ -108,6 +120,8 @@ __all__ = [
     "fit_code",
     "fit_files",
     "fit_key",
+    "forecast_files",
+    "forecast_fit",
     "label_origins",
     "load",
     "newest_fit",
@@ -115,6 +129,7 @@ __all__ = [
     "plan",
     "read_fit",
     "read_zones",
+    "round_pin",
     "samplers",
     "stack_forecasts",
     "store_path",
@@ -148,6 +163,28 @@ Only these are in a fit's key, by their source. The rest of those
 modules, and everything only they import, is loader and IO code: changing
 it never refits.
 """
+
+FORECAST_FUNCTIONS: Final = ("forecast_fit", "forecast_files")
+"""The store's functions that make the stored fit of a model in
+`ROUND_MODELS`, in its key and no other model's."""
+
+ROUND_MODELS: Final = ("foundation",)
+"""The stored models a hub round submits from a checkpoint release of its
+own, `foundation-hub-submission-<date>`: the fine-tuned Chronos-2 model.
+At the open round's origin it loads that release (`round_pin`). Its
+stored fit is its forecast, with the checkpoint and the copula beside it
+(`forecast_fit`), which the submission reads as it is."""
+
+ROUND_ENV: Final = "BDBV_CHRONOS_ROUND"
+"""Environment variable `<origin>=<release>`: the open round's origin and
+the round's own checkpoint release, which `ROUND_MODELS` load at that
+origin in place of the run's checkpoint (`round_pin`). Unset or empty,
+every origin loads the run's."""
+
+CHECKPOINT_FILE: Final = "checkpoint.json"
+"""The checkpoint a stored forecast loaded, in its fit directory: the
+release (`tag`), the checkpoint's spec (`hash`) and the adapter files'
+SHA-256 (`sha256`)."""
 
 KEY_SKIP: Final = (
     "packages/nowcasteval/src/nowcasteval/backtest.py",
@@ -399,10 +436,17 @@ def _is_all(stmt: ast.stmt) -> bool:
     return any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets)
 
 
-def _fit_functions(root: Path) -> list[str]:
-    """Dump each function in `FIT_FUNCTIONS` from `root`'s source."""
+def _fit_functions(root: Path, model: str | None = None) -> list[str]:
+    """Dump each function in `FIT_FUNCTIONS` from `root`'s source.
+
+    With `model` in `ROUND_MODELS`, `FORECAST_FUNCTIONS` too.
+    """
+    wanted = dict(FIT_FUNCTIONS)
+    if model in ROUND_MODELS:
+        own = "packages/bdbvhub/src/bdbvhub/store/store.py"
+        wanted[own] = (*wanted[own], *FORECAST_FUNCTIONS)
     out = []
-    for rel, names in FIT_FUNCTIONS.items():
+    for rel, names in wanted.items():
         tree = ast.parse((root / rel).read_text())
         defs = {
             n.name: n
@@ -523,7 +567,7 @@ def code_digest(model: str, root: Path | str = ".") -> str:
     digest = hashlib.sha256()
     for part in sorted(parts):
         digest.update(part.encode())
-    for part in _fit_functions(base):
+    for part in _fit_functions(base, model):
         digest.update(part.encode())
     digest.update(repr(sys.version_info[:2]).encode())
     lock = hashlib.sha256()
@@ -676,11 +720,55 @@ def current_keys(
     """
     built = {m: build_model(m, sampler) for m in models}
     codes = {m: code if isinstance(code, str) else code[m] for m in models}
-    return {
-        (m, origin): fit_key(built[m], task, codes[m])
-        for origin, task in tasks.items()
-        for m in models
-    }
+    keys = {}
+    for origin, task in tasks.items():
+        for m in models:
+            model = built[m]
+            if _round_release(m, origin):
+                with round_pin(m, origin):
+                    model = build_model(m, sampler)
+            keys[(m, origin)] = fit_key(model, task, codes[m])
+    return keys
+
+
+def _round_release(model: str, origin: str) -> str:
+    """Return the release `model` loads at `origin` (`ROUND_ENV`), or ""."""
+    at, _, release = os.environ.get(ROUND_ENV, "").partition("=")
+    if model not in ROUND_MODELS or at != origin:
+        return ""
+    return release
+
+
+@contextmanager
+def round_pin(model: str, origin: str) -> Iterator[None]:
+    """Pin the open round's checkpoint release while a model is built.
+
+    For a model in `ROUND_MODELS` at the open round's origin (`ROUND_ENV`)
+    the fine-tuned checkpoint is the round's release
+    (`nowcastfoundation.forecaster.FINETUNED_ENV`) inside the block, and
+    the run's pin again after it. Any other model or origin is left as it
+    is.
+
+    Parameters
+    ----------
+    model, origin : str
+        The fit.
+    """
+    from nowcastfoundation.forecaster import FINETUNED_ENV
+
+    release = _round_release(model, origin)
+    if not release:
+        yield
+        return
+    old = os.environ.get(FINETUNED_ENV)
+    os.environ[FINETUNED_ENV] = release
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop(FINETUNED_ENV, None)
+        else:
+            os.environ[FINETUNED_ENV] = old
 
 
 def store_path(store: Path | str, model: str, origin: str, key: str) -> Path:
@@ -1091,6 +1179,87 @@ def fit_files(
         }
 
 
+def forecast_fit(
+    name: str, task: ForecastTask, sampler: Mapping[str, Any], code: str
+) -> StoredFit:
+    """Forecast a model in `ROUND_MODELS` at an origin, for the store.
+
+    As `fit`, with no fit directory: the stored files are the checkpoint
+    the model loaded and the copula its draws were joined by
+    (`forecast_files`), which the submission reads with the forecast. A
+    forecast that raises is returned as failed (`failed`).
+
+    Parameters
+    ----------
+    name : str
+        The model name.
+    task : ForecastTask
+        The task at the origin (`origin_tasks`).
+    sampler : mapping
+        `samplers`.
+    code : str
+        `code_digest`.
+
+    Returns
+    -------
+    StoredFit
+        The forecasts, any fit summaries, and the files.
+    """
+    model = build_model(name, sampler)
+    meta = _meta(model, task.vintage, fit_key(model, task, code))
+    fits: list[pd.DataFrame] = []
+    try:
+        forecasts = run_forecasts([model], [task], fits)
+        files = forecast_files(model)
+    except Exception as err:
+        return failed(meta, err)
+    return StoredFit(
+        meta,
+        forecasts,
+        pd.concat(fits, ignore_index=True) if fits else pd.DataFrame(),
+        pd.DataFrame(),
+        files,
+    )
+
+
+def forecast_files(model: ForecastModel) -> dict[str, str]:
+    """Return what a stored forecast keeps beside it, after the forecast.
+
+    `CHECKPOINT_FILE`, the fine-tuned checkpoint the model loaded, and
+    `fitting.COPULA_FILE`, the copula fit its draws were joined by
+    (`copula_fit`). Either is left out if the model has none.
+
+    Parameters
+    ----------
+    model : ForecastModel
+        The model, after it forecast.
+
+    Returns
+    -------
+    dict
+        File name to base64 contents.
+    """
+    from bdbvhub.submission.fitting import COPULA_FILE
+
+    records: dict[str, Any] = {}
+    checkpoint = getattr(model, "checkpoint", None)
+    if checkpoint is not None:
+        records[CHECKPOINT_FILE] = {
+            "tag": checkpoint.tag,
+            "hash": checkpoint.hash,
+            "sha256": dict(checkpoint.sha256),
+        }
+    copula = getattr(model, "copula_fit", None)
+    if copula is not None:
+        records[COPULA_FILE] = copula
+    return {
+        name: base64.b64encode(
+            (json.dumps(record, default=str) + "\n").encode()
+        ).decode()
+        for name, record in records.items()
+    }
+
+
 def failed(meta: Mapping[str, Any], error: BaseException) -> StoredFit:
     """Record a fit that failed, so the store does not retry it.
 
@@ -1117,12 +1286,15 @@ def unpack(
     model: str,
     origin: str,
     out: Path | str,
+    current_only: bool = False,
 ) -> tuple[str, StoredFit | None]:
     """Write a stored candidate fit's directory for the submission.
 
     The fit of the current key is used when stored (same code and data,
     same fit), else, while it is pending, the newest stored fit of the
-    model and origin (`_choose`), chosen for each model on its own.
+    model and origin (`_choose`), chosen for each model on its own. With
+    `current_only`, only the current key's: for a model in
+    `ROUND_MODELS` that is the forecast of the round's own checkpoint.
     Writes the fit directory (`write_fit_dir`) and `UNPACKED_FILE`,
     which says which fit it came from (its key and commit, and the
     current key) and at which store commit.
@@ -1137,6 +1309,8 @@ def unpack(
         The fit.
     out : pathlib.Path or str
         The fit directory to write.
+    current_only : bool
+        Use no fit but the current key's.
 
     Returns
     -------
@@ -1145,7 +1319,12 @@ def unpack(
         `"failed"`, and the stored fit if there is one.
     """
     current = keys[(model, origin)]
-    stored, bad = _choose(Path(store), model, origin, current)
+    if current_only:
+        path = store_path(store, model, origin, current)
+        stored = read_fit(path) if path.exists() else None
+        bad = stored is not None and stored.meta["status"] != "ok"
+    else:
+        stored, bad = _choose(Path(store), model, origin, current)
     if bad:
         return "failed", read_fit(store_path(store, model, origin, current))
     if stored is None:
@@ -1173,9 +1352,10 @@ def unpack(
 def write_fit_dir(store: Path | str, stored: StoredFit, out: Path) -> None:
     """Write a stored fit's directory, as the submission forecasts from it.
 
-    The fit's files, and for a walk (`SAMPLE_FREE`) its stored forecasts
-    (`fitting.STORED_FORECASTS`) and its zone run as the zone fits give
-    theirs (`nowcastrenewal.zones.ZONES_FILE`), if it has one.
+    The fit's files, and for a walk (`SAMPLE_FREE`) or a model in
+    `ROUND_MODELS` its stored forecasts (`fitting.STORED_FORECASTS`). A
+    walk's zone run is written as the zone fits give theirs
+    (`nowcastrenewal.zones.ZONES_FILE`), if it has one.
 
     Parameters
     ----------
@@ -1190,12 +1370,14 @@ def write_fit_dir(store: Path | str, stored: StoredFit, out: Path) -> None:
     for name, body in stored.files.items():
         (out / name).write_bytes(base64.b64decode(body))
     meta = stored.meta
-    if meta["model"] not in SAMPLE_FREE:
+    if meta["model"] not in (*SAMPLE_FREE, *ROUND_MODELS):
         return
     from bdbvhub.submission.fitting import STORED_FORECASTS
     from nowcastrenewal.zones import ZONES_FILE
 
     write_csv(stored.forecasts, out / STORED_FORECASTS)
+    if meta["model"] not in SAMPLE_FREE:
+        return
     zones = read_zones(
         zones_path(store, meta["model"], meta["origin"], meta["key"])
     )
@@ -1800,7 +1982,9 @@ def command(args: argparse.Namespace) -> int:
                 args.model, task, sampler, digest, args.shards, args.parts
             )
         else:
-            stored = fit(args.model, task, sampler, digest)
+            make = forecast_fit if args.model in ROUND_MODELS else fit
+            with round_pin(args.model, args.origin):
+                stored = make(args.model, task, sampler, digest)
         path = write_fit(args.store, stored)
         print(f"Wrote {path} ({stored.meta['status']}).")
         if stored.meta["status"] != "ok":
@@ -1818,7 +2002,12 @@ def command(args: argparse.Namespace) -> int:
             {args.origin: tasks[args.origin]}, names, sampler, code
         )
         state, found = unpack(
-            args.store, keys, args.model, args.origin, args.out
+            args.store,
+            keys,
+            args.model,
+            args.origin,
+            args.out,
+            current_only=args.current_only,
         )
         key = keys[(args.model, args.origin)]
         used = "" if found is None else found.meta["key"]

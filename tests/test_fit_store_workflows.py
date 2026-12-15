@@ -192,9 +192,7 @@ def test_the_open_round_s_fine_tuned_forecast_loads_its_release() -> None:
     assert "chronos-copula" not in (WORKFLOWS / "fit-store.yml").read_text()
     pin = "${{ needs.plan.outputs.chronos_round }}"
     for job in ("fit-current", "fit-quick", "fit-rest"):
-        (fit,) = [
-            s for s in wf["jobs"][job]["steps"] if s.get("name") == "Fit"
-        ]
+        (fit,) = [s for s in wf["jobs"][job]["steps"] if s.get("name") == "Fit"]
         assert fit["env"]["BDBV_CHRONOS_ROUND"] == pin, job
     (load,) = [
         s

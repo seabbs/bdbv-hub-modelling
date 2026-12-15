@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / "tests" / "fixtures" / "data"
 ROUND = "2026-12-19"
 TAG = f"{foundation.HUB_RELEASE_PREFIX}{ROUND}"
-SAME = f"{foundation.HUB_RELEASE_PREFIX}2026-12-12"
+SAME = f"{foundation.HUB_RELEASE_PREFIX}2027-01-02"
 """A round's release of the main run's checkpoint."""
 FIT = {"rho": 0.72, "s": 0.21, "n_origins": 7}
 
@@ -108,6 +108,8 @@ def _make() -> FoundationModel:
 
 @pytest.fixture
 def tuned(flat_model: str, monkeypatch: pytest.MonkeyPatch) -> str:
+    # `Tuned` forecasts as the registered stand-in, `flat_model`.
+    del flat_model
     from nowcastutils import base
 
     monkeypatch.setitem(
@@ -149,7 +151,9 @@ def test_the_open_round_s_origin_keys_the_round_s_checkpoint(
 
 @pytest.mark.usefixtures("releases")
 def test_only_the_submitted_model_is_pinned(
-    flat_model: str, tasks: dict[str, ForecastTask], monkeypatch: pytest.MonkeyPatch
+    flat_model: str,
+    tasks: dict[str, ForecastTask],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     newest = sorted(tasks)[-1]
     keys = store.current_keys(tasks, [flat_model], {}, "c")

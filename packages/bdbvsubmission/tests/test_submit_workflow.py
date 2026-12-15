@@ -207,7 +207,7 @@ def test_chronos_reads_the_stored_forecast_and_never_forecasts() -> None:
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
     assert "--group chronos" not in runs
     assert "artifact.py fetch output/fit-store\n" in runs + "\n"
-    assert 'BDBV_CHRONOS_ROUND=$AS_OF=$tag' in runs
+    assert "BDBV_CHRONOS_ROUND=$AS_OF=$tag" in runs
     assert "finetuned-checkpoint --round" in runs
     caches = [
         s for s in job["steps"] if s.get("uses", "").startswith("actions/cache")

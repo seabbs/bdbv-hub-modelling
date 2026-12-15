@@ -27,8 +27,10 @@ quantiles for the reference week and the week before, as the real CLI
 does from the fit's rt.csv.gz.
 
 `fit-store unpack` writes what `fit` would, as the stored fit's
-directory, with `store.json`; a walk's has no sampler. `fit-store plan`
-lists nothing to fit.
+directory, with `store.json`; a walk's has no sampler, and a `direct`
+model's is its stored forecast with the checkpoint and copula it was
+made with, which `nowcast --stored` writes out. `fit-store plan` lists
+nothing to fit.
 `fit-store archive` writes a stored and an unfitted model's hub rows.
 
 Unknown candidates default to `pass`. `randomwalk=implausible` breaks
@@ -255,6 +257,27 @@ def stored_walk(args: argparse.Namespace) -> int:
     return 0
 
 
+STORED_CHECKPOINT = {
+    "tag": "foundation-hub-submission-2026-11-07",
+    "hash": "fakefake0001",
+    "sha256": {
+        "adapter_config.json": "1" * 64,
+        "adapter_model.safetensors": "abcdef012345" + "0" * 52,
+    },
+}
+STORED_COPULA = {"rho": 0.72, "s": 0.21, "n_origins": 7}
+
+
+def stored_direct(args: argparse.Namespace) -> int:
+    """Write a stored forecast's directory: the checkpoint and copula."""
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "stored-forecasts.csv.gz").write_bytes(b"")
+    (out / "checkpoint.json").write_text(json.dumps(STORED_CHECKPOINT))
+    (out / "copula.json").write_text(json.dumps(STORED_COPULA))
+    return 0
+
+
 def cmd_fit_store(args: argparse.Namespace) -> int:
     """`fit-store plan` lists nothing; `unpack` writes a stored fit;
     `archive` writes two models' hub rows, a zone's included."""
@@ -324,6 +347,8 @@ def cmd_fit_store(args: argparse.Namespace) -> int:
     )
     if os.environ.get("CAND_KIND") == "randomwalk":
         status = stored_walk(fit)
+    elif os.environ.get("CAND_KIND") == "direct":
+        status = stored_direct(fit)
     else:
         status = cmd_fit(fit, stored=True)
     if status == 0:
@@ -464,6 +489,18 @@ def cmd_nowcast(args: argparse.Namespace) -> int:
                 ]
             )
         )
+    if getattr(args, "stored", None):
+        # As the real CLI writes a stored forecast's provenance.
+        record = {k: STORED_CHECKPOINT[k] for k in ("tag", "sha256")}
+        (Path(args.out) / "checkpoint.json").write_text(json.dumps(record))
+        source = {
+            "source": "store",
+            "fit": STORED_COPULA,
+            "checkpoint": STORED_CHECKPOINT["tag"],
+            "vintage": as_of,
+            "reference_date": ref.isoformat(),
+        }
+        (Path(args.out) / "copula-source.json").write_text(json.dumps(source))
     print(f"Wrote {path}")
     return 0
 
@@ -592,6 +629,7 @@ def main() -> int:
     n.add_argument("--model", required=True)
     n.add_argument("--config", default="main")
     n.add_argument("--fit", default=None)
+    n.add_argument("--stored", default=None)
     n.add_argument("--vintage", required=True)
     n.add_argument("--reference-date", default=None)
     n.add_argument("--out", required=True)
@@ -624,6 +662,7 @@ def main() -> int:
     fs.add_argument("--out", default=None)
     fs.add_argument("--keys", default=None)
     fs.add_argument("--usable", action="store_true")
+    fs.add_argument("--current-only", action="store_true")
     co = sub.add_parser("coherence")
     co.add_argument("--vintage", required=True)
     co.add_argument("--out", required=True)
