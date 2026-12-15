@@ -170,6 +170,22 @@ def test_the_gpu_report_names_what_auto_resolves_to(name, mem, cc, precision):
     assert "a forecast pass" in got.detail
 
 
+def test_the_gpu_report_without_nowcastfoundation_still_names_the_card(
+    monkeypatch,
+):
+    # `task workflow:doctor` runs plain python3, outside the uv
+    # environment: the memory figures need nowcastfoundation, the rest
+    # does not, so the check reports the card and how to get them.
+    monkeypatch.setitem(sys.modules, "nowcastfoundation", None)
+    monkeypatch.setitem(sys.modules, "nowcastfoundation.memory", None)
+    got = doctor.gpu_report("NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n")
+    assert got.status == doctor.OK
+    assert "NVIDIA A100-SXM4-80GB, 80 GB" in got.detail
+    assert "precision auto: bf16" in got.detail
+    assert "series" not in got.detail
+    assert "uv run" in got.fix
+
+
 def test_the_batch_job_writes_the_dashboard_summary(tmp_path):
     sys.path.insert(0, str(ROOT / "workflow" / "scripts"))
     sys.path.insert(0, str(Path(__file__).parent))

@@ -146,6 +146,7 @@ With no file, everything runs on this machine with the defaults.
 
 Every target runs with the `workflow/profiles/default` profile and this machine's cores, memory and GPUs less the headroom.
 `SNAKEMAKE_PROFILE` names a profile of your own, kept outside the repository, which replaces it.
+With `COMPUTE=slurm` the site's settings still come from `config/local.env` with it: the account, the partitions file and the run's share.
 Start from a copy of `workflow/profiles/default` or `workflow/profiles/slurm`.
 All profiles rerun a step only when an input is newer, so editing a script does not reschedule finished work.
 
@@ -776,7 +777,7 @@ task workflow:hpc-results      # copy checkpoints, scores and reports back
 
 `hpc-submit TARGET=simulate` runs another target.
 Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
-`task workflow:doctor -- --plan finetune` on the login node prints the run's planned jobs, core-hours, GPU-hours and largest job disk, to hold against the site's rules; `-- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there.
+`task workflow:doctor -- --plan finetune` on the login node prints the run's planned jobs, core-hours, GPU-hours and largest job disk, to hold against the site's rules; `-- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there (the block limit and other memory figures need the uv environment: `uv run python workflow/flowlib/doctor.py --gpu`; plain `python3` reports the GPU, its memory and precision alone).
 
 ### What runs where
 
@@ -826,7 +827,11 @@ Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs a
 With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
 
 To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
-That profile replaces the one `COMPUTE` gives, so add the account and partitions file to its `default-resources` and `slurm-partition-config`.
+That profile replaces the one `COMPUTE` gives, but the site's settings still come with it from `config/local.env` (`SLURM_ACCOUNT`, `SLURM_PARTITIONS`, the share and `SLURM_JOBS`), so leave the account and partitions file out of the copy.
+The default resources and the `resources` caps are set on the command line too, which replaces those keys of the copy; size a rule with `set-resources`.
+
+Where the compute nodes cannot reach Slurm's accounting database, `sacct` fails in the controller job and Snakemake cannot read its jobs' states.
+Add `slurm-status-command: squeue` to the copy so it asks `squeue` instead.
 
 ## Score on a laptop
 

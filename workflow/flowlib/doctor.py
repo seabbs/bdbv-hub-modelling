@@ -944,22 +944,37 @@ def gpu_report(smi: str) -> Check:
     """Report a GPU node's GPU and what the training's `auto` picks there.
 
     `smi` is `nvidia-smi --query-gpu=name,memory.total,compute_cap
-    --format=csv,noheader` run there.
+    --format=csv,noheader` run there. The memory figures need
+    `nowcastfoundation`, which the doctor's plain `python3` (outside the
+    uv environment) may not import; without it the GPU, its memory and
+    precision are reported alone, with how to get the rest.
     """
-    from nowcastfoundation import memory
-
     name, mem, cc = (f.strip() for f in smi.strip().splitlines()[0].split(","))
     mem_gb = float(mem.split()[0]) / 1024
     total = int(float(mem.split()[0]) * 2**20)
     precision = "bf16" if float(cc) >= 8 else "fp16"
+    card = (
+        f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
+        f"{precision}"
+    )
+    try:
+        from nowcastfoundation import memory
+    except ImportError:
+        return Check(
+            "GPU",
+            OK,
+            f"{card}; block_limit and checkpoint_above auto not worked out "
+            "(nowcastfoundation is not importable here)",
+            "for them, run it in the uv environment: "
+            "uv run python workflow/flowlib/doctor.py --gpu",
+        )
     fits = memory.training_capacity(total)
     held = memory.held_capacity(total)
     passes = memory.forecast_budget(total, total) // 27
     return Check(
         "GPU",
         OK,
-        f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
-        f"{precision}; block_limit auto: about {fits:,} series (up to "
+        f"{card}; block_limit auto: about {fits:,} series (up to "
         f"block_limit_cap); checkpoint_above auto: {held:,} series; a "
         f"forecast pass: about {passes:,} series at 27 tokens "
         "(nowcastfoundation.memory)",
