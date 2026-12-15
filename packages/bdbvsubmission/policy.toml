@@ -122,7 +122,8 @@ pit_min_rows = 20
 # symmetric: a ratio r is breached when the value is above r times or
 # below 1/r times the reference.
 # The format checks (schema, values, samples, rt) and the national sum
-# fail; the plausibility checks only warn.
+# fail; the plausibility checks only warn, bar `bound_fail` below for the
+# fine-tuned model.
 [checks]
 samples = 100
 horizon_weeks = 3          # target end dates required after the reference date
@@ -151,9 +152,16 @@ plausible_median_ratio = 5.0
 plausible_q975_ratio = 15.0
 plausible_low_ratio = 20.0
 # Upper bound on any trajectory: the 95th centile of a week, relative to
-# the largest weekly count the location has ever had (floored).
+# the largest weekly count the location has ever had (floored), its bound
+# base. Past `bound_warn` the check warns.
 bound_floor = 20
 bound_warn = 5
+# For the fine-tuned model (kind `direct`), which has no fallback, a
+# location whose 95th centile in any week is over `bound_fail` times its
+# bound base is left out of the submission, with a note in the PR. The
+# other locations are sent as the model made them. Long-tailed zones sit
+# at about 5 to 30 times and only warn.
+bound_fail = 100.0
 # Week-on-week growth of the median trajectory over the forecast weeks.
 growth_warn = 2.0
 # Median of the submitted back weeks against the observed counts in the

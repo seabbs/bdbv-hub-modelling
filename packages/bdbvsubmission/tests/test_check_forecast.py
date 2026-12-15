@@ -807,9 +807,10 @@ def test_drop_out_of_bounds_leaves_out_only_the_far_location(
     assert after.locations == [x for x in before.locations if x != "CD-HU-01"]
     for loc in after.locations:
         assert after.values[loc] == before.values[loc]
-    assert len(notes) == 1
-    assert notes[0].startswith("CD-HU-01 left out: 95th centile ")
-    assert "times its bound base 20, over the limit of 100 times" in notes[0]
+    assert list(notes) == ["CD-HU-01"]
+    note = notes["CD-HU-01"]
+    assert note.startswith("CD-HU-01 left out: 95th centile ")
+    assert "times its bound base 20, over the limit of 100 times" in note
 
 
 def test_drop_out_of_bounds_keeps_a_location_between_warn_and_fail(
@@ -819,7 +820,7 @@ def test_drop_out_of_bounds_keeps_a_location_between_warn_and_fail(
     # times, past `bound_warn` but under `bound_fail`.
     path = _direct_sub(tmp_path, "CD-HU-01", 50.0)
     text = path.read_text()
-    assert drop_out_of_bounds(path, OBS, 20.0, 100.0) == []
+    assert drop_out_of_bounds(path, OBS, 20.0, 100.0) == {}
     assert path.read_text() == text
     assert statuses(path, tasks=None)["bounds"] == "warn"
 

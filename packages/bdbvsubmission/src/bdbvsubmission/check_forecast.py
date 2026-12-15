@@ -35,6 +35,15 @@ Plausibility (every check only warns):
                  weeks' maximum, and the median not collapsed.
   `bounds`       the 95th centile of each week is not far above the
                  largest weekly count the location has had.
+
+Out of bounds (the fine-tuned model, kind `direct`, only):
+  Before the checks run, a location whose 95th centile in any week is
+  over `bound_fail` times its bound base is left out of the file
+  (`drop_out_of_bounds`). Nothing is floored or replaced: the other
+  locations are sent as the model made them. Each location left out has
+  a note in `submission/handled.json` and in `checks.json` `left_out`,
+  which the PR body lists. The checks then treat it as expected to be
+  missing.
   `growth`       week-on-week growth of the median over the forecast.
   `observed`     the median of the last complete weeks is near what was
                  observed.
@@ -47,11 +56,12 @@ Consistency (warn):
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import itertools
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -346,12 +356,19 @@ def check_coverage(
     expected: Sequence[str],
     horizon: int,
     nowcast: int,
+    left_out: Collection[str] = (),
 ) -> Check:
-    """Every expected location, nowcast week and forecast week."""
+    """Every expected location, nowcast week and forecast week.
+
+    Locations in `left_out` were taken out of the file past their bounds
+    and warn as such, not as missing.
+    """
     found: list[tuple[str, str]] = []
     if not s.locations:
         found.append(("fail", "the file has no rows"))
-    missing_loc = sorted(set(expected) - set(s.locations))
+    if left_out:
+        found.append(("warn", f"left out past their bounds {sorted(left_out)}"))
+    missing_loc = sorted(set(expected) - set(s.locations) - set(left_out))
     if missing_loc:
         found.append(("warn", f"missing locations {missing_loc}"))
     need = [_week(ref, k) for k in range(-(nowcast - 1), horizon + 1)]
@@ -376,7 +393,10 @@ def _unassigned(sidecar: Mapping[str, Any]) -> dict[tuple[str, str], float]:
 
 
 def check_national_sum(
-    s: Samples, tol: float, sidecar: Mapping[str, Any]
+    s: Samples,
+    tol: float,
+    sidecar: Mapping[str, Any],
+    left_out: Collection[str] = (),
 ) -> Check:
     """National equals the sum of provinces exactly, per sample and week.
 
@@ -384,7 +404,8 @@ def check_national_sum(
     sample's modelled unassigned component (`national.json`), for every
     week, up to float noise (`tol` absolute, or 1e-12 relative). Every
     modelled province must be in the file. Skipped when the sidecar's
-    `national_source` is `"own"`.
+    `national_source` is `"own"`, or when the national or a modelled
+    province is in `left_out`, taken out of the file past its bounds.
     """
     national = str(sidecar["national"])
     if sidecar.get("national_source", "sum") == "own":
@@ -394,8 +415,16 @@ def check_national_sum(
             f"{national} is the model's own forecast (national.json), "
             "not the sum of the provinces",
         )
-    provs = [loc for loc in s.locations if is_province(loc)]
     modelled = sorted(sidecar["modelled_provinces"])
+    gone = sorted(set(left_out) & {national, *modelled})
+    if gone:
+        return Check(
+            "national_sum",
+            "skip",
+            f"{', '.join(gone)} left out past their bounds, so the file "
+            "holds no full sum",
+        )
+    provs = [loc for loc in s.locations if is_province(loc)]
     unassigned = _unassigned(sidecar)
     basis = f"national.json: {len(modelled)} modelled provinces" + (
         " plus the unassigned component" if unassigned else ""
@@ -439,9 +468,16 @@ def check_national_sum(
     return out
 
 
-def check_bounds(s: Samples, obs: Observed, floor: float, warn: float) -> Check:
-    """95th centile of each week against the largest observed week."""
-    found: list[tuple[str, str]] = []
+def bound_ratios(
+    s: Samples, obs: Observed, floor: float
+) -> dict[str, tuple[float, float, float]]:
+    """Each location's largest weekly 95th centile against its bound base.
+
+    The bound base is the largest weekly count the location has had, or
+    `floor` if that is larger. Returns `(top, base, top / base)` by
+    location.
+    """
+    out: dict[str, tuple[float, float, float]] = {}
     for loc in s.locations:
         hist = max(obs.counts.get(loc, {}).values(), default=0.0)
         cap = max(hist, floor)
@@ -449,7 +485,14 @@ def check_bounds(s: Samples, obs: Observed, floor: float, warn: float) -> Check:
             (quantile(s.week_values(loc, w), 0.95) for w in s.weeks(loc)),
             default=0.0,
         )
-        ratio = top / cap
+        out[loc] = (top, cap, top / cap)
+    return out
+
+
+def check_bounds(s: Samples, obs: Observed, floor: float, warn: float) -> Check:
+    """95th centile of each week against the largest observed week."""
+    found: list[tuple[str, str]] = []
+    for loc, (top, cap, ratio) in bound_ratios(s, obs, floor).items():
         found.append(
             (
                 "warn" if ratio > warn else "pass",
@@ -458,6 +501,46 @@ def check_bounds(s: Samples, obs: Observed, floor: float, warn: float) -> Check:
             )
         )
     return _result("bounds", found, "trajectories within the bounds")
+
+
+def drop_out_of_bounds(
+    submission: Path, observed: Observed, floor: float, fail: float
+) -> dict[str, str]:
+    """Leave out of the file each location far past its bounds.
+
+    A location whose 95th centile in any week is over `fail` times its
+    bound base (`bound_ratios`) loses every row, `wk R_t` rows included.
+    The file is rewritten in place only when a location is left out.
+    Nothing else changes: no value is floored, clipped or replaced.
+
+    Returns
+    -------
+    dict of str to str
+        A note for each location left out, for `handled.json` and the PR,
+        by location.
+    """
+    s = read_samples(submission)
+    notes = {
+        loc: (
+            f"{loc} left out: 95th centile {fmt(top)} is {fmt(ratio)} "
+            f"times its bound base {fmt(cap)}, over the limit of "
+            f"{fmt(fail)} times"
+        )
+        for loc, (top, cap, ratio) in bound_ratios(s, observed, floor).items()
+        if ratio > fail
+    }
+    if not notes:
+        return {}
+    with submission.open(newline="", encoding="utf-8") as fh:
+        reader = csv.reader(fh)
+        header = next(reader)
+        at = header.index("location")
+        kept = [row for row in reader if row[at] not in notes]
+    with submission.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh, lineterminator="\n")
+        writer.writerow(header)
+        writer.writerows(kept)
+    return dict(sorted(notes.items()))
 
 
 def _poisson_cdf(k: int, mean: float) -> float:
@@ -697,8 +780,14 @@ def check_against(
     )
 
 
-def check_zones(s: Samples, require: bool, tol: float) -> Check:
-    """Every province has zone rows, and its zones add up to it."""
+def check_zones(
+    s: Samples, require: bool, tol: float, left_out: Collection[str] = ()
+) -> Check:
+    """Every province has zone rows, and its zones add up to it.
+
+    A province with a zone in `left_out`, taken out of the file past its
+    bounds, is not summed.
+    """
     provs = [loc for loc in s.locations if is_province(loc)]
     zones: dict[str, list[str]] = {p: [] for p in provs}
     for loc in s.locations:
@@ -718,6 +807,8 @@ def check_zones(s: Samples, require: bool, tol: float) -> Check:
         )
     off = 0
     for p, zs in zones.items():
+        if any(z.rsplit("-", 1)[0] == p for z in left_out):
+            continue
         for sid, weeks in s.values[p].items():
             for week, value in weeks.items():
                 total = sum(s.values[z].get(sid, {}).get(week, 0.0) for z in zs)
@@ -747,8 +838,12 @@ def run_checks(
     settings: Mapping[str, Any],
     national_sidecar: Mapping[str, Any],
     require_zones: bool = False,
+    left_out: Collection[str] = (),
 ) -> list[Check]:
-    """Run every check on one candidate file."""
+    """Run every check on one candidate file.
+
+    `left_out` names the locations `drop_out_of_bounds` took out of it.
+    """
     s = read_samples(submission)
     ref = dt.date.fromisoformat(reference_date)
     off = float(settings["ratio_offset"])
@@ -760,11 +855,18 @@ def run_checks(
         check_rt(s, reference_date, tasks),
         check_samples(s, int(settings["samples"])),
         check_coverage(
-            s, ref, expected_locations, horizon, int(settings["nowcast_weeks"])
+            s,
+            ref,
+            expected_locations,
+            horizon,
+            int(settings["nowcast_weeks"]),
+            left_out,
         ),
-        check_zones(s, require_zones, float(settings["sum_tolerance"])),
+        check_zones(
+            s, require_zones, float(settings["sum_tolerance"]), left_out
+        ),
         check_national_sum(
-            s, float(settings["sum_tolerance"]), national_sidecar
+            s, float(settings["sum_tolerance"]), national_sidecar, left_out
         ),
         check_bounds(
             s,
@@ -821,7 +923,9 @@ def run_checks(
     return out
 
 
-def markdown(cid: str, checks: Sequence[Check]) -> str:
+def markdown(
+    cid: str, checks: Sequence[Check], left_out: Sequence[str] = ()
+) -> str:
     """The forecast checks as a markdown section."""
     status = worst(c.status for c in checks)
     lines = [
@@ -832,6 +936,8 @@ def markdown(cid: str, checks: Sequence[Check]) -> str:
         ),
         "",
     ]
+    if left_out:
+        lines += ["Left out:\n", *(f"- {n}" for n in left_out), ""]
     detailed = [c for c in checks if c.details]
     if detailed:
         lines.append("<details><summary>Findings</summary>\n")
@@ -841,6 +947,17 @@ def markdown(cid: str, checks: Sequence[Check]) -> str:
             lines.append("")
         lines.append("</details>\n")
     return "\n".join(lines)
+
+
+HANDLED = "handled.json"
+"""Problems handled on the way, beside the candidate's submission; the
+nowcast writes it and `select_candidate` reads it."""
+
+
+def _add_handled(path: Path, notes: Sequence[str]) -> None:
+    """Append notes to `handled.json`, keeping any already there."""
+    before = [str(n) for n in read_json(path)] if path.exists() else []
+    write_json(path, [*before, *notes])
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -872,15 +989,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = p.parse_args(argv)
     settings = load_policy(args.policy).checks
+    left_out: dict[str, str] = {}
     if not args.submission.exists():
         checks = [
             Check("schema", "error", f"{args.submission} was not written")
         ]
     else:
+        observed = read_observed(args.observed, args.as_of)
+        if args.kind == "direct":
+            left_out = drop_out_of_bounds(
+                args.submission,
+                observed,
+                float(settings["bound_floor"]),
+                float(settings["bound_fail"]),
+            )
+            if left_out:
+                _add_handled(
+                    args.out / "submission" / HANDLED, list(left_out.values())
+                )
         checks = run_checks(
             args.submission,
             reference_date=args.reference_date,
-            observed=read_observed(args.observed, args.as_of),
+            observed=observed,
             expected_locations=[x for x in args.locations.split(",") if x],
             tasks=read_json(args.tasks) if args.tasks else None,
             baseline=args.baseline,
@@ -889,9 +1019,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             settings=settings,
             national_sidecar=read_json(args.national_sidecar),
             require_zones=args.require_zones,
+            left_out=list(left_out),
         )
     status = worst(c.status for c in checks)
-    md = markdown(args.id, checks)
+    md = markdown(args.id, checks, list(left_out.values()))
     write_text(args.out / "checks.md", md)
     write_json(
         args.out / "checks.json",
@@ -899,6 +1030,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "id": args.id,
             "status": status,
             "checks": [asdict(c) for c in checks],
+            "left_out": list(left_out.values()),
         },
     )
     append_summary(md)
