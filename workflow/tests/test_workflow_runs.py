@@ -74,6 +74,16 @@ def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
     assert "--bias-pairs" not in runs.trainer_options(found["finetuned"])
 
 
+def test_runs_scale_by_row_unless_one_asks_for_place():
+    cfg = runs.load_config()
+    assert cfg["finetune"]["scale"] == "row"
+    cfg["runs"] = {**cfg["runs"], "placescale": {"scale": "place"}}
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    for name in ("finetuned", "nobiases", "nodelays"):
+        assert "--scale" not in runs.trainer_options(found[name])
+    assert "--scale place" in runs.trainer_options(found["placescale"])
+
+
 def test_bias_pairs_without_the_bias_are_refused():
     cfg = runs.load_config()
     cfg["runs"] = {"x": {"series_bias": False, "bias_pairs": ["same"]}}

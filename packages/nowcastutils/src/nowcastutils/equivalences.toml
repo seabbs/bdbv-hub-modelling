@@ -284,3 +284,96 @@ test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_the_runner_s_sh
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device"
 parts = { "nowcastfoundation.finetune.evaluate:_RowLosses" = ["562112c9d1eda583", "39ed41c7604708c4"] }
+
+# Inputs scaled by row unless a checkpoint states scale = place
+# (nowcastfoundation.place_scale), and a trainer started from a fresh
+# adapter unless given one: every output as it was. Largest first, so
+# an entry whose parts another holds applies only where that one does not.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_chronos_2_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_start_worker" = ["6537a303aa65dd42", "9705d2b84be9302b"]
+"nowcastfoundation.finetune.evaluate:score" = ["644f29b47daf2d0e", "601f305e43163754"]
+"nowcastfoundation.finetune.stream:_main" = ["7d5c7af01526d19d", "a82bd028bb2bc2d7"]
+"nowcastfoundation.finetune.stream:build_parser" = ["b1f36780cd32bf7a", "b5d5fb1299cb600f"]
+"nowcastfoundation.finetune.stream:init_settings" = ["", "3fec750c17f8878c"]
+"nowcastfoundation.finetune.stream:save_snapshot" = ["88f83debb80a6a41", "f58b997f435e6f59"]
+"nowcastfoundation.finetune.stream:start_from" = ["", "d3cf0e4a590fff98"]
+"nowcastfoundation.place_scale:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.place_scale:EPS" = ["", "f240dc489c053815"]
+"nowcastfoundation.place_scale:MODES" = ["", "d5b4f5e6d032c9a3"]
+"nowcastfoundation.place_scale:SETTING" = ["", "50ee9351b598db1e"]
+"nowcastfoundation.place_scale:_PENDING" = ["", "43957bff83cf63a9"]
+"nowcastfoundation.place_scale:_chronos" = ["", "1a1b4cbe54fa2e83"]
+"nowcastfoundation.place_scale:_encode_by_place" = ["", "5ff06f742ac03537"]
+"nowcastfoundation.place_scale:_norm_class" = ["", "8be82bdc0df9136a"]
+"nowcastfoundation.place_scale:adapter_mode" = ["", "d189589859e8b16c"]
+"nowcastfoundation.place_scale:apply" = ["", "0638af1272fc0d53"]
+"nowcastfoundation.place_scale:install" = ["", "2ebc800d28461757"]
+"nowcastfoundation.place_scale:installed" = ["", "7a8dbf17533cc0f9"]
+"nowcastfoundation.place_scale:mode_of" = ["", "cc509912b224d217"]
+"nowcastfoundation.place_scale:settings" = ["", "5709a76d28a4d27b"]
+"nowcastfoundation.place_scale:shared_loc_scale" = ["", "aa8e4c107641a6dc"]
+"nowcastfoundation.series_bias:_check_loaded" = ["", "93f2975010c48340"]
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_chronos_2_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.evaluate:_start_worker" = ["6537a303aa65dd42", "9705d2b84be9302b"]
+"nowcastfoundation.finetune.evaluate:score" = ["644f29b47daf2d0e", "601f305e43163754"]
+"nowcastfoundation.place_scale:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.place_scale:EPS" = ["", "f240dc489c053815"]
+"nowcastfoundation.place_scale:MODES" = ["", "d5b4f5e6d032c9a3"]
+"nowcastfoundation.place_scale:SETTING" = ["", "50ee9351b598db1e"]
+"nowcastfoundation.place_scale:_PENDING" = ["", "43957bff83cf63a9"]
+"nowcastfoundation.place_scale:_chronos" = ["", "1a1b4cbe54fa2e83"]
+"nowcastfoundation.place_scale:_encode_by_place" = ["", "5ff06f742ac03537"]
+"nowcastfoundation.place_scale:_norm_class" = ["", "8be82bdc0df9136a"]
+"nowcastfoundation.place_scale:adapter_mode" = ["", "d189589859e8b16c"]
+"nowcastfoundation.place_scale:apply" = ["", "0638af1272fc0d53"]
+"nowcastfoundation.place_scale:install" = ["", "2ebc800d28461757"]
+"nowcastfoundation.place_scale:mode_of" = ["", "cc509912b224d217"]
+"nowcastfoundation.place_scale:shared_loc_scale" = ["", "aa8e4c107641a6dc"]
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_chronos_2_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:_chronos" = ["93902375d7778477", "7bb2e53b5a0f0546"]
+"nowcastfoundation.place_scale:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.place_scale:EPS" = ["", "f240dc489c053815"]
+"nowcastfoundation.place_scale:MODES" = ["", "d5b4f5e6d032c9a3"]
+"nowcastfoundation.place_scale:SETTING" = ["", "50ee9351b598db1e"]
+"nowcastfoundation.place_scale:_PENDING" = ["", "43957bff83cf63a9"]
+"nowcastfoundation.place_scale:_chronos" = ["", "1a1b4cbe54fa2e83"]
+"nowcastfoundation.place_scale:_encode_by_place" = ["", "5ff06f742ac03537"]
+"nowcastfoundation.place_scale:_norm_class" = ["", "8be82bdc0df9136a"]
+"nowcastfoundation.place_scale:adapter_mode" = ["", "d189589859e8b16c"]
+"nowcastfoundation.place_scale:apply" = ["", "0638af1272fc0d53"]
+"nowcastfoundation.place_scale:install" = ["", "2ebc800d28461757"]
+"nowcastfoundation.place_scale:mode_of" = ["", "cc509912b224d217"]
+"nowcastfoundation.place_scale:shared_loc_scale" = ["", "aa8e4c107641a6dc"]
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_chronos_2_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.forecaster:_chronos" = ["93902375d7778477", "7bb2e53b5a0f0546"]
+"nowcastfoundation.place_scale:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.place_scale:EPS" = ["", "f240dc489c053815"]
+"nowcastfoundation.place_scale:MODES" = ["", "d5b4f5e6d032c9a3"]
+"nowcastfoundation.place_scale:_PENDING" = ["", "43957bff83cf63a9"]
+"nowcastfoundation.place_scale:_chronos" = ["", "1a1b4cbe54fa2e83"]
+"nowcastfoundation.place_scale:_encode_by_place" = ["", "5ff06f742ac03537"]
+"nowcastfoundation.place_scale:_norm_class" = ["", "8be82bdc0df9136a"]
+"nowcastfoundation.place_scale:apply" = ["", "0638af1272fc0d53"]
+"nowcastfoundation.place_scale:install" = ["", "2ebc800d28461757"]
+"nowcastfoundation.place_scale:shared_loc_scale" = ["", "aa8e4c107641a6dc"]
+
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_chronos_2_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.place_scale:<module>" = ["", "e3b0c44298fc1c14"]

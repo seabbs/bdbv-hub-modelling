@@ -86,6 +86,7 @@ $defs:
         minItems: 1
         uniqueItems: true
       layout: {enum: [ragged, complete]}
+      scale: {enum: [row, place]}
       release_layer: {type: ["null", string]}
       real_training: {enum: [null, germany]}
       data: {enum: [simulations, real]}

@@ -176,6 +176,11 @@ finetune:
   # without their lag series, so the context ends at the last complete
   # step). Ragged adds nothing to the settings hash.
   layout: ragged
+  # How Chronos-2 scales its inputs (nowcastfoundation.place_scale): row
+  # (each row on its own context, Chronos-2's own) or place (a place's
+  # rows on one loc and scale from its counts reported up to the cut-off;
+  # needs the series bias). Only place enters the settings hash.
+  scale: row
   # The release layer's file (null: none): late release starts, blocks
   # with no lag series, lag count jitter and the release cadences, drawn
   # per block at fine-tune time from the simulations already made

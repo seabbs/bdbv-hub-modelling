@@ -62,7 +62,8 @@ def placed_model():
 def pooled(block, place):
     """A place's count context and its lag rows' context and future."""
     x = block["context"]
-    lags = x[N_PLACES + place * LAG : N_PLACES + (place + 1) * LAG]
+    first = block["n_targets"] + place * LAG
+    lags = x[first : first + LAG]
     values = np.concatenate([x[place, :T], lags.ravel()])
     values = values[~np.isnan(values)].astype(np.float64)
     return values.mean(), values.std()
@@ -127,7 +128,8 @@ def test_target_future_values_never_reach_the_scale():
     ctx = batch["context"]
     got = place_scale.shared_loc_scale(ctx, future, rows)
     want = place_scale.shared_loc_scale(ctx, batch["future_covariates"], rows)
-    assert torch.equal(got[0], want[0]) and torch.equal(got[1], want[1])
+    assert torch.equal(got[0], want[0])
+    assert torch.equal(got[1], want[1])
 
 
 def test_the_inverse_round_trips():
@@ -217,3 +219,15 @@ def test_an_adapter_s_mode_is_read_from_its_settings(tmp_path):
     (segment / "settings.json").write_text(json.dumps({"hash": "h"}))
     assert place_scale.adapter_mode(segment / "finetuned-ckpt") == "row"
     assert place_scale.adapter_mode(tmp_path / "none") == "row"
+
+
+def test_a_copy_of_a_placed_model_scales_by_its_own_rows():
+    import copy
+
+    model = placed_model()
+    twin = copy.deepcopy(model)
+    assert twin.encode.__self__ is twin
+    block = toy_block()
+    assert torch.equal(
+        predict(twin, block, toy_rows()), predict(model, block, toy_rows())
+    )
