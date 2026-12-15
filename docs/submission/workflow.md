@@ -97,6 +97,11 @@ Thresholds are in `packages/bdbvsubmission/policy.toml`.
 | national equals the provinces plus the unassigned part in `national.json` | any | |
 | bounds, growth, against observed, random walk and last week | | yes |
 
+The fine-tuned model has no fallback, so its bounds check can also leave a location out.
+A location whose 95th centile in any week is over 100 times its bound base (`bound_fail`) is left out of its submission.
+The bound base is the largest weekly count the location has had, or 20 if that is larger.
+The other locations are sent as the model made them, and the PR body lists each location left out.
+
 The [hub specification](hub-spec.md) lists the hub's rules.
 
 ## Pull request
