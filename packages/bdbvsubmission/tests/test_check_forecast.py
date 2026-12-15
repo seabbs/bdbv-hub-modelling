@@ -18,9 +18,19 @@ from conftest import (
     write_samples,
 )
 
-from bdbvsubmission.check_forecast import check_plausible, main, run_checks
+from bdbvsubmission.check_forecast import (
+    check_plausible,
+    drop_out_of_bounds,
+    main,
+    run_checks,
+)
 from bdbvsubmission.common import read_json
-from bdbvsubmission.hubdata import Observed, Samples, read_observed
+from bdbvsubmission.hubdata import (
+    Observed,
+    Samples,
+    read_observed,
+    read_samples,
+)
 
 OBS = read_observed(HUB / "time-series.csv", AS_OF)
 TASKS = read_json(HUB / "tasks.json")
@@ -728,3 +738,153 @@ def test_warnings_name_each_warned_location(tmp_path: Path) -> None:
     assert "CD-IT" in warned
     assert all(m.startswith("CD-IT ") for m in warned["CD-IT"])
     assert checks["schema"].warnings == {}
+
+
+def _scale(loc: str, by: float) -> Any:
+    """Scale every sample of one location, after splitting into zones."""
+
+    def mutate(rows: list[list[Any]]) -> None:
+        with_zones(rows)
+        for r in rows:
+            if r[3] == loc:
+                r[6] *= by
+
+    return mutate
+
+
+def _cli(tmp_path: Path, path: Path, kind: str) -> Path:
+    """Run the checks as candidate.sh does; return the candidate dir."""
+    out = tmp_path / "cand"
+    side = out / "submission" / "national.json"
+    side.parent.mkdir(parents=True, exist_ok=True)
+    side.write_text(json.dumps(_sidecar()))
+    main(
+        [
+            "--id",
+            "foundation",
+            "--kind",
+            kind,
+            "--submission",
+            str(path),
+            "--reference-date",
+            REF,
+            "--observed",
+            str(HUB / "time-series.csv"),
+            "--as-of",
+            AS_OF,
+            "--policy",
+            str(POLICY_PATH),
+            "--out",
+            str(out),
+            "--national-sidecar",
+            str(side),
+            "--locations",
+            ",".join(LOCS),
+            "--no-fail",
+        ]
+    )
+    return out
+
+
+def _direct_sub(tmp_path: Path, loc: str, by: float) -> Path:
+    return write_samples(
+        tmp_path / "cand" / "submission" / f"{REF}-seabbs-foundation.csv",
+        make_samples(mutate=_scale(loc, by)),
+    )
+
+
+def test_policy_sets_the_bound_fail_level() -> None:
+    assert float(POLICY.checks["bound_fail"]) == 100.0
+
+
+def test_drop_out_of_bounds_leaves_out_only_the_far_location(
+    tmp_path: Path,
+) -> None:
+    path = _direct_sub(tmp_path, "CD-HU-01", 1e6)
+    before = read_samples(path)
+    notes = drop_out_of_bounds(path, OBS, 20.0, 100.0)
+    after = read_samples(path)
+    assert after.locations == [x for x in before.locations if x != "CD-HU-01"]
+    for loc in after.locations:
+        assert after.values[loc] == before.values[loc]
+    assert len(notes) == 1
+    assert notes[0].startswith("CD-HU-01 left out: 95th centile ")
+    assert "times its bound base 20, over the limit of 100 times" in notes[0]
+
+
+def test_drop_out_of_bounds_keeps_a_location_between_warn_and_fail(
+    tmp_path: Path,
+) -> None:
+    # Zone medians of about 375 against a bound base of 20: about 20
+    # times, past `bound_warn` but under `bound_fail`.
+    path = _direct_sub(tmp_path, "CD-HU-01", 50.0)
+    text = path.read_text()
+    assert drop_out_of_bounds(path, OBS, 20.0, 100.0) == []
+    assert path.read_text() == text
+    assert statuses(path, tasks=None)["bounds"] == "warn"
+
+
+def test_direct_candidate_loses_the_location_and_notes_it(
+    tmp_path: Path,
+) -> None:
+    path = _direct_sub(tmp_path, "CD-HU-01", 1e6)
+    out = _cli(tmp_path, path, "direct")
+    assert "CD-HU-01" not in read_samples(path).locations
+    handled = read_json(out / "submission" / "handled.json")
+    assert len(handled) == 1
+    assert handled[0].startswith("CD-HU-01 left out: ")
+    checks = read_json(out / "checks.json")
+    assert checks["left_out"] == handled
+    assert checks["status"] != "fail"
+    assert "CD-HU-01 left out: " in (out / "checks.md").read_text()
+
+
+def test_direct_candidate_keeps_earlier_handled_notes(tmp_path: Path) -> None:
+    path = _direct_sub(tmp_path, "CD-HU-01", 1e6)
+    notes = tmp_path / "cand" / "submission" / "handled.json"
+    notes.write_text(json.dumps(["zones from the nowcast"]) + "\n")
+    _cli(tmp_path, path, "direct")
+    handled = read_json(notes)
+    assert handled[0] == "zones from the nowcast"
+    assert handled[1].startswith("CD-HU-01 left out: ")
+
+
+@pytest.mark.parametrize("kind", ["main", "fallback", "randomwalk"])
+def test_other_candidates_are_never_altered(tmp_path: Path, kind: str) -> None:
+    path = _direct_sub(tmp_path, "CD-HU-01", 1e6)
+    text = path.read_text()
+    out = _cli(tmp_path, path, kind)
+    assert path.read_text() == text
+    assert not (out / "submission" / "handled.json").exists()
+    checks = {c["name"]: c for c in read_json(out / "checks.json")["checks"]}
+    assert checks["bounds"]["status"] == "warn"
+
+
+def test_leaving_out_the_national_only_warns(tmp_path: Path) -> None:
+    path = _direct_sub(tmp_path, "CD", 1e6)
+    out = _cli(tmp_path, path, "direct")
+    assert "CD" not in read_samples(path).locations
+    data = read_json(out / "checks.json")
+    checks = {c["name"]: c for c in data["checks"]}
+    assert data["status"] != "fail"
+    assert checks["national_sum"]["status"] == "skip"
+    assert checks["coverage"]["status"] == "warn"
+    assert "left out" in checks["coverage"]["summary"]
+
+
+def test_leaving_out_a_province_skips_the_national_sum(tmp_path: Path) -> None:
+    path = _direct_sub(tmp_path, "CD-HU", 1e6)
+    out = _cli(tmp_path, path, "direct")
+    data = read_json(out / "checks.json")
+    checks = {c["name"]: c for c in data["checks"]}
+    assert data["status"] != "fail"
+    assert checks["national_sum"]["status"] == "skip"
+
+
+def test_a_left_out_zone_does_not_break_its_province_sum(
+    tmp_path: Path,
+) -> None:
+    path = _direct_sub(tmp_path, "CD-HU-01", 1e6)
+    out = _cli(tmp_path, path, "direct")
+    checks = {c["name"]: c for c in read_json(out / "checks.json")["checks"]}
+    assert checks["zones"]["status"] == "pass"
