@@ -3,6 +3,7 @@ slow polling, grouped small jobs, scratch for temporary files, and the
 login node only for the controller."""
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -178,12 +179,90 @@ def test_the_gpu_report_without_nowcastfoundation_still_names_the_card(
     # does not, so the check reports the card and how to get them.
     monkeypatch.setitem(sys.modules, "nowcastfoundation", None)
     monkeypatch.setitem(sys.modules, "nowcastfoundation.memory", None)
-    got = doctor.gpu_report("NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n")
+    got = doctor.gpu_report(
+        "NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n", from_uv=lambda _total: None
+    )
     assert got.status == doctor.OK
     assert "NVIDIA A100-SXM4-80GB, 80 GB" in got.detail
     assert "precision auto: bf16" in got.detail
     assert "series" not in got.detail
     assert "uv run" in got.fix
+
+
+def test_the_gpu_report_outside_uv_asks_the_uv_environment(monkeypatch):
+    # Plain python3 cannot import nowcastfoundation: the figures come
+    # from the uv environment, so `task workflow:doctor` gives them all.
+    monkeypatch.setitem(sys.modules, "nowcastfoundation", None)
+    monkeypatch.setitem(sys.modules, "nowcastfoundation.memory", None)
+    asked = []
+
+    def from_uv(total):
+        asked.append(total)
+        return {"fits": 9000, "limit": 6000, "held": 1925, "passes": 4000}
+
+    got = doctor.gpu_report(
+        "NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n", from_uv=from_uv
+    )
+    assert asked == [81920 * 2**20]
+    assert "block_limit auto: 6,000 series" in got.detail
+    assert "checkpoint_above auto: 1,925" in got.detail
+    assert "uv run" not in (got.fix or "")
+
+
+def test_the_gpu_report_says_the_block_limit_changes_what_is_trained():
+    # `auto` resolves to a different block limit on cards of different
+    # memory, and the limit is in the settings hash: runs to compare or
+    # resume on another card need BLOCK_LIMIT set to match.
+    got = doctor.gpu_report("Tesla V100-SXM2-32GB, 32768 MiB, 7.0\n")
+    assert "BLOCK_LIMIT" in got.fix
+    assert "hash" in got.fix
+
+
+def test_the_memory_figures_are_the_trainer_s():
+    from nowcastfoundation.finetune import chronos as ft
+
+    total = 8192 * 2**20
+    got = doctor.memory_figures(total)
+    cap = int(ft.workflow_finetune("block_limit_cap"))
+    assert got["limit"] == ft.auto_block_limit(total, cap)
+
+
+def _smi(out):
+    def run(cmd, **_kwargs):
+        assert cmd[0] == "nvidia-smi"
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    return run
+
+
+def test_gpu_off_slurm_reads_this_machine_s_card():
+    got = doctor.local_gpu(
+        which=lambda _name: "/usr/bin/nvidia-smi",
+        run=_smi("NVIDIA GeForce RTX 2070, 8192 MiB, 7.5\n"),
+    )
+    assert "NVIDIA GeForce RTX 2070" in got.detail
+    assert "precision auto: fp16" in got.detail
+
+
+@pytest.mark.parametrize(
+    ("system", "arch", "said"),
+    [("Darwin", "arm64", "mps"), ("Linux", "x86_64", "cpu")],
+)
+def test_gpu_off_slurm_without_nvidia_names_the_device(system, arch, said):
+    got = doctor.local_gpu(which=lambda _name: None, system=system, arch=arch)
+    assert got.status == doctor.OK
+    assert said in got.detail
+    assert "fp32" in got.detail
+
+
+def test_doctor_gpu_off_slurm_checks_this_machine(monkeypatch, capsys):
+    monkeypatch.setattr(doctor, "checks", lambda: [])
+    monkeypatch.setattr(doctor.localconfig, "read", lambda *_a: {})
+    monkeypatch.setattr(
+        doctor, "local_gpu", lambda: doctor.Check("GPU", doctor.OK, "here")
+    )
+    assert doctor.main(["--gpu"]) == 0
+    assert "GPU: here" in capsys.readouterr().out
 
 
 def test_the_batch_job_writes_the_dashboard_summary(tmp_path):
