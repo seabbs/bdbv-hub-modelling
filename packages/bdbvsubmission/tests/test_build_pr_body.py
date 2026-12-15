@@ -482,3 +482,18 @@ def test_names_the_copula_a_models_draws_were_paired_by(
         "copula with rho_p 0.70, the prior, as no pairs of scored errors "
         "gave an estimate."
     ) in lines
+
+
+def test_lists_the_locations_left_out(tmp_path: Path) -> None:
+    g = gate(tmp_path)
+    assert not any(line.startswith("Left out") for line in visible(body(g)))
+    checks = read_json(g / "selected" / "checks.json")
+    note = (
+        "CD-HU-13 left out: 95th centile 8.77e+07 is 4.39e+06 times its "
+        "bound base 20, over the limit of 100 times"
+    )
+    checks["left_out"] = [note]
+    write_json(g / "selected" / "checks.json", checks)
+    lines = visible(body(g))
+    at = lines.index("Left out:")
+    assert lines[at + 1] == f"- {note}"

@@ -297,3 +297,4 @@ In short, problems are handled rather than failed on:
 - **fail** (rules a candidate out): a file the hub would reject (schema, values, samples, hubValidations) or a fit past BVDOutbreakSize's failure thresholds (R-hat 1.1, ESS 25, divergent draws 5%), or no diagnostics from a sampled fit;
 - **handled** (on the PR's `Handled:` line): a gap between the national data and the provinces; a data stream taken from an earlier vintage (`handled.json` beside the hub file);
 - **warn** (reported only): posterior predictive checks, plausibility checks, missing locations or weeks, and BVDOutbreakSize's warn thresholds.
+- **left out** (the fine-tuned model only, on the PR's `Left out:` line): a location whose 95th centile in any week is over `bound_fail` times its bound base is left out of the file, and the other locations are sent unchanged.
