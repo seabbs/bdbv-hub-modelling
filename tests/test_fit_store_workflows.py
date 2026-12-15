@@ -172,40 +172,45 @@ def test_the_plan_marks_the_fits_of_every_fine_tuned_model() -> None:
     }
 
 
-def test_the_fine_tuned_copula_is_fitted_for_the_open_round() -> None:
-    # Ahead of the round, with its own checkpoint release, from the
-    # stored quantiles of the earlier releases, and stored as the bundle
-    # `<store>-chronos` with the quantiles it added.
+def test_the_open_round_s_fine_tuned_forecast_loads_its_release() -> None:
+    # The open round, as the submission finds it, and its own release
+    # (`finetuned-checkpoint --round`) pin the fine-tuned model at the
+    # round's origin (`BDBV_CHRONOS_ROUND`) for the plan's keys, the
+    # fits and the backtests. That one fit makes the forecast and its
+    # copula: no other job fits the copula.
     wf = _workflow("fit-store.yml")
     plan = wf["jobs"]["plan"]
-    for name in ("copula_round", "copula_as_of", "copula_tag"):
-        assert name in plan["outputs"], name
-    assert "finetuned-checkpoint --round" in _runs(plan)
-    assert "detect-new-vintage detect" in _runs(plan)
-    job = wf["jobs"]["copula"]
-    assert "needs.plan.outputs.copula_tag != ''" in job["if"]
-    assert "needs.plan.outputs.write == 'true'" in job["if"]
-    run = _runs(job)
-    assert run.index(f'{FETCH} "$STORE" chronos') < run.index(
-        "bdbvhub chronos-copula"
+    assert plan["outputs"]["chronos_round"] == (
+        "${{ steps.round.outputs.pin }}"
     )
-    (fit,) = [s for s in job["steps"] if "chronos-copula" in str(s.get("run"))]
-    assert fit["env"]["BDBV_CHRONOS_FT"] == (
-        "${{ needs.plan.outputs.copula_tag }}"
-    )
-    assert "CHRONOS_QUANTILE_CACHE" in fit["env"]
-    (up,) = _uploads(job)
-    assert up["name"] == f"{STORE}-chronos"
-    assert up["overwrite"] is True
-    assert up["retention-days"] == "${{ env.RETENTION }}"
-    assert _permissions(wf, job).get("actions") in ("read", "write")
+    run = _runs(plan)
+    assert "detect-new-vintage detect" in run
+    assert "finetuned-checkpoint --round" in run
+    assert run.index("BDBV_CHRONOS_ROUND=") < run.index("fit-store plan")
+    assert f'{FETCH} "$STORE" chronos' not in run
+    assert "copula" not in wf["jobs"]
+    assert "chronos-copula" not in (WORKFLOWS / "fit-store.yml").read_text()
+    pin = "${{ needs.plan.outputs.chronos_round }}"
+    for job in ("fit-current", "fit-quick", "fit-rest"):
+        (fit,) = [
+            s for s in wf["jobs"][job]["steps"] if s.get("name") == "Fit"
+        ]
+        assert fit["env"]["BDBV_CHRONOS_ROUND"] == pin, job
+    (load,) = [
+        s
+        for s in wf["jobs"]["backtests"]["steps"]
+        if s.get("name") == "Load the stored fits"
+    ]
+    assert load["env"]["BDBV_CHRONOS_ROUND"] == pin
 
 
-def test_the_chronos_bundle_can_be_fetched() -> None:
+def test_no_chronos_bundle_is_stored() -> None:
     import importlib.util
 
     path = ROOT / "packages/bdbvhub/src/bdbvhub/store/artifact.py"
     spec = importlib.util.spec_from_file_location("artifact", path)
     artifact = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(artifact)
-    assert "chronos" in artifact.BUNDLES
+    assert "chronos" not in artifact.BUNDLES
+    for name in ("fit-store.yml", "submit.yml"):
+        assert "-chronos" not in (WORKFLOWS / name).read_text(), name

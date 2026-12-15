@@ -197,26 +197,47 @@ def test_progress_lines_carry_the_time() -> None:
     assert re.fullmatch(r"\[\d\d:\d\d:\d\d\] nowcast started\n", out.stdout)
 
 
-def test_chronos_draws_by_the_stored_copula_and_quantiles() -> None:
-    # The fit store's `chronos` bundle: the copula fit and the earlier
-    # releases' quantiles, so only the round's own block is forecast.
+def test_chronos_reads_the_stored_forecast_and_never_forecasts() -> None:
+    # The fit store's forecast of the round's own checkpoint, fitted with
+    # its copula there: the job installs no Chronos-2 and loads no
+    # checkpoint.
     workflow = ROOT / ".github" / "workflows" / "submit.yml"
-    job = yaml.safe_load(workflow.read_text())["jobs"]["chronos"]
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    job = jobs["chronos"]
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
-    assert "artifact.py fetch output/fit-store chronos" in runs
+    assert "--group chronos" not in runs
+    assert "artifact.py fetch output/fit-store\n" in runs + "\n"
+    assert 'BDBV_CHRONOS_ROUND=$AS_OF=$tag' in runs
+    assert "finetuned-checkpoint --round" in runs
+    caches = [
+        s for s in job["steps"] if s.get("uses", "").startswith("actions/cache")
+    ]
+    assert caches == []
     track = next(s for s in job["steps"] if s.get("id") == "track")
-    env = track["env"]
-    assert env["CHRONOS_COPULA"].endswith(
-        "output/fit-store/chronos/copula.json"
-    )
-    assert env["CHRONOS_QUANTILE_CACHE"].endswith(
-        "output/fit-store/chronos/quantiles"
-    )
-    assert job["timeout-minutes"] >= 75
+    assert "CHRONOS_COPULA" not in track["env"]
+    assert "CHRONOS_QUANTILE_CACHE" not in track["env"]
+    assert job["timeout-minutes"] <= 45
+    # It waits for the fit store, and runs whatever the wait found: a
+    # forecast still missing rules the model out.
+    assert "await-fits" in job["needs"]
+    assert "!cancelled()" in job["if"]
     candidate = (
         ROOT / "packages" / "bdbvsubmission" / "steps" / "candidate.sh"
     ).read_text()
-    assert '--copula "$CHRONOS_COPULA"' in candidate
-    # Which fit it drew by goes into run.json, so the PR body and the
+    assert "--copula" not in candidate
+    assert "--current-only" in candidate
+    assert '--stored "$fit"' in candidate
+    # Which copula it drew by goes into run.json, so the PR body and the
     # ledger name it.
     assert '"copula_source": $copula_source' in candidate
+
+
+def test_the_wait_covers_the_fine_tuned_forecast_when_it_is_on() -> None:
+    workflow = ROOT / ".github" / "workflows" / "submit.yml"
+    job = yaml.safe_load(workflow.read_text())["jobs"]["await-fits"]
+    assert "needs.prepare.outputs.chronos == 'true'" in job["if"]
+    assert "needs.prepare.outputs.renewal == 'true'" in job["if"]
+    runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
+    assert "finetuned-checkpoint --round" in runs
+    assert "BDBV_CHRONOS_ROUND=" in runs
+    assert "EXACT_MODELS=" in runs
