@@ -107,9 +107,25 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
 
 
 def test_a_site_profile_replaces_the_one_compute_gives():
-    for mode in ("single", "slurm"):
-        cfg = {"COMPUTE": mode, "SNAKEMAKE_PROFILE": "/site/profile"}
-        assert compute.args(cfg) == ["--workflow-profile", "/site/profile"]
+    cfg = {"COMPUTE": "single", "SNAKEMAKE_PROFILE": "/site/profile"}
+    assert compute.args(cfg) == ["--workflow-profile", "/site/profile"]
+
+
+def test_a_copied_slurm_profile_keeps_the_site_s_settings(tmp_path):
+    # A copy of the slurm profile (SNAKEMAKE_PROFILE), as the README says
+    # to make for other job sizes, replaces the profile but not the
+    # site's account, partitions file and share: without them a GPU
+    # trainer went to a CPU partition and sbatch refused it.
+    parts = tmp_path / "partitions.yaml"
+    parts.write_text("partitions: {}\n")
+    site = {"COMPUTE": "slurm", "SLURM_ACCOUNT": "lab",
+            "SLURM_PARTITIONS": str(parts)}  # fmt: skip
+    got = compute.args({**site, "SNAKEMAKE_PROFILE": "/site/profile"})
+    assert got[:2] == ["--workflow-profile", "/site/profile"]
+    assert "workflow/profiles/slurm" not in got
+    assert got[2:] == compute.slurm_args(site)
+    assert "slurm_account=lab" in got
+    assert got[got.index("--slurm-partition-config") + 1] == str(parts)
 
 
 def test_the_example_partitions_send_gpu_jobs_to_a_gpu_partition():

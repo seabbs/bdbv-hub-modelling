@@ -22,7 +22,9 @@
   cluster or cloud executor with its own resources).
 
 `SNAKEMAKE_PROFILE`, a profile kept outside the repository, replaces
-the profile and budget any `COMPUTE` gives.
+the profile and budget any `COMPUTE` gives. With `slurm` the site's
+settings (`slurm_args`) still come with it, so a copy of the slurm
+profile needs no account or partitions of its own.
 
 A rule names no machine: it declares its threads, memory and GPU, and
 its group is `RULE_GROUPS`'. Local rules always run on the coordinator.
@@ -768,11 +770,16 @@ def _profile_args(
 
     For `ssh` without `budgets`, each worker's is read from it and kept
     in `state_dir()/budgets.json` for the submit script. `slurm` is its
-    profile with the site's settings (`slurm_args`). Another `COMPUTE`,
-    or `SNAKEMAKE_PROFILE`, is its profile alone.
+    profile with the site's settings (`slurm_args`). Another `COMPUTE` is
+    its profile alone. `SNAKEMAKE_PROFILE` replaces the profile: for
+    `slurm` the site's settings still come with it (its account,
+    partitions file and the run's share, which a copied profile would
+    otherwise lose, sending GPU jobs to a CPU partition); for another
+    `COMPUTE` it is alone.
     """
     if cfg.get("SNAKEMAKE_PROFILE"):
-        return ["--workflow-profile", cfg["SNAKEMAKE_PROFILE"]]
+        site = slurm_args(cfg) if cfg.get("COMPUTE") == "slurm" else []
+        return ["--workflow-profile", cfg["SNAKEMAKE_PROFILE"], *site]
     got = mode(cfg, checkout)
     if got == "slurm":
         return [

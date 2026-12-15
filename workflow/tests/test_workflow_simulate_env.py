@@ -1,8 +1,10 @@
 """The simulator runs as the committed Python, with JAX on one thread."""
 
+import os
 import re
 import subprocess
 
+import pytest
 from flowlib import simulator
 from test_workflow_dryrun import dry_run
 
@@ -139,3 +141,36 @@ def test_a_batch_claims_its_peak_memory(tmp_path):
     assert out.returncode == 0, out.stderr
     job = out.stdout.split("rule simulate_batch", 1)[1].split("\n\n", 1)[0]
     assert re.search(r"mem_mb=5500\b", job), job
+
+
+def _vanishing(tmp_path, tool):
+    # `tool` as it acts when another batch empties the cache mid-scan:
+    # it names a file gone and exits non-zero.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake = bin_dir / tool
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"echo \"{tool}: cannot access 'jax-cache/b-cache': "
+        'No such file or directory" >&2\nexit 1\n'
+    )
+    fake.chmod(0o755)
+    return {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
+
+
+@pytest.mark.parametrize("tool", ["du", "find"])
+def test_files_vanishing_mid_trim_do_not_fail_the_batch(tmp_path, tool):
+    # Batches share the cache: one empties it while another measures or
+    # empties it. On a cluster this failed 80 batches at once.
+    folder = tmp_path / "jax-cache"
+    _cache(folder, 2000)
+    got = subprocess.run(
+        ["workflow/scripts/trim_jax_cache.sh", str(folder), "0.001"],
+        env=_vanishing(tmp_path, tool),
+        capture_output=True,
+        text=True,
+    )
+    assert got.returncode == 0, got.stderr
+    if tool == "du":
+        # A size not measured removes nothing this time.
+        assert len(list(folder.iterdir())) == 3
