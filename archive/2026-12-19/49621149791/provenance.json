@@ -1,0 +1,125 @@
+{
+  "attempts": [
+    {
+      "checks": "warn",
+      "fit": "pass",
+      "handled": [],
+      "id": "bvd",
+      "kind": "main",
+      "label": "BVDOutbreakSize-informed renewal model",
+      "ppc": "pass",
+      "reasons": [],
+      "source": "",
+      "status": "warn",
+      "substituted": {},
+      "validation": "pass",
+      "warnings": [
+        "baseline: CD-HU-07: median 3 against random walk baseline 23 over 2026-12-26 to 2027-01-09 (ratio 0.286) (and 3 more)",
+        "previous: CD-IT-23: median 16 against last week's submission 0 over 2026-11-07 to 2027-01-02 (ratio 4.2) (and 1 more)"
+      ]
+    },
+    {
+      "checks": "n/a",
+      "fit": "n/a",
+      "handled": [],
+      "id": "renewalsp",
+      "kind": "fallback",
+      "label": "single-patch zone renewal models",
+      "ppc": "n/a",
+      "reasons": [],
+      "source": "",
+      "status": "not needed",
+      "substituted": {},
+      "validation": "not run",
+      "warnings": []
+    },
+    {
+      "checks": "n/a",
+      "fit": "n/a",
+      "handled": [],
+      "id": "main",
+      "kind": "fallback",
+      "label": "zone renewal model",
+      "ppc": "n/a",
+      "reasons": [],
+      "source": "",
+      "status": "not needed",
+      "substituted": {},
+      "validation": "not run",
+      "warnings": []
+    },
+    {
+      "checks": "n/a",
+      "fit": "n/a",
+      "handled": [],
+      "id": "randomwalknowcast",
+      "kind": "randomwalk",
+      "label": "random walk on a nowcast",
+      "ppc": "n/a",
+      "reasons": [],
+      "source": "",
+      "status": "not needed",
+      "substituted": {},
+      "validation": "not run",
+      "warnings": []
+    },
+    {
+      "checks": "n/a",
+      "fit": "n/a",
+      "handled": [],
+      "id": "randomwalk",
+      "kind": "randomwalk",
+      "label": "random walk baseline",
+      "ppc": "n/a",
+      "reasons": [],
+      "source": "",
+      "status": "not needed",
+      "substituted": {},
+      "validation": "not run",
+      "warnings": []
+    }
+  ],
+  "handled": [],
+  "kind": "main",
+  "locations_substituted": {},
+  "produced_by": "BVDOutbreakSize-informed renewal model",
+  "reason": "The BVDOutbreakSize-informed renewal model cleared every check, with warnings.",
+  "run": {
+    "as_of": "2026-12-13",
+    "candidate": "bvd",
+    "checkpoint": null,
+    "config": "bvd",
+    "copula_source": null,
+    "kind": "main",
+    "label": "BVDOutbreakSize-informed renewal model",
+    "model": "renewalbvd",
+    "package_version": "0.1.0",
+    "reference_date": "2026-12-19",
+    "sampler": {
+      "chain_method": "parallel",
+      "max_tree_depth": 10,
+      "num_chains": 2,
+      "num_samples": 1500,
+      "num_warmup": 500,
+      "seed": 1,
+      "target_accept": 0.95,
+      "thinning": 2
+    },
+    "store": {
+      "commit": "ae3f26f6ee39c5df1cc29dcd758cad3cd766d95c",
+      "current_key": "cb6bb8287960f531",
+      "fitted_at": "2026-12-15T01:58:18+00:00",
+      "key": "cb6bb8287960f531",
+      "model": "renewalbvd",
+      "origin": "2026-12-13",
+      "store_commit": "9f88a921d631f97197e489a3131eddcf35d06bfd0efd702c34d6340244edd209"
+    }
+  },
+  "selected": "bvd",
+  "shadows": [],
+  "status": "warn",
+  "warnings": [
+    "baseline: CD-HU-07: median 3 against random walk baseline 23 over 2026-12-26 to 2027-01-09 (ratio 0.286) (and 3 more)",
+    "previous: CD-IT-23: median 16 against last week's submission 0 over 2026-11-07 to 2027-01-02 (ratio 4.2) (and 1 more)"
+  ]
+}

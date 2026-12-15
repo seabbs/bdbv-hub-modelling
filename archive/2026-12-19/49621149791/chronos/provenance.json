@@ -1,0 +1,80 @@
+{
+  "attempts": [
+    {
+      "checks": "warn",
+      "fit": "skip",
+      "handled": [
+        "CD-HU-13 left out: 95th centile 1.09e+08 is 5.43e+06 times its bound base 20, over the limit of 100 times"
+      ],
+      "id": "foundation",
+      "kind": "direct",
+      "label": "fine-tuned Chronos-2",
+      "ppc": "skip",
+      "reasons": [],
+      "source": "",
+      "status": "warn",
+      "substituted": {},
+      "validation": "pass",
+      "warnings": [
+        "coverage: left out past their bounds ['CD-HU-13']",
+        "zones: 518 zones; 3836 province sample-weeks differ from the sum of their zones",
+        "bounds: CD-NK-15: 95th centile 100 is 5.01 times the bound base 20",
+        "plausible: CD-NK-01 2027-01-02: 97.5% quantile 86.1 is over 15 times 5.57, the upper limit of the recent maximum 1 (and 1 more)",
+        "baseline: CD-HU: median 21.5 against random walk baseline 102 over 2026-12-26 to 2027-01-09 (ratio 0.249) (and 5 more)",
+        "previous: CD-IT-05: median 0 against last week's submission 8 over 2026-11-07 to 2027-01-02 (ratio 0.385) (and 6 more)"
+      ]
+    }
+  ],
+  "handled": [
+    "CD-HU-13 left out: 95th centile 1.09e+08 is 5.43e+06 times its bound base 20, over the limit of 100 times"
+  ],
+  "kind": "direct",
+  "locations_substituted": {},
+  "produced_by": "fine-tuned Chronos-2",
+  "reason": "The fine-tuned Chronos-2 cleared every check, with warnings.",
+  "run": {
+    "as_of": "2026-12-13",
+    "candidate": "foundation",
+    "checkpoint": {
+      "sha256": {
+        "adapter_config.json": "070aad40f59b01b4254d9af859465f768c17e3f885a0e796d01d7c64c9bd5f83",
+        "adapter_model.safetensors": "277aecf1908d12ff0cbf8f3642dd64b3cfc0f5ae6ec42eb9811583da44129d21"
+      },
+      "tag": "foundation-hub-submission-2026-12-19"
+    },
+    "config": "foundation",
+    "copula_source": {
+      "checkpoint": "foundation-hub-submission-2026-12-19",
+      "fit": {
+        "n_origins": 7,
+        "n_series_pairs": 118541514,
+        "n_step_pairs": 209664,
+        "rho": 0.7205293892905357,
+        "s": 0.21108669382962486,
+        "shrinkage_rho": 0.005143103179382784,
+        "shrinkage_s": 0.006394964998828067
+      },
+      "reference_date": "2026-12-19",
+      "source": "stored",
+      "vintage": "2026-12-13"
+    },
+    "kind": "direct",
+    "label": "fine-tuned Chronos-2",
+    "model": "foundation",
+    "package_version": "0.1.0",
+    "reference_date": "2026-12-19",
+    "sampler": {},
+    "store": null
+  },
+  "selected": "foundation",
+  "shadows": [],
+  "status": "warn",
+  "warnings": [
+    "coverage: left out past their bounds ['CD-HU-13']",
+    "zones: 518 zones; 3836 province sample-weeks differ from the sum of their zones",
+    "bounds: CD-NK-15: 95th centile 100 is 5.01 times the bound base 20",
+    "plausible: CD-NK-01 2027-01-02: 97.5% quantile 86.1 is over 15 times 5.57, the upper limit of the recent maximum 1 (and 1 more)",
+    "baseline: CD-HU: median 21.5 against random walk baseline 102 over 2026-12-26 to 2027-01-09 (ratio 0.249) (and 5 more)",
+    "previous: CD-IT-05: median 0 against last week's submission 8 over 2026-11-07 to 2027-01-02 (ratio 0.385) (and 6 more)"
+  ]
+}

@@ -1,0 +1,16 @@
+{"candidate": "randomwalknowcast", "kind": "randomwalk", "label": "random walk on a nowcast",
+ "store": {
+ "model": "randomwalknowcast",
+ "origin": "2026-12-13",
+ "key": "b3a90836b2eb6ec9",
+ "current_key": "b3a90836b2eb6ec9",
+ "commit": "ae3f26f6ee39c5df1cc29dcd758cad3cd766d95c",
+ "fitted_at": "2026-12-15T01:58:42+00:00",
+ "store_commit": "9f88a921d631f97197e489a3131eddcf35d06bfd0efd702c34d6340244edd209"
+},
+ "checkpoint": null,
+ "copula_source": null,
+ "model": "randomwalknowcast",
+ "config": "randomwalknowcast", "sampler": {},
+ "package_version": "0.1.0",
+ "as_of": "2026-12-13", "reference_date": "2026-12-19"}

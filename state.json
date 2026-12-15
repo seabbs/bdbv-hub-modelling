@@ -267,6 +267,57 @@
       "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/48160510228",
       "status": "submitted",
       "updated": "2026-12-08T21:51:16.519954+00:00"
+    },
+    "2026-12-19": {
+      "as_of": "2026-12-13",
+      "code_commit": "0b784289423ad4e8b675bf233ce1ce42699a8b3a",
+      "data_commit": "1726a0ed8c9577be15d81d3f0bfe35a4da878278",
+      "history": [
+        {
+          "as_of": "2026-12-13",
+          "code_commit": "0b784289423ad4e8b675bf233ce1ce42699a8b3a",
+          "data_commit": "1726a0ed8c9577be15d81d3f0bfe35a4da878278",
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/210",
+          "produced_by": "BVDOutbreakSize-informed renewal model",
+          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/49621149791",
+          "status": "submitted",
+          "updated": "2026-12-15T19:23:05.063513+00:00"
+        }
+      ],
+      "models": {
+        "seabbs-foundation": {
+          "archive": "archive/2026-12-19/49621149791/chronos",
+          "code_commit": "0b784289423ad4e8b675bf233ce1ce42699a8b3a",
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/212",
+          "produced_by": "fine-tuned Chronos-2",
+          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/49621149791",
+          "status": "submitted",
+          "updated": "2026-12-15T19:23:05.461955+00:00"
+        },
+        "seabbs-renewal": {
+          "archive": "archive/2026-12-19/49621149791",
+          "code_commit": "0b784289423ad4e8b675bf233ce1ce42699a8b3a",
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/210",
+          "produced_by": "BVDOutbreakSize-informed renewal model",
+          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/49621149791",
+          "status": "submitted",
+          "updated": "2026-12-15T19:23:05.253650+00:00"
+        },
+        "seabbs-rwnowcast": {
+          "archive": "archive/2026-12-19/49621149791/baseline",
+          "code_commit": "0b784289423ad4e8b675bf233ce1ce42699a8b3a",
+          "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/211",
+          "produced_by": "random walk on a nowcast",
+          "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/49621149791",
+          "status": "submitted",
+          "updated": "2026-12-15T19:23:05.344423+00:00"
+        }
+      },
+      "pr_url": "https://github.com/InsightNet-US/BDBV-Modeling-Hub/pull/210",
+      "produced_by": "BVDOutbreakSize-informed renewal model",
+      "run": "https://github.com/seabbs/bdbv-hub-modelling/actions/runs/49621149791",
+      "status": "submitted",
+      "updated": "2026-12-15T19:23:05.063513+00:00"
     }
   },
   "schema_version": 1

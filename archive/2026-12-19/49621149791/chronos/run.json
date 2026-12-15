@@ -1,0 +1,8 @@
+{"candidate": "foundation", "kind": "direct", "label": "fine-tuned Chronos-2",
+ "store": null,
+ "checkpoint": {"tag": "foundation-hub-submission-2026-12-19", "sha256": {"adapter_config.json": "070aad40f59b01b4254d9af859465f768c17e3f885a0e796d01d7c64c9bd5f83", "adapter_model.safetensors": "277aecf1908d12ff0cbf8f3642dd64b3cfc0f5ae6ec42eb9811583da44129d21"}},
+ "copula_source": {"source": "stored", "checkpoint": "foundation-hub-submission-2026-12-19", "vintage": "2026-12-13", "reference_date": "2026-12-19", "fit": {"rho": 0.7205293892905357, "s": 0.21108669382962486, "shrinkage_rho": 0.005143103179382784, "shrinkage_s": 0.006394964998828067, "n_origins": 7, "n_step_pairs": 209664, "n_series_pairs": 118541514}},
+ "model": "foundation",
+ "config": "foundation", "sampler": {},
+ "package_version": "0.1.0",
+ "as_of": "2026-12-13", "reference_date": "2026-12-19"}
