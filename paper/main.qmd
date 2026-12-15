@@ -273,7 +273,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Checkpoints and monitoring.**
   - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
   - We scored every checkpoint of every model fine-tuned on simulated data, including those with other attention bias setups and without delay information (Sensitivity analyses), on the validation simulations, the German development period, and every Ebola hub release available at the time. These are shown in the Supporting Information (*Checkpoint curve*).
-  - At each checkpoint we monitored whether the 7-day and 3-day rolling sum forecasts agree with the sums of the daily forecasts, and are no rougher than the truth (Supporting Information, *Monitoring fine-tuning*).
+  - At each checkpoint we monitored whether the 7-day and 3-day rolling sum forecasts agree with the sums of the daily forecasts (Supporting Information, *Monitoring fine-tuning*).
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data), as Chronos-2's fine-tuning does when given validation data [@chronos_forecasting].
