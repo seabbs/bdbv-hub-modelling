@@ -9,8 +9,10 @@ vars:
   SNAKEMAKE: uv run --group paper snakemake
   # Every target, tick and run takes the same options (flowlib.variants):
   # VARIANT=<name> runs workflow/variants/<name>.yaml, its runs named
-  # <name>-<run>; RUNS="<run> ..." limits the runs that train.
-  RUN_ENV: '{{if .VARIANT}}VARIANT={{.VARIANT}} {{end}}{{if .RUNS}}RUNS="{{.RUNS}}" {{end}}'
+  # <name>-<run>; RUNS="<run> ..." limits the runs that train;
+  # PARALLEL_RUNS=<n> caps the runs that train at once
+  # (flowlib.compute.parallel_runs).
+  RUN_ENV: '{{if .VARIANT}}VARIANT={{.VARIANT}} {{end}}{{if .RUNS}}RUNS="{{.RUNS}}" {{end}}{{if .PARALLEL_RUNS}}PARALLEL_RUNS={{.PARALLEL_RUNS}} {{end}}'
 
 tasks:
 
@@ -332,9 +334,9 @@ tasks:
 
   hpc-submit:
     dir: ..
-    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default); SHARE=large for two nodes' cores and both GPUs"
+    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default); SHARE=large for two nodes' cores and both GPUs; PARALLEL_RUNS=<n> caps the runs that train at once"
     cmds:
-      - python3 workflow/scripts/hpc.py submit --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --runs "{{.RUNS}}" --share "{{.SHARE}}"
+      - python3 workflow/scripts/hpc.py submit --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --runs "{{.RUNS}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}"
 
 
   hpc-status:

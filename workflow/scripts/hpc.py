@@ -10,9 +10,10 @@ On the laptop (`task workflow:hpc-<command>`):
     hpc.py setup     clone or update the cluster's checkout to this commit,
                      uv sync, fetch the data and Chronos-2, run the doctor
     hpc.py submit [--target T] [--ref R] [--variant V] [--runs "A B"]
-                     [--share S]  update the checkout (REF: a worktree of its
-                     own), then submit (below), with the same options the
-                     local tasks take (flowlib.variants)
+                     [--share S] [--parallel-runs N]  update the checkout
+                     (REF: a worktree of its own), then submit (below),
+                     with the same options the local tasks take
+                     (flowlib.variants)
     hpc.py dashboard copy the dashboards every 5 minutes and serve them here
     hpc.py status    the controllers by variant, the jobs, and each run's
                      variant, commit and newest checkpoint
@@ -197,12 +198,14 @@ def submit(
     ref: str = "",
     variant: str = "",
     runs: str = "",
+    parallel_runs: str = "",
 ) -> int:
     """Bring the cluster to a commit and submit the run (laptop).
 
     This checkout's HEAD in the cluster's checkout, or `ref` in a worktree
     of its own (`worktree_command`). `share` names the run's share of the
-    cluster (`HPC_SHARE`), and `variant` and `runs` are the local tasks'
+    cluster (`HPC_SHARE`), `parallel_runs` the most runs that train at
+    once (`PARALLEL_RUNS`), and `variant` and `runs` are the local tasks'
     VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
     """
     host, path = cluster(localconfig.read())
@@ -212,11 +215,13 @@ def submit(
         if ref
         else update_command(path, url, commit)
     )
-    env = "".join(
-        f"{k}={shlex.quote(v)} "
-        for k, v in (("HPC_SHARE", share), ("VARIANT", variant), ("RUNS", runs))
-        if v
+    given = (
+        ("HPC_SHARE", share),
+        ("PARALLEL_RUNS", parallel_runs),
+        ("VARIANT", variant),
+        ("RUNS", runs),
     )
+    env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
     command = (
         f"{ready} && {env}"
         f"python3 workflow/scripts/hpc.py login-submit {shlex.quote(target)}"
@@ -472,7 +477,7 @@ def _remote(command_of_root: str | None, command: str = "") -> int:
 
 def _options(rest: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="hpc.py")
-    for name in ("target", "ref", "variant", "runs", "share"):
+    for name in ("target", "ref", "variant", "runs", "share", "parallel-runs"):
         p.add_argument(f"--{name}", default="")
     return p.parse_args(rest)
 
@@ -486,7 +491,14 @@ def main(argv: list[str] | None = None) -> int:
         return setup()
     if what == "submit":
         o = _options(rest)
-        return submit(o.target or "finetune", o.share, o.ref, o.variant, o.runs)
+        return submit(
+            o.target or "finetune",
+            o.share,
+            o.ref,
+            o.variant,
+            o.runs,
+            o.parallel_runs,
+        )
     if what == "runs":
         print(runs_summary(localconfig.read()["ROOT"]))
         return 0

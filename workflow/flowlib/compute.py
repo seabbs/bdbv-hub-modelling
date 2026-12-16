@@ -38,8 +38,9 @@ The coordinator's rsync must be GNU rsync 3.1 or later
 
 Freed cores go to the waiting job of highest priority, in one order:
 
-1. the trainers (`TRAIN_PRIORITY`, `Training.trainer_priority`; runs
-   in turn, `Training.run_before`), so a GPU never waits, then the
+1. the trainers (`TRAIN_PRIORITY`, `Training.trainer_priority`;
+   `parallel_runs` at once, the rest waiting their turn,
+   `Training.run_before`), so a GPU never waits, then the
    quick hand-offs that unblock other work (`HANDOFF_PRIORITY`): the
    copies of the batches it reads into the run, and a checkpoint's
    verification and release, which its BDBV check needs;
@@ -651,6 +652,29 @@ def trainer_gpus(
     return machine.gpu_slots(cfg)
 
 
+def parallel_runs(
+    cfg: Mapping[str, str], checkout: str | Path = localconfig.ROOT
+) -> int:
+    """Return how many runs train at once, a GPU each.
+
+    The trainers' GPUs: on Slurm the share's less those kept for scoring
+    (`slurm_gpus`), elsewhere `trainer_gpus`. `PARALLEL_RUNS` caps them
+    (1: the runs train one after another). Raises `ValueError` for a
+    `PARALLEL_RUNS` that is not a count of at least one.
+    """
+    if (cfg.get("COMPUTE") or "single") == "slurm":
+        gpus, kept = slurm_gpus(cfg)
+        free = gpus - kept
+    else:
+        free = trainer_gpus(cfg, checkout)
+    given = cfg.get("PARALLEL_RUNS") or ""
+    if not given:
+        return free
+    if not given.isdigit() or int(given) < 1:
+        raise ValueError(f"PARALLEL_RUNS={given}: a count of at least 1")
+    return min(int(given), free)
+
+
 def args(
     cfg: Mapping[str, str],
     path: str | None = None,
@@ -671,8 +695,8 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     most that many cores (each claims its threads of `cluster_cores`) at
     once, at normal priority unless `SLURM_NICE` sets a `--nice`, and at
     most `SLURM_JOBS` jobs in flight if set (else the profile's). The
-    trainers take at most `train_gpus` GPUs, the share's less those kept
-    for the scoring (`slurm_gpus`). The run's GPU jobs in flight are its
+    trainers take at most `train_gpus` GPUs, one a run that trains at
+    once (`parallel_runs`). The run's GPU jobs in flight are its
     share's GPUs where the scoring runs on the CPU, or `gpu_jobs` where
     each scoring shard queues for a GPU of its own (`slurm_scoring`).
     """
@@ -681,7 +705,6 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     nice = cfg.get("SLURM_NICE")
     jobs = cfg.get("SLURM_JOBS")
     cores, gpus = share(cfg)
-    kept = slurm_gpus(cfg)[1]
     in_flight = gpus if slurm_scoring(cfg) == "cpu" else gpu_jobs(cfg)
     return [
         *(["--jobs", str(int(jobs))] if jobs else []),
@@ -693,7 +716,7 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
         "--resources",
         f"cluster_cores={cores}",
         f"gpu={in_flight}",
-        f"train_gpus={gpus - kept}",
+        f"train_gpus={parallel_runs(cfg)}",
         *(["--slurm-partition-config", partitions] if partitions else []),
     ]
 
@@ -847,9 +870,9 @@ def share(cfg: Mapping[str, str]) -> tuple[int, int]:
     """Return the cores and GPUs a Slurm run's jobs hold at once.
 
     `HPC_SHARE` normal (the default): one CPU node's cores (`node_cores`)
-    and one GPU, so runs train one after another; large: two nodes' cores
-    and two GPUs, one kept for scoring (`slurm_gpus`). `MAX_CORES` and
-    `MAX_GPUS` set them outright.
+    and one GPU, so runs train one after another (`parallel_runs`);
+    large: two nodes' cores and two GPUs, one kept for scoring
+    (`slurm_gpus`). `MAX_CORES` and `MAX_GPUS` set them outright.
     """
     name = cfg.get("HPC_SHARE") or "normal"
     if name not in SHARES:
