@@ -1,9 +1,9 @@
 # Paper
 
-The manuscript and supporting information for the paper on fine-tuning Chronos-2 on simulated outbreaks for nowcasting.
+The manuscript and supporting information for the paper on fine-tuning Chronos-3 on simulated outbreaks for nowcasting, with Chronos-2 as a comparison.
 One Snakemake workflow runs its evaluation, from each study's data to the figures, tables and numbers the paper quotes, and then renders the paper.
 
-In this project the paper reports the fine-tuned Chronos-2 model (`nowcastfoundation`) against the baselines (`nowcastbaselines`) on held-out simulations, the German benchmark (`nowcastgermany`) and the BDBV outbreak (`nowcastbdbv`).
+In this project the paper reports the fine-tuned Chronos-3 base model (`nowcastfoundation`), with fine-tuned Chronos-2 and Chronos-3 tiny and mini in the supporting information, against the baselines (`nowcastbaselines`) on held-out simulations, the German benchmark (`nowcastgermany`) and the BDBV outbreak (`nowcastbdbv`).
 Its rules are a module of the [workflow](../workflow/README.md), and the Site workflow renders it into the docs site at `/paper/`.
 Its code layout is the last section below.
 

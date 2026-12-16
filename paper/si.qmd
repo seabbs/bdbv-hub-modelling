@@ -375,6 +375,7 @@ where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{o
 - These are the defaults of Chronos-2's fine-tuning (`Chronos2Pipeline.fit`) and of AutoGluon [@chronos_forecasting; @autogluon], and we use them for Chronos-3 too.
 - We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in Chronos-3 base, 4 in tiny, 6 in mini and 12 in Chronos-2, and to the output layer.
 - In Chronos-3 the aggregation head and the text input stay frozen.
+- Chronos-3's released configuration has no dropout, where Chronos-2's has a rate of 0.1, so Chronos-3 fine-tunes without dropout, as released [@chronos3].
 - $B$ starts at zero, so $W' = W$ at the start.
 
 #### Loss

@@ -252,6 +252,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - We fine-tuned Chronos-3 on the simulated data on one machine with LoRA, using PEFT (@fig-design A).
   - Chronos-3 ships no fine-tuning recipe, so we used the recipe of Chronos-2's fine-tuning, with the rank, adapted layers and learning rates we use for Chronos-2 (Supporting Information, *LoRA*; *Learning rates*) [@chronos_forecasting].
   - LoRA adapts the time and group attention of every layer and the output layer, and the aggregation head is frozen.
+  - Chronos-3 is released with no dropout, where Chronos-2 has a dropout rate of 0.1, so it fine-tunes without dropout [@chronos3].
   - LoRA trains a small update to about 1% of the model's weights (@fig-pipeline D; Supporting Information, *LoRA*).
   - Key references: [@Ansari2025; @Hu2021; @Das2024b].
 
@@ -824,6 +825,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - The BDBV hub imputes missing onset dates from reporting delays, which can over-smooth its data (Methods, Data) [@bdbv_modeling_hub_2026].
     Smoothed release histories mismatch the epinowcast reporting structure our simulations assume, which may disadvantage the fine-tuned model.
   - Few real data sets have full release histories, which limits fine-tuning on real data.
+  - We did not use Chronos-3's text input.
+    Series metadata, such as a series' delay, age group or state, could be given to it as text, which we have not tested [@chronos3].
   - We simulate and fine-tune on counts only.
     Other common nowcasting targets are proportions, such as influenza-like illness as a share of visits, variant or sequence proportions, and wastewater samples [@Bracher2026; @macarthur_collaborative_2026; @johnsonBayesianGenerative2026].
   - Key references: [@Kalahasti2026; @Meyer2025].
