@@ -12,15 +12,16 @@ The panels are:
 - A, the five layers of the simulations (`nowcastfoundation.simulator`),
   one icon each;
 - B, the model inputs (`nowcastfoundation.forecaster.layout_block`):
-  each place's group, its target and its lag series, the lag series
+  each place's target and lag series in one block, the lag series
   reported so far entering as known-future covariates, and a map of the
   places, each in its own colour as in C;
-- C, the hierarchy in Chronos-3's group mask
+- C, the attention biases in Chronos-3's group mask
   (`nowcastfoundation.chronos3.group_attention`) on a map of the places
-  and in the group-attention grid: open within a place, a learned value
+  and in the group-attention grid: every series of the block attends to
+  every other, with a learned bias between rows of one place (delays),
   from a child to its parent (up) and from a parent to its child
-  (down), and blocked between other places, added to the query by key
-  scores before the softmax;
+  (down), and zero for other pairs, added to the query by key scores
+  before the softmax;
 - D, a training block cut from a simulated release history
   (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
   with the LoRA adapters (`nowcastfoundation.chronos3.finetune`), and
@@ -63,8 +64,8 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The group mask's colours: a place's own rows (open), and a place and
-# its parent (up) or its children (down).
+# The attention biases' colours: rows of one place (delays), and a
+# place and its parent (up) or its children (down).
 SLOTS = ("#6f42c1",)
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
@@ -469,7 +470,7 @@ def _block(
 
 
 def panel_b(g: Svg, oy: float) -> float:
-    """Draw panel B, each place's group of series."""
+    """Draw panel B, each place's series in one block."""
     g.label(0, oy + 9, "B", "Model inputs")
     # Days 1 to 10, the latest release on day 8 and a maximum delay of
     # three days, so the last complete day is day 5.
@@ -574,10 +575,10 @@ def panel_b(g: Svg, oy: float) -> float:
 
 # The group mask's entries (panel C), each with its colour.
 RELATIONS = (
-    ("own", "same place", SLOTS[0]),
+    ("delays", "delays (same place)", SLOTS[0]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
-    ("none", "blocked", CELL),
+    ("none", "0 (other pairs)", CELL),
 )
 
 
@@ -589,14 +590,15 @@ and two lag series."""
 def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
     """Return the mask entry of a query row and key column of the toy block.
 
-    Places A and B are children of the country C. A place's rows read
-    each other, as in upstream's group mask; a child reads its parent
-    (up) and a parent its children (down) through a learned value; rows
-    of other places are blocked (`chronos3.group_attention.reach`).
+    Places A and B are children of the country C. Every row reads every
+    other, as in upstream's group mask over the block. Two rows of one
+    place add the delays bias, a child reading its parent the up bias
+    and a parent reading its child the down bias; every other pair,
+    a row and itself included, adds zero.
     """
-    (p, _), (q, _) = row, col
+    (p, i), (q, j) = row, col
     if p == q:
-        return "own"
+        return "delays" if i != j else "none"
     if q == "C":
         return "up"
     if p == "C":
@@ -668,15 +670,15 @@ def _biases(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
 
 
 def panel_c(g: Svg, oy: float) -> float:
-    """Draw panel C, the hierarchy in the group mask.
+    """Draw panel C, the attention biases in the group mask.
 
-    A map of the places, the grid of mask entries between series at one
+    A map of the places, the grid of biases between series at one
     step, and what the mask changes: it is added to the query by key
     scores before the softmax (`nowcastfoundation.chronos3.group_attention`).
     Chronos-3's attention scores are not scaled by the head size, so
     there is no square root in the formula.
     """
-    g.label(0, oy + 9, "C", "Hierarchy in the group mask")
+    g.label(0, oy + 9, "C", "Attention biases")
     top = oy + 20
     # The map: country C over places A and B, with the up and down
     # relations between them as arrows in the grid's colours.
@@ -800,7 +802,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(
         xc,
         fy + 24,
-        ["one up and one down", "value per layer"],
+        ["one value of each per layer", "\u2212\u221e only between blocks"],
         size=SMALL - 1,
         anchor="middle",
         fill=MUTED,
@@ -815,8 +817,8 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
     group attention and a feed-forward block (`Chronos3EncoderBlock`).
     LoRA adapts the query, key, value and output weights of both
     attentions and the output layer (`finetune.stream.LORA_TARGETS`);
-    the learned up and down values of the group mask (C) train beside
-    the adapters.
+    the learned delays, up and down biases of the group mask (C) train
+    beside the adapters.
     """
     h, gap, tab = 10.5, 2.5, 7.0
     names = (
@@ -863,7 +865,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
                 rx=1.5,
             )
         if biased:
-            keys = ("up", "down")
+            keys = ("delays", "up", "down")
             for k, key in enumerate(keys):
                 c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
                 g.rect(

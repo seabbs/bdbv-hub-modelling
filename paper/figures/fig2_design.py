@@ -11,9 +11,9 @@ The panels are:
 
 - A, what we fine-tune Chronos-3 on: a tree from pretrained Chronos-3
   to zero-shot use and to LoRA fine-tunes on simulated or real data.
-  The fine-tune on simulated data leads to its settings, the hierarchy
-  in the group mask (the fine-tuned model), the tiny and mini sizes and,
-  framed as the ablation, no hierarchy. Each fine-tuned model carries a
+  The fine-tune on simulated data leads to its settings, the attention
+  biases (the fine-tuned model), the tiny and mini sizes and, framed as
+  the ablation, no attention biases. Each fine-tuned model carries a
   small input block glyph;
 - B, our baselines: the random walk nowcast and the three renewal
   models, framed together;
@@ -130,9 +130,9 @@ def realdata_train_end() -> str:
     return (first_validation - dt.timedelta(days=1)).isoformat()
 
 
-ALL_BIASES = ("place", "parent")
-"""A glyph's bars: one group per place (`place`) and the hierarchy
-between places (`parent`)."""
+ALL_BIASES = ("delays", "parent")
+"""A glyph's bars: the delays bias within a place (`delays`) and the up
+and down biases between places (`parent`)."""
 
 
 def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
@@ -205,8 +205,8 @@ def mini(
     """Draw a small input block: a target row and, optionally, lag rows.
 
     Cells are shaded as in Figure 1. The bars to the left mark the
-    group mask in Figure 1's colours: one group per place (`place`) and
-    the parent and child values (`parent`). The block starts at `x`
+    attention biases in Figure 1's colours: delays (`delays`) and the
+    up and down biases (`parent`). The block starts at `x`
     plus room for the bars.
     """
     cols = 7
@@ -220,7 +220,7 @@ def mini(
     # Bars at least 7 points tall, centred on the block.
     h = bottom - y
     bh = max(h, 7.0)
-    bars = (("place", SLOTS[0]), ("parent", PARENT_SLOT))
+    bars = (("delays", SLOTS[0]), ("parent", PARENT_SLOT))
     for k, (kind, colour) in enumerate(bars):
         if kind in biases:
             g.rect(x + 3 * k, y + (h - bh) / 2, 2.0, bh, fill=colour, rx=1.0)
@@ -322,12 +322,12 @@ def node(
 # and the renewal models epinowcast's brown, as the port of its model.
 _BLUE = MODEL_STYLES["foundation"][0]
 _BROWN = MODEL_STYLES["epinowcast"][0]
-ZS, FT, SZ, NH, RD, RW, RN = range(7)
+ZS, FT, SZ, NB, RD, RW, RN = range(7)
 COLOURS = {
     ZS: MODEL_STYLES["foundation_zeroshot"][0],
     FT: _BLUE,
     SZ: RUN_SHADES[3],
-    NH: RUN_SHADES[0],
+    NB: RUN_SHADES[0],
     RD: RUN_SHADES[2],
     RW: MODEL_STYLES["randomwalknowcast"][0],
     RN: _BROWN,
@@ -337,9 +337,9 @@ SUBMITTED = (FT, RW, RN)
 # Panel A: the fine-tuned model's settings, the first its main model:
 # id, name, glyph and whether it is the ablation.
 SETTINGS = (
-    (FT, "Hierarchy", (True, ALL_BIASES), False),
+    (FT, "Attention biases", (True, ALL_BIASES), False),
     (SZ, "Tiny and mini", (True, ALL_BIASES), False),
-    (NH, "No hierarchy", (True, ("place",)), True),
+    (NB, "No attention biases", (True, ()), True),
 )
 
 # Panel B: the three renewal models (Supporting Information, Renewal
@@ -420,7 +420,7 @@ USES = {
     ZS: ((CC, ALL), (NC, ALL), (RT, ALL)),
     FT: ((NC, ALL), (RT, ALL)),
     SZ: ((RT, ALL),),
-    NH: ((RT, ALL),),
+    NB: ((RT, ALL),),
     RD: ((RT, ((G, "test"), (E, "after 8 Nov 2026"))),),
     RW: ((RT, ALL),),
     RN: ((RT, ((E, ""),)),),
@@ -429,7 +429,7 @@ USES = {
 
 def width_of(model: int) -> float:
     """Return a model's link width: thin for the SI comparisons."""
-    return 0.9 if model in (SZ, NH) else 1.4
+    return 0.9 if model in (SZ, NB) else 1.4
 
 
 def vlink(
@@ -824,7 +824,7 @@ def build() -> str:
     # One lane in the gutter per model and input. Higher models of panel
     # A take lanes further right and of panel B further left, so no link
     # crosses another's lane on its way in.
-    a_order = [ZS, FT, SZ, NH, RD]
+    a_order = [ZS, FT, SZ, NB, RD]
     keys_a = [(m, inp) for m in a_order for inp, _ in USES[m]]
     keys_b = [(m, inp) for m in (RW, RN) for inp, _ in USES[m]]
     n = len(keys_a) + len(keys_b)
