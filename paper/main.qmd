@@ -168,7 +168,7 @@ Teams without the capacity to set up specialist models could also use them direc
     chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
   - We ran it with the package's defaults where our setting allows, including its symmetric averaging, clipping at zero, rounding of integer series and zero as the history of a series with none observed [@chronos_forecasting].
   - We departed from them in five ways (Supporting Information, *Foundation model*).
-    Each block is one group, as with the package's cross-learning within a block, and different blocks forecast in one pass do not attend to each other.
+    Each block is one group, as with the package's cross-learning within a block, and blocks packed into one training step or forecast pass do not attend to each other.
     We added learned biases to the group mask (Attention biases).
     We fine-tuned it with LoRA (Fine-tuning).
     The fine-tuned models do not upsample short histories, in training or forecasting, while zero-shot Chronos-3 does, as the package's default.

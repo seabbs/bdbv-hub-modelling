@@ -55,7 +55,7 @@ Chronos-3 gives 103 quantiles from 0.1% to 99.9%, with no 2.5% or 97.5% quantile
   - A series with no observed history takes zero as its history.
 - We depart from the defaults in five ways.
   - Each block is one group, with the lag series as known future covariates of their place's count series (Methods, *Model inputs*).
-    Every series of a block reads every other, as under the package's cross-learning, and blocks forecast in one pass do not read each other.
+    Every series of a block reads every other, as under the package's cross-learning, and blocks packed into one training step or forecast pass do not read each other.
   - Learned biases are added to the group mask within a place and between a place and its parent or children (*Attention biases*).
   - We fine-tune it with LoRA in our own trainer, as Chronos-3 ships no fine-tuning (*Fine-tuning*).
   - The fine-tuned models do not upsample histories, in training or forecasting.
@@ -83,7 +83,7 @@ b^{(l)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
 0 & \text{otherwise,}
 \end{cases}
 $$
-and $-\infty$ where row $j$ is not observed or belongs to another block forecast in the same pass.
+and $-\infty$ where row $j$ is not observed or belongs to another block packed into the same training step or forecast pass.
 - $b^{(l)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
 - $b^{(l)}_\text{delays}$, $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
 - They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
