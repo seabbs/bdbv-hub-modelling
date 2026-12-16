@@ -207,8 +207,14 @@ def test_chronos_reads_the_stored_forecast_and_never_forecasts() -> None:
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
     assert "--group chronos" not in runs
     assert "artifact.py fetch output/fit-store\n" in runs + "\n"
-    assert "BDBV_CHRONOS_ROUND=$AS_OF=$tag" in runs
-    assert "finetuned-checkpoint --round" in runs
+    # The checkpoint of the size await-fits chose: the HPC's base
+    # forecast of the round's release, or the small one CI made.
+    (pin,) = [
+        s
+        for s in job["steps"]
+        if s.get("run") == "packages/bdbvsubmission/steps/pin_finetuned.sh"
+    ]
+    assert pin["env"]["SIZE"] == "${{ needs.await-fits.outputs.size }}"
     caches = [
         s for s in job["steps"] if s.get("uses", "").startswith("actions/cache")
     ]
@@ -238,6 +244,23 @@ def test_the_wait_covers_the_fine_tuned_forecast_when_it_is_on() -> None:
     assert "needs.prepare.outputs.chronos == 'true'" in job["if"]
     assert "needs.prepare.outputs.renewal == 'true'" in job["if"]
     runs = "\n".join(str(s.get("run", "")) for s in job["steps"])
-    assert "finetuned-checkpoint --round" in runs
-    assert "BDBV_CHRONOS_ROUND=" in runs
     assert "EXACT_MODELS=" in runs
+    # The size is chosen from the store before the wait, so the wait is
+    # for the forecast the submission reads, and passed to chronos.
+    names = [s.get("run", "") for s in job["steps"]]
+    pin = names.index("packages/bdbvsubmission/steps/pin_finetuned.sh")
+    wait = names.index("packages/bdbvsubmission/steps/await_fits.sh")
+    assert pin < wait
+    assert "artifact.py fetch output/fit-store" in "\n".join(names[:pin])
+    step = job["steps"][pin]
+    assert "SIZE" not in step.get("env", {})
+    assert job["outputs"]["size"] == f"${{{{ steps.{step['id']}.outputs.size }}}}"
+
+
+def test_a_missing_round_release_does_not_stop_chronos() -> None:
+    # With no release of the round the HPC's base forecast is absent, so
+    # chronos falls back to the small checkpoint rather than skip.
+    workflow = ROOT / ".github" / "workflows" / "submit.yml"
+    jobs = yaml.safe_load(workflow.read_text())["jobs"]
+    assert "foundation-release" not in jobs["chronos"]["needs"]
+    assert "foundation-release" not in jobs["chronos"]["if"]

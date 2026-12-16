@@ -219,6 +219,11 @@ def test_ci_forecasts_at_the_one_small_size_setting(name: str) -> None:
     # forecasts at tiny and loads the tiny run's release as "latest".
     from nowcastfoundation.backends import chronos3
 
+    from bdbvhub.store import store
+
     env = _workflow(name)["env"]
     assert env[chronos3.SIZE_ENV] == "tiny"
     assert env[chronos3.SIZE_ENV] in chronos3.SIZES
+    # The small checkpoint a round falls back to without the HPC's base
+    # forecast is the one CI's fit store forecasts with.
+    assert env[chronos3.SIZE_ENV] == store.FALLBACK_SIZE
