@@ -159,6 +159,14 @@ The detached-job helpers in `tools/` use the same switch.
 
 </details>
 
+### Hardware
+
+The main model, Chronos-3 base (`runs.chronos3base`), fine-tunes on an A40 (48 GB) of the LSHTM cluster, as do the Chronos-2 runs.
+Chronos-3 mini and tiny (`runs.chronos3mini`, `runs.chronos3tiny`) fine-tune on an 8 GB card such as archie's RTX 2070, for development and tests.
+Base does not fit an 8 GB card at the recipe's batch.
+Each machine trains its share of `train_runs` with `RUNS`: the end of [`config/local.env.example`](../config/local.env.example) holds the recommended settings for each card.
+The weekly hub forecast runs on either.
+
 ### Where jobs run (`COMPUTE`)
 
 | `COMPUTE` | Jobs run | Profile |

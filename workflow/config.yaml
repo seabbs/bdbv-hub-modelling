@@ -402,6 +402,9 @@ dashboard:
     parentchild: {variant: parent and child only}
     nodelays: {paper_model: foundation_complete}
     realdata: {paper_model: foundation_real}
+    chronos3base: {variant: Chronos-3 base}
+    chronos3mini: {variant: Chronos-3 mini}
+    chronos3tiny: {variant: Chronos-3 tiny}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each
