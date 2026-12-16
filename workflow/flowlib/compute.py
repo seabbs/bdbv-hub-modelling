@@ -118,7 +118,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import forecast, localconfig, machine, monitor
+from flowlib import claims, forecast, localconfig, machine, monitor
 
 SLURM_DEFAULTS = ("mem_mb=2048", "runtime=60")
 """A Slurm job's memory (MB) and runtime (minutes) unless its rule's
@@ -838,16 +838,19 @@ TMPDIR, which the profile's precommand makes and removes and which every
 shard of the job shares. Braces doubled for a rule's `shell:`."""
 
 
-def turn_shell(cfg: Mapping[str, str], command: str) -> str:
+def turn_shell(cfg: Mapping[str, str], command: str, root: str) -> str:
     """Return a scoring shard's `shell:` command, in turn where grouped.
 
     With one GPU job a checkpoint (`grouped_gpu`), the group's Snakemake
     would start every shard its cores allow at once; the lock (`flock`)
-    runs them one at a time on the job's GPU. Else `command` unchanged.
+    runs them one at a time on the job's GPU. A failed group job loses
+    every shard's outputs, so each finished shard is kept under `root`
+    and a retry of the job puts it back rather than running it again
+    (`claims.kept`). Else `command` unchanged.
     """
     if not grouped_gpu(cfg):
         return command
-    return f'( flock 9 && {command} ) 9>"{TURN_LOCK}"'
+    return f'( flock 9; {claims.kept(root, command)} ) 9>"{TURN_LOCK}"'
 
 
 SHARD_RUNTIME = 240

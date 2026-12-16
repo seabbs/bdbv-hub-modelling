@@ -73,8 +73,9 @@ def score_group(key, cpu=False):
 
 def turn_shell(command):
     """A scoring shard rule's `shell:`, its turn on its group job's GPU
-    where grouped (flowlib.compute.turn_shell)."""
-    return compute.turn_shell(LOCAL, command)
+    and kept for a retry of the job where grouped
+    (flowlib.compute.turn_shell)."""
+    return compute.turn_shell(LOCAL, command, ROOT_DIR)
 
 
 def gpu_turn():
@@ -231,6 +232,12 @@ CODE = codestate.resolve(
 if CODE is not None:
     os.environ.update(CODE.env())
     workflow.register_envvars(*codestate.NAMES)
+# The run, named once by the Snakemake that plans the jobs and passed to
+# each: a grouped GPU job's retry puts back only shards kept in this run
+# (flowlib.claims.kept).
+if workflow.is_main_process:
+    os.environ[claims.RUN] = f"{time.time_ns()}-{os.getpid()}"
+workflow.register_envvars(claims.RUN)
 # A Slurm job's own temporary folder goes under SCRATCH (the profile's
 # `precommand`), the local config's or the site's.
 if LOCAL["SCRATCH"]:

@@ -6,10 +6,11 @@ every shard of each zero-shot or baseline reference. The group is one
 Slurm job of one GPU: a local `gpu_turn` resource of 1 puts each shard
 in a layer of its own, so the job asks for the largest shard's memory
 and CPUs and the sum of their runtimes, and a lock runs the shards one
-at a time on its GPU (`compute.turn_shell`). Each shard plans the same
-command as with `SLURM_SCORING=gpu-shards`, where each is a GPU job of
-its own. Simulation batches are held to `SLURM_SIM_JOBS` jobs' worth at
-once by `sim_slots`.
+at a time on its GPU (`compute.turn_shell`). A retry of a failed group
+job puts back the shards that had finished (`claims.kept`). Each shard
+plans the same command as with `SLURM_SCORING=gpu-shards`, where each is
+a GPU job of its own. Simulation batches are held to `SLURM_SIM_JOBS`
+jobs' worth at once by `sim_slots`.
 """
 
 import os
@@ -136,7 +137,7 @@ def test_every_scoring_shard_rule_is_grouped_and_limited():
         for block in re.split(r"\n(?=rule )", f.read_text()):
             m = re.match(r"rule (\w+):", block)
             if m and "**SHARD_LIMIT" in block:
-                assert "group: score_group(" in block, m[1]
+                assert re.search(r"group:\s+score_group\(", block), m[1]
                 assert "**gpu_turn()" in block, m[1]
                 assert "turn_shell(" in block, m[1]
                 found.add(m[1])

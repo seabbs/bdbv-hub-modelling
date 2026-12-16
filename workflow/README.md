@@ -766,6 +766,7 @@ The set-up, each run's commands, the settings and troubleshooting are on the doc
 - The profile is `workflow/profiles/slurm/config.yaml` (threads, runtimes, groups); each rule's memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
 - Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), and each checkpoint is the output of a wait on the controller (`await_segment`), so its scoring is submitted as it lands.
 - `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its shards in turn, and each reference in one GPU job of its own (`flowlib.compute.score_group`); `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
+  A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
 - Simulation batches go 16 to a job, at most `SLURM_SIM_JOBS` jobs at once (8 by default, 128 cores; up to 32 when the cluster is quiet), held by the `sim_slots` resource.
 - The doctor (`task workflow:doctor`, `-- --plan finetune` for the run's footprint) checks the site's partitions and limits before a run.
 

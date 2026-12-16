@@ -389,7 +389,7 @@ def test_a_kept_shard_changed_since_is_not_reused(tmp_path):
 
 
 def test_a_shard_is_kept_under_its_run_inputs_and_command(tmp_path):
-    root, inp, out = _shard(tmp_path)
+    _root, inp, out = _shard(tmp_path)
     key = _key(inp, out)
     assert _key(inp, out) == key
     assert _key(inp, out, run="run-2") != key
