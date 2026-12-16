@@ -207,3 +207,34 @@ def test_frame_features_from_the_cpu_are_the_features(monkeypatch):
     context[1, :30] = torch.nan
     scale = torch.rand(5, 1, generator=gen) + 0.5
     assert torch.equal(patched(context, scale), original(context, scale))
+
+
+def test_chronos2_forecasts_as_it_did(tmp_path, monkeypatch):
+    # A checkpoint trained before the backend was a setting loads onto
+    # Chronos-2, a pass is sized as it was, and every model registered
+    # before is registered still.
+    from nowcastfoundation import memory
+    from nowcastfoundation.backends import chronos2
+    from nowcastutils.base import list_models
+
+    (tmp_path / "settings.json").write_text(json.dumps({"hash": "abc"}))
+    assert forecaster.adapter_backend(tmp_path) == b3.CHRONOS2
+    monkeypatch.setattr(chronos2, "device_memory", lambda: (2**34, 2**35))
+    monkeypatch.setattr(chronos2, "inference_precision", lambda _: "bf16")
+    monkeypatch.delenv("CHRONOS_BATCH", raising=False)
+    assert chronos2.pass_budget("cuda") == chronos2.pass_budget(
+        "cuda", "chronos2"
+    )
+    card = 48 * 2**30
+    assert memory.forecast_budget(card, card) == memory.forecast_budget(
+        card, card, backend="chronos2"
+    )
+    before = {
+        "foundation",
+        "foundation_baselinenowcast",
+        "foundation_complete",
+        "foundation_zeroshot",
+        "foundation_zeroshot_baselinenowcast",
+        "foundation_zeroshot_complete",
+    }
+    assert before <= {s.name for s in list_models()}
