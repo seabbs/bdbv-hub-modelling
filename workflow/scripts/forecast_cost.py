@@ -181,13 +181,18 @@ def validation(path: Path, device: str, size: str, n: int) -> None:
         )
 
 
+def pinball(q: Any, y: Any, tau: Any) -> Any:
+    """Return twice the quantile loss of quantiles `q` at levels `tau`."""
+    return 2 * (q - y) * ((y <= q) - tau)
+
+
 def count_losses(model: Any, blocks: list[Any]) -> dict[str, float]:
     r"""Return the quantile loss of `blocks`' forecasts in count units.
 
     The loss `validation_parts` reports is in each row's scaled units,
     which differ between scaling modes; this one is on the counts, and on
     log(1 + counts), so modes compare. Each is the mean over target steps
-    with a truth of $2 |y - q_\tau| (1\{y \le q_\tau\} - \tau)$, averaged
+    with a truth of $2 (q_\tau - y) (1\{y \le q_\tau\} - \tau)$, averaged
     over the model's levels.
     """
     from nowcastfoundation.finetune import evaluate
@@ -201,7 +206,7 @@ def count_losses(model: Any, blocks: list[Any]) -> dict[str, float]:
         keep = np.broadcast_to(np.isfinite(y), raw.shape)
         for name, f in (("counts", lambda x: x), ("log_counts", np.log1p)):
             q, t = f(np.maximum(raw, 0)), f(np.maximum(np.nan_to_num(y), 0))
-            loss = 2 * np.abs(t - q) * ((t <= q) - tau)
+            loss = pinball(q, t, tau)
             sums[name] += float(loss[keep].sum()) / len(levels)
         n += int(np.isfinite(target).sum())
     return {k: v / max(n, 1) for k, v in sums.items()} | {"steps": n}
