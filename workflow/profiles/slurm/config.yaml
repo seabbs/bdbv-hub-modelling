@@ -17,13 +17,12 @@ max-status-checks-per-second: 1
 # The controller runs one local rule (bookkeeping, a release) at a time.
 local-cores: 1
 # The small CPU jobs go together, fewer and longer: 16 simulation
-# batches in one job, and 4 scoring shards. The run's share of the
-# cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
+# batches in one job. Each scoring shard is a GPU job of its own; with
+# SLURM_SCORING=cpu they run on the CPU nodes, 4 to a job (the rules'
+# `score` group, SCORE_GROUP in rules/common.smk). The run's share of
+# the cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
 groups:
   - simulate_batch=sims
-  - score_germany_shard=score
-  - score_run_germany_shard=score
-  - ebola_run_forecast_shard=score
 group-components:
   - sims=16
   - score=4
@@ -53,6 +52,7 @@ latency-wait: 120
 set-threads:
   - simulate_batch=1
   - train_segment=8
+  - train_run=8
 set-resources:
   # Memory is not set here: each rule asks for its last peak, and on a
   # cluster at least its measured peak (flowlib.memory.cluster_mb).
@@ -63,6 +63,10 @@ set-resources:
   - sim_qc:runtime=30
   # A segment trained in 73 minutes on archie (n100).
   - train_segment:runtime=360
+  # A run's trainer (SLURM_TRAINER=run) holds its GPU for the GPU
+  # partitions' 3-day limit, and ends a part before it at a checkpoint
+  # (flowlib.trainrun); the next part resumes.
+  - train_run:runtime=4320
   - train_real:runtime=360
   - real_training_blocks:runtime=120
   - realdata_blocks_germany:runtime=120

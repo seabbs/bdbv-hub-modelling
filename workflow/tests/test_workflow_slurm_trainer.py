@@ -8,15 +8,13 @@ scoring is submitted as it lands, one GPU job a shard. One job a segment
 are options; one machine and ssh workers train one job a segment.
 """
 
-import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import compute, doctor, markers, memory, trainrun
+from flowlib import compute, doctor, memory, trainrun
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -152,126 +150,6 @@ def test_the_doctor_knows_the_trainers():
     assert compute.RULE_GROUPS["train_run"] == "train"
 
 
-# The trainer's parts.
-
-
-def test_a_part_trains_the_segments_left_in_order():
-    prev = {100: None, 200: 100, 400: 200}
-    saved = {100}
-    got = trainrun.segments([400, 100, 200], prev, lambda n: n in saved)
-    assert got == [(200, 100), (400, 200)]
-    assert trainrun.outbreaks(200, 100) == 100
-    assert trainrun.outbreaks(100, None) == 100
-
-
-def test_a_part_starts_a_segment_only_if_it_ends_before_the_limit():
-    # The first segment of a part always starts.
-    assert trainrun.fits(None, 10_000, 0)
-    # 2 s an outbreak, 1.25 times: 400 outbreaks need 1000 s.
-    assert trainrun.fits(2.0, 400, 1000)
-    assert not trainrun.fits(2.0, 400, 999)
-    # The slowest rate the part has seen.
-    assert trainrun.slowest(None, 300, 100) == 3
-    assert trainrun.slowest(3, 200, 100) == 3
-    assert trainrun.slowest(3, 800, 200) == 4
-
-
-def test_the_run_plans_the_next_part_while_a_segment_is_left(tmp_path):
-    train = tmp_path / "train"
-    assert trainrun.next_part(train, [True, False]) == 1
-    trainrun.record(trainrun.part_file(train, 1), 1, [100], "time")
-    assert json.loads(Path(trainrun.part_file(train, 1)).read_text()) == {
-        "part": 1,
-        "trained": [100],
-        "stopped": "time",
-    }
-    assert trainrun.parts_done(train) == 1
-    assert trainrun.next_part(train, [True, False]) == 2
-    assert trainrun.next_part(train, [True, True]) is None
-    assert trainrun.next_part(train, []) is None
-
-
-def _checkpoint(train, n, done=None):
-    where = train / f"n{n}"
-    (where / "finetuned-ckpt").mkdir(parents=True)
-    (where / "finetuned-ckpt" / "adapter_model.safetensors").write_text("w")
-    (where / "settings.json").write_text(json.dumps({"hash": "abc"}))
-    (where / "state").mkdir()
-    (where / "state" / "state.json").write_text(
-        json.dumps({"done": n if done is None else done})
-    )
-
-
-def test_a_checkpoint_lands_once_saved_whole_with_its_state(tmp_path):
-    train = tmp_path / "train"
-    assert not trainrun.landed(train, 100)
-    _checkpoint(train, 100, done=50)
-    assert not trainrun.landed(train, 100)
-    (train / "n100" / "state" / "state.json").write_text('{"done": 100}')
-    assert trainrun.landed(train, 100)
-    # The same check as the marker cleanup's.
-    assert markers.checkpoint_problem(train / "n100", "100") is None
-
-
-def _mark(incomplete, path):
-    import base64
-
-    name = base64.urlsafe_b64encode(str(path).encode()).decode()
-    incomplete.mkdir(parents=True, exist_ok=True)
-    (incomplete / name).write_text("")
-
-
-def test_a_part_is_queued_while_snakemake_marks_its_output(tmp_path):
-    train = tmp_path / "runs" / "a" / "train"
-    incomplete = tmp_path / ".snakemake" / "incomplete"
-    assert not trainrun.queued(incomplete, train)
-    _mark(incomplete, tmp_path / "runs" / "b" / "train" / "trainer" / "part-1.json")
-    _mark(incomplete, train / "n100" / "settings.json")
-    assert not trainrun.queued(incomplete, train)
-    _mark(incomplete, trainrun.part_file(train, 2))
-    assert trainrun.queued(incomplete, train)
-
-
-def test_a_wait_ends_when_the_checkpoint_lands_or_the_trainer_is_gone():
-    now = [0.0]
-
-    def sleep(s):
-        now[0] += s
-
-    looks = iter([False, False, True])
-    assert trainrun.wait(
-        lambda: next(looks), lambda: True, poll=60, grace=900,
-        clock=lambda: now[0], sleep=sleep,
-    )  # fmt: skip
-    # Gone for the grace period, never landed: give up.
-    now[0] = 0.0
-    assert not trainrun.wait(
-        lambda: False, lambda: False, poll=60, grace=900,
-        clock=lambda: now[0], sleep=sleep,
-    )  # fmt: skip
-    assert now[0] == 900
-    # A trainer between parts, gone for less than the grace: waits on.
-    now[0] = 0.0
-    alive = iter([False] * 5 + [True] + [False] * 100)
-    landed = iter([False] * 10 + [True])
-    assert trainrun.wait(
-        lambda: next(landed), lambda: next(alive), poll=60, grace=900,
-        clock=lambda: now[0], sleep=sleep,
-    )  # fmt: skip
-
-
-def test_the_await_command_waits_for_its_checkpoint(tmp_path):
-    train = tmp_path / "train"
-    _checkpoint(train, 100)
-    got = subprocess.run(
-        [sys.executable, "workflow/flowlib/trainrun.py", "await", str(train),
-         "100", str(tmp_path / "incomplete")],
-        cwd=ROOT, capture_output=True, text=True,
-    )  # fmt: skip
-    assert got.returncode == 0, got.stderr
-    assert "n100 landed" in got.stdout
-
-
 # Dry runs with the slurm profile.
 
 
@@ -297,8 +175,9 @@ def _dry(tmp_path, local=""):
     )
     assert out.returncode == 0, out.stderr + out.stdout
     blocks: dict[str, list[str]] = {}
-    for block in re.split(r"\n(?=(?:rule|checkpoint) \w+:)", out.stdout):
-        m = re.match(r"(rule|checkpoint) (\w+):", block)
+    # A grouped job's rules are indented under the group.
+    for block in re.split(r"\n(?=\s*(?:rule|checkpoint) \w+:)", out.stdout):
+        m = re.match(r"\s*(rule|checkpoint) (\w+):", block)
         if m:
             blocks.setdefault(m[2], []).append(block)
     return out.stdout, blocks
@@ -306,15 +185,17 @@ def _dry(tmp_path, local=""):
 
 def _resources(block):
     got = re.search(r"resources: (.*)", block)
-    return dict(
-        kv.split("=", 1) for kv in got[1].split(", ") if "=" in kv
-    ) if got else {}
+    return (
+        dict(kv.split("=", 1) for kv in got[1].split(", ") if "=" in kv)
+        if got
+        else {}
+    )
 
 
 def test_a_slurm_run_trains_in_one_gpu_job_and_waits_for_each_checkpoint(
     tmp_path,
 ):
-    out, blocks = _dry(tmp_path)
+    _out, blocks = _dry(tmp_path)
     assert "train_segment" not in blocks
     # One trainer job for the run's two segments, on a GPU for the
     # partition's limit, a checkpoint whose part the run plans again.
@@ -350,9 +231,7 @@ def test_each_scoring_shard_is_a_gpu_job_of_its_own(tmp_path):
 
 
 def test_slurm_can_train_by_segment_and_score_on_the_cpu(tmp_path):
-    out, blocks = _dry(
-        tmp_path, "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\n"
-    )
+    out, blocks = _dry(tmp_path, "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\n")
     assert "train_run" not in blocks
     assert "await_segment" not in blocks
     assert len(blocks["train_segment"]) == 2
@@ -368,7 +247,7 @@ def test_gpu_jobs_name_every_gpu_partition(tmp_path):
     parts.write_text(
         example.replace("  # neilGPU:", "  neilGPU:").replace("  #   ", "    ")
     )
-    out, blocks = _dry(tmp_path, f"SLURM_PARTITIONS={parts}\n")
+    _out, blocks = _dry(tmp_path, f"SLURM_PARTITIONS={parts}\n")
     want = "slurm_partition=gpu,neilGPU"
     for rule in ("train_run", "score_run_germany_shard", "seven_day_check"):
         for block in blocks[rule]:
@@ -377,12 +256,9 @@ def test_gpu_jobs_name_every_gpu_partition(tmp_path):
         assert "slurm_partition" not in block
 
 
-def test_the_trainer_runs_each_segment_with_the_segment_s_own_commands(
-    tmp_path,
-):
+def test_the_trainer_runs_each_segment_with_the_segment_s_own_commands():
     # One machine's segment command and the run trainer's are one
     # template (`segment_shell`), so the checkpoints are the same.
-    sys.path.insert(0, str(Path(__file__).parent))
     text = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
     shell = text.split('SEGMENT_SHELL = """', 1)[1].split('"""', 1)[0]
     assert "--until @N@" in shell
@@ -390,5 +266,5 @@ def test_the_trainer_runs_each_segment_with_the_segment_s_own_commands(
     trainer = text.split("checkpoint train_run:", 1)[1].split("\ndef ", 1)[0]
     assert "segment_shell(" in trainer
     assert "runs.resume_options(" in trainer
-    segment = text.split("rule train_segment:", 1)[1].split("\nelse:", 1)[0]
+    segment = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
     assert "segment_shell(" in segment

@@ -70,11 +70,18 @@ DEFAULTS = (
     # The most Slurm jobs a run holds queued or running at once (empty:
     # the slurm profile's `jobs`, 32), below the site's per-user limits.
     ("SLURM_JOBS", ""),
-    # The run's GPUs kept for checkpoint scoring, whole, beside its
-    # trainers (flowlib.compute.slurm_gpus; empty: one with two or more
-    # GPUs, HPC_SHARE=large, else none, and scoring runs on the CPU
-    # while a run trains).
+    # The run's GPUs kept from its trainers, for checkpoint scoring
+    # (flowlib.compute.slurm_gpus; empty: one with two or more GPUs,
+    # HPC_SHARE=large, else none).
     ("SLURM_SCORE_GPUS", ""),
+    # How a Slurm run trains (flowlib.compute.slurm_trainer): run, one
+    # job a run holding its GPU for every segment, or segment, one job a
+    # segment (empty: run).
+    ("SLURM_TRAINER", ""),
+    # Where a Slurm run scores (flowlib.compute.slurm_scoring): gpu, each
+    # scoring shard a GPU job of its own, or cpu, the CPU nodes while a
+    # run trains, 4 shards a job (empty: gpu).
+    ("SLURM_SCORING", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.

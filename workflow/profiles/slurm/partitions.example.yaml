@@ -3,23 +3,42 @@
 # in config/local.env to the copy. The plugin
 # (snakemake-executor-plugin-slurm, `--slurm-partition-config`) sends
 # each job to the partition that fits it best: a job taking `gpu` (the
-# trainer, and forecasting jobs with forecast.device cuda) only to one
-# with max_gpu; a CPU job prefers one without, so the GPU node's cores
-# stay the trainers'. Limits: max_runtime (minutes), max_mem_mb,
-# max_threads, max_gpu (GPUs per job), and more in the plugin's
-# documentation.
+# trainer, and each scoring shard with SLURM_SCORING=gpu) only to one
+# with max_gpu; a CPU job prefers one without, so the GPU nodes' cores
+# stay the GPU jobs'. With two or more GPU partitions here, a GPU job is
+# submitted to all of them at once (`-p gpu,neilGPU`), and starts on
+# whichever frees a GPU first (flowlib.compute.gpu_partitions). Limits:
+# max_runtime (minutes), max_mem_mb, max_threads, max_gpu (GPUs per job),
+# and more in the plugin's documentation.
 #
-# As the LSHTM cluster has them: 14 CPU nodes of 20 to 64 cores and
-# 320 GB to 1 TB, and one GPU node with two NVIDIA A40s (48 GB): with
-# HPC_SHARE=large one trains and one scores. The CPU limits are the
-# smallest node's memory, so any job fits any node.
+# As the LSHTM cluster has them: CPU nodes of 32 to 192 cores and
+# 512 GB to 1 TB in `normal`, which holds every CPU node, and in `amd`
+# and `intel`, which split them (17.5 days); and two GPU nodes with two
+# NVIDIA A40s (48 GB) each, `gpu` (c21) and `neilGPU` (ng1), 3 days. A
+# CPU job takes the partition with the tightest limits that fit it,
+# `normal`; `amd` and `intel` take one too large for it. A partition's
+# memory is at most its smallest node's, so any job fits any of its
+# nodes. Uncomment neilGPU once your account may use it.
 partitions:
   normal:
     max_runtime: 25200
     max_mem_mb: 320000
+    max_threads: 64
+  amd:
+    max_runtime: 25200
+    max_mem_mb: 750000
+    max_threads: 64
+  intel:
+    max_runtime: 25200
+    max_mem_mb: 500000
     max_threads: 64
   gpu:
     max_runtime: 4320
     max_mem_mb: 500000
     max_threads: 32
     max_gpu: 2
+  # neilGPU:
+  #   max_runtime: 4320
+  #   max_mem_mb: 500000
+  #   max_threads: 32
+  #   max_gpu: 2
