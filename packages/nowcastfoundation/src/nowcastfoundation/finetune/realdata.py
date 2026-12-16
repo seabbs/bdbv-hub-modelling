@@ -161,7 +161,6 @@ def pass_plans(
             sizes,
             batch_size,
             np.random.default_rng([seed, p]),
-            ft.MAX_SERIES,
         )
         for p in range(passes)
     ]

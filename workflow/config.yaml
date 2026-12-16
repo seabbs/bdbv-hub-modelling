@@ -88,11 +88,12 @@ finetune:
   subset_seed: 1
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
-  # Series a training step packs blocks up to; part of the recipe and
-  # the settings hash. A step's group attention runs over all its series,
-  # so a larger batch adds work between blocks that the mask discards and
-  # trains fewer series a second. A run resumes only with the batch,
-  # rates, block limit and precision its state was saved with.
+  # Most series of a training step of several blocks: blocks share a
+  # step only while together they hold at most this, so a larger block
+  # is a step on its own. A step's group attention runs over all its
+  # series, so packing adds work between blocks that the mask discards.
+  # Part of the recipe and the settings hash. A run resumes only with
+  # the batch, rates, block limit and precision its state was saved with.
   batch_size: 256
   # Series above which a training step recomputes its group attention
   # layers in backward, and off CUDA its whole encoder blocks (on CUDA

@@ -1300,26 +1300,22 @@ def plan_batches(
     sizes: np.ndarray,
     batch_size: int,
     rng: np.random.Generator,
-    most: int | None = None,
 ) -> list[list[int]]:
     """Return batches of block indices that use every block once.
 
     Blocks are shuffled and packed in that order into batches of one size
-    class until a batch holds `batch_size` series, so batches of small
-    blocks pack tightly and a large block is a batch on its own. No batch
-    of several blocks holds more than `most` series (the trainer passes
-    `MAX_SERIES`). The batches are then shuffled.
+    class while together they hold at most `batch_size` series, so a
+    block of `batch_size` series or more is a batch on its own. A step's
+    group attention runs over all its series, so blocks packed together
+    cost the work between them, which the mask discards: only small
+    blocks share a step. The batches are then shuffled.
     """
     filling: dict[int, list[int]] = {}
     held: dict[int, int] = {}
     batches = []
     for i in rng.permutation(len(sizes)):
         c = size_class(int(sizes[i]))
-        if (
-            most is not None
-            and filling.get(c)
-            and (held[c] + int(sizes[i]) > most)
-        ):
+        if filling.get(c) and held[c] + int(sizes[i]) > batch_size:
             batches.append(filling.pop(c))
             held[c] = 0
         filling.setdefault(c, []).append(int(i))
@@ -1336,7 +1332,6 @@ def plan_by_length(
     sizes: np.ndarray,
     batch_size: int,
     rng: np.random.Generator,
-    most: int | None = None,
 ) -> list[tuple[int, list[int]]]:
     """Return batches of blocks that share a prediction length.
 
@@ -1347,7 +1342,7 @@ def plan_by_length(
     plan = []
     for length in sorted(set(lengths.tolist())):
         idx = np.flatnonzero(lengths == length)
-        for batch in plan_batches(sizes[idx], batch_size, rng, most):
+        for batch in plan_batches(sizes[idx], batch_size, rng):
             plan.append((int(length), [int(idx[i]) for i in batch]))
     return [plan[j] for j in rng.permutation(len(plan))]
 

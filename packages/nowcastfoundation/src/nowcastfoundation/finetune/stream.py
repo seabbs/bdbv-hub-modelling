@@ -2967,7 +2967,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Cases a block needs reported in the 28 days up to its cut-off to be
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
-    # Series a training step packs blocks up to (`plan_batches`).
+    # Most series of a step of several blocks (`plan_batches`).
     parser.add_argument(
         "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
     )
@@ -3832,9 +3832,7 @@ def _main(root: Path | None = None) -> None:
         sizes = np.array([int(b["context"].shape[0]) for b in blocks])
         rng = np.random.default_rng([args.seed, done])
         lengths = np.array([b["prediction_length"] for b in blocks])
-        plan = ft.plan_by_length(
-            lengths, sizes, args.batch_size, rng, ft.MAX_SERIES
-        )
+        plan = ft.plan_by_length(lengths, sizes, args.batch_size, rng)
         data = ByLength(
             blocks,
             args.batch_size,
