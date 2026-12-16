@@ -60,9 +60,27 @@ TRAINS_BY_RUN = compute.trains_by_run(LOCAL)
 GPU_PARTITIONS = compute.gpu_partitions(LOCAL)
 
 
-# The scoring shards' group where Slurm scores on the CPU, 4 shards a job
+# Each scoring shard rule's group (flowlib.compute.score_group): on Slurm
+# with SLURM_SCORING=gpu, one GPU job a checkpoint or reference, its
+# shards in turn (turn_shell); with cpu, 4 German or Ebola shards a job
 # (the profile's group-components); else none, one shard a job.
-SCORE_GROUP = "score" if compute.slurm_scoring(LOCAL) == "cpu" else None
+
+
+def score_group(key, cpu=False):
+    """A scoring shard rule's `group:` (flowlib.compute.score_group)."""
+    return compute.score_group(LOCAL, key, cpu=cpu)
+
+
+def turn_shell(command):
+    """A scoring shard rule's `shell:`, its turn on its group job's GPU
+    where grouped (flowlib.compute.turn_shell)."""
+    return compute.turn_shell(LOCAL, command)
+
+
+def gpu_turn():
+    """A scoring shard's turn on its group job's GPU where grouped
+    (flowlib.compute.GPU_TURN). Spread into a rule's resources."""
+    return {compute.GPU_TURN: 1} if compute.grouped_gpu(LOCAL) else {}
 
 
 def gpu_partition(gpu):
@@ -549,6 +567,26 @@ EBOLA_MEMORY = 16384
 EBOLA_SHARDS = EBOLA["shards"]
 """The jobs a forecast's releases are split over, then joined by the
 forecast itself."""
+
+# A scoring shard's runtime limit on Slurm (flowlib.compute.shard_runtime):
+# its own as a job of its own; where one GPU job runs a checkpoint's
+# shards in turn, the most a group holds (a checkpoint's validation loss,
+# 7-day check, validation forecasts, synthetic validation, German and
+# Ebola shards, or a BDBV check model's) share the GPU limit. Spread
+# into a rule's resources; none off Slurm.
+SHARD_LIMIT = (
+    {
+        "runtime": compute.shard_runtime(
+            LOCAL,
+            max(
+                EVAL_SHARDS + 2 + VALIDATION_SHARDS + GERMANY_SHARDS + EBOLA_SHARDS,
+                FTC_SHARDS,
+            ),
+        )
+    }
+    if compute.slurm_scoring(LOCAL)
+    else {}
+)
 FORECAST_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
 

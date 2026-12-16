@@ -1,0 +1,171 @@
+# Run on a Slurm cluster
+
+The workflow can run every job as a Slurm job (`COMPUTE=slurm`), through `snakemake-executor-plugin-slurm`.
+You drive it from a laptop.
+The cluster's login node only sets up, checks and submits.
+The nodes share the checkout and `ROOT`, so no files move between jobs.
+The nodes need no git, GitHub login or internet: the login node fetches the data and Chronos-2.
+
+You need ssh access to the login node, and `git`, [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev) there.
+
+## 1. Once, on the laptop
+
+Name the cluster in the laptop's `config/local.env`: an ssh host from `~/.ssh/config`, and where the checkout goes on the cluster.
+
+```sh
+CLUSTER=<ssh-host>:<path-to-checkout>
+```
+
+Push the commit you want to run, then make the cluster's checkout:
+
+```sh
+task workflow:hpc-setup
+```
+
+This clones the repository at your pushed commit, runs `uv sync`, copies `config/local.env.example` to the cluster's `config/local.env` if there is none, fetches the data and Chronos-2, and runs the doctor.
+Fill in that file and the partitions file next.
+
+## 2. Once, on the cluster
+
+On the login node, put this block in the checkout's `config/local.env`:
+
+```sh
+COMPUTE=slurm
+ROOT=$HOME/bdbv-rounds
+SLURM_ACCOUNT=<account>
+SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml
+DEVICE=cuda
+FORECAST_DEVICE=cpu
+HF_HOME=$HOME/hf
+SLURM_SCORING=gpu
+SLURM_SIM_JOBS=8
+```
+
+Copy the example partitions file outside the repository, to the path in `SLURM_PARTITIONS`:
+
+```sh
+mkdir -p $HOME/bdbv-site
+cp workflow/profiles/slurm/partitions.example.yaml $HOME/bdbv-site/partitions.yaml
+```
+
+Find the cluster's partitions, their time limits, cores, memory and GPUs:
+
+```sh
+sinfo -o "%15P %12l %6D %8c %10m %20G"
+```
+
+If you use our global tasks, `task -g hpc:nodes` shows the same from the laptop, and `task -g hpc:access` checks you may submit to each partition.
+
+Then edit the copy so it lists each partition as the cluster has it:
+
+- A CPU partition gets `max_runtime` (minutes), `max_mem_mb` (its smallest node's memory) and `max_threads` (its smallest node's cores).
+- A GPU partition gets the same and `max_gpu`, the GPUs on one node.
+- Delete the example's partitions your account may not use.
+
+```yaml
+partitions:
+  <cpu-partition>:
+    max_runtime: 10080
+    max_mem_mb: 500000
+    max_threads: 64
+  <gpu-partition>:
+    max_runtime: 4320
+    max_mem_mb: 500000
+    max_threads: 32
+    max_gpu: 2
+```
+
+The plugin sends a GPU job only to a partition with `max_gpu`, and a CPU job to the tightest CPU partition that fits it.
+With two or more GPU partitions, each GPU job is submitted to all of them and starts on whichever frees a GPU first.
+
+Rerun `task workflow:hpc-setup` from the laptop: the doctor should end with `Ready to start.`
+
+## 3. Each run
+
+From the laptop, at a pushed commit:
+
+```sh
+task workflow:hpc-submit        # bring the checkout to this commit, check, fetch, submit the controller
+task workflow:hpc-status        # the run's Slurm jobs and its newest checkpoints
+task workflow:dashboard-remote  # copy the dashboards every 5 minutes and serve them here
+task workflow:hpc-stop          # stop the controller; running jobs, the trainer too, finish
+task workflow:hpc-results       # copy checkpoints, scores and reports back to output/cluster-results/
+```
+
+`task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=large` takes two nodes' cores and two GPUs.
+Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
+`task workflow:hpc-stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
+On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
+
+## Settings
+
+Each goes in the cluster's `config/local.env`.
+
+| Setting | Default | When to change it |
+|---|---|---|
+| `SLURM_SCORING` | `gpu`: one GPU job a checkpoint, its scoring shards run in turn, and one GPU job for each reference | `gpu-shards` (each scoring shard a GPU job of its own) on a cluster with many free GPUs; `cpu` (the CPU nodes, 4 shards a job) where GPUs are scarce |
+| `SLURM_SIM_JOBS` | 8 simulation jobs at once, 128 cores | Up to 32 when the cluster is quiet; lower when it is busy |
+| `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
+| `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
+| `HPC_SHARE` | `normal`: one CPU node's cores and one GPU | `large`: two nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) |
+| `MAX_CORES`, `MAX_GPUS` | from `HPC_SHARE` | To set the share outright |
+| `SLURM_NICE` | none | A `--nice` for every job, to yield to others |
+| `SCRATCH` | the node's `TMPDIR` | The site's scratch folder for each job's temporary files |
+| `SNAKEMAKE_PROFILE` | `workflow/profiles/slurm` | A copy of the profile, to change threads, memory or time limits |
+
+A simulation job runs 16 batches of 20 simulations, one core each.
+A batch takes a median of about 7.5 minutes and peaks at 2.3 to 7.7 GB (simulator v2), so 8 jobs (128 cores) make 8,000 simulations in about 50 core-hours, 25 to 40 minutes of wall time.
+The cap is a Snakemake resource (`sim_slots`, 16 a job), so the run never holds more.
+
+Time limits are each rule's `runtime` (minutes) in `workflow/profiles/slurm/config.yaml`, a few times what it was seen to take, so a job that hangs is ended.
+The trainer asks for the GPU partitions' 3 days and ends a part at a checkpoint before them; the next part resumes.
+A scoring shard's limit is in its rule: as one GPU job a checkpoint, the job's limit is the sum of its shards', which ends an hour before the tightest GPU partition's limit.
+To change limits, threads or memory, copy `workflow/profiles/slurm` outside the repository, edit its `set-resources` and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
+The account, partitions file, share and caps still come from `config/local.env`.
+
+## What runs where
+
+| Job | Asks for | Partition |
+|---|---|---|
+| Controller (Snakemake) | 1 core, 4 GB, 7 days | the site's default |
+| Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
+| Trainer (`train_run`) | one GPU and 8 cores, the GPU partitions' 3 days | GPU |
+| Wait for each checkpoint (`await_segment`) | nothing: it runs in the controller | none |
+| A checkpoint's scoring (`SLURM_SCORING=gpu`) | one GPU, the largest shard's memory and cores, the sum of the shards' runtimes | GPU |
+| A reference's scoring, a BDBV check model's forecasts | as a checkpoint's | GPU |
+| Joins, summaries and reports | one core and their measured memory | CPU |
+
+A checkpoint's scoring job holds its validation loss, 7-day check, validation forecasts, synthetic validation, German and Ebola shards.
+It runs them one at a time on its GPU, each as the same command as a job of its own, so the results are the same.
+Each shard's output is written as it ends, so the dashboard shows it before the job ends.
+The run's GPU jobs in flight are at most half its jobs, so the CPU jobs keep the rest.
+Precision `auto` picks bf16 on an A40.
+
+## On a shared cluster
+
+- The login node runs only the set-up, the doctor, the data fetches and the submit; where a job may not submit jobs, the controller runs there under `nice -n 19` instead, and says so.
+- Small jobs go together: 16 simulation batches a job, and a checkpoint's scoring shards in one job.
+- Each job makes its own temporary folder under `SCRATCH` and removes it when it ends, failed or not.
+- The doctor reads your Slurm limits and warns if the run would pass them, and flags any ungrouped rule measured under 5 minutes a job.
+- `task workflow:hpc-clean -- --yes` removes what a run can remake once `hpc-results` has copied back what it keeps.
+- The login node checks the code with git at each submit and passes the commit to every job, so the nodes need no git; a simulation batch refuses to run if the simulator differs from it.
+- No GitHub token is needed: the hub's data comes over git and raw URLs.
+  If you want one, to lift the release listings' rate limit, make it read-only for public repositories, store it with `gh auth login --with-token` on the login node, and never put it in `config/local.env`, a profile or a job's environment.
+
+## Troubleshooting
+
+- **No Slurm association, or an invalid account**: set `SLURM_ACCOUNT` to an account you may charge, from `sacctmgr -n -p show assoc where user=$USER format=account,partition,qos`, or ask the site to add you.
+- **A partition refused, or a job pending with `PartitionTimeLimit` or `ReqNodeNotAvail`**: the partitions file must name only partitions your account may use, with each `max_runtime`, `max_mem_mb`, `max_threads` and `max_gpu` at or below what `sinfo` shows.
+- **Out of memory**: a job ended `OUT_OF_MEMORY` runs again with twice its memory, twice at most (`retries` in the profile), simulations aside.
+  A checkpoint's scoring job then runs all its shards again: Snakemake removes the outputs of a failed group job, the finished shards' too.
+  If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
+- **A stopped controller with the trainer still running**: `hpc-submit` refuses while the trainer runs.
+  Wait for it, or cancel it on the login node, and the next part resumes from its last save:
+
+  ```sh
+  squeue -u "$USER" -h -o "%i %k" | grep rule_train_run
+  scancel <job-id>
+  ```
+
+- **The controller cannot read its jobs' states** (`sacct` fails on the compute nodes): add `slurm-status-command: squeue` to a copy of the profile.
+- **`flock: command not found` in a scoring job's log**: the nodes lack util-linux's `flock`, which runs a checkpoint's shards in turn; set `SLURM_SCORING=gpu-shards`.

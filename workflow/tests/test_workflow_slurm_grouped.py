@@ -126,6 +126,31 @@ def test_the_turn_lock_wraps_a_command_only_when_grouped():
         assert compute.turn_shell(cfg, cmd) == cmd
 
 
+def test_every_scoring_shard_rule_is_grouped_and_limited():
+    # The rules that take a group, a turn and their own runtime limit.
+    rules = (ROOT / "workflow" / "rules").glob("*.smk")
+    found = set()
+    for f in rules:
+        for block in re.split(r"\n(?=rule )", f.read_text()):
+            m = re.match(r"rule (\w+):", block)
+            if m and "**SHARD_LIMIT" in block:
+                assert "group: score_group(" in block, m[1]
+                assert "**gpu_turn()" in block, m[1]
+                assert "turn_shell(" in block, m[1]
+                found.add(m[1])
+    assert found == compute.SCORE_SHARD_RULES == set(SCORING_SHARDS)
+
+
+def test_the_doctor_counts_grouped_scoring_shards_as_grouped(tmp_path):
+    from flowlib import doctor
+
+    cfg = {"COMPUTE": "slurm", "ROOT": str(tmp_path)}
+    grouped = doctor.env_facts(cfg)["grouped"]
+    assert set(grouped) >= compute.SCORE_SHARD_RULES
+    shards = doctor.env_facts({**cfg, "SLURM_SCORING": "gpu-shards"})
+    assert not compute.SCORE_SHARD_RULES & set(shards["grouped"])
+
+
 def test_the_profile_merges_every_gpu_score_group():
     merged = dict(g.split("=") for g in _profile()["group-components"])
     for template in compute.GPU_SCORE_GROUPS.values():
@@ -230,12 +255,14 @@ def _wc(job: dict) -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def plans(tmp_path_factory):
-    """The jobs of the default (grouped) and per-shard dry runs."""
+    """The jobs of the default (grouped) and per-shard dry runs, each
+    run's own folder written <ROOT>."""
     got = {}
     for mode in ("gpu", "gpu-shards"):
-        out, _blocks = _dry(
-            tmp_path_factory.mktemp(mode), f"SLURM_SCORING={mode}\n"
-        )
+        root = tmp_path_factory.mktemp(mode)
+        out, _blocks = _dry(root, f"SLURM_SCORING={mode}\n")
+        for path in (str(root), str(root).removeprefix("/private")):
+            out = out.replace(path, "<ROOT>")
         got[mode] = _jobs(out)
     return got
 

@@ -692,6 +692,11 @@ def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     facts: dict[str, Any] = {"partitions": None}
     profile = yaml.safe_load(PROFILE.read_text())
     facts["grouped"] = [g.split("=")[0] for g in profile.get("groups", [])]
+    # One GPU job a checkpoint holds its scoring shards together.
+    from flowlib import compute
+
+    if compute.grouped_gpu(cfg):
+        facts["grouped"] += sorted(compute.SCORE_SHARD_RULES)
     facts["profile"] = cluster_requests(profile)
     path = cfg.get("SLURM_PARTITIONS") or ""
     if path:

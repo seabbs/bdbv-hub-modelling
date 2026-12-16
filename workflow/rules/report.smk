@@ -472,10 +472,17 @@ rule ft_check_forecast_shard:
         key=r"[0-9a-f]{12}",
         shard=r"\d+",
     priority: ft_check_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        score_group("check")
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
+        **gpu_partition(CHECK_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         # Its model's peak under this code, else under another code key,
         # else the most any check forecast shard used.
         mem_mb=memory.from_benchmark(
@@ -485,7 +492,6 @@ rule ft_check_forecast_shard:
             cluster=cluster_rule("ft_check_forecast_shard"),
         ),
         gpu=CHECK_FORECAST.gpu,
-        **gpu_partition(CHECK_FORECAST.gpu),
     params:
         env=check_env,
         data=lambda wc, input: Path(input.data[0]).parent,
@@ -496,11 +502,13 @@ rule ft_check_forecast_shard:
         checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
         shards=FTC_SHARDS,
     shell:
-        "env {params.env} BDBV_DATA_DIR={params.data} "
-        "uv run --group chronos bdbvhub ft-check forecast "
-        "--model {params.model} --checkpoint '{params.checkpoint}' "
-        "--data {params.data} --out {params.out} "
-        "--shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+        turn_shell(
+            "env {params.env} BDBV_DATA_DIR={params.data} "
+            "uv run --group chronos bdbvhub ft-check forecast "
+            "--model {params.model} --checkpoint '{params.checkpoint}' "
+            "--data {params.data} --out {params.out} "
+            "--shard {wildcards.shard}/{params.shards} > {log} 2>&1"
+        )
 
 
 rule ft_check_forecast:

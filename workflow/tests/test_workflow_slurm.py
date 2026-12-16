@@ -75,10 +75,24 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
     assert "--nice" not in flat
     assert "cluster_cores=threads" in _option(args, "--default-resources")
     # Scoring on the CPU, the run's GPU jobs in flight are its share's;
-    # each scoring shard a GPU job, they queue up to half its jobs.
+    # scoring on GPUs, they queue up to half its jobs. Simulations hold
+    # 8 jobs of 16 batches (`sim_slots`); a grouped job's shards take
+    # their turn on its GPU (`gpu_turn`).
     cpu = {"SLURM_SCORING": "cpu"}
-    assert _caps(cpu) == {"cluster_cores": "64", "gpu": "1", "train_gpus": "1"}
-    assert _caps({}) == {"cluster_cores": "64", "gpu": "16", "train_gpus": "1"}
+    sims = {"sim_slots": "128"}
+    assert _caps(cpu) == {
+        "cluster_cores": "64",
+        "gpu": "1",
+        "train_gpus": "1",
+        **sims,
+    }
+    assert _caps({}) == {
+        "cluster_cores": "64",
+        "gpu": "16",
+        "train_gpus": "1",
+        **sims,
+        "gpu_turn": "1",
+    }
     # One node is the partitions file's CPU partition's cores.
     parts = tmp_path / "partitions.yaml"
     parts.write_text(
@@ -89,6 +103,7 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
         "cluster_cores": "40",
         "gpu": "1",
         "train_gpus": "1",
+        **sims,
     }
     # A larger share, named; or set outright.
     # With two GPUs one is kept for the scoring: the trainers take one.
@@ -97,11 +112,13 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
         "cluster_cores": "80",
         "gpu": "2",
         "train_gpus": "1",
+        **sims,
     }
     assert _caps({**cpu, "MAX_CORES": "16", "MAX_GPUS": "2"}) == {
         "cluster_cores": "16",
         "gpu": "2",
         "train_gpus": "1",
+        **sims,
     }
     with pytest.raises(ValueError, match="HPC_SHARE"):
         _caps({"HPC_SHARE": "huge"})
@@ -229,7 +246,8 @@ def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):
     )
     assert out.returncode == 0, out.stderr + out.stdout
     gpu = {}
-    for block in re.split(r"\n(?:rule|checkpoint) ", out.stdout)[1:]:
+    # A grouped job's rules are indented under its group.
+    for block in re.split(r"\n\s*(?:rule|checkpoint) ", out.stdout)[1:]:
         rule = block.split(":", 1)[0]
         res = re.search(r"resources: (.*)", block)
         if res:
@@ -248,7 +266,9 @@ def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):
 
 
 def _commands(out: str) -> dict[str, str]:
-    return {b.split(":", 1)[0]: b for b in out.split("\nrule ")[1:] if ":" in b}
+    # A grouped job's rules are indented under its group.
+    blocks = re.split(r"\n\s*rule ", out)[1:]
+    return {b.split(":", 1)[0]: b for b in blocks if ":" in b}
 
 
 def test_the_launcher_is_off_under_slurm_and_on_one_machine(tmp_path):

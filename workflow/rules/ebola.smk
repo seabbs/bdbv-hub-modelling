@@ -62,12 +62,18 @@ rule ebola_run_forecast_shard:
         run=SIM_RUN,
         shard=r"\d+",
     priority: newest_first(EBOLA_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
-    group: SCORE_GROUP
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
+    group:
+        score_group("checkpoint", cpu=True)
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
+        **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv",
             EBOLA_MEMORY,
@@ -77,7 +83,6 @@ rule ebola_run_forecast_shard:
         gpu=GERMANY_FORECAST.gpu,
         gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
         gpu_scorers=GERMANY_FORECAST.gpu_scorers,
-        **gpu_partition(GERMANY_FORECAST.gpu),
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,
@@ -86,13 +91,15 @@ rule ebola_run_forecast_shard:
         out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
         shards=EBOLA_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            "env {params.env} BDBV_DATA_DIR={params.data} "
-            "uv run --group chronos bdbvhub ft-check forecast "
-            "--model {params.model} --checkpoint {params.segment} "
-            "--data {params.data} --out {params.out} "
-            "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1",
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                "env {params.env} BDBV_DATA_DIR={params.data} "
+                "uv run --group chronos bdbvhub ft-check forecast "
+                "--model {params.model} --checkpoint {params.segment} "
+                "--data {params.data} --out {params.out} "
+                "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1",
+            )
         )
 
 
