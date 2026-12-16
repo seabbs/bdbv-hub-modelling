@@ -17,15 +17,25 @@ max-status-checks-per-second: 1
 # The controller runs one local rule (bookkeeping, a release) at a time.
 local-cores: 1
 # The small CPU jobs go together, fewer and longer: 16 simulation
-# batches in one job. Each scoring shard is a GPU job of its own; with
-# SLURM_SCORING=cpu they run on the CPU nodes, 4 to a job (the rules'
-# `score` group, SCORE_GROUP in rules/common.smk). The run's share of
-# the cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
+# batches in one job (flowlib.compute.SIM_BATCHES), at most SLURM_SIM_JOBS
+# such jobs at once (8 by default). With SLURM_SCORING=gpu, the default,
+# a checkpoint's scoring shards are one GPU job, run in turn, as are each
+# reference's (the rules' gpu-* groups, flowlib.compute.GPU_SCORE_GROUPS,
+# every shard in one job); with gpu-shards each shard is a GPU job of
+# its own; with cpu the German and Ebola shards run on the CPU nodes, 4
+# to a job (the `score` group). The run's share of the cluster
+# (MAX_CORES, MAX_GPUS) caps how many other jobs run at once.
 groups:
   - simulate_batch=sims
 group-components:
   - sims=16
   - score=4
+  - gpu-{run}-n{n}=64
+  - gpu-{run}-zero-shot=64
+  - gpu-zero-shot-{key}=64
+  - gpu-{prefix}-{key}=64
+  - gpu-germany-{label}=64
+  - gpu-check-{fmodel}-{key}=64
 # Each job makes a temporary folder of its own under SCRATCH (the local
 # config's, else the site's; else the node's TMPDIR), its TMPDIR, and
 # removes it when it ends, failed or not. The command goes to sbatch as a
@@ -58,7 +68,13 @@ set-resources:
   # cluster at least its measured peak (flowlib.memory.cluster_mb).
   # Runtimes (minutes) are limits, a few times what each job was seen
   # to take, so a job that hangs is ended and frees its node or GPU.
+  # The scoring shards' are in their rules (SHARD_LIMIT in
+  # rules/common.smk): a GPU job of a checkpoint's shards in turn asks
+  # for their sum, which must end within the GPU partitions' limit.
   - simulate_batch:runtime=120
+  # A simulation batch counts against SLURM_SIM_JOBS (sim_slots), not
+  # the run's share of cores.
+  - simulate_batch:cluster_cores=0
   - simulator_benchmark:runtime=60
   - sim_qc:runtime=30
   # A segment trained in 73 minutes on archie (n100).
@@ -72,29 +88,17 @@ set-resources:
   - realdata_blocks_germany:runtime=120
   - realdata_blocks_bdbv:runtime=120
   - realdata_blocks_sierra_leone:runtime=120
-  # The forecasting units load Chronos-3 and score a block of tasks.
-  - evaluate_base_shard:runtime=240
-  - evaluate_checkpoint_shard:runtime=240
+  # The joins after the forecasting units.
   - evaluate_base:runtime=30
   - evaluate_checkpoint:runtime=30
-  - seven_day_check:runtime=240
-  - validation_forecasts:runtime=240
-  - validation_forecasts_base:runtime=240
-  - validation_synthetic_shard:runtime=240
-  - validation_synthetic_base_shard:runtime=240
-  - validation_synthetic_reference_shard:runtime=240
   - validation_synthetic:runtime=30
   - validation_synthetic_base:runtime=30
   - validation_synthetic_reference:runtime=30
   - validation_scores:runtime=30
-  - score_germany_shard:runtime=240
-  - score_run_germany_shard:runtime=240
   - score_germany:runtime=240
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120
-  - ft_check_forecast_shard:runtime=240
   - ft_check_forecast:runtime=240
-  - ebola_run_forecast_shard:runtime=240
   - ebola_run_forecast:runtime=30
   - ebola_run_unit:runtime=30
   - ebola_run_skill:runtime=30

@@ -59,11 +59,12 @@ DEFAULTS = (
     # The site's scratch folder for jobs' temporary files (empty: each
     # node's default TMPDIR), on Slurm (flowlib.compute.slurm_args).
     ("SCRATCH", ""),
-    # A Slurm run's share of the cluster (flowlib.compute.share): normal,
-    # one CPU node's cores and one GPU at once, or large, two nodes' cores
-    # and two GPUs; MAX_CORES and MAX_GPUS set them outright (empty: the
-    # share's); and a `--nice` to submit with (empty: normal priority).
-    ("HPC_SHARE", "normal"),
+    # A Slurm run's share of the cluster (flowlib.compute.share): large,
+    # two CPU nodes' cores and two GPUs at once, the trainer on one and
+    # the scoring on the other, or normal, one node's cores and one GPU;
+    # MAX_CORES and MAX_GPUS set them outright (empty: the share's); and
+    # a `--nice` to submit with (empty: normal priority).
+    ("HPC_SHARE", "large"),
     ("MAX_CORES", ""),
     ("MAX_GPUS", ""),
     ("SLURM_NICE", ""),
@@ -72,16 +73,20 @@ DEFAULTS = (
     ("SLURM_JOBS", ""),
     # The run's GPUs kept from its trainers, for checkpoint scoring
     # (flowlib.compute.slurm_gpus; empty: one with two or more GPUs,
-    # HPC_SHARE=large, else none).
+    # as HPC_SHARE=large, else none).
     ("SLURM_SCORE_GPUS", ""),
     # How a Slurm run trains (flowlib.compute.slurm_trainer): run, one
     # job a run holding its GPU for every segment, or segment, one job a
     # segment (empty: run).
     ("SLURM_TRAINER", ""),
-    # Where a Slurm run scores (flowlib.compute.slurm_scoring): gpu, each
-    # scoring shard a GPU job of its own, or cpu, the CPU nodes while a
+    # Where a Slurm run scores (flowlib.compute.slurm_scoring): gpu, one
+    # GPU job a checkpoint running its shards in turn; gpu-shards, each
+    # scoring shard a GPU job of its own; or cpu, the CPU nodes while a
     # run trains, 4 shards a job (empty: gpu).
     ("SLURM_SCORING", ""),
+    # The simulation jobs of 16 batches a Slurm run holds at once
+    # (flowlib.compute.slurm_sim_jobs; empty: 8).
+    ("SLURM_SIM_JOBS", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
     # port.

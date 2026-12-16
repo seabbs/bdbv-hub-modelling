@@ -769,120 +769,16 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 
 ## Run on a Slurm cluster
 
-With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group).
-The nodes share the checkout and `ROOT`, so no files move.
-Each rule's threads, runtime and GPU are in `workflow/profiles/slurm/config.yaml`.
-Its memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
-Everything is driven from a laptop; the login node runs only the set-up, the doctor, the data fetches and the submit command.
+With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
+The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
 
-### From your laptop
-
-Once, in the laptop's `config/local.env`, name the cluster (an ssh host from `~/.ssh/config`, and where the checkout goes there):
-
-```sh
-CLUSTER=hpc:bdbv-hub-modelling
-```
-
-Once, on the login node, write the cluster's own `config/local.env` (`hpc-setup` copies the example if there is none) and the partitions file:
-
-```sh
-COMPUTE=slurm
-ROOT=$HOME/bdbv-rounds
-SLURM_ACCOUNT=<account>
-SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml   # a copy of workflow/profiles/slurm/partitions.example.yaml
-DEVICE=cuda
-FORECAST_DEVICE=cpu
-HF_HOME=$HOME/hf
-```
-
-Then, from the laptop, at a pushed commit:
-
-```sh
-task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-3, doctor
-task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
-task workflow:dashboard-remote # both dashboards on this laptop, / and /sims/
-task workflow:hpc-status       # the run's jobs and newest checkpoints
-task workflow:hpc-stop         # stop the controller; running jobs finish
-task workflow:hpc-results      # copy checkpoints, scores and reports back
-```
-
-`hpc-submit TARGET=simulate` runs another target.
-Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
-`task workflow:doctor -- --plan finetune` on the login node prints the run's planned jobs, core-hours, GPU-hours and largest job disk, to hold against the site's rules; `-- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there (the memory figures come from the uv environment; without it the GPU, its memory and precision alone).
-
-### What runs where
-
-On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal`, `amd` and `intel`, 17.5 days; two GPU nodes, `gpu` and `neilGPU`, each with two A40s of 48 GB, 3 days):
-
-- Simulation batches go 16 to a job on the CPU nodes; the plugin keeps CPU jobs off the GPU partitions while a CPU partition fits them.
-- Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), one A40 with 8 cores, for the GPU partitions' 3-day limit; cutting runs in the trainer's own job.
-  One trainer process trains from the first checkpoint left to the last, saving each checkpoint as it passes with the trainer's state beside it (`finetune-stream --keep-states`).
-  It does not restart, reload the model or re-cut between checkpoints, and its checkpoints are bit for bit those one job a segment makes (`test_finetune_stream_continuous.py`).
-  It stops at the end of a chunk once the next chunk, at 1.25 times the slowest so far, would end within 30 minutes of the job's limit (`--stop-by`), with its state saved; the run then plans the next part, which resumes from that state.
-  A part that reaches its limit mid-chunk is retried and resumes from the trainer's last save, as a segment's job does.
-- Each checkpoint is the output of a local job on the controller (`await_segment`), which takes no core and waits for the checkpoint to be saved whole with its state.
-  Its scoring is submitted as it lands, while the trainer goes on.
-  Runs train one after another, so a run's checkpoints wait while another run trains; a wait gives up when no run's trainer has been queued or running for 15 minutes.
-- Each scoring shard is a GPU job of its own, on a whole A40, queued as its checkpoint lands: the validation-loss shards, the 7-day check, the validation forecasts, the synthetic validation shards, the German and Ebola units' shards and the BDBV check's shards.
-  The joins after them forecast nothing and run on the CPU nodes.
-  At most half the run's jobs in flight (`SLURM_JOBS`, else the profile's) are GPU jobs, so the CPU jobs keep the rest.
-- With two or more GPU partitions in the partitions file, each GPU job is submitted to all of them (`-p gpu,neilGPU`) and starts on whichever frees a GPU first.
-  `neilGPU` is commented out in the example; uncomment it once your account may use it.
-- `SLURM_SCORING=cpu` scores on the CPU nodes instead, 4 shards to a job, while a run trains, and on the A40 once none does; with `HPC_SHARE=large` one A40 is kept for that scoring (`SLURM_SCORE_GPUS`, `compute.slurm_gpus`).
-  `SLURM_TRAINER=segment` trains one job a segment, as on one machine.
-- The run's trainers take one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores.
-  Two Slurm jobs never share a GPU.
-- Precision `auto` picks bf16 on the A40s (compute capability 8.6).
-- `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
-
-The login node checks the code with git once per submit and passes the commit to the controller and every job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from it.
-The hub's data and the German triangle are fetched on the login node over HTTPS with no login (`task workflow:fetch`); every job running Chronos-3 reads it from `HF_HOME`.
-The nodes need neither git, gh, a GitHub login nor the internet.
-The controller job runs Snakemake, which submits the work jobs; where a job may not submit jobs, `submit` runs the controller on the login node under `nice -n 19` instead, and says so.
-The controller writes both dashboards as files every 10 minutes (`<ROOT>/reports/dashboard-snapshot/`), with each simulation batch's summary written by its own job, so the laptop copies a few megabytes and never the simulations.
-
-No GitHub login or token is needed anywhere.
-The hub's data reads no GitHub API: its history comes over git and its files from GitHub's raw URLs, which the API's limit of 60 reads an hour (shared by everyone behind the login node's address) does not hold.
-Only the release listings read the API, one read per 100 releases, and wait out its limit; a token only lifts that limit.
-If you want one, make a fine-grained token of your own, read-only, public repositories only, expiring in 30 to 90 days, and store it with `gh auth login --with-token` on the login node.
-Never put it in `config/local.env`, a job script, the profile or the jobs' environment; the doctor warns if it finds one there.
-
-### The site's rules
-
-The LSHTM HPC's good-practice rules, and what the workflow does for each:
-
-- "Do not run jobs on the login node... testing is OK": the controller is a 1-core, 4 GB Slurm job (`task workflow:submit`); the login node runs the set-up, doctor, fetch and submit only.
-- "Minimise the number of nodes; use all resources on one node before adding another": 16 simulation batches go in one job (`groups`, `group-components` in the profile); a run's trainer takes its GPU and its cores in one job for every segment.
-- "Don't run many very short jobs": the same group; each scoring shard forecasts a share of a checkpoint's tasks on a GPU of its own; the doctor flags any other rule whose measured median runtime is under 5 minutes.
-- "Delete temp data when the job finishes": each job makes its own TMPDIR under `SCRATCH` (or the node's TMPDIR) and removes it when it ends, failed or not (the profile's `precommand`).
-- "Don't store data long term": `task workflow:hpc-results` copies back what a run keeps, then `task workflow:hpc-clean -- --yes` removes simulations, blocks, caches and trainer state; the doctor reports `ROOT`'s size and warns when home or `ROOT` is nearly full.
-- "Not configured for sensitive data, anonymise": the inputs are public aggregated counts (the BDBV hub's, the German hospitalisations), simulations, and the published de-identified Sierra Leone line list in `data/sierra-leone-ebola/`; nothing personal goes to the cluster.
-- At most 32 jobs queued or running (`SLURM_JOBS` sets another number), 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
-  The doctor reads your limits from Slurm (`sacctmgr` association and QOS) and warns if the run, with its controller job, would pass them.
-- Memory requests are each rule's peak measured on archie with a margin, or its last peak on the cluster if larger (`flowlib.memory`): a trainer asks for about 18 GB with 3 cutting workers and 1.5 GB more for each further one (26 GB at the profile's 8 threads).
-- Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a run's trainer asks for the GPU partitions' 3 days and ends before them at a checkpoint; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
-- `slurm-efficiency-report` shows each job's use against its request.
-- Caches live in one place each: Chronos-3 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
-
-### What Slurm decides
-
-Slurm places and sizes every job.
-The single-machine budgets, including `TRAINER_CORES`, do not apply.
-Each GPU job asks for one GPU (`--gpus=1`).
-The run's trainers take its share's GPUs less those kept for scoring (`HPC_SHARE`, `SLURM_SCORE_GPUS`), one A40, so the runs in `train_runs` train one after another.
-Its scoring shards queue for any GPU, at most half its jobs in flight; with `SLURM_SCORING=cpu` the run's GPU jobs are its share's.
-When a GPU job starts is Slurm's: a scoring shard queues behind other users' jobs and the run's own trainer.
-
-`task workflow:hpc-stop` stops the controller, not the run's trainer, which trains on until its part ends.
-A submit refuses while it runs: wait for it, or `scancel` it, and the next part resumes from its last save.
-At submit, the marks a stopped controller left on checkpoints the trainer has since saved whole are cleaned up (`hpc.clean_markers`); any other marked file stops the submit for a human to look at.
-
-To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
-That profile replaces the one `COMPUTE` gives, but the site's settings still come with it from `config/local.env` (`SLURM_ACCOUNT`, `SLURM_PARTITIONS`, the share and `SLURM_JOBS`), so leave the account and partitions file out of the copy.
-The default resources and the `resources` caps are set on the command line too, which replaces those keys of the copy; size a rule with `set-resources`.
-
-Where the compute nodes cannot reach Slurm's accounting database, `sacct` fails in the controller job and Snakemake cannot read its jobs' states.
-Add `slurm-status-command: squeue` to the copy so it asks `squeue` instead.
+- The profile is `workflow/profiles/slurm/config.yaml` (threads, runtimes, groups); each rule's memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
+- Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), and each checkpoint is the output of a wait on the controller (`await_segment`), so its scoring is submitted as it lands.
+- `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its shards in turn, and each reference in one GPU job of its own (`flowlib.compute.score_group`); `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
+  A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
+  By default (`HPC_SHARE=large`) the trainer takes one GPU and these jobs run in turn on the second (`SLURM_SCORE_GPUS`, `flowlib.compute.slurm_gpus`); `HPC_SHARE=normal` takes one GPU.
+- Simulation batches go 16 to a job, at most `SLURM_SIM_JOBS` jobs at once (8 by default, 128 cores; up to 32 when the cluster is quiet), held by the `sim_slots` resource.
+- The doctor (`task workflow:doctor`, `-- --plan finetune` for the run's footprint) checks the site's partitions and limits before a run.
 
 ## Score on a laptop
 

@@ -350,11 +350,12 @@ class Scoring:
         # German and Ebola units' joins, which forecast nothing, on theirs.
         self.check_forecast = self.forecast
         self.join_forecast = self.germany_forecast
-        # On Slurm with SLURM_SCORING=gpu (its default) each scoring shard
-        # is a GPU job of its own, a whole GPU, which queues beside the
-        # trainer: the validation loss and forecasts, the German units, the
-        # Ebola rounds and the BDBV check alike (`compute.slurm_scoring`).
-        if compute.slurm_scoring(local) == "gpu":
+        # On Slurm with SLURM_SCORING=gpu (its default) or gpu-shards each
+        # scoring shard runs on a whole GPU, in a GPU job that queues
+        # beside the trainer: the validation loss and forecasts, the German
+        # units, the Ebola rounds and the BDBV check alike
+        # (`compute.scores_on_gpu`).
+        if compute.scores_on_gpu(local):
             self.checkpoint_forecast = self.forecast.on("cuda")
             self.germany_forecast = self.checkpoint_forecast
             self.check_forecast = self.checkpoint_forecast

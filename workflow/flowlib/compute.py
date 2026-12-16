@@ -88,12 +88,16 @@ On Slurm a run's GPUs are whole, and two jobs never share one.
 default, is one job a run that holds its GPU for every segment
 (`train_run` in rules/finetune.smk), each checkpoint scored as it lands;
 `segment` is one job a segment, as on one machine. `SLURM_SCORING` sets
-where the scoring runs (`slurm_scoring`): `gpu`, the default, is each
-scoring shard a GPU job of its own (the German units, the Ebola rounds,
-the validation loss and forecasts, and the BDBV check alike), queued
-beside the trainer; `cpu` scores on the CPU nodes, 4 shards a job, while
-a run trains, on a GPU kept for it with `HPC_SHARE=large` (`slurm_gpus`),
-and on the GPU once no run trains.
+where the scoring runs (`slurm_scoring`): `gpu`, the default, is one GPU
+job a checkpoint, which runs every scoring shard of the checkpoint in
+turn (the German units, the Ebola rounds, the validation loss and
+forecasts; `score_group`), and one GPU job for each zero-shot or
+baseline reference and each BDBV check model, queued beside the trainer;
+`gpu-shards` is each scoring shard a GPU job of its own; `cpu` scores on
+the CPU nodes, 4 shards a job, while a run trains, on a GPU kept for it
+with `HPC_SHARE=large` (`slurm_gpus`), and on the GPU once no run trains.
+A Slurm run's simulation batches, 16 to a job, run at most
+`SLURM_SIM_JOBS` jobs' worth at once (`slurm_sim_jobs`).
 """
 
 from __future__ import annotations
@@ -114,7 +118,7 @@ from typing import Any
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).parents[1]))
 
-from flowlib import forecast, localconfig, machine, monitor
+from flowlib import claims, forecast, localconfig, machine, monitor
 
 SLURM_DEFAULTS = ("mem_mb=2048", "runtime=60")
 """A Slurm job's memory (MB) and runtime (minutes) unless its rule's
@@ -674,7 +678,11 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     trainers take at most `train_gpus` GPUs, the share's less those kept
     for the scoring (`slurm_gpus`). The run's GPU jobs in flight are its
     share's GPUs where the scoring runs on the CPU, or `gpu_jobs` where
-    each scoring shard queues for a GPU of its own (`slurm_scoring`).
+    the scoring queues for GPUs of its own (`slurm_scoring`). With one
+    GPU job a checkpoint (`grouped_gpu`), `GPU_TURN` is a local resource
+    of 1, so each group job runs its shards one after another. The
+    simulation batches hold at most `slurm_sim_jobs` jobs' worth of
+    `sim_slots` at once, outside the share's cores.
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
@@ -682,7 +690,12 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     jobs = cfg.get("SLURM_JOBS")
     cores, gpus = share(cfg)
     kept = slurm_gpus(cfg)[1]
-    in_flight = gpus if slurm_scoring(cfg) == "cpu" else gpu_jobs(cfg)
+    grouped = grouped_gpu(cfg)
+    # With the scoring on the CPU, or grouped with a GPU kept for it, the
+    # share's GPUs: the trainer on one, the scoring jobs in turn on the
+    # kept one. Else as many GPU jobs as `gpu_jobs` queue for any GPU.
+    on_share = slurm_scoring(cfg) == "cpu" or (grouped and kept >= 1)
+    in_flight = gpus if on_share else gpu_jobs(cfg)
     return [
         *(["--jobs", str(int(jobs))] if jobs else []),
         "--default-resources",
@@ -694,6 +707,9 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
         f"cluster_cores={cores}",
         f"gpu={in_flight}",
         f"train_gpus={gpus - kept}",
+        f"sim_slots={slurm_sim_jobs(cfg) * SIM_BATCHES}",
+        *([f"{GPU_TURN}=1"] if grouped else []),
+        *(["--set-resource-scopes", f"{GPU_TURN}=local"] if grouped else []),
         *(["--slurm-partition-config", partitions] if partitions else []),
     ]
 
@@ -702,9 +718,10 @@ SLURM_TRAINERS = ("run", "segment")
 """How a Slurm run trains (`SLURM_TRAINER`): one job a run, the first
 and default, or one job a segment."""
 
-SLURM_SCORINGS = ("gpu", "cpu")
-"""Where a Slurm run scores its checkpoints (`SLURM_SCORING`): each
-shard a GPU job of its own, the first and default, or the CPU nodes."""
+SLURM_SCORINGS = ("gpu", "gpu-shards", "cpu")
+"""Where a Slurm run scores its checkpoints (`SLURM_SCORING`): one GPU
+job a checkpoint, its shards in turn, the first and default; each shard
+a GPU job of its own; or the CPU nodes."""
 
 
 def _slurm_choice(
@@ -735,10 +752,175 @@ def slurm_trainer(cfg: Mapping[str, str]) -> str | None:
 def slurm_scoring(cfg: Mapping[str, str]) -> str | None:
     """Return where a Slurm run scores (`SLURM_SCORING`), None off Slurm.
 
-    `gpu`: each scoring shard a GPU job of its own; `cpu`: the CPU nodes
-    while a run trains (`scoring_forecast`), 4 shards a job.
+    `gpu`: one GPU job a checkpoint, and one for each reference, which
+    runs its scoring shards in turn (`score_group`); `gpu-shards`: each
+    scoring shard a GPU job of its own; `cpu`: the CPU nodes while a run
+    trains (`scoring_forecast`), 4 shards a job.
     """
     return _slurm_choice(cfg, "SLURM_SCORING", SLURM_SCORINGS)
+
+
+def scores_on_gpu(cfg: Mapping[str, str]) -> bool:
+    """Whether a Slurm run's scoring shards take a GPU each.
+
+    `SLURM_SCORING` `gpu` or `gpu-shards`.
+    """
+    return slurm_scoring(cfg) in ("gpu", "gpu-shards")
+
+
+def grouped_gpu(cfg: Mapping[str, str]) -> bool:
+    """Whether a Slurm run scores one GPU job a checkpoint (`gpu`)."""
+    return slurm_scoring(cfg) == "gpu"
+
+
+GPU_TURN = "gpu_turn"
+"""The resource of a grouped scoring shard's turn on its group's GPU: 1
+each, and 1 in all with scope local, so Snakemake puts each shard of a
+group job in a layer of its own. The job then asks for one GPU, the
+largest shard's memory and CPUs, and the sum of the shards' runtimes;
+the jobs in flight are not capped by it."""
+
+GPU_SCORE_GROUPS = {
+    "checkpoint": "gpu-{run}-n{n}",
+    "zero_shot": "gpu-{run}-zero-shot",
+    "synthetic_zero_shot": "gpu-zero-shot-{key}",
+    "synthetic_reference": "gpu-{prefix}-{key}",
+    "germany": "gpu-germany-{label}",
+    "check": "gpu-check-{fmodel}-{key}",
+}
+"""Each GPU scoring job's group, by what it scores: a run's checkpoint
+(its validation loss, 7-day check and validation forecasts, synthetic
+validation, German and Ebola units), the run's zero-shot validation loss
+and forecasts, zero-shot Chronos-2 and each baseline reference on the
+synthetic validation set, a German reference label, and a BDBV check
+model. The profile's `group-components` merges each one's shards
+(`GROUP_COMPONENTS`)."""
+
+SCORE_SHARD_RULES = frozenset(
+    {
+        "evaluate_base_shard",
+        "evaluate_checkpoint_shard",
+        "seven_day_check",
+        "validation_forecasts",
+        "validation_forecasts_base",
+        "validation_synthetic_shard",
+        "validation_synthetic_base_shard",
+        "validation_synthetic_reference_shard",
+        "score_germany_shard",
+        "score_run_germany_shard",
+        "ebola_run_forecast_shard",
+        "ft_check_forecast_shard",
+    }
+)
+"""The scoring units that forecast: each in a `GPU_SCORE_GROUPS` group
+with `SLURM_SCORING=gpu`."""
+
+GROUP_COMPONENTS = 64
+"""The shards merged into one job of a GPU scoring group, more than any
+group has, so all its shards are one job."""
+
+
+def score_group(
+    cfg: Mapping[str, str], key: str, cpu: bool = False
+) -> str | None:
+    """Return a scoring shard rule's `group:`, or None for none.
+
+    With `SLURM_SCORING=gpu`, the `GPU_SCORE_GROUPS` template of `key`;
+    with `cpu`, `score` (the profile's 4 a job) for a rule grouped there
+    (`cpu`); else none, one job a shard.
+    """
+    if grouped_gpu(cfg):
+        return GPU_SCORE_GROUPS[key]
+    if cpu and slurm_scoring(cfg) == "cpu":
+        return "score"
+    return None
+
+
+TURN_LOCK = "${{TMPDIR:-/tmp}}/bdbv-gpu-turn.lock"
+"""The lock a group job's shards take their turn by: in the job's own
+TMPDIR, which the profile's precommand makes and removes and which every
+shard of the job shares. Braces doubled for a rule's `shell:`."""
+
+
+def turn_shell(cfg: Mapping[str, str], command: str, root: str) -> str:
+    """Return a scoring shard's `shell:` command, in turn where grouped.
+
+    With one GPU job a checkpoint (`grouped_gpu`), the group's Snakemake
+    would start every shard its cores allow at once; the lock (`flock`)
+    runs them one at a time on the job's GPU. A failed group job loses
+    every shard's outputs, so each finished shard is kept under `root`
+    and a retry of the job puts it back rather than running it again
+    (`claims.kept`). Else `command` unchanged.
+    """
+    if not grouped_gpu(cfg):
+        return command
+    return f'( flock 9; {claims.kept(root, command)} ) 9>"{TURN_LOCK}"'
+
+
+SHARD_RUNTIME = 240
+"""A scoring shard's runtime limit (minutes) as a job of its own, a few
+times what one was seen to take."""
+
+GPU_RUNTIME = 4320
+"""A GPU job's limit (minutes) where the partitions file sets none: the
+LSHTM GPU partitions' 3 days."""
+
+GROUP_LEAD = 60
+"""Minutes a GPU scoring group's summed limit keeps below the GPU limit."""
+
+
+def gpu_runtime(cfg: Mapping[str, str]) -> int:
+    """Return the GPU partitions' tightest runtime limit (minutes).
+
+    From `SLURM_PARTITIONS`, else `GPU_RUNTIME`.
+    """
+    limits = [
+        int(limits["max_runtime"])
+        for limits in read_partitions(cfg.get("SLURM_PARTITIONS")).values()
+        if int(limits.get("max_gpu") or 0) >= 1 and limits.get("max_runtime")
+    ]
+    return min(limits) if limits else GPU_RUNTIME
+
+
+def shard_runtime(cfg: Mapping[str, str], shards: int) -> int:
+    """Return a scoring shard's runtime limit (minutes).
+
+    `SHARD_RUNTIME`, or where a group job runs up to `shards` in turn
+    (`grouped_gpu`), whose limit is their sum, less: their sum ends
+    `GROUP_LEAD` before the GPU partitions' limit (`gpu_runtime`).
+    Raises `ValueError` if that leaves a shard under 10 minutes.
+    """
+    if not grouped_gpu(cfg):
+        return SHARD_RUNTIME
+    got = min(SHARD_RUNTIME, (gpu_runtime(cfg) - GROUP_LEAD) // shards)
+    if got < 10:
+        raise ValueError(
+            f"{shards} shards a GPU scoring job leave each {got} minutes"
+            " of the GPU limit: fewer shards, or SLURM_SCORING=gpu-shards"
+        )
+    return got
+
+
+SIM_BATCHES = 16
+"""Simulation batches a Slurm job runs, one core each (the profile's
+`group-components` sims)."""
+
+SIM_JOBS = 8
+"""Simulation jobs a Slurm run holds at once by default: 128 cores, 8,000
+simulations in about 25 to 40 minutes of wall time."""
+
+
+def slurm_sim_jobs(cfg: Mapping[str, str]) -> int:
+    """Return the simulation jobs a Slurm run holds at once.
+
+    `SLURM_SIM_JOBS`, else `SIM_JOBS`. Each job takes
+    `SIM_BATCHES` of the run's `sim_slots`, so a partial job takes less.
+    Raises `ValueError` unless it is a whole number of at least 1.
+    """
+    got = cfg.get("SLURM_SIM_JOBS") or str(SIM_JOBS)
+    if not got.isdigit() or int(got) < 1:
+        raise ValueError(f"SLURM_SIM_JOBS={got}: a whole number, at least 1")
+    return int(got)
 
 
 def trains_by_run(cfg: Mapping[str, str]) -> bool:
@@ -772,8 +954,11 @@ def slurm_gpus(cfg: Mapping[str, str]) -> tuple[int, int]:
     take the rest (`train_gpus`); unset, one where the share has two or
     more (`HPC_SHARE` large), else none. With the scoring on the CPU
     (`slurm_scoring`), the kept GPUs are where it runs on CUDA while a run
-    trains, and with none it runs on the CPU (`scoring_forecast`); with
-    each shard a GPU job of its own, they only cap the trainers.
+    trains, and with none it runs on the CPU (`scoring_forecast`). With
+    one GPU job a checkpoint (`grouped_gpu`), the run's GPU jobs in
+    flight are its GPUs, so the scoring and reference jobs run one at a
+    time on the kept GPU beside the trainer; with each shard a GPU job
+    of its own, they only cap the trainers.
     """
     gpus = share(cfg)[1]
     given = cfg.get("SLURM_SCORE_GPUS")
@@ -842,16 +1027,21 @@ def gpu_partitions(cfg: Mapping[str, str]) -> str:
 SHARES = {"normal": (1, 1), "large": (2, 2)}
 """Each `HPC_SHARE`: CPU nodes' worth of cores, and GPUs, held at once."""
 
+SHARE = "large"
+"""The `HPC_SHARE` unless set: two GPUs, the trainer on one and the
+scoring on the other (`slurm_gpus`)."""
+
 
 def share(cfg: Mapping[str, str]) -> tuple[int, int]:
     """Return the cores and GPUs a Slurm run's jobs hold at once.
 
-    `HPC_SHARE` normal (the default): one CPU node's cores (`node_cores`)
-    and one GPU, so runs train one after another; large: two nodes' cores
-    and two GPUs, one kept for scoring (`slurm_gpus`). `MAX_CORES` and
-    `MAX_GPUS` set them outright.
+    `HPC_SHARE` large (the default, `SHARE`): two CPU nodes' cores
+    (`node_cores`) and two GPUs, one kept for scoring (`slurm_gpus`);
+    normal: one node's cores and one GPU, which the trainer takes, so
+    scoring queues for any free GPU. `MAX_CORES` and `MAX_GPUS` set them
+    outright.
     """
-    name = cfg.get("HPC_SHARE") or "normal"
+    name = cfg.get("HPC_SHARE") or SHARE
     if name not in SHARES:
         raise ValueError(f"HPC_SHARE={name}: one of {', '.join(SHARES)}")
     nodes, gpus = SHARES[name]

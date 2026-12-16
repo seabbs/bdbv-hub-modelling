@@ -66,15 +66,19 @@ rule score_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
     group:
-        SCORE_GROUP
+        score_group("germany", cpu=True)
     conda:
         TOOLS_ENV
     # Each thread is a worker process of one thread (flowlib.scoring).
     threads: SCORE_WORKERS
     resources:
         **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{CACHE}/benchmarks/score_germany_shard/{{label}}-{{shard}}.tsv",
             UNIT_MEMORY,
@@ -91,7 +95,7 @@ rule score_germany_shard:
         label=lambda wc: wc.label,
         shards=GERMANY_SHARDS,
     shell:
-        unit_shell("germany", shard="each")
+        turn_shell(unit_shell("germany", shard="each"))
 
 
 rule score_germany:
@@ -136,14 +140,18 @@ rule score_run_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: newest_first(CHECKPOINT_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
     group:
-        SCORE_GROUP
+        score_group("checkpoint", cpu=True)
     conda:
         TOOLS_ENV
     threads: SCORE_WORKERS
     resources:
         **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{RUN}/scores/benchmarks/score_run_germany_shard/n{{n}}-{{shard}}.tsv",
             UNIT_MEMORY,
@@ -161,9 +169,11 @@ rule score_run_germany_shard:
         segment=lambda wc, input: Path(input.settings).parent,
         shards=GERMANY_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            unit_shell("germany", "{params.segment} ", shard="each"),
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                unit_shell("germany", "{params.segment} ", shard="each"),
+            )
         )
 
 

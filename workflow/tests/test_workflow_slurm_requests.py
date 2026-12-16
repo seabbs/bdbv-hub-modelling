@@ -90,13 +90,16 @@ def test_the_profile_leaves_memory_to_the_measured_table():
     assert not any("mem_mb" in v for v in sized.values())
 
 
-def _job_rules() -> set[str]:
-    """The rules that run a command as a job of their own."""
+def _job_rules(limited: bool = False) -> set[str]:
+    """The rules that run a command as a job of their own; with
+    `limited`, those that set their own runtime limit (`SHARD_LIMIT`)."""
     out = set()
     for f in RULES.glob("*.smk"):
         for block in re.split(r"\n(?=(?:rule|checkpoint) )", f.read_text()):
             m = re.match(r"(?:rule|checkpoint) (\w+):", block)
             if not m or "localrule: True" in block:
+                continue
+            if limited and "**SHARD_LIMIT" not in block:
                 continue
             if re.search(r"\n    (shell|run|script|notebook):", block):
                 out.add(m[1])
@@ -104,11 +107,16 @@ def _job_rules() -> set[str]:
 
 
 def test_every_job_has_a_runtime_limit_so_a_hung_one_is_ended():
+    # In the profile, or for a scoring shard in its rule, where a GPU job
+    # of a checkpoint's shards asks for their sum.
     sized = _set("set-resources")
+    own = _job_rules(limited=True)
     missing = sorted(
-        r for r in _job_rules() if "runtime" not in sized.get(r, {})
+        r for r in _job_rules() - own if "runtime" not in sized.get(r, {})
     )
     assert missing == []
+    assert len(own) == 12
+    assert not any("runtime" in sized.get(r, {}) for r in own)
 
 
 def test_the_trainer_s_limit_is_a_few_times_its_measured_runtime():

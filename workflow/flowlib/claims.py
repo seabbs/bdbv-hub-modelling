@@ -16,6 +16,8 @@ Under `<ROOT>/.score-here/`:
 - `done/<id>/`: hard links of a committed shard's outputs and log, and
   `record.json`, which says which machine made them.
 - `provenance.jsonl`: one line per committed shard.
+- `kept/<key>/`: hard links of a grouped GPU job's finished shard, put
+  back when a retry of its job in the same run comes to it (`kept`).
 - `lock`: every change takes it (`flock`).
 
 `commit` moves a shard's staged files into place one rename each, its
@@ -32,6 +34,8 @@ Commands (each prints JSON):
     commit ROOT CHECKOUT TOKEN SPEC   move a staged shard into place
     take ROOT OUTPUT             a host job's guard (exit 0 run, 10 done)
     untake ROOT OUTPUT           drop the host job's claim
+    reuse ROOT TEMPLATE INPUT... -- OUTPUT...  put back a kept shard (10)
+    keep ROOT TEMPLATE INPUT... -- OUTPUT...   keep a finished shard
 
 Standard library only: it runs with the host's own `python3`.
 """
@@ -520,6 +524,177 @@ def guard(root: str, command: str, output: str = "{output}") -> str:
     )
 
 
+# A group job's finished shards, kept for its retry. Snakemake removes
+# the outputs of every job in a failed group job, the finished shards'
+# too; their hard links here let the retry put them back rather than run
+# them again (flowlib.compute.turn_shell).
+
+RUN = "BDBV_RUN_ID"
+"""The environment variable naming the run: set by the Snakemake that
+plans the jobs and passed to each of them (rules/common.smk)."""
+
+KEEP_S = 7 * 86400.0
+"""Seconds a kept shard stays before a later keep removes it."""
+
+
+def _stat(path: str) -> list[int] | None:
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return None
+    return [st.st_size, st.st_mtime_ns]
+
+
+def _digest(path: Path) -> list[int | str] | None:
+    """Return a kept file's size and SHA-256, or None if it is gone.
+
+    Not its modification time: Snakemake touches a job's outputs after
+    it ends, and a hard link shares them.
+    """
+    h = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+        size = path.stat().st_size
+    except OSError:
+        return None
+    return [size, h.hexdigest()]
+
+
+def kept_key(
+    run: str, template: str, inputs: list[str], outputs: list[str]
+) -> str | None:
+    """Return the key a shard is kept under, or None with no run.
+
+    It holds the run, the shard's command before Snakemake fills it in
+    (`template`), its inputs as they are now and its outputs, so a kept
+    shard stands only for the same command on the same inputs in the
+    same run: a retry of its group job.
+    """
+    if not run:
+        return None
+    ident = [
+        run,
+        template,
+        [[str(Path(f).absolute()), _stat(f)] for f in inputs],
+        [str(Path(f).absolute()) for f in outputs],
+    ]
+    return hashlib.sha256(json.dumps(ident).encode()).hexdigest()[:32]
+
+
+def _files(path: Path) -> list[str]:
+    """Return the files of an output: itself, or those under a folder."""
+    if path.is_dir():
+        return sorted(
+            str(f.relative_to(path)) for f in path.rglob("*") if f.is_file()
+        )
+    return [""]
+
+
+def _prune(folder: Path, now: float) -> None:
+    for entry in folder.iterdir() if folder.is_dir() else []:
+        rec = _read(entry / "record.json")
+        when = rec.get("kept", 0.0) if rec else entry.stat().st_mtime
+        if now - float(when) > KEEP_S:
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def keep(root: str, key: str | None, outputs: list[str]) -> bool:
+    """Keep a finished shard's outputs under `key`; return whether kept.
+
+    Called only once the shard's command has ended well. The links go
+    into a temporary folder renamed into place with its record last, so
+    a keep stopped part way leaves nothing `reuse` takes.
+    """
+    if key is None:
+        return False
+    folder = _folder(root) / "kept"
+    final = folder / key
+    if (final / "record.json").is_file():
+        return True
+    now = time.time()
+    folder.mkdir(parents=True, exist_ok=True)
+    _prune(folder, now)
+    tmp = folder / f".{key}.{os.getpid()}.tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    entries = []
+    for i, out in enumerate(outputs):
+        path = Path(out)
+        if not path.exists():
+            shutil.rmtree(tmp, ignore_errors=True)
+            return False
+        files = {}
+        for name in _files(path):
+            src = path / name if name else path
+            dst = tmp / str(i) / name if name else tmp / str(i)
+            _link(src, dst)
+            files[name] = _digest(dst)
+        entries.append({"path": str(Path(out).absolute()), "files": files})
+    _write(tmp / "record.json", {"kept": now, "outputs": entries})
+    try:
+        tmp.rename(final)
+    except OSError:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return (final / "record.json").is_file()
+
+
+def reuse(root: str, key: str | None, outputs: list[str]) -> bool:
+    """Put a kept shard's outputs back; return whether it was kept whole.
+
+    A kept file that changed since it was kept (its size or contents)
+    makes the whole shard run again.
+    """
+    if key is None:
+        return False
+    kept = _folder(root) / "kept" / key
+    rec = _read(kept / "record.json")
+    paths = [str(Path(f).absolute()) for f in outputs]
+    if not rec or [e["path"] for e in rec["outputs"]] != paths:
+        return False
+    for i, entry in enumerate(rec["outputs"]):
+        for name, stat in entry["files"].items():
+            stored = kept / str(i) / name if name else kept / str(i)
+            if stat is None or _digest(stored) != stat:
+                shutil.rmtree(kept, ignore_errors=True)
+                return False
+    for i, entry in enumerate(rec["outputs"]):
+        for name in entry["files"]:
+            stored = kept / str(i) / name if name else kept / str(i)
+            dst = Path(entry["path"]) / name if name else Path(entry["path"])
+            if not dst.exists():
+                _link(stored, dst)
+    print(f"{outputs[0]}: put back as kept for this retry", file=sys.stderr)
+    return True
+
+
+def kept(root: str, command: str) -> str:
+    """Return a shard rule's shell `command` behind the keep store.
+
+    The job puts the shard's outputs back if it was kept in this run
+    (`reuse`), and else runs `command` and, once it has ended well,
+    keeps them (`keep`). With `set -e`, as Snakemake runs every shell, a
+    failing command keeps nothing.
+    """
+    me = "python3 workflow/flowlib/claims.py"
+    template = hashlib.sha256(command.encode()).hexdigest()[:16]
+    args = f"{shlex.quote(root)} {template} {{input}} -- {{output}}"
+    return (
+        f"rc=0; {me} reuse {args} || rc=$?; "
+        f'if [ "$rc" -eq 0 ]; then {command}; {me} keep {args}; '
+        f'elif [ "$rc" -ne {ADOPTED} ]; then exit "$rc"; fi'
+    )
+
+
+def _kept_args(args: list[str]) -> tuple[str, str | None, list[str]]:
+    """Split `ROOT TEMPLATE INPUT... -- OUTPUT...`; return the key's parts."""
+    root, template, rest = args[0], args[1], args[2:]
+    cut = rest.index("--")
+    inputs, outputs = rest[:cut], rest[cut + 1 :]
+    key = kept_key(os.environ.get(RUN, ""), template, inputs, outputs)
+    return root, key, outputs
+
+
 def main(argv: list[str]) -> int:
     """Run one command; print its JSON answer; return the exit code."""
     cmd, args = argv[0], argv[1:]
@@ -540,6 +715,14 @@ def main(argv: list[str]) -> int:
         return take(args[0], args[1])
     elif cmd == "untake":
         untake(args[0], args[1])
+        return 0
+    elif cmd == "reuse":
+        return ADOPTED if reuse(*_kept_args(args)) else 0
+    elif cmd == "keep":
+        try:
+            keep(*_kept_args(args))
+        except OSError as err:
+            print(f"not kept for a retry: {err}", file=sys.stderr)
         return 0
     else:
         print(f"unknown command {cmd}", file=sys.stderr)
