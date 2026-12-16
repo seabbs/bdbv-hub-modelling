@@ -22,12 +22,12 @@ abstract: |
   Nowcasting methods correct for these delays but either forecast poorly or need expert configuration.
   We fine-tuned the foundation model Chronos-3 on simulated surveillance data.
   We simulated these data by combining the reporting model of epinowcast, a widely used nowcasting package, with the renewal model library PyRenew.
-  We gave Chronos-3 counts by event date and reporting delay, one group of series per place, with learned attention between places and the regions that contain them.
+  We gave Chronos-3 counts by event date and reporting delay as one group of series, with learned attention biases between a place's series and between places and the regions that contain them.
   We compared it with zero-shot Chronos-3 given the same input, and with a recently developed baseline nowcasting method, extended to forecast and to sparse data.
   We evaluated them on held-out simulations, retrospectively against the German COVID-19 nowcast hub, and retrospectively and prospectively in the Democratic Republic of the Congo Ebola forecasting hub.
   To the Ebola hub we also submitted renewal models built on this combination, from our real-time modelling.
   On held-out simulations, the fine-tuned model [outperformed / matched] zero-shot Chronos-3 and the baseline method.
-  Removing the attention between places [worsened / did not change] its scores, and giving it the baseline method's nowcast as input [improved / worsened] them.
+  Removing the attention biases [worsened / did not change] its scores, and giving it the baseline method's nowcast as input [improved / worsened] them.
   On the German hub, it [outperformed / performed comparably to] the hub's models.
   On the Ebola hub, it [outperformed / performed comparably to] other teams' models and our renewal models.
   Fine-tuning on simulations from mature nowcasting tools fused their domain knowledge with a foundation model's forecasting performance.
@@ -111,15 +111,15 @@ Teams without the capacity to set up specialist models could also use them direc
     We ported the epinowcast model to Python on top of PyRenew, reusing its components and adding components where it had none, such as delays that change over time.
   - We validated the port by submitting renewal models built on it to the Ebola forecasting hub in real time [@bdbv_modeling_hub_2026].
     One of these used the posterior reproduction number estimates of BVDOutbreakSize, our model of the outbreak's size, to inform its own [@BVDOutbreakSize] (Supporting Information, *Renewal model*).
-  - We gave the model the reporting triangle as one group of series per place, its counts and its counts by reporting delay.
-    We let places attend to the regions that contain them, and regions to their places, through learned values in the model's attention mask.
+  - We gave the model the reporting triangle as one group of series, each place's counts and its counts by reporting delay.
+    We added learned biases to the model's attention between a place's series, and between places and the regions that contain them.
   - We developed the settings for the simulated data based on our past experience of infectious disease modelling including in the COVID-19 pandemic [@Wolffram2023], the 2023 Mpox outbreak [@Overton2023-dk], and based on the early data available for the 2025 Ebola outbreak in the Democratic Republic of the Congo [@bdbv_modeling_hub_2026].
   - We adapted a recently developed baseline nowcasting method, baselinenowcast, to also produce forecasts as a baseline for comparison, and to work on sparse data [@Johnson2025] (Supporting Information, *Baselines*).
     We also submitted it to the Ebola forecasting hub in real time.
   - We first evaluated these models on held-out simulations.
   - To assess real world performance we compared our method's retrospective nowcasts to those from models from the German COVID-19 hospitalisation nowcast hub and initially retrospective and then prospective nowcasts and forecasts to those from models from the Ebola forecasting hub.
   - We explored a range of sensitivity analyses to assess the impact of different design choices on model performance.
-  - These included using a baseline nowcast as input to the foundation model, fine-tuning on real data, removing the attention between places and using smaller sizes of the model.
+  - These included using a baseline nowcast as input to the foundation model, fine-tuning on real data, removing the attention biases and using smaller sizes of the model.
   - We aim to demonstrate the potential of foundation time series models fine-tuned on domain-specific synthetic data to improve infectious disease nowcasting and forecasting, and to provide a case study for incorporating domain knowledge into foundation models more generally.
 
 ## Methods
@@ -144,7 +144,7 @@ Teams without the capacity to set up specialist models could also use them direc
     Patches capture local shape and shorten the sequence the model attends over, so it can use longer histories at the same cost [@Ansari2025].
   - The inputs form a grid, with one row per series and one column per patch position in time.
     Time is the position of a patch along its series.
-    A group is a set of related series that the model forecasts together, such as a place's counts and its counts at each reporting delay.
+    A group is a set of related series that the model forecasts together, such as the counts of several places and their counts at each reporting delay.
   - An attention layer updates each patch's embedding as a weighted average of the embeddings of other patches [@Vaswani2017].
     The weights come from comparing learned projections of the patches, normalised to sum to one, so the model gives more weight to the patches it finds relevant.
   - Time attention mixes the patches of one series across time, using the series' own past to forecast its future.
@@ -168,8 +168,8 @@ Teams without the capacity to set up specialist models could also use them direc
     chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
   - We ran it with the package's defaults where our setting allows, including its symmetric averaging, clipping at zero, rounding of integer series and zero as the history of a series with none observed [@chronos_forecasting].
   - We departed from them in five ways (Supporting Information, *Foundation model*).
-    Each place is a group, so the package's cross-learning, which puts every series of a pass in one group, is off.
-    We opened the group mask between parent and child places (Hierarchy in the group mask).
+    Each block is one group, as with the package's cross-learning within a block, and different blocks forecast in one pass do not attend to each other.
+    We added learned biases to the group mask (Attention biases).
     We fine-tuned it with LoRA (Fine-tuning).
     The fine-tuned models do not upsample short histories, in training or forecasting, while zero-shot Chronos-3 does, as the package's default.
     We read its quantiles into our forecasts as below.
@@ -196,10 +196,9 @@ Teams without the capacity to set up specialist models could also use them direc
     The lagged series can have values up to the latest data release.
   - The lagged series are known future covariates of their place's count series (Foundation model).
     Their values up to the last complete date are past inputs, and their values after it are known future inputs, which the model can use to forecast the count series.
-  - Each place's count and lagged series form one group, so they attend to each other in group attention and not to other places' series.
-    The model tells a place's series apart through Chronos-3's covariate handling and the angle each series takes from its history, with no added term for delays (Foundation model).
   - Weekly data take the same layout, with weekly counts and weekly lags.
-  - We put the groups of every place, at every spatial level of the data, into one block.
+  - We put the count and lagged series of every place, at every spatial level of the data, into one block.
+  - The block is one group, so every series attends to every other in group attention.
   - Chronos-3 then forecasts every place's count series together in one pass.
 
 - **Weekly and 7-day totals.**
@@ -216,18 +215,19 @@ Teams without the capacity to set up specialist models could also use them direc
     The maximum delay is then the smallest value that is at least one more than the 98th percentile of these delays, over dates seen for at least 1.5 times that value.
   - If no reference date has been seen for long enough, the maximum delay defaults to the whole release history (Supporting Information, *Lag count*).
 
-### Hierarchy in the group mask
+### Attention biases
 
-- **Places and their parents.**
-  - With one group per place, places cannot inform each other, although a region and the places within it are related.
-  - We therefore opened the mask between each place and its parent, such as a health zone and its province (@fig-pipeline C; Supporting Information, *Hierarchy in the group mask*).
-  - A pair of series within a place keeps the mask's zero.
-    A child's series reading its parent's takes a learned value (up), and a parent's series reading its child's another (down).
-    Every other pair of places stays blocked.
-  - There is one up and one down value per layer, shared by the attention heads.
-  - The values start at zero, so a child and its parent start by reading each other as freely as series within a place, and train with the LoRA adapters (Fine-tuning).
+- **Series of a place and places in a hierarchy.**
+  - In one group, the model does not know which series belong to the same place, or which places contain which.
+  - We therefore added three learned biases to the group mask (@fig-pipeline C; Supporting Information, *Attention biases*).
+  - Two series of one place, its count series and its lagged series either way round, take one bias (delays).
+    A child's series reading its parent's take another (up), such as a health zone reading its province, and a parent's series reading its child's a third (down).
+    Every other pair in the block takes zero.
+  - There is one value of each bias per layer, shared by the attention heads.
+  - The biases start at zero, so the model starts as Chronos-3 groups the block, and train with the LoRA adapters (Fine-tuning).
+  - They shift attention between series and never block it.
   - This builds on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022].
-  - We fine-tuned a model without it to test whether it helps (Sensitivity analyses).
+  - We fine-tuned a model without them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
 
 ### Synthetic data generation
@@ -258,9 +258,9 @@ Teams without the capacity to set up specialist models could also use them direc
 ### Fine-tuning
 
 - **LoRA fine-tuning.**
-  - @fig-pipeline shows the simulation, the model inputs, the hierarchy in the group mask, fine-tuning and forecasting.
+  - @fig-pipeline shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
   - We fine-tuned Chronos-3 on the simulated data on one machine with LoRA, using PEFT (@fig-design A).
-  - Chronos-3 ships no fine-tuning recipe, so we used chronos-forecasting's LoRA defaults, rank 8 and scale 16, and its learning rate (Supporting Information, *LoRA*; *Learning rates*) [@chronos_forecasting].
+  - Chronos-3 ships no fine-tuning, so we wrote our own trainer, with LoRA of rank 8 and scale 16 (Supporting Information, *LoRA*; *Learning rates*).
   - LoRA adapts the time and group attention of every layer and the output layer, and the aggregation head is frozen.
   - Chronos-3 is released with no dropout, so it fine-tunes without dropout [@chronos3].
   - LoRA trains a small update to about 1% of the model's weights (@fig-pipeline D; Supporting Information, *LoRA*).
@@ -272,7 +272,8 @@ Teams without the capacity to set up specialist models could also use them direc
     This means the model learns both the reporting process simulated in layers 2 to 5 of the synthetic data generation and forecasting from it.
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
-  - The learning rate falls linearly to zero over these simulations, as in chronos-forecasting's fine-tuning [@chronos_forecasting].
+  - The learning rate falls linearly to zero over these simulations.
+  - Each training step holds 256 series, and a block of more than 256 series is a step of its own (Supporting Information, *Order of the training data*).
 
 - **Training blocks.**
   - We cut up to 48 training blocks of different sizes from each simulated outbreak.
@@ -295,10 +296,10 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Checkpoints and monitoring.**
   - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
-  - We scored every checkpoint of every fine-tuned model, including the model without the hierarchy (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
+  - We scored every checkpoint of every fine-tuned model, including the model without the attention biases (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
 
 - **Reported checkpoint.**
-  - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data), as chronos-forecasting's fine-tuning does when given validation data [@chronos_forecasting].
+  - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data).
   - This is the same loss as in training (Training simulations and loss), over the same horizons.
   - Real data never choose this checkpoint.
 
@@ -307,14 +308,14 @@ TODO: replace the Supporting Information's dashboard screenshot with a static re
 ![The fine-tuning pipeline.
 (A) The five layers of the simulations: infections, observation, reporting delays, the reporting system, and places and strata (Supporting Information, *Synthetic data generation*).
 (B) The model inputs for a country C and its places A and B in one block, each place in its own colour.
-Each place is one group: a target, complete up to the last complete date, and one series per reporting delay (lag).
+Each place has a target, complete up to the last complete date, and one series per reporting delay (lag), and the whole block is one group.
 Lag d is reported up to d days before the latest data, and the lagged values reported after the last complete date enter as known-future covariates.
-(C) The group mask, added to the attention scores before the softmax.
+(C) The attention biases, added to the attention scores before the softmax.
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
-Series of one place read each other with the mask's zero.
-A child's series read its parent's with a learned value (up), and a parent's series read its children's with another (down), one of each per layer.
-Series of places that are not parent and child are blocked.
-(D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the up and down values (C) are trained.
+Every series of the block reads every other.
+Two series of one place read each other with a learned bias (delays), a child's series read its parent's with another (up), and a parent's series read its children's with a third (down), one of each per layer.
+Other pairs take zero, and only series of different blocks are blocked.
+(D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the delays, up and down biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time and group attention of all 24 layers and in the output layer.
 The fine-tuned model does not upsample short histories.
 (E) Forecasting with the fine-tuned model.
@@ -345,9 +346,9 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 ![The study design.
 (A) What we fine-tune Chronos-3 on.
 Zero-shot Chronos-3 base is used as pretrained, and each fine-tuned model trains LoRA adapters on simulated or real data.
-Chronos-3 base, the fine-tuned model of the main text, and its tiny and mini sizes are fine-tuned on simulated data with the hierarchy in the group mask.
-Each glyph shows the model's input block and group mask as in Figure 1: one group per place, and the hierarchy between places.
-The ablation differs from the fine-tuned model only in having no hierarchy (Sensitivity analyses).
+Chronos-3 base, the fine-tuned model of the main text, and its tiny and mini sizes are fine-tuned on simulated data with the attention biases.
+Each glyph shows the model's input block and attention biases as in Figure 1: delays within a place, and up and down between places.
+The ablation differs from the fine-tuned model only in having no attention biases (Sensitivity analyses).
 (B) Our two baselines, the random walk nowcast and the three renewal models (Baselines).
 (C) Each model of A and B, linked in the model's colour through what it is given to the studies it is run in.
 The schematics in the inputs show complete counts, the median of the baseline nowcast that starts the random walk nowcast, and the target with its lagged series reported so far.
@@ -475,8 +476,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Unless stated otherwise, we ran each sensitivity analysis on the held-out synthetic data and both case studies, and scored it as in each, relative to the random walk nowcast.
   - Each analysis's name in brackets is its name in the figures and tables.
 
-- **Hierarchy in the group mask.**
-  - We fine-tuned an ablation with one group per place and no attention between places (No hierarchy), on the same simulations with the same recipe (@fig-design A).
+- **Attention biases.**
+  - We fine-tuned an ablation with no attention biases, so that the block is grouped as in Chronos-3 alone (No attention biases), on the same simulations with the same recipe (@fig-design A).
   - We forecast its reported checkpoint in the same way as the fine-tuned model, and scored it relative to the fine-tuned model on the forecasts both made.
     During development we scored it on the German development period and the retrospective Ebola rounds.
     At the paper run we also scored it on the simulated test set, the German test period and the prospective Ebola rounds.
@@ -521,7 +522,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Software packages.**
   - We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
   - `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
-  - `nowcastfoundation` holds the simulation grid, the Chronos-3 forecasters with the hierarchy in the group mask, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@chronos3; @Hu2021].
+  - `nowcastfoundation` holds the simulation grid, the Chronos-3 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@chronos3; @Hu2021].
   - `nowcastbaselines` holds the random walks, our JAX port of baselinenowcast and the copula that pairs places [@Johnson2025].
   - `nowcasteval` scores forecasts by level and over releases with scoringrules, checked against scoringutils, and makes the score figures [@zanetta_scoringrules_2024; @bosse2022scoringutils].
   - `nowcastgermany` and `nowcastbdbv` give each case study's data as forecast tasks.
@@ -753,11 +754,11 @@ On the Ebola {{< meta results.ebola.scope >}}, zero-shot Chronos-3 and the fine-
 
 Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
 
-Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the hierarchy scored {{< meta results.synthetic.ablations.nohierarchy >}} and {{< meta results.germany.ablations.nohierarchy >}} (Supporting Information, *Hierarchy against no hierarchy*).
-During development, the German development score at each run's reported checkpoint changed by {{< meta evidence.ablations.nohierarchy >}} without the hierarchy.
+Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Attention biases against none*).
+During development, the German development score at each run's reported checkpoint changed by {{< meta evidence.ablations.nobiases >}} without the attention biases.
 
 ::: {.content-visible when-meta="results.ebola.shown"}
-On the Ebola {{< meta results.ebola.scope >}}, the ablation without the hierarchy scored {{< meta results.ebola.ablations.nohierarchy >}} relative to the fine-tuned model.
+On the Ebola {{< meta results.ebola.scope >}}, the ablation without the attention biases scored {{< meta results.ebola.ablations.nobiases >}} relative to the fine-tuned model.
 :::
 
 On the Ebola hub, the median rolling $\rho_p$ between provinces was [X] for the random walk nowcast, and pairing changed its national CRPS by [X] against no pairing (Supporting Information, *Impact of correlated trajectories*).
@@ -777,7 +778,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - On the German nowcast hub it scored [X] relative to the random walk nowcast, ranking [X] of [X] models.
   - On the Ebola hub it scored [X] as submitted from its first submission, in real time, ranking [X] of [X] submissions.
   - Fine-tuning on real data instead scored [X] against fine-tuning on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
-  - Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the hierarchy scored {{< meta results.synthetic.ablations.nohierarchy >}} and {{< meta results.germany.ablations.nohierarchy >}} (Supporting Information, *Hierarchy against no hierarchy*).
+  - Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the ablation without the attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Attention biases against none*).
   - Given the random walk nowcast's median as complete counts, the fine-tuned model scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
   - Correlated trajectories changed the random walk nowcast's national CRPS by [X] (Supporting Information, *Impact of correlated trajectories*).
   - The random walk nowcast scored [X] against the other Ebola hub submissions [@Johnson2025] (Supporting Information, *Baselines*).
@@ -829,13 +830,13 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - Mantis and the UMass axial model use simulations to teach transmission dynamics to custom neural network architectures, while we use them to teach reporting delays to a general foundation model and keep its own forecasting [@Dudley2026; @umass_axial].
   - Mantis simulates single populations, with one final series per outbreak, no releases or revisions and delays as a weighted kernel over days rather than double interval censored distributions, while our grid simulates linked places and age groups, their releases and revisions, and the model nowcasts them jointly [@Dudley2026].
   - Mantis is evaluated retrospectively and does not state that its test sets were fixed before its simulators were built, while we fixed our test sets in advance, the German test period and a fresh simulated test set, and submitted to the Ebola hub in real time [@Dudley2026].
-  - Domain knowledge enters our model in two ways, through the simulations and through the group mask, which tells the model which series belong to which place and how places nest, rather than leaving it to learn these from the values [@Woo2024; @Yang2022].
+  - Domain knowledge enters our model in two ways, through the simulations and through the attention biases, which tell the model which series belong to which place and how places nest, rather than leaving it to learn these from the values [@Woo2024; @Yang2022].
     Whether each route improves the nowcasts and forecasts is to be filled in from the results and the sensitivity analyses.
   - This gives a case study for adding domain knowledge to foundation models in other fields where a well-tested generative model of the data exists.
   - Key references: [@Kalahasti2026; @Cai2026; @Wang2025; @Jafari2026; @Du2025; @Li2025; @Aygun2025; @Martinson2026; @Koucha2026; @Laglil2026; @Das2024b; @Hu2021; @Dudley2025; @Dooley2023; @Hollmann2025; @Ansari2025].
 - **Chronos-2.**
   - We first adapted Chronos-2 [@Ansari2025] to known groups, reporting delays and totals, with learned attention biases and series of totals beside each place's counts.
-  - Chronos-3's grouping, covariates and aggregation head cover most of this, so with it we kept only the hierarchy between places.
+  - Chronos-3's grouping, covariates and aggregation head cover the series of totals, so with it we kept only the attention biases.
   - Our fine-tuned Ebola hub submissions used the adapted Chronos-2, so their real-time scores are not of the model described here (Methods, *Case study 2*).
   - We did not explore the differences between the two.
 - **Comparison with nowcasting methods.**
