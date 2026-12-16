@@ -308,12 +308,14 @@ def fit_line(provenance: Mapping[str, Any]) -> str:
     `fit-store unpack`), which the line says. A fit made in the
     run (`candidate.sh` with `FIT_SOURCE=fit`, a local run) says so.
     A random walk fits nothing, but its stored forecast is read the same
-    way, and the line names it a forecast.
+    way, and the line names it a forecast. So is the fine-tuned model's
+    (`direct`), which has no line when it forecast in the run.
     """
     run = provenance.get("run") or {}
-    if "store" not in run or run.get("kind") == "direct":
+    direct = run.get("kind") == "direct"
+    if "store" not in run or (direct and not run["store"]):
         return ""
-    what = "forecast" if run.get("kind") == "randomwalk" else "fit"
+    what = "forecast" if direct or run.get("kind") == "randomwalk" else "fit"
     head = what.capitalize()
     made = "made" if what == "forecast" else "fitted"
     store = run["store"]
@@ -358,9 +360,10 @@ def copula_source_line(provenance: Mapping[str, Any]) -> str:
     """The stored copula fit the fine-tuned model drew by, or "".
 
     From `run.json` `copula_source`, which `candidate.sh` copies from the
-    nowcast's `copula-source.json`: the fit store's fit for this round
-    (`stored`), its latest fit of another round, data or checkpoint
-    (`latest`), or none, so independent draws (`none`).
+    nowcast's `copula-source.json`: the copula fitted with the stored
+    forecast (`store`), a copula fit given to the nowcast for this round
+    (`stored`), one of another round, data or checkpoint (`latest`), or
+    none, so independent draws (`none`).
     """
     used = (provenance.get("run") or {}).get("copula_source")
     if not used:
@@ -372,6 +375,8 @@ def copula_source_line(provenance: Mapping[str, Any]) -> str:
         f"Copula: rho {fit['rho']:.2f}, s {fit['s']:.2f} from "
         f"{fit['n_origins']} earlier releases"
     )
+    if used["source"] == "store":
+        return f"{head}, fitted with the stored forecast."
     if used["source"] == "stored":
         return f"{head}, fitted ahead for this round."
     return (

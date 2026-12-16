@@ -27,10 +27,56 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "parentchild",
         "nodelays",
         "realdata",
+        "placescale",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    # The real-data run trains through a target of its own.
-    assert runs.trained(cfg, found) == list(cfg["runs"])[:-1]
+    # The real-data run trains through a target of its own, and the
+    # place scale run only when asked for (RUNS=placescale).
+    assert runs.trained(cfg, found) == [
+        "finetuned",
+        "nobiases",
+        "withinplace",
+        "parentchild",
+        "nodelays",
+    ]
+
+
+def test_the_place_scale_run_is_the_recipe_scaled_by_place():
+    cfg = runs.load_config()
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    a, b = found["finetuned"].ft, found["placescale"].ft
+    assert (a["scale"], b["scale"]) == ("row", "place")
+    assert {k: v for k, v in a.items() if k != "scale"} == {
+        k: v for k, v in b.items() if k != "scale"
+    }
+    # Its trainer command is the recipe's with `--scale place` alone, so
+    # its settings hash differs only by the place scale's entries.
+    got = runs.trainer_options(found["placescale"])
+    want = runs.trainer_options(found["finetuned"])
+    assert "--scale" not in want
+    assert "--scale place" in got
+    assert got.replace(" --scale place", "") == want
+
+
+def test_the_place_scale_run_trains_when_asked_for_alone(tmp_path):
+    # RUNS=placescale trains it from scratch with `--scale place`, and no
+    # other run, with every run's settings as committed.
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS=placescale\n"
+    )
+    finetune = {k: v for k, v in FT.items() if k != "train_runs"}
+    out = dry_run(
+        tmp_path, "finetune", config=finetune, quiet=False, extra=["-p"]
+    )
+    assert out.returncode == 0, out.stderr + out.stdout
+    segments = _jobs_of(out, "train_segment")
+    assert [re.search(r"run=(\w+)", j["wildcards"])[1] for j in segments] == [
+        "placescale",
+        "placescale",
+    ]
+    for job in segments:
+        assert "--scale place" in job["shell"]
+        assert "--init-adapter" not in job["shell"]
 
 
 def test_every_run_trains_with_the_release_layer():
@@ -72,6 +118,16 @@ def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
     got = runs.trainer_options(found[name])
     assert f"--series-bias --bias-lr {b['bias_lr']} --bias-pairs {pairs}" in got
     assert "--bias-pairs" not in runs.trainer_options(found["finetuned"])
+
+
+def test_runs_scale_by_row_unless_one_asks_for_place():
+    cfg = runs.load_config()
+    assert cfg["finetune"]["scale"] == "row"
+    cfg["runs"] = {**cfg["runs"], "placescale": {"scale": "place"}}
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    for name in ("finetuned", "nobiases", "nodelays"):
+        assert "--scale" not in runs.trainer_options(found[name])
+    assert "--scale place" in runs.trainer_options(found["placescale"])
 
 
 def test_bias_pairs_without_the_bias_are_refused():

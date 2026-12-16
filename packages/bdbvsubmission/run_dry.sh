@@ -473,41 +473,60 @@ no_new_data() {
 
 chronos_track() {
   # track.sh for seabbs-foundation, as the workflow's chronos job runs it
-  # once its submit flag is on: the configured model, run with no fit,
-  # checked against the random walk, with zones, under its own id.
-  local src="$ROOT/main" status selected model
+  # once its submit flag is on: the configured model's forecast read from
+  # the fit store, never made here, checked against the random walk,
+  # with zones, under its own id. With no stored forecast of the round's
+  # checkpoint the round is skipped and says how to make one.
+  local src="$ROOT/main" status selected model case
   get() { python3 -c "import json;print(json.load(open('$src/decision.json'))['$1'])"; }
   echo "=== chronos ==="
   model=$(python3 -c 'import sys, tomllib
 models = tomllib.load(open(sys.argv[1], "rb"))["models"]
 print(next(k for k, v in models.items() if v["model_abbr"] == "foundation"))' \
     "$CI_DIR/../../packages/bdbvhub/config/hub.toml")
-  export WORK="$ROOT/chronos"
-  rm -rf "$WORK" && mkdir -p "$WORK"
-  cp -R "$src/inputs" "$WORK/inputs"
-  export GH_LOG="$WORK/gh.log" GITHUB_OUTPUT="$WORK/github-output"
-  export GITHUB_STEP_SUMMARY="$WORK/summary.md" FAKE_ZONES="" FAKE_SCENARIOS=""
-  status=0
-  HUB_REF=$(get hub_ref) DATA_COMMIT=$(get data_commit) AS_OF=$(get as_of) \
-    REFERENCE_DATE=$(get reference_date) DRY_RUN=true HUB_PATH="$FIX/hub" \
-    HUB_VALIDATOR=true MODEL="" MODEL_ID="" TRACK_MODEL=$model \
-    "$CI_DIR/steps/track.sh" > "$WORK/track.log" 2>&1 || status=$?
-  local gate="$WORK/track-$model/gate"
-  [ "$status" = 0 ] || { echo "FAIL: chronos exited $status"; cat "$WORK/track.log"; return 1; }
-  selected=$(python3 -c "import json;print(json.load(open('$gate/provenance.json'))['selected'])")
-  [[ "$selected" = foundation ]] \
-    || { echo "FAIL: chronos selected $selected"; return 1; }
-  grep -q "CD-IT-01" "$(find "$gate/selected/submission" -name '*.csv' | head -n 1)" \
-    || { echo "FAIL: chronos file has no zones"; return 1; }
-  grep -q "bdbv-submission:seabbs-foundation:" "$gate/pr-body.md" \
-    || { echo "FAIL: chronos id"; return 1; }
-  if grep -q "^Fit:" "$gate/pr-body.md"; then
-    echo "FAIL: chronos body names a fit"; return 1
-  fi
-  if grep -v '^pr list' "$WORK/gh.log" 2> /dev/null; then
-    echo "FAIL: chronos dry run wrote to GitHub"; return 1
-  fi
-  echo "ok: seabbs-foundation submits $model with zones, with no fit and no fallback"
+  for case in stored missing; do
+    export WORK="$ROOT/chronos-$case"
+    rm -rf "$WORK" && mkdir -p "$WORK"
+    cp -R "$src/inputs" "$WORK/inputs"
+    export GH_LOG="$WORK/gh.log" GITHUB_OUTPUT="$WORK/github-output"
+    export GITHUB_STEP_SUMMARY="$WORK/summary.md" FAKE_ZONES="" FAKE_SCENARIOS=""
+    [ "$case" = missing ] && export FAKE_SCENARIOS="$model=missing"
+    status=0
+    HUB_REF=$(get hub_ref) DATA_COMMIT=$(get data_commit) AS_OF=$(get as_of) \
+      REFERENCE_DATE=$(get reference_date) DRY_RUN=true HUB_PATH="$FIX/hub" \
+      HUB_VALIDATOR=true MODEL="" MODEL_ID="" TRACK_MODEL=$model \
+      "$CI_DIR/steps/track.sh" > "$WORK/track.log" 2>&1 || status=$?
+    local gate="$WORK/track-$model/gate"
+    if [ "$case" = missing ]; then
+      [ "$status" = 3 ] || { echo "FAIL: chronos without a stored forecast exited $status"; cat "$WORK/track.log"; return 1; }
+      grep -q "No stored $model forecast" "$WORK/track.log" \
+        || { echo "FAIL: chronos missing reason"; cat "$WORK/track.log"; return 1; }
+      [ ! -e "$gate/selected" ] \
+        || { echo "FAIL: chronos submitted without a stored forecast"; return 1; }
+      continue
+    fi
+    [ "$status" = 0 ] || { echo "FAIL: chronos exited $status"; cat "$WORK/track.log"; return 1; }
+    selected=$(python3 -c "import json;print(json.load(open('$gate/provenance.json'))['selected'])")
+    [[ "$selected" = foundation ]] \
+      || { echo "FAIL: chronos selected $selected"; return 1; }
+    grep -q "CD-IT-01" "$(find "$gate/selected/submission" -name '*.csv' | head -n 1)" \
+      || { echo "FAIL: chronos file has no zones"; return 1; }
+    grep -q "bdbv-submission:seabbs-foundation:" "$gate/pr-body.md" \
+      || { echo "FAIL: chronos id"; return 1; }
+    if grep -q "^Fit:" "$gate/pr-body.md"; then
+      echo "FAIL: chronos body names a fit"; return 1
+    fi
+    grep -q "^Forecast: read from the fit store, the \`$model\` forecast" \
+      "$gate/pr-body.md" \
+      || { echo "FAIL: chronos body does not name the stored forecast"; return 1; }
+    grep -q "fitted with the stored forecast" "$gate/pr-body.md" \
+      || { echo "FAIL: chronos body does not name its copula"; return 1; }
+    if grep -v '^pr list' "$WORK/gh.log" 2> /dev/null; then
+      echo "FAIL: chronos dry run wrote to GitHub"; return 1
+    fi
+  done
+  export FAKE_SCENARIOS=""
+  echo "ok: seabbs-foundation submits the stored $model forecast with zones, and skips the round when the store has none"
 }
 
 own_model() {

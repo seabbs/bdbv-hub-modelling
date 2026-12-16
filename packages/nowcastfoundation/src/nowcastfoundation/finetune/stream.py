@@ -53,7 +53,7 @@ from typing import Any, Final, cast
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation import series_bias, sidecar
+from nowcastfoundation import place_scale, series_bias, sidecar
 from nowcastfoundation.backends import chronos2
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
@@ -578,6 +578,56 @@ def lora_model(base: Any, config: Any) -> Any:
     from peft import get_peft_model
 
     return get_peft_model(base, config)
+
+
+def start_from(model: Any, adapter: Path) -> None:
+    """Load a saved adapter's LoRA and series bias weights into `model`.
+
+    `model` is the PEFT model with a fresh adapter (`lora_model`), its
+    series bias attached with the saved adapter's pairs. Every weight in
+    the saved adapter's file must reach the model.
+
+    Raises
+    ------
+    ValueError
+        If the saved adapter's series bias pairs are not the model's, or
+        a weight does not load.
+    """
+    from peft import set_peft_model_state_dict
+    from safetensors.torch import load_file
+
+    saved = series_bias.adapter_pairs(adapter)
+    if saved != series_bias.model_pairs(model):
+        raise ValueError(
+            f"{adapter} holds series bias pairs {saved}, the model "
+            f"{series_bias.model_pairs(model)}"
+        )
+    weights = load_file(str(Path(adapter) / "adapter_model.safetensors"))
+    set_peft_model_state_dict(model, weights)
+    series_bias._check_loaded(model, adapter)
+
+
+def init_settings(adapter: Path | None) -> dict[str, Any]:
+    """Return the starting adapter's entry of a checkpoint's settings.
+
+    Its weights' SHA-256 and, where its settings are beside it or in the
+    folder above, its settings hash. None without one.
+    """
+    if adapter is None:
+        return {}
+    adapter = Path(adapter)
+    entry: dict[str, Any] = {
+        "adapter_sha256": ft._sha256(adapter / "adapter_model.safetensors")
+    }
+    for where in (adapter, adapter.parent):
+        try:
+            found = json.loads((where / "settings.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(found, dict) and found.get("hash"):
+            entry["settings_hash"] = found["hash"]
+            break
+    return {"init_adapter": entry}
 
 
 def learning_rate(sims: float, base: float, outbreaks: int) -> float:
@@ -3027,6 +3077,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=series_bias.PAIRS,
         metavar="PAIR",
     )
+    # Each row scaled on its own context, or a place's rows on one loc
+    # and scale (nowcastfoundation.place_scale), which needs the series
+    # bias's rows. In the settings hash only as `place`.
+    parser.add_argument("--scale", choices=place_scale.MODES, default="row")
+    # Start from a saved adapter's LoRA and series bias weights rather
+    # than a fresh adapter (`start_from`), with a fresh optimiser and the
+    # run's own learning rate schedule.
+    parser.add_argument("--init-adapter", type=Path)
     # One segment of a continuous run: stop once prefix N is saved, with
     # the trainer's state beside it (`n<N>/state`), which the next
     # segment resumes from (workflow/rules/finetune.smk).
@@ -3063,6 +3121,11 @@ def save_snapshot(model: Any, where: Path, request: dict[str, Any]) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
     model.save_pretrained(tmp / "adapter")
     (tmp / "request.json").write_text(json.dumps(request))
+    if place_scale.installed(model):
+        # The evaluator scales as the trainer does (`adapter_mode`).
+        (tmp / "settings.json").write_text(
+            json.dumps(place_scale.settings("place"))
+        )
     shutil.rmtree(where, ignore_errors=True)
     tmp.rename(where)
 
@@ -3287,6 +3350,8 @@ def _main(root: Path | None = None) -> None:
 
     if (args.seed_list is None) == (args.train_seeds is None):
         parser.error("give one of --train-seeds and --seed-list")
+    if args.scale == "place" and not args.series_bias:
+        parser.error("--scale place needs --series-bias")
     try:
         check_cadence(args.eval_every, args.by_source_every)
     except ValueError as error:
@@ -3403,8 +3468,11 @@ def _main(root: Path | None = None) -> None:
         args.bias_pairs,
         attention_settings(args),
     )
+    place_scale.apply(pretrained, args.scale)
     lora = backend_lora_config(args.series_bias, BACKEND)
     model = lora_model(pretrained, lora)
+    if args.init_adapter is not None:
+        start_from(model, args.init_adapter)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
@@ -3447,6 +3515,8 @@ def _main(root: Path | None = None) -> None:
             ),
         },
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
+        **place_scale.settings(args.scale),
+        **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,
         **precision_settings(precision),
         **(

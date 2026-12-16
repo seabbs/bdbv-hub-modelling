@@ -31,7 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from nowcastfoundation import series_bias, sidecar
+from nowcastfoundation import place_scale, series_bias, sidecar
 from nowcastfoundation.finetune import MIXED, ROLLING
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
@@ -736,6 +736,7 @@ def _start_worker(
     rows = [val[i] for i in need]
     model = loader(device)
     series_bias.attach_for(model, adapter)
+    place_scale.apply(model, place_scale.adapter_mode(adapter))
     model = merged(model, adapter)
     data = fs.ByLength(
         rows, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
@@ -1276,6 +1277,7 @@ def score(
     """
     model = copy.deepcopy(base).to(device)
     series_bias.attach_for(model, adapter)
+    place_scale.apply(model, place_scale.adapter_mode(adapter))
     tick = time.perf_counter()
     losses = evaluate(adapter, model, blocks, kinds, batch_size, split)
     del model

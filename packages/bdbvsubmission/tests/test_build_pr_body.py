@@ -399,6 +399,29 @@ def test_says_which_stored_walk_forecast_it_read(tmp_path: Path) -> None:
     )
 
 
+def test_says_which_stored_fine_tuned_forecast_it_read(tmp_path: Path) -> None:
+    # The fine-tuned model fits nothing here: its forecast is the fit
+    # store's.
+    g = gate(tmp_path)
+    prov = read_json(g / "provenance.json")
+    prov["run"].update(
+        kind="direct",
+        store={
+            "model": "foundation",
+            "origin": "2026-12-13",
+            "key": "0123456789abcdef",
+            "commit": "c0ffee0" * 5 + "c",
+            "fitted_at": "2026-12-14T08:00:00+00:00",
+            "store_commit": "5707e00" * 5 + "5",
+        },
+    )
+    assert visible(body(g, provenance=prov))[3] == (
+        "Forecast: read from the fit store, the `foundation` forecast at "
+        "2026-12-13 (key `0123456789abcdef`, made at `c0ffee0`, fit store "
+        "version `5707e00`)."
+    )
+
+
 def test_names_the_checkpoint_a_model_loaded(tmp_path: Path) -> None:
     g = gate(tmp_path)
     prov = read_json(g / "provenance.json")
@@ -443,6 +466,11 @@ def test_names_the_fine_tuned_copula_fit_drawn_by(tmp_path: Path) -> None:
         "stored fit (round 2026-12-05, data as of 2026-11-29, "
         "`foundation-hub-submission-2026-12-05`), as none was stored for "
         "this round."
+    ) in visible(body(g, provenance=prov))
+    prov["run"]["copula_source"] = {"source": "store", "fit": fit, **of}
+    assert (
+        "Copula: rho 0.42, s 0.18 from 7 earlier releases, fitted with the "
+        "stored forecast."
     ) in visible(body(g, provenance=prov))
     none = {"rho": 0.0, "s": 0.0, "n_origins": 0}
     prov["run"]["copula_source"] = {"source": "none", "fit": none}

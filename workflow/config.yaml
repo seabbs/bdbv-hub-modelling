@@ -181,6 +181,11 @@ finetune:
   # without their lag series, so the context ends at the last complete
   # step). Ragged adds nothing to the settings hash.
   layout: ragged
+  # How Chronos-2 scales its inputs (nowcastfoundation.place_scale): row
+  # (each row on its own context, Chronos-2's own) or place (a place's
+  # rows on one loc and scale from its counts reported up to the cut-off;
+  # needs the series bias). Only place enters the settings hash.
+  scale: row
   # The release layer's file (null: none): late release starts, blocks
   # with no lag series, lag count jitter and the release cadences, drawn
   # per block at fine-tune time from the simulations already made
@@ -267,6 +272,11 @@ runs:
     max_passes: 20
     eval: local
     note: real data alone, German development half and BDBV releases
+  # The recipe with a place's rows scaled by one shared loc and scale
+  # (`finetune.scale`, nowcastfoundation.place_scale), trained from base
+  # Chronos-2. Not in `train_runs`: `RUNS=placescale` trains it, and the
+  # paper does not read it.
+  placescale: {scale: place}
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
@@ -402,6 +412,7 @@ dashboard:
     parentchild: {variant: parent and child only}
     nodelays: {paper_model: foundation_complete}
     realdata: {paper_model: foundation_real}
+    placescale: {variant: shared place scale}
     chronos3base: {variant: Chronos-3 base}
     chronos3mini: {variant: Chronos-3 mini}
     chronos3tiny: {variant: Chronos-3 tiny}

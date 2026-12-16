@@ -11,6 +11,11 @@
 # release is fitted once, whichever workflow saw it first.
 #
 #   MODELS            the fitted candidates' models (space-separated)
+#   EXACT_MODELS      models whose fit must be the current key's, never an
+#                     older one: the fine-tuned model, whose forecast at
+#                     the round's origin is of the round's own checkpoint
+#                     (BDBV_CHRONOS_ROUND, `fit-store unpack
+#                     --current-only`)
 #   AS_OF             the round's origin (the data vintage)
 #   WAIT_MINUTES      the longest wait: the fit timeout from
 #                     packages/bdbvsubmission/policy.toml [timing], so the gate still starts
@@ -28,7 +33,7 @@
 # shellcheck source=packages/bdbvsubmission/steps/lib.sh
 source "$(dirname "$0")/lib.sh"
 
-: "${MODELS:?}" "${AS_OF:?}"
+: "${AS_OF:?}"
 store=${STORE:-output/fit-store}
 name=${FIT_STORE:-fit-store}
 ref=${FIT_REF:-main}
@@ -39,17 +44,31 @@ started=$(date -u +%s)
 
 # The number of candidate fits the store lacks at AS_OF. A fit stored as
 # failed is not missing: unpack says so and the gate rules it out. Nor
-# is a model with an older stored fit, which unpack uses (--usable).
+# is a model of MODELS with an older stored fit, which unpack uses
+# (--usable); one of EXACT_MODELS needs the current key's.
 missing() {
   if [ "${SKIP_FETCH:-false}" != true ]; then
     rm -rf "$store"
     FIT_STORE=$name fit_store fetch "$store"
   fi
-  # shellcheck disable=SC2086  # MODELS is a list
-  cli fit-store plan --store "$store" --models $MODELS --origins "$AS_OF" \
-    --usable --out "$out/missing.json" > "$out/plan.log"
+  : > "$out/plan.log"
+  local files=()
+  if [ -n "${MODELS:-}" ]; then
+    # shellcheck disable=SC2086  # MODELS is a list
+    cli fit-store plan --store "$store" --models $MODELS --origins "$AS_OF" \
+      --usable --out "$out/missing-usable.json" >> "$out/plan.log"
+    files+=("$out/missing-usable.json")
+  fi
+  if [ -n "${EXACT_MODELS:-}" ]; then
+    # shellcheck disable=SC2086  # EXACT_MODELS is a list
+    cli fit-store plan --store "$store" --models $EXACT_MODELS \
+      --origins "$AS_OF" --out "$out/missing-exact.json" >> "$out/plan.log"
+    files+=("$out/missing-exact.json")
+  fi
   python3 -c 'import json, sys
-print(len(json.load(open(sys.argv[1]))["include"]))' "$out/missing.json"
+fits = [f for p in sys.argv[2:] for f in json.load(open(p))["include"]]
+json.dump({"include": fits}, open(sys.argv[1], "w"))
+print(len(fits))' "$out/missing.json" "${files[@]}"
 }
 
 # True once a Fit store run created at or after $1 has finished and none
@@ -69,6 +88,10 @@ done = any(r["status"] == "completed" and r["createdAt"] >= since
 sys.exit(0 if done and not busy else 1)' "$runs" "$1"
 }
 
+if [ -z "${MODELS:-}${EXACT_MODELS:-}" ]; then
+  note "No fit at $AS_OF to wait for."
+  exit 0
+fi
 n=$(missing)
 if [ "$n" = 0 ]; then
   note "Every candidate's fit at $AS_OF is in the fit store."
@@ -84,7 +107,8 @@ since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 args=(fit-store.yml --ref "$ref" -R "${GITHUB_REPOSITORY:?}")
 if [ "$name" != fit-store ]; then
   # A scratch store fits only this round's candidates.
-  args+=(-f "store=$name" -f "models=$MODELS" -f "origins=$AS_OF")
+  args+=(-f "store=$name" -f "models=${MODELS:-} ${EXACT_MODELS:-}"
+    -f "origins=$AS_OF")
 fi
 gh workflow run "${args[@]}"
 note "Started Fit store on \`$ref\`; waiting up to ${WAIT_MINUTES:-0} minutes."

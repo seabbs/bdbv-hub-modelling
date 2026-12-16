@@ -53,7 +53,7 @@ import pandas as pd
 
 from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
-from nowcastfoundation import series_bias
+from nowcastfoundation import place_scale, series_bias
 from nowcastfoundation.backends import Series
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.chronos2 import (
@@ -1491,6 +1491,8 @@ def _chronos(
         pipeline = Chronos2Pipeline(
             model=series_bias.load_adapter(pipeline.model, adapter)
         )
+        # The input scaling the checkpoint trained with (`place_scale`).
+        place_scale.apply(pipeline.model, place_scale.adapter_mode(adapter))
     # The group mask computed as it is used, not held whole.
     from nowcastfoundation import group_attention
 
