@@ -23,11 +23,11 @@ The panels are:
   place's rows marked by the relations they are in, and each relation's
   bias added to the query by key scores before the softmax;
 - D, a training block cut from a simulated release history
-  (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
+  (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
   with the LoRA adapters (`finetune.stream.lora_config`), and one
   adapted weight, h = W x + (alpha / r) B A x;
 - E, forecasting with the fine-tuned model
-  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
+  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-3's
   quantiles for each place and step, the Gaussian copula that joins the
   cells (`nowcastutils.trajectories.couple`), and sampled trajectories
   through the nowcast and forecast.
@@ -737,7 +737,7 @@ def panel_c(g: Svg, oy: float) -> float:
     A map of the places, the grid of relations between series at one
     step, and what the biases change: each relation's learned bias is
     added to the query by key scores before the softmax
-    (`nowcastfoundation.series_bias`). Chronos-2's attention scores are
+    (`nowcastfoundation.series_bias`). Chronos-3's attention scores are
     not scaled by the head size, so there is no square root in the
     formula.
     """
@@ -876,10 +876,10 @@ def panel_c(g: Svg, oy: float) -> float:
 
 
 def _stack(g: Svg, x: float, y: float, w: float) -> float:
-    """Draw Chronos-2's layers, marking those with adapters; return bottom.
+    """Draw Chronos-3's layers, marking those with adapters; return bottom.
 
-    Each of the 12 encoder layers has time attention, group attention
-    and a feed-forward block (`Chronos2EncoderBlock`). LoRA adapts the
+    Each of the 24 encoder layers of the base size has time attention,
+    group attention and a feed-forward block (`Chronos3EncoderBlock`). LoRA adapts the
     query, key, value and output weights of both attentions and the
     output layer (`finetune.stream.LORA_TARGETS`); the attention biases
     (C) sit in group attention and train beside the adapters.
@@ -908,7 +908,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
             g.text(
                 x + w + 6,
                 y + 1.5 * h + gap - 2.0,
-                ["\u00d7 12", "layers"],
+                ["\u00d7 24", "layers"],
                 size=SMALL,
                 fill=MUTED,
             )
@@ -1073,7 +1073,7 @@ def panel_d(g: Svg, oy: float) -> float:
     g.text(cutx + 2, bottom + 12, "cut-off", size=SMALL, anchor="start")
     left_bottom = bottom + 14
 
-    # LoRA: Chronos-2's layers, frozen in grey with the trained adapters
+    # LoRA: Chronos-3's layers, frozen in grey with the trained adapters
     # in blue, and one adapted weight as matrices.
     sx, sw_ = 226.0, 68.0
     sy = top + 2
@@ -1144,7 +1144,7 @@ def _grid(
 def panel_e(g: Svg, oy: float) -> float:
     """Draw panel E, forecasting with the fine-tuned model.
 
-    Chronos-2 gives each place and step its quantiles; the Gaussian
+    Chronos-3 gives each place and step its quantiles; the Gaussian
     copula (`nowcastutils.trajectories.couple`) draws levels that join
     the cells; each trajectory reads every cell's quantiles at its
     level.
@@ -1158,7 +1158,7 @@ def panel_e(g: Svg, oy: float) -> float:
     xs = [0.0]
     for w in widths[:-1]:
         xs.append(xs[-1] + w + gap)
-    labels = ["Chronos-2", "quantiles", "copula", "trajectories"]
+    labels = ["Chronos-3", "quantiles", "copula", "trajectories"]
     for k, (x, w, lab) in enumerate(zip(xs, widths, labels, strict=True)):
         g.rect(
             x,

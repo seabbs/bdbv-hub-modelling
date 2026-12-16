@@ -20,14 +20,14 @@ abstract: |
   Infectious disease forecasts and nowcasts inform public health.
   Time series foundation models, neural networks trained on many series, forecast new series well with no further training (zero-shot) but are not designed for reporting delays.
   Nowcasting methods correct for these delays but either forecast poorly or need expert configuration.
-  We fine-tuned the foundation model Chronos-2 on simulated surveillance data.
+  We fine-tuned the foundation model Chronos-3 on simulated surveillance data.
   We simulated these data by combining the reporting model of epinowcast, a widely used nowcasting package, with the renewal model library PyRenew.
-  We gave Chronos-2 counts by event date and reporting delay, one series per place and delay, with attention biases linking series to places and places to regions.
-  We compared it with zero-shot Chronos-2, given the same input or only the latest counts, and with a recently developed baseline nowcasting method, extended to forecast and to sparse data.
+  We gave Chronos-3 counts by event date and reporting delay, one series per place and delay, with attention biases linking series to places and places to regions.
+  We compared it with zero-shot Chronos-3 given the same input, with its predecessor Chronos-2 fine-tuned the same way, and with a recently developed baseline nowcasting method, extended to forecast and to sparse data.
   We evaluated them on held-out simulations, retrospectively against the German COVID-19 nowcast hub, and retrospectively and prospectively in the Democratic Republic of the Congo Ebola forecasting hub.
   To the Ebola hub we also submitted renewal models built on this combination, from our real-time modelling.
-  On held-out simulations, the fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the baseline method.
-  Removing the attention biases [worsened / did not change] its scores, and giving it the baseline method's nowcast as input [improved / worsened] them.
+  On held-out simulations, the fine-tuned model [outperformed / matched] zero-shot Chronos-3, fine-tuned Chronos-2 and the baseline method.
+  In fine-tuned Chronos-2, removing the attention biases [worsened / did not change] its scores, and giving it the baseline method's nowcast as input [improved / worsened] them.
   On the German hub, it [outperformed / performed comparably to] the hub's models.
   On the Ebola hub, it [outperformed / performed comparably to] other teams' models and our renewal models.
   Fine-tuning on simulations from mature nowcasting tools fused their domain knowledge with a foundation model's forecasting performance.
@@ -53,7 +53,7 @@ Nowcasts estimate the cases not yet reported.
 General forecasting models trained on many time series forecast well with no setup.
 However, we do not think they were trained on reporting delays, so they may mistake incomplete recent counts for a falling outbreak.
 Nowcasting models account for delays, but simple ones forecast poorly and complex ones need specialist setup.
-We combined the two by training a general model, Chronos-2, further on surveillance data simulated with established nowcasting tools.
+We combined the two by training a general model, Chronos-3, further on surveillance data simulated with established nowcasting tools.
 We tested the model on simulated data, on past COVID-19 hospital admissions in Germany, and in real time during an Ebola outbreak in the Democratic Republic of the Congo.
 It [did better than / matched] the unmodified model, a simple nowcasting method and other teams' models.
 Models taught this way could be baselines for teams and hubs that forecast infectious disease.
@@ -74,7 +74,7 @@ Teams without the capacity to set up specialist models could also use them direc
 - **Context.** Foundation time series models and their use in infectious disease forecasting.
   - Time series foundation models forecast new series with no training on them [@Ansari2024; @Rasul2023; @Garza2023].
   - They are typically developed using complex, high parameter neural networks, trained on many time series, and are able to learn general patterns in time series data.
-  - Recent examples include Chronos-2 [@Ansari2025], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks [@Aksu2024; @Shchur2025].
+  - Recent examples include Chronos-2 and Chronos-3 [@Ansari2025; @chronos3], TimesFM [@Das2024a] and Moirai [@Woo2024] which have all been shown to perform well on a wide range of forecasting tasks [@Aksu2024; @Shchur2025].
   - They are now used widely in operational forecast hubs, for influenza, COVID-19 and RSV, mostly without modification (zero-shot) [@flusight_hub; @cramer22_unitedstatescovid; @respicast_si_hub; @Ansari2025; @Das2024a; @Woo2024; @Kalahasti2026].
   - Most of the currently used foundation models come with tools that allow them to be fine-tuned on new data.
   - This is a process where the weights of the model are modified to better fit the new data, usually using Low-Rank Adaptation (LoRA) or similar methods, which allow the model to be adapted to new data without requiring full retraining.
@@ -106,8 +106,9 @@ Teams without the capacity to set up specialist models could also use them direc
     However, it has no marginal nowcasting model, and does not have delays that change over time or Dirichlet-multinomial reporting noise.
 
 - **What we did.**
-  - We fine-tuned Chronos-2, a general time series foundation model [@Ansari2025], on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
-  - epinowcast is written in R and Stan [@RCoreTeam; @Carpenter2017], while Chronos-2 is written in Python.
+  - We fine-tuned Chronos-3, a general time series foundation model [@chronos3], on infectious disease surveillance data simulated using the epinowcast nowcasting framework.
+    We fine-tuned its predecessor Chronos-2 [@Ansari2025] the same way, and ran our sensitivity analyses with it.
+  - epinowcast is written in R and Stan [@RCoreTeam; @Carpenter2017], while Chronos-3 is written in Python.
     We ported the epinowcast model to Python on top of PyRenew, reusing its components and adding components where it had none, such as delays that change over time.
   - We validated the port by submitting renewal models built on it to the Ebola forecasting hub in real time [@bdbv_modeling_hub_2026].
     One of these used the posterior reproduction number estimates of BVDOutbreakSize, our model of the outbreak's size, to inform its own [@BVDOutbreakSize] (Supporting Information, *Renewal model*).
@@ -127,18 +128,20 @@ Teams without the capacity to set up specialist models could also use them direc
 ### Foundation model
 
 - **Choice of model.**
-  - We chose to use Chronos-2 as our target foundation model in this study because it scores highly on time series forecasting benchmarks [@Ansari2025; @Aksu2024; @Shchur2025].
+  - We chose Chronos-3 as our target foundation model because it scores highly on time series forecasting benchmarks, above its predecessor Chronos-2 [@chronos3; @Ansari2025; @Aksu2024; @Shchur2025].
   - In addition, infectious disease forecasters already commonly use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
   - It is also one of few currently available foundation time series models with all of the features we need for this work.
   - It forecasts several series jointly and uses covariates, both past values and values known over the forecast horizon.
-  - It can also produce probabilistic forecasts as quantiles [@Ansari2025].
-  - Finally, it supports fine-tuning [@chronos_forecasting], and fine-tuning has been shown to improve the forecasts of earlier Chronos models [@Ansari2024].
+  - It can also produce probabilistic forecasts as quantiles [@chronos3].
+  - Fine-tuning has been shown to improve the forecasts of earlier Chronos models [@Ansari2024], though Chronos-3 ships without a fine-tuning recipe [@chronos3].
+  - We used the base size, with 473 million parameters, fine-tuned on one GPU (Implementation) [@chronos3].
+  - We also fine-tuned Chronos-2, with 120 million parameters, and the tiny and mini sizes of Chronos-3, with 25 and 46 million, the same way (Supporting Information, *Chronos-2*; *Model size*).
 
 - **Architecture.**
-  - Chronos-2 is an encoder-only transformer, based on the T5 encoder, with 120 million parameters [@Ansari2025; @Raffel2020; @Vaswani2017].
+  - Chronos-3 is an encoder-only transformer, with 24 layers of width 1,024 and 16 attention heads in the base size [@chronos3; @Vaswani2017].
   - It scales each series by the mean and standard deviation of its history, so that series of very different sizes share one scale.
-    It then applies the inverse hyperbolic sine, which grows like a logarithm for large values but is defined at zero, so a few large values do not dominate [@Ansari2025].
-  - It splits each scaled series into patches of consecutive steps and maps each patch to a vector, its embedding.
+    It then applies the inverse hyperbolic sine, which grows like a logarithm for large values but is defined at zero, so a few large values do not dominate [@chronos3; @Ansari2025].
+  - It splits each scaled series into patches of 16 consecutive steps and maps each patch to a vector, its embedding.
     Patches capture local shape and shorten the sequence the model attends over, so it can use longer histories at the same cost [@Ansari2025].
   - The inputs form a grid, with one row per series and one column per patch position in time.
     Time is the position of a patch along its series.
@@ -147,22 +150,31 @@ Teams without the capacity to set up specialist models could also use them direc
     The weights come from comparing learned projections of the patches, normalised to sum to one, so the model gives more weight to the patches it finds relevant.
   - Time attention mixes the patches of one series across time, using the series' own past to forecast its future.
     Group attention mixes the patches of a group's series at the same time, using what the other series are doing to inform each forecast.
-    Each layer applies time attention and then group attention [@Ansari2025].
-  - Group attention has no positional or identity embedding for series, as series in a group have no natural order [@Ansari2025].
+    Each layer applies time attention, then group attention, then a feed-forward network [@chronos3].
+  - Group attention has no fixed position for a series, as series in a group have no natural order.
+    Chronos-3 instead turns each series' queries and keys by an angle it computes from that series' history, so two series attend to each other by how their histories differ (Supporting Information, *Foundation model*).
   - Covariates are supported as further series of the group.
     Known future covariates have their future values visible, while the future values of targets and past-only covariates are missing.
     The loss counts only the targets [@Ansari2025].
   - This set-up aims to let the model infer the structure of the forecasting problem from the series themselves, including which series are targets, which have known future values and how the series relate [@Ansari2025].
-  - Chronos-2 was pretrained on real series from the Chronos and GIFT-Eval corpora and on synthetic series, and learned to use related series and known inputs from synthetic data alone, from generators that impose dependencies between series [@Ansari2025; @Ansari2024].
-  - In the Chronos-2 paper, giving the model related series and covariates improved its forecasts over forecasting each series alone, though the authors note that the gains can be limited [@Ansari2025].
+  - Chronos-3 was pretrained on real and synthetic series, with no data after 15 January 2025 [@chronos3].
+  - It also has a head that forecasts each series' total, maximum and minimum over the horizon, and can be steered with text [@chronos3].
+    We use neither.
 
 - **Software.**
-  - We ran Chronos-2 with chronos-forecasting 2.3.2, the Python package for the Chronos models, on PyTorch [@chronos_forecasting; @Paszke2019].
-  - By default Chronos-2 outputs 21 quantiles, from 1% to 99%, for several future steps in one pass [@Ansari2025].
+  - We ran Chronos-3 with chronos-forecasting 3.0.0, the Python package for the Chronos models, on PyTorch [@chronos_forecasting; @Paszke2019].
+  - Chronos-3 outputs 103 quantiles, from 0.1% to 99.9%, for several future steps in one pass [@chronos3].
     chronos-forecasting interpolates between these to give quantiles at other levels [@chronos_forecasting].
+  - We ran it with the package's defaults where our setting allows, including its symmetric averaging, upsampling of short histories, clipping at zero, rounding of integer series and zero as the history of a series with none observed [@chronos_forecasting].
+  - We departed from them in five ways (Supporting Information, *Foundation model*).
+    Each block's series attend only to each other, as we forecast many blocks in one pass, where the package's default lets every series of a pass attend to every other.
+    We added the attention biases to group attention (Attention biases).
+    We fine-tuned it with LoRA (Fine-tuning).
+    We computed the group attention in chunks, and in training recomputed each layer in the backward pass, so blocks fit in memory with the same outputs (Fine-tuning).
+    We read its quantiles into our forecasts as below.
 
 - **Trajectories.**
-  - Chronos-2 gives quantiles for each series and step separately, not sample trajectories.
+  - Chronos-3 gives quantiles for each series and step separately, not sample trajectories.
   - Where our analyses need trajectories, we draw them from each cell's quantile function, which is linear between levels and flat beyond them.
   - We then use a Gaussian copula to join the draws across series and timesteps (@fig-pipeline E) [@Schefzik2013].
   - It has one correlation between consecutive steps of a series and one between series at the same step.
@@ -177,15 +189,15 @@ Teams without the capacity to set up specialist models could also use them direc
   - Key references: [@hohle; @Wolffram2023].
 
 - **Series in a block.**
-  - For each place, we gave Chronos-2 a count series which is the outcome we are trying to nowcast and forecast.
+  - For each place, we gave Chronos-3 a count series which is the outcome we are trying to nowcast and forecast.
     This count series has values up to the last complete date and is the target.
-  - We also gave Chronos-2 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
+  - We also gave Chronos-3 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
     The lagged series can have values up to the latest data release.
   - The lagged series are covariates (Foundation model).
     Their values up to the last complete date are past inputs, and their values after it are known future inputs, which the model can use to forecast the count series.
   - We put the count and lagged series of every place, at every spatial level of the data, into one group we call a block.
   - Aggregates go in the same block, such as a place's weekly totals or 7-day sums beside its daily counts.
-  - Chronos-2 then forecasts every count and aggregate series together in one pass.
+  - Chronos-3 then forecasts every count and aggregate series together in one pass.
 
 - **Maximum delay.**
   - At forecast time we set the maximum delay, which gives the number of lagged series per place.
@@ -198,13 +210,13 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **What group attention lacks.**
   - Group attention has no explicit mechanism to represent which lagged series belong to which place's count series, or which places are related, such as a region and the places within it, as they are all in one block (Foundation model).
-  - Chronos-2 may learn some of these relations from the data.
+  - Chronos-3 may learn some of these relations from the data, as each series' angle in group attention comes from its history (Foundation model).
 
 - **Learned attention biases.**
   - To explore this, we added learned attention biases that shift the attention weights by how two series are related (a place's daily count and its lag series, a place's aggregate row and the daily series it sums, or a place and its parent or child), building on Moirai's any-variate attention and TableFormer's relation biases [@Woo2024; @Yang2022] (@fig-pipeline C; Supporting Information, *Attention biases*).
   - The aggregate-row bias is directed, so a place's aggregate row reads that place's daily count and lag series but not the reverse.
   - Over the nowcast, the aggregate row and its daily count have no values, and what has been reported so far is in the lag series.
-  - The biases start at zero, so the model starts as base Chronos-2, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
+  - The biases start at zero, so the model starts as pretrained Chronos-3, and are trained with the LoRA adapters during fine-tuning (Fine-tuning).
   - We fine-tuned models with none or only some of them to test whether they help (Sensitivity analyses).
   - Key references: [@Woo2024; @Yang2022].
 
@@ -237,17 +249,19 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **LoRA fine-tuning.**
   - @fig-pipeline shows the simulation, the model inputs, the attention biases, fine-tuning and forecasting.
-  - We fine-tuned Chronos-2 on the simulated data on one machine, with its default LoRA recipe (Introduction), using PEFT (@fig-design A).
+  - We fine-tuned Chronos-3 on the simulated data on one machine with LoRA, using PEFT (@fig-design A).
+  - Chronos-3 ships no fine-tuning recipe, so we used the recipe of Chronos-2's fine-tuning, with the rank, adapted layers and learning rates we use for Chronos-2 (Supporting Information, *LoRA*; *Learning rates*) [@chronos_forecasting].
+  - LoRA adapts the time and group attention of every layer and the output layer, and the aggregation head is frozen.
   - LoRA trains a small update to about 1% of the model's weights (@fig-pipeline D; Supporting Information, *LoRA*).
   - Key references: [@Ansari2025; @Hu2021; @Das2024b].
 
 - **Training simulations and loss.**
   - We trained on {{< meta results.training.simulations >}} simulations, each drawing its settings from the grid independently.
-  - During training the loss is Chronos-2's quantile loss over every horizon we forecast, the nowcast steps and 4 weeks ahead (Supporting Information, *Loss*).
+  - During training the loss is Chronos-3's quantile loss over every horizon we forecast, the nowcast steps and 4 weeks ahead (Supporting Information, *Loss*).
     This means the model learns both the reporting process simulated in layers 2 to 5 of the synthetic data generation and forecasting from it.
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
-  - The learning rate falls linearly to zero over these simulations, as in Chronos-2's own fine-tuning [@chronos_forecasting].
+  - The learning rate falls linearly to zero over these simulations, as in Chronos-2's fine-tuning [@chronos_forecasting].
 
 - **Training blocks.**
   - We cut up to 48 training blocks of different sizes from each simulated outbreak.
@@ -263,7 +277,8 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Fitting in GPU memory.**
   - Blocks were limited to what fits in the memory of our available GPUs, and we made several approximations to fit within this (Supporting Information, *Fitting in GPU memory*).
-  - Each training block can hold up to {{< meta results.recipe.block_limit >}} series, the most our GPU fits.
+  - Each training block can hold up to {{< meta results.recipe.block_limit >}} series, the most our GPU fits for Chronos-2.
+    For Chronos-3 base the limit is @placeholder series, on a 48 GB GPU.
     If a set of places exceeds this limit then the block is split into views.
   - The block limit applies to training only, and forecasts hold every series of a block in one pass, which can exceed it.
   - Each view is a subtree, such as a province with its zones, or the aggregated top of the country and its provinces.
@@ -297,7 +312,7 @@ Beside the grid, each place's lag series are in the delays colour and its target
 The aggregate-of arrow runs from the aggregate row to the target and lags it reads.
 Each relation has one learned bias per layer and head, added to the attention scores before the softmax.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the attention biases (C) are trained.
-LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the attention of all 12 layers and in the output layer.
+LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time and group attention of all 24 layers and in the output layer.
 (E) Forecasting with the fine-tuned model.
 One forward pass gives quantiles for each place and step.
 Each sample trajectory reads every cell's quantiles at a level, and a Gaussian copula joins these levels across cells.
