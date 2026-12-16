@@ -11,6 +11,8 @@ The simulator makes the outbreaks Chronos-2 is fine-tuned on, run by `nowcastfou
 
 - To fit or forecast with a renewal model, read [`forecaster`](src/nowcastrenewal/forecaster.py), then [`model`](src/nowcastrenewal/model/) for the model itself.
 - To see how a simulated outbreak is made, read [`simulation.outbreak`](src/nowcastrenewal/simulation/outbreak.py) (`simulate_outbreak`).
+  Its parts are slots of one `MODEL_PARTS` ([`components.registry`](src/nowcastrenewal/components/registry.py)): a grid factor's level chooses a slot's component through its `Registry`, as `latent.mixing.MIXING` does, and `MODEL_PARTS.replace(...)` swaps a part.
+  Each part extends pyrenew's `RandomVariable` and samples its own parameters from grid.yaml as pyrenew random variables ([`components.parameters`](src/nowcastrenewal/components/parameters.py)); the [how-to](docs/how-to.md#extend-pyrenew-with-a-simulator-component) shows how to write one.
 
 ## Modules
 

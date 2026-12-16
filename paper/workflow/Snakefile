@@ -371,6 +371,196 @@ rule ebola_backtest_draws:
         "--results {params.folder}/results --output {params.folder}"
 
 
+# Each ablation run's reported checkpoint, forecast as the fine-tuned
+# model is, as `foundation` (`foundation_complete` on complete counts)
+# from its own segment folder (`PaperFlow.ablation_files`). An ablation
+# with no selection yet is pending. Development data: the German
+# development half, from the workflow's unit as the fine-tuned model's
+# (`germany_ablation_development`), and the Ebola rounds before
+# `ebola.prospective_from` (`ebola_ablation_development`). Test data
+# (`synthetic_ablation`, `germany_ablation`, `ebola_ablation`): the
+# synthetic test round, the German test period and every Ebola round,
+# written under the paper run's folder and read by a paper run only.
+if FLOW.host_outputs:
+
+    rule germany_ablation_development:
+        input:
+            TRIANGLE,
+            record=lambda w: FLOW.ablation_inputs(w.ablation),
+            unit=lambda w: f"{FLOW.ablation_unit(w.ablation)}.done",
+        output:
+            f"{GERMANY['results']}/ablations/{{ablation}}/paper-forecasts.csv.gz",
+        log:
+            f"{R}/logs/germany_ablation_development-{{ablation}}.log",
+        wildcard_constraints:
+            ablation=ABLATION_NAMES,
+        conda:
+            TOOLS_ENV
+        params:
+            germany=GERMANY_CLI,
+            config=GERMANY["config"],
+            unit=lambda w, input: input.unit.removesuffix(".done"),
+            out=lambda w, output: Path(output[0]).parent,
+        shell:
+            "exec >{log} 2>&1; "
+            "{params.germany} units {params.unit} --config {params.config} "
+            "--out {params.out} --record {input.record} --targets 7day daily && "
+            "{params.germany} paper --config {params.config} "
+            "--results {params.out}"
+
+
+rule ebola_ablation_development:
+    input:
+        f"{EBOLA['data']}/target.csv",
+        record=lambda w: FLOW.ablation_inputs(w.ablation),
+    output:
+        f"{R}/ablations/ebola-{{ablation}}-development/forecasts.csv.gz",
+    log:
+        f"{R}/logs/ebola_ablation_development-{{ablation}}.log",
+    benchmark:
+        f"{R}/benchmarks/ebola_ablation_development/{{ablation}}.tsv"
+    wildcard_constraints:
+        ablation=ABLATION_NAMES,
+    conda:
+        TOOLS_ENV
+    threads: FORECAST.threads
+    resources:
+        gpu=FORECAST.gpu,
+        heavy=1,
+    params:
+        env=FORECAST.env,
+        ft=lambda w: FLOW.ablation_env(w.ablation),
+        backtest=FLOW.ebola_draws_command(),
+        model=lambda w: FLOW.ablation_base(w.ablation),
+        before=FLOW.ebola_before_arg(),
+        n=EBOLA["n_samples"],
+        folder=lambda w, output: os.path.abspath(Path(output[0]).parent),
+        config=EBOLA["config"],
+        nowcasts=NOWCAST_CACHE,
+        quantiles=QUANTILE_CACHE,
+    shell:
+        "exec >{log} 2>&1; mkdir -p {params.folder} && "
+        "{params.ft} {params.env} "
+        "BASELINENOWCAST_CACHE={params.nowcasts} "
+        "CHRONOS_QUANTILE_CACHE={params.quantiles} "
+        "{params.backtest} --config {params.config} --samples {params.n} "
+        "--models {params.model} {params.before} "
+        "--results {params.folder}/results --output {params.folder}"
+
+
+rule ebola_ablation:
+    # Test data: every Ebola round, the prospective ones included.
+    input:
+        f"{EBOLA['data']}/target.csv",
+        record=lambda w: FLOW.ablation_inputs(w.ablation),
+    output:
+        f"{R}/paper/ablations/ebola-{{ablation}}/forecasts.csv.gz",
+    log:
+        f"{R}/logs/ebola_ablation-{{ablation}}.log",
+    benchmark:
+        f"{R}/benchmarks/ebola_ablation/{{ablation}}.tsv"
+    wildcard_constraints:
+        ablation=ABLATION_NAMES,
+    conda:
+        TOOLS_ENV
+    threads: FORECAST.threads
+    resources:
+        gpu=FORECAST.gpu,
+        heavy=1,
+    params:
+        env=FORECAST.env,
+        ft=lambda w: FLOW.ablation_env(w.ablation),
+        backtest=FLOW.ebola_draws_command(),
+        model=lambda w: FLOW.ablation_base(w.ablation),
+        n=EBOLA["n_samples"],
+        folder=lambda w, output: os.path.abspath(Path(output[0]).parent),
+        config=EBOLA["config"],
+        nowcasts=NOWCAST_CACHE,
+        quantiles=QUANTILE_CACHE,
+    shell:
+        "exec >{log} 2>&1; mkdir -p {params.folder} && "
+        "{params.ft} {params.env} "
+        "BASELINENOWCAST_CACHE={params.nowcasts} "
+        "CHRONOS_QUANTILE_CACHE={params.quantiles} "
+        "{params.backtest} --config {params.config} --samples {params.n} "
+        "--models {params.model} "
+        "--results {params.folder}/results --output {params.folder}"
+
+
+rule germany_ablation:
+    # Test data: the German test period.
+    input:
+        TRIANGLE,
+        record=lambda w: FLOW.ablation_inputs(w.ablation),
+    output:
+        f"{R}/paper/ablations/germany-{{ablation}}/held-out/paper-forecasts.csv.gz",
+    log:
+        f"{R}/logs/germany_ablation-{{ablation}}.log",
+    benchmark:
+        f"{R}/benchmarks/germany_ablation/{{ablation}}.tsv"
+    wildcard_constraints:
+        ablation=ABLATION_NAMES,
+    conda:
+        TOOLS_ENV
+    threads: FORECAST.threads
+    resources:
+        gpu=FORECAST.gpu,
+    params:
+        env=FORECAST.env,
+        ft=lambda w: FLOW.ablation_env(w.ablation),
+        germany=GERMANY_CLI,
+        config=GERMANY["config"],
+        args=f"--config {GERMANY['config']} --data {GERMANY['data']}",
+        model=lambda w: FLOW.ablation_base(w.ablation),
+        out=lambda w, output: Path(output[0]).parent.parent,
+    shell:
+        "exec >{log} 2>&1; {params.ft} {params.env} "
+        "{params.germany} backtest {params.args} --held-out "
+        "--models {params.model} --targets 7day daily --out {params.out} && "
+        "{params.germany} paper --config {params.config} "
+        "--results {params.out}/held-out"
+
+
+if SYNTHETIC["forecasts"]["paper"] and SYNTHETIC["simulations"]["paper"]:
+
+    rule synthetic_ablation:
+        # Test data: the synthetic test round, as the fine-tuned model's
+        # paper run forecasts it.
+        input:
+            sims=FLOW.synthetic_simulations("paper"),
+            record=lambda w: FLOW.ablation_inputs(w.ablation),
+        output:
+            f"{R}/paper/ablations/synthetic-{{ablation}}.csv.gz",
+        log:
+            f"{R}/logs/synthetic_ablation-{{ablation}}.log",
+        wildcard_constraints:
+            ablation=ABLATION_NAMES,
+        conda:
+            TOOLS_ENV
+        threads: FORECAST.threads
+        resources:
+            heavy=1,
+            gpu=FORECAST.gpu,
+        params:
+            python=PYTHON,
+            sims=lambda w, input: str(Path(input.sims[0]).parent),
+            seeds=FLOW.seeds("paper"),
+            model=lambda w: FLOW.ablation_base(w.ablation),
+            samples=config["synthetic"]["samples"],
+            outbreaks=config["synthetic"]["aggregation_outbreaks"],
+            device=FORECAST.device,
+            threads=FORECAST.threads,
+            env=FORECAST.env,
+            ft=lambda w: FLOW.ablation_env(w.ablation),
+        shell:
+            "exec >{log} 2>&1; {params.ft} {params.env} "
+            "{params.python} paper/scripts/run_synthetic.py {params.sims} "
+            "{output} --seeds {params.seeds} --samples {params.samples} "
+            "--aggregation-outbreaks {params.outbreaks} "
+            "--device {params.device} --threads {params.threads} "
+            "--models {params.model}"
+
+
 rule ebola_data:
     # The hub's releases (`bdbvhub data`): the network, so on the driver's
     # host; the backtests read them from the shared data folder.

@@ -1,13 +1,14 @@
 """Write the body and title of the hub pull request.
 
 The hub's organisers read the body, so it is short: what was submitted,
-Sam's sign-off, the model in one sentence, the nowcast plot and, for a
-renewal model, the weekly R_t plot, a summary of national and
-each province with cases against their recent reported level, a checks
-table with one status per check, the round's page in our docs and the
-bot footer. The national weekly table, convergence, posterior predictive
-checks and the forecast checks sit in one collapsed Details block. The full
-reports stay in the job summary and the run's artefacts.
+Sam's sign-off, the model in one sentence, any locations left out past
+their bounds, the nowcast plot and, for a renewal model, the weekly R_t
+plot, a summary of national and each province with cases against their
+recent reported level, a checks table with one status per check, the
+round's page in our docs and the bot footer. The national weekly table,
+convergence, posterior predictive checks and the forecast checks sit in
+one collapsed Details block. The full reports stay in the job summary and
+the run's artefacts.
 """
 
 from __future__ import annotations
@@ -239,14 +240,13 @@ def summary_table(
     cutoff = (
         dt.date.fromisoformat(obs.as_of) - dt.timedelta(days=7 * lag)
     ).isoformat()
-    places = [
-        "CD",
-        *sorted(
-            loc
-            for loc in s.locations
-            if loc.count("-") == 1 and sum(obs.counts.get(loc, {}).values()) > 0
-        ),
-    ]
+    provinces = sorted(
+        loc
+        for loc in s.locations
+        if loc.count("-") == 1 and sum(obs.counts.get(loc, {}).values()) > 0
+    )
+    # The national is left out of a file when it was far past its bounds.
+    places = (["CD"] if "CD" in s.locations else []) + provinces
 
     def interval(v: list[float]) -> str:
         return (
@@ -351,6 +351,33 @@ def checkpoint_line(provenance: Mapping[str, Any]) -> str:
     return (
         f"Checkpoint: release `{checkpoint['tag']}` of "
         f"seabbs/bdbv-hub-modelling, adapter SHA-256 `{sha[:12]}`."
+    )
+
+
+def copula_source_line(provenance: Mapping[str, Any]) -> str:
+    """The stored copula fit the fine-tuned model drew by, or "".
+
+    From `run.json` `copula_source`, which `candidate.sh` copies from the
+    nowcast's `copula-source.json`: the fit store's fit for this round
+    (`stored`), its latest fit of another round, data or checkpoint
+    (`latest`), or none, so independent draws (`none`).
+    """
+    used = (provenance.get("run") or {}).get("copula_source")
+    if not used:
+        return ""
+    if used["source"] == "none":
+        return "Copula: independent draws, as no copula fit was stored."
+    fit = used["fit"]
+    head = (
+        f"Copula: rho {fit['rho']:.2f}, s {fit['s']:.2f} from "
+        f"{fit['n_origins']} earlier releases"
+    )
+    if used["source"] == "stored":
+        return f"{head}, fitted ahead for this round."
+    return (
+        f"{head}, the latest stored fit (round {used['reference_date']}, "
+        f"data as of {used['vintage']}, `{used['checkpoint']}`), as none "
+        "was stored for this round."
     )
 
 
@@ -463,8 +490,15 @@ def build(
         out.append(fit_line(provenance) + "\n")
     if checkpoint_line(provenance):
         out.append(checkpoint_line(provenance) + "\n")
+    if copula_source_line(provenance):
+        out.append(copula_source_line(provenance) + "\n")
     if copula_line(provenance):
         out.append(copula_line(provenance) + "\n")
+    left_out = checks.get("left_out") or []
+    if left_out:
+        out.append(
+            "Left out:\n\n" + "\n".join(f"- {n}" for n in left_out) + "\n"
+        )
     if dry_run:
         out.append("Dry run: nothing was pushed.\n")
     if plot_url.startswith("http"):

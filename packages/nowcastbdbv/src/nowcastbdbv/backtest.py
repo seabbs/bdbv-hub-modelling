@@ -46,6 +46,7 @@ __all__ = [
     "development_tasks",
     "lopo_tasks",
     "make_tasks",
+    "rounds_before",
     "run_development",
     "run_lopo",
     "vintage_task",
@@ -338,6 +339,7 @@ def run_development(
     learnt: list[pd.DataFrame] | None = None,
     daily: pd.DataFrame | None = None,
     zones: ZoneData | None = None,
+    before: str | None = None,
 ) -> pd.DataFrame:
     """Forecast from every real vintage before the latest.
 
@@ -362,6 +364,9 @@ def run_development(
         Daily onsets by release, as for `development_tasks`.
     zones : ZoneData, optional
         The health-zone tables, as for `development_tasks`.
+    before : str, optional
+        A hub round's reference date: only the vintages of earlier rounds
+        are forecast (`rounds_before`). None forecasts every vintage.
 
     Returns
     -------
@@ -369,7 +374,22 @@ def run_development(
         Output of `run_forecasts`.
     """
     tasks = development_tasks(target, delays, config, daily=daily, zones=zones)
-    return run_forecasts(models, tasks, fits, learnt)
+    return run_forecasts(models, rounds_before(tasks, before), fits, learnt)
+
+
+def rounds_before(
+    tasks: Sequence[ForecastTask], before: str | None
+) -> list[ForecastTask]:
+    """Return the tasks whose vintage feeds a hub round before `before`.
+
+    A vintage's round is the first reference date it can be submitted to
+    (`nowcastutils.dates.reference_date_for_vintage`). None keeps every
+    task.
+    """
+    if before is None:
+        return list(tasks)
+    cut = pd.Timestamp(before).date()
+    return [t for t in tasks if reference_date_for_vintage(t.vintage) < cut]
 
 
 def lopo_tasks(

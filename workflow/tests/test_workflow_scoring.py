@@ -377,5 +377,26 @@ def test_a_run_hashes_unchanged_code_once(tmp_path, monkeypatch):
     one = scoring._digest(["packages/mod.py"])
     assert scoring._digest(["packages/mod.py"]) == one
     assert len(hashed) == 1
-    code.write_text("x = 2\n")
+    code.write_text("x = 20\n")
     assert scoring._digest(["packages/mod.py"]) != one
+
+
+def test_the_evaluation_rules_are_keyed_on_the_evaluator_s_stage_value(
+    tmp_path, monkeypatch
+):
+    # A proven no-op change to the evaluator (`[[equivalence]]`) leaves
+    # its key, so no evaluation reruns; a real change moves it. Its files
+    # have their own name, whose first key is dated from the epoch.
+    from flowlib import scoring
+
+    monkeypatch.setattr(scoring.stages, "stage_value", lambda *_a: "aaa")
+    sc = _scoring(tmp_path)
+    (first,) = sc.evaluator_key_input()
+    assert Path(first).name == f"{scoring.EVALUATOR_KEY}-aaa.key"
+    assert not Path(first).name.startswith("evaluator-")
+    assert Path(first).stat().st_mtime == 0
+    assert sc.evaluator_key_input() == [first]
+    monkeypatch.setattr(scoring.stages, "stage_value", lambda *_a: "bbb")
+    (moved,) = sc.evaluator_key_input()
+    assert moved != first
+    assert Path(moved).stat().st_mtime > 0

@@ -261,3 +261,42 @@ def test_the_kept_quantiles_draw_and_couple_as_predicting_them(
     assert second_fits == want_fits
     for want, got in zip(want_draws, second_draws, strict=True):
         pd.testing.assert_frame_equal(got, want)
+
+
+def test_a_stored_copula_fit_draws_as_fitting_it_and_skips_the_releases(
+    monkeypatch: pytest.MonkeyPatch, tasks: list[ForecastTask]
+) -> None:
+    # The copula fitted on its own (`fit_copula`), as the fit store fits
+    # it, is the one a forecast fits; given back (`copula`), the forecast
+    # predicts its own block only and draws as fitting it inline does.
+    from dataclasses import replace
+
+    task = tasks[-1]
+    pipe = _Pipeline()
+    del pipe.cache_identity
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: pipe)
+    model = get_model("foundation_zeroshot")
+    want = model.forecast(task)
+    fit = model.copula_fit
+    assert fit["n_origins"] > 0
+
+    alone = _Pipeline()
+    del alone.cache_identity
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: alone)
+    assert foundation.fit_copula(get_model("foundation_zeroshot"), task) == fit
+
+    own = _Pipeline()
+    del own.cache_identity
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: own)
+    replace(get_model("foundation_zeroshot"), coupling=False).forecast(task)
+
+    given = _Pipeline()
+    del given.cache_identity
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: given)
+    stored = replace(get_model("foundation_zeroshot"), copula=fit)
+    got = stored.forecast(task)
+    assert given.rows == own.rows
+    assert stored.copula_fit == fit
+    pd.testing.assert_frame_equal(got, want)
+    # The stored fit is not part of the model's identity.
+    assert repr(stored) == repr(get_model("foundation_zeroshot"))

@@ -21,6 +21,7 @@ import pandas as pd
 import yaml
 from nowcastfoundation.forecaster import checkpoint_spec
 
+from paperfigs.checkpoints import ABLATIONS, ablation_model
 from paperfigs.periods import PERIODS
 from paperpipe.breakdowns import breakdown_summary
 from paperpipe.meta import DUMMY_LABEL, baseline_of
@@ -84,6 +85,7 @@ def study_summary(
     breakdown: pd.DataFrame | None = None,
     aggregation_outbreaks: int | None = None,
     dates: pd.DataFrame | None = None,
+    ablations: pd.DataFrame | None = None,
 ) -> dict:
     """Return the quoted numbers of one study.
 
@@ -105,6 +107,8 @@ def study_summary(
         The study's `scored` table (`paperpipe.outputs.score_tables`):
         its `target_dates` is the number of dates with truth, and its
         `horizon_min` and `horizon_max` the horizons scored.
+    ablations : pandas.DataFrame, optional
+        The study's ablation table (`paperpipe.outputs.ablation_table`).
 
     Returns
     -------
@@ -126,6 +130,8 @@ def study_summary(
         `truth_dates` is the number of target dates scored against the
         truth and `scored_horizons` the range of horizons scored, as
         text; both are `pending` without the `scored` table.
+        `ablations` is each of `ABLATIONS` relative to the fine-tuned
+        model on the same part as the rest, `pending` without its scores.
     """
     baseline = baseline_of(meta)
     dev, scored = SCOPES.get(meta["study"], ("", ""))
@@ -175,6 +181,7 @@ def study_summary(
         "models": _against_reference(scores, baseline),
         "vs_baseline": _quoted(scores, "rel_score", BASELINE_MODELS),
         "rank": _ranks(scores),
+        "ablations": _ablations(ablations),
         "breakdown": {}
         if breakdown is None or breakdown.empty
         else breakdown_summary(breakdown, BASELINE_MODELS),
@@ -200,6 +207,25 @@ def _against_reference(
     return {
         m: round(float(rel[m]), 2) if m in rel.index else PENDING
         for m in QUOTED_MODELS
+    }
+
+
+def _ablations(table: pd.DataFrame | None) -> dict[str, float | str]:
+    """Return each ablation relative to the fine-tuned model.
+
+    From the scored part where the table is split by `period`, as the
+    study's other numbers are; `PENDING` without its scores.
+    """
+    if table is None or table.empty or "rel_score" not in table.columns:
+        table = pd.DataFrame(columns=["model", "rel_score"])
+    if "period" in table.columns:
+        table = table.loc[table["period"] == PERIODS[-1]]
+    rel = table.set_index("model")["rel_score"].dropna()
+    return {
+        a: round(float(rel[m]), 2)
+        if (m := ablation_model(a)) in rel.index
+        else PENDING
+        for a in ABLATIONS
     }
 
 

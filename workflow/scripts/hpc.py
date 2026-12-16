@@ -47,11 +47,12 @@ import sys
 import time
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 CHECKOUT = Path(__file__).parents[2]
 sys.path.insert(0, str(CHECKOUT / "workflow"))
 
-from flowlib import codestate, doctor, localconfig  # noqa: E402
+from flowlib import codestate, compute, doctor, localconfig, markers  # noqa: E402
 
 CONTROLLER = ("--cpus-per-task=1", "--mem=4G", "--time=7-00:00:00")
 """The controller job's request: it only plans and submits jobs."""
@@ -283,6 +284,35 @@ def jobs_can_submit(cfg: Mapping[str, str]) -> bool:
     return ok
 
 
+def clean_markers(
+    cfg: Mapping[str, str], run: Any = subprocess.run
+) -> str | None:
+    """Clean up the marks a stopped controller left; return why it can't.
+
+    Snakemake marks a running job's outputs and refuses to plan while a
+    marked output exists. A controller stopped while it waited for a
+    checkpoint (`await_segment`) leaves its marks on the checkpoint the
+    trainer then saves. A whole checkpoint or batch has its metadata
+    cleaned up (`flowlib.markers`); any other marked file is named, for a
+    human to look at.
+    """
+    found = markers.stale(CHECKOUT / ".snakemake" / "incomplete", CHECKOUT)
+    if not found:
+        return None
+    clean, bad = markers.triage(found, CHECKOUT)
+    if bad:
+        return f"{len(bad)} marked files are not whole: " + "; ".join(bad)
+    got = run(
+        ["uv", "run", "--group", "paper", "snakemake", "--cleanup-metadata",
+         *clean, *compute.args(cfg)],
+        cwd=CHECKOUT,
+    )  # fmt: skip
+    if got.returncode:
+        return f"cleaning up the metadata of {len(clean)} files failed"
+    print(f"cleaned up the metadata of {len(clean)} whole marked files")
+    return None
+
+
 def login_submit(target: str) -> int:
     """Check, fetch and submit the controller (login node)."""
     os.environ.update(OFFLINE)
@@ -291,6 +321,10 @@ def login_submit(target: str) -> int:
     print(text)
     if code:
         return code
+    why = clean_markers(cfg)
+    if why:
+        print(f"not submitted: {why}", file=sys.stderr)
+        return 1
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
     state = codestate.of(CHECKOUT, doctor.grid_file())
     if state is None:

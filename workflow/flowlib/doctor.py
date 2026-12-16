@@ -45,7 +45,24 @@ from flowlib import codestate, hubdata, localconfig, machine, memory
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
 CHECKOUT = Path(__file__).parents[2]
-PROFILE = CHECKOUT / "workflow" / "profiles" / "slurm" / "config.yaml"
+
+
+def _profile_path(cfg: Mapping[str, str]) -> Path:
+    """Return the config of the profile a run uses (`compute.args`).
+
+    `SNAKEMAKE_PROFILE` if set, else `workflow/profiles/<COMPUTE>`.
+    """
+    profile = cfg.get("SNAKEMAKE_PROFILE") or (
+        f"workflow/profiles/{cfg.get('COMPUTE') or 'single'}"
+    )
+    return CHECKOUT / profile / "config.yaml"
+
+
+PROFILE = _profile_path({"COMPUTE": "slurm"})
+
+GPU_RULES = frozenset({"train_segment", "train_run", "train_real"})
+"""The trainers, which a GPU partition must take: `compute.GPU_RULES`
+(tested), kept here so the doctor runs with the standard library."""
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
 CHRONOS = "amazon/chronos-2"
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -348,7 +365,7 @@ def check_partitions(
                     Check("GPU partition", OK, f"{part}: {listed[part]}")
                 )
     for rule, need in sorted(profile.items()):
-        pool = gpu if rule in ("train_segment", "train_real") else partitions
+        pool = gpu if rule in GPU_RULES else partitions
         runtime = float(need.get("runtime") or 0)
         mem = float(need.get("mem_mb") or 0)
         fits = [
@@ -773,11 +790,11 @@ def check_root_use(cfg: Mapping[str, str]) -> Check:
 def footprint(dry_run: str) -> dict[str, Any]:
     """Return a dry run's planned cluster jobs and what they ask for.
 
-    Each `rule` block is a Slurm job (a `localrule` runs where the
-    controller is): its threads times its runtime limit gives core-hours,
-    its `gpu` times the limit GPU-hours, both upper bounds, the largest
-    `disk_mb` the most one job may write and the largest `mem_mb` the
-    most memory one job asks for.
+    Each `rule` or `checkpoint` block is a Slurm job (a `localrule` runs
+    where the controller is): its threads times its runtime limit gives
+    core-hours, its `gpu` times the limit GPU-hours, both upper bounds,
+    the largest `disk_mb` the most one job may write and the largest
+    `mem_mb` the most memory one job asks for.
     """
     out = {"jobs": 0, "local": 0, "core_hours": 0.0, "gpu_hours": 0.0}
     out["disk_mb"] = 0
@@ -787,7 +804,7 @@ def footprint(dry_run: str) -> dict[str, Any]:
         if head.startswith("localrule "):
             out["local"] += 1
             continue
-        if not head.startswith("rule "):
+        if not head.startswith(("rule ", "checkpoint ")):
             continue
         threads = int(_field(block, "threads") or 1)
         res = dict(
@@ -838,14 +855,34 @@ def footprint_check(
     )
 
 
+def profile_threads(profile: Path = PROFILE) -> int:
+    """Return the largest of a profile's `set-threads` (1 if none).
+
+    Read line by line, as `profile_jobs` is, so the doctor needs no YAML
+    parser outside the project's environment: the block list the shipped
+    profiles use, one `- rule=threads` a line.
+    """
+    found = [1]
+    inside = False
+    for line in profile.read_text().splitlines():
+        if line and not line.startswith((" ", "#")):
+            inside = line.split(":")[0] == "set-threads"
+        elif inside and line.strip().startswith("- "):
+            value = line.strip()[2:].split("#")[0].strip()
+            threads = value.partition("=")[2].strip()
+            if threads.isdigit():
+                found.append(int(threads))
+    return max(found)
+
+
 def plan(cfg: Mapping[str, str], target: str) -> Check:
     """Dry-run `target` with this machine's profile; report its footprint."""
     from flowlib import compute
 
-    # A dry run takes one core unless told; a cluster run has no such
-    # limit, so its jobs keep their threads and the memory those ask.
+    # A cluster run is not capped by this machine's cores, so plan its
+    # jobs at the profile's threads (and the memory those ask).
     cores = (
-        ["--cores", "all"]
+        ["--cores", str(profile_threads(_profile_path(cfg)))]
         if (cfg.get("COMPUTE") or "single") not in compute.MODES
         else []
     )
@@ -911,22 +948,37 @@ def gpu_report(smi: str) -> Check:
     """Report a GPU node's GPU and what the training's `auto` picks there.
 
     `smi` is `nvidia-smi --query-gpu=name,memory.total,compute_cap
-    --format=csv,noheader` run there.
+    --format=csv,noheader` run there. The memory figures need
+    `nowcastfoundation`, which the doctor's plain `python3` (outside the
+    uv environment) may not import; without it the GPU, its memory and
+    precision are reported alone, with how to get the rest.
     """
-    from nowcastfoundation import memory
-
     name, mem, cc = (f.strip() for f in smi.strip().splitlines()[0].split(","))
     mem_gb = float(mem.split()[0]) / 1024
     total = int(float(mem.split()[0]) * 2**20)
     precision = "bf16" if float(cc) >= 8 else "fp16"
+    card = (
+        f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
+        f"{precision}"
+    )
+    try:
+        from nowcastfoundation import memory
+    except ImportError:
+        return Check(
+            "GPU",
+            OK,
+            f"{card}; block_limit and checkpoint_above auto not worked out "
+            "(nowcastfoundation is not importable here)",
+            "for them, run it in the uv environment: "
+            "uv run python workflow/flowlib/doctor.py --gpu",
+        )
     fits = memory.training_capacity(total)
     held = memory.held_capacity(total)
     passes = memory.forecast_budget(total, total) // 27
     return Check(
         "GPU",
         OK,
-        f"{name}, {mem_gb:.0f} GB, compute capability {cc}: precision auto: "
-        f"{precision}; block_limit auto: about {fits:,} series (up to "
+        f"{card}; block_limit auto: about {fits:,} series (up to "
         f"block_limit_cap); checkpoint_above auto: {held:,} series; a "
         f"forecast pass: about {passes:,} series at 27 tokens "
         "(nowcastfoundation.memory)",

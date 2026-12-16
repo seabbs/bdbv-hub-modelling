@@ -271,7 +271,7 @@ def test_a_study_without_the_baseline_is_pending(germany):
 
 
 def test_tables_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
-    from paperpipe.outputs import PENDING, score_tables
+    from paperpipe.outputs import ABLATIONS_PENDING, PENDING, score_tables
 
     teams = germany.loc[germany["model"] != REFERENCE]
     locations = pd.DataFrame({"location": ["DE"], "delay_days": [40]})
@@ -280,7 +280,12 @@ def test_tables_of_a_study_without_the_baseline_are_pending(germany, tmp_path):
     )
     assert written
     for path in written:
-        assert path.with_suffix(".md").read_text() == PENDING["germany"]
+        pending = (
+            ABLATIONS_PENDING
+            if path.name == "germany-ablations.csv"
+            else PENDING["germany"]
+        )
+        assert path.with_suffix(".md").read_text() == pending
 
 
 def test_the_breakdown_figure_of_a_pending_study_says_so():

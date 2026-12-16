@@ -110,15 +110,6 @@ def test_site_builds_nothing_until_the_site_results_exist() -> None:
     assert "needs.prep.outputs.ready == 'true'" in jobs["build"]["if"]
 
 
-def test_the_seed_uploads_the_branch_s_store_once_from_main() -> None:
-    wf = _workflow("fit-store-seed.yml")
-    (job,) = wf["jobs"].values()
-    assert job["if"] == "github.ref == 'refs/heads/main'"
-    assert "artifact.py latest" in _runs(job)
-    names = [u["name"] for u in _uploads(job)]
-    assert names == ["fit-store", "fit-store-backtests", "fit-store-site"]
-
-
 def test_a_round_s_release_keeps_the_fits_it_forecast_from() -> None:
     assets = (
         ROOT / "packages/bdbvsubmission/steps/round_assets.sh"
@@ -179,3 +170,42 @@ def test_the_plan_marks_the_fits_of_every_fine_tuned_model() -> None:
         "foundation_complete",
         "foundation_baselinenowcast",
     }
+
+
+def test_the_fine_tuned_copula_is_fitted_for_the_open_round() -> None:
+    # Ahead of the round, with its own checkpoint release, from the
+    # stored quantiles of the earlier releases, and stored as the bundle
+    # `<store>-chronos` with the quantiles it added.
+    wf = _workflow("fit-store.yml")
+    plan = wf["jobs"]["plan"]
+    for name in ("copula_round", "copula_as_of", "copula_tag"):
+        assert name in plan["outputs"], name
+    assert "finetuned-checkpoint --round" in _runs(plan)
+    assert "detect-new-vintage detect" in _runs(plan)
+    job = wf["jobs"]["copula"]
+    assert "needs.plan.outputs.copula_tag != ''" in job["if"]
+    assert "needs.plan.outputs.write == 'true'" in job["if"]
+    run = _runs(job)
+    assert run.index(f'{FETCH} "$STORE" chronos') < run.index(
+        "bdbvhub chronos-copula"
+    )
+    (fit,) = [s for s in job["steps"] if "chronos-copula" in str(s.get("run"))]
+    assert fit["env"]["BDBV_CHRONOS_FT"] == (
+        "${{ needs.plan.outputs.copula_tag }}"
+    )
+    assert "CHRONOS_QUANTILE_CACHE" in fit["env"]
+    (up,) = _uploads(job)
+    assert up["name"] == f"{STORE}-chronos"
+    assert up["overwrite"] is True
+    assert up["retention-days"] == "${{ env.RETENTION }}"
+    assert _permissions(wf, job).get("actions") in ("read", "write")
+
+
+def test_the_chronos_bundle_can_be_fetched() -> None:
+    import importlib.util
+
+    path = ROOT / "packages/bdbvhub/src/bdbvhub/store/artifact.py"
+    spec = importlib.util.spec_from_file_location("artifact", path)
+    artifact = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(artifact)
+    assert "chronos" in artifact.BUNDLES

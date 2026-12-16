@@ -111,6 +111,42 @@ def test_the_footprint_sums_the_planned_cluster_jobs():
     assert "GPU-hours" in text
 
 
+def _planned_cores(monkeypatch, cfg: dict[str, str]) -> str:
+    seen = []
+
+    def run(argv, **_):
+        seen.append(argv)
+        return doctor.subprocess.CompletedProcess(argv, 0, DRY, "")
+
+    monkeypatch.setattr(doctor.subprocess, "run", run)
+    doctor.plan(cfg, "all")
+    argv = seen[0]
+    return argv[argv.index("--cores") + 1]
+
+
+def test_the_slurm_footprint_plans_the_profile_s_threads(monkeypatch):
+    # A login node with fewer cores than a trainer's threads would cap
+    # them, and so the memory each job asks for.
+    monkeypatch.setattr(doctor.os, "cpu_count", lambda: 2)
+    threads = [int(t.split("=")[1]) for t in _profile()["set-threads"]]
+    got = _planned_cores(monkeypatch, {"COMPUTE": "slurm"})
+    assert got == str(max(threads))
+
+
+def test_the_footprint_plans_a_copied_profile_s_threads(monkeypatch, tmp_path):
+    # A site's copy of the slurm profile (SNAKEMAKE_PROFILE) is the one
+    # the run uses, so its threads are the ones planned.
+    copy = tmp_path / "site"
+    copy.mkdir()
+    (copy / "config.yaml").write_text(
+        "jobs: 10\nset-threads:\n  - simulate_batch=1\n"
+        "  - train_segment=16  # more cutting workers\n"
+        "set-resources:\n  - train_segment:runtime=360\n"
+    )
+    cfg = {"COMPUTE": "slurm", "SNAKEMAKE_PROFILE": str(copy)}
+    assert _planned_cores(monkeypatch, cfg) == "16"
+
+
 @pytest.mark.parametrize(
     ("name", "mem", "cc", "precision"),
     [
@@ -132,6 +168,22 @@ def test_the_gpu_report_names_what_auto_resolves_to(name, mem, cc, precision):
         got.detail
     )
     assert "a forecast pass" in got.detail
+
+
+def test_the_gpu_report_without_nowcastfoundation_still_names_the_card(
+    monkeypatch,
+):
+    # `task workflow:doctor` runs plain python3, outside the uv
+    # environment: the memory figures need nowcastfoundation, the rest
+    # does not, so the check reports the card and how to get them.
+    monkeypatch.setitem(sys.modules, "nowcastfoundation", None)
+    monkeypatch.setitem(sys.modules, "nowcastfoundation.memory", None)
+    got = doctor.gpu_report("NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n")
+    assert got.status == doctor.OK
+    assert "NVIDIA A100-SXM4-80GB, 80 GB" in got.detail
+    assert "precision auto: bf16" in got.detail
+    assert "series" not in got.detail
+    assert "uv run" in got.fix
 
 
 def test_the_batch_job_writes_the_dashboard_summary(tmp_path):

@@ -120,6 +120,7 @@ __all__ = [
     "finetuned_adapter",
     "finetuned_checkpoint",
     "finetuned_label",
+    "fit_copula",
     "group_key",
     "hub_release_tag",
     "hub_triangle",
@@ -2603,6 +2604,11 @@ class FoundationModel:
         The copula the latest forecast drew by (`_coupling_fit`'s
         record), or None before one; the submission writes it beside the
         forecast.
+    copula : mapping or None
+        A copula fit to draw by (a `fit_coupling` record, as `fit_copula`
+        gives and the fit store keeps), in place of fitting it from the
+        earlier releases: none of them is then forecast. Not part of the
+        model's identity. None (the default) fits it per task.
     collect : list or None
         Private to `prefetch`: the groups a forecast would predict are
         added to it, and the forecast stops.
@@ -2653,6 +2659,10 @@ class FoundationModel:
     copula_fit: dict[str, Any] | None = field(
         default=None, repr=False, compare=False
     )
+    copula: Mapping[str, Any] | None = field(
+        default=None, repr=False, compare=False
+    )
+    fit_only: bool = field(default=False, repr=False, compare=False)
     collect: list[tuple[Series, int]] | None = field(
         default=None, repr=False, compare=False
     )
@@ -2881,7 +2891,7 @@ class FoundationModel:
             if sample is None:
                 past = (
                     self._past_blocks(rows, places, tri, start, horizon, views)
-                    if self.coupling
+                    if self.coupling and self.copula is None
                     else []
                 )
                 if self.collect is not None:
@@ -2890,6 +2900,11 @@ class FoundationModel:
                         for g in [*groups, *(b for p in past for b in p[0])]
                     )
                     raise _CollectedError
+                coupling = self._coupling_fit(
+                    past, horizon, seed, (views, places, period is not None)
+                )
+                if self.fit_only:
+                    raise _CollectedError
                 sample = partial(
                     chronos_sampler,
                     checkpoint=self.checkpoint,
@@ -2897,12 +2912,7 @@ class FoundationModel:
                     views=None
                     if whole
                     else (views, places, period is not None),
-                    coupling=self._coupling_fit(
-                        past,
-                        horizon,
-                        seed,
-                        (views, places, period is not None),
-                    ),
+                    coupling=coupling,
                 )
             parts = sample(groups, horizon, task.n_samples, seed)
             # Chronos-2's sampler puts the views back together itself, so
@@ -3239,6 +3249,17 @@ class FoundationModel:
         `coupling`, or with no earlier block, the fit is independence.
         The record is kept as `copula_fit`.
         """
+        if self.coupling and self.copula is not None:
+            fit = dict(self.copula)
+            log.info(
+                "%s copula: rho %.2f, s %.2f from %d earlier releases, stored",
+                self.name,
+                fit["rho"],
+                fit["s"],
+                fit["n_origins"],
+            )
+            self.copula_fit = fit
+            return fit
         if not self.coupling or not past:
             fit = fit_coupling(np.empty((0, 0, 2)))
             self.copula_fit = fit
@@ -3414,6 +3435,37 @@ def native_sampler(
 
 class _CollectedError(Exception):
     """Raised by `prefetch`'s probe once a task's groups are collected."""
+
+
+def fit_copula(model: FoundationModel, task: ForecastTask) -> dict[str, Any]:
+    """Return the copula `model` fits for `task`, drawing nothing.
+
+    The fit a forecast of the task draws by (`_coupling_fit`), from
+    Chronos-2's forecasts of the task's block at its earlier releases,
+    read from the quantiles kept (`cached_quantiles`) where they are.
+    Given back as `copula`, a forecast of the task draws as fitting it
+    does. The task's own block is not forecast.
+
+    Parameters
+    ----------
+    model : FoundationModel
+        The model, with `coupling`.
+    task : ForecastTask
+        The task.
+
+    Returns
+    -------
+    dict
+        The `fit_coupling` record.
+    """
+    probe = replace(model, fit_only=True, copula=None, collect=None).for_task(
+        task
+    )
+    with contextlib.suppress(_CollectedError):
+        probe.forecast_both(task)
+    if probe.copula_fit is None:
+        raise ModelUnavailableError(f"{model.name}: no copula to fit")
+    return probe.copula_fit
 
 
 def prefetch(

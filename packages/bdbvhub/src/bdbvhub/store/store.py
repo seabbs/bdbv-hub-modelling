@@ -1712,6 +1712,10 @@ def command(args: argparse.Namespace) -> int:
     matrix (`--out`), with every current key (`--keys`) for pruning;
     `--origins` keeps only those origins.
     `fit` fits one model at one origin and writes it to `--store`.
+    `shard` fits one shard of a zone model's zones (`--shard` of
+    `--shards`) and keeps their runs in `--parts`; `gather` makes the fit
+    from every shard's runs and writes it to `--store`
+    (`bdbvhub.store.shards`).
     `load` writes the stored fits into `--results`; with
     `--current-only`, only the current keys' fits.
     `unpack` writes the stored fit of `--model` at `--origin` into the
@@ -1730,7 +1734,19 @@ def command(args: argparse.Namespace) -> int:
         and 4 if that fit failed.
     """
     sampler = samplers(args.policy)
-    if args.action == "fit":
+    sharded = args.action in ("shard", "gather")
+    if sharded and (
+        args.shards is None
+        or args.shards < 1
+        or (args.action == "shard" and args.shard not in range(args.shards))
+    ):
+        print(
+            f"ERROR: {args.action} needs --shards of at least 1, and "
+            "`shard` a --shard from 0 to --shards - 1.",
+            file=sys.stderr,
+        )
+        return 1
+    if args.action in ("fit", "shard"):
         from nowcastutils.devices import host_devices
 
         # Before anything starts JAX, so the chains run in parallel.
@@ -1745,7 +1761,7 @@ def command(args: argparse.Namespace) -> int:
         load_zone_data(args.data),
     )
     models = args.models or stored_models()
-    one = args.action in ("fit", "unpack")
+    one = args.action in ("fit", "shard", "gather", "unpack")
     names = [args.model] if one else models
     unknown = sorted(set(names) - set(stored_models()))
     if unknown:
@@ -1755,14 +1771,36 @@ def command(args: argparse.Namespace) -> int:
         )
         return 1
     code = {m: code_digest(m) for m in names}
-    if args.action == "fit":
+    if args.action in ("fit", "shard", "gather"):
         if args.origin not in tasks:
             print(
-                f"ERROR: fit needs --origin in {list(tasks)}.",
+                f"ERROR: {args.action} needs --origin in {list(tasks)}.",
                 file=sys.stderr,
             )
             return 1
-        stored = fit(args.model, tasks[args.origin], sampler, code[args.model])
+        task, digest = tasks[args.origin], code[args.model]
+        if args.action == "shard":
+            from bdbvhub.store.shards import fit_shard
+
+            path = fit_shard(
+                args.model,
+                task,
+                sampler,
+                digest,
+                args.shard,
+                args.shards,
+                args.parts,
+            )
+            print(f"Wrote {path}.")
+            return 0
+        if args.action == "gather":
+            from bdbvhub.store.shards import gather
+
+            stored = gather(
+                args.model, task, sampler, digest, args.shards, args.parts
+            )
+        else:
+            stored = fit(args.model, task, sampler, digest)
         path = write_fit(args.store, stored)
         print(f"Wrote {path} ({stored.meta['status']}).")
         if stored.meta["status"] != "ok":

@@ -19,7 +19,7 @@ from typing import Any
 
 from flowlib import compute, forecast, gpushare, machine, notify, releases
 from flowlib.training import Training
-from nowcastutils import codekey
+from nowcastutils import codekey, stages
 
 EVALUATE = "uv run --group chronos python -m nowcastgermany.checkpoint"
 """The scoring CLI."""
@@ -177,6 +177,12 @@ EVALUATOR_FILES = (
 def evaluator_code() -> list[str]:
     """Return the files the validation-loss evaluation's results depend on."""
     return _code([EVALUATOR_ENTRY], EVALUATOR_FILES)
+
+
+EVALUATOR_KEY = "evaluator_stage"
+"""The name of the evaluation rules' key files (`key_file`), keyed on the
+evaluator's stage value (`nowcastutils.stages`), apart from the file
+digests' `evaluator` files."""
 
 
 def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
@@ -340,6 +346,20 @@ class Scoring:
         self.germany_forecast = compute.germany_forecast(
             self.checkpoint_forecast, self.sc["device"]
         )
+        # The BDBV check's forecasts, on the forecasting device; the
+        # German and Ebola units' joins, which forecast nothing, on theirs.
+        self.check_forecast = self.forecast
+        self.join_forecast = self.germany_forecast
+        # On Slurm with SLURM_SCORING=gpu (its default) each scoring shard
+        # is a GPU job of its own, a whole GPU, which queues beside the
+        # trainer: the validation loss and forecasts, the German units, the
+        # Ebola rounds and the BDBV check alike (`compute.slurm_scoring`).
+        if compute.slurm_scoring(local) == "gpu":
+            self.checkpoint_forecast = self.forecast.on("cuda")
+            self.germany_forecast = self.checkpoint_forecast
+            self.check_forecast = self.checkpoint_forecast
+            # A join holds no GPU: on the forecasting device.
+            self.join_forecast = self.forecast
 
     def _gpus(self) -> int:
         """Return the CUDA GPUs the run's scoring may take.
@@ -500,6 +520,24 @@ class Scoring:
         """Return `unit_env` for a German unit (`score.device`)."""
         return self._env(self.germany_forecast, threads, resources)
 
+    def join_env(
+        self,
+        wc: Any,  # noqa: ARG002
+        threads: int,
+        resources: Any,
+    ) -> str:
+        """Return `unit_env` for a German or Ebola unit's join."""
+        return self._env(self.join_forecast, threads, resources)
+
+    def check_env(
+        self,
+        wc: Any,  # noqa: ARG002
+        threads: int,
+        resources: Any,
+    ) -> str:
+        """Return `unit_env` for a BDBV check forecast's shard."""
+        return self._env(self.check_forecast, threads, resources)
+
     def _env(self, fc: forecast.Forecast, threads: int, resources: Any) -> str:
         """Return a job's environment on `fc`'s device with `threads`.
 
@@ -586,10 +624,12 @@ class Scoring:
         """Return the evaluator's code-key file (`key_file`).
 
         The evaluation rules' input, so they rerun when the evaluator's
-        code changes, not on a checkout.
+        code changes, not on a checkout. Keyed on its stage value, which
+        maps a proven no-op change back to the code it replaced
+        (`[[equivalence]]`), so such a change reruns nothing.
         """
-        key = _digest(evaluator_code())
-        return [key_file(f"{self.cache}/keys", "evaluator", key)]
+        key = str(stages.stage_value("evaluator"))
+        return [key_file(f"{self.cache}/keys", EVALUATOR_KEY, key)]
 
     def references(self) -> list[str]:
         """Return the reference labels' German units, shared by every run."""

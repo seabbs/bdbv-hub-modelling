@@ -13,11 +13,15 @@ from __future__ import annotations
 import itertools
 from pathlib import Path
 
+import jax
 import numpy as np
 import pytest
+from numpyro import handlers
 
 from nowcastfoundation.simulator import draws
 from nowcastrenewal.components import temporal
+from nowcastrenewal.components.parameters import Parameters
+from nowcastrenewal.latent.parameters import span_weeks
 
 GRID_FILE = (
     Path(__file__).parents[3]
@@ -117,18 +121,28 @@ def test_the_noise_layers_by_time_are_gone(grid, designs) -> None:
 
 
 def _paths(grid, process, n=150):
-    """Each drawn shared pattern by day, without steps or slowdowns."""
+    """Each sampled shared pattern by day, without steps or slowdowns.
+
+    The pattern's structure is drawn at design time; its values are
+    sampled as the model samples them (`temporal.sample_change`).
+    """
     out = []
     for s in range(n):
         rng = np.random.default_rng(10_000 + s)
         d = draws.draw_design(grid, rng, weeks=20)
-        v = draws.draw_values(grid, d, rng)
-        prefix = temporal.PREFIX[process]
         kinds = [
             k for k in _kinds(d, process) if k not in ("steps", "slowdown")
         ]
         if not kinds:
             continue
+        # Strata share the pattern here: their own patterns are not read.
+        d[f"{DESIGN_KEY[process]}_strata"] = "shared"
+        structure = draws.draw_structure(grid, d, rng)
+        with jax.enable_x64(True), handlers.seed(rng_seed=s):
+            v = temporal.sample_change(
+                Parameters(grid), process, d, structure, span_weeks(grid, 20)
+            )
+        prefix = temporal.PREFIX[process]
         own = temporal.shared_pattern(v, prefix)
         day = np.arange(140)
         out.append(temporal.pattern(tuple(kinds), own, day))
@@ -148,12 +162,15 @@ def test_drawn_patterns_change_on_no_fixed_weekday(grid, process) -> None:
 
 
 def test_r_steps_are_the_shifts_and_only_when_on(grid) -> None:
+    # How many shifts, and how each moves, are drawn at design time; the
+    # renewal samples one place, size and length for each.
     for s in range(300):
         rng = np.random.default_rng(20_000 + s)
         d = draws.draw_design(grid, rng, weeks=12)
-        v = draws.draw_values(grid, d, rng)
+        v = draws.draw_structure(grid, d, rng)
         on = "steps" in _kinds(d, "rt")
-        assert (len(v["shift_at"]) > 0) == on
+        assert (len(v["shift_up"]) > 0) == on
+        assert len(v["shift_reactive"]) == len(v["shift_up"])
 
 
 def test_independent_strata_draw_their_own_combinations(grid) -> None:
@@ -163,7 +180,7 @@ def test_independent_strata_draw_their_own_combinations(grid) -> None:
         d = draws.draw_design(grid, rng, weeks=8)
         if d["delay_change_strata"] != "independent":
             continue
-        v = draws.draw_values(grid, d, rng)
+        v = draws.draw_structure(grid, d, rng)
         seen.update(v["delay_own_change"])
     assert len(seen) >= 4
     assert any("+" in k for k in seen)

@@ -1199,6 +1199,19 @@ def partial_validation(
     ]
 
 
+def _validation_checkpoint(row: Mapping[str, Any]) -> str:
+    """Return a validation row's checkpoint, naming a further zero-shot model.
+
+    Zero-shot is `zero-shot`; another untuned reference, such as zero-shot
+    on the random walk nowcast, adds its model's name.
+    """
+    checkpoint = str(row["checkpoint"])
+    model = str(row.get("model") or "")
+    if checkpoint == "zero-shot" and model not in ("", "foundation_zeroshot"):
+        return f"{checkpoint} ({paperstyle.model_label(model)})"
+    return checkpoint
+
+
 def validation_table(
     run_list: Sequence[Run], shards: Mapping[str, int] | None = None
 ) -> str:
@@ -1252,7 +1265,7 @@ def validation_table(
                 f"<td>{c}"
                 for c in (
                     html.escape(r.label),
-                    html.escape(str(row["checkpoint"])),
+                    html.escape(_validation_checkpoint(row)),
                     html.escape(str(row["outbreaks"])),
                     html.escape(done),
                     _fmt(float(row["wis"]), 3),
@@ -1315,9 +1328,7 @@ def ebola_progress(run: Run, total: int) -> list[tuple[str, str]]:
     scores = Path(run.folder) / "scores"
     out = []
     forecasts = scores / partial.FORECASTS["ebola-hub"]
-    for folder in sorted(
-        forecasts.glob("n*"), key=lambda p: int(p.name[1:] or 0)
-    ):
+    for folder in partial.checkpoint_folders(forecasts):
         name = folder.name
         if (scores / EBOLA_SKILL / f"{name}.csv").exists():
             continue

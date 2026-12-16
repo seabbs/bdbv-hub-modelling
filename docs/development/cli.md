@@ -15,7 +15,7 @@ Paths to the tidy data default to `$BDBV_DATA_DIR` or `data/`.
 | `compare-hub [--fetch]` | Score our retrospective forecasts and the hub's submitted ones on the same truth and weeks. |
 | `nowcast` | Forecast from a real vintage, write the hub file and check it. With `--config` and `--fit`, forecast from a fit configuration. |
 | `zone-backtest` | Score the zone runs of `randomwalk` and `randomwalknowcast` that the fit store holds, for the fits `fit-store load` used, on the real vintages. `--chunk K/N` scores only block K of N of the origins. |
-| `fit-store plan`, `fit`, `load`, `unpack` | List the fits the fit store lacks (`--origins` for some origins), make one, load the stored fits into `results/`, or write a submission candidate's stored fit directory for the submission. |
+| `fit-store plan`, `fit`, `shard`, `gather`, `load`, `unpack` | List the fits the fit store lacks (`--origins` for some origins), make one (or one shard of a zone model's zones, then the fit from every shard), load the stored fits into `results/`, or write a submission candidate's stored fit directory for the submission. |
 | `fit` | Fit a configuration and write the fit directory and its diagnostics, for the submission CI. |
 | `plot-submission` | Plot a submitted hub file. |
 | `plot-ppc` | Plot a fit's posterior predictive checks (`ppc.json`). |
@@ -76,6 +76,9 @@ A push never cancels a running refit: the latest push waits and runs after it.
 The fit jobs are read-only, and jobs with no project code add their files to the newest store, prune it and upload it again, one after another.
 It keeps the current key's file and the newest good fit of older code for each model and origin.
 A fit that fails is stored as failed, and is fitted again only when its inputs change or a dispatch sets `retry_failed`.
+`renewalsp` fits each zone on its own, so its fit at each origin is split into shards of its zones (`bdbvhub.store.shards`), one job each, and a gather job makes the stored fit from them.
+Each zone fit is seeded by its own task, so the gathered fit and its key are those of one job's fit.
+A shard that fails or times out stores the fit as failed.
 On a pull request the workflow only lists the fits the change needs.
 The store artifact is kept 90 days and renewed by each store; once it has expired, every fit is made again.
 Only `main` writes to `fit-store`.

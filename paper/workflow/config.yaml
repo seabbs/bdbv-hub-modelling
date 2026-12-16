@@ -82,28 +82,31 @@ synthetic:
   # `rounds_dir`). Each is `<seed>-<n>` of that round's seeds; `main` is
   # the main figure's example and each pick has its label.
   examples:
-    round: 58
-    main: 35839-0012
+    # TO RE-PICK once round 70 is simulated: these are round 58's picks
+    # moved to the same batch and simulation in round 70 (simulator
+    # version 2), so their labels are not yet true of them.
+    round: 70
+    main: 37039-0012
     picks:
-      - [35802-0007, Multi-wave]
-      - [35839-0010, Large endemic outbreak]
-      - [35802-0019, Small sharp outbreak]
-      - [35839-0013, Most reported on the day]
-      - [35802-0003, Long delays]
-      - [35802-0011, Delay slowdown]
-      - [35839-0016, Walking delay with revisions]
-      - [35802-0006, Strong weekday effect]
-      - [35802-0013, Outages and withdrawals]
-      - [35802-0010, Over-reporting bursts]
-      - [35839-0015, Weekly reporting]
-      - [35802-0002, Fixed report days by place]
+      - [37002-0007, Multi-wave]
+      - [37039-0010, Large endemic outbreak]
+      - [37002-0019, Small sharp outbreak]
+      - [37039-0013, Most reported on the day]
+      - [37002-0003, Long delays]
+      - [37002-0011, Delay slowdown]
+      - [37039-0016, Walking delay with revisions]
+      - [37002-0006, Strong weekday effect]
+      - [37002-0013, Outages and withdrawals]
+      - [37002-0010, Over-reporting bursts]
+      - [37039-0015, Weekly reporting]
+      - [37002-0002, Fixed report days by place]
   # The simulations of each run's seeds, whose settings give the grid's
   # realised values.
   simulations:
-    development: $ROOT/rounds/r57/sims
+    development: $ROOT/rounds/r69/sims
     # The run's test round's folder under the rounds folder (ROOT in
     # config/local.env), held out whole (workflow config `grid_rounds`).
-    paper: $ROOT/rounds/r62/sims
+    paper: $ROOT/rounds/r74/sims
   # The synthetic runner's forecasts of them, with its
   # observations and factors beside them.
   forecasts:
@@ -264,25 +267,25 @@ evidence:
 
 # Data the development runs use.
 development:
-  # The run's validation round 57, 40 batches of 20 (seeds 35700 to
-  # 35739), for checking the setup.
+  # The run's validation round 69, 40 batches of 20 (seeds 36900 to
+  # 36939), for checking the setup.
   synthetic_seeds: [
-    35700, 35701, 35702, 35703, 35704, 35705, 35706, 35707, 35708, 35709,
-    35710, 35711, 35712, 35713, 35714, 35715, 35716, 35717, 35718, 35719,
-    35720, 35721, 35722, 35723, 35724, 35725, 35726, 35727, 35728, 35729,
-    35730, 35731, 35732, 35733, 35734, 35735, 35736, 35737, 35738, 35739,
+    36900, 36901, 36902, 36903, 36904, 36905, 36906, 36907, 36908, 36909,
+    36910, 36911, 36912, 36913, 36914, 36915, 36916, 36917, 36918, 36919,
+    36920, 36921, 36922, 36923, 36924, 36925, 36926, 36927, 36928, 36929,
+    36930, 36931, 36932, 36933, 36934, 36935, 36936, 36937, 36938, 36939,
   ]
 
 # Data kept out of every development run.
 # Only the `paper` target reads them.
 heldout:
   # Outbreaks simulated with seeds the fine-tune never saw: the run's
-  # test round 62, 40 batches of 20 (seeds 36200 to 36239).
+  # test round 74, 40 batches of 20 (seeds 37400 to 37439).
   synthetic_seeds: [
-    36200, 36201, 36202, 36203, 36204, 36205, 36206, 36207, 36208, 36209,
-    36210, 36211, 36212, 36213, 36214, 36215, 36216, 36217, 36218, 36219,
-    36220, 36221, 36222, 36223, 36224, 36225, 36226, 36227, 36228, 36229,
-    36230, 36231, 36232, 36233, 36234, 36235, 36236, 36237, 36238, 36239,
+    37400, 37401, 37402, 37403, 37404, 37405, 37406, 37407, 37408, 37409,
+    37410, 37411, 37412, 37413, 37414, 37415, 37416, 37417, 37418, 37419,
+    37420, 37421, 37422, 37423, 37424, 37425, 37426, 37427, 37428, 37429,
+    37430, 37431, 37432, 37433, 37434, 37435, 37436, 37437, 37438, 37439,
   ]
   # First held-out German nowcast date.
   # The benchmark's dates run from 2021-11-22 to 2022-04-29.

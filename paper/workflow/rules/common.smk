@@ -26,6 +26,7 @@ from paperpipe import stored  # noqa: E402
 
 
 from paperpipe.flow import BDBV, GERMANY_CLI, PYTHON, PaperFlow  # noqa: E402
+from paperfigs.checkpoints import ABLATIONS  # noqa: E402
 from paperpipe.outputs import FAIR_STUDIES  # noqa: E402
 
 # Evidence rows (`evidence` in the config): a file the workflow writes,
@@ -59,6 +60,10 @@ FT_EXPORT = f"export {FLOW.finetuned_env()};" if FINETUNED else ""
 # (`PaperFlow.realdata_env`) in the German held-out and Ebola rules.
 REALDATA = FLOW.realdata_inputs()
 REAL_EXPORT = f"export {FLOW.realdata_env()};" if REALDATA else ""
+
+
+# The ablation runs, a wildcard of their rules.
+ABLATION_NAMES = "|".join(ABLATIONS)
 
 
 BUILD = FLOW.build

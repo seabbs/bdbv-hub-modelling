@@ -3,7 +3,10 @@
 The count samplers drawn flat keep each cell's distribution, the site's
 shape and its log density; only which draw lands in which cell changes.
 Two shapes of one padded size share one compile. A simulation's expected
-reports do not change, and its counts change in distribution only.
+reports do not change, and its counts change in distribution only. A
+simulation is its design, structure and parameters: the parameters,
+numpyro sites of the model, are fixed from one run (`fixed`) so that
+other keys change only its noise.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ from numpyro import handlers
 from nowcastfoundation.simulator import batch as sb
 from nowcastfoundation.simulator.draws import (
     draw_design,
-    draw_values,
+    draw_structure,
     generator,
     read_grid,
 )
@@ -35,6 +38,7 @@ from nowcastrenewal.components.draws import (
     flat_size,
     padded_draws,
 )
+from nowcastrenewal.components.parameters import PARAM, fixed
 from nowcastrenewal.simulation import outbreak
 
 GRID = read_grid(
@@ -132,33 +136,43 @@ def test_shapes_of_one_padded_size_share_a_compile(
     assert not [m for m in compiled if "_poisson" in m]
 
 
-def _sims(seed: int, k: int) -> list[tuple[pd.DataFrame, dict, dict, int]]:
+def _parameters(tr: dict[str, Any]) -> dict[str, Any]:
+    """A trace's sampled parameter sites, by name without their scope."""
+    head = f"{PARAM}/"
+    return {
+        name[len(head) :]: site["value"]
+        for name, site in tr.items()
+        if name.startswith(head) and site["type"] == "sample"
+    }
+
+
+def _sims(seed: int, k: int) -> list[tuple[pd.DataFrame, dict, dict, dict]]:
     out = []
     for i in range(300):
         design = draw_design(GRID, generator(seed, i, 1), weeks=8)
         if int(design["n_places"]) * int(design["n_ages"]) > 6:
             continue
-        values = draw_values(GRID, design, generator(seed, i, 2))
+        structure = draw_structure(GRID, design, generator(seed, i, 2))
         strata = pd.DataFrame(sb._strata(design))
-        sim = (strata, design, values, sb._n_days(values))
         try:
-            _traced(sim, 0)
+            _, tr = _traced((strata, design, structure, {}), 0)
         except ValueError:
             continue
-        out.append(sim)
+        out.append((strata, design, structure, _parameters(tr)))
         if len(out) == k:
             return out
     raise RuntimeError("too few simulations")
 
 
 def _traced(sim: tuple, key: int) -> tuple[Any, dict[str, Any]]:
-    strata, design, values, n_days = sim
+    strata, design, structure, parameters = sim
     with (
         jax.enable_x64(True),
         handlers.trace() as tr,
         handlers.seed(rng_seed=jax.random.key(key)),
+        fixed(parameters),
     ):
-        latent = outbreak.outbreak_model(n_days, strata, design, values)
+        latent = outbreak.outbreak_model(strata, design, structure, grid=GRID)
     return latent, tr
 
 
@@ -195,16 +209,18 @@ def test_flat_draws_leave_the_expected_reports(
 
 
 def _totals(sim: tuple, keys: range) -> np.ndarray:
-    strata, design, values, n_days = sim
-    return np.asarray(
-        [
-            outbreak.simulate_outbreak(key, n_days, strata, design, values)[1][
-                "count"
-            ].sum()
-            for key in keys
-        ],
-        dtype=float,
-    )
+    strata, design, structure, parameters = sim
+    # The fixed values are made float64, as the model's are.
+    with jax.enable_x64(True), fixed(parameters):
+        return np.asarray(
+            [
+                outbreak.simulate_outbreak(
+                    key, strata, design, structure, grid=GRID
+                )[1]["count"].sum()
+                for key in keys
+            ],
+            dtype=float,
+        )
 
 
 @pytest.mark.slow

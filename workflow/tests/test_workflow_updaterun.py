@@ -406,4 +406,7 @@ def test_the_candidate_s_check_is_given_the_segment_s_prefix(tmp_path):
 
 def test_the_segment_rule_tells_prepare_segment_its_prefix():
     text = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
-    assert "{params.prev_args} --n {wildcards.n}" in text
+    shell = "prepare_segment.py {params.train} \\\n            @PREV@ --n @N@"
+    assert shell in text
+    block = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
+    assert '"{wildcards.n}",\n            "{params.prev_args}",' in block

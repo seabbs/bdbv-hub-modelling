@@ -51,6 +51,7 @@ from nowcastfoundation.backends.chronos2 import (  # noqa: E402
 )
 from nowcastfoundation.finetune import evaluate as fe  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
+from nowcastutils import stages  # noqa: E402
 
 
 def base_step(where: Path, device: str, cache: Path | None = None) -> None:
@@ -67,25 +68,25 @@ def base_step(where: Path, device: str, cache: Path | None = None) -> None:
     if out.exists():
         fs.log(f"{out}: step 0 is scored")
         return
-    kept = cache / f"{base_key(train, device)}.json" if cache else None
-    if kept is not None and kept.is_file():
+    kept = cached(train, device, cache)
+    if kept is not None:
         fe.write_json(out, json.loads(kept.read_text()))
         fs.log(f"{out}: step 0 from {kept}")
         return
     score_snapshots(train, evaluations.pending(train, -1, 0), device)
-    if kept is not None and out.is_file():
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        fe.write_json(kept, json.loads(out.read_text()))
+    if out.is_file():
+        keep(cache, train, device, out)
 
 
 def base_key(train: Path, device: str) -> str:
     """Return what step 0's result depends on, hashed.
 
     Base Chronos-2 and its revision, the validation set
-    (`stream.VALIDATION_SET_KEY`), step 0's request, the evaluator's code and
-    the inference precision on `device`. Not the device: at one
-    precision devices differ only at float rounding, so a GPU's fp32
-    step 0 is the CPU's.
+    (`stream.VALIDATION_SET_KEY`), step 0's request, the evaluator's stage
+    value (`nowcastutils.stages`, which maps a proven no-op change back
+    to the code it replaced) and the inference precision on `device`. Not
+    the device: at one precision devices differ only at float rounding,
+    so a GPU's fp32 step 0 is the CPU's.
     """
     import hashlib
 
@@ -99,11 +100,41 @@ def base_key(train: Path, device: str) -> str:
         "revision": fe.CHRONOS_REVISION,
         "held_out": json.loads((train / fs.VALIDATION_SET_KEY).read_text()),
         "request": {k: v for k, v in request.items() if k != "step"},
-        "evaluator": hashlib.sha256(Path(fe.__file__).read_bytes()).hexdigest(),
+        "evaluator": stages.stage_value("evaluator"),
         "precision": inference_precision(device),
     }
     text = json.dumps(key, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def cached(train: Path, device: str, cache: Path | None) -> Path | None:
+    """Return step 0's result in `cache` under `base_key`, if it is valid.
+
+    Valid is a JSON object with a finite validation loss; anything else
+    (a partial write, an empty file) is not a hit.
+    """
+    import math
+
+    if cache is None:
+        return None
+    kept = cache / f"{base_key(train, device)}.json"
+    try:
+        got = json.loads(kept.read_text())
+    except (OSError, ValueError):
+        return None
+    loss = got.get("held_out_loss") if isinstance(got, dict) else None
+    if isinstance(loss, bool) or not isinstance(loss, int | float):
+        return None
+    return kept if math.isfinite(loss) else None
+
+
+def keep(cache: Path | None, train: Path, device: str, result: Path) -> None:
+    """Keep step 0's `result` in `cache`, if any, under `base_key`."""
+    if cache is None:
+        return
+    cache.mkdir(parents=True, exist_ok=True)
+    kept = cache / f"{base_key(train, device)}.json"
+    fe.write_json(kept, json.loads(result.read_text()))
 
 
 def logging_batches(label: str) -> Any:
@@ -189,17 +220,23 @@ def base_shard(
 ) -> None:
     """Score shard `shard` of `shards` of step 0's pass into `out`.
 
-    Nothing to score once step 0 has a result, here or in `cache`: the
-    shard is then empty and `base_gather` takes the result.
+    The shard is empty, marked with the key, only when `cache` holds a
+    valid result for this key (`cached`).
     """
-    train, snap, result = _step_zero(where)
-    kept = cache / f"{base_key(train, device)}.json" if cache else None
-    if result.exists() or (kept is not None and kept.is_file()):
+    train, snap, _ = _step_zero(where)
+    kept = cached(train, device, cache)
+    if kept is not None:
         write_shard(
             out,
-            {"entries": {}, "shard": shard, "shards": shards, "device": device},
+            {
+                "entries": {},
+                "shard": shard,
+                "shards": shards,
+                "device": device,
+                "cached": kept.stem,
+            },
         )
-        fs.log(f"{snap.name}: scored already, shard {shard} is empty")
+        fs.log(f"{snap.name}: in {kept}, shard {shard} is empty")
         return
     request = json.loads((snap / "request.json").read_text())
     blocks = fe.load_blocks(
@@ -220,6 +257,14 @@ def base_shard(
         )
     write_shard(out, {**got, "device": device})
     fs.log(f"{snap.name}: shard {shard}/{shards} in {got['seconds']:.0f} s")
+
+
+def skipped(shard: dict[str, Any]) -> bool:
+    """Return whether a shard skipped scoring: it has no time.
+
+    A scored shard always records its time, even one given no blocks.
+    """
+    return "seconds" not in shard
 
 
 def shard_devices(shards: Sequence[dict[str, Any]], device: str) -> str:
@@ -257,16 +302,33 @@ def _gathered(
 def base_gather(
     where: Path, device: str, paths: Sequence[Path], cache: Path | None = None
 ) -> None:
-    """Write step 0's result from its shards, as `base_step` writes it."""
+    """Write step 0's result from its shards, as `base_step` writes it.
+
+    From `cache` when it holds a valid result (`cached`); otherwise it
+    fails on shards that skipped (`skipped`), removing them.
+    """
     train, snap, result = _step_zero(where)
     if result.exists():
         fs.log(f"{result}: step 0 is scored")
         return
-    kept = cache / f"{base_key(train, device)}.json" if cache else None
-    if kept is not None and kept.is_file():
+    kept = cached(train, device, cache)
+    if kept is not None:
         fe.write_json(result, json.loads(kept.read_text()))
         fs.log(f"{result}: step 0 from {kept}")
         return
+    empty = [
+        Path(p)
+        for p, s in zip(paths, read_shards(paths), strict=True)
+        if skipped(s)
+    ]
+    if empty:
+        for path in empty:
+            path.unlink(missing_ok=True)
+        raise SystemExit(
+            f"{snap.name}: shards skipped scoring and the cache has no "
+            f"result for this key; removed so they score on the next run: "
+            + ", ".join(map(str, empty))
+        )
     request = json.loads((snap / "request.json").read_text())
     losses, took = _gathered(
         train, request.get("n_validation"), request["kinds"], paths, device
@@ -280,9 +342,7 @@ def base_gather(
             **took,
         },
     )
-    if kept is not None:
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        fe.write_json(kept, json.loads(result.read_text()))
+    keep(cache, train, device, result)
     fs.log(f"{snap.name}: validation loss {losses['held_out_loss']:.4f}")
 
 
