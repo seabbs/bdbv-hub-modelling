@@ -243,3 +243,53 @@ def test_the_batch_keys_are_the_models_inputs():
         "num_output_patches",
     } <= accepted
     assert "target_idx_ranges" not in accepted
+
+
+@pytest.mark.parametrize("bias", [False, True])
+def test_the_group_mask_is_laid_out_for_the_efficient_kernel(monkeypatch, bias):
+    """SDPA's memory-efficient kernel needs the mask's keys contiguous;
+    without it a large block runs the math kernel and its full scores."""
+    model = tiny_model()
+    if bias:
+        series_bias.attach(model)
+    else:
+        ga.install(model)
+    seen = _masks(monkeypatch)
+    with torch.no_grad(), series_bias.assigned(model, two_block_rows()):
+        model(**ragged_inputs())
+    assert seen
+    for mask in seen:
+        assert mask.is_contiguous(), mask.stride()
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_a_large_block_runs_the_efficient_kernel_on_cuda():
+    """A 2,288-row bf16 block (the largest Ebola view) runs with SDPA held
+    to the memory-efficient kernel, which raises on a mask it can't take."""
+    from chronos.chronos3.layers import GroupSelfAttention
+    from torch.nn.attention import SDPBackend, sdpa_kernel
+
+    model = tiny_model().to("cuda", torch.bfloat16)
+    ga.install(model)
+    forward = GroupSelfAttention.forward
+
+    def efficient(self, *args, **kwargs):
+        with sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION]):
+            return forward(self, *args, **kwargs)
+
+    GroupSelfAttention.forward = efficient
+    try:
+        places, lags = 52, 43  # 2,288 rows
+        parents = [-1] + [0] * (places - 1)
+        rows = series_bias.block_rows(range(places), places * lags, parents)
+        n = rows.shape[1]
+        context = torch.rand(n, 200, device="cuda") * 10
+        inputs = {
+            "context": context,
+            "group_ids": torch.zeros(n, dtype=torch.long, device="cuda"),
+            "num_output_patches": 3,
+        }
+        with torch.no_grad(), series_bias.assigned(model, rows):
+            model(**inputs)
+    finally:
+        GroupSelfAttention.forward = forward

@@ -115,7 +115,10 @@ def group_mask(
         assert bias is not None
         value = value + bias[i].to(dtype) * pairs[kind].to(dtype)
     keep = observed & group[None, None]
-    return torch.where(keep, value, torch.full((), low, dtype=dtype))
+    # Contiguous keys, as upstream's own mask: SDPA's memory-efficient
+    # kernel needs them, and otherwise runs the math kernel's full scores.
+    out = torch.where(keep, value, torch.full((), low, dtype=dtype))
+    return out.contiguous()
 
 
 def _query_logn(
@@ -140,6 +143,24 @@ def _query_logn(
         time = time.expand_as(keep)
         group_n = logn(group.float() @ keep, group_ref)
     return time, group_n
+
+
+def _attention_dtype(encoder: Any, hidden: Any) -> Any:
+    """Return the dtype the group attention's queries take.
+
+    Autocast's, else the attention weights'. A mask built in it is the one
+    SDPA reads, where upstream would cast a full copy of it in every layer.
+    """
+    import torch
+    from chronos.chronos3.layers import GroupSelfAttention
+
+    kind = hidden.device.type
+    if torch.is_autocast_enabled(kind):
+        return torch.get_autocast_dtype(kind)
+    for module in encoder.modules():
+        if isinstance(module, GroupSelfAttention):
+            return module.self_attention.q.weight.dtype
+    return hidden.dtype
 
 
 def _encoder_forward(
@@ -185,11 +206,7 @@ def _encoder_forward(
     dtype = inputs_embeds.dtype
     low = torch.finfo(dtype).min
     time_mask = ((1.0 - attention_mask.to(dtype)) * low)[:, None, None, :]
-    mask_dtype = (
-        attention_mask.dtype
-        if torch.is_floating_point(attention_mask)
-        else dtype
-    )
+    mask_dtype = _attention_dtype(self, inputs_embeds)
     shared = None if names else group_mask(group, attention_mask, mask_dtype)
     config = self.config
     time_logn, group_logn = _query_logn(
