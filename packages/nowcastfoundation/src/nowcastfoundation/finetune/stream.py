@@ -60,6 +60,7 @@ from nowcastfoundation.finetune import (
     blockstore,
     combinations,
     simulations,
+    speed,
     verify,
 )
 from nowcastfoundation.finetune import chronos as ft
@@ -1961,11 +1962,17 @@ def validation_loss(
     return float(np.average(losses, weights=weights))
 
 
-def free_memory() -> None:
-    """Return the GPU memory PyTorch caches but does not use."""
+def free_memory(cache: bool = True) -> None:
+    """Collect garbage; return the GPU memory PyTorch caches but does not use.
+
+    Without `cache`, the garbage alone: the cache is kept for the next
+    step to reuse (`speed.cache_every`).
+    """
     import torch
 
     gc.collect()
+    if not cache:
+        return
     if torch.backends.mps.is_available():
         torch.mps.empty_cache()
     elif torch.cuda.is_available():
@@ -3263,6 +3270,13 @@ def _main(root: Path | None = None) -> None:
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
     log(f"training precision {precision} ({args.precision})")
+    log(f"device {speed.describe_device(str(device))}")
+    cache_every = speed.cache_every()
+    if cache_every != 1:
+        log(
+            "GPU memory cache emptied "
+            + (f"every {cache_every} steps" if cache_every else "never")
+        )
     args.checkpoint_above = resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
@@ -3544,6 +3558,8 @@ def _main(root: Path | None = None) -> None:
     train_from: float | None = None
     eval_from = 0.0
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
+    # A few steps profiled where asked (`speed.StepProfile`); speed only.
+    profile = speed.StepProfile.from_env(out, str(device))
     while done < stop:
         hi = min(done + CHUNK, args.outbreaks)
         # A chunk resumed part way carries on its saved time.
@@ -3672,8 +3688,10 @@ def _main(root: Path | None = None) -> None:
                 )
                 report(skipped_steps=skipped, skipped_share=round(share, 4))
             # Batches differ in shape, so cached buffers pile up unless they
-            # are freed every step.
-            free_memory()
+            # are freed: every step unless `speed.cache_every` says otherwise.
+            free_memory(cache=speed.frees_cache(step + 1, cache_every))
+            if profile is not None:
+                profile.step()
             step += 1
             position += 1
             if rule is not None:

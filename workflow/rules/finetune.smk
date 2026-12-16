@@ -137,7 +137,7 @@ rule train_segment:
         side_cores=0,
         side_mem_mb=0,
     params:
-        gpu_plan=TRAINER_GPU_ENV,
+        gpu_plan=TRAINER_GPU_ENV + TRAINER_SPEED_ENV,
         prev_args=lambda wc: runs.resume_options(run_of(wc), int(wc.n)),
         held=lambda wc: held_range(wc.run),
         prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
