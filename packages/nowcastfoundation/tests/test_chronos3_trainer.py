@@ -44,6 +44,7 @@ def test_a_chronos3_run_records_its_backend_and_revision():
 def test_the_parser_takes_a_backend():
     parser = fs.build_parser()
     base = ["sims", "out", "--train-seeds", "1", "2"]
+    base += ["--validation-seeds", "3", "4"]
     assert parser.parse_args(base).backend == "chronos2"
     args = parser.parse_args([*base, "--backend", "chronos3-mini"])
     assert args.backend == "chronos3-mini"

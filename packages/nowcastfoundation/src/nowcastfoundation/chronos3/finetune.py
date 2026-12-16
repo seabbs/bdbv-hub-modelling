@@ -39,6 +39,7 @@ from nowcastfoundation import series_bias
 
 __all__ = [
     "LORA_TARGETS",
+    "LossSplit",
     "accepted_inputs",
     "lora_config",
     "lora_model",
@@ -98,6 +99,81 @@ def accepted_inputs() -> frozenset[str]:
     return frozenset(inspect.signature(Chronos3Model.forward).parameters)
 
 
+class LossSplit:
+    """Chronos-3's loss, then its parts over the nowcast and forecast steps.
+
+    The trainer's `stream._LossSplit` for Chronos-3: while open, each
+    `_quantile_loss` is computed twice more, with the target masked to
+    the steps before `steps[row]` and then from them, once `steps` is
+    set. The parts of the last loss are in `parts`.
+    """
+
+    def __init__(self) -> None:
+        self.steps: Any = None
+        self.parts: dict[str, float] = {}
+
+    def __enter__(self) -> LossSplit:
+        """Split each loss computed until the block closes."""
+        from chronos.chronos3.model import Chronos3Model
+
+        self.original = original = Chronos3Model._quantile_loss
+
+        def compute(
+            model: Any,
+            quantile_preds: Any,
+            embedding: Any,
+            covariates_mask: Any,
+        ) -> Any:
+            loss = original(model, quantile_preds, embedding, covariates_mask)
+            if self.steps is not None:
+                self.parts.update(
+                    _parts(
+                        original,
+                        model,
+                        quantile_preds,
+                        embedding,
+                        covariates_mask,
+                        self.steps,
+                    )
+                )
+            return loss
+
+        Chronos3Model._quantile_loss = compute
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        """Compute the loss as Chronos-3 does again."""
+        from chronos.chronos3.model import Chronos3Model
+
+        Chronos3Model._quantile_loss = self.original
+
+
+def _parts(
+    original: Any,
+    model: Any,
+    quantile_preds: Any,
+    embedding: Any,
+    covariates_mask: Any,
+    steps: Any,
+) -> dict[str, float]:
+    """Return the loss over the steps before each row's `steps`, and after."""
+    import torch
+
+    target = embedding.future_target
+    mask = embedding.future_target_mask
+    mask = ~torch.isnan(target) if mask is None else mask > 0
+    at = torch.arange(target.shape[-1], device=mask.device)
+    cut = torch.as_tensor(steps, device=mask.device)
+    now = at[None, :] < cut[:, None]
+    parts = {}
+    for part, keep in (("nowcast", now), ("forecast", ~now)):
+        masked = embedding._replace(future_target_mask=(mask & keep).float())
+        parts[part] = float(
+            original(model, quantile_preds, masked, covariates_mask)
+        )
+    return parts
+
+
 @contextmanager
 def loss_split(steps: Sequence[int] | Any) -> Iterator[dict[str, float]]:
     """Give each loss Chronos-3 computes its nowcast and forecast parts.
@@ -108,7 +184,6 @@ def loss_split(steps: Sequence[int] | Any) -> Iterator[dict[str, float]]:
     to it; the loss itself is as before. Yields the parts of the last
     loss, by name.
     """
-    import torch
     from chronos.chronos3.model import Chronos3Model
 
     original = Chronos3Model._quantile_loss
@@ -118,19 +193,16 @@ def loss_split(steps: Sequence[int] | Any) -> Iterator[dict[str, float]]:
         model: Any, quantile_preds: Any, embedding: Any, covariates_mask: Any
     ) -> Any:
         loss = original(model, quantile_preds, embedding, covariates_mask)
-        target = embedding.future_target
-        mask = embedding.future_target_mask
-        mask = ~torch.isnan(target) if mask is None else mask > 0
-        at = torch.arange(target.shape[-1], device=mask.device)
-        cut = torch.as_tensor(steps, device=mask.device)
-        now = at[None, :] < cut[:, None]
-        for part, keep in (("nowcast", now), ("forecast", ~now)):
-            masked = embedding._replace(
-                future_target_mask=(mask & keep).float()
+        parts.update(
+            _parts(
+                original,
+                model,
+                quantile_preds,
+                embedding,
+                covariates_mask,
+                steps,
             )
-            parts[part] = float(
-                original(model, quantile_preds, masked, covariates_mask)
-            )
+        )
         return loss
 
     Chronos3Model._quantile_loss = compute

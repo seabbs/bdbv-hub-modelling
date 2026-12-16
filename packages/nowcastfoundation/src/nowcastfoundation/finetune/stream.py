@@ -55,6 +55,7 @@ import pandas as pd
 
 from nowcastfoundation import series_bias, sidecar
 from nowcastfoundation.backends import chronos2
+from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import (
     blockstore,
@@ -169,6 +170,90 @@ LORA_TARGETS = (
     "output_patch_embedding.output_layer",
 )
 """Modules the LoRA adapter trains."""
+
+BACKEND: str = backend3.CHRONOS2
+"""The model the trainer fine-tunes (`--backend`): Chronos-2 or a
+Chronos-3 size (`backends.chronos3.BACKENDS`)."""
+
+
+def backend_settings(backend: str) -> dict[str, Any]:
+    """Return what a backend adds to a checkpoint's settings.
+
+    Nothing for Chronos-2, so its settings and hash are as they were; a
+    Chronos-3 size's name and its pinned revision, in place of
+    Chronos-2's.
+    """
+    if backend == backend3.CHRONOS2:
+        return {}
+    size = backend3.size_of(backend)
+    return {"backend": backend, "chronos_revision": backend3.REVISIONS[size]}
+
+
+def model_class(backend: str | None = None) -> Any:
+    """Return the model class of `backend`, by default `BACKEND`'s."""
+    backend = BACKEND if backend is None else backend
+    if backend == backend3.CHRONOS2:
+        from chronos.chronos2.model import Chronos2Model
+
+        return Chronos2Model
+    from chronos.chronos3.model import Chronos3Model
+
+    return Chronos3Model
+
+
+def forward_inputs() -> Any:
+    """Return the batch keys `BACKEND`'s model takes."""
+    return inspect.signature(model_class().forward).parameters
+
+
+def backend_lora_config(bias: bool, backend: str) -> Any:
+    """Return `backend`'s LoRA config, saving the series bias if `bias`.
+
+    Chronos-2's is `lora_config`; Chronos-3's has the same rank and
+    scale on its time and group attention and output layer
+    (`chronos3.finetune.LORA_TARGETS`).
+    """
+    if backend == backend3.CHRONOS2:
+        return lora_config(bias)
+    from nowcastfoundation.chronos3 import finetune as finetune3
+
+    return finetune3.lora_config(bias)
+
+
+def load_base(backend: str, device: str) -> Any:
+    """Return `backend`'s pretrained model on `device`, to fine-tune.
+
+    Chronos-2 from its pipeline, as it always loaded. Chronos-3 as
+    upstream loads it off CUDA, in fp32; on an Apple GPU its frame
+    token's features run on the CPU
+    (`backends.chronos3.frame_features_on_cpu`).
+    """
+    if backend == backend3.CHRONOS2:
+        from chronos import Chronos2Pipeline
+
+        return Chronos2Pipeline.from_pretrained(
+            CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
+        ).model
+    import torch
+    from chronos.chronos3.model import Chronos3Model
+
+    if str(device).startswith("mps"):
+        backend3.frame_features_on_cpu()
+    size = backend3.size_of(backend)
+    return Chronos3Model.from_pretrained(
+        backend3.MODELS[size],
+        revision=backend3.REVISIONS[size],
+        dtype=torch.float32,
+    ).to(device)
+
+
+def loss_split() -> Any:
+    """Return `BACKEND`'s split of its loss into nowcast and forecast."""
+    if BACKEND == backend3.CHRONOS2:
+        return _LossSplit()
+    from nowcastfoundation.chronos3 import finetune as finetune3
+
+    return finetune3.LossSplit()
 
 
 def code_variant(bias: bool, grid_file: Path | str) -> str:
@@ -1277,13 +1362,25 @@ def attach_attention(
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
     settings: Any = None,
+    backend: str | None = None,
 ) -> None:
     """Run the group attention from per-series tables, with the bias if on.
 
     `group_attention.install` with `settings` (by default the
-    environment's), then the series bias if `bias`. Either way the
-    outputs and gradients are those of the dense group mask.
+    environment's), then the series bias if `bias`; for a Chronos-3
+    `backend` (by default `BACKEND`), their Chronos-3 forms
+    (`nowcastfoundation.chronos3`). Either way the outputs and gradients
+    are those of the dense group mask.
     """
+    backend = BACKEND if backend is None else backend
+    if backend != backend3.CHRONOS2:
+        from nowcastfoundation.chronos3 import group_attention as ga3
+        from nowcastfoundation.chronos3 import series_bias as bias3
+
+        ga3.install(model, settings)
+        if bias:
+            bias3.attach(model, pairs)
+        return
     from nowcastfoundation import group_attention
 
     group_attention.install(model, settings)
@@ -1375,12 +1472,14 @@ def recompute_every_block() -> Iterator[None]:
     threshold with a long context can run out of memory alone, and
     recomputing its activations gives the same gradients in less memory.
     """
-    before = _RECOMPUTING["all"]
-    _RECOMPUTING["all"] = True
+    from nowcastfoundation.chronos3 import group_attention as ga3
+
+    before = _RECOMPUTING["all"], ga3.RECOMPUTING["all"]
+    _RECOMPUTING["all"] = ga3.RECOMPUTING["all"] = True
     try:
         yield
     finally:
-        _RECOMPUTING["all"] = before
+        _RECOMPUTING["all"], ga3.RECOMPUTING["all"] = before
 
 
 ACTIVATION_BYTES: Final = 750_000
@@ -1888,17 +1987,16 @@ def validation_parts(
     """
     import torch
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     data = ByLength(
         blocks, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
     )
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = forward_inputs()
     training = model.training
     model.eval()
     losses: dict[str, list[float]] = {"loss": [], "nowcast": [], "forecast": []}
     weights = []
-    with torch.no_grad(), _LossSplit() as split:
+    with torch.no_grad(), loss_split() as split:
         for indices in data.indices():
             batch = data._build_batch(indices)
             split.steps = np.concatenate(
@@ -1940,15 +2038,14 @@ def _described(parts: dict[str, float]) -> str:
 def validation_loss(
     model: Any, blocks: list[dict[str, Any]], batch_size: int
 ) -> float:
-    """Return the mean quantile loss of a Chronos-2 model on blocks."""
+    """Return the mean quantile loss of a model on blocks."""
     import torch
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     data = ByLength(
         blocks, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
     )
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = forward_inputs()
     training = model.training
     model.eval()
     losses, weights = [], []
@@ -2389,9 +2486,8 @@ def validation_by_level(
     """
     import torch
     from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = forward_inputs()
     bias = series_bias.has_bias(model)
     training = model.training
     model.eval()
@@ -2796,6 +2892,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed-list", type=Path)
     # Outbreaks per chunk: training starts once this many have landed.
     parser.add_argument("--chunk", type=int, default=CHUNK)
+    # The model fine-tuned: Chronos-2 or a Chronos-3 size
+    # (`finetune.backend`; flowlib.runs.trainer_options).
+    parser.add_argument(
+        "--backend", choices=backend3.BACKENDS, default=backend3.CHRONOS2
+    )
     # Real-data training blocks (for example the German data's first 40%,
     # cut with `finetune.chronos` functions), spread over the chunks.
     parser.add_argument("--real-training", type=Path)
@@ -3112,16 +3213,15 @@ def _main(root: Path | None = None) -> None:
     (`scripts/finetune_stream.py`'s), which must hold the imported
     package (`check_package`); None for the package's own.
     """
-    global CHUNK, DRAWS_PER_PASS, SUBSET_SEED
+    global BACKEND, CHUNK, DRAWS_PER_PASS, SUBSET_SEED
     import torch
-    from chronos import Chronos2Pipeline
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     parser = build_parser()
     args = parser.parse_args()
     check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
+    BACKEND = args.backend
     ft.use_grid(args.grid_file)
     ft.SOURCES = tuple(args.sources or ft.SOURCE_SHARES)
     ft.check_sources(ft.SOURCES)
@@ -3269,23 +3369,22 @@ def _main(root: Path | None = None) -> None:
     log(f"group attention recomputed above {args.checkpoint_above} series")
     # Saved validation blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
-    pipeline = Chronos2Pipeline.from_pretrained(
-        CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
-    )
+    pretrained = load_base(BACKEND, device)
     attach_attention(
-        pipeline.model,
+        pretrained,
         args.series_bias,
         args.bias_pairs,
         attention_settings(args),
     )
-    lora = lora_config(args.series_bias)
-    model = lora_model(pipeline.model, lora)
+    lora = backend_lora_config(args.series_bias, BACKEND)
+    model = lora_model(pretrained, lora)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = forward_inputs()
     base = {
         "chronos_revision": CHRONOS_REVISION,
+        **backend_settings(BACKEND),
         "code_sha256": code_value(args.series_bias, args.grid_file),
         "lags": ft.LAG_RULE,
         "truth": ft.TRUTH_RULE,
@@ -3365,7 +3464,12 @@ def _main(root: Path | None = None) -> None:
     # Checkpointing follows from the memory budget; the blocks and steps
     # do not, so every machine trains on the same ones.
     above = series_threshold(args.checkpoint_above, rule)
-    checkpoint_large_batches(above)
+    if BACKEND == backend3.CHRONOS2:
+        checkpoint_large_batches(above)
+    else:
+        from nowcastfoundation.chronos3 import group_attention as ga3
+
+        ga3.RECOMPUTING["above"] = above
     if rule is not None:
         log(
             f"memory: {rule.total / 1e9:.2f} GB on the device, "

@@ -32,7 +32,13 @@ from typing import Any
 
 from nowcastfoundation import group_attention as ga
 
-__all__ = ["group_logn", "install", "installed"]
+__all__ = ["RECOMPUTING", "group_logn", "install", "installed"]
+
+RECOMPUTING: dict[str, Any] = {"all": False, "above": None}
+"""Steps whose encoder blocks recompute in backward, beside
+`Settings.recompute_above`: every step while `all`, and steps of more
+series than `above` (the trainer's `stream.recompute_every_block` and
+threshold)."""
 
 _ORIGINAL = "_chronos3_original_forward"
 """Attribute of each patched module holding its class's forward."""
@@ -121,7 +127,17 @@ def _encoder_forward(
     grad = torch.is_grad_enabled()
     rows = int(inputs_embeds.shape[0])
     above = settings.recompute_above
-    recompute = self.training and grad and above is not None and rows > above
+    recompute = (
+        self.training
+        and grad
+        and (
+            RECOMPUTING["all"]
+            or (above is not None and rows > above)
+            or (
+                RECOMPUTING["above"] is not None and rows > RECOMPUTING["above"]
+            )
+        )
+    )
     # The dense mask's dtype: the attention mask's, as Chronos-3 builds it.
     mask_dtype = (
         attention_mask.dtype
