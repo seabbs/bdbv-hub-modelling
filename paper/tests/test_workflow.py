@@ -288,9 +288,13 @@ def test_development_runs_the_ebola_analyses_on_the_retrospective_rounds(
     res = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
     assert res.returncode == 0, res.stderr
     log = res.stdout + res.stderr
-    steps = ("pairing", "coupling", "renewal-variants")
-    for rule in ("pairing_ebola", "coupling_ebola", "renewal_variants"):
+    steps = ("pairing", "coupling")
+    for rule in ("pairing_ebola", "coupling_ebola"):
         assert f"rule {rule}:" in log
+    # The renewal variants are scored as each round issued them, a paper
+    # run's only.
+    assert "rule renewal_variants:" not in log
+    assert "paperpipe renewal-variants" not in log
     lines = [
         ln
         for ln in log.splitlines()

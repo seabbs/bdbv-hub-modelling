@@ -629,9 +629,13 @@ def test_the_ebola_analyses_are_each_run_s_own() -> None:
     assert files["renewal_variants"].endswith(
         "paper/evidence/renewal-variants.csv"
     )
+    # The renewal variants are scored as each round issued them, so they
+    # are the paper run's only.
     dev = flow.ebola_evidence("development")
     assert dev == {
-        k: v.replace("/paper/", "/development/") for k, v in files.items()
+        k: v.replace("/paper/", "/development/")
+        for k, v in files.items()
+        if k != "renewal_variants"
     }
     assert "si_copula" not in flow.workflow_evidence()
     assert "copula_rho" not in flow.workflow_evidence()
