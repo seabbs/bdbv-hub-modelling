@@ -13,7 +13,9 @@
 #   sbatch --partition=<gpu partition> --gres=gpu:a40:1 \
 #     workflow/scripts/bench_trainer.sh <round sims dir> <out dir>
 #
-# or as a plain script on a workstation. <round sims dir> is a round's
+# submitted from the checkout's root, where git runs (sbatch passes the
+# code state on, so the GPU node needs no git), or as a plain script on a
+# workstation. <round sims dir> is a round's
 # simulations (<ROOT>/rounds/r<N>/sims, never the test round's): its first
 # five batches give the validation outbreaks and the rest one chunk of
 # training outbreaks. The first option cuts the chunk into <out>/store,
@@ -30,7 +32,22 @@ SIMS=$(realpath "$1")
 OUT=$(realpath -m "$2")
 STEPS=${BENCH_STEPS:-150}
 OPTIONS=${OPTIONS:-auto reference nocache compiled batch1024 batch4096 limit2000}
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
+# Under sbatch the script runs from Slurm's copy of it, so the checkout is
+# the folder it was submitted from (the checkout's root, as above).
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+  REPO=$SLURM_SUBMIT_DIR
+else
+  REPO=$(cd "$(dirname "$0")/../.." && pwd)
+fi
+if [ ! -f "$REPO/workflow/scripts/bench_trainer.sh" ]; then
+  echo "submit from the checkout's root, not $REPO" >&2
+  exit 1
+fi
+# The code state the trainer records, as workflow jobs get it: passed by
+# sbatch from where it was submitted, else read with git here, else stop
+# (flowlib.codestate), so a GPU node without git runs it.
+state=$(python3 "$REPO/workflow/flowlib/codestate.py" env)
+eval "$state"
 mkdir -p "$OUT/sims" "$OUT/store"
 
 # The round's batches, linked so nothing is written beside them.
