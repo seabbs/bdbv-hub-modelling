@@ -12,24 +12,24 @@ The panels are:
 - A, the five layers of the simulations (`nowcastfoundation.simulator`),
   one icon each;
 - B, the model inputs (`nowcastfoundation.forecaster.layout_block`):
-  each place's target, lag series and 7-day rolling-sum row in one
-  block, the lag series reported so far entering as known-future inputs,
-  a key to the aggregate row's two kinds, and a map of the places, each
-  in its own colour as in C;
-- C, the attention biases (`nowcastfoundation.series_bias`) on a map of
-  the places and in the group-attention grid (each place's target, lags
-  and 7-day sum; the target and lags read each other with the delays
-  bias, and the 7-day row reads them with the aggregate-of bias), each
-  place's rows marked by the relations they are in, and each relation's
-  bias added to the query by key scores before the softmax;
+  each place's group, its target and its lag series, the lag series
+  reported so far entering as known-future covariates, and a map of the
+  places, each in its own colour as in C;
+- C, the hierarchy in Chronos-3's group mask
+  (`nowcastfoundation.chronos3.group_attention`) on a map of the places
+  and in the group-attention grid: open within a place, a learned value
+  from a child to its parent (up) and from a parent to its child
+  (down), and blocked between other places, added to the query by key
+  scores before the softmax;
 - D, a training block cut from a simulated release history
   (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
-  with the LoRA adapters (`finetune.stream.lora_config`), and one
-  adapted weight, h = W x + (alpha / r) B A x;
+  with the LoRA adapters (`nowcastfoundation.chronos3.finetune`), and
+  one adapted weight, h = W x + (alpha / r) B A x;
 - E, forecasting with the fine-tuned model
   (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-3's
-  quantiles for each place and step, the Gaussian copula that joins the
-  cells (`nowcastutils.trajectories.couple`), and sampled trajectories
+  quantiles for each place and step, the weekly totals from its
+  aggregation head, the Gaussian copula that joins the cells
+  (`nowcastutils.trajectories.couple`), and sampled trajectories
   through the nowcast and forecast.
 
 Units are points at the final size, 6.5 inches wide, so font sizes are
@@ -63,14 +63,13 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The attention-bias colours: a place's daily series (delays), its
-# aggregate row reading them (aggregate-of), and a place and its parent
-# (up) or its children (down).
-SLOTS = ("#6f42c1", "#c0397a")
+# The group mask's colours: a place's own rows (open), and a place and
+# its parent (up) or its children (down).
+SLOTS = ("#6f42c1",)
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
 # One colour per place, the same in panels B, C and E, apart from the
-# relation colours.
+# mask colours.
 PLACE = {"C": "#d1495b", "A": "#1596a8", "B": "#e3a21a"}
 
 # Body text, small notes and headings, in points.
@@ -226,7 +225,6 @@ class Svg:
                 ("aha", ACCENT),
                 ("ahup", PARENT_SLOT),
                 ("ahdown", CHILD_SLOT),
-                ("ahagg", SLOTS[1]),
             )
         )
         defs = (
@@ -471,7 +469,7 @@ def _block(
 
 
 def panel_b(g: Svg, oy: float) -> float:
-    """Draw panel B, every place's series in one block."""
+    """Draw panel B, each place's group of series."""
     g.label(0, oy + 9, "B", "Model inputs")
     # Days 1 to 10, the latest release on day 8 and a maximum delay of
     # three days, so the last complete day is day 5.
@@ -479,8 +477,8 @@ def panel_b(g: Svg, oy: float) -> float:
     last = latest - lags
     bw, rh = 21.0, 7.0
     bx, by = 66.0, oy + 30
-    names = ["target", *(f"lag {d}" for d in range(lags)), "7-day sum"]
-    colours = [ACCENT, *([COV] * lags), MUTED]
+    names = ["target", *(f"lag {d}" for d in range(lags))]
+    colours = [ACCENT, *([COV] * lags)]
     tops: list[float] = []
     y = by
     for p, place in enumerate(("C", "A", "B")):
@@ -488,13 +486,7 @@ def panel_b(g: Svg, oy: float) -> float:
         bottom = _block(
             g, bx, y, cols, bw, rh, lag_rows(cols, latest, last, lags)
         )
-        # The aggregate row, 7-day rolling sums with a value every day
-        # (`forecaster.PERIODS`): complete to the last complete day and
-        # to forecast after it, as the target.
-        wy = bottom + 3
-        for c in range(cols):
-            cell(g, bx + c * bw, wy, bw, rh, "final" if c < last else "future")
-        place_bottom = wy + rh
+        place_bottom = bottom
         g.rect(16, y, 2.5, place_bottom - y, fill=PLACE[place], rx=1)
         g.text(
             6,
@@ -507,7 +499,6 @@ def panel_b(g: Svg, oy: float) -> float:
         )
         if p == 0:
             ys = [y + k * (rh + 1) + (2 if k else 0) for k in range(lags + 1)]
-            ys.append(wy)
             for yy, name, colour in zip(ys, names, colours, strict=True):
                 g.text(
                     bx - 4,
@@ -573,59 +564,39 @@ def panel_b(g: Svg, oy: float) -> float:
         ("future", "to forecast"),
     ]
     for k, (kind, name) in enumerate(items):
-        ly_ = tops[2] + 10 + 13 * k
+        ly_ = tops[1] + 8 + 11 * k
         cell(g, lx, ly_ - 6.5, 9, 7.5, kind)
         g.text(lx + 13, ly_, name, size=SMALL)
-    # The aggregate row's two kinds, one for every place of a block:
-    # rolling sums with a value every day (`finetune.ROLLING`), or period
-    # totals on each period's last day only, with gaps between
-    # (`finetune.MIXED`).
-    ax = lx + 92
-    g.text(ax, tops[2] + 10, "aggregate row", size=SMALL, fill=MUTED)
-    aw = 4.5
-    for k, (name, days) in enumerate(
-        [("7-day sum", range(7)), ("weekly total", (6,))]
-    ):
-        ay = tops[2] + 23 + 13 * k
-        for d in days:
-            cell(g, ax + d * aw, ay - 6.5, aw, 7.5, "final")
-        g.line(ax, ay + 1.5, ax + 7 * aw, ay + 1.5, stroke=LINE, sw=0.5)
-        g.text(ax + 7 * aw + 4, ay, name, size=SMALL)
     # The places, on the right.
     _places(g, WIDTH - 76, tops[1] - 4, 22.0, 30.0, 8.0)
     return bottom + 14
 
 
-# The attention-bias relations (panel C), each with its colour.
+# The group mask's entries (panel C), each with its colour.
 RELATIONS = (
-    ("delays", "delays", SLOTS[0]),
-    ("agg_of", "aggregate-of", SLOTS[1]),
+    ("own", "same place", SLOTS[0]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
-    ("none", "no bias", CELL),
+    ("none", "blocked", CELL),
 )
 
 
-SERIES = ("target", "lag 0", "lag 1", "7-day")
-"""Each place's rows in panel C's grid, in panel B's order: its target,
-two lag series and its 7-day sum (the aggregate row)."""
-
-AGGREGATE = SERIES.index("7-day")
+SERIES = ("target", "lag 0", "lag 1")
+"""Each place's rows in panel C's grid, in panel B's order: its target
+and two lag series."""
 
 
 def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
-    """Return the relation of a query row to a key column of the toy block.
+    """Return the mask entry of a query row and key column of the toy block.
 
-    Places A and B are children of the country C. A series has no bias
-    to itself, as `series_bias.pair_masks` has it. A place's target and
-    lags read each other (delays); its aggregate row reads them
-    (aggregate-of), and they do not read it.
+    Places A and B are children of the country C. A place's rows read
+    each other, as in upstream's group mask; a child reads its parent
+    (up) and a parent its children (down) through a learned value; rows
+    of other places are blocked (`chronos3.group_attention.reach`).
     """
-    (p, i), (q, j) = row, col
+    (p, _), (q, _) = row, col
     if p == q:
-        if i == j or j == AGGREGATE:
-            return "none"
-        return "agg_of" if i == AGGREGATE else "delays"
+        return "own"
     if q == "C":
         return "up"
     if p == "C":
@@ -662,41 +633,6 @@ def _toward(
     return (a[0] + r * dx / n, a[1] + r * dy / n)
 
 
-def _roles(g: Svg, x: float, y: float, cs: float) -> None:
-    """Mark one place's rows of the grid by the relations they are in.
-
-    The lag rows are in the delays colour. The target is in the delays
-    colour and the aggregate-of colour, split diagonally, as the series
-    its aggregate row sums. The aggregate row is unmarked, with an arrow
-    in the aggregate-of colour to the rows it reads.
-    """
-    s = cs - 2.0
-    for i in range(len(SERIES)):
-        y0 = y + i * cs + 1.0
-        if i == AGGREGATE:
-            g.rect(x, y0, s, s, fill=CELL, rx=0.6)
-            continue
-        g.rect(x, y0, s, s, fill=SLOTS[0], rx=0.6)
-        if i == 0:
-            g.add(
-                f'<path d="M{x:.2f},{y0 + s:.2f} L{x + s:.2f},{y0 + s:.2f} '
-                f'L{x + s:.2f},{y0:.2f} z" fill="{SLOTS[1]}"/>'
-            )
-    # The aggregate row reads its target and lags: a bracket over them
-    # and an arrow to it from the aggregate row.
-    bx = x - 2.0
-    top, bottom = y + 1.0, y + AGGREGATE * cs - 1.0
-    g.line(bx, top, bx, bottom, stroke=SLOTS[1], sw=0.8)
-    mid = (top + bottom) / 2
-    a = (x - 0.5, y + (AGGREGATE + 0.5) * cs)
-    g.add(
-        f'<path d="M{a[0]:.2f},{a[1]:.2f} C{bx - 7:.2f},{a[1]:.2f} '
-        f'{bx - 7:.2f},{mid:.2f} {bx - 0.6:.2f},{mid:.2f}" '
-        f'stroke="{SLOTS[1]}" stroke-width="0.8" fill="none" '
-        'marker-end="url(#ahagg)"/>'
-    )
-
-
 def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
     """Draw a small query by key score matrix, grey cells of mixed shade."""
     shades = (CELL, "#c3cad8", PANEL, "#ccd2de", "#e3e7ee")
@@ -715,7 +651,7 @@ def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
 
 
 def _biases(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
-    """Draw a small bias matrix coloured by relation, as the grid."""
+    """Draw a small mask matrix coloured by entry, as the grid."""
     colour = {key: c_ for key, _, c_ in RELATIONS}
     for a, row in enumerate(rows):
         for b, col in enumerate(rows):
@@ -732,16 +668,15 @@ def _biases(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
 
 
 def panel_c(g: Svg, oy: float) -> float:
-    """Draw panel C, the attention biases in group attention.
+    """Draw panel C, the hierarchy in the group mask.
 
-    A map of the places, the grid of relations between series at one
-    step, and what the biases change: each relation's learned bias is
-    added to the query by key scores before the softmax
-    (`nowcastfoundation.series_bias`). Chronos-3's attention scores are
-    not scaled by the head size, so there is no square root in the
-    formula.
+    A map of the places, the grid of mask entries between series at one
+    step, and what the mask changes: it is added to the query by key
+    scores before the softmax (`nowcastfoundation.chronos3.group_attention`).
+    Chronos-3's attention scores are not scaled by the head size, so
+    there is no square root in the formula.
     """
-    g.label(0, oy + 9, "C", "Attention biases in group attention")
+    g.label(0, oy + 9, "C", "Hierarchy in the group mask")
     top = oy + 20
     # The map: country C over places A and B, with the up and down
     # relations between them as arrows in the grid's colours.
@@ -758,7 +693,7 @@ def panel_c(g: Svg, oy: float) -> float:
     for name, (x, y) in [("C", c), *kids.items()]:
         _node(g, x, y, r, name, fill=PLACE[name], ink="white", stroke="white")
     # The grid: group attention at one step, rows attending to columns,
-    # with each place's target, two lag series and 7-day sum.
+    # with each place's target and two lag series.
     places = ("C", "A", "B")
     series = SERIES
     n = len(series)
@@ -791,10 +726,9 @@ def panel_c(g: Svg, oy: float) -> float:
             weight="bold",
             fill=PLACE[p],
         )
-        g.rect(gx - 45, gy + lo + 0.4, 2.5, n * cs - 0.8, fill=PLACE[p], rx=1)
-        _roles(g, gx - 31, gy + lo, cs)
+        g.rect(gx - 35, gy + lo + 0.4, 2.5, n * cs - 0.8, fill=PLACE[p], rx=1)
         g.text(
-            gx - 48,
+            gx - 38,
             gy + lo + n * cs / 2 + 2.5,
             p,
             size=SMALL,
@@ -819,8 +753,8 @@ def panel_c(g: Svg, oy: float) -> float:
         y = gy + 8 + k * 13
         g.rect(lx, y - 7, 9, 7.5, fill=c_, rx=1)
         g.text(lx + 13, y, name, size=SMALL)
-    # What the biases change: the query by key scores plus the bias of
-    # each pair's relation, then the softmax over the keys.
+    # What the mask changes: the query by key scores plus each pair's
+    # mask entry, then the softmax over the keys.
     ms = 3.2
     mw = len(rows) * ms
     xc = WIDTH - 52
@@ -839,7 +773,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.math(
         bx_ + mw / 2,
         my - 4,
-        [("b", "i"), ("rel", "sub")],
+        [("M", "i")],
         size=SMALL,
         anchor="middle",
     )
@@ -856,8 +790,7 @@ def panel_c(g: Svg, oy: float) -> float:
             ("K", "i"),
             ("T", "sup"),
             (" + ", "r"),
-            ("b", "i"),
-            ("rel", "sub"),
+            ("M", "i"),
             (") ", "r"),
             ("V", "i"),
         ],
@@ -867,7 +800,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(
         xc,
         fy + 24,
-        ["one bias per relation,", "layer and head"],
+        ["one up and one down", "value per layer"],
         size=SMALL - 1,
         anchor="middle",
         fill=MUTED,
@@ -882,8 +815,8 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
     group attention and a feed-forward block (`Chronos3EncoderBlock`).
     LoRA adapts the query, key, value and output weights of both
     attentions and the output layer (`finetune.stream.LORA_TARGETS`);
-    the attention biases (C) sit in group attention and train beside the
-    adapters.
+    the learned up and down values of the group mask (C) train beside
+    the adapters.
     """
     h, gap, tab = 10.5, 2.5, 7.0
     names = (
@@ -930,7 +863,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
                 rx=1.5,
             )
         if biased:
-            keys = ("delays", "agg_of", "up", "down")
+            keys = ("up", "down")
             for k, key in enumerate(keys):
                 c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
                 g.rect(
@@ -1091,7 +1024,15 @@ def panel_d(g: Svg, oy: float) -> float:
         anchor="middle",
         fill=MUTED,
     )
-    return max(left_bottom, stack_bottom, sy + d + 32) + 2
+    g.text(
+        (lx + right) / 2,
+        sy + d + 40,
+        "no context upsampling",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=MUTED,
+    )
+    return max(left_bottom, stack_bottom, sy + d + 42) + 2
 
 
 # Panel E's sketch: three places (rows) and seven steps drawn, three
@@ -1195,7 +1136,7 @@ def panel_e(g: Svg, oy: float) -> float:
     g.text(
         x1 + w1 / 2,
         bottom + 23.5,
-        "+ adapter · biases",
+        "+ adapter",
         size=SMALL - 0.5,
         anchor="middle",
         fill=ACCENT,
@@ -1215,6 +1156,23 @@ def panel_e(g: Svg, oy: float) -> float:
                 cx - 1.6, cy - k * 0.67, 3.2, 2 * k * 0.67, fill=ACCENT, rx=0.4
             )
             g.line(cx - 1.6, cy, cx + 1.6, cy, stroke="white", sw=0.5)
+    # The aggregation head's total of each week's forecast days, from
+    # the same forward pass (`backends.chronos3.window_quantiles`).
+    rows_bottom = gy + len(D_ROWS) * (grh + 2) - 2
+    wx0, wx1 = x2 + 11, x2 + 11 + D_STEPS * qcw
+    by_ = rows_bottom + 4
+    g.line(wx0, by_, wx0, by_ + 2.5, stroke=ACCENT, sw=0.6)
+    g.line(wx0, by_ + 2.5, wx1, by_ + 2.5, stroke=ACCENT, sw=0.6)
+    g.line(wx1, by_, wx1, by_ + 2.5, stroke=ACCENT, sw=0.6)
+    g.rect(wx0, by_ + 5, wx1 - wx0, 9, fill=ACCENT_SOFT, stroke=ACCENT, sw=0.6)
+    g.text(
+        (wx0 + wx1) / 2,
+        by_ + 11.8,
+        "weekly total (head)",
+        size=SMALL - 1,
+        anchor="middle",
+        fill=ACCENT,
+    )
     # Stage 3: each trajectory's level in every cell, joined across
     # places and steps by the copula.
     x3, w3 = xs[2], widths[2]
