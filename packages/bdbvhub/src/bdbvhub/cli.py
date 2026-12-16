@@ -8,6 +8,7 @@ Commands:
   leave-one-province-out check.
 - `nowcast`: forecast from a real vintage, write the hub file and check it.
   With `--config` (and `--fit`), forecast from a fit configuration.
+  With `--stored`, write the fit store's forecast as it is.
 - `zone-backtest`: score the random walks' stored zone runs.
 - `digest`: hash what a backtest reads, to key its cached outputs.
 - `concat-results`: stack the results files of runs made apart.
@@ -57,9 +58,11 @@ from bdbvhub.store import store
 from bdbvhub.store.store import stored_delays
 from bdbvhub.submission.fitting import (
     COPULA_FILE,
+    STORED_FORECASTS,
     get_config,
     run_fit,
     run_forecast,
+    stored_forecast,
 )
 from bdbvhub.submission.hub import (
     ROUND_NAME,
@@ -239,10 +242,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     now.add_argument("--out", default="output/submission")
     now.add_argument(
+        "--stored",
+        default=None,
+        help="A stored forecast's directory (`fit-store unpack`), written "
+        "as it is: no model is run. Its checkpoint and copula go in "
+        "checkpoint.json and copula-source.json.",
+    )
+    now.add_argument(
         "--copula",
         default=None,
-        help="The fit store's latest copula fit of the fine-tuned model, as "
-        "`chronos-copula` writes it, drawn by in place of fitting it from "
+        help="A copula fit of the fine-tuned model, as `chronos-copula` "
+        "writes it, drawn by in place of fitting it from "
         "the earlier releases, whatever round it is of; with none there, "
         "the draws are independent. Which it was goes in "
         "copula-source.json.",
@@ -469,7 +479,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--current-only",
         action="store_true",
         help="With `load`: load only the current code's fits; a pair not "
-        "yet fitted for it loads none and is listed as pending.",
+        "yet fitted for it loads none and is listed as pending. With "
+        "`unpack`: only the current key's fit, never an older one.",
     )
     fst.add_argument(
         "--keys",
@@ -1550,6 +1561,44 @@ COPULA_OF = ("model", "checkpoint", "sha256", "vintage", "reference_date")
 """What a stored copula fit (`_copula_record`) must match to be drawn by."""
 
 
+def _stored_forecast(
+    fit_dir: Path, model: str, task: ForecastTask
+) -> tuple[Forecast, dict[str, Any] | None, dict[str, Any]]:
+    """Return a stored forecast, the checkpoint it loaded and its copula.
+
+    From the directory `fit-store unpack` wrote for a model in
+    `store.ROUND_MODELS`: the forecast for the task's weeks
+    (`stored_forecast`), the checkpoint (`store.CHECKPOINT_FILE`, or None)
+    and which copula its draws were joined by, `store` for the one fitted
+    with the stored forecast, `none` for independent draws.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the directory holds no stored forecast.
+    """
+    rows = pd.read_csv(
+        fit_dir / STORED_FORECASTS, dtype={"target_end_date": str}
+    )
+    forecast = stored_forecast(rows, task, own_national(model))
+    path = fit_dir / store.CHECKPOINT_FILE
+    checkpoint = json.loads(path.read_text()) if path.exists() else None
+    copula = fit_dir / COPULA_FILE
+    where = json.loads((fit_dir / store.UNPACKED_FILE).read_text())
+    drawn: dict[str, Any] = {
+        "checkpoint": None if checkpoint is None else checkpoint["tag"],
+        "vintage": where["origin"],
+        "reference_date": str(task.reference_date),
+    }
+    if copula.exists():
+        drawn |= {"source": "store", "fit": json.loads(copula.read_text())}
+    else:
+        drawn |= {"source": "none", "fit": None}
+    if checkpoint is not None:
+        checkpoint = {"tag": checkpoint["tag"], "sha256": checkpoint["sha256"]}
+    return forecast, checkpoint, drawn
+
+
 def _copula_record(
     model: Any, task: ForecastTask, fit: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1578,7 +1627,7 @@ def _stored_copula(
 ) -> tuple[Any, dict[str, Any]]:
     """Return `model` drawing by the stored copula fit at `path`, and which.
 
-    The stored fit is the fit store's latest (`chronos-copula`). It is
+    The fit is one `chronos-copula` wrote. It is
     drawn by whether or not it is of this model, checkpoint, vintage and
     round (`_copula_record`), so no copula is fitted here: `source` says
     `stored` if it is, `latest` if not. With none stored, the draws are
@@ -1820,18 +1869,27 @@ def _nowcast(args: argparse.Namespace) -> int:
     # A renewal model given by --model is fitted here.
     host_devices(int(sampler_settings()["num_chains"]))
     drawn_by: dict[str, Any] = {}
+    stored: Forecast | None = None
+    loaded: dict[str, Any] | None = None
     try:
         task, handled = _task(args)
+        if args.stored:
+            stored, loaded, drawn_by = _stored_forecast(
+                Path(args.stored), args.model, task
+            )
         table, result, zones, zone_note, checkpoint, copula = _hub_forecast(
             task,
             data=args.data,
             model=args.model,
             config=args.config,
             fit=args.fit,
+            forecast=stored,
             forecast_date=args.forecast_date,
             stored_copula=args.copula,
             copula_source=drawn_by,
         )
+        if stored is not None:
+            copula = drawn_by["fit"]
         if zone_note:
             handled.append(zone_note)
         if args.fit:
@@ -1873,12 +1931,13 @@ def _nowcast(args: argparse.Namespace) -> int:
         )
     # The fine-tuned checkpoint the model loaded, for the PR body.
     if checkpoint is not None:
-        record = {
+        loaded = {
             "tag": checkpoint.tag,
             "sha256": dict(checkpoint.sha256),
         }
-        (Path(args.out) / "checkpoint.json").write_text(
-            json.dumps(record) + "\n"
+    if loaded is not None:
+        (Path(args.out) / store.CHECKPOINT_FILE).write_text(
+            json.dumps(loaded) + "\n"
         )
     for note in handled:
         print(f"Handled: {note}")

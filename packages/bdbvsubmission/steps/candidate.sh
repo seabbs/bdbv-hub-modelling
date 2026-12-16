@@ -4,12 +4,12 @@
 #   CAND_ID, CAND_KIND, CAND_CONFIG, CAND_LABEL, CAND_SAMPLER (JSON)
 #   CAND_MODEL          the model to run (default $MODEL, the chosen one)
 #   FIT_SOURCE=store    read the fit from the fit store (`fit-store
-#                       unpack`), never fit, as the workflow does; `fit`
-#                       (the default) fits here, for a local run
+#                       unpack`), never fit, as the workflow does; a
+#                       `direct` model's stored forecast is written as it
+#                       is (`nowcast --stored`). `fit` (the default) fits,
+#                       or for a `direct` model forecasts, here, for a
+#                       local run
 #   STORE               the fit store checkout (default output/fit-store)
-#   CHRONOS_COPULA      the fit store's latest fine-tuned copula fit
-#                       (`bdbvhub chronos-copula`), drawn by in place of
-#                       fitting one (`nowcast --copula`)
 #
 # A bad fit or a failed check does not fail this step: the verdicts are
 # written to the candidate's directory and the select step walks the
@@ -24,10 +24,13 @@ CAND_LABEL=${CAND_LABEL:-$CAND_ID}
 # one.
 model=${CAND_MODEL:-$MODEL}
 [ "$CAND_KIND" = randomwalk ] && model=${CAND_MODEL:-randomwalk}
-# A `direct` model runs here, with no fit. A random walk fits nothing,
-# but its forecast is stored like a fit (`fit-store unpack`).
+# A `direct` model has no fit: its forecast is the fit store's, or in a
+# local run is made here. A random walk fits nothing, but its forecast is
+# stored like a fit (`fit-store unpack`).
 unfitted=false
 [ "$CAND_KIND" = direct ] && unfitted=true
+from_store=false
+[ "${FIT_SOURCE:-fit}" = "store" ] && from_store=true
 inputs="$WORK/inputs"
 [ -f "$inputs/context.json" ] || { echo "::error::run prepare.sh first"; exit 1; }
 ctx() { python3 -c "import json,sys; print(json.load(open('$inputs/context.json'))['$1'])"; }
@@ -45,16 +48,21 @@ cp "$inputs/coherence-summary.json" "$out/" 2> /dev/null || true
 note "### Candidate \`$CAND_ID\`: $CAND_LABEL"
 
 fit_ok=true
-if $unfitted; then
-  : # no fit
-elif [ "${FIT_SOURCE:-fit}" = "store" ]; then
+if $unfitted && ! $from_store; then
+  : # no fit: the model forecasts here
+elif $from_store; then
   # The stored fit of the current code's key, else this model's newest
   # stored fit for the origin (each model on its own), as `load` does for
-  # the docs. `store.json` records the key and commit used. A candidate the store lacks, or whose fit failed, has
-  # no diagnostics, so the gate rules it out and the chain moves on.
+  # the docs. A `direct` model takes only the current key's forecast,
+  # which for the fine-tuned model is of the round's own checkpoint
+  # (`--current-only`). `store.json` records the key and commit used. A
+  # candidate the store lacks, or whose fit failed, has no diagnostics,
+  # so the gate rules it out and the chain moves on.
+  only=()
+  $unfitted && only=(--current-only)
   unpacked=0
   cli fit-store unpack --store "${STORE:-output/fit-store}" --model "$model" \
-    --origin "$AS_OF" --out "$fit" || unpacked=$?
+    --origin "$AS_OF" ${only[@]+"${only[@]}"} --out "$fit" || unpacked=$?
   case "$unpacked" in
     0)
       where=$(python3 -c 'import json, sys
@@ -63,12 +71,23 @@ print(r["key"], r["commit"][:7], (r["store_commit"] or "unknown")[:7],
       r.get("current_key", r["key"]))' \
         "$fit/store.json")
       read -r skey scommit sstore ckey <<< "$where"
-      note "Fit read from the fit store: key \`$skey\`, fitted at \`$scommit\`, store version \`$sstore\`."
+      what=Fit
+      $unfitted && what=Forecast
+      note "$what read from the fit store: key \`$skey\`, made at \`$scommit\`, store version \`$sstore\`."
       [ "$skey" = "$ckey" ] \
         || note "The current code key \`$ckey\` has no stored fit, so the model's newest stored fit is used."
       cp "$fit/store.json" "$out/"
       ;;
-    3) fit_ok=false; note "Not in the fit store for this model and origin, so ruled out." ;;
+    3)
+      fit_ok=false
+      if $unfitted; then
+        missing="No stored $model forecast at $AS_OF for this code, data and checkpoint: run Fit store (fit-store.yml) on main once the round's checkpoint release is out, then run this workflow again."
+        echo "::error::$missing"
+        note "$missing Ruled out."
+      else
+        note "Not in the fit store for this model and origin, so ruled out."
+      fi
+      ;;
     4) fit_ok=false; note "The stored fit for this code and data failed, so ruled out." ;;
     *) fit_ok=false; echo "::warning::fit-store unpack for $CAND_ID exited $unpacked" ;;
   esac
@@ -104,17 +123,21 @@ else
 fi
 
 nowcast_start=$SECONDS
-if $unfitted || $fit_ok; then
+if $fit_ok; then
   progress "$CAND_ID: nowcast started"
 else
   progress "$CAND_ID: nowcast skipped, no fit"
 fi
-if $unfitted; then
-  # The fine-tuned model's copula fit, stored ahead by the fit store.
-  copula=()
-  [ -n "${CHRONOS_COPULA:-}" ] && copula=(--copula "$CHRONOS_COPULA")
+if $unfitted && $from_store; then
+  # The stored forecast, with the checkpoint it loaded and its copula.
+  if $fit_ok; then
+    cli nowcast --model "$model" --vintage "$AS_OF" \
+      --reference-date "$REFERENCE_DATE" --stored "$fit" \
+      --out "$out/submission" || echo "::warning::$model nowcast failed"
+  fi
+elif $unfitted; then
   cli nowcast --model "$model" --vintage "$AS_OF" \
-    --reference-date "$REFERENCE_DATE" ${copula[@]+"${copula[@]}"} \
+    --reference-date "$REFERENCE_DATE" \
     --out "$out/submission" || echo "::warning::$model nowcast failed"
 elif $fit_ok; then
   cli nowcast --model "$model" --config "$CAND_CONFIG" --fit "$fit" \
@@ -122,10 +145,12 @@ elif $fit_ok; then
     --out "$out/submission" \
     || echo "::warning::nowcast for $CAND_ID failed"
 fi
-if $unfitted || $fit_ok; then
+if $fit_ok; then
   progress "$CAND_ID: nowcast done, $(( SECONDS - nowcast_start )) s"
 fi
-sub=$(find "$out/submission" -name '*.csv' 2> /dev/null | sort | head -n 1)
+# None when the model was ruled out before it wrote a file.
+sub=$(find "$out/submission" -name '*.csv' 2> /dev/null | sort | head -n 1) \
+  || sub=""
 
 progress "$CAND_ID: checks started"
 if ! $unfitted; then
@@ -188,7 +213,7 @@ store="null"
 checkpoint="null"
 [ -f "$out/submission/checkpoint.json" ] \
   && checkpoint=$(cat "$out/submission/checkpoint.json")
-# Which stored copula fit the fine-tuned model drew by, if any.
+# Which copula the fine-tuned model's draws were joined by, if any.
 copula_source="null"
 [ -f "$out/submission/copula-source.json" ] \
   && copula_source=$(cat "$out/submission/copula-source.json")

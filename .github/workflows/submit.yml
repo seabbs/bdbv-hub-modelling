@@ -15,6 +15,9 @@ name: Submit to the BDBV hub
 # waits for them, at most the [timing] fit timeout. Only Fit store fits,
 # so a release is fitted once. A stored fit forecasts one week past its
 # own round, so a round with no new release reads last week's fit.
+# The fine-tuned Chronos-2 forecast (`chronos`) is the fit store's too,
+# made at the round's origin with the round's own checkpoint release, so
+# `await-fits` waits for it when that track is on.
 #
 # DRY_RUN is true unless the repo variable DRY_RUN is `false` or a manual
 # run says so. A dry run does everything except push and open the PR,
@@ -332,11 +335,14 @@ jobs:
   # Fit store fits; this waits for the round's fits there. On main it
   # starts Fit store, which runs one at a time, so a fit it is already
   # making is not made twice. A branch run starts Fit store only for a
-  # scratch store (`store`), on that branch.
+  # scratch store (`store`), on that branch. With the fine-tuned model on,
+  # it also waits for its forecast of the round's own checkpoint.
   await-fits:
     name: Wait for the fit store
     needs: [detect, prepare]
-    if: needs.prepare.outputs.renewal == 'true'
+    if: >-
+      needs.prepare.outputs.renewal == 'true' ||
+      needs.prepare.outputs.chronos == 'true'
     runs-on: ubuntu-latest
     # The wait itself stops at the [timing] fit timeout (WAIT_MINUTES).
     timeout-minutes: 360
@@ -352,12 +358,36 @@ jobs:
         with:
           name: inputs
           path: ${{ env.WORK }}
+      # The fine-tuned forecast at the round's origin is of the round's
+      # own release (BDBV_CHRONOS_ROUND), so its key is waited for, never
+      # an older one (EXACT_MODELS). With no release, foundation-release
+      # fails and chronos does not run, so it is not waited for.
+      - name: Pin the round's fine-tuned checkpoint
+        if: needs.prepare.outputs.chronos == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+          AS_OF: ${{ needs.detect.outputs.as_of }}
+          REFERENCE_DATE: ${{ needs.detect.outputs.reference_date }}
+          CHRONOS_MODEL: ${{ needs.prepare.outputs.chronos_model }}
+        run: |
+          if tag=$(uv run bdbvhub finetuned-checkpoint --round "$REFERENCE_DATE"); then
+            {
+              echo "BDBV_CHRONOS_FT=$tag"
+              echo "BDBV_CHRONOS_ROUND=$AS_OF=$tag"
+              echo "EXACT_MODELS=$CHRONOS_MODEL"
+            } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No foundation-hub-submission-$REFERENCE_DATE release, so the fine-tuned forecast is not waited for"
+          fi
       - name: Wait for the round's fits
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           MODELS: ${{ needs.prepare.outputs.models }}
           AS_OF: ${{ needs.detect.outputs.as_of }}
-          WAIT_MINUTES: ${{ needs.prepare.outputs.wait }}
+          # The renewal candidates' fit timeout, else the longest fit's.
+          WAIT_MINUTES: ${{ needs.prepare.outputs.wait || '350' }}
           FIT_REF: ${{ github.ref_name }}
           DISPATCH: >-
             ${{ (github.ref == 'refs/heads/main' && inputs.store == '')
@@ -629,19 +659,19 @@ jobs:
 
   # chronos: fine-tuned Chronos-2 (`chronos_model`, the
   # [models.foundation] table of packages/bdbvhub/config/hub.toml) under its
-  # own hub id, run here with no fit and no fallback. Off until that
+  # own hub id, with no fit and no fallback. Its forecast is the fit
+  # store's, made at the round's origin with the round's own checkpoint
+  # release and its copula; this job never forecasts. Off until that
   # table sets `submit = true`.
   chronos:
     name: Submit fine-tuned Chronos-2
-    needs: [detect, prepare, foundation-release]
+    needs: [detect, prepare, foundation-release, await-fits]
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&
       needs.foundation-release.result == 'success' &&
       needs.prepare.outputs.chronos == 'true' }}
     runs-on: ubuntu-latest
-    # The round's own block (about half an hour on CPU), drawn by the
-    # copula the fit store fitted ahead.
-    timeout-minutes: 90
+    timeout-minutes: 45
     # The bot's token on main only: GitHub refuses the environment to
     # other branches, whose dry runs use the workflow token.
     environment: ${{ github.ref == 'refs/heads/main' && 'hub-submission' || '' }}
@@ -660,21 +690,14 @@ jobs:
       SOURCE_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The chronos group is synced on its own below.
       - uses: ./.github/actions/setup-forecast-env
         with:
-          sync: 'false'
           save-jax: 'false'
-      - name: Install Chronos-2
-        run: uv sync --frozen --group chronos
-      - name: Cache the Chronos-2 checkpoint
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/huggingface
-          key: chronos-2-29ec3766d36d6f73f0696f85560a422f50e8498c
       # The round's own release, foundation-hub-submission-<reference
-      # date> (`task workflow:release-hub-checkpoint`), pinned for every
-      # step. With none the job fails: no other checkpoint is submitted.
+      # date> (`task workflow:release-hub-checkpoint`), pinned at the
+      # round's origin (BDBV_CHRONOS_ROUND), so only the stored forecast
+      # of that checkpoint is read. With no release the job fails: no
+      # other checkpoint is submitted.
       - name: Resolve the round's fine-tuned checkpoint
         id: finetuned
         env:
@@ -685,12 +708,10 @@ jobs:
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "BDBV_CHRONOS_FT=$tag" >> "$GITHUB_ENV"
-      - name: Cache the fine-tuned checkpoints
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/bdbv-hub-modelling
-          key: ${{ steps.finetuned.outputs.tag }}
+          {
+            echo "BDBV_CHRONOS_FT=$tag"
+            echo "BDBV_CHRONOS_ROUND=$AS_OF=$tag"
+          } >> "$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
@@ -720,16 +741,14 @@ jobs:
           git config --global user.name "seabbs-bot"
           git config --global user.email "signin@samabbott.co.uk"
       # The walks' stored forecasts, which `prepare` waited for, and the
-      # fine-tuned copula fitted ahead with its quantiles (`chronos`).
+      # fine-tuned forecast, which `await-fits` waited for.
       - name: Fetch the fit store
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store chronos
+        run: python3 -I packages/bdbvhub/src/bdbvhub/store/artifact.py fetch output/fit-store
       - name: Check and submit
         id: track
         env:
-          CHRONOS_COPULA: ${{ github.workspace }}/output/fit-store/chronos/copula.json
-          CHRONOS_QUANTILE_CACHE: ${{ github.workspace }}/output/fit-store/chronos/quantiles
           GH_TOKEN: ${{ needs.detect.outputs.dry_run == 'false' && secrets.HUB_SUBMIT_TOKEN || github.token }}
           FIT_SOURCE: store
           STORE: output/fit-store

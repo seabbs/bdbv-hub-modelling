@@ -23,10 +23,10 @@ To try it locally, run `task submission:dry`.
 | `release` | Makes a GitHub release `round-<reference date>` of every round whose window has closed and whose hub pull requests are all merged or closed, at the commit it was submitted from. The Pages build then adds every model's results to it. Zenodo archives each release with a DOI. |
 | `prepare` | Pins the data, builds `randomwalk` and `randomwalknowcast`, and decides which hub models run. |
 | `baseline` | The baseline hub model: checks and submits `randomwalknowcast`, or skips the round if it is ruled out. |
-| `await-fits` | Waits for the fit store to hold `bvd`, `renewalsp` and `main` at the round's origin, starting the Fit store workflow if it does not. |
+| `await-fits` | Waits for the fit store to hold `bvd`, `renewalsp` and `main` at the round's origin, and with the foundation model opted in its forecast of the round's checkpoint, starting the Fit store workflow if it does not. |
 | `fit` | The renewal hub model: forecasts from the stored fits of `bvd`, `renewalsp` and `main` in parallel. |
 | `gate`, `submit` | Walks the chain, validates, and opens or updates the pull request. |
-| `chronos` | The foundation hub model: forecasts with the round's fine-tuned checkpoint, checks and submits it, or skips the round. |
+| `chronos` | The foundation hub model: reads the fit store's forecast of the round's fine-tuned checkpoint, checks and submits it, or skips the round. |
 | `record` | Live runs only: writes the round, and each hub model's submission under its id, to the `submission-ledger` branch. |
 | `outcome` | Fails the run if a round was skipped or a job broke. |
 
@@ -72,11 +72,11 @@ Each round's `seabbs-foundation` submission loads the checkpoint in the release 
 - The release holds the adapter, its `settings.json`, `manifest.json` (run, checkpoint, settings hash, adapter SHA-256 and code commit) and `sha256sums.txt`.
 - A round's release is never replaced unless `REPLACE=1`. `DRY_RUN=1` previews it. Nothing releases it automatically.
 - The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
-- The `chronos` job pins the round's release for every step (`bdbvhub finetuned-checkpoint --round`). If it is missing the job fails, and no other checkpoint is submitted.
-- The fit store fits the round's copula ahead, once the release and the round's data are in (`copula` job, `bdbvhub chronos-copula`), from the checkpoint's forecasts at the earlier releases. It stores the fit with Chronos-2's quantiles of each block, so a later release with the same checkpoint forecasts only the blocks not kept.
-- The `chronos` job draws by the stored fit (`nowcast --copula`) and forecasts only the round's own block.
-  With no fit of the round's checkpoint, data and round it draws by the latest stored fit, and with none stored the draws are independent.
-  The PR body and the round's `run.json` in the ledger say which (`copula-source.json`).
+- The fit store fits `foundation` at the open round's origin with the round's release, once the release and the round's data are in (`BDBV_CHRONOS_ROUND`). Every other origin uses the main run's checkpoint, so the backtests compare one checkpoint.
+- That one fit forecasts the round and fits its copula from the checkpoint's forecasts at the earlier releases. The store keeps the forecast with the checkpoint and the copula fit.
+- The `chronos` job pins the round's release (`bdbvhub finetuned-checkpoint --round`) and reads only the stored forecast of that checkpoint, code and data (`fit-store unpack --current-only`, `nowcast --stored`). It never forecasts.
+- If the release is missing the job fails. If the store has no such forecast the round is skipped, and the log says to run Fit store. No other checkpoint is submitted.
+- The PR body and the round's `run.json` in the ledger name the stored forecast and its copula (`copula-source.json`).
 - The PR body and the ledger record the release and the adapter's SHA-256.
 - A round's record names the release it loaded, `foundation-hub-submission-<date>` or `checkpoint-<run>`, which resolves again (`nowcastfoundation.forecaster.recorded_checkpoint`).
 
