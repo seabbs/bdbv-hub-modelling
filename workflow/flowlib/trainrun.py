@@ -1,14 +1,15 @@
 """One trainer job a run, on Slurm (`SLURM_TRAINER=run`).
 
-The run's trainer (`train_run` in rules/finetune.smk) holds one GPU for
-every segment still to train, in turn, with the segment's own commands
-(`prepare_segment.py`, then `finetune-stream --until N`), so its
-checkpoints are those one job a segment makes. It is a Snakemake
-checkpoint in parts: a part trains until the next segment would not end
-before its time limit (`fits`), then records what it trained
-(`record`), and the run plans another part while a segment is left
-(`next_part`). A part ended by its limit fails, and its retry resumes
-from the trainer's own saves, as a segment's does.
+The run's trainer (`train_run` in rules/finetune.smk) holds one GPU and
+trains in one process (`finetune-stream`) from the first prefix not
+saved through each after it (`span`), saving every prefix as it passes
+with the trainer's state beside it (`--keep-states`), as one job a
+segment saves them. It is a Snakemake checkpoint in parts: a part's
+trainer stops at the end of a chunk before the part's time limit
+(`--stop-by`) with its state saved, records what it trained (`record`),
+and the run plans another part, which resumes from that state, while a
+prefix is left (`next_part`). A part ended by its limit mid-chunk fails,
+and its retry resumes from the trainer's own saves, as a segment's does.
 
 Each checkpoint is the output of a local job on the controller
 (`await_segment`) that waits for it to land whole (`landed`), so its
@@ -34,12 +35,8 @@ from flowlib.markers import checkpoint_problem
 from flowlib.updaterun import marked
 
 LEAD_S = 30 * 60
-"""Seconds before its time limit by which a part ends its last segment:
-the trainer's last save and the job's end."""
-
-MARGIN = 1.25
-"""How much longer than the slowest per-outbreak rate seen in the part a
-segment is planned to take."""
+"""Seconds before its time limit by which a part's trainer stops: its
+last chunk's save and the job's end."""
 
 POLL_S = 60
 """Seconds between a waiting checkpoint's looks."""
@@ -88,28 +85,19 @@ def segments(
     return [(n, prev[n]) for n in sorted(prefixes) if not saved(n)]
 
 
-def outbreaks(n: int, prev: int | None) -> int:
-    """Return the outbreaks segment n trains: those past its prev."""
-    return n - (prev or 0)
+def span(todo: list[tuple[int, int | None]]) -> list[int]:
+    """Return the prefixes one trainer process trains, in order.
 
-
-def fits(
-    rate: float | None, todo: int, left: float, margin: float = MARGIN
-) -> bool:
-    """Whether a segment of `todo` outbreaks ends in `left` seconds.
-
-    At `rate` seconds an outbreak, with `margin`; a part's first segment
-    (no `rate` yet) always starts, so every part trains.
+    `todo` holds the segments not saved, each with its previous prefix
+    (`segments`): the first, and each after it that follows on from the
+    one before, up to the first whose previous prefix is not trained here.
     """
-    if rate is None:
-        return True
-    return rate * todo * margin <= left
-
-
-def slowest(rate: float | None, seconds: float, todo: int) -> float:
-    """Return the slowest seconds an outbreak: `rate` or this segment's."""
-    this = seconds / max(todo, 1)
-    return this if rate is None else max(rate, this)
+    out: list[int] = []
+    for n, prev in todo:
+        if out and prev != out[-1]:
+            break
+        out.append(n)
+    return out
 
 
 def record(
@@ -117,8 +105,8 @@ def record(
 ) -> None:
     """Write a part's record: what it trained and why it ended.
 
-    `stopped` is `done` (no segment left) or `time` (the next would not
-    end before its limit).
+    `stopped` is `done` (its last prefix saved) or `time` (stopped before
+    its limit with prefixes left).
     """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     out = {"part": part, "trained": list(trained), "stopped": stopped}

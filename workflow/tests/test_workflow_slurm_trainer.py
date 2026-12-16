@@ -256,15 +256,19 @@ def test_gpu_jobs_name_every_gpu_partition(tmp_path):
         assert "slurm_partition" not in block
 
 
-def test_the_trainer_runs_each_segment_with_the_segment_s_own_commands():
+def test_the_run_trains_in_one_process_with_the_segment_s_commands():
     # One machine's segment command and the run trainer's are one
-    # template (`segment_shell`), so the checkpoints are the same.
+    # template (`train_shell`): the run's trains from its first prefix
+    # left through the last it follows on to in one process, keeping each
+    # prefix's state and stopping before its time limit.
     text = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
     shell = text.split('SEGMENT_SHELL = """', 1)[1].split('"""', 1)[0]
-    assert "--until @N@" in shell
+    assert "--until @UNTIL@@EXTRA@" in shell
     assert "prepare_segment.py" in shell
     trainer = text.split("checkpoint train_run:", 1)[1].split("\ndef ", 1)[0]
-    assert "segment_shell(" in trainer
+    assert "train_shell(" in trainer
+    assert "trainrun.span(" in trainer
+    assert "--keep-states --stop-by" in trainer
     assert "runs.resume_options(" in trainer
     segment = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
     assert "segment_shell(" in segment

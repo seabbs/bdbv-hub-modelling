@@ -88,12 +88,12 @@ rule seed_list:
         manifest.write_seeds(training_seeds(wildcards.run), output[0])
 
 
-# The commands of one training segment (rule train_segment, and each
-# segment of rule train_run): ready its state, train to its prefix, post
-# a line. The run's own state resumes it; the state kept with the prefix
-# before replaces it if missing or behind, or if it reached n without
-# saving checkpoint n (flowlib.segments). Each rule names its segment,
-# its previous prefix's options, its logs and its settings file.
+# The commands of one training segment (rule train_segment): ready its
+# state, train to its prefix, post a line. The run's own state resumes
+# it; the state kept with the prefix before replaces it if missing or
+# behind, or if it reached n without saving checkpoint n
+# (flowlib.segments). Rule train_run trains from segment n through prefix
+# `until` in one process, each prefix's state kept with it (`extra`).
 SEGMENT_SHELL = """
         uv run python workflow/scripts/prepare_segment.py {params.train} \
             @PREV@ --n @N@ 2>&1 | tee -a @TRAINER_LOG@ >@LOG@
@@ -123,24 +123,38 @@ SEGMENT_SHELL = """
             --checkpoint-above {params.checkpoint} \
             --batch-size {params.batch_size} \
             --block-limit {params.block_limit} \
-            --until @N@ 2>&1 | tee -a @TRAINER_LOG@ >>@LOG@
-        # An optional notification line; it never fails the rule.
+            --until @UNTIL@@EXTRA@ 2>&1 | tee -a @TRAINER_LOG@ >>@LOG@
+"""
+
+NOTIFY_SHELL = """        # An optional notification line; it never fails the rule.
         uv run python workflow/scripts/segment_saved.py @SETTINGS@ \
             @N@ || true
         """
 
 
-def segment_shell(n, prev, trainer_log, log, settings):
-    """`SEGMENT_SHELL` for segment `n`: its previous prefix's options
-    (`runs.resume_options`), its trainer log (appended to over every
-    attempt), its rule log and its settings file."""
+def train_shell(n, prev, trainer_log, log, until=None, extra=""):
+    """`SEGMENT_SHELL` from segment `n` to prefix `until` (n): its
+    previous prefix's options (`runs.resume_options`), its trainer log
+    (appended to over every attempt), its rule log, and further trainer
+    options (`extra`)."""
     return (
         SEGMENT_SHELL.replace("@N@", n)
+        .replace("@UNTIL@", until or n)
+        .replace("@EXTRA@", extra)
         .replace("@PREV@", prev)
         .replace("@TRAINER_LOG@", trainer_log)
         .replace("@LOG@", log)
-        .replace("@SETTINGS@", settings)
     )
+
+
+def notify_shell(n, settings):
+    """`NOTIFY_SHELL`: the line posted once prefix `n` is saved."""
+    return NOTIFY_SHELL.replace("@N@", n).replace("@SETTINGS@", settings)
+
+
+def segment_shell(n, prev, trainer_log, log, settings):
+    """The commands of segment `n` (`train_shell`, `notify_shell`)."""
+    return train_shell(n, prev, trainer_log, log) + notify_shell(n, settings)
 
 
 # A trainer's settings beside its segment's: those of its run, the same
@@ -327,31 +341,31 @@ checkpoint train_run:
             lambda n: TRAINING.saved(wc.run, n),
         ),
     run:
-        # Each segment left, in turn, while the next ends before the
-        # part's time limit, less the lead its last save needs.
-        deadline = time.time() + 60 * resources.runtime - trainrun.LEAD_S
-        rate, trained, stopped = None, [], "done"
-        for n, prev in params.segments:
-            if TRAINING.saved(wildcards.run, n):
-                continue
-            todo = trainrun.outbreaks(n, prev)
-            if not trainrun.fits(rate, todo, deadline - time.time()):
-                stopped = "time"
-                break
-            began = time.time()
+        # One trainer process from the first prefix left through each
+        # after it (`trainrun.span`), saving each with its state; it stops
+        # at a chunk's end before the part's time limit, less the lead its
+        # last save needs.
+        span = trainrun.span(params.segments)
+        stop_by = time.time() + 60 * resources.runtime - trainrun.LEAD_S
+        first, last = (str(span[0]), str(span[-1])) if span else ("", "")
+        if span:
             shell(
-                segment_shell(
-                    str(n),
-                    runs.resume_options(run_of(wildcards), n),
-                    f"{params.train}/n{n}.log",
-                    f"{params.train}/logs/train-segment-n{n}.log",
-                    f"{params.train}/n{n}/settings.json",
+                train_shell(
+                    first,
+                    runs.resume_options(run_of(wildcards), span[0]),
+                    f"{params.train}/n{first}.log",
+                    log[0],
+                    until=last,
+                    extra=f" --keep-states --stop-by {stop_by:.0f}",
                 )
             )
-            rate = trainrun.slowest(rate, time.time() - began, todo)
-            trained.append(n)
+        trained = [n for n in span if trainrun.landed(params.train, n)]
+        for n in trained:
+            shell(notify_shell(str(n), f"{params.train}/n{n}/settings.json"))
+        stopped = "done" if trained == span else "time"
         trainrun.record(output[0], int(wildcards.part), trained, stopped)
-        Path(log[0]).write_text(f"trained {trained}; stopped: {stopped}\n")
+        with open(log[0], "a") as f:
+            f.write(f"trained {trained}; stopped: {stopped}\n")
 
 
 def trainer_parts(wc=None):

@@ -15,20 +15,18 @@ def test_a_part_trains_the_segments_left_in_order():
     saved = {100}
     got = trainrun.segments([400, 100, 200], prev, lambda n: n in saved)
     assert got == [(200, 100), (400, 200)]
-    assert trainrun.outbreaks(200, 100) == 100
-    assert trainrun.outbreaks(100, None) == 100
 
 
-def test_a_part_starts_a_segment_only_if_it_ends_before_the_limit():
-    # The first segment of a part always starts.
-    assert trainrun.fits(None, 10_000, 0)
-    # 2 s an outbreak, 1.25 times: 400 outbreaks need 1000 s.
-    assert trainrun.fits(2.0, 400, 1000)
-    assert not trainrun.fits(2.0, 400, 999)
-    # The slowest rate the part has seen.
-    assert trainrun.slowest(None, 300, 100) == 3
-    assert trainrun.slowest(3, 200, 100) == 3
-    assert trainrun.slowest(3, 800, 200) == 4
+def test_one_process_trains_the_prefixes_that_follow_on():
+    # From the first prefix left through each after it whose previous
+    # prefix it trains; one after a saved prefix waits for the next part.
+    assert trainrun.span([]) == []
+    assert trainrun.span([(200, 100), (400, 200), (800, 400)]) == [
+        200,
+        400,
+        800,
+    ]
+    assert trainrun.span([(200, 100), (800, 400)]) == [200]
 
 
 def test_the_run_plans_the_next_part_while_a_segment_is_left(tmp_path):

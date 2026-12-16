@@ -365,7 +365,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).
   A segment is planned only once its batches are listed, and nothing trains before the whole validation round is listed.
 - `train_segment`: one segment on the GPU.
-  On Slurm, `train_run` trains a run's segments in turn in one GPU job instead, and `await_segment` waits for each checkpoint (see [Run on a Slurm cluster](#run-on-a-slurm-cluster)).
+  On Slurm, `train_run` trains a run's checkpoints in one trainer process in one GPU job instead, and `await_segment` waits for each checkpoint (see [Run on a Slurm cluster](#run-on-a-slurm-cluster)).
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
   The trainer stops if a batch it waits for failed, is linked to round files that disagree, or has not come in six hours.
   A finished checkpoint is never retrained.
@@ -787,9 +787,10 @@ On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal
 
 - Simulation batches go 16 to a job on the CPU nodes; the plugin keeps CPU jobs off the GPU partitions while a CPU partition fits them.
 - Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), one A40 with 8 cores, for the GPU partitions' 3-day limit; cutting runs in the trainer's own job.
-  It trains every segment left in turn with the segment's own commands, so its checkpoints are those one job a segment makes.
-  Before each segment it checks that the segment, at the slowest rate per outbreak seen so far, ends 30 minutes before the job's limit; if not, the part ends there and the run plans the next part, which resumes from the state kept with the last checkpoint.
-  A part that reaches its limit mid-segment is retried and resumes from the trainer's last save, as a segment's job does.
+  One trainer process trains from the first checkpoint left to the last, saving each checkpoint as it passes with the trainer's state beside it (`finetune-stream --keep-states`).
+  It does not restart, reload the model or re-cut between checkpoints, and its checkpoints are bit for bit those one job a segment makes (`test_finetune_stream_continuous.py`).
+  It stops at the end of a chunk once the next chunk, at 1.25 times the slowest so far, would end within 30 minutes of the job's limit (`--stop-by`), with its state saved; the run then plans the next part, which resumes from that state.
+  A part that reaches its limit mid-chunk is retried and resumes from the trainer's last save, as a segment's job does.
 - Each checkpoint is the output of a local job on the controller (`await_segment`), which takes no core and waits for the checkpoint to be saved whole with its state.
   Its scoring is submitted as it lands, while the trainer goes on.
   Runs train one after another, so a run's checkpoints wait while another run trains; a wait gives up when no run's trainer has been queued or running for 15 minutes.
