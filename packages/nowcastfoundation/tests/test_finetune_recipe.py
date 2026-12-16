@@ -37,3 +37,28 @@ def test_the_rates_scale_with_the_square_root_of_the_batch():
     assert ft.scaled_rate(1e-3, 2 * ft.REFERENCE_BATCH) == pytest.approx(
         1e-3 * math.sqrt(2)
     )
+
+
+@pytest.mark.parametrize(
+    ("card", "total"),
+    [
+        ("RTX 2070", 8_361_017_344),
+        ("A100 40 GB", 42_298_834_944),
+        ("A40", 47_697_362_944),
+        ("A100 80 GB", 85_095_874_560),
+        ("B200", 191_000_000_000),
+    ],
+)
+def test_auto_is_on_the_grid_and_capped_on_every_card(card, total):
+    batch = ft.auto_batch_size(total)
+    assert batch % ft.BATCH_STEP == 0, card
+    assert ft.REFERENCE_BATCH <= batch <= ft.MAX_BATCH, card
+
+
+def test_auto_grows_with_the_card_up_to_the_cap():
+    cards = [8_361_017_344, 42_298_834_944, 47_697_362_944, 85_095_874_560]
+    batches = [ft.auto_batch_size(t) for t in cards]
+    assert batches == sorted(batches)
+    assert batches[1] > batches[0]
+    assert batches[3] > batches[2]
+    assert ft.auto_batch_size(191_000_000_000) == ft.MAX_BATCH
