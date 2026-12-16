@@ -20,7 +20,7 @@ FIX="$CI_DIR/fixtures"
 tmp=${TMPDIR:-/tmp}
 ROOT=$(mktemp -d "${tmp%/}/submission-ci-dry.XXXXXX")
 echo "Dry-run outputs: $ROOT"
-export UV_CACHE_DIR=${UV_CACHE_DIR:-${TMPDIR:-/tmp}/uvcache}
+export UV_CACHE_DIR=${UV_CACHE_DIR:-${TMPDIR:-/tmp}/uvcache-${USER:-$(id -un)}}
 export FORECAST_CLI="python3 $FIX/fake_bdbvhub.py"
 # MODEL and MODEL_ID are left unset, so `prepare` resolves them from
 # packages/bdbvhub/config/hub.toml and the fixture CLI (`hub-id`) as the workflow does.

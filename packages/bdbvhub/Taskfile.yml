@@ -49,7 +49,7 @@ tasks:
       ID:
         sh: uv run --quiet bdbvhub hub-id --model {{.MODEL}}
     env:
-      R_CACHE_ROOTPATH: '{{.R_CACHE_ROOTPATH | default (printf "%s/rcache" (env "TMPDIR" | default "/tmp"))}}'
+      R_CACHE_ROOTPATH: '{{.R_CACHE_ROOTPATH | default (printf "%s/rcache-%s" (env "TMPDIR" | default "/tmp") (env "USER"))}}'
     cmds:
       - uv run bdbvhub nowcast --model {{.MODEL}}
       - rm -rf output/hub
