@@ -661,12 +661,16 @@ def parallel_runs(
 ) -> int:
     """Return how many runs train at once, a GPU each.
 
-    The trainers' GPUs: on Slurm the share's less those kept for scoring
-    (`slurm_gpus`), elsewhere `trainer_gpus`. `PARALLEL_RUNS` caps them
-    (1: the runs train one after another). Raises `ValueError` for a
-    `PARALLEL_RUNS` that is not a count of at least one.
+    Unset, the trainers' GPUs: on Slurm the share's less those kept for
+    scoring (`slurm_gpus`), one by default; elsewhere `trainer_gpus`.
+    `PARALLEL_RUNS` sets it (1: the runs train one after another): on
+    Slurm that many trainer jobs at once, each queued for a GPU of its
+    own beside the scoring's, which Slurm starts as GPUs free; elsewhere
+    at most the trainer GPUs. Raises `ValueError` for a `PARALLEL_RUNS`
+    that is not a count of at least one.
     """
-    if (cfg.get("COMPUTE") or "single") == "slurm":
+    slurm = (cfg.get("COMPUTE") or "single") == "slurm"
+    if slurm:
         gpus, kept = slurm_gpus(cfg)
         free = gpus - kept
     else:
@@ -676,7 +680,7 @@ def parallel_runs(
         return free
     if not given.isdigit() or int(given) < 1:
         raise ValueError(f"PARALLEL_RUNS={given}: a count of at least 1")
-    return min(int(given), free)
+    return int(given) if slurm else min(int(given), free)
 
 
 def args(
@@ -712,7 +716,7 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     partitions = cfg.get("SLURM_PARTITIONS")
     nice = cfg.get("SLURM_NICE")
     jobs = cfg.get("SLURM_JOBS")
-    cores, gpus = share(cfg)
+    cores = share(cfg)[0]
     kept = slurm_gpus(cfg)[1]
     grouped = grouped_gpu(cfg)
     trainers = parallel_runs(cfg)

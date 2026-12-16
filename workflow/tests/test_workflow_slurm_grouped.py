@@ -636,6 +636,7 @@ def _runs_dry(tmp_path: Path, local: str) -> tuple[list[str], str]:
     pytest.importorskip("snakemake_executor_plugin_slurm")
     from test_workflow_dryrun import FT, dry_run
 
+    tmp_path.mkdir(exist_ok=True)
     parts = tmp_path / "partitions.yaml"
     example = (PROFILE / "partitions.example.yaml").read_text()
     parts.write_text(

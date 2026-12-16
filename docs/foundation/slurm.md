@@ -77,6 +77,7 @@ partitions:
 
 The plugin sends a GPU job only to a partition with `max_gpu`, and a CPU job to the tightest CPU partition that fits it.
 With two or more GPU partitions, each GPU job is submitted to all of them and starts on whichever frees a GPU first.
+List every GPU partition your account may use: the example's `neilGPU` is commented out, so uncomment it in the copy to let the trainers and the scoring use that node too.
 
 Rerun `task workflow:hpc-setup` from the laptop: the doctor should end with `Ready to start.`
 
@@ -104,6 +105,21 @@ The default share (`HPC_SHARE=large`) holds two GPUs, one kept for scoring (`SLU
 The trainer holds one GPU for the whole run.
 Each checkpoint's scoring job and each zero-shot or reference job runs on the other, one at a time, as its checkpoint lands.
 The run never holds more than the two GPUs.
+
+To train several runs at once when GPUs are free, set how many trainers may be queued at once:
+
+```sh
+task workflow:hpc-submit RUNS="finetuned realdata nobiases tiny mini" PARALLEL_RUNS=3
+```
+
+Each run's trainer is one GPU job, at most `PARALLEL_RUNS` of them at once, and Slurm starts each as a GPU frees on any GPU partition in the partitions file.
+The scoring keeps its own GPU beside them.
+Runs past the cap wait for a trainer to end.
+How many runs train at once changes no checkpoint.
+
+The cluster is shared, so ask for more only when its GPUs are idle (`sinfo` or `task -g hpc:nodes`).
+Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
+A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
 Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
 `task workflow:hpc-stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
@@ -119,6 +135,7 @@ Each goes in the cluster's `config/local.env`.
 | `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
 | `HPC_SHARE` | `large`: two CPU nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) | `normal`: one node's cores and one GPU, where GPUs are scarce; scoring then queues for any free GPU |
+| `PARALLEL_RUNS` | 1 trainer at once, beside the scoring's GPU | Up to one a run, to train runs at once while GPUs are idle; also `task workflow:hpc-submit PARALLEL_RUNS=<n>` |
 | `MAX_CORES`, `MAX_GPUS` | from `HPC_SHARE` | To set the share outright |
 | `SLURM_NICE` | none | A `--nice` for every job, to yield to others |
 | `SCRATCH` | the node's `TMPDIR` | The site's scratch folder for each job's temporary files |
@@ -140,7 +157,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 |---|---|---|
 | Controller (Snakemake) | 1 core, 4 GB, 7 days | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
-| Trainer (`train_run`) | one GPU and 8 cores, the GPU partitions' 3 days | GPU |
+| Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`) | nothing: it runs in the controller | none |
 | A checkpoint's scoring (`SLURM_SCORING=gpu`) | one GPU, the largest shard's memory and cores, the sum of the shards' runtimes | GPU |
 | A reference's scoring, a BDBV check model's forecasts | as a checkpoint's | GPU |
