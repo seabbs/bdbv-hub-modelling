@@ -260,6 +260,11 @@ runs:
     max_passes: 20
     eval: local
     note: real data alone, German development half and BDBV releases
+  # The recipe with a place's rows scaled by one shared loc and scale
+  # (`finetune.scale`, nowcastfoundation.place_scale), trained from base
+  # Chronos-2. Not in `train_runs`: `RUNS=placescale` trains it, and the
+  # paper does not read it.
+  placescale: {scale: place}
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
@@ -393,6 +398,7 @@ dashboard:
     parentchild: {variant: parent and child only}
     nodelays: {paper_model: foundation_complete}
     realdata: {paper_model: foundation_real}
+    placescale: {variant: shared place scale}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each

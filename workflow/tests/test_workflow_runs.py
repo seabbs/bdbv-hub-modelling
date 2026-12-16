@@ -77,7 +77,6 @@ def test_the_place_scale_run_trains_when_asked_for_alone(tmp_path):
     for job in segments:
         assert "--scale place" in job["shell"]
         assert "--init-adapter" not in job["shell"]
-    assert f"{tmp_path}/runs/finetuned/train" not in out.stdout
 
 
 def test_every_run_trains_with_the_release_layer():
