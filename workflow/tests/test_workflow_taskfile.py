@@ -454,7 +454,9 @@ def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
         line
         for f in files
         for line in f.read_text().splitlines()
-        if "/tmp" in line and "cache" in line.lower()
+        if "/tmp" in line
+        and "cache" in line.lower()
+        and not line.lstrip().startswith("#")
     ]
     assert lines
     for line in lines:
