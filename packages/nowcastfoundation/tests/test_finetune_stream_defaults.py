@@ -53,8 +53,26 @@ def test_the_batch_and_checkpoint_defaults_are_the_workflow_config_s():
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args(argv)
-    assert args.batch_size == config["finetune"]["batch_size"]
+    assert args.batch_size == config["finetune"]["batch_size"] == 256
     assert args.checkpoint_above == config["finetune"]["checkpoint_above"]
+
+
+def test_the_batch_is_a_number_and_the_rates_are_as_given():
+    # Packing more blocks into a step adds group attention between
+    # blocks, which the mask discards, so the batch stays fixed and the
+    # rates are those given at any batch.
+    import pytest
+
+    from nowcastfoundation.finetune import realdata
+
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
+    with pytest.raises(SystemExit):
+        fs.build_parser().parse_args([*argv, "--batch-size", "auto"])
+    args = fs.build_parser().parse_args([*argv, "--batch-size", "1024"])
+    assert args.batch_size == 1024
+    assert realdata.build_parser().get_default("batch_size") == 256
+    for name in ("auto_batch_size", "resolve_batch_size", "scaled_rate"):
+        assert not hasattr(fs.ft, name), name
 
 
 def test_the_checkpoint_threshold_is_a_machine_setting_outside_the_hash():
