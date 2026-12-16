@@ -126,3 +126,48 @@ def test_an_older_stored_fit_is_ready_without_a_wait(tmp_path: Path) -> None:
     assert run.returncode == 0, run.stderr
     assert "is in the fit store" in run.stdout
     assert "Started Fit store" not in run.stdout
+
+
+def test_the_fine_tuned_forecast_is_waited_for_at_its_own_key(
+    tmp_path: Path,
+) -> None:
+    # The fine-tuned forecast of the round's checkpoint (EXACT_MODELS) is
+    # waited for at the current key: an older stored forecast, of another
+    # checkpoint, is not taken, so Fit store is started for it.
+    bin_dir = _fake_gh(tmp_path, [])
+    cli = tmp_path / "fake_cli.sh"
+    calls = tmp_path / "calls.log"
+    cli.write_text(
+        f'echo "$*" >> {calls}\n'
+        "usable=false\n"
+        "while [ $# -gt 0 ]; do\n"
+        '  [ "$1" = --out ] && out=$2; [ "$1" = --usable ] && usable=true\n'
+        "  shift\n"
+        "done\n"
+        'if [ "$usable" = true ]; then echo \'{"include": []}\' > "$out"\n'
+        'else echo \'{"include": [{"model": "foundation"}]}\' > "$out"; fi\n'
+    )
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "WORK": str(tmp_path / "work"),
+        "CI_DIR": str(SCRIPT.parents[1]),
+        "FORECAST_CLI": f"bash {cli}",
+        "SKIP_FETCH": "true",
+        "GITHUB_REPOSITORY": "o/r",
+        "MODELS": "",
+        "EXACT_MODELS": "foundation",
+        "AS_OF": "2026-11-15",
+        "DISPATCH": "false",
+        "WAIT_MINUTES": "60",
+        "POLL_SECONDS": "0",
+    }
+    run = subprocess.run(
+        ["bash", str(SCRIPT)], cwd=tmp_path, env=env, capture_output=True,
+        text=True, timeout=60,
+    )  # fmt: skip
+    assert run.returncode == 0, run.stderr
+    assert "1 candidate fit(s) at 2026-11-15" in run.stdout
+    (call,) = calls.read_text().splitlines()
+    assert "--models foundation" in call
+    assert "--usable" not in call

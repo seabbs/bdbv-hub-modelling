@@ -16,6 +16,7 @@ To check a change end to end, run `task submission:dry`.
 | --- | --- | --- |
 | `bdbvhub data --ref <hub sha>` | `prepare` | Needs git and no token: no GitHub API read. |
 | `bdbvhub fit-store unpack --model randomwalk --origin <as_of> --out <fit>`, then `bdbvhub nowcast --config randomwalk --fit <fit> --vintage <as_of> --out <dir>` | `prepare` | The random walk candidate and baseline, from the walk's stored forecast. |
+| `bdbvhub fit-store unpack --model foundation --origin <as_of> --current-only --out <fit>`, then `bdbvhub nowcast --model foundation --stored <fit> --vintage <as_of> --out <dir>` | `chronos` | The fine-tuned model's stored forecast of the round's checkpoint (`BDBV_CHRONOS_ROUND`), with its checkpoint and copula. Exit 3 from `unpack` means the store has none, and the round is skipped. |
 | `bdbvhub metadata --model <model> --out <dir>` | `gate` | |
 | `packages/bdbvsubmission/steps/validate_hub.R <hub> <csv> <yml>`, with `CHECK_WINDOW=true` | `gate` | Through `packages/bdbvsubmission/steps/validate_hub.sh`. |
 | `bdbvhub fit ...` | `fit` | `bdbvhub.submission.fitting`. `main` runs the chosen renewal model and `renewalsp` the per-province model (`nowcastrenewal.forecaster`). |
