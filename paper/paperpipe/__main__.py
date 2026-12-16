@@ -428,8 +428,7 @@ def _coupling(a: argparse.Namespace) -> None:
 def _renewal_variants(a: argparse.Namespace) -> None:
     from paperpipe.renewal import renewal_variants
 
-    scores = _dated_before(_read(a.scores), _date(a.before))
-    _write(renewal_variants(scores, a.ledger), a.out)
+    _write(renewal_variants(_read(a.scores), a.ledger), a.out)
 
 
 def _ebola_extra(a: argparse.Namespace) -> None:
@@ -739,7 +738,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scores", type=Path, required=True)
     p.add_argument("--ledger", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--before", default=None, help=BEFORE_HELP)
     p.set_defaults(run=_renewal_variants)
 
     p = sub.add_parser("ebola-extra")

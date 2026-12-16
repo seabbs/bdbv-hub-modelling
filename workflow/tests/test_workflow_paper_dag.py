@@ -88,15 +88,17 @@ def test_a_development_run_s_ebola_analyses_stop_at_the_prospective_rounds(
 ):
     # The Ebola analyses' development copies keep the rounds before the
     # first prospective one, which stay the paper run's; the German and
-    # synthetic pairing analyses are not the paper's.
+    # synthetic pairing analyses are not the paper's, and the renewal
+    # variants, scored as issued, are a paper run's only.
     out = _dry_run(tmp_path, "development")
     assert out.returncode == 0, out.stderr + out.stdout
-    for rule in ("pairing_ebola", "coupling_ebola", "renewal_variants"):
+    for rule in ("pairing_ebola", "coupling_ebola"):
         assert f"rule {rule}:" in out.stdout
-    for rule in ("pairing_germany", "pairing_synthetic"):
+    for rule in ("pairing_germany", "pairing_synthetic", "renewal_variants"):
         assert f"rule {rule}:" not in out.stdout
+    assert "--renewal-variants" not in out.stdout
     (day,) = set(re.findall(r"--ebola-before (\S+)", out.stdout))
-    for step in ("pairing", "coupling", "renewal-variants"):
+    for step in ("pairing", "coupling"):
         assert re.search(rf"paperpipe {step} [^\n]*--before {day}", out.stdout)
     assert re.search(
         rf"paperpipe evidence [^\n]*--ebola-before {day}", out.stdout

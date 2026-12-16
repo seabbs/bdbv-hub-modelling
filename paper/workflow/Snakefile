@@ -1009,31 +1009,27 @@ rule coupling_ebola:
 
 
 # The renewal variants compared on the Ebola hub rounds, from our
-# submissions as submitted: the run's Ebola scores, named by the
-# ledger's table of what each round sent (`paperpipe.renewal`), a
-# development run's on the rounds before the first prospective one.
+# submissions and each round's release as issued: the paper run's Ebola
+# scores, named by the ledger's table of what each round sent
+# (`paperpipe.renewal`), a paper run's only.
 if FLOW.submission_ledger():
 
     rule renewal_variants:
         input:
-            scores=f"{R}/{{mode}}/scores/ebola.csv.gz",
+            scores=f"{R}/paper/scores/ebola.csv.gz",
             ledger=FLOW.submission_ledger(),
         output:
-            FLOW.ebola_files("{mode}")["renewal_variants"],
+            FLOW.ebola_files("paper")["renewal_variants"],
         log:
-            f"{R}/{{mode}}/logs/renewal_variants.log",
-        wildcard_constraints:
-            mode="development|paper",
+            f"{R}/paper/logs/renewal_variants.log",
         conda:
             TOOLS_ENV
         params:
             python=PYTHON,
-            before=lambda w: FLOW.ebola_flag(w.mode),
         shell:
             "exec >{log} 2>&1; "
             "{params.python} -m paperpipe renewal-variants "
-            "--scores {input.scores} --ledger {input.ledger} --out {output} "
-            "{params.before}"
+            "--scores {input.scores} --ledger {input.ledger} --out {output}"
 
 
 # The grid's training rounds against the German development half, for

@@ -399,9 +399,10 @@ class PaperFlow:
     def ebola_evidence(self, mode: str) -> dict[str, str]:
         """Return the Ebola inputs the evidence step reads.
 
-        A development run has none on dummy Ebola data, and none of the
+        A development run has none on dummy Ebola data, none of the
         pairing sensitivity's where the hosts' outputs are not made
-        (Pages).
+        (Pages), and not the renewal variants, which are scored as each
+        round issued them.
         """
         if "ebola" not in self.studies(mode):
             return {}
@@ -410,6 +411,7 @@ class PaperFlow:
             return files
         if not self.ebola.get("hub"):
             return {}
+        files.pop("renewal_variants", None)
         if not self.host_outputs:
             for name in ("si_copula", "copula_rho"):
                 files.pop(name)
