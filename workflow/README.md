@@ -348,9 +348,11 @@ If the trainer stopped after reaching a segment's prefix but before Snakemake re
 Every run trains to its full budget, then reports the checkpoint with the lowest validation loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
-Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
-With several GPUs, as many runs train at once as there are GPUs.
+As many runs train at once as there are trainer GPUs, one GPU each (`compute.parallel_runs`).
 With one GPU, one run trains at a time.
+`PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
+When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`).
+How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 

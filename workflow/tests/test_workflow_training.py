@@ -399,3 +399,70 @@ def test_over_ssh_runs_share_the_pool_s_gpus(
     }
     # Both workers' GPUs, or only the train group's worker's one.
     assert _before(t, "b") == (_final(t, waits_on) if waits_on else None)
+
+
+# How many runs train at once (`compute.parallel_runs`).
+
+
+@pytest.mark.parametrize(
+    ("cfg", "want"),
+    [
+        # One machine: a run a GPU, one where it has one GPU or none.
+        ({"GPUS": "0"}, 1),
+        ({"GPUS": "0,1"}, 2),
+        ({"GPUS": "0,1", "PARALLEL_RUNS": "1"}, 1),
+        ({"GPUS": "0,1,2", "PARALLEL_RUNS": "2"}, 2),
+        # Never more than a GPU each.
+        ({"GPUS": "0,1", "PARALLEL_RUNS": "4"}, 2),
+        # Slurm: the share's GPUs less those kept for scoring.
+        ({"COMPUTE": "slurm"}, 1),
+        ({"COMPUTE": "slurm", "HPC_SHARE": "large"}, 1),
+        (
+            {"COMPUTE": "slurm", "HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"},
+            2,
+        ),
+        (
+            {
+                "COMPUTE": "slurm",
+                "HPC_SHARE": "large",
+                "SLURM_SCORE_GPUS": "0",
+                "PARALLEL_RUNS": "1",
+            },
+            1,
+        ),
+        ({"COMPUTE": "slurm", "MAX_GPUS": "4", "SLURM_SCORE_GPUS": "1"}, 3),
+    ],
+)
+def test_runs_train_at_once_as_the_settings_give(
+    cfg: dict[str, str], want: int
+) -> None:
+    from flowlib import compute
+
+    assert compute.parallel_runs(cfg) == want
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "two"])
+def test_parallel_runs_is_a_positive_count(bad: str) -> None:
+    from flowlib import compute
+
+    with pytest.raises(ValueError, match="PARALLEL_RUNS"):
+        compute.parallel_runs({"GPUS": "0", "PARALLEL_RUNS": bad})
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_parallel_runs_one_trains_in_turn_on_two_gpus(tmp_path: Path) -> None:
+    t = _three_runs(tmp_path, gpus="0,1")
+    t.local = {**t.local, "PARALLEL_RUNS": "1"}
+    assert _before(t, "a") is None
+    assert _before(t, "b") == _final(t, "a")
+    assert _before(t, "c") == _final(t, "b")
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_parallel_runs_leaves_each_run_s_settings_as_they_are(
+    tmp_path: Path,
+) -> None:
+    one = _three_runs(tmp_path, gpus="0,1")
+    two = _three_runs(tmp_path, gpus="0,1")
+    one.local = {**one.local, "PARALLEL_RUNS": "1"}
+    assert one.runs == two.runs

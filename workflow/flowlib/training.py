@@ -421,8 +421,9 @@ class Training:
     def run_before(self, run: str) -> str | None:
         """Return the run whose last checkpoint a run's segments wait on.
 
-        The one `compute.trainer_gpus` places before it in
-        `trained_runs`, so each GPU trains one run to its end. None under
+        The one `compute.parallel_runs` places before it in
+        `trained_runs`, so each of the runs that train at once trains to
+        its end before the next takes its GPU. None under
         a cluster profile, which gives each trainer its own GPU, and for
         runs on real data alone, which `real_inputs` orders.
         """
@@ -431,7 +432,7 @@ class Training:
         order = [r for r in self.trained_runs() if not self.runs[r].real]
         if run not in order:
             return None
-        rank = order.index(run) - compute.trainer_gpus(self.local)
+        rank = order.index(run) - compute.parallel_runs(self.local)
         return order[rank] if rank >= 0 else None
 
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
