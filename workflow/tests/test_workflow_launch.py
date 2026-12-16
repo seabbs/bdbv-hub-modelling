@@ -152,7 +152,9 @@ def test_the_trainer_runs_through_the_launcher():
         Path(__file__).parents[2] / "workflow/rules/finetune.smk"
     ).read_text()
     block = text.split("rule train_segment:", 1)[1].split("\nrule ", 1)[0]
-    assert "{params.claim} {params.launch}" in block
+    shell = text.split('SEGMENT_SHELL = """', 1)[1].split('"""', 1)[0]
+    assert "{params.claim} {params.launch}" in shell
+    assert "segment_shell(" in block
     assert "trainer=True" in block
 
 

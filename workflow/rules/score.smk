@@ -66,6 +66,8 @@ rule score_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
+    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    group: SCORE_GROUP
     conda:
         TOOLS_ENV
     # Each thread is a worker process of one thread (flowlib.scoring).
@@ -80,6 +82,7 @@ rule score_germany_shard:
         gpu=GERMANY_FORECAST.gpu,
         gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
         gpu_scorers=GERMANY_FORECAST.gpu_scorers,
+        **gpu_partition(GERMANY_FORECAST.gpu),
     params:
         env=germany_env,
         copy_back=unit_rows(GERMANY_UNIT),
@@ -108,7 +111,7 @@ rule score_germany:
     resources:
         mem_mb=JOIN_MEMORY,
     params:
-        env=germany_env,
+        env=join_env,
         copy_back=unit_rows(GERMANY_UNIT),
         cache=lambda wc, output: Path(output[0]).parents[1],
         label=lambda wc: wc.label,
@@ -132,6 +135,8 @@ rule score_run_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: newest_first(CHECKPOINT_PRIORITY)
+    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    group: SCORE_GROUP
     conda:
         TOOLS_ENV
     threads: SCORE_WORKERS
@@ -145,6 +150,7 @@ rule score_run_germany_shard:
         gpu=GERMANY_FORECAST.gpu,
         gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
         gpu_scorers=GERMANY_FORECAST.gpu_scorers,
+        **gpu_partition(GERMANY_FORECAST.gpu),
     params:
         env=germany_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",
@@ -177,7 +183,7 @@ rule score_run_germany:
     resources:
         mem_mb=JOIN_MEMORY,
     params:
-        env=germany_env,
+        env=join_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",
         cache=lambda wc, output: Path(output[0]).parents[1],
         label=lambda wc: f"n{wc.n}",
