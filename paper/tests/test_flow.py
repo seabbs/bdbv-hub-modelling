@@ -253,11 +253,11 @@ CHRONOS = (
     "foundation_baselinenowcast",
     "foundation_real",
 )
-"""The Chronos-2 models the paper's own Ebola backtest runs."""
+"""The Chronos-3 models the paper's own Ebola backtest runs."""
 
 
 def test_ebola_runs_every_study_s_chronos_set() -> None:
-    # Every Chronos-2 model runs in the paper's own release backtest, the
+    # Every Chronos-3 model runs in the paper's own release backtest, the
     # fine-tuned ragged model (`foundation`) from the final checkpoint, as
     # in the other studies, not from the fit store, and the real-data
     # model from the real-data run's final checkpoint.
@@ -290,7 +290,7 @@ def test_the_paper_s_ebola_backtest_runs_the_stored_model_itself() -> None:
 
 
 def test_the_site_backtest_runs_the_walks_only() -> None:
-    # The site's own backtest file needs no Chronos-2 run: the paper's
+    # The site's own backtest file needs no Chronos-3 run: the paper's
     # draws replace every model it runs itself.
     assert _flow().ebola_site_models() == ["randomwalk", "randomwalknowcast"]
 

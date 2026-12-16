@@ -1,6 +1,6 @@
-"""How Chronos-2's Ebola trajectories score under each coupling.
+"""How Chronos-3's Ebola trajectories score under each coupling.
 
-The Ebola hub takes trajectories. Chronos-2 draws them with a Gaussian
+The Ebola hub takes trajectories. Chronos-3 draws them with a Gaussian
 copula (`nowcastfoundation.forecaster.FoundationModel`), fitted at each
 forecast from its forecasts at earlier releases
 (`nowcastutils.trajectories.fit_coupling`). Its samples are those
@@ -35,11 +35,11 @@ __all__ = [
 ]
 
 COUPLING_MODELS: Final = ("foundation",)
-"""The models scored: the fine-tuned Chronos-2, from the release
+"""The models scored: the fine-tuned Chronos-3, from the release
 backtest (it is not submitted to the hub)."""
 
 COUPLINGS: Final = ("gaussian", "independent", "comonotone")
-"""The trajectories as Chronos-2 drew them (its Gaussian copula), then
+"""The trajectories as Chronos-3 drew them (its Gaussian copula), then
 each cell's draws shuffled on their own and sorted to one rank per
 trajectory."""
 

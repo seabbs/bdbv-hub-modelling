@@ -202,7 +202,7 @@ STUDY_SI_TABLES: Final[dict[str, tuple[str, ...]]] = {
     "germany": ("real-finetune",),
     "ebola": ("real-finetune",),
 }
-"""Further SI tables of a study: for Germany, Chronos-2 fine-tuned on the
+"""Further SI tables of a study: for Germany, Chronos-3 fine-tuned on the
 real data against the simulation-trained model (`real_finetune_table`)."""
 
 REAL_FINETUNE_MODELS: Final = (
@@ -210,7 +210,7 @@ REAL_FINETUNE_MODELS: Final = (
     "foundation",
     "foundation_real",
 )
-"""The Chronos-2 models of the German fine-tuning comparison: zero-shot,
+"""The Chronos-3 models of the German fine-tuning comparison: zero-shot,
 fine-tuned on simulations and fine-tuned on real data."""
 """SI tables of every study."""
 
@@ -805,7 +805,7 @@ def real_finetune_table(
     split: pd.Timestamp | None,
     after: str | None = None,
 ) -> pd.DataFrame:
-    """Compare Chronos-2 fine-tuned on real data with the other models.
+    """Compare Chronos-3 fine-tuned on real data with the other models.
 
     The real-data models saw the German development half and BDBV up to
     the release `after`, so only the German held-out half (from `split`)

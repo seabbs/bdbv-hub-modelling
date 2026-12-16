@@ -45,7 +45,7 @@ __all__ = [
 ]
 
 REAL_MODEL: Final = "foundation_real"
-"""Chronos-2 fine-tuned on real data alone, from the real-data run."""
+"""Chronos-3 fine-tuned on real data alone, from the real-data run."""
 
 HELD_OUT_INCLUDES: Final = (
     ("main", "scores"),
@@ -380,7 +380,7 @@ class PaperFlow:
 
         randomwalknowcast's pairing scores, summarised, and its rolling
         rho_p on the Ebola release backtest (rule pairing_ebola), and
-        Chronos-2's trajectories under each coupling (rule
+        Chronos-3's trajectories under each coupling (rule
         coupling_ebola), and the
         renewal variants compared on the rounds as submitted (rule
         renewal_variants), which needs the round releases' ledger
@@ -755,7 +755,7 @@ class PaperFlow:
     def germany_units(self) -> list[str]:
         """Return the German units our development table stacks.
 
-        The reference unit (randomwalknowcast and zero-shot Chronos-2,
+        The reference unit (randomwalknowcast and zero-shot Chronos-3,
         rule score_germany) and the final run's reported checkpoint's
         unit (rule score_run_germany), the checkpoint the `_ft` models
         load; the reference alone until that checkpoint is selected.
@@ -837,7 +837,7 @@ class PaperFlow:
         """Return the models the site's release backtest file is made with.
 
         The walks only: the paper's own backtest (`ebola_draws_models`)
-        replaces every model it runs, so the Chronos-2 ones run there
+        replaces every model it runs, so the Chronos-3 ones run there
         alone.
         """
         from nowcasteval.labels import FINETUNED

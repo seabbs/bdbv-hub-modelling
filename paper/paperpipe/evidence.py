@@ -12,7 +12,7 @@ and `None` in place of its numbers.
   hub, by level.
 - `rho_medians`: the median rolling rho_p of `randomwalknowcast`.
 - `pairing_numbers`: how the rolling copula changed its scores.
-- `coupling_table` and `coupling_numbers`: Chronos-2's Ebola
+- `coupling_table` and `coupling_numbers`: Chronos-3's Ebola
   trajectories under each coupling, against the trajectories as drawn,
   by level.
 - `renewal_table` and `renewal_numbers`: the renewal variants compared.
@@ -367,7 +367,7 @@ def checkpoint_figure(
     greyed when n is under `MIN_CELLS`. Each fine-tuned model is a line
     over its checkpoints on a log axis of outbreaks, one colour per
     model. The models with no fine-tuning are horizontal lines in the
-    same colour: zero-shot Chronos-2 on the reporting-triangle layout
+    same colour: zero-shot Chronos-3 on the reporting-triangle layout
     (dashed) and on complete data (dotted, the `_complete` models), with
     `randomwalknowcast` the line at 1. `scores` has one row per study,
     level, model and checkpoint, with `outbreaks` (0 for zero-shot) and
@@ -731,7 +731,7 @@ EBOLA_EVIDENCE: Final = {
         "randomwalknowcast's Ebola scores, no pairing against rolling rho_p"
     ),
     "copula_rho": "randomwalknowcast's Ebola rho_p by origin",
-    "coupling": "Chronos-2's Ebola trajectories scored under each coupling",
+    "coupling": "Chronos-3's Ebola trajectories scored under each coupling",
     "renewal_variants": "the renewal variants' Ebola scores",
 }
 """Each Ebola input and what it waits on until set: each run's own
@@ -868,7 +868,7 @@ COUPLING_LABELS: Final = {
     "independent": "Independent",
     "comonotone": "Comonotone",
 }
-"""The couplings of Chronos-2's Ebola trajectories (`paperpipe.coupling`),
+"""The couplings of Chronos-3's Ebola trajectories (`paperpipe.coupling`),
 the trajectories as drawn first."""
 
 COUPLING_LEVELS: Final = ("national", "provinces", "zones")
@@ -882,7 +882,7 @@ COUPLING_SCORES: Final = {
 """The coupling table's scores (`nowcasteval.coupling.summary`)."""
 
 COUPLING_MODEL: Final = "foundation"
-"""The model whose coupling the paper quotes: the fine-tuned Chronos-2,
+"""The model whose coupling the paper quotes: the fine-tuned Chronos-3,
 from the release backtest (it is not submitted to the hub)."""
 
 

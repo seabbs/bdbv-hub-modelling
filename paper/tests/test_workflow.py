@@ -405,7 +405,7 @@ def test_the_paper_runs_its_ebola_models_at_its_own_draws(
     # backtest`; the stored fits keep `[forecast] n_samples`.
     assert f"--samples {CONFIG['ebola']['n_samples']}" in log
     assert CONFIG["ebola"]["n_samples"] == 100
-    # The zero-shot Chronos-2 models run there too, and a fine-tuned one
+    # The zero-shot Chronos-3 models run there too, and a fine-tuned one
     # loads the final checkpoint, as in the other studies.
     draws = [ln for ln in log.splitlines() if "ebola_backtest.py" in ln]
     assert draws

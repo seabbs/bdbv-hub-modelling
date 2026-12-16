@@ -129,7 +129,7 @@ germany:
   # them, and `backtest` reads a `nowcastgermany backtest` table. A development
   # run fails if one holds a held-out date.
   # `provisional` notes what is to be redone, in every German caption.
-  # The Chronos-2 models are in packages/nowcastgermany/config/germany.toml.
+  # The Chronos-3 models are in packages/nowcastgermany/config/germany.toml.
   extra: []
 
 # The Ebola study: samples of the release backtest of `backtest_models`
@@ -148,7 +148,7 @@ ebola:
   # Further models' release-backtest samples from evidence rows
   # (`evidence` below), in the backtest's layout, kept to `models`.
   extra: []
-  # The walks and the Chronos-2 models, as in the other studies. The
+  # The walks and the Chronos-3 models, as in the other studies. The
   # fine-tuned ragged model (`foundation`) runs here from the final run's
   # reported checkpoint, not from the fit store, and `foundation_real` from
   # the real-data run's, scored only after its last training release.
@@ -217,7 +217,7 @@ nowcasts:
       - foundation
   models:
     # The main nowcast and score figures of every study show the same five
-    # models: the random walk nowcast, zero-shot Chronos-2 on complete
+    # models: the random walk nowcast, zero-shot Chronos-3 on complete
     # data, on the reporting triangle and on the random walk nowcast as
     # complete counts, and the fine-tuned model, all daily. Every other
     # model is in the SI only.
