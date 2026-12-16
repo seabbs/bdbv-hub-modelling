@@ -18,6 +18,9 @@ def test_each_chronos3_size_has_a_run_with_the_main_recipe():
         run = found[f"chronos3{size}"]
         assert run.ft["backend"] == f"chronos3-{size}"
         same = ("learning_rate", "bias_lr", "series_bias", "layout")
+        # No aggregate rows: the aggregation head gives the totals.
+        assert run.ft["sources"] == ["daily", "weekly", "3day"], size
+        assert run.ft["bias_pairs"] == ["delays", "up", "down"], size
         for key in (*same, "prefixes", "outbreaks", "cuts", "batch_size"):
             assert run.ft[key] == main.ft[key], (size, key)
     assert "chronos3base" in runs.trained(cfg, found)
@@ -55,3 +58,13 @@ def test_a_run_may_forecast_through_upsampling():
     assert "--context-upsampling" not in runs.trainer_options(run)
     up = runs.Run(run.name, {**run.ft, "context_upsampling": True}, run.dir)
     assert "--context-upsampling" in runs.trainer_options(up)
+
+
+def test_chronos3_base_trains_without_the_bias_only_as_an_option():
+    cfg, found = _found()
+    run = found["chronos3base-nobiases"]
+    assert run.ft["backend"] == "chronos3-base"
+    assert not run.ft["series_bias"]
+    assert run.ft["sources"] == found["chronos3base"].ft["sources"]
+    assert "chronos3base-nobiases" not in runs.trained(cfg, found)
+    assert "--series-bias" not in runs.trainer_options(run)
