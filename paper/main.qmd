@@ -311,16 +311,18 @@ TODO: replace the Supporting Information's dashboard screenshot with a static re
 (B) The model inputs for a country C and its places A and B in one block, each place in its own colour.
 Each place has a target, complete up to the last complete date, and one series per reporting delay (lag), and the whole block is one group.
 Lag d is reported up to d days before the latest data, and the lagged values reported after the last complete date enter as known-future covariates.
+A 7-day total is its days in the context plus the aggregation head's forecast of the total of the rest.
 (C) The attention biases, added to the attention scores before the softmax.
 The grid shows group attention at one step, rows attending to columns, for each place's target and two lagged series.
 Every series of the block reads every other.
+Beside the grid, each place's rows are in the delays colour.
 Two series of one place read each other with a learned bias (delays), a child's series read its parent's with another (up), and a parent's series read its children's with a third (down), one of each per layer.
 Other pairs take zero, and only series of different blocks are blocked.
 (D) Training blocks cut from simulated release histories at random cut-offs are scored against the rolling truth, and only the LoRA adapters and the delays, up and down biases (C) are trained.
 LoRA keeps each adapted weight W frozen (grey) and adds a trained rank-8 update B A (blue), in the time and group attention of all 24 layers and in the output layer.
 The fine-tuned model does not upsample short histories.
 (E) Forecasting with the fine-tuned model.
-One forward pass gives quantiles for each place and step, and the aggregation head's quantiles for each week's total.
+One forward pass gives quantiles for each place and step.
 Each sample trajectory reads every cell's quantiles at a level, and a Gaussian copula joins these levels across cells.
 Its correlations are fitted at each forecast on the model's forecasts at earlier releases.
 The trajectories give a nowcast up to the latest data and a forecast after it.](figures/fig1-pipeline.svg){#fig-pipeline}
