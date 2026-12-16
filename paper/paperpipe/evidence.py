@@ -59,7 +59,6 @@ from paperpipe.outputs import to_markdown
 
 __all__ = [
     "ABLATIONS",
-    "BIAS_SUBSETS",
     "COMPARISONS",
     "EBOLA_EVIDENCE",
     "EVIDENCE",
@@ -90,7 +89,6 @@ __all__ = [
     "renewal_table",
     "rho_medians",
     "sims_numbers",
-    "slots_summary",
     "waiting",
     "with_settings",
     "write_evidence",
@@ -154,13 +152,9 @@ VALIDATION_LEVELS: Final = ("national", "intermediate", "leaf")
 tables), each reported on its own."""
 
 COMPARISONS: Final = {
-    "nobiases": (
-        "the fine-tuned and no attention bias runs' scores by checkpoint",
-        ("Fine-tuned", "No attention biases"),
-    ),
-    "nodelays": (
-        "the fine-tuned and no delay information runs' scores by checkpoint",
-        ("Fine-tuned", "No delay information"),
+    "nohierarchy": (
+        "the fine-tuned and no hierarchy runs' scores by checkpoint",
+        ("Fine-tuned", "No hierarchy"),
     ),
 }
 """Each fine-tuning comparison of the live run with a variant: what it
@@ -169,32 +163,15 @@ variant is named by its workflow run (the paper config's `comparisons`).
 The real-data run is none: it trains on the German development half, so
 it is quoted from its held-out scores alone (`outputs.real_finetune_table`)."""
 
-BIAS_SUBSETS: Final = {
-    "withinplace": "Within place only",
-    "parentchild": "Parent and child only",
-}
-"""The runs with only some of the attention biases, by their name in the
-paper config's `comparisons`, and their labels. Each joins the no-biases
-comparison beside the run without biases, rather than being one of its
-own."""
-
 
 def compared(
     name: str, pairs: Mapping[str, str]
 ) -> tuple[list[str], tuple[str, ...]]:
     """Return a comparison's variant runs and the labels of all its runs.
 
-    The live run's label comes first. The no-biases comparison also takes
-    each attention bias subset that `pairs` names (`BIAS_SUBSETS`).
+    The live run's label comes first.
     """
-    labels = COMPARISONS[name][1]
-    others = [pairs[name]]
-    if name == "nobiases":
-        for key, label in BIAS_SUBSETS.items():
-            if key in pairs:
-                others.append(pairs[key])
-                labels = (*labels, label)
-    return others, labels
+    return [pairs[name]], COMPARISONS[name][1]
 
 
 SHARES: Final = {125: "1/8", 250: "1/4", 500: "1/2", 1000: "all"}
@@ -295,47 +272,6 @@ def comparison_rows(
         )
     )
     return pd.concat(out, ignore_index=True).dropna(subset=["score"])
-
-
-def slots_summary(
-    scores: pd.DataFrame,
-    run: str,
-    without: str | Sequence[str],
-    labels: Sequence[str] = COMPARISONS["nobiases"][1],
-) -> pd.DataFrame:
-    """Return zero-shot and each attention bias setup at a shared size.
-
-    `without` is the run without biases, or it and the bias subsets
-    (`compared`); `labels` name `run` and then each of them. A setup with
-    no scored checkpoint has no row. Per study, each run keeps only
-    checkpoints up to the largest number of simulations every scored run
-    reached, so the rows compare like with like; a study with no shared
-    size is blank.
-    """
-    others = [without] if isinstance(without, str) else list(without)
-    names = dict(zip((run, *others), labels, strict=True))
-    rows = tidy(scores)
-    kept = [r for r in names if r == run or (rows["run"] == r).any()]
-    both = rows.loc[rows["run"].isin(kept)]
-    keep = pd.Series(True, index=scores.index)
-    for study, g in both.groupby("study"):
-        sizes = [set(g.loc[g["run"] == r, "outbreaks"]) for r in kept]
-        shared = set.intersection(*sizes)
-        top = max(shared) if shared else -1
-        drop = (
-            (scores["study"] == study)
-            & scores["run"].isin(kept)
-            & (scores["outbreaks"] > top)
-        )
-        keep &= ~drop
-    matched = scores.loc[keep]
-    tables = [summary_table(matched, r) for r in kept]
-    out = pd.concat(
-        [tables[0], *(t.iloc[[1]] for t in tables[1:])], ignore_index=True
-    )
-    out = out.rename(columns={"Simulations": "Run"})
-    out["Run"] = ["Zero-shot", *(names[r] for r in kept)]
-    return out
 
 
 def live_numbers(scores: pd.DataFrame | None, run: str = LIVE_RUN) -> dict:
@@ -1013,7 +949,7 @@ def coupling_numbers(rows: pd.DataFrame) -> dict:
     return out
 
 
-ABLATIONS: Final = ("nobiases", "withinplace", "parentchild", "nodelays")
+ABLATIONS: Final = ("nohierarchy",)
 """The ablation runs the paper quotes against the live run, by their name
 in the paper config's `comparisons`."""
 
@@ -1386,18 +1322,11 @@ def write_evidence(
         ["checkpoint_scores"],
     )
     table(
-        "slots-summary",
-        None
-        if data["compare_nobiases"] is None
-        else slots_summary(raw, run, *compared("nobiases", pairs)),
-        ["compare_nobiases"],
-    )
-    table(
         "block-combinations",
         data["block_combinations"],
         ["block_combinations"],
     )
-    for name in ("nobiases", "nodelays", "daily"):
+    for name in ("nohierarchy", "daily"):
         rows = data[f"compare_{name}"]
         figure(
             f"compare-{name}",

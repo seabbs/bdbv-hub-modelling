@@ -806,15 +806,14 @@ def test_the_coupling_change_is_quoted_and_tabled(tmp_path) -> None:
     assert "0.70" in table
 
 
-def _ablations() -> pd.DataFrame:
-    """German national checkpoint rows of the live run and its variants."""
+def _ablations(nohierarchy: dict[int, float] | None = None) -> pd.DataFrame:
+    """German national checkpoint rows of the live run and its ablation."""
     from paperpipe.evidence import CHECKPOINT_RULE
 
     rows = []
     for run, rel in (
         ("finetuned", {1000: 0.9, 2000: 0.8}),
-        ("nobiases", {1000: 1.0, 2000: 0.88}),
-        ("nodelays", {1000: 1.08}),
+        ("nohierarchy", nohierarchy or {1000: 1.0, 2000: 0.88}),
     ):
         for n, value in rel.items():
             rows.append(
@@ -833,59 +832,60 @@ def _ablations() -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_each_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
+PAIRS = {"nohierarchy": "nohierarchy"}
+
+
+def test_the_ablation_s_change_is_at_its_last_shared_checkpoint() -> None:
     from paperpipe.evidence import ablation_numbers
 
-    pairs = {"nobiases": "nobiases", "nodelays": "nodelays"}
-    out = ablation_numbers(_ablations(), "finetuned", pairs)
-    assert out["nobiases"] == "+10.0%"
-    assert out["nobiases_simulations"] == "2,000"
-    # The no-delay run has only its first checkpoint scored yet.
-    assert out["nodelays"] == "+20.0%"
-    assert out["nodelays_simulations"] == "1,000"
-    assert out["withinplace"] == "(not yet available)"
+    out = ablation_numbers(_ablations(), "finetuned", PAIRS)
+    assert out["nohierarchy"] == "+10.0%"
+    assert out["nohierarchy_simulations"] == "2,000"
     # Labelled, so the text cannot call it the reported checkpoint.
-    assert out["nobiases_checkpoint"] == "last shared, not selected"
-    assert out["withinplace_checkpoint"] == "(not yet available)"
+    assert out["nohierarchy_checkpoint"] == "last shared, not selected"
+    # With only its first checkpoint scored, that is the last shared one.
+    out = ablation_numbers(_ablations({1000: 1.08}), "finetuned", PAIRS)
+    assert out["nohierarchy"] == "+20.0%"
+    assert out["nohierarchy_simulations"] == "1,000"
 
 
-def test_each_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:
+def test_an_ablation_not_named_is_not_yet_available() -> None:
+    from paperpipe.evidence import ablation_numbers
+
+    out = ablation_numbers(_ablations(), "finetuned", {})
+    assert out["nohierarchy"] == "(not yet available)"
+    assert out["nohierarchy_checkpoint"] == "(not yet available)"
+
+
+def test_the_ablation_s_change_is_at_each_run_s_reported_checkpoint() -> None:
     # Once selected, each run is compared at its own reported
     # checkpoint, its lowest validation loss, not the last shared one.
     from paperpipe.evidence import ablation_numbers
 
-    pairs = {"nobiases": "nobiases", "nodelays": "nodelays"}
-    selected = {"finetuned": 1000, "nobiases": 2000, "nodelays": 1000}
-    out = ablation_numbers(_ablations(), "finetuned", pairs, selected)
+    selected = {"finetuned": 1000, "nohierarchy": 2000}
+    out = ablation_numbers(_ablations(), "finetuned", PAIRS, selected)
     # 0.88 at n2000 against the fine-tuned run's 0.9 at n1000.
-    assert out["nobiases"] == "-2.2%"
-    assert out["nobiases_simulations"] == "2,000"
-    assert out["nodelays"] == "+20.0%"
-    assert out["nobiases_checkpoint"] == "reported"
+    assert out["nohierarchy"] == "-2.2%"
+    assert out["nohierarchy_simulations"] == "2,000"
+    assert out["nohierarchy_checkpoint"] == "reported"
     # A run not yet selected waits rather than read another checkpoint.
     out = ablation_numbers(
-        _ablations(), "finetuned", pairs, {"finetuned": 1000}
+        _ablations(), "finetuned", PAIRS, {"finetuned": 1000}
     )
-    assert out["nobiases"] == "(not yet available)"
+    assert out["nohierarchy"] == "(not yet available)"
 
 
-def test_a_paper_run_needs_every_ablation_run_s_selection() -> None:
-    # A paper run quotes each ablation at each run's reported checkpoint,
+def test_a_paper_run_needs_the_ablation_run_s_selection() -> None:
+    # A paper run quotes the ablation at each run's reported checkpoint,
     # never the development fallback.
     from paperpipe.evidence import check_selected
 
-    pairs = {"nobiases": "nobiases", "nodelays": "nodelays", "daily": "d"}
-    check_selected(
-        {"finetuned": 1000, "nobiases": 2000, "nodelays": 1000},
-        "finetuned",
-        pairs,
-    )
-    with pytest.raises(ValueError, match="nodelays"):
-        check_selected(
-            {"finetuned": 1000, "nobiases": 2000}, "finetuned", pairs
-        )
+    pairs = PAIRS | {"daily": "d"}
+    check_selected({"finetuned": 1000, "nohierarchy": 2000}, "finetuned", pairs)
+    with pytest.raises(ValueError, match="nohierarchy"):
+        check_selected({"finetuned": 1000}, "finetuned", pairs)
     with pytest.raises(ValueError, match="finetuned"):
-        check_selected({"nobiases": 2000, "nodelays": 1}, "finetuned", pairs)
+        check_selected({"nohierarchy": 2000}, "finetuned", pairs)
 
 
 def test_a_paper_evidence_run_fails_without_selections(tmp_path) -> None:
@@ -904,12 +904,12 @@ def test_a_paper_evidence_run_fails_without_selections(tmp_path) -> None:
         "--live-run",
         "finetuned",
         "--comparison",
-        "nobiases=nobiases",
+        "nohierarchy=nohierarchy",
         "--selected",
         "finetuned=1000",
     ]
     # The live run is selected; its ablation's run is not.
-    with pytest.raises(ValueError, match="but nobiases has no selection"):
+    with pytest.raises(ValueError, match="but nohierarchy has no selection"):
         cli.main(args)
 
 

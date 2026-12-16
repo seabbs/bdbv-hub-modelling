@@ -10,13 +10,13 @@ MODELS = ("foundation_zeroshot",)
 
 
 def _scores() -> pd.DataFrame:
-    """Checkpoint scores: zero-shot, the live run, no biases, another run."""
+    """Checkpoint scores: zero-shot, the live run, no hierarchy, another run."""
     rows = []
     for ck, run, n in [
         ("zero-shot", "zero-shot", 0),
         ("slots-a", "one-model", 125),
         ("slots-b", "one-model", 1000),
-        ("plain", "no-slots", 1000),
+        ("plain", "flat", 1000),
         ("slots-z", "slots-zeroinit", 500),
     ]:
         for model in MODELS:
@@ -79,12 +79,12 @@ def test_the_curve_keeps_zero_shot_and_the_live_run_by_level() -> None:
     assert set(out["study"]) == {"germany"}
 
 
-def test_the_attention_bias_comparison_comes_from_checkpoint_scores() -> None:
+def test_the_hierarchy_comparison_comes_from_checkpoint_scores() -> None:
     from paperpipe.evidence import COMPARISONS, comparison_rows
 
-    labels = COMPARISONS["nobiases"][1]
-    out = comparison_rows(_scores(), "one-model", "no-slots", labels)
-    assert set(out["run"]) == {"Fine-tuned", "No attention biases"}
+    labels = COMPARISONS["nohierarchy"][1]
+    out = comparison_rows(_scores(), "one-model", "flat", labels)
+    assert set(out["run"]) == {"Fine-tuned", "No hierarchy"}
     # One set per study and level, not pooled.
     assert {"German national, daily", "German states, daily"} <= set(out["set"])
     assert not any(name.startswith("BDBV") for name in out["set"])
@@ -102,34 +102,19 @@ def test_the_evidence_has_the_compact_tables_and_labels(tmp_path) -> None:
         tmp_path / "fig",
         tmp_path / "e.yml",
         run="one-model",
-        comparisons={"nobiases": "no-slots"},
+        comparisons={"nohierarchy": "flat"},
     )
     table = (tmp_path / "si" / "checkpoint-table.md").read_text()
     assert "Zero-shot" in table
     assert "slots-z" not in table
-    summary = (tmp_path / "si" / "slots-summary.md").read_text()
-    assert "No attention biases" in summary
     assert (tmp_path / "si" / "live-summary.md").is_file()
-    assert (tmp_path / "fig" / "compare-nobiases.png").is_file()
+    assert (tmp_path / "fig" / "compare-nohierarchy.png").is_file()
     live = yaml.safe_load((tmp_path / "e.yml").read_text())["evidence"]["live"]
     # The evidence reads no BDBV scores, so it quotes no BDBV checkpoint.
     assert "ebola" not in live
     assert live["germany"]["label"] == (
         "Preliminary: fine-tuned on 1,000 of 8,000 simulations."
     )
-
-
-def test_the_runs_are_compared_at_matched_sizes() -> None:
-    from paperpipe.evidence import slots_summary
-
-    extra = _scores()
-    extra = extra.loc[extra["run"] == "no-slots"].assign(
-        checkpoint="plain2", outbreaks=2000, rel_crps=0.1, loss=0.01
-    )
-    out = slots_summary(pd.concat([_scores(), extra]), "one-model", "no-slots")
-    # Both runs reached 1,000, so both rows give 1,000, not 2,000.
-    assert out.iloc[2]["BDBV CRPS"] == "1.00 (1,000)"
-    assert out.iloc[1]["BDBV CRPS"] == "1.00 (1,000)"
 
 
 def test_the_curve_keeps_the_hub_target_only() -> None:
@@ -146,18 +131,16 @@ def test_each_comparison_pairs_the_live_run_with_its_variant() -> None:
     from paperpipe.evidence import comparison_rows
 
     labels = ("with delays", "without delays")
-    out = comparison_rows(_scores(), "one-model", "no-slots", labels)
+    out = comparison_rows(_scores(), "one-model", "flat", labels)
     assert set(out["run"]) == set(labels)
     assert {"German national, daily", "German states, daily"} <= set(out["set"])
     # A variant with no scored checkpoint gives no rows.
-    assert comparison_rows(_scores(), "one-model", "nodelays", labels).empty
+    assert comparison_rows(_scores(), "one-model", "unscored", labels).empty
 
 
 def _real_only(scores: pd.DataFrame) -> pd.DataFrame:
     """A real-only run's checkpoints n125 and n1000, with no outbreaks."""
-    real = scores.loc[
-        (scores["run"] == "no-slots") & (scores["study"] != "ebola")
-    ]
+    real = scores.loc[(scores["run"] == "flat") & (scores["study"] != "ebola")]
     parts = [
         real.assign(run="realdata", checkpoint=ck, outbreaks=0, rel_wis=wis)
         for ck, wis in (("n125", 2.5), ("n1000", 2.2))
@@ -200,25 +183,24 @@ def test_a_run_on_real_data_alone_is_its_selected_checkpoint() -> None:
     assert set(real["score"]) == {2.5}
 
 
-def test_the_comparisons_wait_on_the_variants_they_name(tmp_path) -> None:
+def test_a_comparison_waits_on_the_variant_it_names(tmp_path) -> None:
+    from paperpipe.evidence import COMPARISONS
+
     rows = tmp_path / "scores.csv"
     _scores().to_csv(rows, index=False)
     paths = dict.fromkeys(EVIDENCE) | {"checkpoint_scores": rows}
-    pairs = {"nobiases": "no-slots", "nodelays": "nodelays"}
-    numbers = write_evidence(
-        paths,
-        tmp_path / "si",
-        tmp_path / "fig",
-        tmp_path / "e.yml",
-        run="one-model",
-        comparisons=pairs,
-    )
-    from paperpipe.evidence import COMPARISONS
-
-    waiting = numbers["evidence"]["waiting"]
-    assert COMPARISONS["nobiases"][0] not in waiting
-    assert COMPARISONS["nodelays"][0] in waiting
-    assert (tmp_path / "fig" / "compare-nodelays.png").is_file()
+    for variant, waits in (("flat", False), ("unscored", True)):
+        numbers = write_evidence(
+            paths,
+            tmp_path / "si",
+            tmp_path / "fig",
+            tmp_path / "e.yml",
+            run="one-model",
+            comparisons={"nohierarchy": variant},
+        )
+        waiting = numbers["evidence"]["waiting"]
+        assert (COMPARISONS["nohierarchy"][0] in waiting) is waits
+        assert (tmp_path / "fig" / "compare-nohierarchy.png").is_file()
     # The real-data run is quoted from its held-out scores alone.
     assert not (tmp_path / "fig" / "compare-realdata.png").exists()
 
@@ -228,83 +210,7 @@ def test_the_trainer_s_loss_is_named_the_validation_loss() -> None:
 
     scores = _scores()
     scores.loc[scores["study"] == "held_out", "level"] = "national"
-    labels = COMPARISONS["nobiases"][1]
-    out = comparison_rows(scores, "one-model", "no-slots", labels)
+    labels = COMPARISONS["nohierarchy"][1]
+    out = comparison_rows(scores, "one-model", "flat", labels)
     assert "Validation loss, national" in set(out["set"])
     assert not out["set"].str.startswith("Held-out").any()
-
-
-def _with_subsets() -> pd.DataFrame:
-    """Checkpoint scores with two bias subset runs beside no biases."""
-    rows = _scores()
-    plain = rows.loc[rows["run"] == "no-slots"]
-    return pd.concat(
-        [
-            rows,
-            plain.assign(run="same-only", checkpoint="same"),
-            plain.assign(run="parent-only", checkpoint="parent"),
-        ],
-        ignore_index=True,
-    )
-
-
-PAIRS = {
-    "nobiases": "no-slots",
-    "withinplace": "same-only",
-    "parentchild": "parent-only",
-}
-
-
-def test_the_attention_bias_setups_are_compared_together() -> None:
-    from paperpipe.evidence import compared, comparison_rows
-
-    others, labels = compared("nobiases", PAIRS)
-    assert others == ["no-slots", "same-only", "parent-only"]
-    assert labels == (
-        "Fine-tuned",
-        "No attention biases",
-        "Within place only",
-        "Parent and child only",
-    )
-    out = comparison_rows(_with_subsets(), "one-model", others, labels)
-    assert set(out["run"]) == set(labels)
-    # The subsets join the no-biases comparison only.
-    assert compared("nodelays", PAIRS | {"nodelays": "nodelays"})[0] == [
-        "nodelays"
-    ]
-
-
-def test_the_bias_summary_has_a_row_per_setup_scored() -> None:
-    from paperpipe.evidence import compared, slots_summary
-
-    others, labels = compared("nobiases", PAIRS)
-    out = slots_summary(_with_subsets(), "one-model", others, labels)
-    assert list(out["Run"]) == ["Zero-shot", *labels]
-    # A setup not yet scored has no row.
-    out = slots_summary(_scores(), "one-model", others, labels)
-    assert list(out["Run"]) == [
-        "Zero-shot",
-        "Fine-tuned",
-        "No attention biases",
-    ]
-
-
-def test_the_bias_setups_share_the_slots_figure_and_table(tmp_path) -> None:
-    rows = tmp_path / "scores.csv"
-    _with_subsets().to_csv(rows, index=False)
-    paths = dict.fromkeys(EVIDENCE) | {"checkpoint_scores": rows}
-    numbers = write_evidence(
-        paths,
-        tmp_path / "si",
-        tmp_path / "fig",
-        tmp_path / "e.yml",
-        run="one-model",
-        comparisons=PAIRS,
-    )
-    summary = (tmp_path / "si" / "slots-summary.md").read_text()
-    assert "Within place only" in summary
-    assert "Parent and child only" in summary
-    assert not (tmp_path / "fig" / "compare-withinplace.png").exists()
-    from paperpipe.evidence import COMPARISONS
-
-    assert COMPARISONS["nobiases"][0] not in numbers["evidence"]["waiting"]

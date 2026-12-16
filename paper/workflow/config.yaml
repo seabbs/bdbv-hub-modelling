@@ -48,13 +48,10 @@ live_run: finetuned
 # The fine-tuning comparisons (`paperpipe.evidence.COMPARISONS`): each
 # compares the live run with the workflow run named here (the workflow
 # config's `runs`), from `evidence.checkpoint_scores`. A comparison waits
-# until its run has a scored checkpoint. The attention bias subsets
-# (`evidence.BIAS_SUBSETS`) join the no-biases comparison.
+# until its run has a scored checkpoint. `nohierarchy` is the ablation
+# with one group per place and no attention between places.
 comparisons:
-  nobiases: nobiases
-  withinplace: withinplace
-  parentchild: parentchild
-  nodelays: nodelays
+  nohierarchy: nohierarchy
 # Further runs with an SI progress figure but no comparison. `realdata`
 # (`foundation_real`) trains on the German development half, so it is
 # quoted from its held-out scores alone (rule real_finetune).
@@ -260,10 +257,10 @@ evidence:
   compare_daily:
     file: $ROOT/runs/compare-daily.csv
   # The realised shares of each combination of block layout and options
-  # (rule block_combinations). From the no-biases run, which cuts the
+  # (rule block_combinations). From the no-hierarchy run, which cuts the
   # same blocks as the fine-tuned model's run.
   block_combinations:
-    file: $ROOT/runs/nobiases/train/block-combinations.csv
+    file: $ROOT/runs/nohierarchy/train/block-combinations.csv
 
 # Data the development runs use.
 development:
