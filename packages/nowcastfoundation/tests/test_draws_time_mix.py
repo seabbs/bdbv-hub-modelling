@@ -9,11 +9,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import jax
 import numpy as np
 import pytest
+from numpyro import handlers
 from scipy import stats
 
+from nowcastfoundation.simulator import batch as sb
 from nowcastfoundation.simulator import draws
+from nowcastrenewal.reporting import simulate as reporting
 
 GRID_FILE = (
     Path(__file__).parents[3]
@@ -52,18 +56,37 @@ def test_withdrawn_share_prior_reaches_sustained_rates(grid) -> None:
 
 
 def test_withdrawal_segments_are_drawn_per_simulation(grid) -> None:
+    # The revisions' builder samples each stratum's withdrawn share and the
+    # segment it is withdrawn over, as the model does.
     rng = np.random.default_rng(2)
     seen = []
-    for s in range(200):
+    for s in range(50):
         design = draws.draw_design(grid, np.random.default_rng(s), weeks=20)
         if design["withdrawals"] != "some":
             continue
-        v = draws.draw_values(grid, design, rng)
+        structure = draws.draw_structure(grid, design, rng)
+        strata = sb._strata(design)
+        frame = reporting.reporting_frame(
+            structure,
+            7 * (20 + 4),
+            [x["place"] for x in strata],
+            [x["age"] for x in strata],
+        )
+        with jax.enable_x64(True), handlers.seed(rng_seed=s):
+            revisions = reporting.report_revisions(
+                "revisions",
+                structure,
+                grid=grid,
+                design=design,
+                frame=frame,
+                reports=None,
+            )
+        v = revisions.values
         n_s = int(design["n_places"]) * int(design["n_ages"])
         for k in ("withdraw_share", "withdraw_at", "withdraw_span"):
             assert len(np.atleast_1d(v[k])) == n_s
         seen.append(float(np.atleast_1d(v["withdraw_span"])[0]))
-    assert len(seen) > 50
+    assert len(seen) > 15
     assert all(0 <= x <= 1 for x in seen)
 
 

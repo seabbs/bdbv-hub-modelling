@@ -57,7 +57,7 @@ class StratifiedInfections(BaseLatentInfectionProcess):
     age : array_like
         Each stratum's age group.
     mixing_rv : RandomVariable, optional
-        The kernel and its daily share (`mixing.PlaceMixing`).
+        The kernel and its daily share (a `mixing.Mixing`).
     imports_rv : RandomVariable, optional
         Imports by day and stratum, sampled with `n` and `unit`
         (`imports.Imports`).

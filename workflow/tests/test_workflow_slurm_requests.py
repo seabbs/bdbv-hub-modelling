@@ -127,6 +127,7 @@ def test_the_doctor_holds_the_partitions_to_the_measured_requests():
     failed = [c for c in checks if c.status == doctor.FAIL]
     assert sorted(c.name for c in failed) == [
         "train_real size",
+        "train_run size",
         "train_segment size",
     ]
 
@@ -183,14 +184,14 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
     )
     assert out.returncode == 0, out.stderr + out.stdout
     asked: dict[str, set[int]] = {}
-    for block in re.split(r"\n *rule ", out.stdout)[1:]:
+    for block in re.split(r"\n *(?:rule|checkpoint) ", out.stdout)[1:]:
         rule = block.split(":", 1)[0]
         res = re.search(r"resources: (.*)", block)
         mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None
         if mem:
             asked.setdefault(rule, set()).add(int(mem[1]))
-    assert asked["train_segment"] == {
-        memory.cluster_mb("train_segment", threads["train_segment"])
+    assert asked["train_run"] == {
+        memory.cluster_mb("train_run", threads["train_run"])
     }
     assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
     for rule, got in asked.items():

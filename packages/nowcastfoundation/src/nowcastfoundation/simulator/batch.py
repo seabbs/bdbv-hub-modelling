@@ -1,9 +1,12 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
 """Simulate a batch of outbreaks from the grid config.
 
-Each simulation draws its design and values (`draws`), then runs as one
-numpyro model from the shared PyRenew components, its latent infections to
-its reported counts (`nowcastrenewal.simulation.outbreak`).
+Each simulation draws its design and design-time structure with numpy
+(`draws`), then runs as one numpyro model built from pyrenew components,
+its latent infections to its reported counts
+(`nowcastrenewal.simulation.outbreak`), in which every continuous
+parameter is a numpyro site. Its settings row records the design, the
+structure and every parameter as sampled.
 A draw that errors or reports no cases is drawn
 again, up to `tries` times, then from a new design, up to `designs`, so the
 batch always holds `n` simulations.
@@ -36,7 +39,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from .draws import draw_design, draw_values, generator, read_grid
+from .draws import draw_design, draw_structure, generator, read_grid
 
 __all__ = [
     "COUNTS",
@@ -135,7 +138,7 @@ class _Batch:
         failures: list[dict[str, Any]] = []
         for t in range(1, int(self.grid["tries"]) + 1):
             key = (*keys, VALUES, t)
-            v = draw_values(self.grid, design, generator(self.seed, *key))
+            v = draw_structure(self.grid, design, generator(self.seed, *key))
             res = yield _Job(sim_id, design, v, key)
             reason = res.error or self.redraw_reason(res.cases)
             if reason is None:
@@ -166,7 +169,7 @@ class _Batch:
             labels = age_ids
         else:
             labels = place_ids
-        shared = draw_values(
+        shared = draw_structure(
             self.grid, design, generator(self.seed, *keys, SHARED)
         )
         quiet = set(shared["quiet_places"])
@@ -294,10 +297,18 @@ def _text(e: Any) -> str:
 def flat(x: Mapping[str, Any]) -> dict[str, Any]:
     """Flatten values for a settings row.
 
-    A one-element vector is its element, others are joined by ";".
+    A one-element vector is its element, others are joined by ";". The
+    structure's nested draws (a pattern's signs and steps, a weekday
+    pattern's parts) are left out: the settings record the values built
+    from them.
     """
     out: dict[str, Any] = {}
     for k, e in x.items():
+        if isinstance(e, Mapping) or (
+            isinstance(e, list | tuple)
+            and any(isinstance(i, Mapping) for i in e)
+        ):
+            continue
         if isinstance(e, list | tuple | np.ndarray):
             items = list(e)
             out[k] = (
@@ -330,7 +341,9 @@ def _strata(design: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def _n_days(values: Mapping[str, Any]) -> int:
     """Return the reporting frame's days: series, longest delay, horizon."""
-    return 7 * (int(values["weeks"]) + int(values["max_delay"]) // 7 + 4)
+    from nowcastrenewal.simulation.outbreak import frame_days
+
+    return frame_days(int(values["weeks"]), int(values["max_delay"]))
 
 
 def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
@@ -349,12 +362,12 @@ def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
         try:
             latent, counts, added = outbreak.simulate_outbreak(
                 key,
-                _n_days(j.vals),
                 pd.DataFrame(_strata(j.design)),
                 j.design,
                 j.vals,
                 batch.draws,
                 kinds=tuple(grid["factors"]["trajectory"]),
+                grid=grid,
             )
         except Exception as e:  # any error is the draw's: drawn again
             msg = (
@@ -371,6 +384,7 @@ def _run_joint(batch: _Batch, jobs: Sequence[_Job]) -> list[_Outcome]:
         ]
         values = {
             **j.vals,
+            **latent.settings,
             "stratum_population": latent.stratum_population.tolist(),
             "attack": latent.attack,
             **added,
@@ -446,7 +460,10 @@ def simulate_batch(
             except StopIteration as stop:
                 done[i] = stop.value
                 del pending[i]
+    from nowcastrenewal.simulation.outbreak import SIMULATOR_VERSION
+
     stack = {
+        "simulator_version": SIMULATOR_VERSION,
         "nowcastrenewal_version": metadata.version("nowcastrenewal"),
         "python_version": platform.python_version(),
         **{

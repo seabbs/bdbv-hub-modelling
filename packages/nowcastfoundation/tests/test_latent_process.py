@@ -33,6 +33,34 @@ from nowcastrenewal.latent.simulate import (
     simulate_latent_batch,
 )
 from nowcastrenewal.latent.start import InitializeStrata
+from nowcastrenewal.simulation.outbreak import frame_days
+
+GRID = draws.read_grid(
+    ROOT
+    / "packages"
+    / "nowcastfoundation"
+    / "config"
+    / "finetune"
+    / "grid.yaml"
+)
+
+
+def _structure(design: dict[str, Any], rng: Any) -> dict[str, Any]:
+    """A design's structure with the generation time's parameters given.
+
+    The batch uses a `gt_mean` and `gt_cv` in the values as given, so the
+    generation time is known to the test.
+    """
+    return {
+        **draws.draw_structure(GRID, design, rng),
+        "gt_mean": draws.draw_setting(GRID, "gt_mean", rng),
+        "gt_cv": draws.draw_setting(GRID, "gt_cv", rng),
+    }
+
+
+def _n_days(values: dict[str, Any]) -> int:
+    """The frame's days at a 28-day longest delay (sampled in the model)."""
+    return frame_days(int(values["weeks"]), 28)
 
 
 def gt_pmf(mean: float, family: str, cv: float) -> np.ndarray:
@@ -234,27 +262,19 @@ def test_the_start_is_a_seed_grown_into_the_last_day_or_a_level(
 
 def _simulations() -> list[dict[str, Any]]:
     """Two runs of one established multi-stratum grid draw, and a short one."""
-    grid = draws.read_grid(
-        ROOT
-        / "packages"
-        / "nowcastfoundation"
-        / "config"
-        / "finetune"
-        / "grid.yaml"
-    )
     for i in range(500):
-        design = draws.draw_design(grid, draws.generator(77, i, 1), weeks=8)
+        design = draws.draw_design(GRID, draws.generator(77, i, 1), weeks=8)
         if (
             design["window"] == "established"
             and 2 <= int(design["n_places"]) * int(design["n_ages"]) <= 6
         ):
             break
-    values = draws.draw_values(grid, design, draws.generator(77, i, 2))
+    values = _structure(design, draws.generator(77, i, 2))
     sims = [
         {
             "id": f"s{k}",
             "key": k,
-            "n_days": sb._n_days(values),
+            "n_days": _n_days(values),
             "design": design,
             "values": values,
             "strata": sb._strata(design),
@@ -279,29 +299,21 @@ def test_seeds_and_import_pulses_make_no_one_day_spike(
     # A seed put on one day, or a pulse of imports on one day, entered the
     # renewal as a spike that fell straight back (the next day is the
     # seed or pulse times R times the generation time's first lag).
-    grid = draws.read_grid(
-        ROOT
-        / "packages"
-        / "nowcastfoundation"
-        / "config"
-        / "finetune"
-        / "grid.yaml"
-    )
     sims = []
     for i in range(2000):
-        design = draws.draw_design(grid, draws.generator(81, i, 1), weeks=12)
+        design = draws.draw_design(GRID, draws.generator(81, i, 1), weeks=12)
         if (design["window"], design["imports"]) != (window, imports):
             continue
         if design["strata_link"] != "linked":
             continue
-        values = draws.draw_values(grid, design, draws.generator(81, i, 2))
-        if imports == "pulses" and not np.size(values["import_at"]):
+        values = _structure(design, draws.generator(81, i, 2))
+        if imports == "pulses" and not values["import_pulses"]:
             continue
         sims.append(
             {
                 "id": f"s{i}",
                 "key": i,
-                "n_days": sb._n_days(values),
+                "n_days": _n_days(values),
                 "design": design,
                 "values": values,
                 "strata": sb._strata(design),
@@ -309,7 +321,7 @@ def test_seeds_and_import_pulses_make_no_one_day_spike(
         )
         if len(sims) == 6:
             break
-    long, values = simulate_latent_batch(sims, KINDS)
+    long, values = simulate_latent_batch(sims, KINDS, grid=GRID)
     # The only error allowed is a draw the batch draws again: an
     # established epidemic already above its population.
     errors = [v["error"] for v in values.values()]
@@ -325,7 +337,7 @@ def test_seeds_and_import_pulses_make_no_one_day_spike(
 
 def test_a_batch_runs_each_simulation_and_records_its_errors() -> None:
     sims = _simulations()
-    long, values = simulate_latent_batch(sims, KINDS)
+    long, values = simulate_latent_batch(sims, KINDS, grid=GRID)
     assert list(long.columns) == list(COLUMNS)
     assert set(long["id"]) == {"s0", "s1"}
     k = len(sims[0]["strata"])
@@ -354,12 +366,12 @@ def test_a_batch_runs_each_simulation_and_records_its_errors() -> None:
 def test_a_key_gives_the_same_run_and_another_key_another() -> None:
     sims = _simulations()[:2]
     sims[1]["key"] = 0
-    long, _ = simulate_latent_batch(sims, KINDS)
+    long, _ = simulate_latent_batch(sims, KINDS, grid=GRID)
     a = long[long["id"] == "s0"]["onsets"].to_numpy()
     b = long[long["id"] == "s1"]["onsets"].to_numpy()
     np.testing.assert_array_equal(a, b)
     sims[1]["key"] = 5
-    long, _ = simulate_latent_batch(sims, KINDS)
+    long, _ = simulate_latent_batch(sims, KINDS, grid=GRID)
     b = long[long["id"] == "s1"]["onsets"].to_numpy()
     assert not np.allclose(a, b)
 
@@ -367,13 +379,14 @@ def test_a_key_gives_the_same_run_and_another_key_another() -> None:
 def test_any_error_in_one_simulation_is_recorded_and_the_batch_goes_on() -> (
     None
 ):
-    # The batch redraws a simulation on any error.
+    # The batch redraws a simulation on any error: here a structure
+    # without its R path's kind.
     sims = _simulations()[:2]
     broken = sims[1]
     broken["values"] = {
-        k: v for k, v in broken["values"].items() if k != "coupling"
+        k: v for k, v in broken["values"].items() if k != "path"
     }
-    long, values = simulate_latent_batch(sims, KINDS)
+    long, values = simulate_latent_batch(sims, KINDS, grid=GRID)
     assert values["s1"]["error"].startswith("KeyError")
     assert values["s0"]["error"] is None
     assert set(long["id"]) == {"s0"}
@@ -385,14 +398,16 @@ def test_a_single_draw_of_a_vector_value_may_be_a_scalar() -> None:
         k: (v[0] if isinstance(v, list) and len(v) == 1 else v)
         for k, v in sim["values"].items()
     }
-    long, out = simulate_latent_batch([sim], KINDS)
+    long, out = simulate_latent_batch([sim], KINDS, grid=GRID)
     assert out["s0"]["error"] is None
     assert np.isfinite(long["onsets"]).all()
 
 
 def test_exponential_depletion_runs_and_stays_within_the_population() -> None:
     sims = _simulations()[:1]
-    long, out = simulate_latent_batch(sims, KINDS, depletion="exponential")
+    long, out = simulate_latent_batch(
+        sims, KINDS, depletion="exponential", grid=GRID
+    )
     assert out["s0"]["error"] is None
     s = long[(long["id"] == "s0") & (long["group"] > 0)]
     total = s.groupby("group")["infections"].sum().to_numpy()
@@ -401,7 +416,7 @@ def test_exponential_depletion_runs_and_stays_within_the_population() -> None:
 
 def test_an_unknown_depletion_is_refused() -> None:
     _, out = simulate_latent_batch(
-        _simulations()[:1], KINDS, depletion="quadratic"
+        _simulations()[:1], KINDS, depletion="quadratic", grid=GRID
     )
     assert "depletion" in out["s0"]["error"]
 

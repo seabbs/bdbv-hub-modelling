@@ -434,6 +434,7 @@ def chunk_mask(
 
 def _kernel_mask_function() -> Any:
     """Return `kernel_mask`'s autograd function, made once."""
+    import numpy as np
     import torch
 
     if "kernel_mask" in _FUNCTIONS:
@@ -452,7 +453,7 @@ def _kernel_mask_function() -> Any:
         def forward(
             ctx: Any, allowed: Any, on: Any, off: Any, dtype: Any
         ) -> Any:
-            shape = torch.broadcast_shapes(allowed.shape, on.shape, off.shape)
+            shape = np.broadcast_shapes(allowed.shape, on.shape, off.shape)
             width = -(-shape[-1] // MASK_ALIGN) * MASK_ALIGN
             out = torch.empty(
                 (*shape[:-1], width), dtype=dtype, device=allowed.device

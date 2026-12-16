@@ -4,7 +4,8 @@ r"""A simulated outbreak's latent side, assembled from the components.
 `simulate_latent` builds the outbreak's PyRenew components from a
 simulation's design and values (layers 1 and 2 of the grid) and samples
 them: strata weights, R by stratum (`rt.PlaceRt`), the start
-(`start.InitializeStrata`), mixing, imports, the renewal
+(`start.InitializeStrata`), mixing (the level the design draws, from
+`mixing.MIXING`), imports, the renewal
 (`infections.StratifiedInfections`) and the expected reference events
 (`components.reference.ReferenceEvents`). It is a numpyro model: run it under
 `numpyro.handlers.seed` for a draw, or `numpyro.handlers.substitute` to
@@ -14,8 +15,8 @@ replay given draws. `simulate_latent_batch` runs a batch, one key each.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Final
 
 import jax
 import numpy as np
@@ -27,18 +28,34 @@ from pyrenew.deterministic import DeterministicPMF, DeterministicVariable
 from pyrenew.latent import InfectionInitializationProcess
 from pyrenew.math import get_asymptotic_growth_rate
 
+from ..components.parameters import Parameters
 from ..components.pmfs import Delay, delay_pmf, generation_time_pmf
 from ..components.reference import ReferenceEvents, varying_delayed_events
+from ..components.registry import Fixed, ModelParts, ModelPartsBuilder
 from ..components.renewal import DEPLETIONS, Shifts, Variants
-from ..components.temporal import own_pattern, pattern, shared_pattern
-from .imports import Imports
+from ..components.temporal import (
+    SmoothKnots,
+    own_pattern,
+    pattern,
+    shared_pattern,
+)
+from .imports import IMPORTS
 from .infections import StratifiedInfections
-from .mixing import PlaceMixing
+from .mixing import MIXING
+from .parameters import (
+    ascertainment_parameters,
+    generation_time_parameters,
+    incubation_parameters,
+    span_weeks,
+    strata_parameters,
+)
 from .rt import KINDS, PlaceRt, RtPath, vector
 from .start import InitializeStrata
 
 __all__ = [
     "COLUMNS",
+    "LATENT",
+    "LATENT_SLOTS",
     "Latent",
     "round_up",
     "simulate_latent",
@@ -77,6 +94,10 @@ class Latent:
         Infections over the population of the strata with cases.
     n_gt : int
         Days in the generation time's span.
+    settings : dict
+        The simulation's structure and its parameters, as sampled, under
+        the settings' names: the latent side's from `simulate_latent`,
+        the whole simulation's from `simulation.outbreak.simulate_outbreak`.
     """
 
     onsets: np.ndarray
@@ -87,6 +108,7 @@ class Latent:
     stratum_population: np.ndarray
     attack: float
     n_gt: int
+    settings: dict[str, Any] = field(default_factory=dict)
 
 
 def simulate_latent(
@@ -100,6 +122,9 @@ def simulate_latent(
     depletion: str = "linear",
     days: int | None = None,
     lag_bucket: int = 1,
+    parts: ModelParts | None = None,
+    *,
+    grid: Mapping[str, Any],
 ) -> Latent:
     """Sample a simulation's latent run (a numpyro model).
 
@@ -141,6 +166,11 @@ def simulate_latent(
         to a multiple of this many days, and the generation time's span
         with days before it that have no infections. The run cropped to
         the span is the same.
+    parts : ModelParts, optional
+        The parts, by slot (`LATENT_SLOTS`); `LATENT` if None.
+    grid : Mapping
+        The grid, whose distributions the parts sample their parameters
+        from (`components.parameters`).
 
     Returns
     -------
@@ -154,6 +184,8 @@ def simulate_latent(
         than `n`, an established epidemic is larger than its population,
         or `depletion` is unknown.
     """
+    sim = LATENT if parts is None else parts
+    sim.require(LATENT_SLOTS)
     if depletion not in DEPLETIONS:
         raise ValueError(f"depletion must be one of {tuple(DEPLETIONS)}")
     if n < 1:
@@ -161,7 +193,9 @@ def simulate_latent(
     days = n if days is None else int(days)
     if days < n:
         raise ValueError("days must be at least n")
-    v = values
+    v = dict(values)
+    for slot in ("strata", "incubation", "ascertainment"):
+        v.update(sim.component(slot, design, slot, v, grid=grid, design=design))
     n_places, n_ages = int(design["n_places"]), int(design["n_ages"])
     place_ids = [f"P{i:02d}" for i in range(1, n_places + 1)]
     age_ids = [f"A{i}" for i in range(1, n_ages + 1)]
@@ -193,7 +227,11 @@ def simulate_latent(
     extra = round_up(n_gt, lag_bucket) - n_gt
     early = design["window"] == "early"
     unit = (v["seed"] if early else v["level"]) * rel
-    path = RtPath.from_values(v["path"], v)
+    rt = sim.component(
+        "rt", design, "rt", v, grid=grid, design=design, kinds=kinds, horizon=n
+    )
+    v.update(rt.values)
+    path = rt.path
     # An outbreak that starts in the series grows into day 1 at the
     # growth of its R path's first day, so the renewal carries it on.
     growth = (
@@ -201,10 +239,16 @@ def simulate_latent(
         if early
         else 1.0
     )
-    start = InfectionInitializationProcess(
+    start = sim.component(
         "start",
-        DeterministicVariable("start_unit", np.where(on, unit, 0.0)),
-        InitializeStrata(n_gt + extra, early, active=n_gt, growth=growth),
+        design,
+        "start",
+        v,
+        unit=np.where(on, unit, 0.0),
+        n_init=n_gt + extra,
+        early=early,
+        active=n_gt,
+        growth=growth,
     )
     # An established epidemic ran at its level before the span too: its
     # onsets take that history, about the level over the mean incubation.
@@ -219,69 +263,42 @@ def simulate_latent(
     places = sorted(strata["place"].unique())
     place = strata["place"].map(places.index).to_numpy()
     age = strata["age"].to_numpy()
-    process = StratifiedInfections(
-        name="latent",
-        gen_int_rv=DeterministicPMF("gt", np.pad(gt, (0, extra))),
-        start_rv=start,
-        log_rt_rv=PlaceRt(
-            "rt",
-            path=path,
-            relation=design["place_rt"],
-            kinds=kinds,
-            values=v,
-            noise_scale=float(v["gt_mean"]),
-            place_sd=float(v.get("place_sd") or 0.0),
-            place_rho=float(v.get("place_rho") or 0.0),
-            place_region=_vector(v, "place_region").astype(int).tolist(),
-            place_lags=_vector(v, "place_lags").astype(int).tolist(),
-            change=rt_change(design, v, n),
-            coupling=float(v["coupling"]),
-            horizon=n,
-        ),
+    mixing = sim.component(
+        "mixing",
+        design,
+        "mixing",
+        v,
+        grid=grid,
+        quiet=[int(q) - 1 for q in quiet],
+        horizon=n,
+    )
+    imports = sim.component(
+        "imports",
+        design,
+        "imports",
+        v,
+        grid=grid,
+        spread=gt,
+        late=late,
+        horizon=n,
+    )
+    process = sim.component(
+        "renewal",
+        design,
+        "latent",
+        v,
+        grid=grid,
+        gen_int=np.pad(gt, (0, extra)),
+        start=start,
+        rt=rt,
         population=population,
         place=place,
         age=age,
-        mixing_rv=PlaceMixing(
-            "mixing",
-            kind=design["mixing"],
-            share=float(v.get("mixing_eps") or 0.0),
-            order=[int(i) - 1 for i in _vector(v, "mixing_order")],
-            xy=_xy(v),
-            distance_range=v.get("mixing_range"),
-            quiet=[int(q) - 1 for q in quiet],
-            switch=str(v.get("mixing_switch") or "on"),
-            switch_at=float(v.get("mixing_switch_at") or 0.0),
-            switch_days=float(v.get("mixing_switch_days") or 1.0),
-            horizon=n,
-        ),
-        imports_rv=Imports(
-            "imports",
-            kind=design["imports"],
-            rate=float(v.get("import_rate") or 0.0),
-            pulse_at=_vector(v, "import_at"),
-            pulse_size=float(v.get("import_size") or 0.0),
-            spread=gt,
-            late=late,
-            late_at=float(v.get("late_at") or 0.0),
-            late_days=int(v.get("late_days") or 1),
-            trickle=float(v["trickle"]),
-            horizon=n,
-        ),
+        mixing=mixing,
+        imports=imports,
         unit=unit,
-        shifts=Shifts(
-            at=_vector(v, "shift_at") * n,
-            size=_vector(v, "shift_size"),
-            days=_vector(v, "shift_days"),
-            reactive=_vector(v, "shift_reactive"),
-            up=_vector(v, "shift_up"),
-        ),
-        variants=Variants(
-            at=_vector(v, "variant_at") * n,
-            escape=_vector(v, "variant_escape"),
-            multiplier=_vector(v, "variant_r"),
-            days=_vector(v, "variant_days"),
-        ),
         depletion=DEPLETIONS[depletion],
+        horizon=n,
     )
     with handlers.trace() as tr:
         sample = process(n_days_post_init=days)
@@ -291,21 +308,16 @@ def simulate_latent(
     # The drawn infection-to-reference family and CV; a design that does
     # not draw them takes a gamma with `incubation_cv`.
     family = design.get("incubation_family", "gamma")
-    cv = float(values.get("incubation_cv", incubation_cv))
-    incubation = [
-        delay_pmf(Delay.from_mean_cv(family, m, cv))
-        for m in _vector(v, "incubation_mean")[group]
-    ]
-    width = round_up(max(len(p) for p in incubation), lag_bucket)
-    events = ReferenceEvents(
+    cv = float(v.get("incubation_cv", incubation_cv))
+    events = sim.component(
         "reference",
-        delay_rvs=[
-            DeterministicPMF(f"incubation_{j}", np.pad(p, (0, width - len(p))))
-            for j, p in enumerate(incubation)
-        ],
-        ascertainment_rv=DeterministicVariable(
-            "ascertainment", _vector(v, "ascertainment")[group]
-        ),
+        design,
+        "reference",
+        v,
+        family=family,
+        cv=cv,
+        group=group,
+        lag_bucket=lag_bucket,
     )
     # An established or endemic stratum ran at its level before the span
     # too, the span's padding included; an outbreak that starts in it had
@@ -330,7 +342,7 @@ def simulate_latent(
                 history[:, j], pmfs, before=b
             )
     keep = slice(extra, extra + n_gt + n)
-    return _latent(
+    latent = _latent(
         infections[keep],
         onsets[keep],
         r,
@@ -339,6 +351,8 @@ def simulate_latent(
         active,
         n_gt,
     )
+    latent.settings = v
+    return latent
 
 
 def rt_change(
@@ -443,14 +457,6 @@ def round_up(n: int, bucket: int) -> int:
     return -(-int(n) // bucket) * bucket
 
 
-def _xy(v: Mapping[str, Any]) -> np.ndarray | None:
-    x, y = _vector(v, "mixing_x"), _vector(v, "mixing_y")
-    if not len(x):
-        return None
-    m = min(len(x), len(y))
-    return np.stack([x[:m], y[:m]], axis=1)
-
-
 def _latent(
     infections: np.ndarray,
     onsets: np.ndarray,
@@ -512,6 +518,8 @@ def simulate_latent_batch(
     kinds: Sequence[str] = KINDS,
     incubation_cv: float = 0.5,
     depletion: str = "linear",
+    *,
+    grid: Mapping[str, Any],
 ) -> tuple[pd.DataFrame, dict[str, dict[str, Any]]]:
     """Run the latent side of a batch of simulations.
 
@@ -519,7 +527,9 @@ def simulate_latent_batch(
     ----------
     simulations : sequence of mapping
         Each with `id`, `key` (an integer, the run's JAX key), `n_days`,
-        `design`, `values` and `strata` (records with `place`, `age` and
+        `design`, `values` (its design-time structure, and any parameters
+        to use as given: a `gt_mean` and `gt_cv` there are used, else
+        they are sampled) and `strata` (records with `place`, `age` and
         `.group`).
     kinds : sequence of str
         The path kinds an independent place draws from.
@@ -527,6 +537,9 @@ def simulate_latent_batch(
         The infection-to-reference delay's coefficient of variation.
     depletion : str
         `"linear"` or `"exponential"`.
+    grid : Mapping
+        The grid, whose distributions the parts sample their parameters
+        from.
 
     Returns
     -------
@@ -541,25 +554,46 @@ def simulate_latent_batch(
     for sim in simulations:
         sim_id = str(sim["id"])
         design, values = sim["design"], sim["values"]
-        try:
+
+        def run(
+            design: Mapping[str, Any] = design,
+            values: Mapping[str, Any] = values,
+            sim: Mapping[str, Any] = sim,
+        ) -> tuple[Latent, np.ndarray]:
+            v = dict(values)
+            if "gt_mean" not in v:
+                v.update(
+                    LATENT.component(
+                        "generation_time",
+                        design,
+                        "generation_time",
+                        v,
+                        grid=grid,
+                    )
+                )
             gt = generation_time_pmf(
                 Delay.from_mean_cv(
-                    design["gt_family"], values["gt_mean"], values["gt_cv"]
+                    design["gt_family"], v["gt_mean"], v["gt_cv"]
                 )
             )
+            latent = simulate_latent(
+                int(sim["n_days"]) - len(gt),
+                gt,
+                pd.DataFrame(sim["strata"]),
+                design,
+                v,
+                kinds,
+                incubation_cv,
+                depletion,
+                grid=grid,
+            )
+            return latent, gt
+
+        try:
             with jax.enable_x64(True):
-                latent = handlers.seed(
-                    simulate_latent, jax.random.key(int(sim["key"]))
-                )(
-                    int(sim["n_days"]) - len(gt),
-                    gt,
-                    pd.DataFrame(sim["strata"]),
-                    design,
-                    values,
-                    kinds,
-                    incubation_cv,
-                    depletion,
-                )
+                latent, gt = handlers.seed(
+                    run, jax.random.key(int(sim["key"]))
+                )()
         except Exception as e:
             out[sim_id] = {
                 "n_gt": None,
@@ -585,3 +619,230 @@ def simulate_latent_batch(
         else pd.DataFrame(columns=list(COLUMNS))
     )
     return long, out
+
+
+def start_process(
+    name: str,
+    values: Mapping[str, Any],  # noqa: ARG001 - it reads none
+    *,
+    unit: np.ndarray,
+    n_init: int,
+    early: bool,
+    active: int,
+    growth: float,
+) -> InfectionInitializationProcess:
+    """Build the start: each stratum's infections over the span."""
+    return InfectionInitializationProcess(
+        name,
+        DeterministicVariable("start_unit", unit),
+        InitializeStrata(n_init, early, active=active, growth=growth),
+    )
+
+
+def place_rt(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    grid: Mapping[str, Any],
+    design: Mapping[str, Any],
+    kinds: Sequence[str],
+    horizon: int,
+) -> PlaceRt:
+    """Build each stratum's log R, sampling its parameters.
+
+    The R path's shape settings (`amplitude`, or a controlled path's
+    `control_r`; `flat`, `peak`, `period` at least the grid's floor,
+    `phase`, `wave_scale` for each drawn wave, `flip_days`,
+    `control_days`), R's own pattern (`rt_trend` from `r_drift`, the
+    smooth knots `rt_smooth` from `components.temporal.SmoothKnots`,
+    `rt_smooth_phase`) and the places' deviations (`place_sd`,
+    `place_rho`, `coupling`), all pyrenew `DistributionalVariable`s from
+    grid.yaml. Every shape's settings are sampled, as an independent
+    place draws its own shape.
+    """
+    p = Parameters(grid)
+    v: dict[str, Any] = dict(values)
+    raw = p("amplitude", site="amplitude_raw")
+    v["control_r"] = p("control_r")
+    controlled = v["path"] == "controlled"
+    v["amplitude"] = p.record(
+        "amplitude", float(np.log(v["control_r"])) if controlled else raw
+    )
+    v["flat"] = p("flat")
+    v["peak"] = p("peak")
+    floor = float(grid["floors"]["period_days"])
+    v["period"] = p.record(
+        "period", float(max(floor, p("period", site="period_raw")))
+    )
+    v["phase"] = p("phase")
+    v["wave_scale"] = p("wave_scale", int(v["waves"]) + 1).tolist()
+    v["flip_days"] = p("flip_days")
+    v["control_days"] = p("control_days")
+    rt = set(str(design["rt_change"]).split("+"))
+    v["rt_trend"] = p.record(
+        "rt_trend", float(np.log(p("r_drift"))) if "trend" in rt else 0.0
+    )
+    span = span_weeks(grid, int(v["weeks"]))
+    v["rt_smooth"] = (
+        p.sample(
+            SmoothKnots.from_grid(
+                "rt_smooth", v, grid=grid, sd_setting="rt_smooth_sd", n=span + 1
+            )
+        ).tolist()
+        if "smooth" in rt
+        else []
+    )
+    v["rt_smooth_phase"] = p("knot_phase", site="rt_smooth_phase")
+    v["place_sd"] = p("place_sd")
+    v["place_rho"] = p("place_rho")
+    v["coupling"] = p("coupling")
+    return PlaceRt(
+        name,
+        path=RtPath.from_values(v["path"], v),
+        relation=design["place_rt"],
+        kinds=kinds,
+        values=v,
+        noise_scale=float(v["gt_mean"]),
+        place_sd=float(v["place_sd"]),
+        place_rho=float(v["place_rho"]),
+        place_region=_vector(v, "place_region").astype(int).tolist(),
+        place_lags=_vector(v, "place_lags").astype(int).tolist(),
+        change=rt_change(design, v, horizon),
+        coupling=float(v["coupling"]),
+        horizon=horizon,
+    )
+
+
+def stratified_renewal(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    grid: Mapping[str, Any],
+    gen_int: np.ndarray,
+    start: Any,
+    rt: Any,
+    population: np.ndarray,
+    place: np.ndarray,
+    age: np.ndarray,
+    mixing: Any,
+    imports: Any,
+    unit: np.ndarray,
+    depletion: Any,
+    horizon: int,
+) -> StratifiedInfections:
+    """Build the renewal, sampling its shifts in R and its variants.
+
+    Each shift's place, size and days (`shift_at`, `shift_size`,
+    `shift_days`; how many, and whether each reacts or rises, are drawn
+    at design time) and each variant's place, escape, R multiplier and
+    days (`variant_at`, `escape`, `variant_r`, `variant_days`, as many as
+    the drawn `n_variants`), from grid.yaml.
+    """
+    p = Parameters(grid)
+    v: dict[str, Any] = dict(values)
+    n_shifts = len(_vector(v, "shift_up"))
+    n_variants = int(v.get("n_variants") or 0)
+    v["shift_at"] = p("shift_at", n_shifts).tolist()
+    v["shift_size"] = p("shift_size", n_shifts).tolist()
+    v["shift_days"] = p("shift_days", n_shifts).tolist()
+    v["variant_at"] = p("variant_at", n_variants).tolist()
+    v["variant_escape"] = p(
+        "escape", n_variants, site="variant_escape"
+    ).tolist()
+    v["variant_r"] = p("variant_r", n_variants).tolist()
+    v["variant_days"] = p(
+        "shift_days", n_variants, site="variant_days"
+    ).tolist()
+    return StratifiedInfections(
+        name=name,
+        gen_int_rv=DeterministicPMF("gt", gen_int),
+        start_rv=start,
+        log_rt_rv=rt,
+        population=population,
+        place=place,
+        age=age,
+        mixing_rv=mixing,
+        imports_rv=imports,
+        unit=unit,
+        shifts=Shifts(
+            at=_vector(v, "shift_at") * horizon,
+            size=_vector(v, "shift_size"),
+            days=_vector(v, "shift_days"),
+            reactive=_vector(v, "shift_reactive"),
+            up=_vector(v, "shift_up"),
+        ),
+        variants=Variants(
+            at=_vector(v, "variant_at") * horizon,
+            escape=_vector(v, "variant_escape"),
+            multiplier=_vector(v, "variant_r"),
+            days=_vector(v, "variant_days"),
+        ),
+        depletion=depletion,
+    )
+
+
+def reference_events(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    family: str,
+    cv: float,
+    group: np.ndarray,
+    lag_bucket: int,
+) -> ReferenceEvents:
+    """Build the expected reference events: incubation and ascertainment.
+
+    Each stratum's infection-to-reference delay has its drawn mean and
+    `cv`; the pmfs are padded with zeros to a multiple of `lag_bucket`.
+    """
+    v = values
+    incubation = [
+        delay_pmf(Delay.from_mean_cv(family, m, cv))
+        for m in _vector(v, "incubation_mean")[group]
+    ]
+    width = round_up(max(len(p) for p in incubation), lag_bucket)
+    return ReferenceEvents(
+        name,
+        delay_rvs=[
+            DeterministicPMF(f"incubation_{j}", np.pad(p, (0, width - len(p))))
+            for j, p in enumerate(incubation)
+        ],
+        ascertainment_rv=DeterministicVariable(
+            "ascertainment", _vector(v, "ascertainment")[group]
+        ),
+    )
+
+
+LATENT_SLOTS: Final = (
+    "strata",
+    "incubation",
+    "ascertainment",
+    "rt",
+    "start",
+    "mixing",
+    "imports",
+    "renewal",
+    "reference",
+)
+"""The slots `simulate_latent` asks its simulator for."""
+
+LATENT: ModelParts = (
+    ModelPartsBuilder()
+    .add("generation_time", Fixed(generation_time_parameters))
+    .add("strata", Fixed(strata_parameters))
+    .add("incubation", Fixed(incubation_parameters))
+    .add("ascertainment", Fixed(ascertainment_parameters))
+    .add("rt", Fixed(place_rt))
+    .add("start", Fixed(start_process))
+    .add("mixing", MIXING)
+    .add("imports", IMPORTS)
+    .add("renewal", Fixed(stratified_renewal))
+    .add("reference", Fixed(reference_events))
+    .build(("generation_time", *LATENT_SLOTS))
+)
+"""The latent side's parts. The shared parameters come first, each a
+block of pyrenew `DistributionalVariable`s from grid.yaml
+(`latent.parameters`); then the parts, each sampling its own: the
+grid's `mixing` and `imports` levels choose theirs, the others are
+fixed. `generation_time` is the outbreak model's
+(`simulation.outbreak`), which gives `simulate_latent` its pmf."""

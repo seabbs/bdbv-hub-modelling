@@ -124,6 +124,7 @@ rule train_real:
         gpu_mem_mb=TRAINER_GPU_MB,
         side_cores=0,
         side_mem_mb=0,
+        **gpu_partition(1),
     params:
         gpu_plan=TRAINER_GPU_ENV + TRAINER_SPEED_ENV,
         train=lambda wc: train_dir(wc.run),

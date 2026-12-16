@@ -11,3 +11,9 @@ tasks:
     desc: Run nowcastfoundation's tests (the fast ones; `-- -m ""` for all)
     cmds:
       - uv run pytest -q packages/nowcastfoundation/tests {{.CLI_ARGS}}
+
+  sim-reference:
+    dir: ../..
+    desc: Check the simulator gives the same simulations as the branch's merge-base with main (SIM_REFERENCE=<ref> for another)
+    cmds:
+      - uv run pytest -q -m slow packages/nowcastfoundation/tests/test_simulator_reference.py {{.CLI_ARGS}}

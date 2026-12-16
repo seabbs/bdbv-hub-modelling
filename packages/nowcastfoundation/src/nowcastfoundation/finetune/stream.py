@@ -2476,6 +2476,25 @@ def keep_state(state: Path, where: Path) -> None:
     shutil.copytree(state, kept)
 
 
+STOP_MARGIN = 1.25
+"""How many times the slowest chunk's time a trainer with `--stop-by`
+leaves for the next chunk."""
+
+
+def stops_before(
+    stop_by: float | None,
+    now: float,
+    chunk_s: float,
+    margin: float = STOP_MARGIN,
+) -> bool:
+    """Return whether the trainer stops before the next chunk.
+
+    True when another chunk, at `margin` times `chunk_s`, the slowest
+    chunk's time, would end past `stop_by`; never without a `stop_by`.
+    """
+    return stop_by is not None and now + margin * chunk_s > stop_by
+
+
 TIMINGS = "timings"
 """The folder of each segment's chunk timings (`write_timings`), beside
 the state."""
@@ -3040,6 +3059,14 @@ def build_parser() -> argparse.ArgumentParser:
     # the trainer's state beside it (`n<N>/state`), which the next
     # segment resumes from (workflow/rules/finetune.smk).
     parser.add_argument("--until", type=int)
+    # Keep the trainer's state with each prefix it saves (`n<N>/state`),
+    # as a segment keeps it with its own, so one process can train many
+    # prefixes and any of them can be resumed from.
+    parser.add_argument("--keep-states", action="store_true")
+    # Stop at the end of a chunk once the next, at the slowest chunk's
+    # time, would end past this time (seconds since the epoch): its state
+    # is saved, and a run started again resumes from it (`stops_before`).
+    parser.add_argument("--stop-by", type=float)
     # Evaluate in the trainer (local) or leave step 0's adapter and the
     # checkpoints for finetune.evaluate to score elsewhere (offload;
     # rules/evaluate.smk).
@@ -3724,7 +3751,10 @@ def _main(root: Path | None = None) -> None:
         out,
         sync=torch.cuda.synchronize if str(device).startswith("cuda") else None,
     )
+    # The slowest chunk's time, and whether the run stops for `--stop-by`.
+    slowest, stopped = 0.0, False
     while done < stop:
+        began = time.time()
         hi = min(done + CHUNK, args.outbreaks)
         # A chunk resumed part way carries on its saved time.
         split = open_chunk(timings, f"{done + 1}-{hi}", position, time.time())
@@ -4037,12 +4067,19 @@ def _main(root: Path | None = None) -> None:
         )
         close_chunk(timings, split, len(plan), time.time())
         snapshot()
+        if args.keep_states and done in prefixes:
+            keep_state(state_dir, out / f"n{done}")
         report(stage="training", step=step, outbreaks=done, split=split)
+        slowest = max(slowest, time.time() - began)
+        if done < stop and stops_before(args.stop_by, time.time(), slowest):
+            stopped = True
+            break
     # The next chunk, cut ahead past this segment's end, is finished and
     # kept in the store, so the next segment loads it rather than cutting
-    # it again with the GPU idle.
+    # it again with the GPU idle. A run stopped for `--stop-by` keeps only
+    # the cuts already done.
     for ahead_ids, futures in ahead.items():
-        if ahead_ids not in saved_ahead:
+        if ahead_ids not in saved_ahead and not stopped:
             _join(
                 futures,
                 lambda i, n: report(
@@ -4052,6 +4089,10 @@ def _main(root: Path | None = None) -> None:
     save_done_ahead()
     drop_ahead()
     pool.shutdown(cancel_futures=True)
+    if stopped:
+        report(stage=f"stopped at {done} outbreaks", step=step, outbreaks=done)
+        log(f"stopped at {done} outbreaks (--stop-by): the state is saved")
+        return
     if done == args.outbreaks:
         # After the final checkpoint, nothing else trains: score each saved
         # checkpoint still without validation losses, newest first.

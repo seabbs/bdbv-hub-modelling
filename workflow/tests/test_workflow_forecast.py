@@ -117,9 +117,11 @@ def test_german_units_run_on_their_own_device():
         assert "gpu=GERMANY_FORECAST.gpu" in text, name
         assert "env=germany_env" in text, name
         assert "CHECKPOINT_FORECAST" not in text, name
-    # The BDBV check stays on the forecasting device: its blocks do not
-    # fit an 8 GB GPU.
-    assert "gpu=FORECAST.gpu" in _rule_text("ft_check_forecast_shard")
+    # The BDBV check stays on the forecasting device, its blocks too large
+    # for an 8 GB GPU (`check_forecast`), but on Slurm's A40s.
+    text = _rule_text("ft_check_forecast_shard")
+    assert "gpu=CHECK_FORECAST.gpu" in text
+    assert "env=check_env" in text
 
 
 EVALUATION_RULES = (
