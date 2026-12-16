@@ -37,6 +37,7 @@ rule evaluate_base_shard:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv",
             EVALUATION_MEMORY,
@@ -46,7 +47,6 @@ rule evaluate_base_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -119,6 +119,7 @@ rule evaluate_checkpoint_shard:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/evaluate_checkpoint_shard/n{{n}}-{{shard}}.tsv",
             EVALUATION_MEMORY,
@@ -128,7 +129,6 @@ rule evaluate_checkpoint_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -201,6 +201,7 @@ rule seven_day_check:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv",
             3072,
@@ -210,7 +211,6 @@ rule seven_day_check:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -247,6 +247,7 @@ rule validation_forecasts:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv",
             3072,
@@ -256,7 +257,6 @@ rule validation_forecasts:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -291,6 +291,7 @@ rule validation_forecasts_base:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts_base.tsv",
             3072,
@@ -300,7 +301,6 @@ rule validation_forecasts_base:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -394,6 +394,7 @@ rule validation_synthetic_base_shard:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             ZERO_SHOT_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -403,7 +404,6 @@ rule validation_synthetic_base_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
@@ -481,6 +481,7 @@ rule validation_synthetic_reference_shard:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             REFERENCE_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -490,7 +491,6 @@ rule validation_synthetic_reference_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
@@ -561,6 +561,7 @@ rule validation_synthetic_shard:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             VALIDATION_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -570,7 +571,6 @@ rule validation_synthetic_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:

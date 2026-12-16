@@ -115,6 +115,7 @@ rule train_real:
     # On a cluster, a trainer's measured peak (flowlib.memory.cluster_mb);
     # none claimed on one machine, which keeps the trainer's memory.
     resources:
+        **gpu_partition(1),
         mem_mb=cluster_mb("train_real"),
         gpu=1,
         # On Slurm, the run's GPUs less those kept for scoring
@@ -124,9 +125,8 @@ rule train_real:
         gpu_mem_mb=TRAINER_GPU_MB,
         side_cores=0,
         side_mem_mb=0,
-        **gpu_partition(1),
     params:
-        gpu_plan=TRAINER_GPU_ENV,
+        gpu_plan=TRAINER_GPU_ENV + TRAINER_SPEED_ENV,
         train=lambda wc: train_dir(wc.run),
         prev=lambda wc, input: (
             f"--prev {Path(input.get('prev')).parent}/state"

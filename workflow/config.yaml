@@ -86,11 +86,21 @@ finetune:
   draws: 1
   cuts: 48
   subset_seed: 1
+  # Peak learning rates at a batch of 256 series (finetune.chronos.
+  # REFERENCE_BATCH); a larger batch trains at these times the square
+  # root of its ratio to 256 (finetune.chronos.scaled_rate). The realised
+  # rates are in each checkpoint's settings and hash.
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
-  # Series a training step packs blocks up to; part of the recipe and
-  # the settings hash.
-  batch_size: 256
+  # Series a training step packs blocks up to. auto is the most a step
+  # holds on the training GPU with nothing recomputed, in multiples of
+  # 256 from 256 to 4,096 (finetune.chronos.auto_batch_size): 256 on an
+  # 8 GB RTX 2070, 1,536 on a 40 GB A100, 1,792 on an A40 and 3,328 on
+  # an 80 GB A100. A number fixes it. Runs on cards of
+  # different memory so train different recipes: the realised batch is
+  # in each checkpoint's settings and hash, and a run resumes only with
+  # the batch, rates, block limit and precision its state was saved with.
+  batch_size: auto
   # The model fine-tuned: chronos2, or a Chronos-3 size,
   # chronos3-<tiny|mini|small|base|large> (nowcastfoundation.backends.chronos3).
   # Chronos-2 adds nothing to the settings hash.
@@ -115,6 +125,13 @@ finetune:
   attention: auto
   attention_chunk: null
   attention_margin: 0.1
+  # Compile the training step (finetune.shapes): auto on a CUDA GPU
+  # alone, on or off. Compiled, each batch is padded to one of a few
+  # series counts and its context to a multiple of 128 steps, the padding
+  # masked and out of the loss, and the step draws other attention
+  # dropout masks, so the settings and the hash record it. TRAIN_COMPILE
+  # in the environment overrides it.
+  compile: "off"
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from

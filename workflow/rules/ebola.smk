@@ -10,9 +10,19 @@ rule ebola_reference:
         touch(f"{CACHE}/{EBOLA_UNIT}/reference.done"),
     log:
         f"{CACHE}/log/{EBOLA_UNIT}-reference.log",
+    benchmark:
+        f"{CACHE}/benchmarks/ebola_reference.tsv"
     priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its measured one
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/ebola_reference.tsv",
+            machine.DEFAULT_MB,
+            cluster=cluster_rule("ebola_reference"),
+        ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc, output: Path(output[0]).with_suffix(""),
@@ -31,9 +41,19 @@ rule ebola_reference_skill:
         f"{CACHE}/ebola-skill/reference.csv",
     log:
         f"{CACHE}/log/ebola-skill-reference.log",
+    benchmark:
+        f"{CACHE}/benchmarks/ebola_reference_skill.tsv"
     priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its measured one
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/ebola_reference_skill.tsv",
+            machine.DEFAULT_MB,
+            cluster=cluster_rule("ebola_reference_skill"),
+        ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
         folders=lambda wc: " ".join(ebola_reference_folders()),
@@ -63,11 +83,13 @@ rule ebola_run_forecast_shard:
         shard=r"\d+",
     priority: newest_first(EBOLA_PRIORITY)
     # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
-    group: SCORE_GROUP
+    group:
+        SCORE_GROUP
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
+        **gpu_partition(GERMANY_FORECAST.gpu),
         mem_mb=memory.from_benchmark(
             f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv",
             EBOLA_MEMORY,
@@ -77,7 +99,6 @@ rule ebola_run_forecast_shard:
         gpu=GERMANY_FORECAST.gpu,
         gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
         gpu_scorers=GERMANY_FORECAST.gpu_scorers,
-        **gpu_partition(GERMANY_FORECAST.gpu),
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,

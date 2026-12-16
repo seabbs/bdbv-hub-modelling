@@ -52,7 +52,8 @@ $defs:
       subset_seed: {type: integer}
       learning_rate: {type: number, exclusiveMinimum: 0}
       bias_lr: {type: number, exclusiveMinimum: 0}
-      batch_size: {$ref: "#/$defs/positive"}
+      batch_size:
+        oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
       checkpoint_above:
         oneOf: [{const: auto}, {$ref: "#/$defs/count"}]
       attention: {enum: [auto, flex, sdpa]}
@@ -60,6 +61,7 @@ $defs:
         oneOf: [{type: "null"}, {$ref: "#/$defs/positive"}]
       attention_margin: {type: number, minimum: 0, exclusiveMaximum: 1}
       precision: {enum: [fp32, fp16, bf16, auto]}
+      compile: {enum: [auto, "on", "off"]}
       block_limit:
         oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
       block_limit_cap: {$ref: "#/$defs/positive"}
