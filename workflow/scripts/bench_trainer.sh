@@ -27,7 +27,7 @@ set -euo pipefail
 SIMS=$(realpath "$1")
 OUT=$(realpath -m "$2")
 STEPS=${BENCH_STEPS:-150}
-OPTIONS=${OPTIONS:-auto reference nocache batch1024 batch4096 limit2000}
+OPTIONS=${OPTIONS:-auto reference nocache compiled batch1024 batch4096 limit2000}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$OUT/sims" "$OUT/store"
 
@@ -49,6 +49,7 @@ option() {
     auto) echo "" ;;
     reference) echo "-- --batch-size 256" ;;
     nocache) echo "TRAIN_EMPTY_CACHE_EVERY=0 --" ;;
+    compiled) echo "TRAIN_COMPILE=on --" ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
     limit2000) echo "-- --block-limit 2000" ;;
