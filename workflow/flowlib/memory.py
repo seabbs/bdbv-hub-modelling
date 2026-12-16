@@ -46,7 +46,7 @@ CLUSTER_PEAK_MB = {
     "train_segment": 14_800,
     "train_run": 14_800,
     "train_real": 14_800,
-    "simulate_batch": 5_400,
+    "simulate_batch": 8_000,
     "score_germany_shard": 6_000,
     "score_run_germany_shard": 6_000,
     "ebola_run_forecast_shard": 6_000,
@@ -59,13 +59,19 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
+    "ebola_reference": 6_500,
+    "ebola_reference_skill": 13_100,
 }
-"""Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts). A segment's
-trainer peaked at 14.8 GB with `PEAK_CUT_WORKERS` cutting workers (n100,
-73 minutes); the real-data trainer is taken as one. A simulation batch
-peaked at 2.7 to 5.4 GB; the scoring, validation-loss and synthetic
+"""Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts), or the
+least it ran in on the LSHTM cluster. A segment's trainer peaked at
+14.8 GB with `PEAK_CUT_WORKERS` cutting workers (n100, 73 minutes); the
+real-data trainer is taken as one. A simulation batch of the simulator's
+version 2 peaked at 7.7 GB, one of version 1 at up to 10 GB: 8 GB with
+the margin holds both. The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
-near 6 GB each."""
+peaked near 6 GB each. The Ebola reference unit ran in 8 GB, its peak
+taken as 6.5 GB so it asks for those 8 GB; its skill table was killed in
+8 GB, so it asks for twice that, as a retry would."""
 
 PEAK_CUT_WORKERS = 3
 """The cutting workers beside the trainer when it was measured."""
