@@ -54,26 +54,33 @@ def tasks(
     )
 
 
+def _release(where: Path, spec: str, adapter: bytes) -> None:
+    """Write a fake checkpoint release of `spec` at `where`."""
+    if where.exists():
+        return
+    where.mkdir(parents=True)
+    files = {
+        "adapter_model.safetensors": adapter,
+        "adapter_config.json": b"{}",
+        "settings.json": json.dumps({"hash": spec}).encode(),
+    }
+    for name, data in files.items():
+        (where / name).write_bytes(data)
+    (where / "sha256sums.txt").write_text(
+        "".join(
+            f"{hashlib.sha256(d).hexdigest()}  {n}\n" for n, d in files.items()
+        )
+    )
+
+
 @pytest.fixture
 def releases(fake_checkpoint: str) -> Path:
-    """The round's release of its own checkpoint, and `SAME`."""
+    """The round's release of its own checkpoint, `SAME`, and the small
+    run's release, `checkpoint-<FALLBACK_SIZE>`."""
     root = Path(urlparse(foundation.FINETUNED_URL).path)
-    own = root / TAG
-    if not own.exists():
-        own.mkdir(parents=True)
-        files = {
-            "adapter_model.safetensors": b"round",
-            "adapter_config.json": b"{}",
-            "settings.json": json.dumps({"hash": "roundround01"}).encode(),
-        }
-        for name, data in files.items():
-            (own / name).write_bytes(data)
-        (own / "sha256sums.txt").write_text(
-            "".join(
-                f"{hashlib.sha256(d).hexdigest()}  {n}\n"
-                for n, d in files.items()
-            )
-        )
+    _release(root / TAG, "roundround01", b"round")
+    small = f"{foundation.RUN_RELEASE_PREFIX}{store.FALLBACK_SIZE}"
+    _release(root / small, "smallsmall01", b"small")
     if not (root / SAME).exists():
         shutil.copytree(root / f"checkpoint-{fake_checkpoint}", root / SAME)
     foundation.resolve_checkpoint.cache_clear()
@@ -323,6 +330,7 @@ def test_the_round_falls_back_to_the_small_size_only_without_base(
         monkeypatch.setenv(store.ROUND_ENV, round_pin)
         with store.round_pin(tuned, newest):
             made = store.forecast_fit(tuned, tasks[newest], {}, "c")
+        assert made.meta["status"] == "ok"
         # The submission's own size setting does not change the answer.
         monkeypatch.setenv(backend3.SIZE_ENV, store.FALLBACK_SIZE)
         return made
@@ -352,7 +360,6 @@ def test_the_round_falls_back_to_the_small_size_only_without_base(
 @pytest.mark.usefixtures("releases")
 def test_round_size_prints_the_size_to_submit_at(
     tuned: str,
-    tasks: dict[str, ForecastTask],
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
