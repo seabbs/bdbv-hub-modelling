@@ -1,4 +1,4 @@
-"""Chronos-3's group attention, series bias and adapter, on a tiny model."""
+"""Chronos-3's group attention by place, hierarchy bias and adapter."""
 
 import copy
 
@@ -26,209 +26,154 @@ def _set_bias(model, seed=3):
             p.copy_(torch.randn(p.shape, generator=gen))
 
 
-def _dense_bias(model, rows):
-    """Add each layer's bias to the dense mask, whole, as a reference.
+def _by_place(inputs):
+    """The inputs with upstream's groups one per place, as the rows give."""
+    place = torch.as_tensor(two_block_rows()[0])
+    return {**inputs, "group_ids": place}
 
-    The bias of every pair of rows, `[heads, rows, rows]`
-    (`series_bias.pair_masks`), cast to the mask's dtype and added to the
-    `(time, 1, rows, rows)` mask Chronos-3's encoder builds.
-    """
+
+def _masks(monkeypatch):
+    """Record the group mask each group attention layer gets."""
     from chronos.chronos3.layers import GroupSelfAttention
 
-    place, parent, role = (torch.as_tensor(r) for r in rows)
-    pairs = series_bias.pair_masks(place, parent, role)
-    module = getattr(model, series_bias.BIAS_MODULE)
-    groups = [m for m in model.modules() if isinstance(m, GroupSelfAttention)]
-    for layer, group in enumerate(groups):
-        attention = group.self_attention
-        forward = attention.forward
+    seen = []
+    forward = GroupSelfAttention.forward
 
-        def with_bias(hidden, mask, *args, _f=forward, _layer=layer, **kw):
-            weights = module(_layer)
-            extra = sum(
-                weights[i][:, None, None] * pairs[name]
-                for i, name in enumerate(module.pairs)
-            )
-            return _f(hidden, mask + extra.to(mask.dtype), *args, **kw)
+    def record(self, hidden, mask, *args, **kwargs):
+        seen.append(mask)
+        return forward(self, hidden, mask, *args, **kwargs)
 
-        attention.forward = with_bias
+    monkeypatch.setattr(GroupSelfAttention, "forward", record)
+    return seen
 
 
-def test_group_logn_is_chronos3s_bit_for_bit():
-    from chronos.chronos3.layers import query_logn
-
-    gen = torch.Generator().manual_seed(0)
-    mask = (torch.rand(40, 9, generator=gen) > 0.3).float()
-    groups = torch.tensor([3] * 10 + [0] * 25 + [7] * 5)
-    want = query_logn(groups, mask, 2, 129.0, 16.0)
-    got = ga3._query_logn(groups, mask, 2, 129.0, 16.0)
-    for w, g in zip(want, got, strict=True):
-        assert torch.equal(w, g)
-
-
-@pytest.mark.parametrize("chunk", [None, 64])
-def test_installed_attention_forecasts_as_the_dense_mask(chunk):
-    base = tiny_model()
-    model = copy.deepcopy(base)
-    ga3.install(model, ga.Settings(kernel="sdpa", chunk=chunk))
-    inputs = ragged_inputs()
-    inputs.pop("future_target")
-    with torch.no_grad():
-        want = base(**inputs).quantile_preds
-        got = model(**inputs).quantile_preds
-    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
-
-
-def test_installed_attention_trains_as_the_dense_mask():
-    base = tiny_model()
-    model = copy.deepcopy(base)
-    ga3.install(model, ga.Settings(kernel="sdpa", chunk=64))
-    inputs = ragged_inputs()
-    for m in (base, model):
-        m.train()
-        m(**inputs).loss.backward()
-    torch.testing.assert_close(
-        model(**inputs).loss, base(**inputs).loss, rtol=1e-5, atol=1e-6
-    )
-    for (name, want), (_, got) in zip(
-        base.named_parameters(), model.named_parameters(), strict=True
-    ):
-        if want.grad is None:
-            assert got.grad is None, name
-            continue
-        torch.testing.assert_close(got.grad, want.grad, rtol=1e-4, atol=1e-6)
-
-
-def test_recomputing_large_blocks_gives_the_same_gradients():
-    base = tiny_model()
-    model = copy.deepcopy(base)
-    ga3.install(base, ga.Settings(kernel="sdpa"))
-    ga3.install(model, ga.Settings(kernel="sdpa", recompute_above=1))
-    inputs = ragged_inputs()
-    for m in (base, model):
-        m.train()
-        m(**inputs).loss.backward()
-    for (_, want), (_, got) in zip(
-        base.named_parameters(), model.named_parameters(), strict=True
-    ):
-        if want.grad is not None:
-            torch.testing.assert_close(got.grad, want.grad)
-
-
-def test_the_dense_mask_is_never_built(monkeypatch):
+@pytest.mark.parametrize("train", [False, True])
+def test_no_hierarchy_is_upstream_with_a_group_per_place(train):
+    upstream = tiny_model()
     model = tiny_model()
-    ga3.install(model, ga.Settings(kernel="sdpa"))
-    einsum = torch.einsum
-
-    def guarded(spec, *args):
-        assert "tqb" not in spec.replace(" ", ""), "dense group mask built"
-        return einsum(spec, *args)
-
-    monkeypatch.setattr(torch, "einsum", guarded)
+    ga3.install(model)
     inputs = ragged_inputs()
-    model.train()
-    model(**inputs).loss.backward()
+    for m in (upstream, model):
+        m.train(train)
+    with series_bias.assigned(model, two_block_rows()):
+        got = model(**inputs)
+    want = upstream(**_by_place(inputs))
+    assert torch.equal(got.quantile_preds, want.quantile_preds)
+    if train:
+        got.loss.backward()
+        want.loss.backward()
+        for (name, a), (_, b) in zip(
+            model.named_parameters(), upstream.named_parameters(), strict=True
+        ):
+            if b.grad is not None:
+                assert torch.equal(a.grad, b.grad), name
 
 
-def test_the_attention_gets_the_dense_mask_plus_bias_in_chunks(monkeypatch):
-    """Each chunk's mask is the dense mask plus the bias at its rows.
+def test_without_rows_the_encoder_is_upstream_s():
+    model = tiny_model()
+    ga3.install(model)
+    inputs = ragged_inputs()
+    with torch.no_grad():
+        assert torch.equal(
+            model(**inputs).quantile_preds,
+            tiny_model()(**inputs).quantile_preds,
+        )
 
-    Chunks of half the query rows and one position each, put back
-    together, are the encoder's `(time, 1, rows, rows)` mask plus each
-    layer's bias of each pair, `[heads, rows, rows]`.
-    """
+
+def test_parent_and_child_rows_get_the_bias_others_are_blocked(monkeypatch):
     model = tiny_model()
     bias3.attach(model)
     _set_bias(model)
-    heads, rows = model.config.num_heads, 2 * PER
-    ga3.install(
-        model, ga.Settings(kernel="sdpa", chunk=heads * rows * (rows // 2))
-    )
-    seen: dict = {}
-    forward = model.encoder.forward
-
-    def spy_encoder(*args, **kwargs):
-        seen["attention_mask"] = kwargs["attention_mask"]
-        seen["group_ids"] = kwargs["group_ids"]
-        return forward(*args, **kwargs)
-
-    model.encoder.forward = spy_encoder
-    masks: list = []
-    run = ga3._sdpa_run
-
-    def spy_run(attention, query, key, value, mask):
-        masks.append((getattr(attention, ga._LAYER), mask.detach().clone()))
-        return run(attention, query, key, value, mask)
-
-    monkeypatch.setattr(ga3, "_sdpa_run", spy_run)
+    seen = _masks(monkeypatch)
     inputs = ragged_inputs()
-    inputs.pop("future_target")
-    with series_bias.assigned(model, two_block_rows()):
+    rows = two_block_rows()
+    with torch.no_grad(), series_bias.assigned(model, rows):
         model(**inputs)
-    mask, groups = seen["attention_mask"], seen["group_ids"]
-    same = (groups[:, None] == groups[None, :]).to(mask.dtype)
-    dense = torch.einsum("qb, bt -> tqb", same, mask)[:, None]
-    dense = (1.0 - dense) * torch.finfo(mask.dtype).min
-    place, parent, role = (torch.as_tensor(r) for r in two_block_rows())
-    pairs = series_bias.pair_masks(place, parent, role)
+    place, parent, role = (torch.as_tensor(r) for r in rows)
+    pairs = series_bias.pair_masks(place, parent, role, ("up", "down"))
+    own = place[:, None] == place[None, :]
     module = getattr(model, series_bias.BIAS_MODULE)
-    for layer in range(model.config.num_layers):
-        got = [m for k, m in masks if k == layer]
-        positions = dense.shape[0] if layer == 0 else 1
-        assert len(got) == 2 * positions
-        whole = torch.cat(
-            [torch.cat(got[:positions]), torch.cat(got[positions:])], dim=2
-        )
-        weights = module(layer)
-        extra = sum(
-            weights[i][:, None, None] * pairs[name]
-            for i, name in enumerate(module.pairs)
-        )
-        want = dense[-positions:] + extra.to(dense.dtype)
-        torch.testing.assert_close(whole, want.detach())
+    low = torch.finfo(seen[0].dtype).min
+    for layer, mask in enumerate(seen):
+        # The first position every series observes.
+        at = mask[-1, 0]
+        assert (at[own] == 0).all()
+        assert torch.allclose(at[pairs["up"]], module.up[layer, 0])
+        assert torch.allclose(at[pairs["down"]], module.down[layer, 0])
+        other = ~(own | pairs["up"] | pairs["down"])
+        assert other.any()
+        assert (at[other] == low).all()
+    # Two siblings (places 1 and 2 of a block) and the two blocks never
+    # read each other.
+    sibling = (place[:, None] % 3 == 1) & (place[None, :] % 3 == 2)
+    assert (seen[0][-1, 0][sibling] == low).all()
 
 
-def test_a_zero_bias_forecasts_as_no_bias_and_trains():
-    plain = tiny_model()
-    ga3.install(plain, ga.Settings(kernel="sdpa"))
+def test_the_blocks_stay_apart_with_the_hierarchy():
     model = tiny_model()
     bias3.attach(model)
+    _set_bias(model)
     inputs = ragged_inputs()
+    moved = {**inputs, "context": inputs["context"].clone()}
+    moved["context"][PER:] *= 3.0
     with torch.no_grad(), series_bias.assigned(model, two_block_rows()):
-        got = model(**inputs).quantile_preds
-    with torch.no_grad():
-        want = plain(**inputs).quantile_preds
-    assert torch.equal(got, want)
+        a = model(**inputs).quantile_preds
+        b = model(**moved).quantile_preds
+    assert torch.equal(a[:PER], b[:PER])
+    assert not torch.equal(a[PER:], b[PER:])
+
+
+def test_the_hierarchy_bias_trains():
+    model = tiny_model()
+    bias3.attach(model)
     model.train()
     with series_bias.assigned(model, two_block_rows()):
-        model(**inputs).loss.backward()
+        model(**ragged_inputs()).loss.backward()
     module = getattr(model, series_bias.BIAS_MODULE)
-    # The toy blocks have no aggregate rows, so no `agg_of` pair.
-    for name in ("delays", "up", "down"):
+    assert module.pairs == ("up", "down")
+    for name in module.pairs:
         grad = getattr(module, name).grad
         assert grad is not None, name
+        assert grad.shape == (model.config.num_layers, 1)
         assert bool(grad.abs().sum() > 0), name
 
 
-def test_the_bias_forecasts_as_the_dense_bias():
+def test_the_length_scale_counts_every_key_a_query_reads():
+    from chronos.chronos3.layers import query_logn
+
+    rows = two_block_rows()
+    keep = torch.ones(len(rows[0]), 5)
+    pairs = ga3.reach(rows, ("up", "down"))
+    _, plain = ga3._query_logn(pairs, (), keep, 1, 129.0, 16.0)
+    place = torch.as_tensor(rows[0])
+    _, want = query_logn(place, keep, 1, 129.0, 16.0)
+    assert torch.equal(plain, want)
+    _, wide = ga3._query_logn(pairs, ("up", "down"), keep, 1, 129.0, 16.0)
+    n = (pairs["own"] | pairs["up"] | pairs["down"]).sum(1).float()
+    assert torch.allclose(wide[:, 0], 1 + torch.log(n / 16.0) / np.log(16.0))
+
+
+def test_a_chronos2_pair_is_refused():
+    with pytest.raises(ValueError, match="Chronos-3"):
+        bias3.attach(tiny_model(), ("delays", "up"))
+
+
+def test_recomputed_blocks_give_the_same_gradients():
     base = tiny_model()
     bias3.attach(base)
     _set_bias(base)
-    reference = tiny_model()
-    setattr(
-        reference,
-        series_bias.BIAS_MODULE,
-        copy.deepcopy(getattr(base, series_bias.BIAS_MODULE)),
-    )
-    _dense_bias(reference, two_block_rows())
+    model = copy.deepcopy(base)
+    ga3.install(model, ga.Settings(recompute_above=1))
     inputs = ragged_inputs()
-    inputs.pop("future_target")
-    with torch.no_grad(), series_bias.assigned(base, two_block_rows()):
-        got = base(**inputs).quantile_preds
-    with torch.no_grad():
-        want = reference(**inputs).quantile_preds
-    assert not torch.allclose(got, tiny_model()(**inputs).quantile_preds)
-    torch.testing.assert_close(got, want, rtol=1e-5, atol=1e-5)
+    for m in (base, model):
+        m.train()
+        with series_bias.assigned(m, two_block_rows()):
+            m(**inputs).loss.backward()
+    for (name, want), (_, got) in zip(
+        base.named_parameters(), model.named_parameters(), strict=True
+    ):
+        if want.grad is not None:
+            torch.testing.assert_close(got.grad, want.grad, msg=name)
 
 
 def test_the_adapter_trains_the_encoder_and_head_not_the_aggregation():
@@ -289,22 +234,3 @@ def test_the_batch_keys_are_chronos3s_inputs():
         "num_output_patches",
     } <= accepted
     assert "target_idx_ranges" not in accepted
-
-
-def test_recomputed_blocks_with_the_bias_give_the_same_gradients():
-    """The bias's rows stay assigned through backward, which recomputes."""
-    base = tiny_model()
-    bias3.attach(base)
-    _set_bias(base)
-    model = copy.deepcopy(base)
-    ga3.install(model, ga.Settings(kernel="sdpa", recompute_above=1))
-    inputs = ragged_inputs()
-    for m in (base, model):
-        m.train()
-        with series_bias.assigned(m, two_block_rows()):
-            m(**inputs).loss.backward()
-    for (name, want), (_, got) in zip(
-        base.named_parameters(), model.named_parameters(), strict=True
-    ):
-        if want.grad is not None:
-            torch.testing.assert_close(got.grad, want.grad, msg=name)

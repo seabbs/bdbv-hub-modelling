@@ -211,6 +211,7 @@ def backend_settings(
         "backend": backend,
         "chronos_revision": backend3.REVISIONS[size],
         "context_upsampling": upsampling,
+        "groups": "one per place: its count row and its lag rows",
     }
     if head:
         out["aggregation_head"] = "trained"
@@ -352,15 +353,23 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    It states the kinds of pair (`pairs`) by `PAIR_TEXT`.
+    It states the kinds of pair (`pairs`) by `PAIR_TEXT`, and how
+    `BACKEND` takes them: added to Chronos-2's group attention scores,
+    or opening Chronos-3's group mask between places
+    (`chronos3.group_attention`).
     """
     if not bias:
         return {}
+    per = (
+        "encoder layer and head, added to the group attention scores"
+        if BACKEND == backend3.CHRONOS2
+        else "encoder layer, shared by the heads, the group mask's value "
+        "for the pair in place of blocking it"
+    )
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
-            "per": "encoder layer and head, added to the group attention "
-            "scores",
+            "per": per,
             "relations": list(pairs),
             "init": "zero",
             "learning_rate": lr,
@@ -1455,10 +1464,24 @@ _RECOMPUTING = {"all": False}
 """Whether `checkpoint_large_batches` checkpoints every batch."""
 
 
+def backend_pairs(backend: str) -> tuple[str, ...]:
+    """Return a backend's series bias pairs when a run names none.
+
+    Chronos-2's are `series_bias.PAIRS`; Chronos-3's the hierarchy's
+    (`chronos3.group_attention.HIERARCHY`), as its groups and covariates
+    take a place's delays.
+    """
+    if backend == backend3.CHRONOS2:
+        return series_bias.PAIRS
+    from nowcastfoundation.chronos3 import group_attention as ga3
+
+    return ga3.HIERARCHY
+
+
 def attach_attention(
     model: Any,
     bias: bool,
-    pairs: Sequence[str] = series_bias.PAIRS,
+    pairs: Sequence[str] | None = None,
     settings: Any = None,
     backend: str | None = None,
 ) -> None:
@@ -1467,17 +1490,19 @@ def attach_attention(
     `group_attention.install` with `settings` (by default the
     environment's), then the series bias if `bias`; for a Chronos-3
     `backend` (by default `BACKEND`), their Chronos-3 forms
-    (`nowcastfoundation.chronos3`). Either way the outputs and gradients
-    are those of the dense group mask.
+    (`nowcastfoundation.chronos3`: a group per place, the bias on the
+    hierarchy's pairs). `pairs` are by default the backend's
+    (`backend_pairs`).
     """
     backend = BACKEND if backend is None else backend
+    pairs = backend_pairs(backend) if pairs is None else pairs
     if backend != backend3.CHRONOS2:
         from nowcastfoundation.chronos3 import group_attention as ga3
         from nowcastfoundation.chronos3 import series_bias as bias3
 
-        ga3.install(model, settings)
         if bias:
             bias3.attach(model, pairs)
+        ga3.install(model, settings)
         return
     from nowcastfoundation import group_attention
 
@@ -3404,9 +3429,16 @@ def _main(root: Path | None = None) -> None:
         status.update(kwargs, time=time.strftime("%Y-%m-%d %H:%M:%S"))
         status_file.write_text(json.dumps(status))
 
+    if tuple(args.bias_pairs) == series_bias.PAIRS:
+        args.bias_pairs = backend_pairs(args.backend)
     if (args.seed_list is None) == (args.train_seeds is None):
         parser.error("give one of --train-seeds and --seed-list")
-    if args.scale == "place" and not args.series_bias:
+    # Chronos-3 always takes each batch's rows (`chronos3.group_attention`).
+    if (
+        args.scale == "place"
+        and not args.series_bias
+        and args.backend == backend3.CHRONOS2
+    ):
         parser.error("--scale place needs --series-bias")
     try:
         check_cadence(args.eval_every, args.by_source_every)
@@ -3890,7 +3922,7 @@ def _main(root: Path | None = None) -> None:
             blocks,
             args.batch_size,
             DatasetMode.TRAIN,
-            args.series_bias,
+            series_bias.has_bias(model),
         )
         settle_heap()
         log(

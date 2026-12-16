@@ -39,7 +39,10 @@ def test_a_chronos3_run_records_its_backend_and_revision():
         "backend": "chronos3-base",
         "chronos_revision": b3.REVISIONS["base"],
         "context_upsampling": False,
+        "groups": "one per place: its count row and its lag rows",
     }
+    assert fs.backend_pairs("chronos3-base") == ("up", "down")
+    assert fs.backend_pairs("chronos2") == series_bias.PAIRS
     assert fs.backend_settings("chronos3-base", upsampling=True)[
         "context_upsampling"
     ]

@@ -385,8 +385,9 @@ def spike(
     optimiser = stream.make_optimiser(model, lr, bias_lr if bias else 0.0)
     params = [p for p in model.parameters() if p.requires_grad]
     scaler = chronos2.grad_scaler(device, precision)
-    data, plan = _batches(train, batch_size, bias, seed)
-    vdata, vplan = _batches(valid, batch_size, bias, seed, "validation")
+    # Every batch carries its rows: the group attention runs by place.
+    data, plan = _batches(train, batch_size, True, seed)
+    vdata, vplan = _batches(valid, batch_size, True, seed, "validation")
     before = _held_out(model, vdata, vplan, accepted, device, precision)
     if device.startswith("cuda"):
         torch.cuda.reset_peak_memory_stats(device)
