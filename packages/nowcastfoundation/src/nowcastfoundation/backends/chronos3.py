@@ -65,50 +65,41 @@ REVISIONS: Final = {
 class InferenceOptions:
     """The options of `Chronos3Pipeline.predict` a forecast runs with.
 
-    Each is chosen for our blocks rather than taken from the pipeline,
-    whose defaults suit single benchmark series.
+    Upstream's defaults (chronos-forecasting 3.0.0), but for
+    `cross_learning`, which our blocks need off.
 
     Attributes
     ----------
     cross_learning : bool
-        Off. The pipeline's default puts every row of a pass in one
+        Off, where upstream's is on. On puts every row of a call in one
         group. Our passes pack many blocks (`backends.chronos2._passes`),
-        each its own group, as Chronos-2 forecasts them, so a block's
-        forecast does not depend on the other blocks of its pass.
+        each its own group, so a block's forecast must not depend on the
+        other blocks of its pass.
     symmetric_averaging : bool
-        Off. Averaging with the forecast of the negated series doubles a
-        pass's compute, and a fine-tuned model never sees negated counts
-        in training. Off for zero-shot too, so the zero-shot and
-        fine-tuned models forecast on one path and their difference is
-        the fine-tuning alone. It is skipped anyway on rows whose context
-        has a zero, as most count rows do.
+        On, as upstream: the forecast is averaged with that of the
+        negated series where the context has no zero.
     context_upsampling : bool
-        Off. Upsampling repeats each step of a history up to 1,024 steps
-        four times, which most of our blocks are, at up to four times
-        the compute; it changes the time scale a lag row and the series
-        bias are read on, and training never upsamples.
+        On, as upstream: a history of up to 1,024 steps is upsampled
+        before the forecast.
     trend_differencing : bool
-        Off, as in `predict`; training never differences.
+        Off, as upstream.
     clip_nonnegative : bool
-        On. Counts and lag rows are non-negative, so it sets only
-        impossible negative quantiles to zero.
+        On, as upstream: rows that are never negative get no negative
+        quantile.
     snap_integers : bool
-        Off. Rounding the quantiles of integer-valued rows ties levels,
-        which the copula's draws between levels
-        (`nowcastutils.trajectories.couple`) and its PIT scores read as
-        point masses; Chronos-2's quantiles are never rounded.
+        On, as upstream: rows of integers get integer quantiles.
     nan_context_fallback : str or None
-        None: a row with no observed step gets the model's own forecast,
-        as with Chronos-2, rather than zero.
+        `"zero"`, as upstream: a row with no observed step is read as
+        zeros.
     """
 
     cross_learning: bool = False
-    symmetric_averaging: bool = False
-    context_upsampling: bool = False
+    symmetric_averaging: bool = True
+    context_upsampling: bool = True
     trend_differencing: bool = False
     clip_nonnegative: bool = True
-    snap_integers: bool = False
-    nan_context_fallback: str | None = None
+    snap_integers: bool = True
+    nan_context_fallback: str | None = "zero"
 
     def kwargs(self) -> dict[str, Any]:
         """Return the options as `Chronos3Pipeline.predict`'s arguments."""
@@ -185,8 +176,10 @@ def _pipeline_class() -> Any:
 
     `predict_quantiles` gives `predict` the pipeline's `options` unless
     a call names them, so `backends.chronos2._predict` calls it as it
-    calls Chronos-2's.
+    calls Chronos-2's. It runs with any autocast around the call turned
+    off, at the precision the weights load in, as upstream runs.
     """
+    import torch
     from chronos import Chronos3Pipeline
 
     class OptionedPipeline(Chronos3Pipeline):  # type: ignore[misc]
@@ -195,9 +188,11 @@ def _pipeline_class() -> Any:
         def predict_quantiles(
             self, inputs: Any, *args: Any, **kwargs: Any
         ) -> Any:
-            return super().predict_quantiles(
-                inputs, *args, **{**self.options.kwargs(), **kwargs}
-            )
+            kind = self.model.device.type
+            with torch.autocast(kind, enabled=False):
+                return super().predict_quantiles(
+                    inputs, *args, **{**self.options.kwargs(), **kwargs}
+                )
 
     return OptionedPipeline
 
@@ -229,21 +224,17 @@ def frame_features_on_cpu() -> None:
 def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     """Return a Chronos-3 pipeline of `weights` on the torch device.
 
-    The weights load in fp32 where the device's inference precision is
-    fp32 (`chronos2.inference_precision`), else in the checkpoint's fp16,
-    whose residual stream Chronos-3 keeps in fp32; the forecast runs at
-    the inference precision either way (`chronos2.autocast`). The group
+    The weights load as upstream loads them: fp32 off CUDA, the
+    checkpoint's fp16 on CUDA, whose residual stream Chronos-3 keeps in
+    fp32; the forecast runs at that precision (`_pipeline_class`). The group
     attention runs from the rows' groups (`chronos3.group_attention`),
     and an adapter, with any series bias it holds, loads on top. The
     pipeline's `cache_identity` keys the quantiles kept: the weights and
     the Chronos-3 code (`code_digest`). On an Apple GPU the frame token's
     features run on the CPU (`frame_features_on_cpu`).
     """
-    import torch
-
     from nowcastfoundation.backends.chronos2 import (
         apply_threads,
-        inference_precision,
         torch_device,
     )
     from nowcastfoundation.chronos3 import group_attention
@@ -254,13 +245,9 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     device = torch_device(device)
     if device.startswith("mps"):
         frame_features_on_cpu()
-    dtype = torch.float32 if inference_precision(device) == "fp32" else None
     cls = _pipeline_class()
     pipeline = cls.from_pretrained(
-        weights.model,
-        revision=weights.revision,
-        device_map=device,
-        **({"dtype": dtype} if dtype is not None else {}),
+        weights.model, revision=weights.revision, device_map=device
     )
     model = pipeline.model
     group_attention.install(model)
