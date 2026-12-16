@@ -348,9 +348,11 @@ If the trainer stopped after reaching a segment's prefix but before Snakemake re
 Every run trains to its full budget, then reports the checkpoint with the lowest validation loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
-Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
-With several GPUs, as many runs train at once as there are GPUs.
+As many runs train at once as there are trainer GPUs, one GPU each (`compute.parallel_runs`).
 With one GPU, one run trains at a time.
+`PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
+When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`).
+How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 
@@ -813,7 +815,7 @@ On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal
   A part that reaches its limit mid-chunk is retried and resumes from the trainer's last save, as a segment's job does.
 - Each checkpoint is the output of a local job on the controller (`await_segment`), which takes no core and waits for the checkpoint to be saved whole with its state.
   Its scoring is submitted as it lands, while the trainer goes on.
-  Runs train one after another, so a run's checkpoints wait while another run trains; a wait gives up when no run's trainer has been queued or running for 15 minutes.
+  A run's checkpoints wait while another run holds its trainer GPU; a wait gives up when no run's trainer has been queued or running for 15 minutes.
 - Each scoring shard is a GPU job of its own, on a whole A40, queued as its checkpoint lands: the validation-loss shards, the 7-day check, the validation forecasts, the synthetic validation shards, the German and Ebola units' shards and the BDBV check's shards.
   The joins after them forecast nothing and run on the CPU nodes.
   At most half the run's jobs in flight (`SLURM_JOBS`, else the profile's) are GPU jobs, so the CPU jobs keep the rest.
@@ -821,7 +823,8 @@ On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal
   `neilGPU` is commented out in the example; uncomment it once your account may use it.
 - `SLURM_SCORING=cpu` scores on the CPU nodes instead, 4 shards to a job, while a run trains, and on the A40 once none does; with `HPC_SHARE=large` one A40 is kept for that scoring (`SLURM_SCORE_GPUS`, `compute.slurm_gpus`).
   `SLURM_TRAINER=segment` trains one job a segment, as on one machine.
-- The run's trainers take one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores.
+- The run's trainers take one A40 at once by default, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores and two A40s, one kept for scoring.
+  With `SLURM_SCORE_GPUS=0` or `MAX_GPUS`, runs train at once, one A40 each; `PARALLEL_RUNS` (or `task workflow:hpc-submit PARALLEL_RUNS=<n>`) caps them.
   Two Slurm jobs never share a GPU.
 - Precision `auto` picks bf16 on the A40s (compute capability 8.6).
 - `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
@@ -860,7 +863,8 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 Slurm places and sizes every job.
 The single-machine budgets, including `TRAINER_CORES`, do not apply.
 Each GPU job asks for one GPU (`--gpus=1`).
-The run's trainers take its share's GPUs less those kept for scoring (`HPC_SHARE`, `SLURM_SCORE_GPUS`), one A40, so the runs in `train_runs` train one after another.
+The run's trainers take its share's GPUs less those kept for scoring (`HPC_SHARE`, `SLURM_SCORE_GPUS`), at most `PARALLEL_RUNS` of them, and as many runs train at once (`compute.parallel_runs`).
+By default that is one A40, so the runs in `train_runs` train one after another, in its order.
 Its scoring shards queue for any GPU, at most half its jobs in flight; with `SLURM_SCORING=cpu` the run's GPU jobs are its share's.
 When a GPU job starts is Slurm's: a scoring shard queues behind other users' jobs and the run's own trainer.
 
