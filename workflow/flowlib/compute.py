@@ -690,8 +690,12 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     jobs = cfg.get("SLURM_JOBS")
     cores, gpus = share(cfg)
     kept = slurm_gpus(cfg)[1]
-    in_flight = gpus if slurm_scoring(cfg) == "cpu" else gpu_jobs(cfg)
     grouped = grouped_gpu(cfg)
+    # With the scoring on the CPU, or grouped with a GPU kept for it, the
+    # share's GPUs: the trainer on one, the scoring jobs in turn on the
+    # kept one. Else as many GPU jobs as `gpu_jobs` queue for any GPU.
+    on_share = slurm_scoring(cfg) == "cpu" or (grouped and kept >= 1)
+    in_flight = gpus if on_share else gpu_jobs(cfg)
     return [
         *(["--jobs", str(int(jobs))] if jobs else []),
         "--default-resources",
@@ -950,8 +954,11 @@ def slurm_gpus(cfg: Mapping[str, str]) -> tuple[int, int]:
     take the rest (`train_gpus`); unset, one where the share has two or
     more (`HPC_SHARE` large), else none. With the scoring on the CPU
     (`slurm_scoring`), the kept GPUs are where it runs on CUDA while a run
-    trains, and with none it runs on the CPU (`scoring_forecast`); with
-    each shard a GPU job of its own, they only cap the trainers.
+    trains, and with none it runs on the CPU (`scoring_forecast`). With
+    one GPU job a checkpoint (`grouped_gpu`), the run's GPU jobs in
+    flight are its GPUs, so the scoring and reference jobs run one at a
+    time on the kept GPU beside the trainer; with each shard a GPU job
+    of its own, they only cap the trainers.
     """
     gpus = share(cfg)[1]
     given = cfg.get("SLURM_SCORE_GPUS")

@@ -93,6 +93,17 @@ task workflow:hpc-results       # copy checkpoints, scores and reports back to o
 ```
 
 `task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=large` takes two nodes' cores and two GPUs.
+
+To fine-tune one run on a GPU node's two GPUs, with its scoring on the second:
+
+```sh
+task workflow:hpc-submit SHARE=large RUNS=finetuned
+```
+
+`SHARE=large` sets `HPC_SHARE=large`: two GPUs, one kept for scoring (`SLURM_SCORE_GPUS=1`).
+The trainer holds one GPU for the whole run.
+Each checkpoint's scoring job and each zero-shot or reference job runs on the other, one at a time, as its checkpoint lands.
+The run never holds more than the two GPUs.
 Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
 `task workflow:hpc-stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
@@ -138,7 +149,8 @@ The account, partitions file, share and caps still come from `config/local.env`.
 A checkpoint's scoring job holds its validation loss, 7-day check, validation forecasts, synthetic validation, German and Ebola shards.
 It runs them one at a time on its GPU, each as the same command as a job of its own, so the results are the same.
 Each shard's output is written as it ends, so the dashboard shows it before the job ends.
-The run's GPU jobs in flight are at most half its jobs, so the CPU jobs keep the rest.
+With a GPU kept for scoring (`HPC_SHARE=large`), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
+With none kept (`HPC_SHARE=normal`, or `SLURM_SCORE_GPUS=0`), they are at most half its jobs, queued for any free GPU, so the CPU jobs keep the rest.
 Precision `auto` picks bf16 on an A40.
 
 ## On a shared cluster
