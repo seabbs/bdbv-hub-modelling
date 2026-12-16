@@ -84,6 +84,9 @@ $defs:
       # A Chronos-3 checkpoint forecasting through upstream's context
       # upsampling; unset, without it, as it trained.
       context_upsampling: {type: boolean}
+      # A Chronos-3 run training its aggregation head through the head's
+      # own loss; unset, the head stays frozen.
+      head_loss: {type: boolean}
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
       bias_pairs:

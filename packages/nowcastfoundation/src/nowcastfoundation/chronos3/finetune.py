@@ -58,27 +58,40 @@ head's attention in Chronos-3, whose adapters our loss would leave
 untrained."""
 
 
-def lora_config(bias: bool, r: int = 8, alpha: int = 16) -> Any:
+HEAD: Final = "aggregation_head"
+"""Chronos-3's aggregation head, trained whole when asked (`lora_config`)."""
+
+
+def lora_config(
+    bias: bool, r: int = 8, alpha: int = 16, head: bool = False
+) -> Any:
     """Return the LoRA config, saving the series bias if `bias`.
 
     The rank and scale are the Chronos-2 trainer's (`stream.lora_config`).
+    With `head`, the aggregation head trains whole beside the adapters,
+    as one of PEFT's `modules_to_save`, and is saved with them; else it
+    stays frozen, as released.
     """
     from peft import LoraConfig
 
+    saved = [series_bias.BIAS_MODULE] if bias else []
+    if head:
+        saved.append(HEAD)
     return LoraConfig(
         r=r,
         lora_alpha=alpha,
         target_modules=LORA_TARGETS,
-        modules_to_save=[series_bias.BIAS_MODULE] if bias else None,
+        modules_to_save=saved or None,
     )
 
 
-def lora_model(model: Any, bias: bool) -> Any:
+def lora_model(model: Any, bias: bool, head: bool = False) -> Any:
     """Return a Chronos-3 model with the adapter, and the bias if `bias`.
 
     The group attention runs from its `GroupMask`
     (`chronos3.group_attention.install`), with the bias attached first
-    when asked for.
+    when asked for. With `head`, the aggregation head trains too
+    (`lora_config`).
     """
     from peft import get_peft_model
 
@@ -89,7 +102,7 @@ def lora_model(model: Any, bias: bool) -> Any:
         bias3.attach(model)
     elif group_attention.installed(model) is None:
         group_attention.install(model)
-    return get_peft_model(model, lora_config(bias))
+    return get_peft_model(model, lora_config(bias, head=head))
 
 
 def accepted_inputs() -> frozenset[str]:

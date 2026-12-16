@@ -197,3 +197,29 @@ def test_the_head_trains_only_when_asked(monkeypatch):
     grads = head_grads(trained, True)
     assert grads
     assert any(g is not None and bool(g.abs().sum() > 0) for g in grads)
+
+
+def test_a_trained_head_loads_with_its_adapter(tmp_path):
+    from chronos3_toy import tiny_model
+
+    from nowcastfoundation.chronos3 import finetune as ft3
+    from nowcastfoundation.chronos3 import series_bias as bias3
+
+    trained = ft3.lora_model(
+        tiny_model(aggregation=True), bias=False, head=True
+    )
+    with torch.no_grad():
+        for n, p in trained.named_parameters():
+            if "aggregation_head" in n and p.requires_grad:
+                p.add_(0.5)
+    trained.save_pretrained(tmp_path)
+    want = {
+        n.split("modules_to_save.default.")[-1]: p.detach().clone()
+        for n, p in trained.named_parameters()
+        if "aggregation_head" in n and p.requires_grad
+    }
+    loaded = bias3.load_adapter(tiny_model(aggregation=True), tmp_path)
+    got = dict(loaded.aggregation_head.named_parameters())
+    for name, value in want.items():
+        key = name.split("aggregation_head.")[-1]
+        torch.testing.assert_close(got[key], value)

@@ -2737,17 +2737,97 @@ class FoundationModel:
         return self.resolved_block_limit()
 
     @property
+    def head(self) -> bool:
+        """Whether Chronos-3's aggregation head gives the weekly totals.
+
+        For a Chronos-3 model, zero-shot or fine-tuned (`backend`): its
+        blocks have no aggregate rows (`period`), and a week's total is
+        its days to the context plus the head's total of the rest
+        (`_head_weeks`).
+        """
+        return self.backend != backend3.CHRONOS2
+
+    @property
+    def backend(self) -> str:
+        """The model the weights are: Chronos-2 or a Chronos-3 size."""
+        # The zero-shot Chronos-3 models hold their weights here too.
+        weights: Any = self.checkpoint
+        if isinstance(weights, backend3.Chronos3Weights):
+            return f"chronos3-{weights.size}"
+        if weights is None:
+            return backend3.CHRONOS2
+        return adapter_backend(finetuned_adapter(weights))
+
+    @property
     def period(self) -> str | None:
         """The aggregate row each place has, by source (`PERIODS`).
 
         By default the daily source's 7-day rolling sums (`rolling_rows`,
         as the daily+rolling7 training blocks), from which the hub's 7-day
         sums are read, else `aggregate`; None for the weekly and 3-day
-        sources.
+        sources, and for Chronos-3, whose head gives the totals (`head`).
         """
-        if self.source not in PERIODS:
+        if self.source not in PERIODS or self.head:
             return None
         return self.aggregate or aggregates(self.source)[0]
+
+    def _head_weeks(
+        self,
+        values: np.ndarray,
+        steps: np.ndarray,
+        times: Sequence[str],
+        weeks: Sequence[str],
+        start: int,
+        block: tuple[Any, Any, Sequence[str], bool],
+        levels: np.ndarray | None,
+        seed: int,
+    ) -> None:
+        """Put each week's 7-day total in `values` (`[S, L, W]`), in place.
+
+        A week is the 7 days ending on its date. Its total is its days to
+        the context, as `steps` holds them (`[S, L, T]` on the days
+        `times`), plus the aggregation head's total of its days past the
+        context, every week a window of one pass
+        (`backends.chronos3.window_quantiles`). The totals are drawn as
+        the per-step forecasts are, by the copula (`couple`, the task's
+        fit, `copula_fit`), or with `levels`, path `k` is the total's
+        quantile at `levels[k]`.
+        """
+        groups, views, places, whole = block
+        horizon = steps.shape[2] - start
+        day = np.array([as_date(t).toordinal() for t in times])
+        end = np.array([as_date(w).toordinal() for w in weeks])
+        within = (day[None, :] <= end[:, None]) & (
+            day[None, :] > end[:, None] - 7
+        )  # [W, T]
+        for w in range(len(weeks)):
+            values[:, :, w] = steps[:, :, :start][:, :, within[w, :start]].sum(
+                axis=2
+            )
+        masks = within[:, start:]
+        ahead = np.flatnonzero(masks.any(1))
+        if not len(ahead):
+            return
+        pipeline = _chronos(self.checkpoint)
+        at = np.asarray(
+            pipeline.quantiles if levels is None else levels, dtype=float
+        )
+        parts = [
+            np.moveaxis(np.asarray(q, dtype=float), -1, 0)  # [Q, V, K]
+            for q in backend3.window_quantiles(
+                pipeline, groups, horizon, masks[ahead], at
+            )
+        ]
+        q = parts[0] if whole else _owned(parts, views, places, False)
+        q = np.sort(np.maximum(q[:, : len(places)], 0.0), axis=0)
+        if levels is None:
+            fit = self.copula_fit or fit_coupling(np.empty((0, 0, 2)))
+            n = values.shape[0]
+            totals = couple(np.moveaxis(q, 0, -1), at, fit, n, seed)
+        else:
+            totals = q  # [K, L, W]: one path per level
+        for j, w in enumerate(ahead.tolist()):
+            values[:, :, w] += totals[:, :, j]
 
     def for_task(self, task: ForecastTask) -> FoundationModel:
         """Return the model with its source and lags for `task`.
@@ -2988,6 +3068,17 @@ class FoundationModel:
                 [steps[:, :, week_of == w].sum(axis=2) for w in weeks],
                 axis=2,
             )
+            if self.head and horizon > 0 and step_days(self.source) == 1:
+                self._head_weeks(
+                    values,
+                    steps,
+                    tri.times,
+                    weeks,
+                    start,
+                    (groups, views, places, whole),
+                    levels,
+                    seed,
+                )
         n, n_loc = task.n_samples, len(places)
         weekly_out = pd.DataFrame(
             {

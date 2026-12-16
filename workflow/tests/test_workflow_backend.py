@@ -68,3 +68,12 @@ def test_chronos3_base_trains_without_the_bias_only_as_an_option():
     assert run.ft["sources"] == found["chronos3base"].ft["sources"]
     assert "chronos3base-nobiases" not in runs.trained(cfg, found)
     assert "--series-bias" not in runs.trainer_options(run)
+
+
+def test_the_head_trains_only_when_a_run_asks():
+    _, found = _found()
+    run = found["chronos3base"]
+    assert not run.ft.get("head_loss", False)
+    assert "--head-loss" not in runs.trainer_options(run)
+    head = runs.Run(run.name, {**run.ft, "head_loss": True}, run.dir)
+    assert "--head-loss" in runs.trainer_options(head)

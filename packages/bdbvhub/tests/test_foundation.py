@@ -1532,12 +1532,16 @@ def test_chronos3_weeks_are_the_head_s_totals(
     for g in groups:
         assert len(g["target"]) == len(g["places"])
     assert windows.shape[1] == horizon
-    # Each week's draws are its reported days to the context, all zero
-    # draws past it, plus the head's total of its forecast days.
-    reported = _reported(task, out)
-    forecast = out["value"].to_numpy() - reported
-    assert np.isin(np.round(forecast, 6), [0.0, HEAD_TOTAL]).all()
-    assert (np.round(forecast, 6) == HEAD_TOTAL).any()
+    _weeks_are_head_totals(task, out)
+
+
+def _weeks_are_head_totals(task: ForecastTask, out: pd.DataFrame) -> None:
+    """Each week past the cut-off is the head's total alone."""
+    ahead = pd.to_datetime(out["target_end_date"]) > pd.Timestamp(task.cutoff)
+    assert ahead.any()
+    np.testing.assert_allclose(out.loc[ahead, "value"], HEAD_TOTAL)
+    weeks = sorted(set(out["target_end_date"]))
+    assert len(weeks) > 1
 
 
 def test_chronos3_week_quantiles_are_the_head_s(
@@ -1545,6 +1549,4 @@ def test_chronos3_week_quantiles_are_the_head_s(
 ) -> None:
     out = _chronos3().quantiles(task, [0.1, 0.5, 0.9])
     assert head
-    forecast = out["value"].to_numpy() - _reported(task, out)
-    assert np.isin(np.round(forecast, 6), [0.0, HEAD_TOTAL]).all()
-    assert (np.round(forecast, 6) == HEAD_TOTAL).any()
+    _weeks_are_head_totals(task, out)

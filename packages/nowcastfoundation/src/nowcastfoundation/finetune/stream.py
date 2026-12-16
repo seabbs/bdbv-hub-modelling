@@ -172,34 +172,63 @@ LORA_TARGETS = (
 """Modules the LoRA adapter trains."""
 
 BACKEND: str = backend3.CHRONOS2
+
+HEAD_LOSS: bool = False
+"""Whether a Chronos-3 training step adds its aggregation head's loss
+over the forecast's weeks (`forward`, `head_windows`); off, the head
+stays frozen."""
+
+HEAD_WEEK: Final = 7
+"""Steps in each window the head's loss sums (`head_windows`)."""
 """The model the trainer fine-tunes (`--backend`): Chronos-2 or a
 Chronos-3 size (`backends.chronos3.BACKENDS`)."""
 
 
-def backend_settings(backend: str, upsampling: bool = False) -> dict[str, Any]:
+def backend_settings(
+    backend: str, upsampling: bool = False, head: bool = False
+) -> dict[str, Any]:
     """Return what a backend adds to a checkpoint's settings.
 
     Nothing for Chronos-2, so its settings and hash are as they were; a
     Chronos-3 size's name, its pinned revision in place of Chronos-2's,
     and whether its forecasts upsample short histories as upstream's do
     (`upsampling`, off by default: the trainer never upsamples, so the
-    checkpoint forecasts as it trained).
+    checkpoint forecasts as it trained), and, with `head`, that its
+    aggregation head trained through its own loss (`HEAD_LOSS`).
 
     Raises
     ------
     ValueError
-        If `upsampling` is asked of Chronos-2, which has none.
+        If `upsampling` or `head` is asked of Chronos-2, which has
+        neither.
     """
     if backend == backend3.CHRONOS2:
-        if upsampling:
-            raise ValueError("context upsampling is Chronos-3's")
+        if upsampling or head:
+            raise ValueError("upsampling and the head are Chronos-3's")
         return {}
     size = backend3.size_of(backend)
-    return {
+    out: dict[str, Any] = {
         "backend": backend,
         "chronos_revision": backend3.REVISIONS[size],
         "context_upsampling": upsampling,
     }
+    if head:
+        out["aggregation_head"] = "trained"
+    return out
+
+
+def head_windows(rows: int, horizon: int) -> Any:
+    """Return the head's loss windows: the horizon's weeks, every row's.
+
+    `[rows, K, horizon]`, window `k` the steps `7k` to `7k + 6`
+    (`HEAD_WEEK`), the last cut at the horizon.
+    """
+    import torch
+
+    k = -(-horizon // HEAD_WEEK)
+    week = torch.arange(horizon) // HEAD_WEEK
+    masks = (week[None, :] == torch.arange(k)[:, None]).float()
+    return masks.expand(rows, -1, -1)
 
 
 def model_class(backend: str | None = None) -> Any:
@@ -219,7 +248,7 @@ def forward_inputs() -> Any:
     return inspect.signature(model_class().forward).parameters
 
 
-def backend_lora_config(bias: bool, backend: str) -> Any:
+def backend_lora_config(bias: bool, backend: str, head: bool = False) -> Any:
     """Return `backend`'s LoRA config, saving the series bias if `bias`.
 
     Chronos-2's is `lora_config`; Chronos-3's has the same rank and
@@ -230,7 +259,7 @@ def backend_lora_config(bias: bool, backend: str) -> Any:
         return lora_config(bias)
     from nowcastfoundation.chronos3 import finetune as finetune3
 
-    return finetune3.lora_config(bias)
+    return finetune3.lora_config(bias, head=head)
 
 
 def load_base(backend: str, device: str) -> Any:
@@ -1187,6 +1216,12 @@ def forward(
         for k, v in batch.items()
         if k in accepted
     }
+    target = inputs.get("future_target")
+    if HEAD_LOSS and target is not None and "aggregation_mask" in accepted:
+        # The head's loss over the forecast's weeks (`HEAD_LOSS`).
+        inputs["aggregation_mask"] = head_windows(*target.shape).to(
+            target.device
+        )
     with series_bias.assigned(model, batch.get("series_rows"), checkpoint):
         return model(**inputs)
 
@@ -3097,6 +3132,10 @@ def build_parser() -> argparse.ArgumentParser:
     # Whether a Chronos-3 checkpoint forecasts through upstream's context
     # upsampling (`backend_settings`); training never upsamples.
     parser.add_argument("--context-upsampling", action="store_true")
+    # Whether a Chronos-3 run trains its aggregation head through the
+    # head's own loss over the forecast's weeks (`HEAD_LOSS`); off, the
+    # head stays frozen, as released.
+    parser.add_argument("--head-loss", action="store_true")
     # Start from a saved adapter's LoRA and series bias weights rather
     # than a fresh adapter (`start_from`), with a fresh optimiser and the
     # run's own learning rate schedule.
@@ -3319,7 +3358,7 @@ def _main(root: Path | None = None) -> None:
     (`scripts/finetune_stream.py`'s), which must hold the imported
     package (`check_package`); None for the package's own.
     """
-    global BACKEND, CHUNK, DRAWS_PER_PASS, SUBSET_SEED
+    global BACKEND, CHUNK, DRAWS_PER_PASS, HEAD_LOSS, SUBSET_SEED
     import torch
     from chronos.chronos2.dataset import DatasetMode
 
@@ -3328,6 +3367,7 @@ def _main(root: Path | None = None) -> None:
     check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
     BACKEND = args.backend
+    HEAD_LOSS = args.head_loss
     ft.use_grid(args.grid_file)
     ft.SOURCES = tuple(args.sources or ft.SOURCE_SHARES)
     ft.check_sources(ft.SOURCES)
@@ -3485,7 +3525,7 @@ def _main(root: Path | None = None) -> None:
         attention_settings(args),
     )
     place_scale.apply(pretrained, args.scale)
-    lora = backend_lora_config(args.series_bias, BACKEND)
+    lora = backend_lora_config(args.series_bias, BACKEND, args.head_loss)
     model = lora_model(pretrained, lora)
     if args.init_adapter is not None:
         start_from(model, args.init_adapter)
@@ -3495,7 +3535,7 @@ def _main(root: Path | None = None) -> None:
     accepted = forward_inputs()
     base = {
         "chronos_revision": CHRONOS_REVISION,
-        **backend_settings(BACKEND, args.context_upsampling),
+        **backend_settings(BACKEND, args.context_upsampling, args.head_loss),
         "code_sha256": code_value(args.series_bias, args.grid_file),
         "lags": ft.LAG_RULE,
         "truth": ft.TRUTH_RULE,

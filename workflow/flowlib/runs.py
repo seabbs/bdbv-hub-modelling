@@ -307,10 +307,12 @@ def backend_option(f: Mapping[str, Any]) -> str:
     """Return a run's `--backend`, empty for Chronos-2, the default.
 
     With `--context-upsampling` where a Chronos-3 run forecasts through
-    upstream's upsampling (`context_upsampling`).
+    upstream's upsampling (`context_upsampling`), and `--head-loss`
+    where it trains its aggregation head (`head_loss`).
     """
     backend = f.get("backend", "chronos2")
     if backend == "chronos2":
         return ""
     up = " --context-upsampling" if f.get("context_upsampling") else ""
-    return f"--backend {backend}{up}"
+    head = " --head-loss" if f.get("head_loss") else ""
+    return f"--backend {backend}{up}{head}"
