@@ -3560,6 +3560,11 @@ def _main(root: Path | None = None) -> None:
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
     # A few steps profiled where asked (`speed.StepProfile`); speed only.
     profile = speed.StepProfile.from_env(out, str(device))
+    # Steps timed where asked, then the trainer stops (`speed.StepBench`).
+    bench = speed.StepBench.from_env(
+        out,
+        sync=torch.cuda.synchronize if str(device).startswith("cuda") else None,
+    )
     while done < stop:
         hi = min(done + CHUNK, args.outbreaks)
         # A chunk resumed part way carries on its saved time.
@@ -3694,6 +3699,12 @@ def _main(root: Path | None = None) -> None:
                 profile.step()
             step += 1
             position += 1
+            if bench is not None and bench.step(
+                value, int(sizes[list(indices)].sum())
+            ):
+                log(f"step {step}: timed steps written to {bench.path}")
+                stop_pools()
+                return
             if rule is not None:
                 record_memory(out, step, rule)
                 if rule.cost != cost:

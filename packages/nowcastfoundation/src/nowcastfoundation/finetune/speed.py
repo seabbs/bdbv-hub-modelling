@@ -10,14 +10,19 @@ settings hash, so none of it is in the settings:
   allocated again from the driver.
 - `StepProfile`: PyTorch's profiler over `PROFILE_ENV` steps after a
   warm-up, its tables and trace written to the run's `PROFILE_DIR`.
+- `StepBench`: times `BENCH_ENV` steps after a warm-up, writes their
+  rate and every step's loss (`BENCH_FILE`) and stops the trainer, so
+  two settings are compared on the same steps.
 - `describe_device`: the device line the trainer logs, so a run's speed
   is read beside the card it ran on.
 """
 
 from __future__ import annotations
 
+import json
 import os
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -36,6 +41,12 @@ PROFILE_DIR: Final = "profile"
 
 PROFILE_ROWS: Final = 40
 """Operations in each of the profile's tables."""
+
+BENCH_ENV: Final = "TRAIN_BENCH_STEPS"
+"""The environment variable of the steps `StepBench` times."""
+
+BENCH_FILE: Final = "bench.json"
+"""Where in the run's training folder `StepBench` writes."""
 
 
 def cache_every(env: Mapping[str, str] | None = None) -> int:
@@ -139,6 +150,78 @@ class StepProfile:
         (self.out / "steps.txt").write_text("\n".join(parts) + "\n")
         prof.export_chrome_trace(str(self.out / "trace.json"))
         self.done = True
+
+
+class StepBench:
+    """Times training steps, then stops the trainer.
+
+    It waits `warmup` steps, times the next `steps`, then writes their
+    rate in steps a minute and series a second, and every step's loss
+    and series, warm-up included (`BENCH_FILE`). `step` is called after
+    each training step with its loss (a float or a tensor, read only
+    once written) and series, and returns True once written. `sync`,
+    called before each reading of the clock, waits for the device.
+    """
+
+    def __init__(
+        self,
+        out: Path,
+        steps: int,
+        warmup: int = PROFILE_WARMUP,
+        sync: Callable[[], None] | None = None,
+    ) -> None:
+        self.path = Path(out) / BENCH_FILE
+        self.steps = steps
+        self.warmup = warmup
+        self.sync = sync or (lambda: None)
+        self.losses: list[Any] = []
+        self.series: list[int] = []
+        self.start = time.perf_counter()
+
+    @classmethod
+    def from_env(
+        cls,
+        out: Path,
+        env: Mapping[str, str] | None = None,
+        warmup: int = PROFILE_WARMUP,
+        sync: Callable[[], None] | None = None,
+    ) -> StepBench | None:
+        """Return the bench `BENCH_ENV` asks for, or None if unset or 0."""
+        env = os.environ if env is None else env
+        text = (env.get(BENCH_ENV) or "").strip()
+        if not text or int(text) <= 0:
+            return None
+        return cls(out, int(text), warmup, sync)
+
+    def step(self, loss: Any, series: int) -> bool:
+        """Mark a training step's end; return whether the bench is done."""
+        self.losses.append(loss)
+        self.series.append(int(series))
+        n = len(self.losses)
+        if n == self.warmup:
+            self.sync()
+            self.start = time.perf_counter()
+        if n < self.warmup + self.steps:
+            return False
+        self.sync()
+        seconds = time.perf_counter() - self.start
+        timed = sum(self.series[self.warmup :])
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(
+            json.dumps(
+                {
+                    "steps": self.steps,
+                    "warmup": self.warmup,
+                    "seconds": seconds,
+                    "steps_per_min": self.steps * 60 / seconds,
+                    "series_per_s": timed / seconds,
+                    "losses": [float(v) for v in self.losses],
+                    "series": self.series,
+                },
+                indent=1,
+            )
+        )
+        return True
 
 
 def describe_device(device: str) -> str:
