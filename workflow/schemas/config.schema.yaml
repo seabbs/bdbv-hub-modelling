@@ -87,10 +87,12 @@ $defs:
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
       bias_pairs:
-        type: array
-        items: {enum: [delays, agg_of, up, down]}
-        minItems: 1
-        uniqueItems: true
+        oneOf:
+          - {type: "null"}
+          - type: array
+            items: {enum: [delays, agg_of, up, down]}
+            minItems: 1
+            uniqueItems: true
       layout: {enum: [ragged, complete]}
       scale: {enum: [row, place]}
       release_layer: {type: ["null", string]}

@@ -259,11 +259,25 @@ runs:
   # `train_runs`.
   # Chronos-3 fine-tuned with the recipe: base, the main model, on an
   # A40 (48 GB); mini and tiny, the SI's smaller sizes, also on an 8 GB
-  # card (README "Hardware"). The offloaded evaluator scores Chronos-2
-  # adapters only, so each scores its validation loss in the trainer.
-  chronos3base: {backend: chronos3-base, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 base"}
-  chronos3mini: {backend: chronos3-mini, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 mini"}
-  chronos3tiny: {backend: chronos3-tiny, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 tiny"}
+  # card (README "Hardware"). Its aggregation head gives period totals,
+  # so its blocks have no aggregate rows (the daily, weekly and 3-day
+  # sources alone) and its bias no `agg_of`. The offloaded evaluator
+  # scores Chronos-2 adapters only, so each scores its validation loss in
+  # the trainer.
+  chronos3base: &chronos3
+    backend: chronos3-base
+    sources: [daily, weekly, 3day]
+    bias_pairs: [delays, up, down]
+    eval: local
+    note: "8,000 simulations, 48 cuts, Chronos-3 base"
+  chronos3mini:
+    <<: *chronos3
+    backend: chronos3-mini
+    note: "8,000 simulations, 48 cuts, Chronos-3 mini"
+  chronos3tiny:
+    <<: *chronos3
+    backend: chronos3-tiny
+    note: "8,000 simulations, 48 cuts, Chronos-3 tiny"
   realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
@@ -280,7 +294,17 @@ runs:
   # Chronos-3 base with the same scaling, through upstream's loc and scale
   # hook. Not in `train_runs` either: `RUNS=chronos3base-placescale`.
   chronos3base-placescale:
-    {backend: chronos3-base, scale: place, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 base, shared place scale"}
+    <<: *chronos3
+    scale: place
+    note: "8,000 simulations, 48 cuts, Chronos-3 base, shared place scale"
+  # Chronos-3 base with no series bias, its group attention alone
+  # (`SeriesPhase`), as `nobiases` is for Chronos-2. Not in `train_runs`:
+  # `RUNS=chronos3base-nobiases`.
+  chronos3base-nobiases:
+    <<: *chronos3
+    series_bias: false
+    bias_pairs: null
+    note: "8,000 simulations, 48 cuts, Chronos-3 base, no series bias"
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
@@ -421,6 +445,7 @@ dashboard:
     chronos3mini: {variant: Chronos-3 mini}
     chronos3tiny: {variant: Chronos-3 tiny}
     chronos3base-placescale: {variant: "Chronos-3 base, shared place scale"}
+    chronos3base-nobiases: {variant: "Chronos-3 base, no attention biases"}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each
