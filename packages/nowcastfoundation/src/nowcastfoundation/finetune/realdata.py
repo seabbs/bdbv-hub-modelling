@@ -270,7 +270,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
-    parser.add_argument("--batch-size", type=int, default=256)
+    # A number of series or `auto`, as the simulation trainer's; the rates
+    # scale with it (`ft.scaled_rate`).
+    parser.add_argument(
+        "--batch-size", type=ft.batch_size_arg, default=ft.REFERENCE_BATCH
+    )
     # Series above which a step recomputes activations in backward, off
     # CUDA (memory only: not in the hash).
     parser.add_argument(
@@ -308,6 +312,9 @@ def main() -> None:
     check_cuda(device, torch.cuda.is_available)
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
+    args.batch_size = ft.resolve_batch_size(args.batch_size, device)
+    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
+    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
     args.checkpoint_above = fs.resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )

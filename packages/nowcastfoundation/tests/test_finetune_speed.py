@@ -85,3 +85,26 @@ def test_the_device_line_names_a_cuda_card(monkeypatch):
     assert "80 GB" in line
     assert "compute capability 8.0" in line
     assert "bf16" in line
+
+
+def test_no_bench_unless_asked(tmp_path):
+    assert speed.StepBench.from_env(tmp_path, {}) is None
+    assert speed.StepBench.from_env(tmp_path, {speed.BENCH_ENV: "0"}) is None
+
+
+def test_a_bench_times_its_steps_after_the_warm_up_and_then_stops(tmp_path):
+    import json
+
+    env = {speed.BENCH_ENV: "3"}
+    bench = speed.StepBench.from_env(tmp_path, env, warmup=2)
+    assert bench is not None
+    stops = [bench.step(torch.tensor(0.5 + s), 10 * s) for s in range(1, 6)]
+    assert stops == [False, False, False, False, True]
+    got = json.loads((tmp_path / speed.BENCH_FILE).read_text())
+    assert got["steps"] == 3
+    assert got["warmup"] == 2
+    assert got["losses"] == [1.5, 2.5, 3.5, 4.5, 5.5]
+    assert got["series"] == [10, 20, 30, 40, 50]
+    assert got["seconds"] > 0
+    assert got["steps_per_min"] == pytest.approx(3 * 60 / got["seconds"])
+    assert got["series_per_s"] == pytest.approx(120 / got["seconds"])

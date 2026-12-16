@@ -73,6 +73,7 @@ __all__ = [
     "install",
     "installed",
     "kernel_for",
+    "kernel_mask",
     "query_bias",
     "series_chunk",
     "step_runs",
@@ -123,6 +124,11 @@ FLEX_BLOCK: Final = 128
 
 FLEX_HEAD: Final = 16
 """Smallest head dimension FlexAttention compiles for."""
+
+MASK_ALIGN: Final = 16
+"""Elements each row of an `sdpa` chunk's mask is aligned to
+(`kernel_mask`), so PyTorch's memory-efficient attention takes it as it
+is rather than copying it into an aligned one."""
 
 FLEX_CAPABILITY: Final = (8, 0)
 """Lowest CUDA compute capability `auto` takes FlexAttention on."""
@@ -403,6 +409,7 @@ def chunk_mask(
     queries: slice,
     bias: Any = None,
     values: Any = None,
+    dtype: Any = None,
 ) -> Any:
     """Return the dense mask plus bias at `steps` and query rows `queries`.
 
@@ -411,6 +418,8 @@ def chunk_mask(
     most negative value for a key series outside the query's group or
     unobserved at the step, plus the layer's bias of the pair's kind.
     `values` are the rows' `query_bias`, built from `bias` if not given.
+    With `dtype`, the attention kernel's precision, it is those values
+    cast to it, built there in an aligned buffer (`kernel_mask`).
     """
     import torch
 
@@ -418,7 +427,92 @@ def chunk_mask(
     on, off = values if values is not None else query_bias(mask, queries, bias)
     same = groups[queries, None] == groups[None, :]
     allowed = (same[None] & mask.valid[steps, None, :])[:, None]
+    if dtype is not None:
+        return kernel_mask(allowed, on, off, dtype)
     return torch.where(allowed, on, off)
+
+
+def _kernel_mask_function() -> Any:
+    """Return `kernel_mask`'s autograd function, made once."""
+    import numpy as np
+    import torch
+
+    if "kernel_mask" in _FUNCTIONS:
+        return _FUNCTIONS["kernel_mask"]
+
+    class KernelMask(torch.autograd.Function):
+        """`torch.where(allowed, on, off).to(dtype)`, built at `dtype`.
+
+        Backward passes back what the cast and `torch.where` pass back:
+        the gradient cast to `on`'s precision, split by `allowed` and
+        summed to each input's shape, by the same operations, so the
+        gradients are the same to the bit.
+        """
+
+        @staticmethod
+        def forward(
+            ctx: Any, allowed: Any, on: Any, off: Any, dtype: Any
+        ) -> Any:
+            shape = np.broadcast_shapes(allowed.shape, on.shape, off.shape)
+            width = -(-shape[-1] // MASK_ALIGN) * MASK_ALIGN
+            out = torch.empty(
+                (*shape[:-1], width), dtype=dtype, device=allowed.device
+            )[..., : shape[-1]]
+            torch.where(allowed, on.to(dtype), off.to(dtype), out=out)
+            ctx.save_for_backward(allowed)
+            ctx.inputs = (on.shape, on.dtype, off.shape)
+            return out
+
+        @staticmethod
+        def backward(ctx: Any, grad: Any) -> Any:
+            (allowed,) = ctx.saved_tensors
+            on_shape, precision, off_shape = ctx.inputs
+            grad = grad.to(precision)
+            zero = torch.zeros((), dtype=precision, device=grad.device)
+            grad_on = grad_off = None
+            if ctx.needs_input_grad[1]:
+                grad_on = torch.where(allowed, grad, zero).sum_to_size(on_shape)
+            if ctx.needs_input_grad[2]:
+                grad_off = torch.where(allowed, zero, grad).sum_to_size(
+                    off_shape
+                )
+            return None, grad_on, grad_off, None
+
+    _FUNCTIONS["kernel_mask"] = KernelMask
+    return KernelMask
+
+
+_FUNCTIONS: dict[str, Any] = {}
+"""Autograd functions, made on first use so torch loads only then."""
+
+
+def kernel_mask(allowed: Any, on: Any, off: Any, dtype: Any) -> Any:
+    """Return `torch.where(allowed, on, off)` cast to `dtype`, aligned.
+
+    What autocast gives the attention kernel from the full-precision
+    mask, to the bit, and the same gradients to `on` and `off`, without
+    the full-precision mask: it is built at `dtype` in a buffer whose rows
+    are padded to `MASK_ALIGN` elements, so PyTorch's memory-efficient
+    attention reads it as it is rather than copying it into an aligned
+    one.
+    """
+    return _kernel_mask_function().apply(allowed, on, off, dtype)
+
+
+def _kernel_dtype(query: Any, run: Any, mask: GroupMask) -> Any:
+    """Return the precision Chronos-2's attention call takes the mask at.
+
+    On CUDA through PyTorch's scaled dot-product attention, the autocast
+    precision a full-precision mask is cast to, else the mask's own;
+    elsewhere None, the mask built as it is.
+    """
+    import torch
+
+    if query.device.type != "cuda" or run is not _ORIGINAL.get("sdpa"):
+        return None
+    if torch.is_autocast_enabled("cuda") and mask.dtype == torch.float32:
+        return torch.get_autocast_dtype("cuda")
+    return mask.dtype
 
 
 def step_runs(valid: Any) -> list[tuple[int, int]]:
@@ -482,20 +576,23 @@ def _sdpa(
     # Without gradients, steps that observe the same series share one
     # mask, broadcast over them.
     runs = None if torch.is_grad_enabled() else step_runs(mask.valid)
+    dtype = _kernel_dtype(query, run, mask)
 
     def unit(q: slice, qc: Any, kc: Any, vc: Any) -> Any:
         values = query_bias(mask, q, bias)
         parts = []
         if runs is not None:
             for a, b in runs:
-                chunk = chunk_mask(mask, slice(a, a + 1), q, values=values)
+                chunk = chunk_mask(
+                    mask, slice(a, a + 1), q, values=values, dtype=dtype
+                )
                 parts.append(
                     run(attention, qc[a:b], kc[a:b], vc[a:b], chunk)[0]
                 )
             return parts[0] if len(parts) == 1 else torch.cat(parts)
         for t0 in range(0, steps, n_steps):
             t = slice(t0, t0 + n_steps)
-            chunk = chunk_mask(mask, t, q, values=values)
+            chunk = chunk_mask(mask, t, q, values=values, dtype=dtype)
             parts.append(run(attention, qc[t], kc[t], vc[t], chunk)[0])
         return parts[0] if len(parts) == 1 else torch.cat(parts)
 
