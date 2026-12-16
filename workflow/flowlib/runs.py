@@ -233,6 +233,15 @@ def precision_option(f: Mapping[str, Any]) -> str:
     return option("--precision", None if precision == "fp32" else precision)
 
 
+def rate_option(f: Mapping[str, Any]) -> str:
+    """Return a recipe's `--rate-scaling`, only when it is not sqrt.
+
+    sqrt is the trainer's default, so a run's command is as it was.
+    """
+    scaling = f.get("rate_scaling", "sqrt")
+    return option("--rate-scaling", None if scaling == "sqrt" else scaling)
+
+
 def real_trainer_options(run: Run, settings: str | None = None) -> str:
     """Return a real run's `finetune-real` options from its recipe.
 
@@ -291,6 +300,7 @@ def trainer_options(run: Run) -> str:
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
             option("--release-layer", f.get("release_layer")),
             precision_option(f),
+            rate_option(f),
             option(
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,

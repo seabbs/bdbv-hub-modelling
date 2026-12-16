@@ -729,17 +729,31 @@ def batch_size_arg(text: str) -> int | str:
     return "auto" if text == "auto" else int(text)
 
 
-def scaled_rate(base: float, batch: int) -> float:
+RATE_SCALINGS: Final = ("sqrt", "none")
+"""How the learning rates follow the batch (`scaled_rate`): `sqrt`, the
+recipe's, or `none`, at their base rates whatever the batch."""
+
+
+def scaled_rate(base: float, batch: int, scaling: str = "sqrt") -> float:
     """Return the peak learning rate of a batch of `batch` series.
 
-    `base` is the rate at `REFERENCE_BATCH`; it grows with the square
-    root of the batch, the rule for adaptive optimisers such as AdamW
-    (Malladi et al., 2022), so a batch four times the reference trains
-    at twice the rate.
+    `base` is the rate at `REFERENCE_BATCH`. With `sqrt` it grows with
+    the square root of the batch, the rule for adaptive optimisers such
+    as AdamW (Malladi et al., 2022), so a batch four times the reference
+    trains at twice the rate. With `none` it stays at `base`.
+
+    Raises
+    ------
+    ValueError
+        If `scaling` is not one of `RATE_SCALINGS`.
     """
+    if scaling not in RATE_SCALINGS:
+        raise ValueError(
+            f"rate scaling {scaling!r}: one of {', '.join(RATE_SCALINGS)}"
+        )
     return (
         base
-        if batch == REFERENCE_BATCH
+        if batch == REFERENCE_BATCH or scaling == "none"
         else base * (batch / REFERENCE_BATCH) ** 0.5
     )
 

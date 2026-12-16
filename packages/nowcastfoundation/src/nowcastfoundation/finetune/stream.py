@@ -2476,6 +2476,15 @@ def keep_state(state: Path, where: Path) -> None:
     shutil.copytree(state, kept)
 
 
+def rate_settings(scaling: str) -> dict[str, str]:
+    """Return the settings entry of the learning rates' batch scaling.
+
+    Nothing for `sqrt`, the recipe's, so its settings and hash stay as
+    they were; `rate_scaling` otherwise.
+    """
+    return {} if scaling == "sqrt" else {"rate_scaling": scaling}
+
+
 STOP_MARGIN = 1.25
 """How many times the slowest chunk's time a trainer with `--stop-by`
 leaves for the next chunk."""
@@ -2970,6 +2979,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=ft.batch_size_arg,
         default=ft.workflow_finetune("batch_size"),
     )
+    # How the learning rates follow the batch (`ft.scaled_rate`): sqrt,
+    # or none to keep them at their base rates (`rate_settings`).
+    parser.add_argument(
+        "--rate-scaling", choices=ft.RATE_SCALINGS, default="sqrt"
+    )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
     # (`finetune.chronos.resolve_block_limit`).
@@ -3293,8 +3307,12 @@ def _main(root: Path | None = None) -> None:
     # this device; the settings and the state record them.
     asked = args.batch_size
     args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
-    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
-    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+    args.learning_rate = ft.scaled_rate(
+        args.learning_rate, args.batch_size, args.rate_scaling
+    )
+    args.bias_lr = ft.scaled_rate(
+        args.bias_lr, args.batch_size, args.rate_scaling
+    )
     log(
         f"batch {args.batch_size} series ({asked}), learning rate "
         f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
@@ -3511,6 +3529,7 @@ def _main(root: Path | None = None) -> None:
         },
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
         "learning_rate": args.learning_rate,
+        **rate_settings(args.rate_scaling),
         **precision_settings(precision),
         **(
             {"seed_list_sha256": ft._sha256(args.seed_list)}

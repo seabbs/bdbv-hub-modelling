@@ -79,7 +79,16 @@ def test_auto_grows_with_the_card_up_to_the_cap():
 
 
 def test_the_cli_rate_scaling_is_sqrt_unless_given():
-    argv = "sims out --train-seeds 1 2 --validation-seeds 3 4".split()
+    argv = [
+        "sims",
+        "out",
+        "--train-seeds",
+        "1",
+        "2",
+        "--validation-seeds",
+        "3",
+        "4",
+    ]
     assert fs.build_parser().parse_args(argv).rate_scaling == "sqrt"
     args = fs.build_parser().parse_args([*argv, "--rate-scaling", "none"])
     assert args.rate_scaling == "none"

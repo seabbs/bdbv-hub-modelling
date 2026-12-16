@@ -52,6 +52,7 @@ $defs:
       subset_seed: {type: integer}
       learning_rate: {type: number, exclusiveMinimum: 0}
       bias_lr: {type: number, exclusiveMinimum: 0}
+      rate_scaling: {enum: [sqrt, none]}
       batch_size:
         oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
       checkpoint_above:
@@ -177,6 +178,7 @@ properties:
           - subset_seed
           - learning_rate
           - bias_lr
+          - rate_scaling
           - batch_size
           - checkpoint_above
           - attention

@@ -92,6 +92,9 @@ finetune:
   # rates are in each checkpoint's settings and hash.
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
+  # How the rates follow the batch: sqrt, as above, or none, at these
+  # rates whatever the batch. none enters the settings and hash.
+  rate_scaling: sqrt
   # Series a training step packs blocks up to. auto is the most a step
   # holds on the training GPU with nothing recomputed, in multiples of
   # 256 from 256 to 4,096 (finetune.chronos.auto_batch_size): 256 on an
