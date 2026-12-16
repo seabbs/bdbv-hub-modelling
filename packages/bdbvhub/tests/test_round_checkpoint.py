@@ -29,6 +29,7 @@ from bdbvhub.store import store
 from nowcastbdbv.data.zones import load_zone_data
 from nowcasteval.backtest import BacktestConfig
 from nowcastfoundation import forecaster as foundation
+from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.forecaster import FoundationModel
 from nowcastutils.base import NATIONAL, ForecastTask
 
@@ -87,6 +88,7 @@ class Tuned:
         default_factory=foundation.finetuned_checkpoint
     )
     name: str = "foundation"
+    size: str = dataclasses.field(default_factory=backend3.size_setting)
     copula_fit: dict[str, Any] | None = dataclasses.field(
         default=None, repr=False, compare=False
     )
@@ -181,6 +183,7 @@ def test_the_stored_forecast_keeps_its_checkpoint_and_copula(
     checkpoint = _file(stored, store.CHECKPOINT_FILE)
     assert checkpoint["tag"] == TAG
     assert checkpoint["hash"] == "roundround01"
+    assert checkpoint["size"] == backend3.SIZE
     assert set(checkpoint["sha256"]) == set(foundation.ADAPTER_FILES)
     assert _file(stored, COPULA_FILE) == FIT
     root = tmp_path / "store"
@@ -267,6 +270,9 @@ def test_the_submission_writes_the_stored_forecast_and_never_forecasts(
     assert set(table["reference_date"]) == {ref}
     checkpoint = json.loads((sub / "checkpoint.json").read_text())
     assert checkpoint["tag"] == TAG
+    # Which checkpoint made it, base or the small one, with its hash.
+    assert checkpoint["size"] == backend3.SIZE
+    assert checkpoint["hash"] == "roundround01"
     assert set(checkpoint["sha256"]) == set(foundation.ADAPTER_FILES)
     source = json.loads((sub / "copula-source.json").read_text())
     assert source["source"] == "store"
@@ -277,6 +283,94 @@ def test_the_submission_writes_the_stored_forecast_and_never_forecasts(
     # checkpoint, so none is unpacked (exit 3).
     monkeypatch.setenv(store.ROUND_ENV, f"{origin}={SAME}")
     assert main([*unpack[:-1], str(tmp_path / "other")]) == 3
+
+
+@pytest.mark.usefixtures("releases")
+def test_a_small_size_never_loads_the_round_s_release(
+    tuned: str, tasks: dict[str, ForecastTask], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The round's release is the HPC's base checkpoint: at a small size
+    # the model loads its own run's checkpoint at every origin.
+    newest = sorted(tasks)[-1]
+    monkeypatch.setenv(backend3.SIZE_ENV, store.FALLBACK_SIZE)
+    keys = store.current_keys(tasks, [tuned], {}, "c")
+    monkeypatch.setenv(store.ROUND_ENV, f"{newest}={TAG}")
+    assert store.current_keys(tasks, [tuned], {}, "c") == keys
+    with store.round_pin(tuned, newest):
+        assert store.build_model(tuned, {}).checkpoint.tag != TAG
+
+
+def test_the_fallback_size_is_a_small_size() -> None:
+    assert store.FALLBACK_SIZE in ("tiny", "mini")
+
+
+@pytest.mark.usefixtures("releases")
+def test_the_round_falls_back_to_the_small_size_only_without_base(
+    tuned: str,
+    tasks: dict[str, ForecastTask],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    newest = sorted(tasks)[-1]
+    root = tmp_path / "store"
+    pin = f"{newest}={TAG}"
+
+    def size() -> str:
+        return store.round_size(root, tasks, newest, {}, "c")
+
+    def stored_at(at: str, round_pin: str = pin) -> store.StoredFit:
+        monkeypatch.setenv(backend3.SIZE_ENV, at)
+        monkeypatch.setenv(store.ROUND_ENV, round_pin)
+        with store.round_pin(tuned, newest):
+            made = store.forecast_fit(tuned, tasks[newest], {}, "c")
+        # The submission's own size setting does not change the answer.
+        monkeypatch.setenv(backend3.SIZE_ENV, store.FALLBACK_SIZE)
+        return made
+
+    # Nothing stored: the small size.
+    monkeypatch.setenv(store.ROUND_ENV, pin)
+    assert size() == store.FALLBACK_SIZE
+    # The small forecast alone, as CI's fit store makes it: still small.
+    store.write_fit(root, stored_at(store.FALLBACK_SIZE))
+    assert size() == store.FALLBACK_SIZE
+    # A base forecast of another checkpoint than the round's: small.
+    store.write_fit(root, stored_at(backend3.SIZE, ""))
+    monkeypatch.setenv(store.ROUND_ENV, pin)
+    assert size() == store.FALLBACK_SIZE
+    # A failed base forecast of the round's checkpoint: small.
+    base = stored_at(backend3.SIZE)
+    store.write_fit(root, store.failed(base.meta, RuntimeError("oom")))
+    assert size() == store.FALLBACK_SIZE
+    # The HPC's base forecast of the round's checkpoint: base.
+    store.write_fit(root, base)
+    assert size() == backend3.SIZE
+    # With no round release there is no base forecast of the round.
+    monkeypatch.setenv(store.ROUND_ENV, "")
+    assert size() == store.FALLBACK_SIZE
+
+
+@pytest.mark.usefixtures("releases")
+def test_round_size_prints_the_size_to_submit_at(
+    tuned: str,
+    tasks: dict[str, ForecastTask],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    origin = "2026-10-24"
+    root = tmp_path / "store"
+    monkeypatch.setenv(store.ROUND_ENV, f"{origin}={TAG}")
+    args = ["fit-store", "round-size", "--store", str(root)]
+    args += ["--origin", origin]
+    assert main(args) == 0
+    assert capsys.readouterr().out.strip() == store.FALLBACK_SIZE
+    monkeypatch.setenv(backend3.SIZE_ENV, backend3.SIZE)
+    fit = ["fit-store", "fit", "--store", str(root), "--model", tuned]
+    assert main([*fit, "--origin", origin]) == 0
+    capsys.readouterr()
+    monkeypatch.setenv(backend3.SIZE_ENV, store.FALLBACK_SIZE)
+    assert main(args) == 0
+    assert capsys.readouterr().out.strip() == backend3.SIZE
 
 
 def test_the_code_of_a_stored_forecast_keys_only_its_models() -> None:
