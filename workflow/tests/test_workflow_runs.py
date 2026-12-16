@@ -160,6 +160,15 @@ def test_trainer_options_name_only_the_settings_given():
     assert got == "--loss-horizon-days 7 --series-bias --bias-lr 0.001"
 
 
+def test_the_rate_scaling_is_passed_only_when_off():
+    assert "--rate-scaling" not in runs.trainer_options(_run())
+    assert "--rate-scaling" not in runs.trainer_options(
+        _run(rate_scaling="sqrt")
+    )
+    got = runs.trainer_options(_run(rate_scaling="none"))
+    assert got == "--rate-scaling none"
+
+
 def test_the_release_layer_is_passed_only_when_a_run_names_one():
     # Late release starts and weekly releases drawn at fine-tune time;
     # a run set to null trains without them.

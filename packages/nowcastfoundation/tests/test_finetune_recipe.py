@@ -39,6 +39,20 @@ def test_the_rates_scale_with_the_square_root_of_the_batch():
     )
 
 
+def test_the_rates_stay_at_their_base_with_the_scaling_off():
+    assert ft.scaled_rate(1e-5, 4 * ft.REFERENCE_BATCH, "none") == 1e-5
+    assert ft.scaled_rate(
+        1e-5, 4 * ft.REFERENCE_BATCH, "sqrt"
+    ) == pytest.approx(2e-5)
+    with pytest.raises(ValueError, match="rate scaling"):
+        ft.scaled_rate(1e-5, 512, "linear")
+
+
+def test_the_rate_scaling_enters_the_settings_only_when_off():
+    assert fs.rate_settings("sqrt") == {}
+    assert fs.rate_settings("none") == {"rate_scaling": "none"}
+
+
 @pytest.mark.parametrize(
     ("card", "total"),
     [
@@ -62,3 +76,10 @@ def test_auto_grows_with_the_card_up_to_the_cap():
     assert batches[1] > batches[0]
     assert batches[3] > batches[2]
     assert ft.auto_batch_size(191_000_000_000) == ft.MAX_BATCH
+
+
+def test_the_cli_rate_scaling_is_sqrt_unless_given():
+    argv = "sims out --train-seeds 1 2 --validation-seeds 3 4".split()
+    assert fs.build_parser().parse_args(argv).rate_scaling == "sqrt"
+    args = fs.build_parser().parse_args([*argv, "--rate-scaling", "none"])
+    assert args.rate_scaling == "none"
