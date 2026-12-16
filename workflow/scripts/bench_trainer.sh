@@ -9,7 +9,7 @@
 # steps a minute, series a second, peak GPU memory and the GPU's use,
 # clocks and power while it trains (nvidia-smi dmon). One Slurm job, on one GPU:
 #
-#   sbatch --partition=<gpu partition> --gres=gpu:a40:1 \
+#   sbatch --partition=<gpu partition> --account=<account> --gres=gpu:1 \
 #     workflow/scripts/bench_trainer.sh <round sims dir> <out dir>
 #
 # submitted from the checkout's root, where git runs (sbatch passes the
@@ -24,7 +24,10 @@
 # The table is <out>/summary.tsv. Training checkpoints are never written.
 #
 # OPTIONS (space separated) picks the options; each is NAME, with the
-# environment and trainer arguments of `option` below.
+# environment and trainer arguments of `option` below. `kernels` profiles
+# a few steps (TRAIN_PROFILE_STEPS), and the table counts the
+# scaled-dot-product attention kernels its trace ran with gradients.
+# SIZE is the Chronos-3 size trained (default base).
 set -euo pipefail
 
 SIMS=$(realpath "$1")
@@ -67,6 +70,7 @@ option() {
     reference) echo "" ;;
     nocache) echo "TRAIN_EMPTY_CACHE_EVERY=0 --" ;;
     tf32) echo "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE=1 --" ;;
+    kernels) echo "TRAIN_PROFILE_STEPS=5 --" ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
     limit2000) echo "-- --block-limit 2000" ;;
@@ -97,6 +101,7 @@ run() {
       --quiet-min-cases 10 --series-bias --bias-lr 1e-3 \
       --learning-rate 1e-5 --precision auto --checkpoint-above auto \
       --batch-size 256 --block-limit auto --device "${DEVICE:-cuda}" \
+      --size "${SIZE:-base}" \
       --release-layer packages/nowcastfoundation/config/finetune/release-layer.yaml \
       --until 100 "${args[@]}"
   ) > "$OUT/$name/run.log" 2>&1 || echo "$name failed: see $OUT/$name/run.log"
@@ -111,6 +116,7 @@ done
 uv run --project "$REPO" python - "$OUT" $OPTIONS <<'EOF'
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -128,6 +134,13 @@ for name in names:
         out / name / "dmon.txt", comment="#", sep=r"\s+", header=None
     )
     busy = dmon[dmon[5] > 0]
+    # The attention kernels the profiled steps ran (`kernels`).
+    kernels = Counter()
+    for trace in (out / name / "profile").glob("*-trace.json"):
+        for event in json.loads(trace.read_text()).get("traceEvents", []):
+            kind = str(event.get("name", ""))
+            if kind.startswith("aten::_scaled_dot_product_"):
+                kernels[kind.removeprefix("aten::_scaled_dot_product_")] += 1
     batch = next(
         (
             line.split("batch ")[1].split(" series")[0]
@@ -147,6 +160,7 @@ for name in names:
             "sm_pct": round(busy[5].mean()),
             "power_w": round(busy[2].mean()),
             "mean_loss": round(sum(b["losses"]) / len(b["losses"]), 4),
+            "sdpa_kernels": " ".join(f"{k}:{n}" for k, n in kernels.items()),
         }
     )
 table = pd.DataFrame(rows)
