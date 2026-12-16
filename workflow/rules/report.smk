@@ -476,6 +476,7 @@ rule ft_check_forecast_shard:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
+        **gpu_partition(CHECK_FORECAST.gpu),
         # Its model's peak under this code, else under another code key,
         # else the most any check forecast shard used.
         mem_mb=memory.from_benchmark(
@@ -485,7 +486,6 @@ rule ft_check_forecast_shard:
             cluster=cluster_rule("ft_check_forecast_shard"),
         ),
         gpu=CHECK_FORECAST.gpu,
-        **gpu_partition(CHECK_FORECAST.gpu),
     params:
         env=check_env,
         data=lambda wc, input: Path(input.data[0]).parent,
