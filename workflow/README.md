@@ -1,6 +1,6 @@
 # The workflow
 
-One Snakemake workflow simulates outbreaks, fine-tunes Chronos-2 on them, scores the checkpoints and builds the paper.
+One Snakemake workflow simulates outbreaks, fine-tunes Chronos-3 on them, scores the checkpoints and builds the paper.
 This page is for anyone running those steps on their own machine.
 Most people need one command: `task workflow:paper`, which runs the paper in development mode and renders it.
 
@@ -127,6 +127,7 @@ With no file, everything runs on this machine with the defaults.
 | `PUBLISH` | Any value stages each checkpoint as it is saved | empty |
 | `DEVICE` | Training device: `auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu` | `auto` |
 | `BLOCK_LIMIT` | Most series in a training block: a number, or `auto`, what the training GPU fits up to `finetune.block_limit_cap`. Recorded in each checkpoint's settings, which its forecasts use | `finetune.block_limit` (`auto`) |
+| `MODEL_SIZE` | The Chronos-3 size every run here fine-tunes: `tiny`, `mini`, `small`, `base` or `large`; an 8 GB card runs `mini`. Recorded in each checkpoint's settings | `finetune.size` (`base`) |
 | `PRECISION` | Forecasting precision. `auto` is fp16 on CUDA before Ampere, bf16 on later CUDA and Apple GPUs, fp32 on CPU | `auto` |
 | `HEADROOM_CORES`, `HEADROOM_GB` | Cores and memory kept free for people | `0` |
 | `CORES`, `MEM_MB` | Set the budget outright instead | empty |
@@ -161,9 +162,8 @@ The detached-job helpers in `tools/` use the same switch.
 
 ### Hardware
 
-The main model, Chronos-3 base (`runs.chronos3base`), fine-tunes on an A40 (48 GB) of the LSHTM cluster, as do the Chronos-2 runs.
-Chronos-3 mini and tiny (`runs.chronos3mini`, `runs.chronos3tiny`) fine-tune on an 8 GB card such as archie's RTX 2070, for development and tests.
-Base does not fit an 8 GB card at the recipe's batch.
+The main model, Chronos-3 base (`runs.finetuned`), fine-tunes on an A40 (48 GB) of the LSHTM cluster, as do `nobiases` and the SI's smaller sizes (`runs.tiny`, `runs.mini`).
+Base does not fit an 8 GB card at the recipe's batch, so a machine with one, such as archie's RTX 2070, sets `MODEL_SIZE=mini` in `config/local.env` and every run there fine-tunes mini, for development and tests.
 Each machine trains its share of `train_runs` with `RUNS`: the end of [`config/local.env.example`](../config/local.env.example) holds the recommended settings for each card.
 The weekly hub forecast runs on either.
 
@@ -346,8 +346,7 @@ Outputs are in `<ROOT>/rounds/r<N>/`.
 Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `finetune` settings it changes.
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
-`placescale`, the recipe with a place's rows on one shared loc and scale (`finetune.scale: place`), is not in `train_runs` and the paper does not read it.
-`task workflow:finetune RUNS=placescale` trains it from base Chronos-2, and scores it as every run.
+Every run scales a place's rows on one shared loc and scale (`finetune.scale: place`); `scale: row` scales each row on its own, for testing.
 
 A run validates on round 69, trains on rounds 70 to 73 and 75 to 80 and tests on round 74 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
@@ -386,7 +385,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
   Their files are named `held-out*` but hold the validation round alone.
   The test round is never read.
   - The trainer only trains and saves an adapter snapshot at step 0.
-  - `evaluate_base` scores step 0 (base Chronos-2) once, cached in `held-out-base/`.
+  - `evaluate_base` scores step 0 (base Chronos-3) once, cached in `held-out-base/`.
   - `evaluate_checkpoint` scores each checkpoint into `n<N>/held-out.json`.
   - One forward pass gives every loss and the coverage (`finetune.evaluate.validation_pass`), at the inference precision (`PRECISION`, checked against fp32 on a sample).
   - Each pass runs as `score.eval_shards` jobs (`evaluate_base_shard`, `evaluate_checkpoint_shard`; `EVAL_SHARDS` overrides it), each scoring its share of the pass's batches on a forecasting job's threads (`forecast.threads`), then one cheap job joins them (`evaluate_base`, `evaluate_checkpoint`). Results match one pass up to float rounding.
@@ -395,25 +394,25 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
     While every GPU trains, they share the trainer's card where it has room for both, else run on the CPU (`flowlib.gpushare`).
     A shared card's trainer plans its steps in the rest of the card (`TRAINER_GPU_MB`) and recomputes those that would not fit: the same gradients and checkpoint hashes, more slowly.
     A card is shared only when the trainer's measured steps (`memory.csv`) fit beside `GPU_SCORERS` scoring jobs (1) of `GPU_SCORER_MB` each (from the GPU memory model) and the estimated slowdown is at most `GPU_SHARE_SLOWDOWN` (5%); `GPU_SHARE=off` turns it off.
-    Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys hold the inference precision, never the device (`chronos2.precision_key`): a GPU at fp32 shares the CPU's keys, and a reduced precision (fp16, bf16) has its own.
+    Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys hold neither the device nor the precision, so a GPU's bf16 shares the CPU's fp32 keys.
   - They rerun only when the checkpoint, the validation set or the evaluator's stage value changes (`nowcastutils.stages`, which maps a change recorded as `[[equivalence]]` back to the code it replaced). The German reference and BDBV check are keyed on their code's files.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
 - `seven_day_check`: each checkpoint's 7-day check on the validation blocks (`n<N>/seven-day.json`).
-  It compares the 7-day row's median with the 7-day sums of the daily medians, and the roughness of the 7-day median with the truth's.
+  It compares the aggregation head's median 7-day totals with the 7-day sums of the daily medians, and the roughness of the head's median totals with the truth's.
 - `run_progress`: a run's progress tables from its saved checkpoints (`<run>/reports/progress/`), which the paper's `progress_<run>` rules plot.
 - `select_checkpoint`: a run's reported checkpoint, `<run>/train/selected.json` (`nowcastfoundation.selection`).
   Once every checkpoint has a validation loss, it picks the lowest.
   A simulated run's validation loss is on its validation simulations, the real-data run's on its validation dates.
   The paper, the releases and the progress figures use this checkpoint.
   `uv run python -m nowcastfoundation.selection <run>/train --dir` prints its folder.
-- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-2's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`. At most `synth_slots` (`SYNTH_SLOTS`) synthetic validations run at once.
+- `validation_synthetic`, `validation_synthetic_base`, `validation_scores`: each checkpoint's and zero-shot Chronos-3's WIS on the first `score.validation.outbreaks` validation simulations, in `<run>/reports/validation-scores.csv`. At most `synth_slots` (`SYNTH_SLOTS`) synthetic validations run at once.
   For reporting only. The test round is never read.
-  - Zero-shot Chronos-2 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model.
+  - Zero-shot Chronos-3 is the same for every run scored on the same validation simulations, so it runs once for them all, in `<ROOT>/validation-synthetic/zero-shot-<key>/`, keyed by the scored seeds, outbreaks, draws and model.
     It reads the simulations of the first trained run scored on them.
   - Zero-shot on the random walk nowcast is a further reference row, made the same way in its own folder, `<ROOT>/validation-synthetic/baselinenowcast-zero-shot-<key>/` (`validation_synthetic_reference_shard`, `validation_synthetic_reference`).
   - Each checkpoint's forecasts and zero-shot's run as `score.validation.shards` jobs (`validation_synthetic_shard`, `validation_synthetic_base_shard`; `VALIDATION_SHARDS` overrides it), each forecasting every `shards`-th outbreak on a forecasting job's threads (`forecast.threads`).
     One cheap job joins them (`validation_synthetic`, `validation_synthetic_base`, `paper/scripts/gather_synthetic.py`) into what one job would give, row for row.
-  - A shard claims the memory its last run took (`benchmarks/validation_synthetic_shard/`, `<ROOT>/validation-synthetic/benchmarks/`), at least that of one Chronos-2 process.
+  - A shard claims the memory its last run took (`benchmarks/validation_synthetic_shard/`, `<ROOT>/validation-synthetic/benchmarks/`), at least that of one Chronos-3 process.
 - `block_combinations`: the share of each block layout and option over a run's training (`<run>/train/block-combinations.csv`, an SI table).
 - `real_training_blocks`: German real-data blocks mixed into a run's simulations when `finetune.real_training` is set (`<run>/real-training.pkl`).
 - `checkpoint_check`: whether checkpoint `check_at` (800) beats zero-shot on the validation simulations. It never stops training.
@@ -439,7 +438,7 @@ So a batch never waits for side jobs that hold memory for hours.
 
 <details><summary>Training speed on a GPU</summary>
 
-`task workflow:doctor -- --gpu` reports the GPU the trainer gets and what its `auto` settings take there: the precision, the block limit and the series above which group attention is recomputed.
+`task workflow:doctor -- --gpu` reports the GPU the trainer gets and what its `auto` settings take there: the precision, the block limit and the series above which a step recomputes its blocks.
 On Slurm it asks a GPU node in a two-minute job; elsewhere it reads this machine.
 The precision and the recomputation change only speed.
 The block limit also changes what is trained on.
@@ -464,8 +463,8 @@ To compare settings or cards, take a segment's `train_s` over its steps (`train/
 A run with `data: real` trains on real data alone, with no simulations: the `realdata` run, whose reported checkpoint `foundation_real` loads (the SI's "Fine-tuning on real data").
 It is not `finetune.real_training`, which mixes German blocks into a run's simulations (`real_training_blocks` above).
 Its recipe is the fine-tuned model's, and only the data differ.
-Its blocks are each study's forecast tasks laid out as the fine-tuned model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's 7-day rows and lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
-It trains with the attention biases in passes over every block, the learning rate falling to zero over them, as many passes as give the fine-tuned run's steps, at most 20.
+Its blocks are each study's forecast tasks laid out as the fine-tuned model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
+It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the fine-tuned run's steps, at most 20.
 The steps are read from the final checkpoint of the run `steps_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it; `target_steps` is used only while that checkpoint is missing.
 Its prefixes are thousandths of the whole training (1/8, 1/4, 1/2 and all).
 It trains to the whole budget and reports the checkpoint with the lowest loss on its validation dates, the last 7 German nowcast dates (`finetune.toml` `[realdata_germany]`, `select_checkpoint`).
@@ -523,7 +522,7 @@ Each unit caches one file per date and resumes from it.
 
 - A German unit's dates are forecast in `score.germany_shards` jobs (`score_germany_shard`, `score_run_germany_shard`; `GERMANY_SHARDS` overrides it), each filling the unit's per-date cache, then the unit itself checks every date is done and stamps itself (`score_germany`, `score_run_germany`). Each shard splits its dates over worker processes of one thread each (`score.workers`, or `SCORE_WORKERS`). Results are the same however many shards and workers run, up to float rounding.
 - The baselinenowcast models' nowcast to the cut-off does not depend on the checkpoint, so every scoring job keeps it in `<SCORE_CACHE>/baselinenowcast/` (`BASELINENOWCAST_CACHE`, `nowcastfoundation.forecaster.cached_nowcast`), keyed by a digest of its inputs, the code and the numpy and JAX versions, and each task and stream is nowcast once across checkpoints. Deleting the folder only makes them nowcast again.
-- Chronos-2's quantiles of each group are kept in `<SCORE_CACHE>/chronos-quantiles/` (`CHRONOS_QUANTILE_CACHE`, `nowcastfoundation.forecaster.cached_quantiles`), one file a group under the quantile code key (`nowcastutils.stages` `chronos-quantiles`, the torch and Chronos versions, the device and its precision) and the weights. A block Chronos-2 sees again, at the same release, horizon and weights, is read instead of predicted: within a forecast's copula fit, across releases, shards, runs and reruns. The forecasts are bit for bit those of predicting it each time. Each code key and checkpoint has its own folder, so an old one can be deleted whole; deleting any of it only makes them predict again.
+- Chronos-3's quantiles of each group are kept in `<SCORE_CACHE>/chronos-quantiles/` (`CHRONOS_QUANTILE_CACHE`, `nowcastfoundation.forecaster.cached_quantiles`), one file a group under the quantile code key (`nowcastutils.stages` `chronos-quantiles`, the torch and Chronos versions, the device and its precision) and the weights. A block Chronos-3 sees again, at the same release, horizon and weights, is read instead of predicted: within a forecast's copula fit, across releases, shards, runs and reruns. The forecasts are bit for bit those of predicting it each time. Each code key and checkpoint has its own folder, so an old one can be deleted whole; deleting any of it only makes them predict again.
 - German units run on `score.device` (the CPU), leaving GPUs to training and validation-loss evaluation. With `score.device: null` they follow the validation-loss evaluation.
 - Other forecasting jobs run on `forecast` in the config (`FORECAST_DEVICE`, `FORECAST_THREADS`). With `forecast.device: cuda` each takes a whole GPU. Only checkpoint scoring shares a trainer's card (`flowlib.gpushare`).
 - The `gpu` resource has a slot per CUDA GPU (`GPUS`, else those `nvidia-smi` lists). `workflow/flowlib/gpus.py` gives each job its own GPU.
@@ -565,7 +564,7 @@ Hub reports are copied to `REVIEW_DIR` when it is set.
 `finetune` scores every Ebola hub round as it scores the German development half (`bdbvhub.devunit`).
 No round is held out: the paper's prospective rounds, from `ebola.prospective_from` in paper/workflow/config.yaml, are forecast, scored and shown too.
 
-- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-2 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
+- `ebola_reference`: the reference models (`ebola_dev.models`: randomwalknowcast and zero-shot Chronos-3 on the reporting triangle and complete counts), forecast once by `ft_check_forecast`, as the dashboard's quantile files in `<SCORE_CACHE>/ebola-hub/reference/`.
   Each release's forecasts are on the hub's weeks -4 to +3 from its round, each week against its first release at least 42 days after it ends.
 - `ebola_reference_skill`: their pairwise relative CRPS and log CRPS, scaled to `ebola_dev.reference`, overall and by level (`<SCORE_CACHE>/ebola-skill/reference.csv`).
 - `ebola_run_forecast`: a run's saved checkpoint n<N> on every development release, from its own segment folder in the layout it trained on, on the CPU (`<run>/scores/ebola-forecasts/n<N>/`).
@@ -597,8 +596,7 @@ It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active 
 
 The fine-tuning page has sections for status, loss, attention bias, performance on real data, nowcasts, recent activity and tables.
 Every chart has an info marker (`page/explain.json`).
-The loss section also shows each checkpoint's and base Chronos-2's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
-A mixed-layout block's rows are named by series, daily counts then period totals or rolling sums, and period totals are drawn on period-end days only.
+The loss section also shows each checkpoint's and base Chronos-3's forecasts of a fixed sample of validation blocks (rules `validation_forecasts` and `validation_forecasts_base`, `flowlib.dashboard.validation`).
 
 A checkpoint's scores are made in shard jobs, then joined.
 Until the join, the page shows what the finished shards have written, marked partial with the shards done (`flowlib.dashboard.partial`).
@@ -645,8 +643,8 @@ Outputs are in `paper/results/<mode>/`.
 - Forecasts and scores: `forecasts`, `table`, `truth`, `scores`, `crps_scores` (fair CRPS of samples, Ebola only), `joint_scores` and `real_finetune`.
 - Evidence read from git: `evidence_checkpoint_scores`, gathered by `evidence`.
 - Outputs: `figures_synthetic`, `figures_germany`, `figures_ebola`, `score_tables_synthetic`, `score_tables_germany`, `score_tables_ebola`, `sim_examples`, `sim_summary`, `sim_realism`, `grid_tables`, `summary` and `publish_paper`.
-- Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-2's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
-- Progress figures: `progress_finetuned`, `progress_nobiases`, `progress_withinplace`, `progress_parentchild`, `progress_nodelays` and `progress_realdata`, one per paper run.
+- Paper-mode outputs: `pairing_ebola` (pairing on the Ebola backtest), `coupling_ebola` (Chronos-3's Ebola trajectories under each coupling) and `renewal_variants` (the renewal variants on the Ebola rounds).
+- Progress figures: `progress_<run>`, one per paper run.
 - Stored inputs: `stage_paper_synthetic`, `stage_paper_finetune`, `stage_paper_simulations` and `stage_paper_germany`, gathered by the opt-in target `paper_inputs`. `task workflow:release-paper-inputs` uploads them.
 
 </details>
@@ -799,7 +797,7 @@ HF_HOME=$HOME/hf
 Then, from the laptop, at a pushed commit:
 
 ```sh
-task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-2, doctor
+task workflow:hpc-setup        # checkout at this commit, uv sync, data, Chronos-3, doctor
 task workflow:hpc-submit       # doctor, fetch, then the controller as a Slurm job
 task workflow:dashboard-remote # both dashboards on this laptop, / and /sims/
 task workflow:hpc-status       # the run's jobs and newest checkpoints
@@ -837,7 +835,7 @@ On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal
 - `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
 
 The login node checks the code with git once per submit and passes the commit to the controller and every job (`flowlib.codestate`); a simulation batch refuses to run if the simulator differs from it.
-The hub's data and the German triangle are fetched on the login node over HTTPS with no login (`task workflow:fetch`); every job running Chronos-2 reads it from `HF_HOME`.
+The hub's data and the German triangle are fetched on the login node over HTTPS with no login (`task workflow:fetch`); every job running Chronos-3 reads it from `HF_HOME`.
 The nodes need neither git, gh, a GitHub login nor the internet.
 The controller job runs Snakemake, which submits the work jobs; where a job may not submit jobs, `submit` runs the controller on the login node under `nice -n 19` instead, and says so.
 The controller writes both dashboards as files every 10 minutes (`<ROOT>/reports/dashboard-snapshot/`), with each simulation batch's summary written by its own job, so the laptop copies a few megabytes and never the simulations.
@@ -863,7 +861,7 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 - Memory requests are each rule's peak measured on archie with a margin, or its last peak on the cluster if larger (`flowlib.memory`): a trainer asks for about 18 GB with 3 cutting workers and 1.5 GB more for each further one (26 GB at the profile's 8 threads).
 - Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a run's trainer asks for the GPU partitions' 3 days and ends before them at a checkpoint; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
 - `slurm-efficiency-report` shows each job's use against its request.
-- Caches live in one place each: Chronos-2 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
+- Caches live in one place each: Chronos-3 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
 
 ### What Slurm decides
 
@@ -898,7 +896,7 @@ Once, in the laptop's `config/local.env`, name the host (an ssh host and its che
 SCORE_HOSTS=trainer=gpu-box:bdbv-hub-modelling
 ```
 
-The laptop needs Chronos-2 in its `HF_HOME`, GNU rsync 3.1 or later first on `PATH`, and a checkout at the host's scoring code.
+The laptop needs Chronos-3 in its `HF_HOME`, GNU rsync 3.1 or later first on `PATH`, and a checkout at the host's scoring code.
 The host's run must be on code whose shard rules take a claim (this page's version or later); `score-here` refuses otherwise.
 Then, from the laptop:
 
@@ -926,25 +924,24 @@ A later run starts again from what is left.
 - Inputs are copied from the host read-only into `<SCORE_HERE_ROOT>/<host>/inputs/` and hard-linked into a folder of each job's own, which stands in for `ROOT`.
   Snakemake's `--summary` of the shard names what the laptop must copy; the job runs only once its plan is that one shard.
   An Ebola shard also takes the hub's whole `hub/data/`, which its forecasts read beside the `target.csv` its rule declares.
-- The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config) and the host's precision (`PRECISION`, fp32 unless the host names another), on the CPU by default (`SCORE_HERE_DEVICE`), niced (`SCORE_HERE_NICE`).
+- The laptop's Snakemake runs the shard's own rule with the host's shard counts (`EVAL_SHARDS`, `GERMANY_SHARDS`, `VALIDATION_SHARDS`, read from the host's local config), on the CPU by default (`SCORE_HERE_DEVICE`), niced (`SCORE_HERE_NICE`).
   It refuses to run when the code the shards run differs from the host checkout's (each file's blob at both `HEAD`s, and no uncommitted change).
   Each job's Snakemake log is `<SCORE_HERE_ROOT>/<host>/logs/<id>.log`; a failed job's rule log is kept beside it as `<id>-rule.log` before its folder is removed.
 - Finished files (outputs, log, benchmark, side files such as a German unit's dates) are pushed to `<ROOT>/.score-here/stage/` and moved into place one rename each, the declared outputs last and dated now (`claims.commit`).
   Side files the host already has are kept.
 - Each handed-back shard is recorded in `<ROOT>/.score-here/done/<id>/record.json` and `<ROOT>/.score-here/provenance.jsonl` (machine, platform, processor, device, precision, threads), and its log ends with the same line.
   Outputs with no record were made on the host.
-- The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-2's quantiles, the baselinenowcast nowcasts, validation-loss step 0) are never pushed, so the host's caches hold only what its CPU made.
+- The laptop's own caches (`<SCORE_HERE_ROOT>/<host>/scores/`: Chronos-3's quantiles, the baselinenowcast nowcasts, validation-loss step 0) are never pushed, so the host's caches hold only what its CPU made.
 - `JOBS` (`SCORE_HERE_JOBS`) shards run at once, by default as many as the laptop's cores hold at `SCORE_HERE_THREADS` each, within its memory less 8 GB.
 
 </details>
 
 <details><summary>Scoring device and float rounding</summary>
 
-The laptop scores at the host's precision, fp32 unless the host's `PRECISION` names another, so no cache or score key moves.
 Results on an Apple CPU and on the host's x86 CPU agree only to float rounding, as results already do across shard and worker counts on one machine.
-Results on a GPU and a CPU at one precision likewise agree only to float rounding.
-So score keys hold the precision (`precision_key` beside `inference_precision` in `nowcastfoundation.backends.chronos2`), not the CPU's kind or the device: the validation loss, the German and Ebola scores and the validation scores are reported far coarser than the rounding.
-`SCORE_HERE_DEVICE=mps` scores on the laptop's GPU at that precision, and the host counts its shards as its own.
+Results on a GPU at its half precision and on a CPU at fp32 differ by little more.
+So score keys hold neither the CPU's kind, the device nor the precision: the validation loss, the German and Ebola scores and the validation scores are reported far coarser than these differences.
+`SCORE_HERE_DEVICE=mps` scores on the laptop's GPU, and the host counts its shards as its own.
 Each handed-back shard records the machine, device and precision that made it, so any can be found and made again on the host.
 
 </details>

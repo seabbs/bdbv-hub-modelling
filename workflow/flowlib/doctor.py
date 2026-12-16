@@ -10,7 +10,7 @@ would fail late on a node:
 - ROOT can be written;
 - git runs here and the simulator is committed (flowlib.codestate);
 - the uv environment matches uv.lock;
-- Chronos-2 is in the Hugging Face cache every job reads
+- Chronos-3 is in the Hugging Face cache every job reads
   (`machine.hf_home`), and a cluster's shell runs jobs offline;
 - the hub's data is under ROOT, or GitHub answers here over git;
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
@@ -65,7 +65,9 @@ GPU_RULES = frozenset({"train_segment", "train_run", "train_real"})
 """The trainers, which a GPU partition must take: `compute.GPU_RULES`
 (tested), kept here so the doctor runs with the standard library."""
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
-CHRONOS = "amazon/chronos-2"
+SIZE = "base"
+"""The Chronos-3 size a machine fine-tunes unless MODEL_SIZE says
+(`finetune.size`)."""
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
@@ -202,16 +204,25 @@ def check_uv(run: Callable[..., Any] = subprocess.run) -> Check:
     return Check("uv environment", OK, "matches uv.lock, every group")
 
 
+def chronos_model(cfg: Mapping[str, str]) -> str:
+    """Return the Chronos-3 checkpoint this machine fine-tunes.
+
+    Of its `MODEL_SIZE`, else `SIZE`.
+    """
+    return f"amazon/chronos-3-{cfg.get('MODEL_SIZE') or SIZE}"
+
+
 def chronos_dir(cfg: Mapping[str, str], checkout: Path | str) -> Path:
-    """Return the folder Chronos-2 is cached in (`machine.hf_home`)."""
+    """Return the folder Chronos-3 is cached in (`machine.hf_home`)."""
     home = Path(machine.hf_home(cfg)).expanduser()
     if not home.is_absolute():
         home = Path(checkout) / home
-    return home / "hub" / ("models--" + CHRONOS.replace("/", "--"))
+    model = chronos_model(cfg)
+    return home / "hub" / ("models--" + model.replace("/", "--"))
 
 
 def check_chronos(cfg: Mapping[str, str], checkout: Path | str) -> Check:
-    """Check Chronos-2's weights are in the cache every job reads."""
+    """Check Chronos-3's weights are in the cache every job reads."""
     where = chronos_dir(cfg, checkout)
     snaps = sorted(where.glob("snapshots/*"))
     whole = [
@@ -220,16 +231,17 @@ def check_chronos(cfg: Mapping[str, str], checkout: Path | str) -> Check:
         if (s / "config.json").exists() and list(s.glob("*.safetensors"))
     ]
     if whole:
-        return Check("Chronos-2", OK, f"cached in {whole[-1]}")
+        return Check("Chronos-3", OK, f"cached in {whole[-1]}")
     home = machine.hf_home(cfg)
     return Check(
-        "Chronos-2",
+        "Chronos-3",
         FAIL,
         f"not in {where} (HF_HOME={home}); jobs run offline and would fail "
         "to load it",
         f"HF_HOME={home} uv run --group chronos python -c "
         '"from huggingface_hub import snapshot_download; '
-        f"snapshot_download('{CHRONOS}')\"  (where there is internet)",
+        f"snapshot_download('{chronos_model(cfg)}')\"  "
+        "(where there is internet)",
     )
 
 
@@ -949,9 +961,8 @@ def memory_figures(total: int) -> dict[str, int]:
     """Return what the training's `auto` resolves to on a card of `total`.
 
     The series a step fits with every block recomputed (`fits`), the
-    block limit `auto` takes (`limit`, at most `block_limit_cap`), the
-    series above which group attention is recomputed (`held`) and the
-    series of a forecast pass at 27 tokens (`passes`). Needs
+    block limit `auto` takes (`limit`, at most `block_limit_cap`) and
+    the series above which a step recomputes its blocks (`held`). Needs
     `nowcastfoundation`, so it runs in the uv environment.
     """
     from nowcastfoundation import memory
@@ -962,7 +973,6 @@ def memory_figures(total: int) -> dict[str, int]:
         "fits": memory.training_capacity(total),
         "limit": ft.auto_block_limit(total, cap),
         "held": memory.held_capacity(total),
-        "passes": memory.forecast_budget(total, total) // 27,
     }
 
 
@@ -1032,8 +1042,7 @@ def gpu_report(
         OK,
         f"{card}; block_limit auto: {figures['limit']:,} series (about "
         f"{figures['fits']:,} series fit, up to block_limit_cap); "
-        f"checkpoint_above auto: {figures['held']:,} series; a forecast "
-        f"pass: about {figures['passes']:,} series at 27 tokens "
+        f"checkpoint_above auto: {figures['held']:,} series "
         "(nowcastfoundation.memory)",
         BLOCK_LIMIT_FIX,
     )

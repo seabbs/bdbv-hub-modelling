@@ -18,7 +18,7 @@
 # five batches give the validation outbreaks and the rest one chunk of
 # training outbreaks. The first option cuts the chunk into <out>/store,
 # which the others load. Each option trains BENCH_STEPS steps (default
-# 150) from base Chronos-2 after a warm-up (TRAIN_BENCH_STEPS), as the
+# 150) from base Chronos-3 after a warm-up (TRAIN_BENCH_STEPS), as the
 # workflow's trainer runs them, and writes <out>/<option>/bench.json.
 # The table is <out>/summary.tsv. Training checkpoints are never written.
 #

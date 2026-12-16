@@ -218,10 +218,10 @@ def torch_env(
     none of those settings: `XLA_FLAGS` makes XLA's Eigen pool
     single-threaded, kept beside any flags already set (as
     `nowcastutils.devices` keeps them). `CHRONOS_BATCH` in the local
-    config, if set, is the series in one Chronos-2 forward pass,
+    config, if set, is the series in one Chronos-3 forward pass,
     `SCORE_DATES` the German dates a scoring unit forecasts together,
-    `PRECISION` the precision Chronos-2 forecasts in, `auto` by default,
-    and `HF_HOME` where Chronos-2 is cached (`hf_home`, as the training and
+    `PRECISION` the precision Chronos-3 forecasts in, `auto` by default,
+    and `HF_HOME` where Chronos-3 is cached (`hf_home`, as the training and
     evaluation rules pass it), so a job run offline finds it.
     """
     env = {"DEVICE": device or _device(cfg, path)}
@@ -239,12 +239,12 @@ def torch_env(
 
 
 HF_DEFAULT = "output/finetune/hf"
-"""Where Chronos-2 is cached unless `HF_HOME` in the local config says,
+"""Where Chronos-3 is cached unless `HF_HOME` in the local config says,
 relative to the checkout."""
 
 
 def hf_home(cfg: Mapping[str, str]) -> str:
-    """Return the Hugging Face cache every job running Chronos-2 reads.
+    """Return the Hugging Face cache every job running Chronos-3 reads.
 
     `HF_HOME` in the local config, else `HF_DEFAULT`. The trainer, the
     evaluation and the scoring all read it here, so a job run offline

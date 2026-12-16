@@ -223,7 +223,7 @@ def release_round(
             repo=repo,
             title=title(round_date, run_name, record["n"], main=main),
             notes=(
-                f"The fine-tuned Chronos-2 checkpoint the {round_date} hub "
+                f"The fine-tuned Chronos-3 checkpoint the {round_date} hub "
                 f"round's foundation submission loads: checkpoint "
                 f"n{record['n']} of fine-tuning run {run_name}, settings "
                 f"hash {record['settings_hash']}, released from commit "

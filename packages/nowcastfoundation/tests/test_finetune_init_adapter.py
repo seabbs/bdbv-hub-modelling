@@ -5,19 +5,20 @@ import json
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import tiny_model  # noqa: E402
+from peft import get_peft_model  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
-from nowcastfoundation.finetune import stream  # noqa: E402
+from nowcastfoundation.finetune import adapter, stream  # noqa: E402
 
 
 def lora(seed=0):
     model = tiny_model(seed)
     series_bias.attach(model)
-    return stream.lora_model(model, stream.lora_config(True))
+    return get_peft_model(model, adapter.lora_config(True))
 
 
 def trained(model):
@@ -43,7 +44,7 @@ def test_a_start_needs_the_saved_adapter_s_bias_pairs(tmp_path):
     lora().save_pretrained(tmp_path / "ckpt")
     model = tiny_model()
     series_bias.attach(model, ("up", "down"))
-    model = stream.lora_model(model, stream.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     with pytest.raises(ValueError, match="pairs"):
         stream.start_from(model, tmp_path / "ckpt")
 

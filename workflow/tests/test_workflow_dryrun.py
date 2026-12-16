@@ -701,7 +701,7 @@ def test_a_publishing_run_checks_each_saved_checkpoint_once_released(
 
 
 def test_a_checkpoint_is_scored_only_after_step_0(tmp_path):
-    # Step 0 (base Chronos-2's loss, the sidecar's held_out_loss_start) is
+    # Step 0 (base Chronos-3's loss, the sidecar's held_out_loss_start) is
     # scored on its own, so a checkpoint's evaluation waits for no
     # segment's other steps.
     for n in (250, 500):
@@ -1597,7 +1597,7 @@ def test_the_comparisons_ask_only_for_the_paper_s_runs(tmp_path, table, report):
     # the workflow config names.
     # The overlay merges into the paper config's comparisons, so each names
     # the same run here.
-    names = ("nobiases", "withinplace", "parentchild", "nodelays")
+    names = ("nobiases", "tiny", "mini", "realdata")
     pairs = dict.fromkeys(names, "nobiases")
     config = {**FT, "live_run": "finetuned", "comparisons": pairs}
     out = dry_run(
@@ -1606,7 +1606,7 @@ def test_the_comparisons_ask_only_for_the_paper_s_runs(tmp_path, table, report):
     assert out.returncode == 0, out.stderr + out.stdout
     for run in ("finetuned", "nobiases"):
         assert f"{tmp_path}/runs/{run}/reports/{report}" in out.stdout
-    for run in ("nodelays", "withinplace", "parentchild"):
+    for run in ("tiny", "mini", "realdata"):
         assert f"{tmp_path}/runs/{run}/reports/{report}" not in out.stdout
 
 
@@ -1810,7 +1810,7 @@ def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
     tmp_path,
 ):
     # Runs scored on the same validation simulations share one zero-shot
-    # Chronos-2 run, outside any run's folder; VALIDATION_SHARDS sets its
+    # Chronos-3 run, outside any run's folder; VALIDATION_SHARDS sets its
     # shards.
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nVALIDATION_SHARDS=2\n"

@@ -56,7 +56,7 @@ def _history(run):
                 "max": v * k + 0.1,
                 "values": _matrix(v * k),
             }
-            for k, rel in enumerate(("same", "up", "down"), start=1)
+            for k, rel in enumerate(("delays", "up", "down"), start=1)
         }
         rows.append({"step": step, "loss": 0.5, "bias": bias})
     (run / "train" / "history.json").write_text(json.dumps(rows))
@@ -74,9 +74,9 @@ def test_the_bias_section_holds_every_relation_s_panels(tmp_path):
     assert {"biasgrid", "biashead", "biasrefs", "bdata"} <= ids
     data = json.loads(re.search(r"id=bdata>(.*?)</script>", out).group(1))
     run = data["runs"][0]
-    assert set(run["pts"]) == {"same", "up", "down"}
+    assert set(run["pts"]) == {"delays", "up", "down"}
     assert all(len(v) == 3 for v in run["pts"].values())
-    for rel in ("same", "up", "down"):
+    for rel in ("delays", "up", "down"):
         assert len(run["latest"][rel]) == 12
         assert len(run["latest"][rel][0]) == 12
-    assert [p["key"] for p in data["pairs"]] == ["same", "up", "down"]
+    assert [p["key"] for p in data["pairs"]] == ["delays", "up", "down"]

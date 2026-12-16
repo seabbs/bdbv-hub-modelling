@@ -262,13 +262,9 @@ def test_this_checkout_scores_with_the_host_s_own_code(tmp_path):
 
 
 @pytest.mark.parametrize("device", ["cpu", "mps", "cuda"])
-def test_shards_here_forecast_at_fp32_so_the_host_counts_them(
-    tmp_path, monkeypatch, device
-):
-    # Score keys hold the precision, not the device, and the host scores
-    # at fp32, so a laptop's GPU at fp32 makes shards under the host's
-    # own keys, whatever PRECISION this machine sets.
-    monkeypatch.setenv("PRECISION", "bf16")
+def test_shards_here_forecast_on_this_machine_s_device(tmp_path, device):
+    # Score keys hold neither the device nor the precision, so shards
+    # made here on any device count on the host.
     s = scorehere.Settings(
         root=tmp_path,
         host_root="/host",
@@ -276,16 +272,7 @@ def test_shards_here_forecast_at_fp32_so_the_host_counts_them(
         device=device,
     )
     env = scorehere.job_env(s, tmp_path / "job", "finetuned")
-    assert env["PRECISION"] == "fp32"
     assert env["FORECAST_DEVICE"] == device
-
-
-def test_shards_here_take_the_host_s_precision():
-    # auto is fp32 on the host's scoring device, the CPU.
-    assert scorehere.host_precision({}) == "fp32"
-    assert scorehere.host_precision({"PRECISION": ""}) == "fp32"
-    assert scorehere.host_precision({"PRECISION": "auto"}) == "fp32"
-    assert scorehere.host_precision({"PRECISION": "bf16"}) == "bf16"
 
 
 def test_until_is_the_next_such_time_of_day():

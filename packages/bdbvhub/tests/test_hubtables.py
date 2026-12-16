@@ -215,7 +215,7 @@ def test_a_model_that_forecasts_the_country_keeps_its_national_rows(
     daily: pd.DataFrame,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The Chronos-2 models forecast the country in their joint block, and
+    # The Chronos-3 models forecast the country in their joint block, and
     # their national draws are written as they are, not as the sum of the
     # provinces. Other models' national rows are the provinces' sum.
     from bdbvhub.reporting import hubtables

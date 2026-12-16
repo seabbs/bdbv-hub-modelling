@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-chronos = pytest.importorskip("chronos")
+chronos = pytest.importorskip("chronos.chronos3")
 
 sys.path.insert(0, str(Path(__file__).parent))
 

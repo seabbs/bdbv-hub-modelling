@@ -1,7 +1,7 @@
 # Fine-tuning.
 #
 # One continuous run of `finetune-stream`
-# (nowcastfoundation.finetune.stream) from base Chronos-2,
+# (nowcastfoundation.finetune.stream) from base Chronos-3,
 # cut into one segment per checkpoint prefix: segment N resumes from the
 # state kept with the prefix before and stops once n<N> is saved
 # (`--until N`). Its inputs are the batches that hold the first N
@@ -339,8 +339,7 @@ rule checkpoint_check:
 
 rule select_checkpoint:
     # The checkpoint a run reports: the saved one with the lowest
-    # validation loss, once every checkpoint has one, as Chronos-2 picks
-    # its best checkpoint given validation data
+    # validation loss, once every checkpoint has one
     # (nowcastfoundation.selection). A simulated run's loss is on its
     # validation simulations, the real-data run's on its validation
     # real dates; no other score chooses.

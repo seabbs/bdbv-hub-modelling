@@ -35,7 +35,7 @@ concurrency:
     ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/next' }}
 
 env:
-  # Chronos-2 runs on the device named here, never a detected one.
+  # Chronos-3 runs on the device named here, never a detected one.
   DEVICE: cpu
 
 jobs:
@@ -139,7 +139,7 @@ jobs:
           }
           # The fits, backtests and smoke runs: any code.
           tier '^(packages/|workflow/|paper/|config/|tests/)' full
-          # Chronos-2 and the trainer, and any torch-gated test file.
+          # Chronos-3 and the trainer, and any torch-gated test file.
           mapfile -t gated < <(grep -rlE \
             '(importorskip|find_spec)\("(torch|chronos|peft|transformers)"' \
             tests packages/*/tests | sort)
@@ -320,7 +320,7 @@ jobs:
         working-directory: paper
         run: uv run --group paper pytest -q -n auto --dist worksteal --durations=10 tests
 
-  # The full tier: every test marked slow (model fits, Chronos-2
+  # The full tier: every test marked slow (model fits, Chronos-3
   # inference, backtests) and the smoke runs. Nightly,
   # on dispatch, and on a pull request labelled `full-tests`.
   full:
@@ -374,12 +374,12 @@ jobs:
             --submission "$(ls output/candidates/main/model-output/*/*.csv)"
           uv run bdbvhub coherence
 
-  # The tests that skip without torch (Chronos-2 inference, the
+  # The tests that skip without torch (Chronos-3 inference, the
   # fine-tune's trainer and offloaded evaluation), with the chronos group,
   # on the runner's CPU. Every test file gated on torch, Chronos, PEFT or
   # transformers is found, so a new one joins without a list to edit.
   chronos:
-    name: Chronos-2 and the trainer (torch)
+    name: Chronos-3 and the trainer (torch)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     needs: plan
@@ -395,11 +395,11 @@ jobs:
           jax-scope: chronos
       - name: Install the chronos group
         run: uv sync --frozen --group chronos
-      # Chronos-2's weights, downloaded once.
+      # Chronos-3's weights, downloaded once.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: hf-${{ runner.os }}-chronos-2
+          key: hf-${{ runner.os }}-chronos-3
       - name: Torch-gated tests
         run: |
           mapfile -t files < <(grep -rlE \

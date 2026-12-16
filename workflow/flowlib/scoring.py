@@ -240,7 +240,7 @@ every scoring job reads and adds to
 checkpoint."""
 
 QUANTILE_CACHE = "chronos-quantiles"
-"""The score cache's folder of Chronos-2's quantiles of each group, which
+"""The score cache's folder of Chronos-3's quantiles of each group, which
 every forecasting job reads and adds to
 (`nowcastfoundation.forecaster.cached_quantiles`): a release's block is
 predicted once for its own forecast and every later release's coupling,
@@ -257,7 +257,7 @@ COORDINATOR_MB = 1024
 
 EVALUATION_WORKER_MB = 3072
 """The least memory (MB) of a validation-loss shard's model and batches: base
-Chronos-2 with the adapter merged and one batch's activations
+Chronos-3 with the adapter merged and one batch's activations
 (`nowcastfoundation.finetune.evaluate.shard_entries`). Its benchmark's
 peak takes over once it has one."""
 
@@ -341,8 +341,8 @@ class Scoring:
             0 if kept else training,
             self.gpu_share.scorer_mb if self.gpu_share else 0,
         )
-        # The German units take `score.device`, the CPU, where their
-        # workers beat a small GPU; unset, the checkpoint scoring device.
+        # The German units take `score.device` where set; unset, the
+        # checkpoint scoring device.
         self.germany_forecast = compute.germany_forecast(
             self.checkpoint_forecast, self.sc["device"]
         )
@@ -545,7 +545,7 @@ class Scoring:
         which pins it to its threads of cores and waits for its memory,
         and through `machine.CLAIM` for a GPU of its own. Its
         baselinenowcast models keep their nowcasts in the score cache's
-        `NOWCAST_CACHE` folder, and Chronos-2's quantiles are kept in its
+        `NOWCAST_CACHE` folder, and Chronos-3's quantiles are kept in its
         `QUANTILE_CACHE` folder.
         """
         env = machine.torch_env(self.local, threads, fc.device)

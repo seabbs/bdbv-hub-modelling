@@ -6,10 +6,10 @@
     python workflow/scripts/evaluate_offloaded.py validation TRAIN/n<N>
     python workflow/scripts/evaluate_offloaded.py validation-base TRAIN/n<N>
 
-`base` scores step 0 alone (base Chronos-2, the start loss), `checkpoint`
+`base` scores step 0 alone (the base model, the start loss), `checkpoint`
 segment n<N>'s adapter, `seven-day` its 7-day check (`SEVEN_DAY`, beside
 its settings), `validation` its forecasts of a sample of the validation
-blocks and `validation-base` base Chronos-2's of the same blocks
+blocks and `validation-base` the base model's of the same blocks
 (`evaluations.VALIDATION_FILE`, `VALIDATION_BASE`), with the trainer's own
 losses
 (nowcastfoundation.finetune.evaluate); the files are as
@@ -26,6 +26,10 @@ and `--gather` joins them into the result one pass writes
 (`fe.gather_shards`). Without `--shard` or `--gather`, `base` and
 `checkpoint` score the whole pass in one job, for use by hand, over
 `EVALUATE_WORKERS` worker processes on the CPU (`fe.evaluate_workers`).
+
+Every subcommand loads the base model at the size n<N>'s settings
+record (`fe.size_of`), as the trainer loaded it
+(`nowcastfoundation.finetune.adapter.load_base`).
 """
 
 from __future__ import annotations
@@ -44,18 +48,18 @@ sys.path.insert(0, str(ROOT / "workflow"))
 
 from flowlib import evaluations  # noqa: E402
 
-from nowcastfoundation import series_bias  # noqa: E402
-from nowcastfoundation.backends.chronos2 import (  # noqa: E402
+from nowcastfoundation.backends.runtime import (  # noqa: E402
     apply_threads,
     torch_device,
 )
+from nowcastfoundation.finetune import adapter as fa  # noqa: E402
 from nowcastfoundation.finetune import evaluate as fe  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 from nowcastutils import stages  # noqa: E402
 
 
 def base_step(where: Path, device: str, cache: Path | None = None) -> None:
-    """Score step 0 (base Chronos-2) alone, unless it has a result.
+    """Score step 0 (the base model) alone, unless it has a result.
 
     It scores every validation block; a checkpoint's evaluation needs it
     for the start loss. With `cache`, a result for the same model,
@@ -68,46 +72,47 @@ def base_step(where: Path, device: str, cache: Path | None = None) -> None:
     if out.exists():
         fs.log(f"{out}: step 0 is scored")
         return
-    kept = cached(train, device, cache)
+    kept = cached(train, cache, fe.size_of(where))
     if kept is not None:
         fe.write_json(out, json.loads(kept.read_text()))
         fs.log(f"{out}: step 0 from {kept}")
         return
-    score_snapshots(train, evaluations.pending(train, -1, 0), device)
+    score_snapshots(
+        train, evaluations.pending(train, -1, 0), device, fe.size_of(where)
+    )
     if out.is_file():
-        keep(cache, train, device, out)
+        keep(cache, train, out, fe.size_of(where))
 
 
-def base_key(train: Path, device: str) -> str:
+def base_key(train: Path, size: str = "base") -> str:
     """Return what step 0's result depends on, hashed.
 
-    Base Chronos-2 and its revision, the validation set
+    The base model of `size` and its revision, the validation set
     (`stream.VALIDATION_SET_KEY`), step 0's request, the evaluator's stage
     value (`nowcastutils.stages`, which maps a proven no-op change back
-    to the code it replaced) and the inference precision on `device`. Not
-    the device: at one precision devices differ only at float rounding,
-    so a GPU's fp32 step 0 is the CPU's.
+    to the code it replaced). Neither the device nor the precision: they
+    move the losses only at float rounding, so a GPU's bf16 step 0 is the
+    CPU's fp32 one.
     """
     import hashlib
 
-    from nowcastfoundation.backends.chronos2 import inference_precision
+    from nowcastfoundation.backends import chronos3 as weights
 
     request = json.loads(
         (train / "evals/step-0000000/request.json").read_text()
     )
     key = {
-        "model": fe.CHRONOS_MODEL,
-        "revision": fe.CHRONOS_REVISION,
+        "model": weights.MODELS[size],
+        "revision": weights.REVISIONS[size],
         "held_out": json.loads((train / fs.VALIDATION_SET_KEY).read_text()),
         "request": {k: v for k, v in request.items() if k != "step"},
         "evaluator": stages.stage_value("evaluator"),
-        "precision": inference_precision(device),
     }
     text = json.dumps(key, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def cached(train: Path, device: str, cache: Path | None) -> Path | None:
+def cached(train: Path, cache: Path | None, size: str = "base") -> Path | None:
     """Return step 0's result in `cache` under `base_key`, if it is valid.
 
     Valid is a JSON object with a finite validation loss; anything else
@@ -117,7 +122,7 @@ def cached(train: Path, device: str, cache: Path | None) -> Path | None:
 
     if cache is None:
         return None
-    kept = cache / f"{base_key(train, device)}.json"
+    kept = cache / f"{base_key(train, size)}.json"
     try:
         got = json.loads(kept.read_text())
     except (OSError, ValueError):
@@ -128,12 +133,14 @@ def cached(train: Path, device: str, cache: Path | None) -> Path | None:
     return kept if math.isfinite(loss) else None
 
 
-def keep(cache: Path | None, train: Path, device: str, result: Path) -> None:
+def keep(
+    cache: Path | None, train: Path, result: Path, size: str = "base"
+) -> None:
     """Keep step 0's `result` in `cache`, if any, under `base_key`."""
     if cache is None:
         return
     cache.mkdir(parents=True, exist_ok=True)
-    kept = cache / f"{base_key(train, device)}.json"
+    kept = cache / f"{base_key(train, size)}.json"
     fe.write_json(kept, json.loads(result.read_text()))
 
 
@@ -147,20 +154,22 @@ def logging_batches(label: str) -> Any:
     return fs.batch_progress(report)
 
 
-def score_snapshots(train: Path, todo: Sequence[Path], device: str) -> None:
+def score_snapshots(
+    train: Path, todo: Sequence[Path], device: str, size: str
+) -> None:
     """Score step snapshots `todo`, newest first, writing each result."""
     if not todo:
         fs.log(f"{train}: no step snapshots to score")
         return
     todo = sorted(todo, key=evaluations.step_of, reverse=True)
-    base = fe.load_base("cpu")
+    base = fa.load_base("cpu", size)
     blocks: dict[Any, list[dict]] = {}
     path = train / fs.VALIDATION_SET
     for snap in todo:
         n = json.loads((snap / "request.json").read_text()).get("n_validation")
         if n not in blocks:
             blocks[n] = fe.load_blocks(path, n)
-        split = fe.Split(fe.evaluate_workers(device), path, n)
+        split = fe.Split(fe.evaluate_workers(device), path, n, size=size)
         with logging_batches(snap.name):
             result = fe.snapshot_result(base, snap, blocks[n], device, split)
         fe.write_json(snap.with_name(snap.name + ".json"), result)
@@ -174,12 +183,13 @@ def checkpoint(where: Path, device: str) -> None:
     path = where.parent / fs.VALIDATION_SET
     n = settings.get("n_validation")
     blocks = fe.load_blocks(path, n)
-    split = fe.Split(fe.evaluate_workers(device), path, n)
+    size = fe.size_of(where)
+    split = fe.Split(fe.evaluate_workers(device), path, n, size=size)
     try:
         with logging_batches(where.name):
             got = fe.write_checkpoint_sidecar(
                 where,
-                fe.load_base("cpu"),
+                fa.load_base("cpu", size),
                 blocks,
                 device,
                 settings.get("batch_size", 256),
@@ -224,7 +234,7 @@ def base_shard(
     valid result for this key (`cached`).
     """
     train, snap, _ = _step_zero(where)
-    kept = cached(train, device, cache)
+    kept = cached(train, cache, fe.size_of(where))
     if kept is not None:
         write_shard(
             out,
@@ -242,8 +252,7 @@ def base_shard(
     blocks = fe.load_blocks(
         train / fs.VALIDATION_SET, request.get("n_validation")
     )
-    base = fe.load_base(device)
-    series_bias.attach_for(base, snap / "adapter")
+    base = fa.load_base(device, fe.size_of(where))
     with logging_batches(f"{snap.name} shard {shard}/{shards}"):
         got = fe.shard_entries(
             snap / "adapter",
@@ -311,7 +320,7 @@ def base_gather(
     if result.exists():
         fs.log(f"{result}: step 0 is scored")
         return
-    kept = cached(train, device, cache)
+    kept = cached(train, cache, fe.size_of(where))
     if kept is not None:
         fe.write_json(result, json.loads(kept.read_text()))
         fs.log(f"{result}: step 0 from {kept}")
@@ -342,7 +351,7 @@ def base_gather(
             **took,
         },
     )
-    keep(cache, train, device, result)
+    keep(cache, train, result, fe.size_of(where))
     fs.log(f"{snap.name}: validation loss {losses['held_out_loss']:.4f}")
 
 
@@ -355,8 +364,7 @@ def checkpoint_shard(
         where.parent / fs.VALIDATION_SET, settings.get("n_validation")
     )
     adapter = where / "finetuned-ckpt"
-    base = fe.load_base(device)
-    series_bias.attach_for(base, adapter)
+    base = fa.load_base(device, fe.size_of(where))
     with logging_batches(f"{where.name} shard {shard}/{shards}"):
         got = fe.shard_entries(
             adapter,
@@ -382,7 +390,7 @@ def checkpoint_gather(where: Path, device: str, paths: Sequence[Path]) -> None:
     start = sidecar.start_loss(where.parent)
     if start is None:
         raise SystemExit(
-            f"{where}: no base Chronos-2 loss: neither evals/step-0000000.json "
+            f"{where}: no base model loss: neither evals/step-0000000.json "
             "nor a locally evaluated checkpoint's held_out_loss_start"
         )
     settings = json.loads((where / "settings.json").read_text())
@@ -410,8 +418,7 @@ def seven_day(where: Path, device: str) -> None:
     blocks = fe.load_blocks(
         where.parent / fs.VALIDATION_SET, settings.get("n_validation")
     )
-    base = fe.load_base(device)
-    series_bias.attach_for(base, where / "finetuned-ckpt")
+    base = fa.load_base(device, fe.size_of(where))
     t0 = time.perf_counter()
     with logging_batches(f"{where.name} 7-day"):
         check = fe.seven_day_check(
@@ -429,7 +436,7 @@ def seven_day(where: Path, device: str) -> None:
 
 
 def validation(where: Path, device: str, base_only: bool = False) -> None:
-    """Write a checkpoint's (or base Chronos-2's) validation forecasts.
+    """Write a checkpoint's (or the base model's) validation forecasts.
 
     Of the sample of the run's validation blocks that
     `fe.validation_sample` picks; `where` is a checkpoint's folder, whose
@@ -441,11 +448,10 @@ def validation(where: Path, device: str, base_only: bool = False) -> None:
     blocks = fe.load_blocks(
         where.parent / fs.VALIDATION_SET, settings.get("n_validation")
     )
-    model = fe.load_base(device)
+    model = fa.load_base(device, fe.size_of(where))
     if base_only:
         out, label = where.parent / evaluations.VALIDATION_BASE, "base"
     else:
-        series_bias.attach_for(model, where / "finetuned-ckpt")
         model = fe.merged(model, where / "finetuned-ckpt")
         out, label = where / evaluations.VALIDATION_FILE, where.name
     model.eval()

@@ -15,7 +15,7 @@ name: Submit to the BDBV hub
 # waits for them, at most the [timing] fit timeout. Only Fit store fits,
 # so a release is fitted once. A stored fit forecasts one week past its
 # own round, so a round with no new release reads last week's fit.
-# The fine-tuned Chronos-2 forecast (`chronos`) is the fit store's too,
+# The fine-tuned Chronos-3 forecast (`chronos`) is the fit store's too,
 # made at the round's origin with the round's own checkpoint release, so
 # `await-fits` waits for it when that track is on.
 #
@@ -83,7 +83,7 @@ permissions:
   actions: read
 
 env:
-  # Chronos-2 runs on the device named here, never a detected one.
+  # Chronos-3 runs on the device named here, never a detected one.
   DEVICE: cpu
   # Python's output reaches the live job log as it is written.
   PYTHONUNBUFFERED: '1'
@@ -657,14 +657,14 @@ jobs:
           # a dry run.
           retention-days: ${{ needs.detect.outputs.dry_run == 'false' && 90 || 7 }}
 
-  # chronos: fine-tuned Chronos-2 (`chronos_model`, the
+  # chronos: fine-tuned Chronos-3 (`chronos_model`, the
   # [models.foundation] table of packages/bdbvhub/config/hub.toml) under its
   # own hub id, with no fit and no fallback. Its forecast is the fit
   # store's, made at the round's origin with the round's own checkpoint
   # release and its copula; this job never forecasts. Off until that
   # table sets `submit = true`.
   chronos:
-    name: Submit fine-tuned Chronos-2
+    name: Submit fine-tuned Chronos-3
     needs: [detect, prepare, foundation-release, await-fits]
     if: >-
       ${{ !cancelled() && needs.prepare.result == 'success' &&

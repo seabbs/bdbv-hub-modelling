@@ -1,4 +1,4 @@
-"""The baselinenowcast variants: its nowcast, then Chronos-2."""
+"""The baselinenowcast variants: its nowcast, then Chronos-3."""
 
 import dataclasses
 import datetime as dt
@@ -98,7 +98,7 @@ def test_both_baselinenowcast_variants_are_registered():
 
 
 def test_the_context_is_the_median_nowcast_to_the_cut_off(task):
-    # Chronos-2 sees each place's counts corrected by the median of
+    # Chronos-3 sees each place's counts corrected by the median of
     # baselinenowcast's nowcast draws, up to and with the cut-off day, as
     # the 7-day rows see the median of the walk's 7-day draws, and
     # forecasts from the day after it.
@@ -205,7 +205,7 @@ def _sums_to_cut_off(model, task, labels, draws):
 
 def test_the_7_day_sums_to_the_cut_off_are_the_walk_nowcast(many):
     # The 7-day sums to the cut-off are randomwalknowcast's 7-day nowcast
-    # draws, and Chronos-2's context of them is their median.
+    # draws, and Chronos-3's context of them is their median.
     from bdbvhub.models import get_model
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -248,7 +248,7 @@ SEEN: list = []
 
 
 def _fake_native(levels, *_args, **_kwargs):
-    # Chronos-2's native quantiles without Chronos-2: path k is level k
+    # Chronos-3's native quantiles without Chronos-3: path k is level k
     # everywhere, so they are monotone in the level.
     def sample(groups, horizon, _n, _seed):
         SEEN.extend(groups)
@@ -271,7 +271,7 @@ def _monotone(table, key):
 
 @pytest.fixture(scope="module")
 def own_quantiles(many):
-    # The model's own quantiles, 7-day and daily, with a fake Chronos-2.
+    # The model's own quantiles, 7-day and daily, with a fake Chronos-3.
     from bdbvhub.models import get_model
     from nowcastfoundation import forecaster
 
@@ -351,7 +351,7 @@ def test_own_daily_nowcast_quantiles_are_baselinenowcast_quantiles(
 
 
 def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
-    # Chronos-2's context in the quantile pass is the one the draws see,
+    # Chronos-3's context in the quantile pass is the one the draws see,
     # the median of all the task's nowcast draws, not of one per level, so
     # prefetched quantiles (`prefetch`, keyed by the context) are reused.
     from nowcastfoundation.forecaster import group_key

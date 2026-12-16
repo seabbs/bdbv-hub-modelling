@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import LAG, N_PLACES, T, tiny_model, toy_block  # noqa: E402
 

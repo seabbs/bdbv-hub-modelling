@@ -62,7 +62,7 @@ tasks:
 
 
   test-slow:
-    desc: Run the tests marked slow (model fits and Chronos-2 inference)
+    desc: Run the tests marked slow (model fits and Chronos-3 inference)
     cmds:
       - uv run pytest -q -m slow
 

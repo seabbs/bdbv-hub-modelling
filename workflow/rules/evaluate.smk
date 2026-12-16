@@ -14,7 +14,7 @@
 
 
 rule evaluate_base_shard:
-    # Shard `shard` of step 0's pass (base Chronos-2 on every validation
+    # Shard `shard` of step 0's pass (base Chronos-3 on every validation
     # block): the start loss each checkpoint's sidecar needs.
     input:
         settings=lambda wc: (
@@ -150,7 +150,7 @@ rule evaluate_checkpoint:
     # Checkpoint n<N>'s shards joined into its validation-loss sidecar.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
-        # Step 0 (base Chronos-2) only, for the start loss: not the
+        # Step 0 (base Chronos-3) only, for the start loss: not the
         # segments' step evaluations, which queue behind the trainer.
         base=f"{TRAIN}/evals/step-0000000.json",
         # Earlier checkpoints' settings: `evaluations.start_loss` reads their
@@ -178,9 +178,10 @@ rule evaluate_checkpoint:
 
 
 rule seven_day_check:
-    # Each checkpoint's 7-day row against the 7-day sums
-    # of its daily rows (median ratio, sums in its 90% interval) and the
-    # roughness of its median against the truth's, on the run's validation
+    # Each checkpoint's aggregation head 7-day totals against the 7-day
+    # sums of its daily medians (median ratio, sums in the head's 90%
+    # interval) and the roughness of the head's median totals against the
+    # truth's, on the run's validation
     # blocks (nowcastfoundation.finetune.evaluate.seven_day_check), on the
     # forecasting device beside the trainer, however the run evaluates.
     input:
@@ -270,7 +271,7 @@ rule validation_forecasts:
 
 
 rule validation_forecasts_base:
-    # Base Chronos-2's forecasts of the same blocks, once a run, for the
+    # Base Chronos-3's forecasts of the same blocks, once a run, for the
     # dashboard's zero-shot line beside the checkpoints'.
     input:
         settings=lambda wc: (
@@ -350,7 +351,7 @@ rule run_progress:
 # forecasts (paper/scripts/run_synthetic.py) of the first
 # `score.validation.outbreaks` simulations of the validation round, by the
 # checkpoint (`foundation`, loaded from its folder) and by zero-shot
-# Chronos-2, once for every run scored on the same simulations, scored on
+# Chronos-3, once for every run scored on the same simulations, scored on
 # every horizon, the nowcasts and the forecasts to four weeks, by level,
 # with coverage. Each is made in `VALIDATION_SHARDS` jobs, every
 # `VALIDATION_SHARDS`-th outbreak each on a forecasting job's threads,
@@ -370,7 +371,7 @@ ZERO_SHOT_SHARD_BENCHMARK = (
 
 
 rule validation_synthetic_base_shard:
-    # Shard `shard` of zero-shot Chronos-2 on the scored validation
+    # Shard `shard` of zero-shot Chronos-3 on the scored validation
     # simulations of every run keyed `key` (`zero_shot_key`), read from
     # the first of them (`zero_shot_run`), once its first checkpoint is
     # trained.

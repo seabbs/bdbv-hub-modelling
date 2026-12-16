@@ -27,7 +27,7 @@ def _safetensors(path, tensors):
 
 NAMES = {
     k: f"base.model.series_bias.modules_to_save.default.{k}"
-    for k in ("same", "up", "down")
+    for k in ("delays", "up", "down")
 }
 
 
@@ -36,14 +36,14 @@ def test_relations_are_read_from_a_safetensors_adapter(tmp_path):
     _safetensors(
         f,
         {
-            NAMES["same"]: [[1.0, 2.0], [3.0, 4.0]],
+            NAMES["delays"]: [[1.0, 2.0], [3.0, 4.0]],
             NAMES["up"]: [[0.5, 0.5], [0.5, 0.5]],
             "base.model.lora_A.weight": [[9.0, 9.0]],
         },
     )
     got = bias.read_bias(f)
-    assert set(got) == {"same", "up"}
-    assert got["same"] == [[1.0, 2.0], [3.0, 4.0]]
+    assert set(got) == {"delays", "up"}
+    assert got["delays"] == [[1.0, 2.0], [3.0, 4.0]]
 
 
 def test_stats_are_mean_min_and_max_over_layers_and_heads():
@@ -60,7 +60,7 @@ def test_a_run_s_bias_from_its_checkpoints_and_history(tmp_path):
         d = folder / "train" / f"n{n}"
         _safetensors(
             d / "finetuned-ckpt" / "adapter_model.safetensors",
-            {NAMES["same"]: [[v, v], [v, v]]},
+            {NAMES["delays"]: [[v, v], [v, v]]},
         )
         (d / "settings.json").write_text(
             json.dumps(
@@ -72,7 +72,7 @@ def test_a_run_s_bias_from_its_checkpoints_and_history(tmp_path):
             [
                 {
                     "step": 600,
-                    "bias": {"same": {"values": [[1.5, 1.5], [1.5, 1.5]]}},
+                    "bias": {"delays": {"values": [[1.5, 1.5], [1.5, 1.5]]}},
                 }
             ]
         )
@@ -83,10 +83,10 @@ def test_a_run_s_bias_from_its_checkpoints_and_history(tmp_path):
         run, step=None, sims=lambda s: training.sims_at(pairs, s)
     )
     # Against simulations trained: step 600 is 600 / 1140 of n250.
-    assert [p[0] for p in got["pts"]["same"]] == [131.58, 250, 500]
-    assert got["pts"]["same"][0][1]["mean"] == 1.5
+    assert [p[0] for p in got["pts"]["delays"]] == [131.58, 250, 500]
+    assert got["pts"]["delays"][0][1]["mean"] == 1.5
     assert got["latest"]["n"] == 500
-    assert got["latest"]["same"] == [[2.0, 2.0], [2.0, 2.0]]
+    assert got["latest"]["delays"] == [[2.0, 2.0], [2.0, 2.0]]
 
 
 def test_a_run_without_bias_has_none(tmp_path):
@@ -125,7 +125,7 @@ def test_the_page_payload_lists_each_run_with_bias(tmp_path):
 
 LINE = (
     "2026-11-16 16:50:01 [train] step {step}: loss 0.5, held-out (x) 0.4, "
-    "bias down {m:+.3f} [{lo:+.3f}, {hi:+.3f}], same {m:+.3f} "
+    "bias down {m:+.3f} [{lo:+.3f}, {hi:+.3f}], delays {m:+.3f} "
     "[{lo:+.3f}, {hi:+.3f}], 9 s\n"
 )
 CHUNK = (
@@ -187,7 +187,7 @@ def test_each_run_s_bias_is_its_own_logged_values_over_simulations(tmp_path):
         "r6": [[50, -0.5], [150, -0.7]],
     }
     for key, pts in want.items():
-        for rel in ("down", "same"):
+        for rel in ("down", "delays"):
             assert [p[0] for p in by[key][rel]] == [x for x, _ in pts]
             assert [p[1] for p in by[key][rel]] == pytest.approx(
                 [m for _, m in pts]
@@ -203,7 +203,7 @@ def test_each_run_shows_the_relations_it_logged(tmp_path):
     for key, extra in (("a", True), ("b", False)):
         (tmp_path / key / "train").mkdir(parents=True)
         values = [[0.1, 0.2], [0.3, 0.4]]
-        rels = {k: {"values": values} for k in ("same", "up", "down")}
+        rels = {k: {"values": values} for k in ("delays", "up", "down")}
         if extra:
             rels["across_"] = {"values": values}
         (tmp_path / key / "train" / "history.json").write_text(
@@ -215,8 +215,13 @@ def test_each_run_shows_the_relations_it_logged(tmp_path):
         r["key"]: {k for k, v in r["pts"].items() if v} for r in got["runs"]
     }
     assert held == {
-        "a": {"same", "up", "down", "across"},
-        "b": {"same", "up", "down"},
+        "a": {"delays", "up", "down", "across"},
+        "b": {"delays", "up", "down"},
     }
-    assert [p["key"] for p in got["pairs"]] == ["same", "up", "down", "across"]
+    assert [p["key"] for p in got["pairs"]] == [
+        "delays",
+        "up",
+        "down",
+        "across",
+    ]
     assert got["col"]["across"] == bias.OTHER

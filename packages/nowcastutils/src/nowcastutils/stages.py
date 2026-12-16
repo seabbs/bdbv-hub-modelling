@@ -85,7 +85,7 @@ STAGES: dict[str, Stage] = {
             "nowcastfoundation.forecaster:_chronos",
             "nowcastfoundation.forecaster:_whole_patches",
             "nowcastfoundation.forecaster:_widened",
-            "nowcastfoundation.backends.chronos2:_predict",
+            "nowcastfoundation.backends.runtime:_predict",
         ),
         registries=False,
     ),
@@ -105,7 +105,7 @@ STAGES: dict[str, Stage] = {
   ft-check`).
 - validation: the synthetic validation (paper/scripts/run_synthetic.py).
 - dashboard-sims: the dashboard's batch summaries.
-- chronos-quantiles: Chronos-2's quantiles of a group, kept for every
+- chronos-quantiles: Chronos-3's quantiles of a group, kept for every
   forecast (`nowcastfoundation.forecaster.cached_quantiles`).
 """
 

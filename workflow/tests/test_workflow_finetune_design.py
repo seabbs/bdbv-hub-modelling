@@ -33,7 +33,8 @@ DESIGN = {
     "by_source_every": 200,
 }
 
-ABLATIONS = ("nobiases", "withinplace", "parentchild", "nodelays")
+ABLATIONS = ("nobiases",)
+SIZES = ("tiny", "mini")
 
 
 def test_every_setting_trains_on_one_fixed_count():
@@ -60,6 +61,15 @@ def test_no_run_trains_for_its_own_length(run):
     # the fine-tuned model and its ablations compare like for like.
     for key in ("outbreaks", "prefixes", "note", "rounds", "seed_file"):
         assert key not in CONFIG["runs"][run]
+
+
+@pytest.mark.parametrize("run", SIZES)
+def test_a_size_run_changes_only_the_size_and_its_note(run):
+    # The same budget, checkpoints and schedule as the fine-tuned model.
+    assert CONFIG["runs"][run] == {
+        "size": run,
+        "note": f"{DESIGN['note']}, {run}",
+    }
 
 
 def test_the_validation_scores_use_the_validation_set():

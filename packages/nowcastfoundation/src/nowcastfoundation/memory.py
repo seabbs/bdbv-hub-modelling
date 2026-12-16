@@ -1,33 +1,28 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""GPU memory a Chronos-2 forecast pass or training step needs.
+"""GPU memory a forecast pass or training step needs.
 
 One model for everything that sizes GPU work: a fixed cost plus a cost
 per series and token (`Cost`), above the model's weights, for a forecast
 pass (`FORECAST`), a training step with every encoder block recomputed in
 backward (`TRAIN_RECOMPUTED`) and one with nothing recomputed
-(`TRAIN_HELD`). Group attention builds its mask and the series bias as it
-uses them (`nowcastfoundation.group_attention`), so no cost grows with
-the square of the series. The costs are at half precision (fp16 or
-bf16); fp32 doubles the per-token cost (`Cost.at`).
+(`TRAIN_HELD`), and the group attention's dense mask, which grows with
+the square of a pass's rows (`mask_bytes`). The costs are at half
+precision (fp16 or bf16); fp32 doubles the per-token cost (`Cost.at`).
 
-Fitted on an RTX 2070 (8 GB, fp16 autocast) with the series bias, at
-27 tokens (a 364-step context and three output patches), 500 to 6,000
-series a forecast and 500 to 2,500 a recomputed training step. A
-forecast's group attention chunks take a share of the spare memory
-(`CHUNK_SHARE`), the rest scales with its series and tokens. They depend on the
-model and the code, not the card, so other cards use them with their own
-memory (`room`, `capacity`).
+The per-token costs were fitted on an RTX 2070 (8 GB, fp16 autocast) on
+a model 768 wide with 12 encoder blocks, at 27 tokens (a 364-step
+context and three output patches), 500 to 6,000 series a forecast and
+500 to 2,500 a recomputed training step. Each size of Chronos-3 takes
+them scaled by its width times depth (`SCALES`; estimated, not fitted),
+its own weights (`WEIGHTS`), and a zero-shot forecast four times the
+tokens, as upstream upsamples a short history (`UPSAMPLING`). The
+trainer's memory rule then fits each run's own cost on CUDA
+(`finetune.stream.MemoryRule`).
 
-Chronos-3 (`BACKENDS`) takes Chronos-2's costs scaled by its width times
-depth against Chronos-2's (`SCALES`; estimated, not fitted), its own
-weights (`WEIGHTS`), and a forecast four times the tokens, as upstream
-upsamples a short history (`UPSAMPLING`). The trainer's memory rule then
-fits each run's own cost on CUDA (`finetune.stream.MemoryRule`).
-
-Used by the forecast passes' packing (`backends.chronos2.pass_budget`),
-the trainer's `checkpoint_above: auto` (`held_capacity`) and the
-training block limit (`training_capacity`, for `finetune.block_limit:
-auto`).
+Used by the forecast passes' mask guard (`backends.runtime.check_mask`),
+the trainer's `checkpoint_above: auto` (`held_capacity`), the training
+block limit (`training_capacity`, for `finetune.block_limit: auto`) and
+a forecasting job's share of a card (`scorer_bytes`).
 """
 
 from __future__ import annotations
@@ -37,10 +32,8 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 __all__ = [
-    "CHUNK_SHARE",
     "CONTEXT_BYTES",
     "FORECAST",
-    "FORECAST_HELD",
     "MARGIN",
     "SCALES",
     "SHARE_ENV",
@@ -49,14 +42,13 @@ __all__ = [
     "TRAIN_TOKENS",
     "UPSAMPLING",
     "WEIGHTS",
-    "WEIGHTS_BYTES",
     "Cost",
     "cuda_room",
-    "forecast_budget",
     "held_capacity",
+    "mask_bytes",
+    "pass_cost",
     "room",
     "scorer_bytes",
-    "series_chunk",
     "share_bytes",
     "training_capacity",
     "within_share",
@@ -88,18 +80,22 @@ class Cost:
 
 FORECAST: Final = Cost(fixed=100_000_000, per_token=27_500)
 """A forecast pass, without gradients (about 0.74 MB a series at 27
-tokens), besides its group attention chunks (`CHUNK_SHARE`)."""
+tokens), besides its group mask (`mask_bytes`)."""
 
-FORECAST_HELD: Final = 13_000
-"""Of `FORECAST`'s cost a series and token, what every encoder layer holds
-for all a pass's series at once: the hidden states and the group
-attention's queries, keys, values and output. The rest (time attention,
-feed-forward, layer norms) runs a chunk of series at a time when the
-pass would not fit whole (`series_chunk`)."""
+MASKS_ALIVE: Final = 2
+"""Group masks a pass holds at once: the one a layer attends with and the
+next being built (`group_attention`)."""
 
-CHUNK_SHARE: Final = 0.25
-"""Share of the spare memory a forecast's group attention chunks take
-(`group_attention.CHUNK_SHARE`)."""
+
+def mask_bytes(rows: int, tokens: int, precision: str = "fp16") -> int:
+    """Return the bytes of `MASKS_ALIVE` group masks over a pass's rows.
+
+    Upstream's mask is `(tokens, 1, rows, rows)` over every row of the
+    pass, at the model's dtype (4 bytes in fp32, else 2).
+    """
+    size = 4 if precision == "fp32" else 2
+    return MASKS_ALIVE * tokens * rows * rows * size
+
 
 TRAIN_RECOMPUTED: Final = Cost(fixed=260_000_000, per_token=89_500)
 """A training step with every encoder block recomputed in backward (about
@@ -108,9 +104,6 @@ TRAIN_RECOMPUTED: Final = Cost(fixed=260_000_000, per_token=89_500)
 TRAIN_HELD: Final = Cost(fixed=0, per_token=585_000)
 """A training step with nothing recomputed (about 16 MB a series at 27
 tokens); its fixed cost is folded into the per-token cost."""
-
-WEIGHTS_BYTES: Final = 500_000_000
-"""The model's weights, its LoRA adapter and their optimiser state."""
 
 MARGIN: Final = 0.15
 """Share of the card's memory left unused: the CUDA context, the display
@@ -123,115 +116,109 @@ horizons."""
 
 
 _WIDTH_DEPTH: Final = {
-    "chronos2": 768 * 12,
-    "chronos3-tiny": 384 * 4,
-    "chronos3-mini": 512 * 6,
-    "chronos3-small": 768 * 12,
-    "chronos3-base": 1024 * 24,
-    "chronos3-large": 1536 * 36,
+    "tiny": 384 * 4,
+    "mini": 512 * 6,
+    "small": 768 * 12,
+    "base": 1024 * 24,
+    "large": 1536 * 36,
 }
 
-SCALES: Final = {
-    name: v / _WIDTH_DEPTH["chronos2"] for name, v in _WIDTH_DEPTH.items()
-}
-"""Each backend's cost a series and token against Chronos-2's: its model
-width times its encoder blocks over Chronos-2's (768 x 12)."""
+SCALES: Final = {name: v / (768 * 12) for name, v in _WIDTH_DEPTH.items()}
+"""Each size's cost a series and token against the costs' fit: its width
+times its encoder blocks over 768 x 12."""
 
-UPSAMPLING: Final = {name: 1 if name == "chronos2" else 4 for name in SCALES}
-"""Tokens a forecast runs over against its context's: Chronos-3
-upsamples a history of up to 1,024 steps four times, as upstream does."""
+UPSAMPLING: Final = 4
+"""Tokens a forecast with context upsampling runs over against its
+context's: upstream upsamples a history of up to 1,024 steps four times."""
 
 WEIGHTS: Final = {
-    "chronos2": WEIGHTS_BYTES,
-    "chronos3-tiny": 100_000_000,
-    "chronos3-mini": 190_000_000,
-    "chronos3-small": 630_000_000,
-    "chronos3-base": 1_900_000_000,
-    "chronos3-large": 6_000_000_000,
+    "tiny": 100_000_000,
+    "mini": 190_000_000,
+    "small": 630_000_000,
+    "base": 1_900_000_000,
+    "large": 6_000_000_000,
 }
-"""Each backend's weights in fp32, its LoRA adapter and their optimiser
-state (Chronos-3's from its parameter counts)."""
+"""Each size's weights in fp32, its LoRA adapter and their optimiser
+state, from its parameter counts."""
 
 
-def scaled(cost: Cost, backend: str, forecast: bool = False) -> Cost:
-    """Return `cost` for `backend`: Chronos-2's own, else scaled.
-
-    By `SCALES`, and for a `forecast` by `UPSAMPLING` too.
-    """
-    if backend == "chronos2":
-        return cost
-    factor = SCALES[backend] * (UPSAMPLING[backend] if forecast else 1)
+def scaled(cost: Cost, size: str, upsampling: bool = False) -> Cost:
+    """Return `cost` for `size` (`SCALES`), times `UPSAMPLING` with it."""
+    factor = SCALES[size] * (UPSAMPLING if upsampling else 1)
     return Cost(cost.fixed, int(cost.per_token * factor))
 
 
-def room(
-    total: int, margin: float = MARGIN, backend: str = "chronos2"
-) -> float:
+def room(total: int, margin: float = MARGIN, size: str = "base") -> float:
     """Return the bytes above the weights a card of `total` bytes offers."""
-    return total * (1 - margin) - WEIGHTS[backend]
+    return total * (1 - margin) - WEIGHTS[size]
 
 
 def training_capacity(
     total: int,
     tokens: int = TRAIN_TOKENS,
     precision: str = "fp16",
-    backend: str = "chronos2",
+    size: str = "base",
 ) -> int:
     """Return the most series a fully recomputed training step fits.
 
     On a card of `total` bytes, with every encoder block recomputed in
     backward: the training block limit's fit (`finetune.block_limit:
-    auto`), for `backend` (`scaled`).
+    auto`), for `size` (`scaled`), with one layer's group masks beside it.
     """
-    cost = scaled(TRAIN_RECOMPUTED, backend).at(precision)
-    return cost.most(room(total, backend=backend), tokens)
+    cost = scaled(TRAIN_RECOMPUTED, size).at(precision)
+    return _with_masks(cost, room(total, size=size), tokens, precision)
 
 
 def held_capacity(
     total: int,
     tokens: int = TRAIN_TOKENS,
     precision: str = "fp16",
-    backend: str = "chronos2",
+    size: str = "base",
+    layers: int = 24,
 ) -> int:
     """Return the most series a training step with nothing recomputed fits.
 
-    Above it a step recomputes its group attention layers in backward
-    (`finetune.checkpoint_above: auto`), for `backend` (`scaled`).
+    Above it a step recomputes its encoder blocks in backward
+    (`finetune.checkpoint_above: auto`), for `size` (`scaled`), each of
+    its `layers` holding its group mask for backward.
     """
-    cost = scaled(TRAIN_HELD, backend).at(precision)
-    return cost.most(room(total, backend=backend), tokens)
+    cost = scaled(TRAIN_HELD, size).at(precision)
+    spare = room(total, size=size)
+    most = cost.most(spare, tokens)
+    while most > 1 and (
+        cost.need(most, tokens)
+        + layers * mask_bytes(most, tokens, precision) // MASKS_ALIVE
+        > spare
+    ):
+        most = int(most * 0.95)
+    return most
 
 
-def series_chunk(
-    free: int, total: int, series: int, tokens: int, margin: float = 0.1
-) -> int | None:
-    """Return the series a forecast's per-series layers take at a time.
-
-    None when the pass fits whole (`forecast_budget`), so it runs as one;
-    else the most series whose per-series layers fit beside what every
-    layer holds for the whole pass (`FORECAST_HELD`), at least one.
-    """
-    spare = (free - margin * total) * (1 - CHUNK_SHARE) - FORECAST.fixed
-    if FORECAST.per_token * series * tokens <= spare:
-        return None
-    room = spare - FORECAST_HELD * series * tokens
-    per = (FORECAST.per_token - FORECAST_HELD) * tokens
-    return max(1, int(room // per))
+def _with_masks(cost: Cost, spare: float, tokens: int, precision: str) -> int:
+    """Return the most series whose `cost` and group masks fit `spare`."""
+    most = cost.most(spare, tokens)
+    while most > 1 and (
+        cost.need(most, tokens) + mask_bytes(most, tokens, precision) > spare
+    ):
+        most = int(most * 0.95)
+    return most
 
 
-def forecast_budget(
-    free: int, total: int, margin: float = 0.1, backend: str = "chronos2"
+def pass_cost(
+    rows: int,
+    tokens: int,
+    size: str = "base",
+    upsampling: bool = False,
+    precision: str = "fp16",
 ) -> int:
-    """Return the series x tokens a forecast pass may hold.
+    """Return the bytes a forecast pass of `rows` over `tokens` takes.
 
-    From the card's `free` bytes (what PyTorch caches but does not use
-    included) less `margin` of its `total`: what the group attention
-    chunks leave (`CHUNK_SHARE`), after `FORECAST`'s fixed cost, at
-    `backend`'s cost (`scaled`).
+    Its rows' cost at `size` (`scaled`, with `upsampling`) and its group
+    masks over every row of the pass (`mask_bytes`).
     """
-    cost = scaled(FORECAST, backend, forecast=True)
-    spare = (free - margin * total) * (1 - CHUNK_SHARE) - cost.fixed
-    return max(1, int(spare // cost.per_token))
+    cost = scaled(FORECAST, size, upsampling).at(precision)
+    steps = tokens * (UPSAMPLING if upsampling else 1)
+    return cost.per_token * rows * tokens + mask_bytes(rows, steps, precision)
 
 
 CONTEXT_BYTES: Final = 500_000_000
@@ -244,16 +231,18 @@ sharing a card with a trainer may hold, its CUDA context included
 (`share_bytes`); unset, the job has the card to itself."""
 
 
-def scorer_bytes(series: int, tokens: int, precision: str = "fp16") -> int:
+def scorer_bytes(
+    series: int, tokens: int, precision: str = "fp16", size: str = "base"
+) -> int:
     """Return the card memory a forecasting job of `series` a pass needs.
 
-    Its CUDA context, the weights and a forecast pass of `series` series
-    over `tokens` tokens (`FORECAST`), with the group attention chunks'
-    share on top (`CHUNK_SHARE`). A block of more series still fits:
-    its per-series layers run in chunks (`series_chunk`).
+    Its CUDA context, the weights and a forecast pass of `series` rows
+    over `tokens` tokens (`FORECAST`, `pass_cost`).
     """
-    pass_bytes = FORECAST.at(precision).need(series, tokens)
-    return int(CONTEXT_BYTES + WEIGHTS_BYTES + pass_bytes / (1 - CHUNK_SHARE))
+    pass_bytes = FORECAST.fixed + pass_cost(
+        series, tokens, size, False, precision
+    )
+    return int(CONTEXT_BYTES + WEIGHTS[size] + pass_bytes)
 
 
 def share_bytes() -> int | None:

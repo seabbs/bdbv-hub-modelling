@@ -102,7 +102,7 @@ class Tuned:
 
 
 def _make() -> FoundationModel:
-    # Typed as Chronos-2's builders are, so `own_national` holds.
+    # Typed as Chronos-3's builders are, so `own_national` holds.
     return Tuned()  # type: ignore[return-value]
 
 

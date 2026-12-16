@@ -1,14 +1,13 @@
-"""Fine-tuned Chronos-2 on daily releases: daily rows plus weekly totals.
+"""Fine-tuned Chronos-3 on daily releases: daily rows, weekly totals.
 
 The weekly and daily fine-tuned models share one adapter. The weekly one
 is a weekly-steps block of the weekly releases, as the zero-shot weekly
-model. The daily one adds, per place, a row of its 7-day sums of its own
-daily counts, and reads the weekly forecast from that row;
-the two sources are never mixed.
+model. The daily one is a daily block of the daily releases, one count
+row per place, its weeks read from the model's aggregation head; the
+two sources are never mixed.
 """
 
 import dataclasses
-import functools
 from pathlib import Path
 
 import numpy as np
@@ -20,12 +19,11 @@ from nowcastbdbv.backtest import make_tasks
 from nowcasteval.backtest import BacktestConfig
 from nowcastfoundation import forecaster as foundation
 from nowcastfoundation import series_bias
-from nowcastfoundation.backends import chronos2
+from nowcastfoundation.backends import runtime
 from nowcastfoundation.forecaster import (
     FoundationModel,
     HubTriangle,
     layout_block,
-    rolling_rows,
 )
 from nowcastutils.base import ForecastTask
 
@@ -37,24 +35,37 @@ DAYS = [
 PLACES = ["CD", "CD-NK"]
 
 
+class _HeadPipeline:
+    """A stand-in for the model whose weekly totals the head gives."""
+
+    quantiles = (0.1, 0.5, 0.9)
+
+
+@pytest.fixture(autouse=True)
+def head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Every head window's total at zero, each call recorded."""
+    from nowcastfoundation.backends import chronos3 as b3
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):
+        seen.append((groups, horizon, np.asarray(windows)))
+        return [
+            np.zeros(
+                (np.atleast_2d(g["target"]).shape[0], len(windows), len(levels))
+            )
+            for g in groups
+        ]
+
+    monkeypatch.setattr(b3, "window_quantiles", totals)
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: _HeadPipeline())
+    return seen
+
+
 def daily_tri(lags: int = 3) -> HubTriangle:
     final = np.arange(2 * 14, dtype=float).reshape(2, 14)
     partial = np.full((2, 14, lags), 0.5)
     return HubTriangle(DAYS, final, partial, last=13)
-
-
-def test_a_period_block_adds_one_total_row_per_place_after_the_daily_rows():
-    tri, start = daily_tri(), 10
-    rows = rolling_rows(tri, 7)
-    group = layout_block(tri, "ragged", PLACES, start, period=rows)
-    target = group["target"]
-    assert target.shape == (4, start)
-    np.testing.assert_array_equal(target[:2], tri.final[:, :start])
-    np.testing.assert_array_equal(target[2:], rows.totals[:, :start])
-    # The total rows have no lags; each place's daily lags are as before.
-    assert len(group["past_covariates"]) == 2 * 3
-    assert group["places"] == PLACES
-    assert list(group["target_places"]) == [0, 1, 0, 1]
 
 
 def test_a_block_without_periods_names_one_row_per_place():
@@ -63,106 +74,37 @@ def test_a_block_without_periods_names_one_row_per_place():
     assert list(group["target_places"]) == [0, 1]
 
 
-def test_a_total_row_reads_its_places_delays_group():
-    # Targets: CD, CD-NK, then their totals; then each place's 3 lags.
-    rows = series_bias.block_rows([0, 1, 0, 1], 2 * 3, [-1, 0])
-    place, parent, role = rows
-    assert list(place) == [0, 1, 0, 1, 0, 0, 0, 1, 1, 1]
-    assert list(parent) == [-1, 0, -1, 0, -1, -1, -1, 0, 0, 0]
-    torch = pytest.importorskip("torch")
-
-    delays, agg_of, up, _ = series_bias.pair_masks(
-        torch.as_tensor(place),
-        torch.as_tensor(parent),
-        role=torch.as_tensor(role),
-    ).values()
-    # CD's total reads CD's counts and lags, not the other way round, and
-    # CD-NK's total points up to CD.
-    assert bool(agg_of[2, 0])
-    assert bool(agg_of[2, 4])
-    assert not bool(delays[0, 2] or agg_of[0, 2] or delays[4, 2])
-    assert bool(up[3, 0])
-    assert bool(up[3, 2])
-
-
-def test_inference_rows_carry_the_total_rows_places():
-    tri = daily_tri()
-    group = layout_block(tri, "ragged", PLACES, 10, period=rolling_rows(tri, 7))
-    place, parent, _ = chronos2._group_rows(group)
-    assert list(place[:4]) == [0, 1, 0, 1]
-    assert list(parent[:4]) == [-1, 0, -1, 0]
-    # The lags, in Chronos-2's sorted row order, keep their place.
-    names = sorted(group["past_covariates"])
-    for k, name in enumerate(names):
-        assert place[4 + k] == PLACES.index(name.rsplit("_lag_", 1)[0])
-
-
 def test_the_cadence_is_read_from_the_task(ft, task: ForecastTask):
-    # One model: the daily releases when the task has them, with the
-    # 7-day rolling rows, else the weekly releases alone.
+    # One model: the daily releases when the task has them, else the
+    # weekly releases alone.
     daily = ft.for_task(task)
-    assert (ft.source, daily.source, daily.period) == (
-        foundation.FROM_DATA,
-        "daily",
-        "rolling7",
-    )
+    assert (ft.source, daily.source) == (foundation.FROM_DATA, "daily")
     weekly = ft.for_task(dataclasses.replace(task, daily_history=None))
-    assert (weekly.source, weekly.period) == ("weekly", None)
+    assert weekly.source == "weekly"
     assert weekly.checkpoint == ft.checkpoint
-    # The zero-shot models have the same rolling rows, complete data too:
-    # the layouts differ only in the lag rows.
-    for name in ("foundation_zeroshot", "foundation_zeroshot_complete"):
-        assert get_model(name).for_task(task).period == "rolling7"
-
-
-def test_the_real_data_daily_model_has_the_rolling_rows(monkeypatch):
-    # Its checkpoint is trained on the same blocks (`PERIODS`), so it reads
-    # the hub's 7-day sums from the rolling rows as the other daily models.
-    monkeypatch.setattr(foundation, "realdata_spec", lambda: "abc123")
-    fake = functools.cache(lambda spec, **_: spec)
-    monkeypatch.setattr(foundation, "resolve_checkpoint", fake)
-    model = foundation._real_data("foundation_real")
-    assert model.source == foundation.FROM_DATA
-    daily = dataclasses.replace(model, source="daily")
-    assert daily.period == "rolling7"
-
-
-def test_a_complete_block_has_daily_and_rolling_rows_and_no_lags():
-    tri, start = daily_tri(), 10
-    rows = foundation.rolling_rows(tri, 7)
-    group = layout_block(tri, "complete", PLACES, start, period=rows)
-    np.testing.assert_array_equal(group["target"][:2], tri.final[:, :start])
-    np.testing.assert_array_equal(group["target"][2:], rows.totals[:, :start])
-    assert list(group["target_places"]) == [0, 1, 0, 1]
-    assert "past_covariates" not in group
 
 
 def test_a_complete_block_names_its_places_for_the_series_bias():
     # The fine-tuned baselinenowcast model runs the complete layout through the
     # series bias, which needs each target row's place and its parent.
     tri, start = daily_tri(), 10
-    rows = foundation.rolling_rows(tri, 7)
-    group = layout_block(tri, "complete", PLACES, start, period=rows)
+    group = layout_block(tri, "complete", PLACES, start)
     assert group["places"] == PLACES
-    place, parent, _ = chronos2._group_rows(group)
+    place, parent, _ = runtime._group_rows(group)
     par = series_bias.parents_of(PLACES)
-    assert list(place) == [0, 1, 0, 1]
-    assert list(parent) == [par[0], par[1], par[0], par[1]]
+    assert list(place) == [0, 1]
+    assert list(parent) == [par[0], par[1]]
 
 
-def _aggregate_sampler(store: list):
-    """Draws 1 on daily rows and 1000 + place on total rows."""
+def _ones_sampler(store: list):
+    """Draws 1 on every row, keeping each group."""
 
     def sample(groups, horizon, n, _seed):
         out = []
         for g in groups:
             store.append(g)
             v = np.atleast_2d(g["target"]).shape[0]
-            draws = np.ones((n, v, horizon))
-            if "target_places" in g and v > len(g["places"]):
-                for r in range(len(g["places"]), v):
-                    draws[:, r, :] = 1000 + g["target_places"][r]
-            out.append(draws)
+            out.append(np.ones((n, v, horizon)))
         return out
 
     return sample
@@ -184,31 +126,6 @@ def ft(fake_checkpoint):  # noqa: ARG001 (the fake release)
     return get_model("foundation")
 
 
-def test_weekly_forecasts_are_read_from_the_total_rows(
-    ft: FoundationModel, task: ForecastTask
-) -> None:
-    store: list = []
-    model = dataclasses.replace(ft, sample=_aggregate_sampler(store))
-    out = model.forecast(task)
-    group = store[-1]
-    n_places = len(group["places"])
-    assert np.atleast_2d(group["target"]).shape[0] == 2 * n_places
-    # Weeks whose Saturday is past the context come from the totals,
-    # which are summed from the same daily releases.
-    tri = foundation.hub_triangle(
-        task.daily_history, "daily", group["places"], task.target_end_dates[-1]
-    )
-    future = [
-        w for w in task.target_end_dates if tri.times.index(w) >= tri.n_context
-    ]
-    assert future
-    for i, place in enumerate(group["places"]):
-        rows = out[
-            (out["location"] == place) & out["target_end_date"].isin(future)
-        ]
-        assert (rows["value"] >= 1000 + i).all()
-
-
 def test_the_weekly_finetuned_model_uses_the_weekly_block_alone(
     task: ForecastTask, fake_checkpoint: str
 ) -> None:
@@ -216,7 +133,7 @@ def test_the_weekly_finetuned_model_uses_the_weekly_block_alone(
     weekly = dataclasses.replace(
         get_model("foundation"),
         source="weekly",
-        sample=_aggregate_sampler(store),
+        sample=_ones_sampler(store),
     )
     assert weekly.checkpoint.hash == fake_checkpoint
     weekly.forecast(task)
@@ -230,7 +147,7 @@ def test_one_forecast_gives_daily_draws_from_the_count_rows_too(
     ft: FoundationModel, task: ForecastTask
 ) -> None:
     store: list = []
-    model = dataclasses.replace(ft, sample=_aggregate_sampler(store))
+    model = dataclasses.replace(ft, sample=_ones_sampler(store))
     weekly, daily = model.forecast_both(task)
     assert len(store) == 1  # one draw gives both
     pd.testing.assert_frame_equal(weekly, model.forecast(task))
@@ -242,8 +159,7 @@ def test_one_forecast_gives_daily_draws_from_the_count_rows_too(
     future = set(tri.times[tri.n_context :])
     late = daily.loc[daily["date"].isin(future)]
     assert not late.empty
-    # The count rows drew 1, the total rows 1000 and up: daily values come
-    # from the count rows as drawn.
+    # The count rows drew 1: daily values come from them as drawn.
     assert (late["value"] == 1.0).all()
     # Every day of the target weeks is there, for every place and sample.
     first = pd.Timestamp(task.target_end_dates[0]) - pd.Timedelta(days=6)
@@ -258,13 +174,13 @@ def test_zero_shot_and_finetuned_get_the_same_block(
     task: ForecastTask,
     source: str,
 ) -> None:
-    # Only the weights differ: the same rows, rolling rows and lag rows,
+    # Only the weights differ: the same count rows and lag rows,
     # the zero-case places' lags included.
     blocks = []
     for name in ("foundation_zeroshot", "foundation"):
         store: list = []
         model = dataclasses.replace(
-            get_model(name), source=source, sample=_aggregate_sampler(store)
+            get_model(name), source=source, sample=_ones_sampler(store)
         )
         model.forecast(task)
         blocks.append(store[-1])
@@ -273,19 +189,6 @@ def test_zero_shot_and_finetuned_get_the_same_block(
     assert zero["target_places"] == tuned["target_places"]
     assert sorted(zero["past_covariates"]) == sorted(tuned["past_covariates"])
     np.testing.assert_array_equal(zero["target"], tuned["target"])
-
-
-def test_the_daily_rolling_rows_hold_every_days_7_day_sum(
-    ft: FoundationModel, task: ForecastTask
-) -> None:
-    store: list = []
-    model = dataclasses.replace(ft, sample=_aggregate_sampler(store))
-    model.forecast(task)
-    group = store[-1]
-    n = len(group["places"])
-    counts, sums = group["target"][:n], group["target"][n:]
-    want = foundation.rolling_totals(counts, 7)
-    np.testing.assert_array_equal(sums[:, 6:], want[:, 6:])
 
 
 class _LevelPipeline:
@@ -307,40 +210,8 @@ class _LevelPipeline:
         return out, None
 
 
-def _spy_triangle(monkeypatch) -> list:
-    """Keep each triangle the model builds."""
-    seen: list = []
-    real = foundation.hub_triangle
-
-    def spy(*args, **kwargs):
-        seen.append(real(*args, **kwargs))
-        return seen[-1]
-
-    monkeypatch.setattr(foundation, "hub_triangle", spy)
-    return seen
-
-
-def test_daily_7_day_sums_are_the_aggregate_rows_native_quantiles(
-    ft: FoundationModel, task: ForecastTask, monkeypatch
-) -> None:
-    # No draws and no rounding: the 7-day
-    # sum of a week past the context is its aggregate row's own quantile.
-    pytest.importorskip("torch")
-    monkeypatch.setattr(foundation, "_chronos", lambda *_: _LevelPipeline())
-    levels = [0.1, 0.5, 0.9]
-    seen = _spy_triangle(monkeypatch)
-    out = ft.quantiles(task, levels)
-    assert out is not None
-    tri = seen[-1]
-    start = tri.last - ft.lag_count(task) + 1
-    future = [w for w in task.target_end_dates if tri.times.index(w) >= start]
-    rows = out[out["target_end_date"].isin(future)]
-    step = rows["target_end_date"].map(lambda w: tri.times.index(w) - start)
-    np.testing.assert_allclose(rows["value"], step + rows["quantile"])
-
-
 def test_the_pipeline_interpolates_to_the_hub_levels_itself(monkeypatch):
-    # One path: the hub levels go to Chronos-2's predict_quantiles, which
+    # One path: the hub levels go to Chronos-3's predict_quantiles, which
     # interpolates between its own levels; we do not interpolate again.
     pytest.importorskip("torch")
     asked = []

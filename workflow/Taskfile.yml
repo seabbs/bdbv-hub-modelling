@@ -140,7 +140,7 @@ tasks:
 
   finetune-realdata:
     dir: ..
-    desc: Fine-tune Chronos-2 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as checkpoint-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
+    desc: Fine-tune Chronos-3 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as checkpoint-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
     cmds:
       - task: wf
         vars: {WF_TARGET: finetune_realdata}
@@ -325,7 +325,7 @@ tasks:
 
   hpc-setup:
     dir: ..
-    desc: "From a laptop: bring the cluster's checkout (CLUSTER) to this pushed commit, uv sync, fetch the data and Chronos-2, run the doctor"
+    desc: "From a laptop: bring the cluster's checkout (CLUSTER) to this pushed commit, uv sync, fetch the data and Chronos-3, run the doctor"
     cmds:
       - python3 workflow/scripts/hpc.py setup
 

@@ -1,4 +1,4 @@
-"""The BDBV foundation-model check runs Chronos-2 with the active-zone rule."""
+"""The BDBV foundation-model check runs Chronos-3 with the active-zone rule."""
 
 import pytest
 

@@ -325,7 +325,7 @@ def test_scoring_jobs_share_the_baselinenowcast_nowcasts(tmp_path):
 
 def test_forecasting_jobs_share_chronos_quantiles(tmp_path):
     # The BDBV check, the runs' Ebola forecasts, the synthetic validation
-    # and the German units keep Chronos-2's quantiles in one folder.
+    # and the German units keep Chronos-3's quantiles in one folder.
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     folder = f"{s.cache}/{scoring.QUANTILE_CACHE}"
     for env in (

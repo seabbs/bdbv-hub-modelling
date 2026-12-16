@@ -170,7 +170,7 @@ FORECAST_FUNCTIONS: Final = ("forecast_fit", "forecast_files")
 
 ROUND_MODELS: Final = ("foundation",)
 """The stored models a hub round submits from a checkpoint release of its
-own, `foundation-hub-submission-<date>`: the fine-tuned Chronos-2 model.
+own, `foundation-hub-submission-<date>`: the fine-tuned Chronos-3 model.
 At the open round's origin it loads that release (`round_pin`). Its
 stored fit is its forecast, with the checkpoint and the copula beside it
 (`forecast_fit`), which the submission reads as it is."""

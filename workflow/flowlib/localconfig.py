@@ -222,6 +222,7 @@ OPTIONAL = (
     "GERMANY_SHARDS",
     "HF_HOME",
     "MPS_HIGH_WATERMARK",
+    "MODEL_SIZE",
     "PRECISION",
     "RUN",
     "SCORE_DATES",

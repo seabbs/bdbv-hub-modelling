@@ -173,7 +173,7 @@ def test_a_fit_key_holds_the_zone_module_only_where_its_model_calls_it() -> (
         "randomwalknowcast",
     ):
         assert zones in fit_code(model, ROOT)
-    # Chronos-2 takes its zones straight from its block.
+    # Chronos-3 takes its zones straight from its block.
     assert zones not in fit_code("foundation_zeroshot", ROOT)
 
 

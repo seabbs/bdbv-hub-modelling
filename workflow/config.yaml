@@ -33,8 +33,7 @@ grid_rounds:
   validation_round: 69
   test_round: 74
   topup_round: null
-  sources: [daily, weekly, 3day, daily+weekly, daily+rolling7, daily+3day,
-    daily+rolling3]
+  sources: [daily, weekly, 3day]
 
 # Rounds of earlier versions of the grid, first to last: their seeds and
 # sims-r<N> releases are never reused (flowlib.grids). When the grid
@@ -80,51 +79,32 @@ finetune:
   # `remote` (the rounds host's, REMOTE in config/local.env) or `release`
   # (the sims-r<N> releases); SIMS_FROM in config/local.env sets it.
   sims_from: local
-  # Chronos-2's recipe: one draw of each simulation cut at `cuts`
+  # The recipe: one draw of each simulation cut at `cuts`
   # cut-offs, the learning rate falling linearly to zero over the
   # `outbreaks` simulations, and the series bias at its own rate `bias_lr`.
   draws: 1
   cuts: 48
   subset_seed: 1
-  # Peak learning rates at a batch of 256 series (finetune.chronos.
-  # REFERENCE_BATCH); a larger batch trains at these times the square
-  # root of its ratio to 256 (finetune.chronos.scaled_rate). The realised
-  # rates are in each checkpoint's settings and hash.
+  # Peak learning rates. The realised rates are in each checkpoint's
+  # settings and hash.
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
-  # Series a training step packs blocks up to. auto is the most a step
-  # holds on the training GPU with nothing recomputed, in multiples of
-  # 256 from 256 to 4,096 (finetune.chronos.auto_batch_size): 256 on an
-  # 8 GB RTX 2070, 1,536 on a 40 GB A100, 1,792 on an A40 and 3,328 on
-  # an 80 GB A100. A number fixes it. Runs on cards of
-  # different memory so train different recipes: the realised batch is
-  # in each checkpoint's settings and hash, and a run resumes only with
-  # the batch, rates, block limit and precision its state was saved with.
-  batch_size: auto
-  # The model fine-tuned: chronos2, or a Chronos-3 size,
-  # chronos3-<tiny|mini|small|base|large> (nowcastfoundation.backends.chronos3).
-  # Chronos-2 adds nothing to the settings hash.
-  backend: chronos2
-  # Series above which a training step recomputes its group attention
-  # layers in backward, and off CUDA its whole encoder blocks (on CUDA
-  # the trainer's memory rule decides those). `auto`: the most series a
+  # Series a training step packs blocks up to: blocks share a step only
+  # while they hold this many series together, and a larger block is a
+  # step of its own. In each checkpoint's settings and hash.
+  batch_size: 256
+  # The Chronos-3 size fine-tuned: tiny, mini, small, base or large
+  # (`--size`). MODEL_SIZE in config/local.env sets it for every run on
+  # one machine (an 8 GB card trains mini).
+  size: base
+  # Series above which a training step recomputes its encoder blocks in
+  # backward. `auto`: the most series a
   # step with nothing recomputed fits on the training GPU
   # (nowcastfoundation.memory.held_capacity), so a step recomputes only
   # when it would not fit. Memory and speed only: the steps and the hash
   # stay. A number fixes it (CHECKPOINT_ABOVE in config/local.env, or
   # --config finetune.checkpoint_above=N).
   checkpoint_above: auto
-  # How the group attention runs (nowcastfoundation.group_attention):
-  # `auto` picks FlexAttention where the device compiles it and attention
-  # dropout is off, else chunked scaled dot-product attention (`sdpa`);
-  # `flex` or `sdpa` force one. `attention_chunk` is an sdpa chunk's mask
-  # elements (null: sized from the free GPU memory) and `attention_margin`
-  # the share of GPU memory a chunk leaves unused. GROUP_ATTENTION,
-  # GROUP_ATTENTION_CHUNK and GROUP_ATTENTION_MARGIN override them.
-  # Memory and speed only: the steps and the hash stay.
-  attention: auto
-  attention_chunk: null
-  attention_margin: 0.1
   # Compile the training step (finetune.shapes): auto on a CUDA GPU
   # alone, on or off. Compiled, each batch is padded to one of a few
   # series counts and its context to a multiple of 128 steps, the padding
@@ -134,13 +114,10 @@ finetune:
   compile: "off"
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
-  # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
-  # it) and fp32 elsewhere. Mixed precision enters the settings hash;
-  # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
-  # 60 steps a minute against fp32's 45, with validation loss 0.0003 from
-  # fp32's on the same seed, against 0.0027 between two fp32 seeds,
-  # so auto is the default. The resolved precision is recorded in each
-  # checkpoint's settings.
+  # precision on a CUDA GPU (bf16 from compute capability 8, fp16 below
+  # it with a gradient scaler) and fp32 on the CPU or an Apple GPU.
+  # Mixed precision enters the settings hash; fp32 adds nothing to it.
+  # The resolved precision is recorded in each checkpoint's settings.
   precision: auto
   # Most series in a training or validation block. auto is the most the
   # training GPU fits with every block recomputed, from its memory less
@@ -198,11 +175,11 @@ finetune:
   # without their lag series, so the context ends at the last complete
   # step). Ragged adds nothing to the settings hash.
   layout: ragged
-  # How Chronos-2 scales its inputs (nowcastfoundation.place_scale): row
-  # (each row on its own context, Chronos-2's own) or place (a place's
-  # rows on one loc and scale from its counts reported up to the cut-off;
-  # needs the series bias). Only place enters the settings hash.
-  scale: row
+  # How the model scales its inputs (nowcastfoundation.place_scale):
+  # place (a place's rows on one loc and scale from its counts reported
+  # up to the cut-off) or row (each row on its own context, the model's
+  # own, for testing). Only place enters the settings hash.
+  scale: place
   # The release layer's file (null: none): late release starts, blocks
   # with no lag series, lag count jitter and the release cadences, drawn
   # per block at fine-tune time from the simulations already made
@@ -239,62 +216,26 @@ finetune:
 # and keeps its files in <ROOT>/runs/<name>/ (flowlib.runs). Every run
 # takes the same rules through the {run} wildcard.
 runs:
-  # The fine-tuned model.
+  # The fine-tuned model: Chronos-3 base, its group attention over the
+  # whole block with learned delay, up and down biases.
   finetuned: {}
-  # The attention bias ablations (the paper's attention bias setups,
-  # paper/workflow/config.yaml `comparisons`). The biases fall in two
-  # families: within a place (delays: a place's daily count and lag rows,
-  # either way round; agg_of: its aggregate row reading them) and between
-  # places (up, down). Each ablation drops all biases or one family.
-  # No biases.
-  nobiases: {series_bias: false}
-  # The within-place biases alone (no up, down).
-  withinplace: {bias_pairs: [delays, agg_of]}
-  # The parent and child biases alone (no delays, agg_of).
-  parentchild: {bias_pairs: [up, down]}
-  # The recipe on complete counts, without delay information. It has no
-  # lag rows, so its delays bias has no pairs and it learns agg_of, up
-  # and down.
-  nodelays: {layout: complete}
-  # Chronos-2 fine-tuned on real data alone (`foundation_real`, the SI's
-  # "Fine-tuning on real data"): the recipe, layout and attention biases
-  # on the German development half and the BDBV releases. It trains in
+  # Fine-tuned on real data alone (`foundation_real`, the SI's
+  # "Fine-tuning on real data"): the recipe, layout and series bias on
+  # the German development half and the BDBV releases. It trains in
   # passes to the fine-tuned model's steps: those of the final checkpoint
   # of the run `steps_from` names, an input of each checkpoint, so it
-  # trains after that run (`target_steps`, 82,040, an earlier fine-tuned
-  # run's final steps, only while that checkpoint is missing), at most 20
-  # passes, with checkpoints at 1/8, 1/4, 1/2 and all of them. It reports
-  # the one with the lowest loss on its validation dates, the last
-  # German nowcast dates (finetune.toml `validation_dates`, earlier
-  # dates' targets on their days masked; select_checkpoint), staged locally
-  # as checkpoint-<hash>, and
-  # released by hand as checkpoint-realdata
+  # trains after that run (`target_steps` only while that checkpoint is
+  # missing), at most 20 passes, with checkpoints at 1/8, 1/4, 1/2 and
+  # all of them. It reports the one with the lowest loss on its
+  # validation dates, the last German nowcast dates (finetune.toml
+  # `validation_dates`, earlier dates' targets on their days masked;
+  # select_checkpoint), staged locally as checkpoint-<hash>, and released
+  # by hand as checkpoint-realdata
   # (`task workflow:release-checkpoint RUN=realdata`),
   # which `realdata` in packages/nowcastfoundation/config/finetune.toml
   # pins. One target cuts, trains, scores and stages it:
   # `task workflow:finetune-realdata` (rule finetune_realdata). Not in
   # `train_runs`.
-  # Chronos-3 fine-tuned with the recipe: base, the main model, on an
-  # A40 (48 GB); mini and tiny, the SI's smaller sizes, also on an 8 GB
-  # card (README "Hardware"). Its aggregation head gives period totals,
-  # so its blocks have no aggregate rows (the daily, weekly and 3-day
-  # sources alone) and its bias no `agg_of`. The offloaded evaluator
-  # scores Chronos-2 adapters only, so each scores its validation loss in
-  # the trainer.
-  chronos3base: &chronos3
-    backend: chronos3-base
-    sources: [daily, weekly, 3day]
-    bias_pairs: [delays, up, down]
-    eval: local
-    note: "8,000 simulations, 48 cuts, Chronos-3 base"
-  chronos3mini:
-    <<: *chronos3
-    backend: chronos3-mini
-    note: "8,000 simulations, 48 cuts, Chronos-3 mini"
-  chronos3tiny:
-    <<: *chronos3
-    backend: chronos3-tiny
-    note: "8,000 simulations, 48 cuts, Chronos-3 tiny"
   realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
@@ -303,32 +244,21 @@ runs:
     max_passes: 20
     eval: local
     note: real data alone, German development half and BDBV releases
-  # The recipe with a place's rows scaled by one shared loc and scale
-  # (`finetune.scale`, nowcastfoundation.place_scale), trained from base
-  # Chronos-2. Not in `train_runs`: `RUNS=placescale` trains it, and the
-  # paper does not read it.
-  placescale: {scale: place}
-  # Chronos-3 base with the same scaling, through upstream's loc and scale
-  # hook. Not in `train_runs` either: `RUNS=chronos3base-placescale`.
-  chronos3base-placescale:
-    <<: *chronos3
-    scale: place
-    note: "8,000 simulations, 48 cuts, Chronos-3 base, shared place scale"
-  # Chronos-3 base with no series bias, its group attention alone
-  # (`SeriesPhase`), as `nobiases` is for Chronos-2. Not in `train_runs`:
-  # `RUNS=chronos3base-nobiases`.
-  chronos3base-nobiases:
-    <<: *chronos3
-    series_bias: false
-    bias_pairs: null
-    note: "8,000 simulations, 48 cuts, Chronos-3 base, no series bias"
+  # The SI's ablation: upstream's group attention over the whole block,
+  # with no delay, up or down biases.
+  nobiases: {series_bias: false}
+  # The SI's size comparison: the recipe on the smaller Chronos-3 sizes.
+  tiny:
+    size: tiny
+    note: "8,000 simulations, 48 cuts, tiny"
+  mini:
+    size: mini
+    note: "8,000 simulations, 48 cuts, mini"
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs:
-  [finetuned, nobiases, withinplace, parentchild, nodelays, chronos3base,
-   chronos3mini, chronos3tiny]
+train_runs: [finetuned, nobiases, tiny, mini]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub
@@ -357,7 +287,7 @@ score:
   # Checkpoints left out, by label.
   skip: []
   # Labels scored beside every checkpoint: randomwalknowcast and zero-shot
-  # Chronos-2.
+  # Chronos-3.
   reference: [reference]
   # The evidence tables the scores merge into, kept rows of other rules.
   evidence: evidence/checkpoint-scores.csv
@@ -377,11 +307,11 @@ score:
   # (EVAL_SHARDS in the local config overrides it).
   eval_shards: 8
   # The German units' device: cpu, cuda or mps, or null for the
-  # checkpoint scoring device (compute.scoring_forecast), a whole GPU
-  # once no run trains on it. On the CPU, so the GPU is left to training
-  # and the validation-loss evaluation: an 8 GB GPU runs out of memory on a
-  # unit and is slower than two CPU workers.
-  device: cpu
+  # checkpoint scoring device (compute.scoring_forecast): on Slurm the
+  # scoring GPU beside the trainer's, else a share of the trainer's card
+  # or a whole GPU once no run trains on it. Each unit forecasts Germany
+  # as one block of every series.
+  device: null
   # Each checkpoint's WIS on the first `outbreaks` simulations of its
   # run's validation round, as the paper scores its studies, at
   # `samples` draws per forecast (rules validation_synthetic,
@@ -452,17 +382,10 @@ dashboard:
   # (`paper_model`, default the fine-tuned model) then ", <variant>".
   # A run not named here is "<model> - <its grid> grid".
   run_names:
-    nobiases: {variant: no attention biases}
-    withinplace: {variant: within place only}
-    parentchild: {variant: parent and child only}
-    nodelays: {paper_model: foundation_complete}
+    nobiases: {variant: no biases}
+    tiny: {variant: tiny}
+    mini: {variant: mini}
     realdata: {paper_model: foundation_real}
-    placescale: {variant: shared place scale}
-    chronos3base: {variant: Chronos-3 base}
-    chronos3mini: {variant: Chronos-3 mini}
-    chronos3tiny: {variant: Chronos-3 tiny}
-    chronos3base-placescale: {variant: "Chronos-3 base, shared place scale"}
-    chronos3base-nobiases: {variant: "Chronos-3 base, no attention biases"}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each

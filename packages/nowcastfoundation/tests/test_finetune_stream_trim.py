@@ -1,16 +1,15 @@
 """Leading context patches with no observation are cut from a batch."""
 
-import inspect
-
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import batch_of, tiny_model, toy_block  # noqa: E402
 from test_series_bias import toy_rows  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 PAD = 75
@@ -44,7 +43,6 @@ def test_only_whole_leading_all_missing_patches_are_cut():
 
 
 def _loss_and_grads(batch: dict):
-    from chronos.chronos2.model import Chronos2Model
 
     model = tiny_model()
     series_bias.attach(model)
@@ -53,7 +51,7 @@ def _loss_and_grads(batch: dict):
     with torch.no_grad():
         for i, p in enumerate(module.parameters()):
             p.fill_(0.1 * (i + 1))
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     loss = fs.train_step(model, batch, accepted, "cpu", 1.0)
     grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
     return loss, grads

@@ -4,11 +4,11 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import LAG, N_PLACES, H, T, tiny_model, toy_block  # noqa: E402
-from test_series_bias import predict, toy_rows  # noqa: E402
+from test_series_bias import FORWARD_KEYS, predict, toy_rows  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
 
@@ -33,9 +33,7 @@ def trained_bias(steps: int = 5, pairs=series_bias.PAIRS):
     for _ in range(steps):
         with series_bias.assigned(peft_model, toy_rows()):
             loss = peft_model(
-                context=batch["context"],
-                group_ids=batch["group_ids"],
-                future_covariates=batch["future_covariates"],
+                **{k: batch[k] for k in FORWARD_KEYS},
                 num_output_patches=batch["num_output_patches"],
                 future_target=batch["future_target"],
             ).loss
@@ -45,26 +43,14 @@ def trained_bias(steps: int = 5, pairs=series_bias.PAIRS):
     return peft_model.eval()
 
 
-@pytest.mark.parametrize("attn", ["eager", "sdpa"])
-def test_zero_bias_is_base_chronos_on_both_attention_paths(attn):
-    base, model = tiny_model(), tiny_model()
-    for m in (base, model):
-        m.config._attn_implementation = attn
-    series_bias.attach(model)
-    block = toy_block()
-    assert torch.equal(predict(model, block, toy_rows()), predict(base, block))
-
-
 def test_germany_pairs_by_name():
     # Germany at inference: CD, CD-<state>, CD-A<i> (data/germany.py).
     places = ["CD", "CD-BY", "CD-BE", "CD-A0", "CD-A5"]
     parents = series_bias.parents_of(places)
     assert parents == [-1, 0, 0, 0, 0]
     rows = series_bias.block_rows(range(len(places)), 2 * len(places), parents)
-    delays, _, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]),
-        torch.as_tensor(rows[1]),
-        role=torch.as_tensor(rows[2]),
+    delays, up, down = series_bias.pair_masks(
+        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
     ).values()
     place = rows[0]
     for q in range(len(place)):
@@ -106,10 +92,8 @@ def test_bdbv_pairs_by_name_beyond_128_places(n):
             assert parents[i] == at[p.rsplit("-", 1)[0]]
     rows = series_bias.block_rows(range(n), 0, parents)
     assert rows[0].max() == n - 1
-    delays, _, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]),
-        torch.as_tensor(rows[1]),
-        role=torch.as_tensor(rows[2]),
+    delays, up, down = series_bias.pair_masks(
+        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
     ).values()
     assert not delays.any()
     # Each place with a parent points up to it, and it down to the place.
@@ -142,10 +126,8 @@ def test_a_block_with_no_parents_links_nothing():
     parents = series_bias.parents_of(places)
     assert parents == [-1, -1, -1]
     rows = series_bias.block_rows(range(3), 6, parents)
-    _, _, up, down = series_bias.pair_masks(
-        torch.as_tensor(rows[0]),
-        torch.as_tensor(rows[1]),
-        role=torch.as_tensor(rows[2]),
+    _, up, down = series_bias.pair_masks(
+        torch.as_tensor(rows[0]), torch.as_tensor(rows[1])
     ).values()
     assert not up.any()
     assert not down.any()
@@ -192,9 +174,8 @@ def test_a_dropped_bias_weight_is_an_error(tmp_path, monkeypatch):
 def test_inference_gives_a_bias_model_its_rows_by_name(monkeypatch, tmp_path):
     from contextlib import contextmanager
 
-    from chronos import Chronos2Pipeline
-
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation.backends import chronos3 as backend3
 
     model = trained_bias()
     model.save_pretrained(tmp_path / "bias")
@@ -202,7 +183,7 @@ def test_inference_gives_a_bias_model_its_rows_by_name(monkeypatch, tmp_path):
     monkeypatch.setattr(
         foundation,
         "_chronos",
-        lambda _checkpoint=None: Chronos2Pipeline(model=loaded),
+        lambda _checkpoint=None: backend3._pipeline_class()(model=loaded),
     )
     seen = []
     real = series_bias.assigned
@@ -228,77 +209,14 @@ def test_inference_gives_a_bias_model_its_rows_by_name(monkeypatch, tmp_path):
     place, parent, _ = seen[-1]
     assert list(place[:N_PLACES]) == [0, 1, 2]
     assert list(parent[:N_PLACES]) == [-1, 0, 1]
-    # Lags in Chronos-2's sorted row order carry their own place.
+    # Lags in the pipeline's sorted row order carry their own place.
     for k, name in enumerate(sorted(lags)):
         assert place[N_PLACES + k] == places.index(name.rsplit("_lag_", 1)[0])
-
-
-def test_the_bias_survives_gradient_checkpointing(monkeypatch):
-    # The trainer recomputes large batches' encoder blocks in backward
-    # (finetune.stream.checkpoint_large_batches); with the rows still
-    # assigned, the recompute adds the same bias.
-
-    from chronos.chronos2.model import Chronos2EncoderBlock
-    from chronos_toy import batch_of
-
-    from nowcastfoundation.finetune import stream as fs
-
-    def grads(checkpointed: bool):
-        model = tiny_model()
-        series_bias.attach(model)
-        model.train()
-        module = getattr(model, series_bias.BIAS_MODULE)
-        with torch.no_grad():
-            module.delays.fill_(0.5)
-            module.up.fill_(-0.3)
-            module.down.fill_(0.4)
-        if checkpointed:
-            monkeypatch.setattr(
-                Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
-            )
-            fs.checkpoint_large_batches(0)
-        batch = batch_of(toy_block())
-        with series_bias.assigned(model, toy_rows()):
-            loss = model(
-                context=batch["context"],
-                group_ids=batch["group_ids"],
-                future_covariates=batch["future_covariates"],
-                num_output_patches=batch["num_output_patches"],
-                future_target=batch["future_target"],
-            ).loss
-            loss.backward()
-        return [p.grad for p in module.parameters()]
-
-    plain, checked = grads(False), grads(True)
-    for a, b in zip(plain, checked, strict=True):
-        assert torch.allclose(a, b, atol=1e-6)
 
 
 def test_an_adapter_holds_and_states_its_pairs(tmp_path):
     trained_bias(1).save_pretrained(tmp_path / "bias")
     assert series_bias.adapter_pairs(tmp_path / "bias") == series_bias.PAIRS
-
-
-@pytest.mark.parametrize(
-    "pairs",
-    [
-        # Checkpoints already published: with a bias of a row to itself,
-        # and with `same` (read as `delays`), `up` and `down`.
-        (series_bias._SAVED_ONLY, "same", "up", "down"),
-        ("same", "up", "down"),
-    ],
-)
-def test_an_adapter_loads_with_the_pairs_it_was_trained_with(tmp_path, pairs):
-    # They load as saved. On blocks without aggregate rows `same` read as
-    # `delays` is the pairs it had, so their forecasts do not change.
-    model = trained_bias(pairs=pairs)
-    model.save_pretrained(tmp_path / "bias")
-    assert series_bias.adapter_pairs(tmp_path / "bias") == pairs
-    loaded = series_bias.load_adapter(tiny_model(), tmp_path / "bias")
-    assert series_bias.model_pairs(loaded) == pairs
-    block = toy_block()
-    want = predict(model, block, toy_rows())
-    assert torch.allclose(predict(loaded, block, toy_rows()), want, atol=1e-5)
 
 
 def test_an_unknown_kind_of_pair_is_refused():
@@ -315,40 +233,8 @@ def test_attach_for_gives_a_model_its_adapter_s_pairs(tmp_path):
     assert series_bias.model_pairs(model) == series_bias.PAIRS
 
 
-def test_masks_are_made_only_for_the_pairs_asked():
-    place = torch.as_tensor([0, 0, 1])
-    parent = torch.as_tensor([-1, -1, 0])
-    role = torch.as_tensor(
-        [series_bias.COUNT, series_bias.LAG, series_bias.COUNT]
-    )
-    assert list(series_bias.pair_masks(place, parent, role=role)) == list(
-        series_bias.PAIRS
-    )
-    pairs = (series_bias._SAVED_ONLY, *series_bias.PAIRS)
-    got = series_bias.pair_masks(place, parent, role, pairs)
-    assert torch.equal(
-        got[series_bias._SAVED_ONLY], torch.eye(3, dtype=torch.bool)
-    )
-
-
-@pytest.mark.parametrize(
-    "pairs", [("same",), ("delays", "agg_of"), ("up", "down")]
-)
-def test_an_adapter_with_a_subset_reloads_with_that_subset(tmp_path, pairs):
-    model = trained_bias(pairs=pairs)
-    model.save_pretrained(tmp_path / "bias")
-    assert series_bias.adapter_pairs(tmp_path / "bias") == pairs
-    loaded = series_bias.load_adapter(tiny_model(), tmp_path / "bias")
-    assert series_bias.model_pairs(loaded) == pairs
-    block = toy_block()
-    want = predict(model, block, toy_rows())
-    assert torch.allclose(predict(loaded, block, toy_rows()), want, atol=1e-5)
-
-
 def test_chosen_pairs_are_put_in_their_order_and_checked():
     assert series_bias.chosen(["down", "delays"]) == ("delays", "down")
-    # A run cannot train a bias that is only ever loaded.
-    bad_pairs = ([], ["sideways"], [series_bias._SAVED_ONLY], ["same"])
-    for bad in (*bad_pairs, ["up", "up"]):
+    for bad in (["sideways"], ["agg_of"], ["up", "up"]):
         with pytest.raises(ValueError, match="bias pairs"):
             series_bias.chosen(bad)

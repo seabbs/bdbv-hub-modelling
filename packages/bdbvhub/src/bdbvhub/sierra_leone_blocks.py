@@ -34,8 +34,6 @@ import pandas as pd
 
 from nowcastfoundation.finetune import (
     AHEAD_WEEKS,
-    MIXED,
-    ROLLING,
     release_days,
     training_block,
 )
@@ -85,14 +83,6 @@ LAYOUTS = {
 """Each block's layout and its share: the grid's (`SOURCE_SHARES`) but its
 3-day steps, whose releases are every third day, renormalised by the
 cadences each takes (`layouts_for`)."""
-
-WINDOW_DAYS = {
-    **ROLLING,
-    **{s: 7 if p == "weekly" else 3 for s, p in MIXED.items()},
-}
-"""Days a layout's aggregate row sums, by layout: a target on its day
-also depends on the days before it in its window."""
-
 
 @dataclass(frozen=True)
 class RealdataSierraLeone:
@@ -300,12 +290,10 @@ def target_days(source: str, cut: str, horizon: int) -> tuple[str, str]:
 
     Its steps end `AHEAD_WEEKS` weeks after the cut's week
     (`training_block`), the first target step `horizon` steps before
-    the last's end; a step's sum (`WINDOW_DAYS`) also depends on the days
-    before it in its window.
+    the last's end.
     """
     last = epiweek_end(cut) + dt.timedelta(weeks=AHEAD_WEEKS)
     back = horizon * ft.DAYS_PER_STEP[source] - 1
-    back += WINDOW_DAYS.get(source, 1) - 1
     return (last - dt.timedelta(days=back)).isoformat(), last.isoformat()
 
 

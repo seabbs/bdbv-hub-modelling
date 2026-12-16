@@ -365,14 +365,14 @@ def run_validation_sims(run):
 
 # The jobs each validation forecast (a checkpoint's, zero-shot's) is
 # made in (`score.validation.shards`, VALIDATION_SHARDS), and a shard's
-# least memory: one runner process with Chronos-2 and every scored
+# least memory: one runner process with Chronos-3 and every scored
 # seed's counts, however few its outbreaks, as a validation forecasts
 # job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
 VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = 1024
-# Zero-shot Chronos-2 on the validation simulations is the same for
+# Zero-shot Chronos-3 on the validation simulations is the same for
 # every run scored on them, so it is made once for them all, outside the
 # runs' folders, keyed by what it forecasts (`zero_shot_key`).
 ZERO_SHOT_DIR = f"{Path(RUNS_DIR).parent}/validation-synthetic"
@@ -548,7 +548,7 @@ EBOLA_UNIT = EBOLA["unit"]
 EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
 """Below every German unit and the references."""
 EBOLA_MEMORY = 16384
-"""A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
+"""A Chronos-3 forecast of every release peaks near 16 GB on the CPU."""
 EBOLA_SHARDS = EBOLA["shards"]
 """The jobs a forecast's releases are split over, then joined by the
 forecast itself."""

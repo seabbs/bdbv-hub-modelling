@@ -196,7 +196,7 @@ def _with_national(value: float = 999.4) -> pd.DataFrame:
 
 
 def test_writer_keeps_a_models_own_national_rows(tmp_path: Path) -> None:
-    # A model that forecasts the country itself, as the Chronos-2 joint
+    # A model that forecasts the country itself, as the Chronos-3 joint
     # block does, keeps its own national draws. The hub does not require
     # the national value to be the sum of the provinces.
     table = _table(_with_national(), "2026-10-31", national="own")

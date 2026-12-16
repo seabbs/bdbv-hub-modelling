@@ -154,8 +154,13 @@ permissions:
   actions: read
 
 env:
-  # Chronos-2 runs on the device named here, never a detected one.
+  # Chronos-3 runs on the device named here, never a detected one.
   DEVICE: cpu
+  # The Chronos-3 size CI forecasts at: tiny, as CI cannot run base. The
+  # zero-shot models run at it and "latest" loads its run's release
+  # (`nowcastfoundation.backends.chronos3.size_setting`). Base forecasts
+  # come from the HPC.
+  CHRONOS_SIZE: tiny
   STORE: output/fit-store
   FIT_STORE: ${{ inputs.store || 'fit-store' }}
   # Days a store artifact is kept: a scratch store only for its test.
@@ -384,17 +389,17 @@ jobs:
         with:
           name: data
           path: data
-      # The Chronos-2 models need their dependency group and the pinned
-      # checkpoint, cached by its revision.
-      - name: Install Chronos-2
+      # The Chronos-3 models need their dependency group and the pinned
+      # checkpoint, cached by its size.
+      - name: Install Chronos-3
         if: startsWith(matrix.model, 'foundation')
         run: uv sync --frozen --group chronos
-      - name: Cache the Chronos-2 checkpoint
+      - name: Cache the Chronos-3 checkpoint
         if: startsWith(matrix.model, 'foundation')
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/huggingface
-          key: chronos-2-29ec3766d36d6f73f0696f85560a422f50e8498c
+          key: chronos-3-${{ env.CHRONOS_SIZE }}
       # The fine-tuned models download the LoRA adapter of the main run's
       # release (or the checkpoint
       # packages/nowcastfoundation/config/finetune.toml pins), kept

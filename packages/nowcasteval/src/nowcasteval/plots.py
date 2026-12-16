@@ -129,14 +129,11 @@ MODEL_STYLE: Final[dict[str, tuple[int, str]]] = {
     "foundation_zeroshot": (6, "solid"),
     "foundation_zeroshot_complete": (6, "dotted"),
     "foundation": (6, "longdash"),
-    "foundation_complete": (5, "longdash"),
     "foundation_zeroshot_baselinenowcast": (5, "dotted"),
     "foundation_baselinenowcast": (5, "solid"),
     "foundation_real": (6, "shortdash"),
-    "foundation_zeroshot_chronos3_base": (6, "dashdot"),
-    "foundation_chronos2": (6, "dashdotdot"),
-    "foundation_chronos3_mini": (6, "dashed"),
-    "foundation_chronos3_tiny": (6, "longdashdot"),
+    "foundation_mini": (6, "dashed"),
+    "foundation_tiny": (6, "longdashdot"),
 }
 """Each model's place in `MODEL_COLOURS` and its dash in `DASHES`.
 

@@ -8,8 +8,8 @@ so the trainer pads each batch to the smallest of a few series counts
 (`series_buckets`, geometric up to the largest step) and its context to a
 multiple of `WIDTH_STEP`. The padded series are all missing, in a group
 of their own and outside the loss, and the extra context patches are
-missing in every series, so Chronos-2 masks both; `pad_batch` scales the
-loss back to its batch's series (`loss_scale`), as Chronos-2's loss is a
+missing in every series, so the model masks both; `pad_batch` scales the
+loss back to its batch's series (`loss_scale`), as the model's loss is a
 mean over the batch's series. The loss and gradients are the batch's to
 floating point rounding; compiled, the step's attention dropout draws
 other masks than the uncompiled step's, so a compiled run trains on the
@@ -37,7 +37,7 @@ FIRST: Final = 64
 
 WIDTH_STEP: Final = 128
 """A padded batch's context is a whole number of these steps (8 of
-Chronos-2's patches)."""
+the model's patches)."""
 
 COMPILE_CHOICES: Final = ("auto", "on", "off")
 """The trainer's `--compile`."""
@@ -80,7 +80,7 @@ def pad_batch(batch: dict[str, Any], series: int, width: int) -> dict[str, Any]:
     `width`, then every tensor gets missing series up to `series`, in a
     group after the batch's; with the series bias, their rows are a place
     of their own with no parent. `loss_scale` is the padded series over
-    the batch's, by which Chronos-2's mean loss over the padded batch is
+    the batch's, by which the model's mean loss over the padded batch is
     the batch's own.
     """
     import torch

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Blocks and batches for fine-tuning Chronos-2.
+"""Blocks and batches for fine-tuning Chronos-3.
 
 Cuts outbreaks from the simulator (nowcastfoundation.simulator) into
 training blocks
@@ -27,8 +27,6 @@ import pandas as pd
 from nowcastfoundation import forecaster as foundation
 from nowcastfoundation.finetune import (
     BINNED,
-    MIXED,
-    ROLLING,
     draw_named,
     release_days,
     training_block,
@@ -62,10 +60,6 @@ DAYS_PER_STEP = {
     "weekly": 7,
     "daily": 1,
     "3day": 3,
-    "daily+weekly": 1,
-    "daily+rolling7": 1,
-    "daily+3day": 1,
-    "daily+rolling3": 1,
 }
 """Days in a step of each source."""
 
@@ -79,10 +73,6 @@ BLOCK_DESIGN: dict[str, Any] = {
         "daily": 0.25,
         "weekly": 0.25,
         "3day": 0.15,
-        "daily+weekly": 0.125,
-        "daily+rolling7": 0.125,
-        "daily+3day": 0.05,
-        "daily+rolling3": 0.05,
     },
     "cadences": {
         "daily": {
@@ -103,12 +93,9 @@ release cadences of each step width with their shares (`cadences`,
 Releases follow the layout's steps, daily, every 3 days or weekly.
 Daily layouts also get weekly releases (the BDBV hub's daily data), daily
 releases on weekdays only, and missed releases (`_gaps`); 3-day and weekly
-layouts get missed releases. Daily blocks with weekly or 3-day totals have
-them either on period-end days only (`finetune.MIXED`) or as rolling sums
-on every day (`finetune.ROLLING`). Overall, 36% of blocks have daily
-releases, 32% weekly (12% daily blocks, 20% weekly blocks), 12% 3-day,
-6% daily with gaps, 6% weekdays only, 5% weekly with gaps and 3% 3-day
-with gaps. Each block is a whole simulated system (`whole_system`), its
+layouts get missed releases. The shares are of the sources a run takes
+(`SOURCES`), scaled to sum to one. Each block is a whole simulated
+system (`whole_system`), its
 country alone or, for places by ages, its margins (`MARGINS_SHARE`).
 """
 
@@ -282,12 +269,7 @@ def check_sources(sources: tuple[str, ...]) -> None:
     bad = [
         s
         for s in sources
-        if (
-            s not in foundation.SOURCES
-            and s not in BINNED
-            and s not in MIXED
-            and s not in ROLLING
-        )
+        if (s not in foundation.SOURCES and s not in BINNED)
         or s not in DAYS_PER_STEP
     ]
     if bad:
@@ -344,7 +326,7 @@ EVAL_EVERY = 100
 """Steps between logged validation losses."""
 
 OUTPUT_PATCH = 16
-"""Chronos-2's output patch length."""
+"""The model's output patch length."""
 
 LOSS_HORIZON_DAYS: int | None = None
 """Days after the cut-off that a training block's horizon, and so its
@@ -454,7 +436,7 @@ def _pad(
 ) -> dict[str, Any]:
     """Pad a block to `context` steps and its horizon in whole patches.
 
-    Chronos-2 predicts in patches of `OUTPUT_PATCH` steps, so a block's
+    The model predicts in patches of `OUTPUT_PATCH` steps, so a block's
     prediction length is its horizon, its nowcast and forecast steps,
     rounded up to whole patches; the steps past the horizon are missing.
     With `loss_days`, the horizon stops at the nowcast steps and the
@@ -657,11 +639,11 @@ def auto_block_limit(
     total: int,
     cap: int,
     tokens: int | None = None,
-    backend: str = "chronos2",
+    size: str = "base",
 ) -> int:
     """Return the most series a GPU with `total` bytes trains in a block.
 
-    The most series a training step of `backend` with every encoder block
+    The most series a training step of `size` with every encoder block
     recomputed fits (`memory.training_capacity`, at `tokens` tokens, by
     default `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP`, at
     least `LIMIT_STEP` and at most `cap`.
@@ -669,7 +651,7 @@ def auto_block_limit(
     from nowcastfoundation import memory
 
     tokens = memory.TRAIN_TOKENS if tokens is None else tokens
-    fits = memory.training_capacity(total, tokens, backend=backend)
+    fits = memory.training_capacity(total, tokens, size=size)
     fits = fits // LIMIT_STEP * LIMIT_STEP
     return int(min(cap, max(LIMIT_STEP, fits)))
 
@@ -678,12 +660,12 @@ def resolve_block_limit(
     value: int | str | None,
     device: str,
     cap: int | None = None,
-    backend: str = "chronos2",
+    size: str = "base",
 ) -> int | None:
     """Return the block limit `value` gives on `device`.
 
     A number is kept and None is no limit. `auto` is `auto_block_limit`
-    of the GPU's memory (`gpu_memory`) for `backend`, so the real-data
+    of the GPU's memory (`gpu_memory`) for `size`, so the real-data
     blocks cut beside the trainer get its limit. Without a GPU it is
     `cap`. `cap` defaults to the workflow's `finetune.block_limit_cap`.
     """
@@ -695,7 +677,7 @@ def resolve_block_limit(
     total = gpu_memory(device)
     if total is None:
         return cap
-    return auto_block_limit(total, cap, backend=backend)
+    return auto_block_limit(total, cap, size=size)
 
 
 REFERENCE_BATCH: Final = 256
@@ -1026,21 +1008,6 @@ def choose_places(
     return (NATIONAL, *totals, *sorted(leaves)), mix
 
 
-AGGREGATE_END = "a random weekday, or 3-day offset, per block"
-"""The day a block's period totals end on (`finetune.period_totals`):
-any, as the German target is a 7-day sum ending on every day."""
-
-
-def block_options(source: str, rng: np.random.Generator) -> dict[str, Any]:
-    """Return a block's period end, drawn from `rng`.
-
-    For a source with period totals, a random end day. Reports come in
-    weekly batches only from the grid's weekday reporting.
-    """
-    end = int(rng.integers(7 if MIXED.get(source) == "weekly" else 3))
-    return {"period_end": end if source in MIXED else None}
-
-
 def cut_days(
     first: str, last: str, width: int, cuts: int, rng: np.random.Generator
 ) -> list[str]:
@@ -1165,9 +1132,8 @@ def outbreak_blocks(
             ).days // width
             places: tuple[str, ...] = (NATIONAL,)
             mix = "national"
-            # A place's rows at most: its counts, its lags and, with period
-            # totals, one more.
-            rows = history - 2 + 1 + (source in MIXED or source in ROLLING)
+            # A place's rows at most: its counts and its lags.
+            rows = history - 2 + 1
             if WHOLE_SYSTEM:
                 # The whole system, however many series: a block is never
                 # skipped for its size.
@@ -1189,7 +1155,8 @@ def outbreak_blocks(
                     kinds = list(parents["shares"])
                     shares = list(parents["shares"].values())
                     parent = str(parent_rng.choice(kinds, p=shares))
-            options = block_options(source, option_rng)
+            # A draw the cadence and release days follow in the stream.
+            option_rng.integers(3)
             # The releases follow the source's cadence (`CADENCES`), up to
             # the slot's cut.
             cadence = draw_cadence(source, option_rng)
@@ -1226,7 +1193,6 @@ def outbreak_blocks(
                 parent_draws=parents,
                 lag_scale=lag_scale,
                 truth_delay=truth_delay,
-                **options,
             )
             if block is None:
                 if empty is not None:
@@ -1288,7 +1254,6 @@ def outbreak_blocks(
                             lag_scale=lag_scale,
                             truth_delay=truth_delay,
                             system=places,
-                            **options,
                         )
                         if part is None or part["start"] < 2:
                             if empty is not None:
@@ -1342,7 +1307,6 @@ def outbreak_blocks(
                 padded["places"] = tuple(view)
                 padded["target_places"] = list(part["target_places"])
                 padded["parent"] = how
-                padded |= options
                 padded["mix"] = view_mix
                 padded["source"] = source
                 padded["cadence"] = cadence

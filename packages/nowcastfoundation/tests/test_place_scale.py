@@ -1,78 +1,93 @@
-"""One loc and scale per place for Chronos-2's inputs (`place_scale`)."""
+"""One loc and scale per place for the model's inputs (`place_scale`)."""
 
+import copy
 import json
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
-from chronos_toy import (  # noqa: E402
-    LAG,
-    N_PLACES,
-    T,
-    batch_of,
-    tiny_model,
-    toy_block,
-    toy_period_block,
-)
+from chronos_toy import LAG, N_PLACES, T, tiny_model, toy_block  # noqa: E402
 
+from nowcastfoundation import group_attention as ga  # noqa: E402
 from nowcastfoundation import place_scale, series_bias  # noqa: E402
+from nowcastfoundation.finetune import adapter as ft_adapter  # noqa: E402
 from nowcastfoundation.finetune import verify  # noqa: E402
 
 
-def toy_rows(target_places=range(N_PLACES)):
+def rows():
     return series_bias.block_rows(
-        list(target_places), N_PLACES * LAG, [-1, 0, 0]
+        list(range(N_PLACES)), N_PLACES * LAG, [-1, 0, 0]
     )
 
 
-def encoded(model, block, rows=None):
-    batch = batch_of(block)
-    with series_bias.assigned(model, rows), torch.no_grad():
-        _, loc_scale, _, _ = model.encode(
-            context=batch["context"],
-            group_ids=batch["group_ids"],
-            future_covariates=batch["future_covariates"],
-            num_output_patches=batch["num_output_patches"],
-        )
-    return loc_scale
+def inputs(block=None, target=False):
+    """A toy block as the model's inputs: its lags' known future values."""
+    x = toy_block()["context"] if block is None else block["context"]
+    x = torch.from_numpy(x)
+    future = x[:, T:].clone()
+    future[:N_PLACES] = torch.nan
+    out = {
+        "context": x[:, :T],
+        "group_ids": torch.zeros(x.shape[0], dtype=torch.long),
+        "future_covariates": future,
+        "num_output_patches": 1,
+    }
+    if target:
+        out["future_target"] = x[:, T:]
+    return out
 
 
-def predict(model, block, rows=None):
-    batch = batch_of(block)
-    with series_bias.assigned(model, rows), torch.no_grad():
-        out = model(
-            context=batch["context"],
-            group_ids=batch["group_ids"],
-            future_covariates=batch["future_covariates"],
-            num_output_patches=batch["num_output_patches"],
-        )
-    return out.quantile_preds
-
-
-def placed_model():
-    model = tiny_model()
+def biased(seed=0):
+    model = tiny_model(seed)
     series_bias.attach(model)
+    return model
+
+
+def placed(seed=0):
+    model = biased(seed)
     place_scale.apply(model, "place")
     return model
+
+
+def encoded(model, block=None):
+    with series_bias.assigned(model, rows()), torch.no_grad():
+        _, embedding = model.encode(**inputs(block))
+    return embedding.loc_scale
+
+
+def predict(model, block=None):
+    with series_bias.assigned(model, rows()), torch.no_grad():
+        return model(**inputs(block)).quantile_preds
 
 
 def pooled(block, place):
     """A place's count context and its lag rows' context and future."""
     x = block["context"]
-    first = block["n_targets"] + place * LAG
-    lags = x[first : first + LAG]
-    values = np.concatenate([x[place, :T], lags.ravel()])
+    first = N_PLACES + place * LAG
+    values = np.concatenate([x[place, :T], x[first : first + LAG].ravel()])
     values = values[~np.isnan(values)].astype(np.float64)
     return values.mean(), values.std()
 
 
+def test_row_is_upstream_s_scaling_exactly():
+    model = biased()
+    place_scale.apply(model, "row")
+    assert not place_scale.installed(model)
+    plain = biased()
+    with series_bias.assigned(model, rows()), torch.no_grad():
+        got = model(**inputs()).quantile_preds
+    with series_bias.assigned(plain, rows()), torch.no_grad():
+        want = plain(**inputs()).quantile_preds
+    assert torch.equal(got, want)
+
+
 def test_rows_of_a_place_share_one_loc_and_scale():
     block = toy_block()
-    loc, scale = encoded(placed_model(), block, toy_rows())
-    places = series_bias.row_places(N_PLACES, N_PLACES * LAG)
+    loc, scale, _ = encoded(placed(), block)
+    places = rows()[0]
     for p in range(N_PLACES):
         at = places == p
         assert torch.unique(loc[at]).numel() == 1
@@ -80,115 +95,104 @@ def test_rows_of_a_place_share_one_loc_and_scale():
         want_loc, want_scale = pooled(block, p)
         assert loc[at][0].item() == pytest.approx(want_loc, rel=1e-5)
         assert scale[at][0].item() == pytest.approx(want_scale, rel=1e-5)
-    # The places differ, so their scales do.
     assert torch.unique(scale).numel() == N_PLACES
+    # Upstream's own scaling gives each row its own.
+    row_loc, _, _ = encoded(biased(), block)
+    assert torch.unique(row_loc).numel() > N_PLACES
 
 
-def test_aggregate_rows_take_their_place_s_scale_and_are_not_pooled():
-    block = toy_period_block()
-    rows = toy_rows([*range(N_PLACES), *range(N_PLACES)])
-    loc, scale = encoded(placed_model(), block, rows)
-    for p in range(N_PLACES):
-        want_loc, want_scale = pooled(block, p)
-        at = rows[0] == p
-        assert torch.allclose(loc[at], loc[at][0])
-        assert scale[at][0].item() == pytest.approx(want_scale, rel=1e-5)
-        assert loc[at][0].item() == pytest.approx(want_loc, rel=1e-5)
-
-
-def test_cases_only_in_the_lag_window_give_a_real_scale():
-    # Place 0's counts are all zero up to the context's end, its cases
-    # only in its lag rows' known future values.
+def test_the_place_scale_round_trips_through_the_output():
+    # The quantiles are turned back by the same shared loc and scale, so
+    # a place's inputs scaled by 10 give its quantiles times 10 and leave
+    # every other row's as they were.
+    model = placed()
     block = toy_block()
-    x = block["context"]
-    x[0, :T] = 0.0
-    lag_rows = slice(N_PLACES, N_PLACES + LAG)
-    x[lag_rows, :T] = 0.0
-    x[lag_rows, T : T + 4] = [[3.0, 5.0, 2.0, 7.0], [4.0, 6.0, 3.0, 9.0]]
-    loc, scale = encoded(placed_model(), block, toy_rows())
-    want_loc, want_scale = pooled(block, 0)
-    assert want_scale > 0.1
-    assert scale[0].item() == pytest.approx(want_scale, rel=1e-5)
-    assert loc[0].item() == pytest.approx(want_loc, rel=1e-5)
-    # Chronos-2's own scale for that row is its eps.
-    _, (_, row_scale) = tiny_model().instance_norm(batch_of(block)["context"])
-    assert row_scale[0].item() == pytest.approx(1e-5)
-    # The quantiles stay within a few multiples of the cases seen.
-    q = predict(placed_model(), block, toy_rows())[0]
-    assert torch.isfinite(q).all()
-    assert q.abs().max().item() < 1e4
+    with series_bias.assigned(model, rows()), torch.no_grad():
+        q = model(**inputs(block)).quantile_preds
+    scaled = copy.deepcopy(block)
+    places = rows()[0]
+    scaled["context"][places == 1] *= 10
+    with series_bias.assigned(model, rows()), torch.no_grad():
+        q10 = model(**inputs(scaled)).quantile_preds
+    at = torch.as_tensor(places == 1)
+    torch.testing.assert_close(q10[at], 10 * q[at], rtol=1e-4, atol=1e-3)
+    torch.testing.assert_close(q10[~at], q[~at], rtol=1e-4, atol=1e-4)
+
+
+def test_place_needs_each_row_s_place():
+    model = tiny_model()
+    place_scale.apply(model, "place")
+    with pytest.raises(ValueError, match="place"), torch.no_grad():
+        model(**inputs())
+
+
+def test_it_trains_with_the_bias_adapter_and_recompute():
+    base = ft_adapter.lora_model(tiny_model(), bias=True)
+    place_scale.apply(base, "place")
+    assert place_scale.installed(base)
+    recomputed = copy.deepcopy(base)
+    ga.install(recomputed, recompute_above=1)
+    grads = []
+    for model in (base, recomputed):
+        model.train()
+        with series_bias.assigned(model, rows()):
+            loss = model(**inputs(target=True)).loss
+            loss.backward()
+        assert torch.isfinite(loss)
+        grads.append(
+            {
+                n: p.grad.clone()
+                for n, p in model.named_parameters()
+                if p.requires_grad and p.grad is not None
+            }
+        )
+    assert grads[0]
+    assert any(series_bias.BIAS_MODULE in n for n in grads[0])
+    for name, g in grads[0].items():
+        torch.testing.assert_close(grads[1][name], g, rtol=1e-4, atol=1e-6)
+
+
+def test_a_place_checkpoint_forecasts_scaled_by_place(tmp_path, monkeypatch):
+    from nowcastfoundation.backends import chronos3 as b3
+
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"size": "tiny", **place_scale.settings("place")})
+    )
+    adapter = tmp_path / "finetuned-ckpt"
+    adapter.mkdir()
+
+    class Pipeline:
+        def __init__(self, model):
+            self.model = model
+
+        @classmethod
+        def from_pretrained(cls, *_, **__):
+            return cls(biased())
+
+    monkeypatch.setattr(b3, "_pipeline_class", lambda: Pipeline)
+    monkeypatch.setattr(
+        series_bias, "load_adapter", lambda model, _adapter: model
+    )
+    pipeline = b3.load(b3.weights_of(str(adapter), "tiny"), "cpu")
+    assert place_scale.installed(pipeline.model)
 
 
 def test_target_future_values_never_reach_the_scale():
-    block = toy_block()
-    batch = batch_of(block)
-    future = batch["future_covariates"].clone()
+    x = inputs()
+    future = x["future_covariates"].clone()
     future[:N_PLACES] = 1e6
-    rows = torch.as_tensor(toy_rows())
-    ctx = batch["context"]
-    got = place_scale.shared_loc_scale(ctx, future, rows)
-    want = place_scale.shared_loc_scale(ctx, batch["future_covariates"], rows)
+    found = torch.as_tensor(rows())
+    ctx = x["context"]
+    got = place_scale.shared_loc_scale(ctx, future, found)
+    want = place_scale.shared_loc_scale(ctx, x["future_covariates"], found)
     assert torch.equal(got[0], want[0])
     assert torch.equal(got[1], want[1])
 
 
-def test_the_inverse_round_trips():
-    model = placed_model()
-    block = toy_block()
-    batch = batch_of(block)
-    rows = torch.as_tensor(toy_rows())
-    loc_scale = place_scale.shared_loc_scale(
-        batch["context"], batch["future_covariates"], rows
-    )
-    x = torch.nan_to_num(batch["context"], nan=0.0)
-    scaled, _ = model.instance_norm(x, loc_scale)
-    back = model.instance_norm.inverse(scaled, loc_scale)
-    assert torch.allclose(back, x, rtol=1e-5, atol=1e-3)
-
-
-def test_one_place_per_row_is_chronos_2_s_own_scale():
-    batch = batch_of(toy_block())
-    n = batch["context"].shape[0]
-    rows = torch.stack(
-        [
-            torch.arange(n),
-            torch.full((n,), -1),
-            torch.full((n,), series_bias.COUNT),
-        ]
-    )
-    got = place_scale.shared_loc_scale(batch["context"], None, rows)
-    _, want = tiny_model().instance_norm(batch["context"])
-    assert torch.allclose(got[0], want[0], rtol=1e-5)
-    assert torch.allclose(got[1], want[1], rtol=1e-5)
-
-
-def test_row_mode_is_chronos_2_bit_for_bit():
-    block = toy_block()
-    base = tiny_model()
-    series_bias.attach(base)
-    model = tiny_model()
-    series_bias.attach(model)
-    place_scale.apply(model, "row")
-    assert not place_scale.installed(model)
-    assert torch.equal(
-        predict(model, block, toy_rows()), predict(base, block, toy_rows())
-    )
-
-
 def test_place_mode_changes_the_forecast():
-    block = toy_block()
-    base = tiny_model()
-    series_bias.attach(base)
-    placed = placed_model()
-    assert place_scale.installed(placed)
-    assert not torch.equal(
-        predict(placed, block, toy_rows()), predict(base, block, toy_rows())
-    )
-
-
-def test_place_mode_needs_the_rows():
-    with pytest.raises(ValueError, match="place"):
-        predict(placed_model(), toy_block())
+    model = placed()
+    assert place_scale.installed(model)
+    assert not torch.equal(predict(model), predict(biased()))
 
 
 def test_unknown_mode_is_an_error():
@@ -222,12 +226,7 @@ def test_an_adapter_s_mode_is_read_from_its_settings(tmp_path):
 
 
 def test_a_copy_of_a_placed_model_scales_by_its_own_rows():
-    import copy
-
-    model = placed_model()
+    model = placed()
     twin = copy.deepcopy(model)
-    assert twin.encode.__self__ is twin
-    block = toy_block()
-    assert torch.equal(
-        predict(twin, block, toy_rows()), predict(model, block, toy_rows())
-    )
+    assert twin._embed.__self__ is twin
+    assert torch.equal(predict(twin), predict(model))

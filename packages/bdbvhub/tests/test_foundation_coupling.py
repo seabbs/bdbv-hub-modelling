@@ -1,4 +1,4 @@
-"""Chronos-2's trajectories joined by the fitted Gaussian copula."""
+"""Chronos-3's trajectories joined by the fitted Gaussian copula."""
 
 from __future__ import annotations
 
@@ -281,7 +281,7 @@ def test_a_forecast_logs_its_progress_and_draws_the_same(
     )
     # The forward passes' progress, a few of them.
     assert re.search(r"copula: pass \d+ of \d+ done", text)
-    assert re.search(r"Chronos-2: pass \d+ of \d+ done", text)
+    assert re.search(r"Chronos-3: pass \d+ of \d+ done", text)
     assert re.search(r"draws done in \d+\.\d s", text)
     # A few lines a forecast, none per series or view.
     assert len(lines) <= 20
@@ -305,9 +305,8 @@ def test_the_pass_report_logs_about_five_passes(
 
 
 def test_predict_reports_each_pass(monkeypatch: pytest.MonkeyPatch):
-    from nowcastfoundation.backends import chronos2
 
-    monkeypatch.setattr(chronos2, "pass_budget", lambda _device: (2, None))
+    monkeypatch.setenv("CHRONOS_BATCH", "2")
     groups = [{"target": np.full((2, 20), float(i + 1))} for i in range(3)]
     seen: list[tuple[int, int]] = []
     out = foundation._predict(

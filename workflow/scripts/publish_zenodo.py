@@ -176,7 +176,7 @@ def sims_record(config: Mapping[str, Any], rounds: Path, out: Path) -> Record:
         f"`sims-r{r}.tar` |"
         for r in every
     )
-    readme = f"""# Simulated outbreaks for fine-tuning Chronos-2
+    readme = f"""# Simulated outbreaks for fine-tuning Chronos-3
 
 Every round of one simulation grid: the outbreaks the fine-tuned models
 trained on, validated on and were tested on.
@@ -208,7 +208,7 @@ Each `sims-r<N>.tar` holds `r<N>/`:
 """
     return _finish(
         "sims",
-        "Simulated outbreaks for fine-tuning Chronos-2 to nowcast "
+        "Simulated outbreaks for fine-tuning Chronos-3 to nowcast "
         "Bundibugyo virus disease",
         "Every round (validation, training and test) of the simulation "
         f"grid with SHA-256 {grid_hash}, one archive per round.",
@@ -273,7 +273,7 @@ def checkpoints_record(
         for n in names
     )
     hashes = [h for n in names for h in found[n][1]]
-    readme = f"""# Fine-tuned Chronos-2 checkpoints
+    readme = f"""# Fine-tuned Chronos-3 checkpoints
 
 Every checkpoint of each fine-tuning run: the main run (`{live}`) and its
 ablations.
@@ -305,7 +305,7 @@ Each `checkpoints-<run>.tar` holds `<run>/`:
 """
     return _finish(
         "checkpoints",
-        "Fine-tuned Chronos-2 checkpoints for nowcasting Bundibugyo virus "
+        "Fine-tuned Chronos-3 checkpoints for nowcasting Bundibugyo virus "
         "disease",
         f"Every checkpoint of the fine-tuning runs {', '.join(names)}, one "
         "archive per run.",

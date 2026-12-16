@@ -1,13 +1,13 @@
 # Fine-tuning on real data alone (`foundation_real`).
 #
 # A run with `data: real` (workflow/config.yaml `runs.realdata`) trains
-# Chronos-2 from base on the German development half, the public BDBV
+# Chronos-3 from base on the German development half, the public BDBV
 # releases and the Sierra Leone Ebola line list, with the main run's
 # recipe. Its blocks are the studies'
 # forecast tasks laid out as the fine-tuned model forecasts them
 # (nowcastfoundation.finetune.realtasks): the reporting triangle with its
-# lag series at the data rule's lag count, every level in its blocks with
-# their 7-day rows. It trains with the attention biases, in passes. Its
+# lag series at the data rule's lag count, every level in its blocks. It
+# trains with the series bias, in passes. Its
 # blocks are cut once (`realdata_blocks_germany`,
 # `realdata_blocks_bdbv`, `realdata_blocks_sierra_leone`; the cut is
 # packages/nowcastfoundation/config/finetune.toml `[realdata_germany]`,

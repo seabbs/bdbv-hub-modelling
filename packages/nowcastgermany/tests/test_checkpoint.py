@@ -49,10 +49,6 @@ def test_each_label_runs_the_german_config_s_models(tmp_path):
         "foundation_zeroshot",
     )
     assert ck.label_models("abc123", config) == ("foundation",)
-    # A checkpoint trained on complete counts runs the complete `_ft` model.
-    assert ck.label_models("abc123", config, "complete") == (
-        "foundation_complete",
-    )
 
 
 def test_a_segment_s_layout_is_read_from_its_settings(tmp_path):
@@ -940,7 +936,7 @@ def test_a_unit_split_over_workers_writes_what_one_process_does(
 
     def forecasts(models, *args, **kwargs):
         out = real(models, *args, **kwargs)
-        # Rows that depend on the chunk, as Chronos-2's batched passes
+        # Rows that depend on the chunk, as Chronos-3's batched passes
         # may: a split that changed the chunks would change them.
         return out.assign(
             model=models[0], value=len(args[1]) * 10 + out["horizon"]

@@ -198,7 +198,7 @@ def test_the_gpu_report_outside_uv_asks_the_uv_environment(monkeypatch):
 
     def from_uv(total):
         asked.append(total)
-        return {"fits": 9000, "limit": 6000, "held": 1925, "passes": 4000}
+        return {"fits": 9000, "limit": 6000, "held": 1925}
 
     got = doctor.gpu_report(
         "NVIDIA A100-SXM4-80GB, 81920 MiB, 8.0\n", from_uv=from_uv

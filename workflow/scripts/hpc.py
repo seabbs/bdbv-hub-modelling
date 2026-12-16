@@ -8,7 +8,7 @@ checkout's own config/local.env, so none needs a path typed.
 On the laptop (`task workflow:hpc-<command>`):
 
     hpc.py setup     clone or update the cluster's checkout to this commit,
-                     uv sync, fetch the data and Chronos-2, run the doctor
+                     uv sync, fetch the data and Chronos-3, run the doctor
     hpc.py submit [--target T] [--ref R] [--variant V] [--runs "A B"]
                      [--share S]  update the checkout (REF: a worktree of its
                      own), then submit (below), with the same options the
@@ -76,10 +76,14 @@ summaries, all remade from the code and seeds."""
 OFFLINE = {"UV_NO_SYNC": "1", "UV_OFFLINE": "1", "HF_HUB_OFFLINE": "1"}
 """The controller's jobs run with no internet and no environment sync."""
 
+SIZES = ("base", "mini", "tiny")
+"""The Chronos-3 sizes the runs of `train_runs` fine-tune."""
+
 CHRONOS = (
     "uv run --group chronos python -c "
     '"from huggingface_hub import snapshot_download; '
-    "snapshot_download('amazon/chronos-2')\""
+    + "; ".join(f"snapshot_download('amazon/chronos-3-{s}')" for s in SIZES)
+    + '"'
 )
 
 

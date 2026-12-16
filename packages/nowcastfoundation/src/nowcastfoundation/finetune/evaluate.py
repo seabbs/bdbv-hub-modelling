@@ -19,9 +19,9 @@ exits when its coordinator does, which stops its workers on SIGTERM.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import dataclasses
-import inspect
 import json
 import os
 import time
@@ -31,15 +31,16 @@ from typing import Any
 
 import numpy as np
 
-from nowcastfoundation import place_scale, series_bias, sidecar
-from nowcastfoundation.finetune import MIXED, ROLLING
+from nowcastfoundation import (
+    group_attention,
+    place_scale,
+    series_bias,
+    sidecar,
+)
+from nowcastfoundation.backends import chronos3 as weights
+from nowcastfoundation.finetune import adapter as fa
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import stream as fs
-from nowcastfoundation.forecaster import (
-    CHRONOS_MODEL,
-    CHRONOS_REVISION,
-    rolling_totals,
-)
 from nowcastutils import workers
 
 KINDS = ("start", "monitor", "by_source", "checkpoint")
@@ -65,15 +66,25 @@ class Split:
     """The worker processes a validation-loss pass splits its batches over.
 
     Each loads the validation blocks from `blocks` (`load_blocks`, checked
-    against `n`) and base Chronos-2 with the adapter scored, from
-    `loader(device)` (`load_base` when None), which the workers import
-    by name.
+    against `n`) and the base model with the adapter scored, from
+    `loader(device, size)` (`finetune.adapter.load_base` when None),
+    which the workers import by name.
     """
 
     workers: int
     blocks: Path
     n: int | None = None
-    loader: Callable[[str], Any] | None = None
+    loader: Callable[[str, str], Any] | None = None
+    size: str = weights.SIZE
+
+
+def size_of(where: Path | str) -> str:
+    """Return the size a checkpoint or its adapter trained at.
+
+    From its settings (`backends.chronos3.adapter_settings`), the
+    default size where they name none.
+    """
+    return str(weights.adapter_settings(where).get("size", weights.SIZE))
 
 
 def load_blocks(path: Path, n: int | None = None) -> list[dict[str, Any]]:
@@ -96,9 +107,10 @@ def evaluate(
 ) -> dict[str, Any]:
     """Return the losses `kinds` ask for of `base` with `adapter`.
 
-    `base` is a base Chronos-2 model, with the series bias attached if
-    the adapter holds one. One forward pass over the blocks the kinds
-    need (`validation_pass`) gives every loss and the coverage, each as the
+    `base` is a base model (`finetune.adapter.load_base`); the adapter
+    and any series bias it holds load onto it (`merged`). One forward
+    pass over the blocks the kinds need (`validation_pass`) gives every
+    loss and the coverage, each as the
     trainer's own functions give it (`finetune.stream`). With `split`,
     over its worker processes (`split_pass`).
     """
@@ -112,7 +124,7 @@ def evaluate(
             split, adapter, list(need), rows, batch_size, device
         )
     else:
-        passed = validation_pass(model, rows, batch_size, eval_budget(device))
+        passed = validation_pass(model, rows, batch_size)
     scored = dict(zip(need, passed, strict=True))
     out = summarise(val, kinds, scored)
     if _full(kinds):
@@ -172,7 +184,6 @@ def summarise(
 def shard_groups(
     rows: Sequence[dict[str, Any]],
     batch_size: int,
-    device: str,
     shard: int,
     shards: int,
 ) -> list[list[int]]:
@@ -185,7 +196,7 @@ def shard_groups(
     if not 0 <= shard < shards:
         raise ValueError(f"shard {shard} is not one of {shards}")
     data = fs.ByLength(list(rows), batch_size, DatasetMode.VALIDATION)
-    groups = plan(data, eval_budget(device))
+    groups = by_width(data)
     groups.sort(key=lambda g: -sum(block_cost(rows[i]) for i in g))
     return groups[shard::shards]
 
@@ -202,8 +213,8 @@ def shard_entries(
 ) -> dict[str, Any]:
     """Return one shard's `validation_pass` entries, by validation block.
 
-    `base` has the adapter's series bias attached, if any. Shard 0 also
-    carries the precision check when `kinds` need every block.
+    `base` is a base model, onto which the adapter loads (`merged`).
+    Shard 0 also carries the precision check when `kinds` need every block.
     """
     from chronos.chronos2.dataset import DatasetMode
 
@@ -212,9 +223,9 @@ def shard_entries(
     val = list(blocks)
     need = _needs(val, kinds)
     rows = [val[i] for i in need]
-    groups = shard_groups(rows, batch_size, device, shard, shards)
+    groups = shard_groups(rows, batch_size, shard, shards)
     data = fs.ByLength(
-        rows, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
+        rows, batch_size, DatasetMode.VALIDATION, series_bias.needs_rows(model)
     )
     got = validation_pass(model, rows, batch_size, groups=groups, data=data)
     out: dict[str, Any] = {
@@ -292,7 +303,7 @@ def _losses(
 ) -> dict[str, float]:
     """Return loss `name` and its nowcast and forecast parts over `got`.
 
-    Chronos-2's loss is a mean over rows, so the loss of many batches is
+    The model's loss is a mean over rows, so the loss of many batches is
     their rows' sum over their count, as the trainer's weighted mean.
     """
     rows = sum(r["n"] for r in got if r)
@@ -344,72 +355,58 @@ def merged(base: Any, adapter: Path) -> Any:
     """Return `base` with `adapter`'s LoRA merged into its weights.
 
     For scoring: the same outputs as the adapter on top, to float
-    rounding, without LoRA's extra low-rank products in every layer
-    (about an eighth of a pass on a CPU). The series bias, saved whole,
-    stays as a module. `base` is changed in place.
+    rounding, without LoRA's extra low-rank products in every layer.
+    The group attention is installed first, as the trainer installs it
+    (`finetune.adapter.lora_model`), and any series bias the adapter
+    holds is attached and loaded with it (`series_bias.load_adapter`).
+    `base` is changed in place.
     """
-    from peft import PeftModel
-
-    model = PeftModel.from_pretrained(base, adapter).merge_and_unload()
+    if not group_attention.installed(base):
+        group_attention.install(base)
+    model = series_bias.load_adapter(base, adapter)
     model.eval()
     return model
 
 
 def row_losses(
-    model: Any,
-    quantile_preds: Any,
-    future_target: Any,
-    future_target_mask: Any,
-    patched_future_covariates_mask: Any,
-    loc_scale: Any,
-    num_output_patches: int,
+    model: Any, quantile_preds: Any, embedding: Any, covariates_mask: Any
 ) -> Any:
-    """Return Chronos-2's loss of each row, whose mean is its batch loss.
+    """Return the model's loss of each row, whose mean is its batch loss.
 
-    `Chronos2Model._compute_loss` stopped before its mean over the batch:
-    each row's quantile loss, masked, mean over the horizon and summed
-    over the quantile levels.
+    `Chronos3Model._quantile_loss` stopped before its mean over the
+    batch: each row's quantile loss in normalised units, masked, mean
+    over the horizon and summed over the quantile levels.
     """
     import torch
     from einops import rearrange
 
-    batch = future_target.shape[0]
-    patch = model.chronos_config.output_patch_size
-    target, _ = model.instance_norm(future_target, loc_scale)
-    target = target.unsqueeze(1).to(model.device)
+    target = model.instance_norm(embedding.future_target, embedding.loc_scale)
+    target = target[0].unsqueeze(1).to(model.device)
     mask = (
-        future_target_mask.unsqueeze(1).to(model.device)
-        if future_target_mask is not None
+        embedding.future_target_mask.unsqueeze(1).to(model.device)
+        if embedding.future_target_mask is not None
         else ~torch.isnan(target)
-    )
+    ).float()
     target = torch.where(mask > 0.0, target, 0.0)
-    if quantile_preds.shape[-1] > target.shape[-1]:
-        pad = (*target.shape[:-1], quantile_preds.shape[-1] - target.shape[-1])
-        target = torch.cat([target, torch.zeros(pad).to(target)], dim=-1)
-        mask = torch.cat([mask, torch.zeros(pad).to(mask)], dim=-1)
-    quantiles = rearrange(model.quantiles, "q -> 1 q 1")
+    pad = quantile_preds.shape[-1] - target.shape[-1]
+    target = torch.nn.functional.pad(target, (0, pad))
+    mask = torch.nn.functional.pad(mask, (0, pad))
+    quantiles = model.quantiles.view(1, -1, 1)
     loss = 2 * torch.abs(
         (target - quantile_preds)
         * ((target <= quantile_preds).float() - quantiles)
     )
-    known = rearrange(
-        patched_future_covariates_mask,
-        "b n p -> b 1 (n p)",
-        b=batch,
-        n=num_output_patches,
-        p=patch,
-    )
-    loss = loss * (mask.float() * (1 - known))
-    return loss.mean(dim=-1).sum(dim=-1)
+    known = rearrange(covariates_mask, "b n p -> b 1 (n p)")
+    return (loss * mask * (1 - known)).mean(dim=-1).sum(dim=-1)
 
 
 class _RowLosses:
-    """Chronos-2's loss by row, and its nowcast and forecast parts.
+    """The model's loss by row, and its nowcast and forecast parts.
 
-    While open, each loss Chronos-2 computes is also kept by row
-    (`row_losses`): over every step, the steps before `steps[row]`
+    While open, each quantile loss the model computes is also kept by
+    row (`row_losses`): over every step, the steps before `steps[row]`
     (nowcast) and those from it (forecast), as
-    `finetune.stream._LossSplit` splits it.
+    `finetune.adapter.LossSplit` splits it.
     """
 
     def __init__(self) -> None:
@@ -418,43 +415,49 @@ class _RowLosses:
 
     def __enter__(self) -> Any:
         import torch
-        from chronos.chronos2.model import Chronos2Model
+        from chronos.chronos3.model import Chronos3Model
 
-        self.original = original = Chronos2Model._compute_loss
+        self.original = original = Chronos3Model._quantile_loss
 
-        def compute(model: Any, **kwargs: Any) -> Any:
-            loss = original(model, **kwargs)
-            target = kwargs["future_target"]
-            mask = kwargs["future_target_mask"]
+        def compute(
+            model: Any,
+            quantile_preds: Any,
+            embedding: Any,
+            covariates_mask: Any,
+        ) -> Any:
+            loss = original(model, quantile_preds, embedding, covariates_mask)
+            target = embedding.future_target
+            mask = embedding.future_target_mask
             mask = ~torch.isnan(target) if mask is None else mask > 0
             at = torch.arange(target.shape[-1], device=mask.device)
             steps = torch.as_tensor(self.steps, device=mask.device)
             now = at[None, :] < steps[:, None]
-            kind = target.device.type
+            kind = quantile_preds.device.type
             for part, keep in (
                 ("loss", torch.ones_like(now)),
                 ("nowcast", now),
                 ("forecast", ~now),
             ):
-                kwargs["future_target_mask"] = (mask & keep).float()
+                masked = embedding._replace(
+                    future_target_mask=(mask & keep).float()
+                )
                 with torch.autocast(device_type=kind, enabled=False):
                     got = row_losses(
                         model,
-                        **{
-                            **kwargs,
-                            "quantile_preds": kwargs["quantile_preds"].float(),
-                        },
+                        quantile_preds.float(),
+                        masked,
+                        covariates_mask,
                     )
                 self.rows[part] = got.cpu().double().numpy()
             return loss
 
-        Chronos2Model._compute_loss = compute
+        Chronos3Model._quantile_loss = compute
         return self
 
     def __exit__(self, *exc: Any) -> None:
-        from chronos.chronos2.model import Chronos2Model
+        from chronos.chronos3.model import Chronos3Model
 
-        Chronos2Model._compute_loss = self.original
+        Chronos3Model._quantile_loss = self.original
 
 
 def block_cost(block: dict[str, Any]) -> int:
@@ -469,38 +472,6 @@ def block_cost(block: dict[str, Any]) -> int:
         + -(-int(block["prediction_length"]) // ft.OUTPUT_PATCH)
     )
     return int(block["context"].shape[0]) * tokens
-
-
-def pack(data: Any, budget: int) -> list[list[int]]:
-    """Return batches of blocks of one length within `budget` each.
-
-    Within each prediction length (`stream.ByLength`), the largest blocks
-    first, each batch filled while its series x tokens (`block_cost`)
-    stay within `budget`; a block over it runs alone.
-    """
-    groups: list[list[int]] = []
-    for length in data.data:
-        idx = [i for i, n in enumerate(data.lengths) if n == length]
-        costs = {
-            i: block_cost(
-                {
-                    "context": data.inputs[i]["context"],
-                    "prediction_length": length,
-                }
-            )
-            for i in idx
-        }
-        group: list[int] = []
-        used = 0
-        for i in sorted(idx, key=lambda k: -costs[k]):
-            if group and used + costs[i] > budget:
-                groups.append(group)
-                group, used = [], 0
-            group.append(i)
-            used += costs[i]
-        if group:
-            groups.append(group)
-    return groups
 
 
 def seen_steps(context: Any) -> int:
@@ -521,11 +492,10 @@ def by_width(data: Any) -> list[list[int]]:
     Within each prediction length (`stream.ByLength`), blocks from the
     fewest observed steps (`seen_steps`) up, each batch filled while its
     series stay within the batch size; a block over it runs alone. A
-    batch's context is its widest block's, and group attention runs over
-    all its series, so on a CPU, where the forward pass is the time,
-    this does less work than the trainer's batches (`ByLength.plan`),
-    which mix them in order and may run over the batch size. Row losses
-    are by row, so the losses are the same to float rounding.
+    batch's context is its widest block's, so this does less work than
+    the trainer's batches (`ByLength.plan`), which mix them in order and
+    may run over the batch size. Row losses are by row, so the losses
+    are the same to float rounding.
     """
     groups: list[list[int]] = []
     for length in data.data:
@@ -545,28 +515,21 @@ def by_width(data: Any) -> list[list[int]]:
     return groups
 
 
-def plan(data: Any, budget: int | None) -> list[list[int]]:
-    """Return a validation-loss pass's batches of `data` (`fs.ByLength`).
+def _autocast(device: str, precision: str | None) -> Any:
+    """Return the context a forward pass runs in at the inference precision.
 
-    Blocks of like context within the batch size (`by_width`) without a
-    `budget`, else blocks packed to it (`pack`).
+    `precision`, by default `PRECISION` (`backends.runtime.
+    inference_precision`): autocast at half precision, none at fp32.
     """
-    return by_width(data) if budget is None else pack(data, budget)
+    import torch
 
+    from nowcastfoundation.backends.runtime import inference_precision
 
-def eval_budget(device: str) -> int | None:
-    """Return a validation batch's series x tokens on `device`, or None.
-
-    On CUDA the backend's pass budget (`backends.chronos2.pass_budget`),
-    so a batch fills the device; elsewhere None, for batches of like
-    context within the batch size (`by_width`), as larger ones gain
-    nothing on a CPU.
-    """
-    from nowcastfoundation.backends.chronos2 import pass_budget
-
-    if not device.startswith("cuda"):
-        return None
-    return pass_budget(device)[1]
+    got = inference_precision(device, precision)
+    if got == "fp32":
+        return contextlib.nullcontext()
+    dtype = torch.float16 if got == "fp16" else torch.bfloat16
+    return torch.autocast(device_type=device.split(":")[0], dtype=dtype)
 
 
 def _each_batch(
@@ -574,47 +537,46 @@ def _each_batch(
     blocks: Sequence[dict[str, Any]],
     batch_size: int,
     use: Callable[[list[int], dict[str, Any], Any], None],
-    budget: int | None = None,
     precision: str | None = None,
     before: Callable[[list[int]], None] | None = None,
     groups: Sequence[Sequence[int]] | None = None,
     data: Any = None,
+    windows: Callable[[int, int], Any] | None = None,
 ) -> None:
     """Run each batch of validation blocks through the model once.
 
-    Batches are `groups`, by default `plan`'s of `data` (the blocks'
+    Batches are `groups`, by default `by_width`'s of `data` (the blocks'
     `stream.ByLength`, built if not given); a batch that runs out of
     memory is split in two. Each forward runs at the inference precision
-    (`precision`, by default `PRECISION`;
-    `backends.chronos2.inference_precision`), after `before(indices)`,
-    and `use(indices, batch, output)` takes its result.
+    (`precision`, by default `PRECISION`; `_autocast`), after
+    `before(indices)`, with `windows(rows, horizon)` as its aggregation
+    mask where given, and `use(indices, batch, output)` takes its result.
     """
     import torch
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
-
-    from nowcastfoundation.backends.chronos2 import autocast
 
     if data is None:
         data = fs.ByLength(
             list(blocks),
             batch_size,
             DatasetMode.VALIDATION,
-            series_bias.has_bias(model),
+            series_bias.needs_rows(model),
         )
     if groups is None:
-        groups = plan(data, budget)
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+        groups = by_width(data)
+    accepted = fa.accepted_inputs()
     device = str(next(model.parameters()).device)
     training = model.training
     model.eval()
 
     def run(indices: list[int]) -> None:
         batch = data._build_batch(indices)
+        if windows is not None:
+            batch["aggregation_mask"] = windows(*batch["future_target"].shape)
         if before is not None:
             before(indices)
         try:
-            with autocast(device, precision):
+            with _autocast(device, precision):
                 got = fs.forward(model, batch, accepted)
         except torch.OutOfMemoryError:
             if len(indices) == 1:
@@ -638,7 +600,6 @@ def validation_pass(
     model: Any,
     blocks: Sequence[dict[str, Any]],
     batch_size: int,
-    budget: int | None = None,
     precision: str | None = None,
     groups: Sequence[Sequence[int]] | None = None,
     data: Any = None,
@@ -693,7 +654,6 @@ def validation_pass(
             blocks,
             batch_size,
             use,
-            budget,
             precision,
             before,
             groups,
@@ -713,33 +673,33 @@ def _start_worker(
     adapter: Path,
     device: str,
     batch_size: int,
-    loader: Callable[[str], Any],
+    loader: Callable[[str, str], Any],
+    size: str,
     counter: Any,
     n_workers: int,
     parent: int,
 ) -> None:
     """Set up a validation-loss pass's worker: its cores, model and blocks.
 
-    Base Chronos-2 on `device` (`loader`) with `adapter` (and its series
+    The base model on `device` (`loader`) with `adapter` (and its series
     bias) merged, as `score` loads it, and the validation blocks `need` of those
     at `blocks`, in the batches one process builds. It exits when its
     coordinator, process `parent`, does.
     """
     from chronos.chronos2.dataset import DatasetMode
 
-    from nowcastfoundation.backends.chronos2 import apply_threads
+    from nowcastfoundation.backends.runtime import apply_threads
 
     workers.watch_parent(parent)
     workers.pin_worker(counter, n_workers)
     apply_threads()
     val = load_blocks(blocks, n)
     rows = [val[i] for i in need]
-    model = loader(device)
-    series_bias.attach_for(model, adapter)
+    model = loader(device, size)
     place_scale.apply(model, place_scale.adapter_mode(adapter))
     model = merged(model, adapter)
     data = fs.ByLength(
-        rows, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
+        rows, batch_size, DatasetMode.VALIDATION, series_bias.needs_rows(model)
     )
     _WORKER.update(model=model, rows=rows, data=data, batch_size=batch_size)
 
@@ -767,7 +727,7 @@ def split_pass(
     """Return `validation_pass` of `rows` over `split`'s worker processes.
 
     `rows` are the validation blocks `need`, scored with `adapter` on
-    `device`. The batches are those one process runs (`plan`), the
+    `device`. The batches are those one process runs (`by_width`), the
     costliest (`block_cost`) given out first, so the entries are the same
     however many workers run them, up to float rounding. Each batch is
     reported as it is done (`fs.report_batch`).
@@ -776,7 +736,7 @@ def split_pass(
 
     rows = list(rows)
     data = fs.ByLength(rows, batch_size, DatasetMode.VALIDATION)
-    groups = plan(data, eval_budget(device))
+    groups = by_width(data)
     groups.sort(key=lambda g: -sum(block_cost(rows[i]) for i in g))
     out: list[dict[str, Any]] = [{} for _ in rows]
     tasks = [(tuple(g),) for g in groups]
@@ -792,7 +752,8 @@ def split_pass(
             adapter,
             device,
             batch_size,
-            split.loader or load_base,
+            split.loader or fa.load_base,
+            split.size,
         ),
     )
     for k, ((group,), got) in enumerate(results, start=1):
@@ -830,7 +791,7 @@ def precision_check(
     precision on `device` is not fp32; `rel` is their relative
     difference, which `PRECISION_TOLERANCE` bounds.
     """
-    from nowcastfoundation.backends.chronos2 import inference_precision
+    from nowcastfoundation.backends.runtime import inference_precision
 
     precision = inference_precision(device)
     if precision == "fp32":
@@ -870,7 +831,7 @@ def _covered(
     """
     at = at_levels(model, INTERVAL_LEVELS)
     rows: list[dict[str, Any]] = []
-    for block, raw, target in _predictions(model, blocks, batch_size):
+    for block, raw, target, _ in _predictions(model, blocks, batch_size):
         rows += _block_hits(block, at(raw), target)
     return rows
 
@@ -934,13 +895,15 @@ def _predictions(
     model: Any,
     blocks: Sequence[dict[str, Any]],
     batch_size: int,
-    budget: int | None = None,
-) -> list[tuple[dict[str, Any], np.ndarray, np.ndarray]]:
-    """Return each validation block, its quantiles and its future targets.
+    windows: Callable[[int, int], Any] | None = None,
+) -> list[tuple[dict[str, Any], np.ndarray, np.ndarray, Any]]:
+    """Return each validation block, its quantiles, targets and totals.
 
     In the blocks' order, however they are batched (`_each_batch`). The
     quantiles are the model's own levels, `[rows, Q, steps]`, and the
-    targets `[rows, steps]`, for the block's target rows.
+    targets `[rows, steps]`, for the block's target rows. With
+    `windows`, the aggregation head's quantiles of each row's total over
+    each window, `[rows, K, Q]`; else None.
     """
     blocks = list(blocks)
     out: list[Any] = [None] * len(blocks)
@@ -948,12 +911,17 @@ def _predictions(
     def use(indices: list[int], batch: dict[str, Any], got: Any) -> None:
         raw = got.quantile_preds.float().cpu().numpy()
         target = batch["future_target"].float().cpu().numpy()
+        sums = None
+        if got.aggregate_preds is not None:
+            # The sum of each window, of (sum, max, min).
+            sums = got.aggregate_preds[:, :, 0].float().cpu().numpy()
         for i, (lo, hi) in zip(
             indices, batch["target_idx_ranges"], strict=True
         ):
-            out[i] = (blocks[i], raw[lo:hi], target[lo:hi])
+            total = None if sums is None else sums[lo:hi]
+            out[i] = (blocks[i], raw[lo:hi], target[lo:hi], total)
 
-    _each_batch(model, blocks, batch_size, use, budget)
+    _each_batch(model, blocks, batch_size, use, windows=windows)
     return out
 
 
@@ -997,50 +965,73 @@ SEVEN_DAY_LEVELS = (0.05, 0.5, 0.95)
 median."""
 
 SEVEN_DAY_BLOCKS = 100
-"""Validation blocks with 7-day rows each checkpoint's 7-day check scores
+"""Validation blocks each checkpoint's 7-day check scores
 (`seven_day_check`)."""
+
+SEVEN_DAY = 7
+"""Days in one of the 7-day check's windows."""
+
+
+def seven_day_windows(rows: int, horizon: int) -> Any:
+    """Return the 7-day check's windows: every 7 days in the horizon.
+
+    `[rows, K, horizon]`, window `k` the steps `k` to `k + 6`, one for
+    each 7-day stretch within the horizon (at least one, cut at the
+    horizon when it is shorter).
+    """
+    import torch
+
+    k = max(1, horizon - SEVEN_DAY + 1)
+    at = torch.arange(horizon)
+    start = torch.arange(k)[:, None]
+    masks = ((at >= start) & (at < start + SEVEN_DAY)).float()
+    return masks.expand(rows, -1, -1)
 
 
 def seven_day_parts(
     block: dict[str, Any],
     median: np.ndarray,
-    lower: np.ndarray,
-    upper: np.ndarray,
+    totals: np.ndarray,
 ) -> dict[str, np.ndarray] | None:
-    """Return a block's 7-day check, step by step, or None without 7-day rows.
+    """Return a block's 7-day check, window by window, or None.
 
-    A `ROLLING` source's block has each place's daily row, then its
-    rolling-sum (7-day) row. The daily medians' rolling sums (the
-    context's last days included) are set against the 7-day row: their
-    ratio (`ratio`) and whether they fall in its 90% interval (`inside`).
-    `rough` and `rough_truth` are each place's mean absolute second
-    difference of the log (plus one) of the 7-day median and of the
-    truth: a 7-day median rougher than the truth carries a weekday cycle
-    the 7-day sums do not have. Steps with no truth (past the horizon)
-    are left out.
+    The aggregation head's 7-day totals (`totals`, `[targets, K, 3]`:
+    the 90% interval's lower end, median and upper end of each target
+    row's sum over each window of `seven_day_windows`) are set against
+    the sums of the daily medians over the same days: their ratio
+    (`ratio`) and whether the sums fall in the head's 90% interval
+    (`inside`). `rough` and `rough_truth` are each row's mean absolute
+    second difference of the log (plus one) of the head's median totals
+    and of the truth's 7-day sums: a head rougher than the truth carries
+    a weekday cycle the totals do not have. Windows with any day without
+    truth are left out; None if none is left.
 
     Parameters
     ----------
     block : dict
         A validation block, its target rows first.
-    median, lower, upper : numpy.ndarray
-        The model's median and 90% interval ends of each target row's
-        future steps, `[targets, steps]`.
+    median : numpy.ndarray
+        The model's daily median of each target row's future steps,
+        `[targets, steps]`.
+    totals : numpy.ndarray
+        The head's quantiles of each window's total, `[targets, K, 3]`.
     """
-    window = ROLLING.get(str(block.get("source", "")))
-    if window is None:
-        return None
-    n = int(block["n_targets"]) // 2
+    n = int(block["n_targets"])
     h = int(block["prediction_length"])
+    if h < SEVEN_DAY:
+        return None
     context = np.asarray(block["context"], dtype=float)
     future = context.shape[1] - h
-    truth = context[n : 2 * n, future:]
-    keep = np.isfinite(truth).all(axis=0)
-    past = np.nan_to_num(context[:n, future - (window - 1) : future])
-    daily = np.concatenate([past, median[:n, :h]], axis=1)
-    sums = rolling_totals(daily, window)[:, window - 1 :][:, keep]
-    row = median[n : 2 * n, :h][:, keep]
-    lo, hi = lower[n : 2 * n, :h][:, keep], upper[n : 2 * n, :h][:, keep]
+    truth = context[:n, future:]
+    k = h - SEVEN_DAY + 1
+    days = np.lib.stride_tricks.sliding_window_view
+    true = days(truth, SEVEN_DAY, axis=1).sum(axis=-1)[:, :k]
+    keep = np.isfinite(true).all(axis=0)
+    if not keep.any():
+        return None
+    sums = days(median[:n, :h], SEVEN_DAY, axis=1).sum(axis=-1)[:, :k]
+    sums, true = sums[:, keep], true[:, keep]
+    lo, row, hi = (totals[:n, :k, j][:, keep] for j in range(3))
 
     def rough(x: np.ndarray) -> np.ndarray:
         if x.shape[1] < 3:
@@ -1055,7 +1046,7 @@ def seven_day_parts(
         "ratio": ratio.ravel(),
         "inside": ((lo <= sums) & (sums <= hi)).ravel(),
         "rough": rough(row),
-        "rough_truth": rough(truth[:, keep]),
+        "rough_truth": rough(true),
     }
 
 
@@ -1064,12 +1055,12 @@ def summarise_seven_day(
 ) -> dict[str, float]:
     """Return the 7-day check over blocks' steps and places.
 
-    `ratio`, the median of the 7-day row over its daily sums;
-    `inside90`, the share of daily sums in the row's 90% interval;
-    `rough` and `rough_truth`, the mean roughness of the 7-day median
-    and of the truth, and `rough_ratio` the first over the second (1 is
-    as smooth as the truth); `n`, the steps compared. Empty with no
-    7-day rows.
+    `ratio`, the median of the head's 7-day total over the daily sums;
+    `inside90`, the share of daily sums in the head's 90% interval;
+    `rough` and `rough_truth`, the mean roughness of the head's median
+    totals and of the truth, and `rough_ratio` the first over the second
+    (1 is as smooth as the truth); `n`, the windows compared. Empty with
+    no window to compare.
     """
     found = [p for p in parts if p is not None and len(p["inside"])]
     if not found:
@@ -1101,20 +1092,26 @@ def seven_day_check(
 ) -> dict[str, float]:
     """Return a checkpoint's 7-day check (`seven_day_parts`) on its blocks.
 
-    The first `most` validation blocks with 7-day rows are predicted with
-    `base` and `adapter`, as `evaluate` loads them; the levels are read
-    as `at_levels` gives them.
+    The first `most` validation blocks are predicted with `base` and
+    `adapter`, as `evaluate` loads them, with the aggregation head's
+    totals over every 7 days of the horizon (`seven_day_windows`); the
+    levels are read as `at_levels` gives them. Empty for a model with no
+    aggregation head.
     """
-    rolling = [b for b in blocks if b.get("source") in ROLLING][:most]
-    if not rolling:
-        return {}
     model = merged(base, adapter)
+    if getattr(model, "aggregation_head", None) is None:
+        return {}
     at = at_levels(model, SEVEN_DAY_LEVELS)
     parts = []
-    budget = eval_budget(str(next(model.parameters()).device))
-    for block, raw, _ in _predictions(model, rolling, batch_size, budget):
-        q = at(raw)
-        parts.append(seven_day_parts(block, q[:, 1], q[:, 0], q[:, 2]))
+    for block, raw, _, totals in _predictions(
+        model, list(blocks)[:most], batch_size, seven_day_windows
+    ):
+        n = int(block["n_targets"])
+        # Totals [rows, K, Q] to [rows, K, levels], as `at` reads steps.
+        sums = at(np.swapaxes(totals[:n], 1, 2))
+        parts.append(
+            seven_day_parts(block, at(raw)[:n, 1], np.swapaxes(sums, 1, 2))
+        )
     return summarise_seven_day(parts)
 
 
@@ -1129,15 +1126,6 @@ VALIDATION_ROWS = 12
 
 VALIDATION_TAIL = 28
 """Context steps before the horizon a validation forecast keeps."""
-
-SECOND_SERIES = {
-    "daily+weekly": "weekly totals",
-    "daily+3day": "3-day totals",
-    "daily+rolling7": "7-day sums",
-    "daily+rolling3": "3-day sums",
-}
-"""The series of a mixed block's second half of rows (`finetune.MIXED`,
-`finetune.ROLLING`): each place's daily row comes first, then this one."""
 
 
 def validation_sample(
@@ -1170,10 +1158,7 @@ def forecast_record(
     steps]`, and `target` its truth, `[rows, steps]`. Each kept row
     (`VALIDATION_ROWS`, national rows first) has its name and level, its
     series, its last `tail` context steps before the horizon, its truth
-    and its quantiles over the block's prediction length. A mixed block's
-    rows are each place's daily counts, then its period totals or rolling
-    sums (`SECOND_SERIES`); `period_ends` marks the period totals, which
-    have values on period-end days only. Other blocks' series is empty.
+    and its quantiles over the block's prediction length.
     """
     h = int(block["prediction_length"])
     n = int(block["n_targets"])
@@ -1191,13 +1176,6 @@ def forecast_record(
         return str(levels[r]) if r < len(levels) else ""
 
     source = str(block.get("source", ""))
-    second = SECOND_SERIES.get(source)
-
-    def series(r: int) -> str:
-        if second is None:
-            return ""
-        return second if r >= n // 2 else "daily"
-
     order = sorted(range(n), key=lambda r: level(r) != "national")
     return {
         "block": int(index),
@@ -1209,8 +1187,6 @@ def forecast_record(
             {
                 "name": name(r),
                 "level": level(r),
-                "series": series(r),
-                "period_ends": source in MIXED and r >= n // 2,
                 "history": _values(past[r]),
                 "truth": _values(target[r, :h]),
                 "q": [_values(q[r, k, :h]) for k in range(q.shape[1])],
@@ -1226,38 +1202,18 @@ def validation_forecasts(
     """Return `model`'s forecasts of the run's sampled validation blocks.
 
     The blocks `validation_sample` picks, each as `forecast_record`
-    gives it. `model` is base Chronos-2, with an adapter for a
+    gives it. `model` is the base model, with an adapter for a
     checkpoint.
     """
     picks = validation_sample(len(blocks))
     chosen = [blocks[i] for i in picks]
     at = at_levels(model, VALIDATION_LEVELS)
     out = []
-    for i, (block, raw, target) in zip(
-        picks,
-        _predictions(
-            model,
-            chosen,
-            batch_size,
-            eval_budget(str(next(model.parameters()).device)),
-        ),
-        strict=True,
+    for i, (block, raw, target, _) in zip(
+        picks, _predictions(model, chosen, batch_size), strict=True
     ):
         out.append(forecast_record(i, block, at(raw), target))
     return out
-
-
-def load_base(device: str) -> Any:
-    """Return base Chronos-2 on `device`."""
-    from chronos import Chronos2Pipeline
-
-    model = Chronos2Pipeline.from_pretrained(
-        CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
-    ).model
-    from nowcastfoundation import group_attention
-
-    group_attention.install(model)
-    return model
 
 
 def score(
@@ -1271,12 +1227,11 @@ def score(
 ) -> tuple[dict[str, Any], float]:
     """Return the losses `kinds` ask for of `adapter`, and the seconds.
 
-    Scores a copy of base Chronos-2 on `device` with the adapter (and its
-    series bias) attached, then frees it; with `split`, over its worker
-    processes.
+    Scores a copy of the base model on `device` with the adapter (and its
+    series bias) merged (`merged`), then frees it; with `split`, over its
+    worker processes.
     """
     model = copy.deepcopy(base).to(device)
-    series_bias.attach_for(model, adapter)
     place_scale.apply(model, place_scale.adapter_mode(adapter))
     tick = time.perf_counter()
     losses = evaluate(adapter, model, blocks, kinds, batch_size, split)
@@ -1324,18 +1279,19 @@ def write_checkpoint_sidecar(
     """Score checkpoint `where` on the validation blocks; write its sidecar.
 
     The sidecar (`sidecar.SIDECAR`, beside its settings) holds the
-    checkpoint's validation losses and base Chronos-2's (`sidecar.start_loss`).
+    checkpoint's validation losses and the base model's
+    (`sidecar.start_loss`).
     With `split`, the pass runs over its worker processes.
 
     Raises
     ------
     ValueError
-        If the run has no base Chronos-2 loss to put beside them.
+        If the run has no base model loss to put beside them.
     """
     start = sidecar.start_loss(where.parent)
     if start is None:
         raise ValueError(
-            f"{where}: no base Chronos-2 loss: neither evals/step-0000000.json "
+            f"{where}: no base model loss: neither evals/step-0000000.json "
             "nor a locally evaluated checkpoint's held_out_loss_start"
         )
     losses, seconds = score(

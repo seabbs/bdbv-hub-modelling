@@ -343,7 +343,7 @@ def loss_run(
     read. `sims` gives the simulations trained by a step (`sims_at`);
     checkpoints are at their own simulations. `base` is the step-0
     references (`full0`, `src0`) of the run that stands for base
-    Chronos-2, or None for the run's own.
+    Chronos-3, or None for the run's own.
 
     A checkpoint with no joined validation loss yet has its finished
     shards' (`partial.validation_loss`, of `shards`) in `ck_partial`: its loss

@@ -1,4 +1,4 @@
-"""The Chronos-2 forecasters, with a stand-in for Chronos-2."""
+"""The Chronos-3 forecasters, with a stand-in for Chronos-3."""
 
 from __future__ import annotations
 
@@ -147,7 +147,7 @@ def test_registered_as_fitted_models() -> None:
 
 
 def test_only_the_hub_model_is_fitted_by_the_store() -> None:
-    # One Chronos-2 model in the Fit store and the submission;
+    # One Chronos-3 model in the Fit store and the submission;
     # the zero-shot and layout comparisons run only in the paper's
     # workflow, which names them.
     from bdbvhub.cli import _models
@@ -249,7 +249,7 @@ def test_daily_triangle_lags_are_days() -> None:
 def test_draws_are_kept_as_drawn_at_zero_or_above(
     name: str, task: ForecastTask
 ) -> None:
-    # Chronos-2's output is kept as it is, at zero or above, not rounded.
+    # Chronos-3's output is kept as it is, at zero or above, not rounded.
     for value in (-50.0, 0.0, 3.5):
         model = dataclasses.replace(get_model(name), sample=_constant(value))
         out = model.forecast(task)
@@ -483,7 +483,7 @@ def test_draws_are_independent_across_series_and_weeks(
 
 @pytest.mark.skipif(
     importlib.util.find_spec("chronos") is not None,
-    reason="Chronos-2 is installed",
+    reason="Chronos-3 is installed",
 )
 def test_chronos_missing_fails() -> None:
     # A fit without the chronos group fails, so the store records it as
@@ -705,7 +705,7 @@ def test_missing_adapter_is_stored_as_failed(
     from bdbvhub.store import store
 
     # The latest release lists its checksums but the adapter cannot be
-    # downloaded. As a missing Chronos-2: a failed fit, not a fit with no
+    # downloaded. As a missing Chronos-3: a failed fit, not a fit with no
     # forecast.
     stored = store.fit("foundation", task, {}, "c")
     assert stored.meta["status"] == "failed"
@@ -1143,7 +1143,7 @@ def test_native_quantiles_pass_chronos_only_its_keys(
 ) -> None:
     # The sampler converts its quantiles with torch.
     pytest.importorskip("torch")
-    # A block carries `target_places` for the series bias; Chronos-2's
+    # A block carries `target_places` for the series bias; Chronos-3's
     # predict_quantiles rejects any key but target and the covariates.
     allowed = {"target", "past_covariates", "future_covariates"}
     seen = []
@@ -1180,23 +1180,6 @@ def test_native_quantiles_pass_chronos_only_its_keys(
     assert len(seen) == 1
     assert set(seen[0]) <= allowed
     assert out[0].shape == (1, 2, 3)
-
-
-def test_rolling_rows_hold_each_days_seven_day_sum() -> None:
-    from nowcastfoundation.forecaster import HubTriangle, rolling_rows
-
-    times = [f"2026-09-{d:02d}" for d in range(1, 21)]
-    final = np.arange(40, dtype=float).reshape(2, 20)
-    tri = HubTriangle(times, final, np.full((2, 20, 3), np.nan), 19)
-    rows = rolling_rows(tri, 7)
-    assert not rows.ends[:6].any()
-    assert rows.ends[6:].all()
-    assert np.isnan(rows.totals[:, :6]).all()
-    assert np.allclose(rows.totals[:, 10], final[:, 4:11].sum(1))
-    # On a whole week's Saturday (09-12, 09-19) it is that week's total.
-    for sat in (11, 18):
-        week = final[:, sat - 6 : sat + 1].sum(1)
-        assert np.allclose(rows.totals[:, sat], week)
 
 
 def _segment(root: Path, settings: dict) -> Path:
@@ -1257,20 +1240,6 @@ def test_the_finetuned_models_take_a_segment_folder_from_the_run(
     assert foundation.finetuned_adapter(model.checkpoint) == (
         segment / "finetuned-ckpt"
     )
-
-
-def test_a_fine_tuned_complete_model_builds_the_complete_block(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # For checkpoints trained on complete counts (the no-delays run).
-    import functools
-
-    fake = functools.cache(lambda spec, *_: spec)
-    monkeypatch.setattr(foundation, "resolve_checkpoint", fake)
-    assert "foundation_complete" in {m.name for m in list_models()}
-    model = get_model("foundation_complete")
-    zero = get_model("foundation_zeroshot_complete")
-    assert (model.layout, model.period) == (zero.layout, zero.period)
 
 
 def test_the_hub_model_loads_the_latest_released_checkpoint() -> None:
@@ -1413,7 +1382,7 @@ def test_a_sampler_s_parts_are_put_back_together_by_view(
     task: ForecastTask, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # A sampler that returns one draw array per view, as a stand-in for
-    # Chronos-2 does, gives every place its view's draws: the joint view's
+    # Chronos-3 does, gives every place its view's draws: the joint view's
     # places alone are not the whole block.
     def per_view(groups, horizon, n, _seed, **_):  # type: ignore[no-untyped-def]
         return [
@@ -1483,7 +1452,7 @@ HEAD_TOTAL = 100.0
 
 @pytest.fixture
 def head(monkeypatch: pytest.MonkeyPatch) -> list:
-    """Chronos-3 with every window's total at `HEAD_TOTAL`, recorded."""
+    """The model with every window's total at `HEAD_TOTAL`, recorded."""
     from nowcastfoundation.backends import chronos3 as b3
 
     seen: list = []
@@ -1507,25 +1476,17 @@ def head(monkeypatch: pytest.MonkeyPatch) -> list:
     return seen
 
 
-def _chronos3(source: str = "daily") -> FoundationModel:
+def _zeroshot(source: str = "daily") -> FoundationModel:
     return dataclasses.replace(
-        _model("foundation_zeroshot_chronos3_base", source),
+        _model("foundation_zeroshot", source),
         sample=_constant(0.0),
     )
 
 
-@pytest.mark.usefixtures("head")
-def test_chronos3_has_no_aggregate_rows() -> None:
-    model = _chronos3()
-    assert model.head
-    assert model.period is None
-    assert not _model("foundation_zeroshot", "daily").head
-
-
-def test_chronos3_weeks_are_the_head_s_totals(
+def test_the_weeks_are_the_head_s_totals(
     task: ForecastTask, head: list
 ) -> None:
-    out = _chronos3().forecast(task)
+    out = _zeroshot().forecast(task)
     assert head, "the head gave no totals"
     groups, horizon, windows = head[-1]
     # Count rows only: one target row a place.
@@ -1544,9 +1505,9 @@ def _weeks_are_head_totals(task: ForecastTask, out: pd.DataFrame) -> None:
     assert len(weeks) > 1
 
 
-def test_chronos3_week_quantiles_are_the_head_s(
+def test_the_week_quantiles_are_the_head_s(
     task: ForecastTask, head: list
 ) -> None:
-    out = _chronos3().quantiles(task, [0.1, 0.5, 0.9])
+    out = _zeroshot().quantiles(task, [0.1, 0.5, 0.9])
     assert head
     _weeks_are_head_totals(task, out)

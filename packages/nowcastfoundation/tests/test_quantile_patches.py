@@ -5,12 +5,12 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import tiny_model  # noqa: E402
 
 from nowcastfoundation import forecaster  # noqa: E402
-from nowcastfoundation.backends.chronos2 import _predict  # noqa: E402
+from nowcastfoundation.backends.runtime import _predict  # noqa: E402
 
 
 @pytest.fixture

@@ -1,4 +1,4 @@
-"""Chronos-2 loads on the device the workflow resolves (`DEVICE`)."""
+"""The model loads on the device the workflow resolves (`DEVICE`)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ pytest.importorskip("chronos")
 @pytest.fixture
 def loaded(monkeypatch):
     import chronos
+    from chronos_toy import tiny_model
 
     from nowcastfoundation import forecaster as foundation
     from nowcastfoundation import group_attention
@@ -19,18 +20,18 @@ def loaded(monkeypatch):
     seen: dict[str, Any] = {}
 
     class Pipeline:
-        model = "model"
+        model = tiny_model()
 
         @classmethod
         def from_pretrained(cls, *_args, device_map=None, **_kw):
             seen["device"] = device_map
             return cls()
 
-    monkeypatch.setattr(chronos, "Chronos2Pipeline", Pipeline)
+    monkeypatch.setattr(chronos, "Chronos3Pipeline", Pipeline)
     monkeypatch.setattr(
         group_attention,
         "install",
-        lambda model: seen.setdefault("installed", model),
+        lambda model, *_a: seen.setdefault("installed", model),
     )
     foundation._chronos.cache_clear()
     yield foundation, seen
@@ -44,7 +45,7 @@ def test_chronos_loads_on_the_device_setting(loaded, monkeypatch):
     pipeline = foundation._chronos(None)
     assert seen["device"] == "cuda:1"
     # Its group attention computes the mask as it uses it.
-    assert seen["installed"] == pipeline.model == "model"
+    assert seen["installed"] is pipeline.model
 
 
 def test_auto_or_unset_is_refused_at_load(loaded, monkeypatch):
@@ -62,9 +63,9 @@ def test_auto_or_unset_is_refused_at_load(loaded, monkeypatch):
 
 
 def test_one_device_resolver_for_scoring_and_training():
-    from nowcastfoundation.backends import chronos2
+    from nowcastfoundation.backends import runtime
 
-    assert chronos2.torch_device("cuda:1") == "cuda:1"
+    assert runtime.torch_device("cuda:1") == "cuda:1"
     from nowcastfoundation.finetune import stream
 
     path = __import__("pathlib").Path(stream.__file__)
@@ -76,6 +77,7 @@ def test_chronos_batch_and_threads_are_machine_settings(monkeypatch):
     import torch
 
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation.backends import runtime
 
     seen: dict = {"batch": []}
 
@@ -84,7 +86,7 @@ def test_chronos_batch_and_threads_are_machine_settings(monkeypatch):
             seen["batch"].append(batch_size)
             return [None] * len(inputs), None
 
-    # Each pass is one Chronos-2 batch of its rows, at most CHRONOS_BATCH.
+    # Each pass is one pipeline batch of its rows, at most CHRONOS_BATCH.
     monkeypatch.setenv("CHRONOS_BATCH", "2")
     monkeypatch.setenv("TORCH_THREADS", "3")
     monkeypatch.setattr(torch, "set_num_threads", lambda n: seen.update(n=n))
@@ -95,7 +97,7 @@ def test_chronos_batch_and_threads_are_machine_settings(monkeypatch):
         __import__("numpy").array([0.5]),
     )
     assert seen["batch"] == [2, 1]
-    foundation.apply_threads()
+    runtime.apply_threads()
     assert seen["n"] == 3
 
 
@@ -103,7 +105,7 @@ def test_the_inter_op_pool_takes_the_job_s_threads_too(monkeypatch):
     # torch's inter-op pool defaults to every core.
     import torch
 
-    from nowcastfoundation.backends import chronos2
+    from nowcastfoundation.backends import runtime
 
     seen = {}
     monkeypatch.setenv("TORCH_THREADS", "2")
@@ -113,5 +115,5 @@ def test_the_inter_op_pool_takes_the_job_s_threads_too(monkeypatch):
     monkeypatch.setattr(
         torch, "set_num_interop_threads", lambda n: seen.update(inter=n)
     )
-    chronos2.apply_threads()
+    runtime.apply_threads()
     assert seen == {"intra": 2, "inter": 2}

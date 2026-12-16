@@ -1,4 +1,4 @@
-"""German nowcasts predict Chronos-2 for every date in a few passes."""
+"""German nowcasts predict Chronos-3 for every date in a few passes."""
 
 from __future__ import annotations
 
@@ -29,25 +29,35 @@ MODELS = ["foundation_zeroshot"]
 
 
 class _Pipeline:
-    """Quantiles set by each group's own values; records each pass."""
+    """Quantiles set by each group's own values; records each pass.
+
+    Asked for the aggregation head's totals, each window's sum of the
+    steps' quantiles.
+    """
 
     quantiles = (0.1, 0.5, 0.9)
+    model = None
+    windows = None
 
     def __init__(self) -> None:
         self.calls = 0
+        self.head_calls = 0
 
     def predict_quantiles(
-        self, inputs, prediction_length, quantile_levels, **_kw
+        self, inputs, prediction_length, quantile_levels, **kw
     ):
         import torch
 
         self.calls += 1
+        self.head_calls += kw.get("aggregation") == "sum"
         out = []
         for g in inputs:
             own = np.atleast_2d(g["target"]).mean(axis=1)
             week = np.arange(prediction_length)
             level = np.asarray(quantile_levels)
             q = own[:, None, None] + week[None, :, None] + level[None, None]
+            if kw.get("aggregation") == "sum":
+                q = np.einsum("kh,vhl->vkl", self.windows, q)
             out.append(torch.tensor(q, dtype=torch.float32))
         return out, None
 
@@ -150,7 +160,8 @@ def test_forecasts_read_every_quantile_from_the_prefetch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The prefetch covers the levels the forecasts are read at, so no
-    # task calls Chronos-2 again.
+    # task asks for the steps' quantiles again. The aggregation head's
+    # weekly totals are a pass of each task's own.
     from nowcastgermany import evaluation as de
 
     triangle = read_triangle(FIXTURE)
@@ -161,7 +172,7 @@ def test_forecasts_read_every_quantile_from_the_prefetch(
 
     def prefetch_then_count(*args, **kwargs):
         out = fetch(*args, **kwargs)
-        pipe.calls = 0
+        pipe.calls = pipe.head_calls = 0
         done.append(True)
         return out
 
@@ -169,4 +180,4 @@ def test_forecasts_read_every_quantile_from_the_prefetch(
     forecasts = germany_forecasts(MODELS, triangle, DATES[:1], 30, 1)
     assert done
     assert set(forecasts["quantile"].round(6)) == set(de.FORECAST_LEVELS)
-    assert pipe.calls == 0
+    assert pipe.calls == pipe.head_calls

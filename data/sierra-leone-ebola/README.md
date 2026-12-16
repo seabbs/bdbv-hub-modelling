@@ -40,15 +40,30 @@ def age(x):
     return str(int(x)) if x == int(x) else repr(float(x))
 
 
-cols = ["id", "age", "sex", "date_of_symptom_onset", "date_of_sample_tested",
-        "district", "chiefdom"]
+cols = [
+    "id",
+    "age",
+    "sex",
+    "date_of_symptom_onset",
+    "date_of_sample_tested",
+    "district",
+    "chiefdom",
+]
 with open("sierra_leone_ebola_data.csv", "w", newline="") as f:
     w = csv.writer(f, lineterminator="\n")
     w.writerow(cols)
     for r in d.sort_values("id").itertuples(index=False):
-        w.writerow([int(r.id), age(r.age), "" if pd.isna(r.sex) else r.sex,
-                    r.date_of_symptom_onset, r.date_of_sample_tested,
-                    r.district, r.chiefdom])
+        w.writerow(
+            [
+                int(r.id),
+                age(r.age),
+                "" if pd.isna(r.sex) else r.sex,
+                r.date_of_symptom_onset,
+                r.date_of_sample_tested,
+                r.district,
+                r.chiefdom,
+            ]
+        )
 ```
 
 ## Licence

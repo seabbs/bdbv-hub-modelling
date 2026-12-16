@@ -1,7 +1,6 @@
 # The fine-tuned models the paper compares with the main one, each read
 # from its run's release (`nowcastfoundation.forecaster.compared_checkpoints`):
-# fine-tuned Chronos-2 and the smaller Chronos-3 sizes, each trained with
-# the main run's recipe (workflow/config.yaml `runs`).
-foundation_chronos2 = "checkpoint-finetuned"
-foundation_chronos3_mini = "checkpoint-chronos3mini"
-foundation_chronos3_tiny = "checkpoint-chronos3tiny"
+# the smaller sizes, each trained with the main run's recipe
+# (workflow/config.yaml `runs`).
+foundation_mini = "checkpoint-mini"
+foundation_tiny = "checkpoint-tiny"

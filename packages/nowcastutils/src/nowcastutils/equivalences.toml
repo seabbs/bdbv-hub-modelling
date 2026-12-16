@@ -95,11 +95,11 @@ test = "packages/nowcastfoundation/tests/test_group_attention.py::test_shared_st
 "nowcastfoundation.group_attention:step_runs" = ["", "0a5d0ae7497cfabf"]
 
 # A German unit's row keys name its precision when it is not fp32
-# (chronos2.precision_key); at fp32, on any device, the keys and rows
+# (runtime.precision_key); at fp32, on any device, the keys and rows
 # are as they were.
 [[equivalence]]
 test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
-parts = { "nowcastfoundation.backends.chronos2:precision_key" = ["", "058d64ba8207fcca"] }
+parts = { "nowcastfoundation.backends.runtime:precision_key" = ["", "058d64ba8207fcca"] }
 
 
 # A forecast sizes its passes and chunks to its share of a card it
@@ -108,7 +108,7 @@ parts = { "nowcastfoundation.backends.chronos2:precision_key" = ["", "058d64ba82
 # stages reach different ones.
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_gpu_share.py::test_a_forecast_without_a_share_sees_the_card_as_before"
-parts = { "nowcastfoundation.backends.chronos2:device_memory" = ["8ed28c1189368826", "51ae5ab419319015"] }
+parts = { "nowcastfoundation.backends.runtime:device_memory" = ["8ed28c1189368826", "51ae5ab419319015"] }
 
 
 # A trainer plans in the whole card unless TRAINER_GPU_MB keeps it
@@ -161,7 +161,7 @@ parts = { "nowcastfoundation.memory:within_share" = ["", "7f1b454e3d39854b"] }
 
 
 # A German unit's row keys name its precision when it is not fp32
-# (chronos2.precision_key); at fp32, on any device, the keys and rows
+# (runtime.precision_key); at fp32, on any device, the keys and rows
 # are as they were.
 [[equivalence]]
 test = "packages/nowcastgermany/tests/test_unit_keys.py::test_rows_at_a_reduced_precision_carry_it"
@@ -385,7 +385,7 @@ test = "packages/nowcastfoundation/tests/test_place_scale.py::test_row_mode_is_c
 test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2_trains_as_it_did"
 
 [equivalence.parts]
-"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
+"nowcastfoundation.backends.runtime:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:<module>" = ["", "e3b0c44298fc1c14"]
 "nowcastfoundation.backends.chronos3:BACKENDS" = ["", "db5f2fede7771c42"]
 "nowcastfoundation.backends.chronos3:CHRONOS2" = ["", "fd8542f12b9450cf"]
@@ -508,7 +508,7 @@ test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2
 test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2_trains_as_it_did"
 
 [equivalence.parts]
-"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
+"nowcastfoundation.backends.runtime:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:<module>" = ["", "e3b0c44298fc1c14"]
 "nowcastfoundation.finetune.evaluate:_start_worker" = ["6537a303aa65dd42", "9705d2b84be9302b"]
 "nowcastfoundation.finetune.evaluate:score" = ["644f29b47daf2d0e", "601f305e43163754"]
@@ -557,8 +557,8 @@ test = "packages/nowcastfoundation/tests/test_chronos3_backend.py::test_chronos2
 test = "packages/nowcastfoundation/tests/test_chronos3_backend.py::test_chronos2_forecasts_as_it_did"
 
 [equivalence.parts]
-"nowcastfoundation.backends.chronos2:_predict" = ["91552dafc4afd2a9", "073ce3e27cc8d0f5"]
-"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
+"nowcastfoundation.backends.runtime:_predict" = ["91552dafc4afd2a9", "073ce3e27cc8d0f5"]
+"nowcastfoundation.backends.runtime:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:BACKENDS" = ["", "db5f2fede7771c42"]
 "nowcastfoundation.backends.chronos3:CHRONOS2" = ["", "fd8542f12b9450cf"]
 "nowcastfoundation.backends.chronos3:Chronos3Weights" = ["", "6cee9d2fff745836"]
@@ -628,8 +628,8 @@ test = "packages/nowcastfoundation/tests/test_chronos3_backend.py::test_chronos2
 test = "packages/nowcastfoundation/tests/test_chronos3_backend.py::test_chronos2_forecasts_as_it_did"
 
 [equivalence.parts]
-"nowcastfoundation.backends.chronos2:_predict" = ["91552dafc4afd2a9", "073ce3e27cc8d0f5"]
-"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
+"nowcastfoundation.backends.runtime:_predict" = ["91552dafc4afd2a9", "073ce3e27cc8d0f5"]
+"nowcastfoundation.backends.runtime:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:BACKENDS" = ["", "db5f2fede7771c42"]
 "nowcastfoundation.backends.chronos3:CHRONOS2" = ["", "fd8542f12b9450cf"]
 "nowcastfoundation.backends.chronos3:Chronos3Weights" = ["", "6cee9d2fff745836"]

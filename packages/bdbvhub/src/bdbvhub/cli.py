@@ -1677,7 +1677,7 @@ def _chronos_copula(args: argparse.Namespace) -> int:
         task, _ = _task(args)
         model = get_model(args.model)
         if not isinstance(model, FoundationModel):
-            raise ValueError(f"{args.model}: not a Chronos-2 model")
+            raise ValueError(f"{args.model}: not a Chronos-3 model")
         fit = fit_copula(model, task)
     except (LookupError, ValueError, OSError) as err:
         print(f"ERROR: {err}", file=sys.stderr)

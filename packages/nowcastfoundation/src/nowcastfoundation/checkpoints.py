@@ -1,15 +1,15 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Use our fine-tuned Chronos-2 on your own reporting triangle.
+"""Use our fine-tuned Chronos-3 on your own reporting triangle.
 
 `load` downloads a checkpoint release of seabbs/bdbv-hub-modelling, the
 main fine-tuning run's or a pinned one, and checks each adapter
 file against the release's `sha256sums.txt`. `forecast_triangle` gives a
-reporting triangle to Chronos-2 as the `foundation` model does and
+reporting triangle to Chronos-3 as the `foundation` model does and
 returns quantiles of each row's settled count, the count it was trained
 on (as reported by its 98% reporting delay), for the rows still being
 reported and for rows ahead.
-See the "Using the fine-tuned Chronos-2" docs page.
-Needs the Chronos-2 dependency group (`uv sync --group chronos`).
+See the "Using the fine-tuned Chronos-3" docs page.
+Needs the Chronos-3 dependency group (`uv sync --group chronos`).
 
 Nothing in the backtest or the fit store imports this module, so it does
 not change any stored fit's key.
@@ -92,7 +92,7 @@ def load(spec: str = "latest") -> FineTunedChronos:
 
 
 def _pipeline(checkpoint: Checkpoint | None) -> Any:
-    """Return Chronos-2, with the checkpoint's adapter merged in if any."""
+    """Return Chronos-3, with the checkpoint's adapter merged in if any."""
     return foundation._chronos(checkpoint)
 
 
@@ -180,7 +180,7 @@ def forecast_triangle(
     model: str | FineTunedChronos | None = "latest",
     quantile_levels: Sequence[float] | None = None,
 ) -> pd.DataFrame:
-    """Nowcast and forecast a reporting triangle with Chronos-2.
+    """Nowcast and forecast a reporting triangle with Chronos-3.
 
     The rows reported at every delay are the context. Each place's count
     at every delay is a covariate, known up to the last row's cut-off, as
@@ -201,9 +201,9 @@ def forecast_triangle(
         Rows to forecast past the last.
     model : str, FineTunedChronos or None
         A checkpoint (`load`), a spec for `load`, or None for the
-        pretrained Chronos-2.
+        pretrained Chronos-3.
     quantile_levels : sequence of float, optional
-        Levels to return, Chronos-2's own by default.
+        Levels to return, Chronos-3's own by default.
 
     Returns
     -------
@@ -223,7 +223,7 @@ def forecast_triangle(
         at every delay, there are no places, or `horizon` is not a whole
         number from 0.
     ImportError
-        If Chronos-2 is not installed (`uv sync --group chronos`).
+        If Chronos-3 is not installed (`uv sync --group chronos`).
     """
     if (
         isinstance(horizon, bool)

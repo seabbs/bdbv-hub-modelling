@@ -762,8 +762,8 @@ def loss_section(ctx: Context, live: Run, st: Status) -> str:
         "<button class=tog data-mode=raw>raw</button>"
         "<button class=tog data-mode=start title=\"divided by the run's own "
         'step-0 loss">relative to start</button>'
-        '<button class=tog data-mode=base title="divided by base Chronos-2 on '
-        "the same blocks (a run's base)\">relative to base Chronos-2</button>"
+        '<button class=tog data-mode=base title="divided by base Chronos-3 on '
+        "the same blocks (a run's base)\">relative to base Chronos-3</button>"
         "<span class=sep></span><span class=mut>x range</span>"
         "<button class=tog data-rng=zoom>live run</button>"
         "<button class=tog data-rng=full>full range</button>"
@@ -794,7 +794,7 @@ GREEN_SLOTS = (2, 4)
 def validation_card(ctx: Context) -> str:
     """Return the validation forecasts' card: forecasts against truth.
 
-    A run's checkpoints' and base Chronos-2's forecasts of a sample of
+    A run's checkpoints' and base Chronos-3's forecasts of a sample of
     its validation blocks (flowlib.dashboard.validation), fetched from the
     server a block at a time; a static page has none.
     """
@@ -866,10 +866,11 @@ def seven_day_check(
 ) -> tuple[float | None, float | None, float | None]:
     """Return a checkpoint's 7-day check (rule seven_day_check).
 
-    The 7-day row's median over the 7-day sums of the daily rows'
-    medians, the share of those sums inside its 90% interval, and the
-    roughness of its median over the truth's (1 is as smooth as the
-    truth; more carries a weekday cycle). None where not scored.
+    The aggregation head's median 7-day total over the 7-day sums of
+    the daily medians, the share of those sums inside the head's 90%
+    interval, and the roughness of its median totals over the truth's
+    (1 is as smooth as the truth; more carries a weekday cycle). None
+    where not scored.
     """
     check = s.get("seven_day") or {}
     return check.get("ratio"), check.get("inside90"), check.get("rough_ratio")
@@ -1217,7 +1218,7 @@ def validation_table(
 ) -> str:
     """Return each run's checkpoints' WIS on its validation simulations.
 
-    Over all levels, relative to zero-shot Chronos-2, with coverage, one
+    Over all levels, relative to zero-shot Chronos-3, with coverage, one
     table per part of the horizons (`VALIDATION_PARTS`), which a switch
     shows; empty when no run has the table or a finished shard yet. A
     checkpoint not yet in the table is scored from its finished shards
@@ -1248,7 +1249,7 @@ def validation_table(
     )
     out = [
         "<h3>Validation WIS</h3><p class=mut>Each checkpoint's WIS on the "
-        "validation simulations, relative to zero-shot Chronos-2, over "
+        "validation simulations, relative to zero-shot Chronos-3, over "
         "all levels; for reporting, not to choose the checkpoint. A "
         "partial row is over its finished shards' outbreaks alone, "
         "relative to zero-shot on the same outbreaks.</p>"
@@ -1347,7 +1348,7 @@ def ebola_table(
     """Return each checkpoint's pairwise relative skill on Ebola.
 
     On the hub's development rounds, against the random walk nowcast, on
-    the forecasts each shares with it and zero-shot Chronos-2: the
+    the forecasts each shares with it and zero-shot Chronos-3: the
     reference models' rows from the scoring cache, then each run's
     checkpoints', one table per level (`EBOLA_LEVELS`), which a switch
     shows; empty when no table is written yet. A checkpoint still

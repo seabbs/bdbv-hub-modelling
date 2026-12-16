@@ -24,7 +24,7 @@ needs_torch = pytest.mark.skipif(
 
 
 class _FakePipeline:
-    """Chronos-2's native levels, with quantiles 1,000 times the level."""
+    """Chronos-3's native levels, with quantiles 1,000 times the level."""
 
     quantiles = (
         0.01,

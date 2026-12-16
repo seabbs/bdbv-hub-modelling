@@ -8,7 +8,7 @@ The nowcastfoundation API.
 
 ::: nowcastfoundation.forecaster
 
-::: nowcastfoundation.backends.chronos2
+::: nowcastfoundation.backends.runtime
 
 ::: nowcastfoundation.backends.chronos3
 

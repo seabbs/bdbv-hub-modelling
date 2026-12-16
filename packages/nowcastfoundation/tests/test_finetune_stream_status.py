@@ -6,7 +6,7 @@ import sys
 import pytest
 
 pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from nowcastfoundation.finetune import stream as fs
 

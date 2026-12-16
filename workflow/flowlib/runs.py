@@ -31,6 +31,9 @@ FINETUNE_CONFIG = (
 """The fine-tuning settings: `[realdata_germany]` names the German
 nowcast dates the real-data run holds out."""
 
+SIZES = ("tiny", "mini", "small", "base", "large")
+"""The Chronos-3 sizes a run fine-tunes (`finetune.size`, `--size`)."""
+
 
 @dataclass(frozen=True)
 class Run:
@@ -88,14 +91,21 @@ def resolve(
     A run's settings are `finetune` with its entry's keys on top, and the
     grid's rounds, validation round and sources where unset
     (`grids.resolve`). Where batches come from is this machine's choice
-    when it sets SIMS_FROM. A RUN folder in the local config is an error,
-    so a machine with one never starts a new run beside it.
+    when it sets SIMS_FROM, and so is every run's size when it sets
+    MODEL_SIZE (a small card trains a smaller model). A RUN folder in
+    the local config is an error, so a machine with one never starts a
+    new run beside it.
     """
     if local.get("RUN"):
         raise ValueError(
             f"RUN={local['RUN']} is set in the local config, but each run's "
             "folder is $ROOT/runs/<name> (`runs` in workflow/config.yaml): "
             "link that folder there and drop RUN"
+        )
+    size = local.get("MODEL_SIZE")
+    if size and size not in SIZES:
+        raise ValueError(
+            f"MODEL_SIZE={size} in the local config is not one of {SIZES}"
         )
     out = {}
     for name, overrides in (config.get("runs") or {}).items():
@@ -104,6 +114,8 @@ def resolve(
         ft = grids.resolve(ft, config["grid_rounds"])
         if local.get("SIMS_FROM"):
             ft["sims_from"] = local["SIMS_FROM"]
+        if size:
+            ft["size"] = size
         if ft.get("bias_pairs") and not ft["series_bias"]:
             raise ValueError(
                 f"run {name} sets bias_pairs without series_bias: the "
@@ -237,10 +249,11 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
     """Return a real run's `finetune-real` options from its recipe.
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
-    series bias and its rate, the learning rate, batch size, the steps
-    its passes aim at (`target_steps`, from `settings` when trained) and
-    their cap, the German validation dates (`validation_split`) and a
-    training precision other than fp32.
+    model size, series bias and its rate, the scale where not place,
+    the learning rate, batch size, the steps its passes aim at
+    (`target_steps`, from `settings` when trained) and their cap, the
+    German validation dates (`validation_split`) and a training
+    precision other than fp32.
     """
     f = run.ft
     dates = validation_split()
@@ -250,7 +263,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
         a
         for a in (
             f"--prefixes {prefixes}",
+            f"--size {f['size']}",
             bias,
+            "" if f["scale"] == "place" else f"--scale {f['scale']}",
             f"--learning-rate {f['learning_rate']}",
             f"--batch-size {f['batch_size']}",
             option("--target-steps", target_steps(run, settings)),
@@ -268,8 +283,8 @@ def trainer_options(run: Run) -> str:
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
     layout other than ragged, place scaling, the release layer, a
-    training precision other than fp32, the real-data blocks and a
-    backend other than Chronos-2.
+    training precision other than fp32, the real-data blocks and the
+    model's size and settings (`model_option`).
     """
     f = run.ft
     bias = ""
@@ -290,29 +305,26 @@ def trainer_options(run: Run) -> str:
             option("--quiet-min-cases", f.get("quiet_min_cases")),
             bias,
             "" if f["layout"] == "ragged" else f"--layout {f['layout']}",
-            "--scale place" if f.get("scale") == "place" else "",
+            "" if f["scale"] == "place" else f"--scale {f['scale']}",
             option("--release-layer", f.get("release_layer")),
             precision_option(f),
             option(
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,
             ),
-            backend_option(f),
+            model_option(f),
         )
         if a
     )
 
 
-def backend_option(f: Mapping[str, Any]) -> str:
-    """Return a run's `--backend`, empty for Chronos-2, the default.
+def model_option(f: Mapping[str, Any]) -> str:
+    """Return a run's `--size`, with its model settings where set.
 
-    With `--context-upsampling` where a Chronos-3 run forecasts through
-    upstream's upsampling (`context_upsampling`), and `--head-loss`
-    where it trains its aggregation head (`head_loss`).
+    `--context-upsampling` where it forecasts through upstream's context
+    upsampling (`context_upsampling`), and `--head-loss` where it trains
+    its aggregation head (`head_loss`).
     """
-    backend = f.get("backend", "chronos2")
-    if backend == "chronos2":
-        return ""
     up = " --context-upsampling" if f.get("context_upsampling") else ""
     head = " --head-loss" if f.get("head_loss") else ""
-    return f"--backend {backend}{up}{head}"
+    return f"--size {f['size']}{up}{head}"

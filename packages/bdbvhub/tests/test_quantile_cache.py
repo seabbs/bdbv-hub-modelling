@@ -1,4 +1,4 @@
-"""Chronos-2's quantiles of each group kept and read again
+"""Chronos-3's quantiles of each group kept and read again
 (`forecaster.QUANTILE_CACHE_ENV`)."""
 
 from __future__ import annotations

@@ -73,7 +73,7 @@ def test_no_rule_picks_a_device_itself():
 
 
 def test_cuda_lets_jax_fall_back_to_the_cpu():
-    # Chronos-2 (torch) uses CUDA; JAX picks CUDA where jaxlib has it and
+    # Chronos-3 (torch) uses CUDA; JAX picks CUDA where jaxlib has it and
     # the CPU where it has not (archie's jaxlib): `cuda,cpu` fails there.
     fc = forecast.Forecast("cuda", 2)
     assert fc.variables()["DEVICE"] == "cuda"

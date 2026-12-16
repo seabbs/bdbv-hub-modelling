@@ -1,10 +1,11 @@
-"""The 7-day check: a block's 7-day row against its daily rows' sums.
+"""The 7-day check: the aggregation head's 7-day totals against the sums
+of the same rows' daily medians.
 
-Per checkpoint on validation sims, (i) coherence, the
-7-day row's forecast against the 7-day sums of the same block's daily
-forecast (median ratio, and how often the sums fall in the row's 90%
-interval), and (ii) weekday leak, the roughness of the 7-day median
-(mean absolute second difference of its log) against the truth's.
+Per checkpoint on validation sims, (i) coherence, the head's 7-day
+totals against the 7-day sums of the same block's daily medians (median
+ratio, and how often the sums fall in the head's 90% interval), and (ii)
+weekday leak, the roughness of the head's median totals (mean absolute
+second difference of its log) against the truth's 7-day sums.
 """
 
 import numpy as np
@@ -14,16 +15,16 @@ from nowcastfoundation.finetune import evaluate as fe
 
 H = 28
 PAST = 14
+K = H - fe.SEVEN_DAY + 1
 
 
-def rolling_block(daily: np.ndarray) -> dict:
-    """A one-place daily+rolling7 block over `daily`, the last `H` future."""
-    sums = np.convolve(daily, np.ones(7))[: len(daily)]
+def block_of(daily: np.ndarray) -> dict:
+    """A one-place block over `daily`, the last `H` steps its future."""
     return {
-        "context": np.stack([daily, sums]).astype(np.float32),
-        "n_targets": 2,
+        "context": daily[None, :].astype(np.float32),
+        "n_targets": 1,
         "prediction_length": H,
-        "source": "daily+rolling7",
+        "source": "daily",
     }
 
 
@@ -33,41 +34,61 @@ def weekly_pattern(n: int) -> np.ndarray:
     return (100 + t) * (1 + 0.5 * np.sin(2 * np.pi * t / 7))
 
 
-def _check(block, median, width=0.1):
-    return fe.seven_day_parts(
-        block, median, median * (1 - width), median * (1 + width)
+def sums_of(median: np.ndarray) -> np.ndarray:
+    """Each row's 7-day sums, one for each window of the horizon."""
+    days = np.lib.stride_tricks.sliding_window_view(median, fe.SEVEN_DAY, 1)
+    return days.sum(axis=-1)[:, :K]
+
+
+def totals(row: np.ndarray, width: float = 0.1) -> np.ndarray:
+    """Head totals `[rows, K, 3]` with a 90% interval of +/- `width`."""
+    return np.stack([row * (1 - width), row, row * (1 + width)], axis=-1)
+
+
+def test_the_windows_are_every_7_days_in_the_horizon():
+    got = fe.seven_day_windows(2, 10).numpy()
+    assert got.shape == (2, 4, 10)
+    assert (got.sum(axis=-1) == 7).all()
+    assert got[0, 3].tolist() == [0, 0, 0, 1, 1, 1, 1, 1, 1, 1]
+
+
+def test_totals_that_sum_the_daily_medians_are_coherent_and_smooth():
+    block = block_of(weekly_pattern(PAST + H))
+    median = block["context"][:, -H:]
+    got = fe.summarise_seven_day(
+        [fe.seven_day_parts(block, median, totals(sums_of(median)))]
     )
-
-
-def test_a_7_day_row_that_sums_its_daily_row_is_coherent_and_smooth():
-    block = rolling_block(weekly_pattern(PAST + H))
-    got = fe.summarise_seven_day([_check(block, block["context"][:, -H:])])
     assert got["ratio"] == pytest.approx(1, abs=1e-3)
     assert got["inside90"] == 1
     assert got["rough_ratio"] == pytest.approx(1, abs=0.05)
-    assert got["n"] == H
+    assert got["n"] == K
 
 
-def test_a_7_day_row_that_copies_the_daily_cycle_is_flagged():
+def test_totals_that_copy_the_daily_cycle_are_flagged():
     daily = weekly_pattern(PAST + H)
-    block = rolling_block(daily)
-    median = block["context"][:, -H:].copy()
-    # Leakage: the 7-day row moves with the daily row's weekday swings.
-    median[1] = 7 * daily[-H:]
-    got = fe.summarise_seven_day([_check(block, median, 0.02)])
+    block = block_of(daily)
+    median = block["context"][:, -H:]
+    # Leakage: the totals move with the daily row's weekday swings.
+    leak = 7 * median[:, :K]
+    got = fe.summarise_seven_day(
+        [fe.seven_day_parts(block, median, totals(leak, 0.02))]
+    )
     assert got["rough_ratio"] > 3
     assert got["inside90"] < 0.5
 
 
-def test_blocks_without_7_day_rows_are_skipped():
-    block = {**rolling_block(weekly_pattern(PAST + H)), "source": "daily"}
-    assert _check(block, block["context"][:, -H:]) is None
+def test_a_horizon_under_7_days_is_skipped():
+    block = {**block_of(weekly_pattern(PAST + 5)), "prediction_length": 5}
+    median = block["context"][:, -5:]
+    assert fe.seven_day_parts(block, median, np.ones((1, 1, 3))) is None
     assert fe.summarise_seven_day([None]) == {}
 
 
-def test_steps_past_the_truth_are_left_out():
-    block = rolling_block(weekly_pattern(PAST + H))
+def test_windows_past_the_truth_are_left_out():
+    block = block_of(weekly_pattern(PAST + H))
     block["context"][:, -3:] = np.nan
     median = np.nan_to_num(block["context"][:, -H:], nan=1.0)
-    got = fe.summarise_seven_day([_check(block, median)])
-    assert got["n"] == H - 3
+    got = fe.summarise_seven_day(
+        [fe.seven_day_parts(block, median, totals(sums_of(median)))]
+    )
+    assert got["n"] == K - 3

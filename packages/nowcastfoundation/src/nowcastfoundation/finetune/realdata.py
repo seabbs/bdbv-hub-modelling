@@ -1,8 +1,8 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Fine-tune Chronos-2 on real data alone, for `foundation_real`.
+"""Fine-tune Chronos-3 on real data alone, for `foundation_real`.
 
 The workflow's `realdata` run (workflow/config.yaml `runs`, `data:
-real`). It trains a LoRA adapter from base Chronos-2 on the German, BDBV
+real`). It trains a LoRA adapter from base Chronos-3 on the German, BDBV
 and Sierra Leone real-data blocks (`nowcastgermany.finetune_blocks
 --realdata`, `bdbvhub.finetune_blocks`, `bdbvhub.sierra_leone_blocks`)
 with the simulation fine-tune's recipe
@@ -36,7 +36,6 @@ runs' (`finetune-verify`, `stage`, as `checkpoint-<hash>`).
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 import shutil
 import time
@@ -46,18 +45,15 @@ from typing import Any
 
 import numpy as np
 
-from nowcastfoundation import series_bias
-from nowcastfoundation.backends import chronos2
-from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
+from nowcastfoundation import group_attention, place_scale, series_bias
+from nowcastfoundation.backends import chronos3 as backend3
+from nowcastfoundation.backends import runtime
+from nowcastfoundation.backends.runtime import check_cuda, torch_device
+from nowcastfoundation.finetune import adapter, verify
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realtasks as rt
 from nowcastfoundation.finetune import stream as fs
-from nowcastfoundation.finetune import verify
-from nowcastfoundation.forecaster import (
-    CHRONOS_MODEL,
-    CHRONOS_REVISION,
-    staged_name,
-)
+from nowcastfoundation.forecaster import staged_name
 from nowcastutils import stages
 
 DATASETS = ("germany", "bdbv", "sierra_leone")
@@ -280,12 +276,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--checkpoint-above", type=fs.checkpoint_above_arg, default="auto"
     )
-    fs.attention_options(parser)
+    parser.add_argument("--size", choices=backend3.SIZES, default=backend3.SIZE)
+    parser.add_argument("--scale", choices=place_scale.MODES, default="place")
     parser.add_argument("--device", default=None)
     # Training precision, as the simulation trainer's (`fs.build_parser`):
     # fp32 unless given, the workflow passing `finetune.precision`.
     parser.add_argument(
-        "--precision", choices=chronos2.PRECISIONS, default="fp32"
+        "--precision", choices=runtime.PRECISIONS, default="fp32"
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
@@ -295,9 +292,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     """Train the real-data checkpoint to checkpoint `--until` and save it."""
     import torch
-    from chronos import Chronos2Pipeline
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
+    from peft import get_peft_model
 
     args = build_parser().parse_args()
     prefixes = sorted(args.prefixes)
@@ -310,8 +306,8 @@ def main() -> None:
     commit = fs.code_commit()
     device = torch_device(args.device)
     check_cuda(device, torch.cuda.is_available)
-    precision = chronos2.training_precision(device, args.precision)
-    scaler = chronos2.grad_scaler(device, precision)
+    precision = runtime.training_precision(device, args.precision)
+    scaler = runtime.grad_scaler(device, precision)
     args.batch_size = ft.resolve_batch_size(args.batch_size, device)
     args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
     args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
@@ -348,23 +344,18 @@ def main() -> None:
     )
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
-    pipeline = Chronos2Pipeline.from_pretrained(
-        CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
-    )
-    fs.attach_attention(
-        pipeline.model,
-        args.series_bias,
-        settings=fs.attention_settings(args),
-    )
-    model = fs.lora_model(pipeline.model, fs.lora_config(args.series_bias))
+    pretrained = adapter.load_base(device, args.size)
+    fs.attach_attention(pretrained, args.series_bias)
+    place_scale.apply(pretrained, args.scale)
+    model = get_peft_model(pretrained, adapter.lora_config(args.series_bias))
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = fs.make_optimiser(model, args.learning_rate, args.bias_lr)
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     base = {
         "data": "real",
         "grid": "realdata",
-        "chronos_revision": CHRONOS_REVISION,
+        **adapter.model_settings(args.size, upsampling=False, head=False),
         "code_sha256": code_value(args.series_bias),
         "blocks_sha256": [ft._sha256(p) for p in args.blocks],
         "blocks_list_sha256": ft._sha256(out / BLOCKS_FILE),
@@ -384,6 +375,7 @@ def main() -> None:
             ),
         },
         **fs.bias_settings(args.series_bias, args.bias_lr),
+        **place_scale.settings(args.scale),
         **fs.precision_settings(precision),
         "learning_rate": args.learning_rate,
         "lr_decay": "linear to zero over the passes",
@@ -408,7 +400,7 @@ def main() -> None:
         group["base_lr"] = base_lr
     rule = fs.memory_rule(model, device, (state or {}).get("memory"))
     above = fs.series_threshold(args.checkpoint_above, rule)
-    fs.checkpoint_large_batches(above)
+    group_attention.recompute_above(model, above)
     consumed = out / "consumed.txt"
     if state is None:
         consumed.write_text("")
@@ -426,7 +418,7 @@ def main() -> None:
         consumed.write_text("".join(f"{line}\n" for line in lines))
         log(f"resumed at step {state['step']}")
     data = fs.ByLength(
-        train, args.batch_size, DatasetMode.TRAIN, args.series_bias
+        train, args.batch_size, DatasetMode.TRAIN, series_bias.needs_rows(model)
     )
 
     backward = fs.batch_backward(

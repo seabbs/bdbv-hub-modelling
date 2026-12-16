@@ -1,4 +1,4 @@
-"""Period totals from Chronos-3's aggregation head (`backends.chronos3`)."""
+"""Period totals from the model's aggregation head (`backends.chronos3`)."""
 
 import numpy as np
 import pytest
@@ -6,10 +6,10 @@ import pytest
 torch = pytest.importorskip("torch")
 pytest.importorskip("chronos.chronos3")
 
-from chronos3_toy import tiny_model  # noqa: E402
+from chronos_toy import tiny_model  # noqa: E402
 
 from nowcastfoundation.backends import chronos3 as b3  # noqa: E402
-from nowcastfoundation.backends.chronos2 import _predict  # noqa: E402
+from nowcastfoundation.backends.runtime import _predict  # noqa: E402
 
 LEVELS = np.array([0.1, 0.5, 0.9])
 HORIZON = 20
@@ -79,6 +79,6 @@ def test_a_window_s_total_is_at_least_its_largest_step():
 
 
 def b3_input(group):
-    from nowcastfoundation.backends.chronos2 import _chronos_input
+    from nowcastfoundation.backends.runtime import _chronos_input
 
     return _chronos_input(group)

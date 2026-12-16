@@ -367,7 +367,7 @@ def test_a_quantile_model_s_german_scores_do_not_depend_on_the_seed(
 
 
 class _Extrapolate:
-    """Chronos-2 stand-in: each step continues the context's last slope."""
+    """Chronos-3 stand-in: each step continues the context's last slope."""
 
     quantiles = (0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99)
 
@@ -545,7 +545,7 @@ def test_chronos_is_prefetched_at_the_levels_it_forecasts(
     monkeypatch.setattr(de, "_tasks", lambda *_a: ["task"])
     monkeypatch.setattr(de, "is_joint", lambda _task: True)
     monkeypatch.setattr(de, "forecast_quantiles", quantiles)
-    de.germany_forecasts(["chronos2"], pd.DataFrame(), ["2021-10-04"], 10, 1)
+    de.germany_forecasts(["foundation"], pd.DataFrame(), ["2021-10-04"], 10, 1)
     assert seen["prefetch"] == seen["forecast"]
 
 

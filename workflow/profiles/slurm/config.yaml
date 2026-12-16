@@ -72,7 +72,7 @@ set-resources:
   - realdata_blocks_germany:runtime=120
   - realdata_blocks_bdbv:runtime=120
   - realdata_blocks_sierra_leone:runtime=120
-  # The forecasting units load Chronos-2 and score a block of tasks.
+  # The forecasting units load Chronos-3 and score a block of tasks.
   - evaluate_base_shard:runtime=240
   - evaluate_checkpoint_shard:runtime=240
   - evaluate_base:runtime=30

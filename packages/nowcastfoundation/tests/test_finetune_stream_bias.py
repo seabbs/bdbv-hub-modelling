@@ -4,13 +4,14 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import HIER, LAG, N_PLACES, tiny_model, toy_block  # noqa: E402
+from peft import get_peft_model  # noqa: E402
 
-from nowcastfoundation import group_attention as ga  # noqa: E402
 from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 
@@ -37,7 +38,9 @@ def test_batches_carry_each_rows_place_and_parent():
     one = [series_bias.COUNT] * N_PLACES + [series_bias.LAG] * N_PLACES * LAG
     assert list(role) == one * 2
     assert len(place) == len(batch["context"]) == 2 * per
-    rows = series_bias.row_places(N_PLACES, N_PLACES * LAG)
+    rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])[
+        0
+    ]
     assert list(place[:per]) == list(rows)
     assert list(place[per:]) == list(rows + N_PLACES)
     # Levels give the country as every other place's parent.
@@ -54,7 +57,7 @@ def test_block_parents_come_from_place_names():
 
 
 @pytest.mark.usefixtures("short_context")
-def test_validation_loss_with_a_zero_bias_is_base_chronos():
+def test_validation_loss_with_a_zero_bias_is_the_base_model_s():
     block = padded(toy_block())
     model = tiny_model()
     series_bias.attach(model)
@@ -64,8 +67,8 @@ def test_validation_loss_with_a_zero_bias_is_base_chronos():
 
 
 def test_lora_config_saves_the_bias_with_the_adapter():
-    assert fs.lora_config(False).modules_to_save is None
-    assert list(fs.lora_config(True).modules_to_save) == [
+    assert adapter.lora_config(False).modules_to_save is None
+    assert list(adapter.lora_config(True).modules_to_save) == [
         series_bias.BIAS_MODULE
     ]
 
@@ -77,15 +80,13 @@ def test_bias_settings_enter_the_hash_only_when_on():
     assert on["learning_rate"] == 1e-3
     assert "nearest" in on["parent_rule"]
     # A checkpoint states its relations, so runs with others hash apart.
-    assert on["relations"] == ["delays", "agg_of", "up", "down"]
+    assert on["relations"] == ["delays", "up", "down"]
 
 
 def test_a_subset_of_pairs_states_only_its_relations():
-    on = fs.bias_settings(True, 1e-3, ("delays", "agg_of"))["series_bias"]
-    assert on["relations"] == ["delays", "agg_of"]
-    assert on["pairs"] == "; ".join(
-        fs.PAIR_TEXT[p] for p in ("delays", "agg_of")
-    )
+    on = fs.bias_settings(True, 1e-3, ("delays",))["series_bias"]
+    assert on["relations"] == ["delays"]
+    assert on["pairs"] == fs.PAIR_TEXT["delays"]
     # The parent and child biases alone state what they always have, so
     # those checkpoints keep their hashes.
     pc = fs.bias_settings(True, 1e-3, ("up", "down"))["series_bias"]
@@ -97,7 +98,7 @@ def _args(*extra: str):
     return fs.build_parser().parse_args([*base, *extra])
 
 
-def test_the_bias_pairs_default_to_all_four():
+def test_the_bias_pairs_default_to_all_three():
     assert _args().bias_pairs == series_bias.PAIRS
 
 
@@ -120,7 +121,7 @@ def test_a_run_with_bias_pairs_attaches_only_those(given, want):
 
 
 @pytest.mark.parametrize(
-    "given", [["sideways"], ["self_"], ["same"], ["up", "up"]]
+    "given", [["sideways"], ["agg_of"], ["same"], ["up", "up"]]
 )
 def test_unknown_or_repeated_bias_pairs_are_refused(given, capsys):
     with pytest.raises(SystemExit):
@@ -131,7 +132,7 @@ def test_unknown_or_repeated_bias_pairs_are_refused(given, capsys):
 def test_the_bias_trains_in_its_own_group_at_its_own_rate():
     model = tiny_model()
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     opt = torch.optim.AdamW(fs.param_groups(model, 1e-5, 1e-3))
     assert [g["lr"] for g in opt.param_groups] == [1e-5, 1e-3]
     bias = {
@@ -151,7 +152,7 @@ def test_the_bias_trains_in_its_own_group_at_its_own_rate():
 def test_the_bias_round_trips_through_the_trainer_state(tmp_path):
     model = tiny_model()
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     for n, p in model.named_parameters():
         if series_bias.BIAS_MODULE in n and p.requires_grad:
             p.data.fill_(0.25)
@@ -159,7 +160,7 @@ def test_the_bias_round_trips_through_the_trainer_state(tmp_path):
     fs.save_state(tmp_path / "state", model, opt, {"step": 3})
     fresh = tiny_model()
     series_bias.attach(fresh)
-    fresh = fs.lora_model(fresh, fs.lora_config(True))
+    fresh = get_peft_model(fresh, adapter.lora_config(True))
     opt2 = torch.optim.AdamW(fs.param_groups(fresh, 1e-5, 1e-3))
     assert fs.load_state(tmp_path / "state", fresh, opt2) == {"step": 3}
     got = [
@@ -171,11 +172,11 @@ def test_the_bias_round_trips_through_the_trainer_state(tmp_path):
     assert all(bool((p == 0.25).all()) for p in got)
 
 
-def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
+def test_bias_summary_gives_each_pairs_values_by_layer():
     model = tiny_model()
     assert fs.bias_summary(model) == {}
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     for n, p in model.named_parameters():
         if n.endswith(".delays") and p.requires_grad:
             with torch.no_grad():
@@ -183,7 +184,7 @@ def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
     summary = fs.bias_summary(model)
     assert set(summary) == set(series_bias.PAIRS)
     delays = summary["delays"]
-    n = len(delays["values"]) * len(delays["values"][0])
+    n = len(delays["values"])
     assert delays["min"] == 0.0
     assert delays["max"] == float(n - 1)
     assert delays["mean"] == pytest.approx((n - 1) / 2)
@@ -193,7 +194,7 @@ def test_bias_summary_gives_each_pairs_values_by_layer_and_head():
 def test_each_group_reports_its_current_rate_by_name():
     model = tiny_model()
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     opt = torch.optim.AdamW(fs.param_groups(model, 1e-5, 1e-3))
     fs.set_learning_rates(opt, 25, 100)
     assert fs.group_rates(opt) == {
@@ -202,34 +203,22 @@ def test_each_group_reports_its_current_rate_by_name():
     }
 
 
-def test_a_places_period_totals_row_is_in_its_place():
-    block = {
-        "n_targets": 6,
-        "n_covariates": 6,
-        "places": ("CD", "CD-NK", "CD-IT"),
-        "target_places": [0, 1, 2, 0, 1, 2],
-    }
-    place, parent, _ = fs.block_rows([block])
-    assert list(place) == [0, 1, 2, 0, 1, 2, 0, 0, 1, 1, 2, 2]
-    assert list(parent) == [-1, 0, 0, -1, 0, 0, -1, -1, 0, 0, 0, 0]
-
-
 def test_the_bias_learning_rate_of_1e3_reaches_the_optimiser():
     parser = fs.build_parser()
     args = parser.parse_args(["sims", "out", "--validation-seeds", "1", "2"])
     assert args.bias_lr == 1e-3
     model = tiny_model()
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     opt = fs.make_optimiser(model, 1e-5, args.bias_lr)
     assert fs.group_rates(opt) == {"lora": 1e-5, "bias": 1e-3}
 
 
 def test_neither_group_has_weight_decay():
-    # As Chronos-2's own fit (the HF Trainer's default of 0).
+    # As the HF Trainer's default of 0.
     model = tiny_model()
     series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     opt = fs.make_optimiser(model, 1e-5, fs.BIAS_LR)
     assert isinstance(opt, torch.optim.AdamW)
     decay = {g["name"]: g["weight_decay"] for g in opt.param_groups}
@@ -238,130 +227,15 @@ def test_neither_group_has_weight_decay():
 
 def test_a_state_with_other_pairs_is_not_resumed(tmp_path):
     # A run continues only with the bias it was trained with.
-    other = (series_bias._SAVED_ONLY, *series_bias.PAIRS)
+    other = ("up", "down")
     model = tiny_model()
     series_bias.attach(model, other)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     opt = torch.optim.AdamW(fs.param_groups(model, 1e-5, 1e-3))
     fs.save_state(tmp_path / "state", model, opt, {"step": 3})
     fresh = tiny_model()
     series_bias.attach(fresh)
-    peft = fs.lora_model(fresh, fs.lora_config(True))
+    peft = get_peft_model(fresh, adapter.lora_config(True))
     opt2 = torch.optim.AdamW(fs.param_groups(peft, 1e-5, 1e-3))
     with pytest.raises(ValueError, match="code it was trained with"):
         fs.load_state(tmp_path / "state", peft, opt2)
-
-
-@pytest.mark.parametrize("checkpointed", [False, True])
-def test_the_bias_added_in_time_chunks_trains_alike(monkeypatch, checkpointed):
-    from chronos.chronos2.model import Chronos2EncoderBlock
-    from chronos_toy import batch_of
-
-    # Restored after the test, as the trainer's checkpointing patches it.
-    monkeypatch.setattr(
-        Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
-    )
-    if checkpointed:
-        fs.checkpoint_large_batches(0)
-    torch.manual_seed(0)
-    model = tiny_model()
-    series_bias.attach(model)
-    with torch.no_grad():
-        for p in getattr(model, series_bias.BIAS_MODULE).parameters():
-            p.copy_(torch.randn_like(p))
-    model.train()
-    batch = batch_of(toy_block())
-    rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
-    calls = []
-    built = ga.query_bias
-
-    def counted(*args, **kwargs):
-        calls.append(1)
-        return built(*args, **kwargs)
-
-    # Each query chunk's bias, built once for all its steps.
-    monkeypatch.setattr(ga, "query_bias", counted)
-
-    def step(chunk: int):
-        ga.configure(model, chunk=chunk)
-        model.zero_grad()
-        calls.clear()
-        with series_bias.assigned(model, rows):
-            loss = model(
-                context=batch["context"],
-                group_ids=batch["group_ids"],
-                future_covariates=batch["future_covariates"],
-                num_output_patches=batch["num_output_patches"],
-                future_target=batch["future_target"],
-            ).loss
-            loss.backward()
-        grads = {
-            n: p.grad.clone()
-            for n, p in model.named_parameters()
-            if p.grad is not None
-        }
-        return loss.detach(), grads, len(calls)
-
-    loss, grads, whole_calls = step(10**12)
-    # One step and one query row at a time.
-    loss_c, grads_c, chunk_calls = step(1)
-    assert chunk_calls > whole_calls
-    torch.testing.assert_close(loss_c, loss)
-    assert grads_c.keys() == grads.keys()
-    assert any(series_bias.BIAS_MODULE in n for n in grads)
-    for n in grads:
-        torch.testing.assert_close(grads_c[n], grads[n], msg=n)
-
-
-def test_each_chunk_s_attention_is_recomputed_in_backward(monkeypatch):
-    # The mask plus bias of a chunk is rebuilt in backward, not kept, so
-    # a layer never holds the whole (time, heads, rows, rows) sum; the
-    # step trains as without it.
-    from chronos_toy import batch_of
-
-    torch.manual_seed(0)
-    model = tiny_model()
-    series_bias.attach(model)
-    with torch.no_grad():
-        for p in getattr(model, series_bias.BIAS_MODULE).parameters():
-            p.copy_(torch.randn_like(p))
-    model.train()
-    batch = batch_of(toy_block())
-    rows = series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
-    calls = []
-    built = ga.query_bias
-
-    def counted(*args, **kwargs):
-        calls.append(1)
-        return built(*args, **kwargs)
-
-    # Each query chunk's bias, built once for all its steps.
-    monkeypatch.setattr(ga, "query_bias", counted)
-    ga.configure(model, chunk=1)
-
-    def step(checkpointed: bool):
-        model.zero_grad()
-        calls.clear()
-        with series_bias.assigned(model, rows, checkpoint=checkpointed):
-            loss = model(
-                context=batch["context"],
-                group_ids=batch["group_ids"],
-                future_covariates=batch["future_covariates"],
-                num_output_patches=batch["num_output_patches"],
-                future_target=batch["future_target"],
-            ).loss
-            loss.backward()
-        grads = {
-            n: p.grad.clone()
-            for n, p in model.named_parameters()
-            if p.grad is not None
-        }
-        return loss.detach(), grads, len(calls)
-
-    loss, grads, kept_calls = step(False)
-    loss_c, grads_c, recomputed_calls = step(True)
-    assert recomputed_calls == 2 * kept_calls
-    torch.testing.assert_close(loss_c, loss)
-    assert grads_c.keys() == grads.keys()
-    for n in grads:
-        torch.testing.assert_close(grads_c[n], grads[n], msg=n)
