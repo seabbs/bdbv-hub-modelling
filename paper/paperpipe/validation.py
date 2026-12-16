@@ -3,7 +3,7 @@
 A fine-tuning run's checkpoints are scored on the run's validation
 simulations as the paper scores its studies: the synthetic runner's
 forecasts (`scripts/run_synthetic.py`) of the validation seeds by the
-checkpoint (`foundation`) and by zero-shot Chronos-2
+checkpoint (`foundation`) and by zero-shot Chronos-3
 (`foundation_zeroshot`), read, given their truth and scored by the
 paper's own steps (`paperpipe.studies`, `paperfigs.truth`,
 `paperfigs.scores`). The rows give the WIS, the WIS relative to
@@ -41,7 +41,7 @@ __all__ = [
 ]
 
 BASE: Final = "foundation_zeroshot"
-"""Zero-shot Chronos-2, the reference each checkpoint is relative to."""
+"""Zero-shot Chronos-3, the reference each checkpoint is relative to."""
 
 TUNED: Final = "foundation"
 """The fine-tuned model, loading the checkpoint scored."""

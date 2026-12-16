@@ -22,7 +22,7 @@ The Ebola rows are of two forecast types (`row_group`): real time, what
 we submitted to the hub and the hub's own models, and retrospective, our
 final models forecasting each round from its data afterwards.
 
-- `ours_figure`: the random walk nowcast and our Chronos-2 models,
+- `ours_figure`: the random walk nowcast and our Chronos-3 models,
   relative to the random walk nowcast (`OURS` in the main text; the
   variants in the SI with the same layout). `style="bars"` draws one
   chunk with the relative WIS stacked from its parts.
@@ -138,7 +138,7 @@ OURS: Final = (
     "foundation_zeroshot_baselinenowcast",
 )
 """Our models in the main text, in their row order: the fine-tuned model,
-the random walk nowcast, and zero-shot Chronos-2 on the reporting
+the random walk nowcast, and zero-shot Chronos-3 on the reporting
 triangle, on complete data and on the random walk nowcast as complete
 counts."""
 
@@ -149,7 +149,7 @@ VARIANTS: Final = (
     "foundation_real",
 )
 """The SI's variants of our models, with the fine-tuned model and the
-random walk nowcast for reference: Chronos-2 fine-tuned and given the
+random walk nowcast for reference: Chronos-3 fine-tuned and given the
 random walk nowcast, and fine-tuned on real data. Those a study has no
 scores for are left out."""
 
@@ -166,7 +166,7 @@ HUB_OURS: Final = (
 """Our models in the figure against the hub: what we submitted to the
 Ebola hub (the random walk nowcast, the renewal model, the fine-tuned
 model and our group's epiforecasts models), the random walk nowcast, the
-fine-tuned model and zero-shot Chronos-2 on the random walk nowcast as
+fine-tuned model and zero-shot Chronos-3 on the random walk nowcast as
 complete counts."""
 
 HUB_METHODS: Final[dict[str, str]] = {

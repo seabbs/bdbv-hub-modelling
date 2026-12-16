@@ -16,7 +16,7 @@ horizon_table, `flowlib.progress`), so no run waits on another:
   out of development runs;
 - German relative WIS by checkpoint and level, on every horizon, the
   nowcasts and the forecasts, as `paperpipe.evidence.checkpoint_figure`
-  draws them, with zero-shot Chronos-2 on the reporting-triangle layout
+  draws them, with zero-shot Chronos-3 on the reporting-triangle layout
   and on complete data as reference lines;
 - with validation scores, each checkpoint's WIS on the run's validation
   simulations relative to zero-shot, by part of the horizons and level

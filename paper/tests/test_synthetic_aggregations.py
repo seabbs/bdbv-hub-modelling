@@ -362,7 +362,7 @@ def test_the_copula_fit_has_earlier_three_day_blocks(aggregation):
 
 
 class _Pipeline:
-    """Chronos-2's quantiles from each group's own values; counts rows."""
+    """Chronos-3's quantiles from each group's own values; counts rows."""
 
     quantiles = (0.1, 0.25, 0.5, 0.75, 0.9)
 

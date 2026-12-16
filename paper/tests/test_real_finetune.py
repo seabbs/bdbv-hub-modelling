@@ -1,4 +1,4 @@
-"""The SI comparison of Chronos-2 fine-tuned on real data with the model
+"""The SI comparison of Chronos-3 fine-tuned on real data with the model
 fine-tuned on simulations."""
 
 from pathlib import Path

@@ -329,7 +329,7 @@ if FLOW.round_releases():
             "--ledger {output.ledger} --out {output.releases}"
 
 
-# The paper's own release backtest of the walks and the Chronos-2 models,
+# The paper's own release backtest of the walks and the Chronos-3 models,
 # the fine-tuned ones loading the reported checkpoint as in the other
 # studies (`foundation` too, not the fit store's) and `foundation_real`
 # the real-data run's.
@@ -978,7 +978,7 @@ rule pairing_ebola:
         "--out-rho {output.rho} --out {output.summary} {params.before}"
 
 
-# Chronos-2's Ebola trajectories scored as drawn (its Gaussian copula),
+# Chronos-3's Ebola trajectories scored as drawn (its Gaussian copula),
 # with each cell's draws independent and comonotone, by level
 # (`paperpipe.coupling`), a development run's on the rounds before the
 # first prospective one.

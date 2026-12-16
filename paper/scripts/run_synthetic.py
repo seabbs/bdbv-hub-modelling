@@ -50,7 +50,7 @@ from paperdata.synthetic_runner import (
 
 
 def _cpu(threads: int) -> None:
-    """Run Chronos-2 on the CPU, with `threads` threads."""
+    """Run Chronos-3 on the CPU, with `threads` threads."""
     import torch
 
     def no_mps() -> bool:

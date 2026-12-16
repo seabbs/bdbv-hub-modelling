@@ -405,7 +405,7 @@ def test_the_paper_runs_its_ebola_models_at_its_own_draws(
     # backtest`; the stored fits keep `[forecast] n_samples`.
     assert f"--samples {CONFIG['ebola']['n_samples']}" in log
     assert CONFIG["ebola"]["n_samples"] == 100
-    # The zero-shot Chronos-2 models run there too, and a fine-tuned one
+    # The zero-shot Chronos-3 models run there too, and a fine-tuned one
     # loads the final checkpoint, as in the other studies.
     draws = [ln for ln in log.splitlines() if "ebola_backtest.py" in ln]
     assert draws
@@ -662,21 +662,13 @@ def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
     the German development half, as the workflow leaves them."""
     runs = tmp / "runs"
     segments = {}
-    for run, n, layout in (
-        ("finetuned", 8000, None),
-        ("nobiases", 6400, None),
-        ("withinplace", 8000, None),
-        ("parentchild", 4800, None),
-        ("nodelays", 3200, "complete"),
-    ):
+    for run, n in (("finetuned", 8000), ("nobiases", 6400)):
         segment = runs / run / "train" / f"n{n}"
         (segment / "finetuned-ckpt").mkdir(parents=True)
         (segment / "finetuned-ckpt" / "adapter_model.safetensors").write_text(
             ""
         )
-        settings = {"hash": f"{run}123456"} | (
-            {"layout": layout} if layout else {}
-        )
+        settings = {"hash": f"{run}123456"}
         (segment / "settings.json").write_text(json.dumps(settings))
         (segment / "published.json").write_text("{}")
         (runs / run / "train" / "selected.json").write_text(
@@ -697,12 +689,7 @@ def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
     return runs, segments
 
 
-ABLATION_LAYOUTS = {
-    "nobiases": "foundation",
-    "withinplace": "foundation",
-    "parentchild": "foundation",
-    "nodelays": "foundation_complete",
-}
+ABLATION_LAYOUTS = {"nobiases": "foundation"}
 TEST_RULES = ("synthetic_ablation", "germany_ablation", "ebola_ablation")
 DEV_RULES = ("germany_ablation_development", "ebola_ablation_development")
 
@@ -757,10 +744,10 @@ def _jobs(log: list[str], rule: str) -> int:
     return sum(f"rule {rule}:" in ln for ln in log)
 
 
-def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
+def test_the_paper_scores_the_ablation_as_the_fine_tuned_model(
     tmp_path: Path,
 ) -> None:
-    # Each ablation run's reported checkpoint forecasts the held-out
+    # The ablation run's reported checkpoint forecasts the held-out
     # simulations, the German test period and every Ebola round, as the
     # fine-tuned model does: the same runner, seeds, draws and caches,
     # with only its own model and checkpoint.
@@ -769,9 +756,9 @@ def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
     assert paper.returncode == 0, paper.stderr
     log = (paper.stdout + paper.stderr).splitlines()
     for rule in TEST_RULES:
-        assert _jobs(log, rule) == 4, rule
+        assert _jobs(log, rule) == 1, rule
     # The German development half too, from the workflow's units.
-    assert _jobs(log, "germany_ablation_development") == 4
+    assert _jobs(log, "germany_ablation_development") == 1
     assert _jobs(log, "ebola_ablation_development") == 0
     heldout = " ".join(str(s) for s in CONFIG["heldout"]["synthetic_seeds"])
     for name, model in ABLATION_LAYOUTS.items():
@@ -800,10 +787,10 @@ def test_the_paper_scores_each_ablation_as_the_fine_tuned_model(
             ), (study, name)
 
 
-def test_a_development_build_scores_ablations_on_development_data_only(
+def test_a_development_build_scores_the_ablation_on_development_data_only(
     tmp_path: Path,
 ) -> None:
-    # A development build forecasts each ablation on the German
+    # A development build forecasts the ablation on the German
     # development half and the Ebola rounds before the first prospective
     # one, and plans no job on test data: not the synthetic test round,
     # the German test period or the prospective Ebola rounds.
@@ -814,7 +801,7 @@ def test_a_development_build_scores_ablations_on_development_data_only(
     for rule in TEST_RULES:
         assert _jobs(log, rule) == 0, rule
     for rule in DEV_RULES:
-        assert _jobs(log, rule) == 4, rule
+        assert _jobs(log, rule) == 1, rule
     assert "/paper/ablations/" not in dev.stdout + dev.stderr
     heldout = {str(s) for s in CONFIG["heldout"]["synthetic_seeds"]}
     for name, model in ABLATION_LAYOUTS.items():
@@ -854,5 +841,5 @@ def test_a_development_build_waits_on_an_unselected_ablation(
     assert dev.returncode == 0, dev.stderr
     log = (dev.stdout + dev.stderr).splitlines()
     for rule in DEV_RULES:
-        assert _jobs(log, rule) == 3, rule
+        assert _jobs(log, rule) == 0, rule
     assert "--ablation nobiases:" not in dev.stdout + dev.stderr

@@ -30,7 +30,6 @@ One SI section per paper section.
 ### Foundation model
 
 - We describe how Chronos-3 works, with a schematic, and where we depart from how it is run by default.
-- Chronos-2 shares its design, apart from the points below.
 - Key references: [@chronos3; @Ansari2025].
 
 #### Group attention
@@ -41,92 +40,73 @@ One SI section per paper section.
 $$
 a_{ij} = \operatorname{softmax}_j\!\left(\lambda_i \, (R_i \bar q_i)^\top (R_j \bar k_j) + M_{ij}\right),
 $$
-where $\bar q_i$ and $\bar k_j$ are the normalised query and key vectors of one head in one layer, $M_{ij}$ is the group mask, $0$ when rows $i$ and $j$ are in the same block and $-\infty$ otherwise, $\lambda_i$ grows with the logarithm of the number of series the query sees, and $R_i$ turns half the dimensions of each vector by angles computed from row $i$'s history [@chronos_forecasting].
+where $\bar q_i$ and $\bar k_j$ are the normalised query and key vectors of one head in one layer, $M_{ij}$ is the group mask, $\lambda_i$ grows with the logarithm of the number of observed series in the query's group, and $R_i$ turns half the dimensions of each vector by angles computed from row $i$'s history [@chronos_forecasting].
+- In upstream Chronos-3, $M_{ij}$ is $0$ when rows $i$ and $j$ are in the same group and row $j$ is observed at that step, and $-\infty$ otherwise.
 - The score then depends on how the angles of two rows differ, so rows with different histories can be told apart, but the rows have no fixed order.
-- Neither Chronos-3 nor Chronos-2 divides the scores by the square root of the key dimension.
-- Chronos-2 has no $\lambda_i$, no normalisation of queries and keys, and no $R_i$, so its group attention cannot tell rows apart except by their values [@Ansari2025].
+- Chronos-3 does not divide the scores by the square root of the key dimension.
 
-Chronos-3 gives 103 quantiles from 0.1% to 99.9% and Chronos-2 21 from 1% to 99%, and neither has 2.5% or 97.5% quantiles.
-Chronos-2 divides a flat context by a scale of $10^{-5}$, and we apply no floor to that scale at inference.
+Chronos-3 gives 103 quantiles from 0.1% to 99.9%, with no 2.5% or 97.5% quantiles.
 
 #### Running Chronos-3
 
 - We run Chronos-3 as chronos-forecasting 3.0.0 runs it by default where our blocks allow, with the package's quantile levels, precision and handling of context and prediction lengths [@chronos_forecasting].
   - Each series is averaged with the negated forecast of the negated series (symmetric averaging).
-  - Histories up to 1,024 steps are upsampled four times before the model reads them.
   - Quantiles are clipped at zero, and those of integer-valued series are rounded.
   - A series with no observed history takes zero as its history.
-- We depart from the defaults in five ways, each forced by our blocks.
-  - Group attention is restricted to each block's series by its group, where the package's default puts every series of a call in one group, as we forecast many blocks in one pass.
-  - The attention biases are added to the group attention scores (*Attention biases*).
-  - We fine-tune it with LoRA, as chronos-forecasting has no fine-tuning for Chronos-3 (*Fine-tuning*).
-  - The group mask is computed in chunks of series and, in training, each layer is recomputed in the backward pass, so large blocks fit in memory with the same outputs (*Fitting in GPU memory*).
+- We depart from the defaults in five ways.
+  - Each block is one group, with the lag series as known future covariates of their place's count series (Methods, *Model inputs*).
+    Every series of a block reads every other, as under the package's cross-learning, and blocks packed into one training step or forecast pass do not read each other.
+  - Learned biases are added to the group mask within a place and between a place and its parent or children (*Attention biases*).
+  - We fine-tune it with LoRA in our own trainer, as Chronos-3 ships no fine-tuning (*Fine-tuning*).
+  - The fine-tuned models do not upsample histories, in training or forecasting.
+    Zero-shot Chronos-3 upsamples histories of up to 1,024 steps four times before the model reads them, as the package does by default.
   - Its quantiles are interpolated to our levels and sampled with our copula (*Correlated trajectories*).
-- The aggregation head, which forecasts each series' total, maximum and minimum over the horizon, and the text input are not used and are not trained.
+- The aggregation head, which forecasts a series' total, maximum or minimum over a window of forecast steps, gives our weekly and 7-day totals and is not trained (*Weekly and 7-day totals*).
+- The text input is not used.
 
 ### Model inputs
 
 #### Attention biases
 
-Group attention has no notion of which series is which beyond their histories, so on its own it can link a lag series to its place's counts only by matching their values and history.
+The block is one group, so every series reads every other, and nothing tells the model which series belong to one place or which places contain which.
 
-- We add four learned biases to Chronos-2's group-attention scores (@tbl-attention-biases).
-- They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model [@Yang2022].
-- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$, both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
+- Each row $i$ belongs to a place $P(i)$, and each place $p$ has a parent $\pi(p)$ in the block, or none.
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
+- In layer $l$, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
+$$
+M^{(l)}_{ij} = \begin{cases}
+b^{(l)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
+b^{(l)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
+b^{(l)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
+0 & \text{otherwise,}
+\end{cases}
+$$
+and $-\infty$ where row $j$ is not observed or belongs to another block packed into the same training step or forecast pass.
+- $b^{(l)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
+- $b^{(l)}_\text{delays}$, $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
+- They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
+- $\lambda_i$ is upstream's, from the number of observed series in the block.
+- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
 - The biases follow Moirai's any-variate attention bias [@Woo2024], and the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
-- In Moirai's ablation, additive learned variate embeddings gave a normalised MAE of 0.904 on the Monash benchmark, against 0.655 with the attention bias [@Woo2024].
+- The ablation without the biases has none of them, so it is upstream's mask over the block.
 
-::: {#tbl-attention-biases}
-| Relation | Pairs of series | Parameters |
-|---|---|---|
-| Delays | A place's daily count or a lag attending to another of its place's daily count and lags | One scalar per layer and head, starting at zero |
-| Aggregate-of | A place's aggregate row attending to its place's daily count or a lag; not the reverse | One scalar per layer and head, starting at zero |
-| Up | A child place's series attending to its parent's series | One scalar per layer and head, starting at zero |
-| Down | A parent place's series attending to its children's series | One scalar per layer and head, starting at zero |
-
-The learned biases added to the group-attention scores.
-:::
-
-
-- Each row $i$ belongs to a place $P(i)$, and each place $p$ has a parent $\pi(p)$ in the block, or none.
-- $A$ is the set of aggregate rows, each place's target rows after its daily count row (Mixed-frequency blocks).
-- We add a learned bias for each relation $r$ to the scores:
-$$
-a_{ij} = \operatorname{softmax}_j\!\left(q_i^\top k_j + M_{ij} + \sum_{r} b_r^{(l,h)}\,\mathbb{1}\!\left[(i,j) \in R_r\right]\right),
-$$
-with one scalar $b_r^{(l,h)}$ per relation $r$, layer $l$ and head $h$, and $b_r^{(l,h)} = 0$ at the start.
-- The relations are the pairs of rows in @tbl-attention-biases:
-$$
-\begin{aligned}
-R_\text{delays} &= \{(i, j) : i \neq j,\ i \notin A,\ j \notin A,\ P(i) = P(j)\},\\
-R_\text{agg-of} &= \{(i, j) : i \in A,\ j \notin A,\ P(i) = P(j)\},\\
-R_\text{up} &= \{(i, j) : P(j) = \pi(P(i))\},\\
-R_\text{down} &= \{(i, j) : P(i) = \pi(P(j))\}.
-\end{aligned}
-$$
-- A pair in no relation gets no bias, as in Moirai's any-variate attention [@Woo2024] and TableFormer's relation biases [@Yang2022].
-- A place's daily count and its lags are one daily series at different stages of reporting, with the same length, so $R_\text{delays}$ covers every pair of them either way round.
-- $R_\text{agg-of}$ is directed because over the nowcast an aggregate row and its place's daily count have no values, and what has been reported so far is in the lag series.
-- A daily count or lag series reading its place's aggregate row is in no relation, so it gets no bias.
-
-#### Mixed-frequency blocks
+#### Weekly and 7-day totals
 
 - One fine-tuned model forecasts daily, 3-day and weekly data.
-- A training block is daily, 3-day or weekly, or daily with one aggregate row per place (@tbl-block-layouts).
-- A place's aggregate row holds its 3-day or weekly totals,
+- A training block is daily, 3-day or weekly (@tbl-block-layouts).
+- Weekly blocks hold weekly counts with weekly lag series, and 3-day blocks 3-day counts with 3-day lag series.
+- A block holds no series of totals.
+- A total over $k$ days ending on day $t$ is
 $$
-y^{(k)}_{p,t} = \begin{cases} \sum_{s=t-k+1}^{t} y_{p,s} & \text{if day } t \text{ ends a period of } k \text{ days},\\ \text{missing} & \text{otherwise,} \end{cases}
+y^{(k)}_{p,t} = \sum_{s=t-k+1}^{t} y_{p,s},
 $$
-where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly or $k = 3$ for 3-day totals.
-- The aggregate row has no lag series of its own.
-- It belongs to its place and reads its place's daily count and lag series through the aggregate-of relation.
-- The loss counts the aggregate row only on period-end days, where $m_{n,t} = 1$, and its missing days have $m_{n,t} = 0$.
-- Each block's periods end on a day drawn at random, so its totals can end on any weekday.
-- Other daily blocks instead have a row per place with its rolling 7-day or 3-day sum.
-- The rolling row has a value on every day and the loss counts it on every day, as the German target's 7-day sums are.
+where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly totals and 7-day sums.
+- Its days up to the last complete date are taken from the context, and the aggregation head forecasts the total of the rest.
+- The head forecasts every window of a block in the same forward pass, and the daily forecasts are unchanged.
+- The head is used as released.
+  An option trains it with upstream's aggregate loss, which we do not use in the reported runs.
 
 #### Lag count
 
@@ -371,11 +351,10 @@ $$
 W' = W + \frac{\alpha}{r} B A,
 $$
 where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{out} \times r}$ are trained and $W$ is frozen [@Hu2021].
-- We use rank $r = 8$ and $\alpha = 16$.
-- These are the defaults of Chronos-2's fine-tuning (`Chronos2Pipeline.fit`) and of AutoGluon [@chronos_forecasting; @autogluon], and we use them for Chronos-3 too.
-- We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in Chronos-3 base, 4 in tiny, 6 in mini and 12 in Chronos-2, and to the output layer.
-- In Chronos-3 the aggregation head and the text input stay frozen.
-- Chronos-3's released configuration has no dropout, where Chronos-2's has a rate of 0.1, so Chronos-3 fine-tunes without dropout, as released [@chronos3].
+- We chose rank $r = 8$ and $\alpha = 16$.
+- We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in base, 4 in tiny and 6 in mini, and to the output layer.
+- The aggregation head and the text input stay frozen.
+- Chronos-3's released configuration has no dropout, so it fine-tunes without dropout, as released [@chronos3].
 - $B$ starts at zero, so $W' = W$ at the start.
 
 #### Loss
@@ -391,8 +370,8 @@ where $C_n(t, r)$ is row $n$'s count of reference date $t$ in release $r$ and $\
 - A step that sums several days, such as a weekly total or a 7-day sum, is the sum of its days in the release $r_t$ of its last day $t$.
 - Validation blocks take their targets in the same way, and the held-out simulations are scored against the same rule over their weekly releases (Methods, *Evaluation on held-out synthetic data*).
 - The real-data blocks take their study's $T$ (*Fine-tuning on real data*).
-- Chronos-3 and Chronos-2 scale each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
-- The model gives a quantile $\hat q_{n,t,k}$ at each of $K$ levels $\tau_k$: for Chronos-3 the 103 levels $\{0.001, 0.005, 0.01, 0.02, \dots, 0.98, 0.99, 0.995, 0.999\}$, and for Chronos-2 the 21 levels $\{0.01, 0.05, 0.10, \dots, 0.95, 0.99\}$.
+- Chronos-3 scales each row by the mean $\mu_n$ and standard deviation $\sigma_n$ of its context, then applies $\operatorname{arcsinh}$, so a target $y_{n,t}$ becomes $\tilde y_{n,t} = \operatorname{arcsinh}\!\left((y_{n,t} - \mu_n)/\sigma_n\right)$.
+- The model gives a quantile $\hat q_{n,t,k}$ at each of $K$ levels $\tau_k$, the 103 levels $\{0.001, 0.005, 0.01, 0.02, \dots, 0.98, 0.99, 0.995, 0.999\}$.
 - The loss is the quantile (pinball) loss [@Koenker1978], averaged over the $H$ steps and the $N$ rows of a batch and summed over levels:
 $$
 L = \frac{1}{N} \sum_{n=1}^{N} \frac{1}{H} \sum_{t=1}^{H} m_{n,t} \sum_{k=1}^{K} 2 \left| \left(\tilde y_{n,t} - \hat q_{n,t,k}\right) \left(\mathbb{1}\!\left[\tilde y_{n,t} \le \hat q_{n,t,k}\right] - \tau_k\right) \right|,
@@ -407,11 +386,11 @@ where $m_{n,t}$ is 1 for a target step to forecast and 0 for a missing target, a
 $$
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
 $$
-where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablations' runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
-- $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
+where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablation's runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
+- $\eta_0 = 10^{-5}$ for the LoRA adapter and $\eta_0 = 10^{-3}$ for the attention biases, at a batch of 256 series.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
-- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
-- Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
+- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA weights and the attention biases, their gradients and the loss stay in fp32.
+- Neither has weight decay or warmup, and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
@@ -443,13 +422,9 @@ We train on {{< meta results.training.simulations >}} simulations drawn from the
 ::: {#tbl-block-layouts}
 | Layout | Share of blocks |
 |---|---|
-| Daily | 25% |
-| Weekly | 25% |
-| 3-day | 15% |
-| Daily with a weekly row per place | 12.5% |
-| Daily with a rolling 7-day row per place | 12.5% |
-| Daily with a 3-day row per place | 5% |
-| Daily with a rolling 3-day row per place | 5% |
+| Daily | 38.5% |
+| Weekly | 38.5% |
+| 3-day | 23% |
 
 The layouts of the training blocks and their shares.
 :::
@@ -492,7 +467,7 @@ Blocks share a step only while together they hold at most 256 series, so a block
 
 We fine-tune and forecast only with blocks that fit in the memory of our available GPUs, and make several approximations to do so.
 
-- A block holds at most {{< meta results.recipe.block_limit >}} series in the reported Chronos-2 runs and @placeholder in the Chronos-3 base run, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
+- A block holds at most {{< meta results.recipe.block_limit >}} series in the reported runs, the most the training GPU fits with every block's activations recomputed, from its memory less a margin and up to a fixed cap.
 - A system with more series is cut into views that each fit, by aggregating a level of places, dropping the age split or taking a subtree (Training blocks).
 - In 40% of such systems the views are instead those the Ebola forecast uses: one joint view of the country, every region or place and the leaves with the most cases reported in the 28 days to the cut-off, then each region or place with its leaves.
 - In 5% of the systems with regions or places above their leaves that fit, the block is laid out as the Ebola forecast is too: one joint view of the country, every region or place and the leaves the forecasts take as active, then each region or place with all its leaves.
@@ -500,9 +475,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 - Each view keeps the whole block's releases, steps and lag count.
 - The limit applies to training only, and a forecast holds every series of its block in one pass, which can exceed it (Ebola forecast layout).
 - A training block has at most 364 steps of context, while forecasts use all available data.
-- A step with more series than the training GPU holds without recomputation recomputes its group attention layers in the backward pass rather than storing their activations, and a step that would not otherwise fit the GPU recomputes every layer.
-  This changes memory and speed but not the trained model.
-- Group attention builds its mask and series bias for each pair of series as it uses them, rather than holding them for every pair, so its memory grows linearly rather than quadratically with a block's series.
+- A step with more series than the training GPU holds without recomputation recomputes each layer in the backward pass rather than storing its activations.
   This changes memory and speed but not the trained model.
 - A forecast too large for the GPU in one pass runs each layer's steps within a series a chunk of series at a time, which changes memory and speed but not the forecasts.
 - The block limit, the series a step holds without recomputation and the series a forecast pass packs all follow one model of GPU memory per series and time step, fitted to measured peaks.
@@ -519,10 +492,6 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
 
 A local dashboard, part of the fine-tuning workflow, was used to review training as it ran (@fig-dashboard).
 It showed the training and validation loss by source, each checkpoint's scores against `randomwalknowcast` with the zero-shot and complete-only references, and the German nowcasts by checkpoint.
-At each checkpoint we also check the 7-day forecasts on up to 100 validation blocks with a 7-day row per place.
-We compare the median of the 7-day row with the 7-day sums of the same block's daily medians, and give the share of those sums inside the row's 90% interval.
-We compare the roughness of the 7-day median, the mean absolute second difference of its log, with the truth's, so a ratio of 1 is as smooth as the truth.
-The dashboard shows these in its checkpoint tables.
 Reviewing it led to the complete-only reference in the German panels of each run's progress figure (@fig-progress-finetuned).
 The dashboard was built with the help of a large language model.
 
@@ -530,17 +499,17 @@ The dashboard was built with the help of a large language model.
 
 #### Fine-tuning on real data
 
-To compare training on simulations with training on real data, we also fine-tuned Chronos-2 on real data alone (`foundation_real`).
+To compare training on simulations with training on real data, we also fine-tuned Chronos-3 base on real data alone (`foundation_real`).
 It was trained on the German, BDBV and Sierra Leone data together.
 The German part used the data as available on 2022-02-09, the last day of the German development period, and nothing later.
 German blocks were cut at every nowcast date whose truth, four weeks ahead, was at least 40 days old by then, from the first reference date in the data to 2021-12-03.
 Each day's target was its count as reported 40 days later, the German truth delay.
 The last 7 of these dates, 2021-11-27 to 2021-12-03, were the validation set, and the earlier dates, to 2021-11-26, were for training.
 Training targets on any day a validation target covers, with the 6 days before each 7-day sum, were masked out of the loss, so no validation target was trained on.
-Each date was laid out as two blocks, Germany with its states and Germany with its age groups, from the daily releases with each place's 7-day row, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
+Each date was laid out as two blocks, Germany with its states and Germany with its age groups, from the daily releases, at lags 0 to $D = 40$ days, with $D$ scaled by a factor drawn from Normal(1, 0.05) in 10% of blocks as in the simulated blocks.
 The hub file's changes after 80 days hold revisions made up to August 2022, so they were left out.
 The BDBV part used every public release up to 2026-11-08 (cut-off 2026-11-05).
-Each release was laid out exactly as the Ebola forecasts are, with daily counts, daily lag series and a series of 7-day rolling sums for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province, each cut into views over the block limit as a training block is.
+Each release was laid out exactly as the Ebola forecasts are, with daily counts and daily lag series for each place, at lags 0 to $D = 42$ days with the same scaling, as the joint block of the country, its provinces and the active zones, and one block per province, each cut into views over the block limit as a training block is.
 Each step's target was its count in the first release at least 35 days after it, the BDBV truth delay, and steps after 2026-10-01 were left out.
 The Sierra Leone part used the line list of 8,358 confirmed Ebola virus disease cases from May 2014 to September 2015 collated by @Fang2016 and previously used to estimate delay distributions [@Park2024].
 A copy of the line list is included in the repository with its licence and citation [@abbott_bdbv_hub_modelling_2026].
@@ -552,7 +521,7 @@ Each block's layout was drawn at the grid's shares from those its cadence takes,
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
-Training followed Chronos-2's recipe as the simulation fine-tune does, from base Chronos-2, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
 ### Baselines
 
@@ -896,9 +865,9 @@ Relative WIS compares each model with the baseline on the forecasts both made, w
 ### Ebola forecast layout
 
 - Each nowcast date's places are the country, its 26 provinces and their 519 health zones (Methods, *Case study 2*).
-- Each place has a count row, a 7-day row and 43 lag series (lags 0 to 42 days), 45 series in all.
+- Each place has a count row and 43 lag series (lags 0 to 42 days), 44 series in all, and its weekly totals come from the aggregation head.
 - The fine-tuned model makes the active and by-province forecasts given in the main text, with no block limit, so neither is cut into views.
-- On the release of 22 November 2026 the joint block held the country, the provinces and 27 active zones, 2,430 series, and the largest province block 37 places, 1,665 series.
+- On the release of 22 November 2026 the joint block held the country, the provinces and 27 active zones, 2,376 series, and the largest province block 37 places, 1,628 series.
 - The threshold and both windows are set in the workflow configuration.
 - We report for each round the number of active zones, the block sizes, their memory and their run times.
 
@@ -948,15 +917,14 @@ We score the country and each province by the CRPS and 90% coverage, and each le
 
 @tbl-tuned-choices lists each choice we tuned and the data it was set on.
 The copula weight and prior of the walk baselines were set on the Ebola retrospective rounds.
-The window of Chronos-2's copula fit was set on the development data of all three studies, and Chronos-3 uses the same window.
+The window of the foundation models' copula fit was set on the development data of all three studies.
 
 ::: {#tbl-tuned-choices}
 | Choice | Value | Set on |
 |---|---|---|
-| Floor on Chronos-2's scale at inference | None, Chronos-2's default | Held-out simulations |
 | Copula shrinkage weight $w$ | 10, the weakest of 0, 10, 30 and 100, which scored within 1% of one another | Ebola retrospective rounds |
 | Copula prior $\rho_0$ | 0.1, the lowest energy score of 0 to 0.9, all within 0.7%; the error window (4 to 16 weeks) and cap (0.9 to 0.99) scored the same | Ebola retrospective rounds |
-| Window of Chronos-2's copula fit | 56 days, of 14, 28 and 56; neither shorter window scored more than 1.5% better beyond sampling noise | German development period, Ebola retrospective rounds and simulations outside the test round |
+| Window of the foundation models' copula fit | 56 days, of 14, 28 and 56; neither shorter window scored more than 1.5% better beyond sampling noise | German development period, Ebola retrospective rounds and simulations outside the test round |
 | Realism checks of the simulation grid | Grid ranges | German development period and published ranges for other diseases |
 
 Choices tuned on development data, with their values and the data they were set on.
@@ -965,7 +933,7 @@ Choices tuned on development data, with their values and the data they were set 
 ### Implementation
 
 - We used Python, PyTorch, chronos-forecasting 3.0.0, PEFT for LoRA, PyRenew and numpyro for simulation, and scoringrules for scoring, checked against scoringutils.
-- The workflow fine-tunes Chronos-3 base on one NVIDIA A40 (48 GB) of the LSHTM high-performance computing cluster, and Chronos-2 and Chronos-3 tiny and mini on one NVIDIA RTX 2070 (8 GB) (*Model size*).
+- The workflow fine-tunes Chronos-3 base on one NVIDIA A40 (48 GB) of the LSHTM high-performance computing cluster, and Chronos-3 tiny and mini on one NVIDIA RTX 2070 (8 GB) (*Model size*).
 - A Snakemake workflow runs the evaluation from the raw data to every figure and table.
 
 ## Results
@@ -1075,8 +1043,8 @@ Held-out synthetic data, our models on the test simulations, as @fig-synthetic-s
 ::: {#fig-synthetic-si-variants}
 ![](build/figures/si/synthetic-si-variants.png)
 
-Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the fine-tuned model, and zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts.
-The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the fine-tuned model, and zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts.
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-scores}
@@ -1175,8 +1143,8 @@ German nowcast hub, our models on the test period, as @fig-germany-si-results-de
 ::: {#fig-germany-si-variants}
 ![](build/figures/si/germany-si-variants.png)
 
-German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on the test period only.
-The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on the test period only.
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-development}
@@ -1307,8 +1275,8 @@ One row per model, ranked by (A) within the real-time rows, the hub's teams and 
 ::: {#fig-ebola-si-variants}
 ![](build/figures/si/ebola-si-variants.png)
 
-Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median as complete counts, and Chronos-2 fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
-The attention-bias ablations and the model without delay information are compared by checkpoint (@fig-compare-nobiases; @fig-compare-nodelays). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-scores}
@@ -1401,42 +1369,41 @@ Ebola forecasting hub scores by target and level, with WIS, coverage and the num
 
 ### Checkpoint curve
 
-- We compare the checkpoints of fine-tuned Chronos-2's run (`finetuned`), fine-tuned on {{< meta results.training.checkpoints >}} simulations.
-- TODO: add the checkpoints of the Chronos-3 base run (`chronos3base`) once it is trained.
+- We compare the checkpoints of the fine-tuned model's run (`finetuned`), fine-tuned on {{< meta results.training.checkpoints >}} simulations.
 - They share the grid, the data order and the recipe, as checkpoints of one run.
 - @fig-progress-finetuned gives its progress over the checkpoints, in the panels every run's progress figure has.
 - Its loss panel gives the trainer's training loss and the validation loss by source and by level, and marks the reported checkpoint, the one with the lowest validation loss.
-- Its German panels give development-period relative scores at each checkpoint on every horizon, the nowcasts and the forecasts, with zero-shot Chronos-2 on the reporting-triangle layout and on complete data as reference lines.
-- Its 7-day panel gives the 7-day check, and in a paper run its BDBV panel gives the BDBV check, at each checkpoint.
-- Its last row gives each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-2, scored as the case studies are, on every horizon, the nowcasts and the forecasts to 4 weeks, by level.
+- Its German panels give development-period relative scores at each checkpoint on every horizon, the nowcasts and the forecasts, with zero-shot Chronos-3 base on the reporting-triangle layout and on complete data as reference lines.
+- In a paper run its BDBV panel gives the BDBV check at each checkpoint.
+- Its last row gives each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-3 base, scored as the case studies are, on every horizon, the nowcasts and the forecasts to 4 weeks, by level.
 - These validation scores are for reporting only and do not choose the checkpoint.
-- @tbl-checkpoints gives the headline scores of each checkpoint, and @tbl-live-summary the newest scored checkpoint against zero-shot Chronos-2.
+- @tbl-checkpoints gives the headline scores of each checkpoint, and @tbl-live-summary the newest scored checkpoint against zero-shot Chronos-3 base.
 - A later checkpoint has also trained for more steps.
 - The learning rate falls linearly to zero over the {{< meta results.training.simulations >}} simulations, so the earlier checkpoints are taken at {{< meta results.training.first_rate >}} ({{< meta results.training.first >}}) to {{< meta results.training.penultimate_rate >}} ({{< meta results.training.penultimate >}}) of the starting rate, and only the {{< meta results.training.simulations >}} checkpoint is annealed, so the reported checkpoint may be an earlier, unannealed one.
 - The reported checkpoint, with the lowest validation loss, is the {{< meta results.training.reported >}} checkpoint, with validation loss {{< meta results.training.reported_loss >}}.
 
-![Progress of the fine-tuned model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. 7-day check: the 7-day row's median over the 7-day sums of the daily medians, the share of those sums inside the row's 90% interval, and the roughness of its median over the truth's, each with its target dashed. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-2 on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-2 by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
+![Progress of the fine-tuned model's run (`finetuned`) over its checkpoints. Loss: the trainer's training loss (a rolling mean of 50 logged steps), the validation loss by source at each evaluated step and by level (markers) at the start and at each checkpoint, against training step, with each checkpoint's simulations marked and the reported checkpoint drawn solid. BDBV check: relative CRPS against `randomwalknowcast` on the hub's releases, in a paper run only. German rows: WIS (on each model's own quantiles) relative to `randomwalknowcast` by level, on every horizon, the nowcasts (days 0 and before) and the forecasts (days after), with zero-shot Chronos-3 base on the reporting-triangle layout (dashed) and on complete data (dotted) and `randomwalknowcast` at 1. Each German panel gives n, the fewest matched cells of its points, and the forecast origins they come from. Validation WIS: each checkpoint's WIS on the weekly totals of the validation simulations relative to zero-shot Chronos-3 base by level, on every horizon, the nowcasts and the forecasts to 4 weeks. Panels without rows say so. {{< meta evidence.live.label >}} Development data only.](build/figures/si/progress-finetuned.png){#fig-progress-finetuned}
 
 ::: {#tbl-live-summary}
 {{< include build/tables/si/live-summary.md >}}
 
-Zero-shot Chronos-2 and the newest scored checkpoint of the fine-tuned model: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. @tbl-checkpoints gives every checkpoint. {{< meta evidence.live.label >}} Development data only.
+Zero-shot Chronos-3 base and the newest scored checkpoint of the fine-tuned model: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. @tbl-checkpoints gives every checkpoint. {{< meta evidence.live.label >}} Development data only.
 :::
 
 ::: {#tbl-checkpoints}
 {{< include build/tables/si/checkpoint-table.md >}}
 
-Zero-shot Chronos-2, then each checkpoint by the simulations it was fine-tuned on: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss. Blank cells are not yet scored. {{< meta evidence.live.label >}} Development data only.
+Zero-shot Chronos-3 base, then each checkpoint by the simulations it was fine-tuned on: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss. Blank cells are not yet scored. {{< meta evidence.live.label >}} Development data only.
 :::
 
 ### Daily nowcasts
 
 - We score our models' daily counts in both case studies directly from the daily rows, not summed.
 - The main text scores the hub targets, 7-day counts for Germany and weekly counts for BDBV.
-- Hub teams give no daily forecasts, so for Germany we compare daily counts with zero-shot Chronos-2 on the reporting-triangle layout.
-- For Germany, the daily zero-shot and fine-tuned models' block has each place's rolling 7-day sum row, so one call gives the daily counts and the hub's 7-day sums for every day.
-- We score the hub targets on the rolling rows and the daily counts on the daily rows, with no summing of daily draws.
-- The two outputs come from one call and are not forced to agree.
+- Hub teams give no daily forecasts, so for Germany we compare daily counts with zero-shot Chronos-3 base on the reporting-triangle layout.
+- For Germany, one forward pass gives the daily counts and, from the aggregation head, the hub's 7-day sums for every day (Methods, *Model inputs*).
+- We score the hub targets on the head's totals and the daily counts on the daily rows, with no summing of daily draws.
+- The two outputs come from one pass and are not forced to agree.
 - @fig-compare-daily shows both.
 - @fig-germany-si-results-daily gives the scores of @fig-germany-si-results-development for daily counts.
 
@@ -1450,7 +1417,7 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 
 ### Real-data fine-tune against synthetic
 
-- We fine-tune Chronos-2 on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016], and compare it with Chronos-2 fine-tuned on simulations.
+- We fine-tune Chronos-3 base on the German development period, the BDBV releases and the Sierra Leone Ebola line list [@Fang2016] (`realdata`), and compare it with the fine-tuned model (`finetuned`).
 - Its BDBV training data are every release up to {{< meta results.realdata_after >}}, so we score it only on Ebola rounds after that release.
 - It saw the German development period, so we score it on the test period only.
 - Both use the same recipe and the reporting-triangle layout.
@@ -1463,63 +1430,34 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 ::: {#tbl-real-finetune}
 {{< include build/tables/si/real-finetune.md >}}
 
-Chronos-2 zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
+Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
-### Attention bias setups
+### Attention biases against none
 
-- We compare four attention bias setups of fine-tuned Chronos-2: all four biases (fine-tuned Chronos-2), no biases, the within-place biases only (delays and aggregate-of), and the parent and child biases only.
-- All four runs share the grid, the data order, the LoRA recipe and the checkpoints.
-- @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of each run by checkpoint and level.
-- @fig-progress-nobiases, @fig-progress-withinplace and @fig-progress-parentchild give each other run's own progress, as @fig-progress-finetuned does for the fine-tuned model.
-- @tbl-slots-summary gives each run's scores at the most simulations every run has reached, which can differ from each run's reported checkpoint that the main text quotes.
-
-![Progress of the run without attention biases (`nobiases`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nobiases.png){#fig-progress-nobiases}
-
-![Progress of the run with the within-place biases only (`withinplace`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-withinplace.png){#fig-progress-withinplace}
-
-![Progress of the run with the parent and child biases only (`parentchild`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-parentchild.png){#fig-progress-parentchild}
-
-![Attention bias setups: the trainer's validation loss and German development-period relative scores, by checkpoint and level. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nobiases.png){#fig-compare-nobiases}
-
-::: {#tbl-slots-summary}
-{{< include build/tables/si/slots-summary.md >}}
-
-Zero-shot Chronos-2 and each attention bias setup at the most simulations every setup has reached: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. {{< meta evidence.live.label >}} Development data only.
-:::
-
-### Delays against no delays
-
-- We fine-tune Chronos-2 on complete counts only, with the attention biases and without delay information, and compare it with its reporting-triangle run.
+- We compare the fine-tuned model with the ablation without the attention biases (`nobiases`), which groups the block as Chronos-3 alone does (Methods, *Attention biases*).
 - Both runs share the grid, the data order, the recipe and the checkpoints.
-- @fig-compare-nodelays shows both runs by checkpoint.
-- @fig-progress-nodelays gives the no-delay run's own progress.
-- Without delay information the no-delay model has no counts after the last complete step, so its context ends there.
-- Its validation loss is on complete counts, so it is not like for like with the reporting-triangle run's, and we compare the two runs on German development scores.
-
-![Delays against no delays: validation loss by source and German development-period relative scores, by checkpoint. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nodelays.png){#fig-compare-nodelays}
-
-![Progress of the no-delay run (`nodelays`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nodelays.png){#fig-progress-nodelays}
-
-### Ablations against the fine-tuned model
-
-- The ablations are of Chronos-2, and the fine-tuned model in this section is fine-tuned Chronos-2.
-- We forecast each ablation run's reported checkpoint in the same way as the fine-tuned model: the no-delay run as the complete-count model and the others as the reporting-triangle model.
-- We scored each relative to the fine-tuned model on the forecasts both made.
-- During development we scored them on the German development period, from the same checkpoint scoring as the fine-tuned model, and on the retrospective Ebola rounds.
-- At the paper run we also scored them on the simulated test set, the German test period and the prospective Ebola rounds.
+- @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of both runs by checkpoint and level.
+- @fig-progress-nobiases gives the ablation's own progress, as @fig-progress-finetuned does for the fine-tuned model.
+- We forecast the ablation's reported checkpoint in the same way as the fine-tuned model, and scored it relative to the fine-tuned model on the forecasts both made.
+- During development we scored it on the German development period, from the same checkpoint scoring as the fine-tuned model, and on the retrospective Ebola rounds.
+- At the paper run we also scored it on the simulated test set, the German test period and the prospective Ebola rounds.
 - @tbl-synthetic-ablations and @tbl-germany-ablations give the scores on the simulations and the German hub.
+
+![Progress of the run without the attention biases (`nobiases`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nobiases.png){#fig-progress-nobiases}
+
+![Attention biases against none: the trainer's validation loss and German development-period relative scores, by checkpoint and level. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nobiases.png){#fig-compare-nobiases}
 
 ::: {#tbl-synthetic-ablations}
 {{< include build/tables/si/synthetic-ablations.md >}}
 
-Held-out synthetic data: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-germany-ablations}
 {{< include build/tables/si/germany-ablations.md >}}
 
-German nowcast hub: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+German nowcast hub: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 :::: {.content-visible when-meta="results.ebola.shown"}
@@ -1528,29 +1466,21 @@ German nowcast hub: each ablation's reported checkpoint against the fine-tuned m
 ::: {#tbl-ebola-ablations}
 {{< include build/tables/si/ebola-ablations.md >}}
 
-Ebola hub: each ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+Ebola hub: the ablation's reported checkpoint against the fine-tuned model, WIS relative to the fine-tuned model on the forecasts both made, by period where the study is split. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 ::::
-
-### Chronos-2
-
-- We fine-tuned Chronos-2 with the recipe, simulations and attention biases of Chronos-3 base, as the `finetuned` run, and forecast it in the same blocks.
-- Chronos-2 has 120 million parameters, 12 layers of width 768 and 21 quantile levels (*Foundation model*) [@Ansari2025].
-- Fine-tuned Chronos-2 was our Ebola hub submission from 5 December 2026 to @placeholder (Methods, *Case study 2*).
-- Relative to the random walk nowcast on the {{< meta results.synthetic.scope >}}, zero-shot Chronos-2 scored {{< meta results.synthetic.models.foundation_zeroshot >}} on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data, and fine-tuned Chronos-2 scored @placeholder, against @placeholder for fine-tuned Chronos-3 base.
-- On the German {{< meta results.germany.scope >}}, zero-shot Chronos-2 scored {{< meta results.germany.models.foundation_zeroshot >}} on the reporting triangle, and fine-tuned Chronos-2 scored @placeholder, against @placeholder for fine-tuned Chronos-3 base.
-- On the Ebola hub, fine-tuned Chronos-2 scored @placeholder retrospectively, against @placeholder for fine-tuned Chronos-3 base.
-- TODO: a table of zero-shot and fine-tuned Chronos-2 and Chronos-3 base by study and level, from the pipeline once `foundation_chronos2` and `foundation_zeroshot_chronos3_base` are scored.
 
 ### Model size
 
 - Chronos-3 comes in five sizes, of which we fine-tuned three: tiny, with 25 million parameters in 4 layers of width 384; mini, with 46 million in 6 layers of width 512; and base, with 473 million in 24 layers of width 1,024 [@chronos3].
 - Each trained as the base size did, on the same simulations and blocks, with the same LoRA rank, adapted layers, attention biases and learning rates, so they differ only in the pretrained model (Methods, *Fine-tuning*).
 - The workflow trains base on one NVIDIA A40 (48 GB) and tiny and mini on one NVIDIA RTX 2070 (8 GB).
-- We scored each size's reported checkpoint relative to fine-tuned Chronos-3 base on the forecasts both made, on the held-out simulations, the German hub and the Ebola hub, as for the ablations (*Ablations against the fine-tuned model*).
-- We recorded each run's training time, its peak GPU memory in training, and the time and peak memory of one forecast of the Ebola hub's largest release, its 27 blocks and 26,865 series, on each GPU and on CPU.
+- We scored each size's reported checkpoint relative to fine-tuned Chronos-3 base on the forecasts both made, on the held-out simulations, the German hub and the Ebola hub, as for the ablation (*Attention biases against none*).
+- We also scored each size zero-shot, on the reporting triangle, against zero-shot Chronos-3 base in the same way.
+- We recorded each run's training time, its peak GPU memory in training, and the time and peak memory of one forecast of the Ebola hub's largest release, its 27 blocks and 26,268 series, on each GPU and on CPU.
 - @tbl-model-size gives these.
-  Tiny scored @placeholder and mini @placeholder relative to base on the held-out simulations, and @placeholder and @placeholder on the German test period.
+  Fine-tuned, tiny scored @placeholder and mini @placeholder relative to base on the held-out simulations, and @placeholder and @placeholder on the German test period.
+  Zero-shot, tiny scored @placeholder and mini @placeholder relative to zero-shot base on the held-out simulations, and @placeholder and @placeholder on the German test period.
   Tiny trained in @placeholder and mini in @placeholder, against @placeholder for base, and forecast the Ebola release in @placeholder and @placeholder on CPU, against @placeholder for base on its GPU.
 - The smaller sizes [kept / lost] most of base's gain over zero-shot Chronos-3, at [X] of its training time, and run on a CPU or an 8 GB GPU.
 
@@ -1567,8 +1497,11 @@ Ebola hub: each ablation's reported checkpoint against the fine-tuned model, WIS
 | WIS relative to base, held-out simulations | @placeholder | @placeholder | 1 |
 | WIS relative to base, German test period | @placeholder | @placeholder | 1 |
 | WIS relative to base, Ebola hub | @placeholder | @placeholder | 1 |
+| Zero-shot WIS relative to zero-shot base, held-out simulations | @placeholder | @placeholder | 1 |
+| Zero-shot WIS relative to zero-shot base, German test period | @placeholder | @placeholder | 1 |
+| Zero-shot WIS relative to zero-shot base, Ebola hub | @placeholder | @placeholder | 1 |
 
-Fine-tuned Chronos-3 by size: parameters and layers [@chronos3], the GPU each trained on, its training time and peak memory, the time to forecast the Ebola hub's largest release, and WIS relative to fine-tuned Chronos-3 base on the forecasts both made.
+Chronos-3 by size: parameters and layers [@chronos3], the GPU each trained on, its training time and peak memory, the time to forecast the Ebola hub's largest release, and WIS of each size fine-tuned relative to fine-tuned Chronos-3 base and zero-shot relative to zero-shot Chronos-3 base, on the forecasts both made.
 TODO: build this table in the pipeline from the runs' timings and scores.
 :::
 
@@ -1603,5 +1536,103 @@ Ebola hub, by level: the fine-tuned model's trajectories with each cell's draws 
 
 Renewal model variants on the Ebola hub rounds: the WIS of each model relative to the other on the natural and log scales, on the forecasts both made, by level.
 :::
+
+## Chronos-2
+
+- We first developed and explored the method with Chronos-2 [@Ansari2025], and switched to Chronos-3 when it was released.
+- Our fine-tuned Ebola hub submissions were fine-tuned Chronos-2 from 5 December 2026 to @placeholder (Methods, *Case study 2*).
+- This section gives how we adapted Chronos-2 and the comparisons we made with it.
+
+### Chronos-2 model
+
+- Chronos-2 has 120 million parameters, 12 layers of width 768 and 21 quantile levels, from 1% to 99% [@Ansari2025].
+- It has no $\lambda_i$, no normalisation of queries and keys, and no $R_i$ (*Foundation model*), so its group attention cannot tell rows apart except by their values [@Ansari2025].
+- It divides a flat context by a scale of $10^{-5}$, and we applied no floor to that scale at inference.
+- Its group attention was restricted to each block's series, and the aggregation head and text input of Chronos-3 do not exist in it.
+- We fine-tuned it with LoRA of rank 8 and scale 16, the defaults of Chronos-2's fine-tuning (`Chronos2Pipeline.fit`) and of AutoGluon [@chronos_forecasting; @autogluon], in all 12 layers, with the released dropout of 0.1.
+- The LoRA adapter trained at $10^{-5}$, the rate Chronos-2's fine-tuning recommends for LoRA [@chronos_forecasting], and the biases at $10^{-3}$.
+
+### Chronos-2 attention biases
+
+Group attention has no notion of which series is which beyond their histories, so on its own it can link a lag series to its place's counts only by matching their values and history.
+
+- We added four learned biases to Chronos-2's group-attention scores (@tbl-chronos2-attention-biases).
+- They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model [@Yang2022].
+- In Moirai's ablation, additive learned variate embeddings gave a normalised MAE of 0.904 on the Monash benchmark, against 0.655 with the attention bias [@Woo2024].
+
+::: {#tbl-chronos2-attention-biases}
+| Relation | Pairs of series | Parameters |
+|---|---|---|
+| Delays | A place's daily count or a lag attending to another of its place's daily count and lags | One scalar per layer and head, starting at zero |
+| Aggregate-of | A place's aggregate row attending to its place's daily count or a lag; not the reverse | One scalar per layer and head, starting at zero |
+| Up | A child place's series attending to its parent's series | One scalar per layer and head, starting at zero |
+| Down | A parent place's series attending to its children's series | One scalar per layer and head, starting at zero |
+
+The learned biases added to Chronos-2's group-attention scores.
+:::
+
+- $A$ is the set of aggregate rows, each place's target rows after its daily count row (*Chronos-2 aggregate rows*).
+- We added a learned bias for each relation $r$ to the scores:
+$$
+a_{ij} = \operatorname{softmax}_j\!\left(q_i^\top k_j + M_{ij} + \sum_{r} b_r^{(l,h)}\,\mathbb{1}\!\left[(i,j) \in R_r\right]\right),
+$$
+with one scalar $b_r^{(l,h)}$ per relation $r$, layer $l$ and head $h$, and $b_r^{(l,h)} = 0$ at the start.
+- The relations are the pairs of rows in @tbl-chronos2-attention-biases:
+$$
+\begin{aligned}
+R_\text{delays} &= \{(i, j) : i \neq j,\ i \notin A,\ j \notin A,\ P(i) = P(j)\},\\
+R_\text{agg-of} &= \{(i, j) : i \in A,\ j \notin A,\ P(i) = P(j)\},\\
+R_\text{up} &= \{(i, j) : P(j) = \pi(P(i))\},\\
+R_\text{down} &= \{(i, j) : P(i) = \pi(P(j))\}.
+\end{aligned}
+$$
+- A pair in no relation gets no bias.
+- $R_\text{agg-of}$ is directed because over the nowcast an aggregate row and its place's daily count have no values, and what has been reported so far is in the lag series.
+- A daily count or lag series reading its place's aggregate row is in no relation, so it gets no bias.
+
+### Chronos-2 aggregate rows
+
+- Chronos-2 has no aggregation head, so weekly and 3-day totals were series of the block.
+- A training block was daily, 3-day or weekly, or daily with one aggregate row per place.
+- A place's aggregate row holds its 3-day or weekly totals,
+$$
+y^{(k)}_{p,t} = \begin{cases} \sum_{s=t-k+1}^{t} y_{p,s} & \text{if day } t \text{ ends a period of } k \text{ days},\\ \text{missing} & \text{otherwise,} \end{cases}
+$$
+where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly or $k = 3$ for 3-day totals.
+- The aggregate row has no lag series of its own.
+- It belongs to its place and reads its place's daily count and lag series through the aggregate-of relation.
+- The loss counts the aggregate row only on period-end days.
+- Each block's periods end on a day drawn at random, so its totals can end on any weekday.
+- Other daily blocks instead had a row per place with its rolling 7-day or 3-day sum, which the loss counts on every day, as the German target's 7-day sums are.
+
+### Chronos-2 fine-tuned model
+
+- The reported checkpoint of fine-tuned Chronos-2 is kept as the release `checkpoint-finetuned-chronos2` (settings hash 2ada33be90f4), with its validation scores.
+- Its quantile loss on the validation simulations fell from 0.554 at the start of fine-tuning to 0.242, 0.067 on the nowcasts and 0.174 on the forecasts.
+- Its 50% and 90% intervals covered 49.7% and 92.4% of the validation targets, 51.7% and 93.4% on the nowcasts and 47.5% and 91.2% on the forecasts.
+- Chronos-2's 21 quantile levels differ from Chronos-3's 103, so these losses are not comparable with Chronos-3's (*Loss*).
+
+### Chronos-2 attention bias setups
+
+- We compared four attention bias setups of fine-tuned Chronos-2: all four biases, no biases, the within-place biases only (delays and aggregate-of), and the parent and child biases only.
+- All four runs shared the grid, the data order, the LoRA recipe and the checkpoints.
+- With the within-place biases only the German development score changed by @placeholder, with the parent and child biases only by @placeholder, and with no biases by @placeholder, relative to all four.
+- TODO: no stored result holds these comparisons; fill from Chronos-2 checkpoint scores if they are recovered.
+
+### Chronos-2 delays against no delays
+
+- We fine-tuned Chronos-2 on complete counts only, with the attention biases and without delay information, and compared it with its reporting-triangle run.
+- Both runs shared the grid, the data order, the recipe and the checkpoints.
+- Without delay information the no-delay model has no counts after the last complete step, so its context ends there.
+- Its validation loss is on complete counts, so it is not like for like with the reporting-triangle run's, and we compared the two runs on German development scores.
+- Without delay information the German development score changed by @placeholder.
+- TODO: no stored result holds this comparison; fill from Chronos-2 checkpoint scores if they are recovered.
+
+### Chronos-2 against Chronos-3
+
+- Relative to the random walk nowcast on the {{< meta results.synthetic.scope >}}, zero-shot Chronos-2 scored @placeholder on the reporting triangle, and fine-tuned Chronos-2 @placeholder, against {{< meta results.synthetic.models.foundation >}} for fine-tuned Chronos-3 base.
+- On the German {{< meta results.germany.scope >}}, zero-shot Chronos-2 scored @placeholder on the reporting triangle, and fine-tuned Chronos-2 @placeholder, against {{< meta results.germany.models.foundation >}} for fine-tuned Chronos-3 base.
+- On the Ebola hub, fine-tuned Chronos-2 scored @placeholder as submitted, against @placeholder for fine-tuned Chronos-3 base retrospectively.
+- TODO: the Ebola submissions as submitted are stored in the hub; the other Chronos-2 scores are not stored.
 
 ## References {.unnumbered}
