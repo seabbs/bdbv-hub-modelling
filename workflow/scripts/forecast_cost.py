@@ -41,11 +41,12 @@ HORIZON = 42
 
 
 def emit(**row: Any) -> None:
+    """Print one measurement as a JSON line."""
     print(json.dumps(row), flush=True)
 
 
 def places_of(n: int) -> list[str]:
-    """A hierarchy of `n` places: a country, 5 provinces, the rest zones."""
+    """Return `n` places: a country, 5 provinces, the rest zones."""
     provinces = [f"CD-P{i}" for i in range(min(5, n - 1))]
     zones = [
         f"{provinces[i % len(provinces)]}-Z{i}"
@@ -55,7 +56,7 @@ def places_of(n: int) -> list[str]:
 
 
 def block(places: int, lags: int, days: int, seed: int) -> Any:
-    """A ragged block of the real layout with Poisson counts."""
+    """Return a ragged block of the real layout with Poisson counts."""
     from nowcastfoundation import forecaster as fc
 
     rng = np.random.default_rng(seed)
@@ -71,12 +72,14 @@ def block(places: int, lags: int, days: int, seed: int) -> Any:
 
 
 def rows_of(group: Any) -> int:
+    """Return the series of a forecast group."""
     return int(np.atleast_2d(group["target"]).shape[0]) + len(
         group.get("past_covariates", {})
     )
 
 
 def time_pass(pipeline: Any, groups: list[Any], label: str) -> None:
+    """Time one forecast pass of `groups` and its peak GPU memory."""
     import torch
 
     from nowcastfoundation.backends import runtime
@@ -142,6 +145,7 @@ def kernels(rows: int, tokens: int, heads: int, dim: int, dtype: Any) -> None:
 
 
 def validation(path: Path, device: str, size: str, n: int) -> None:
+    """Zero-shot validation loss scaled by row and by place."""
     from nowcastfoundation import group_attention, place_scale
     from nowcastfoundation.finetune import adapter
     from nowcastfoundation.finetune import chronos as ft
@@ -166,6 +170,7 @@ def validation(path: Path, device: str, size: str, n: int) -> None:
 
 
 def main() -> None:
+    """Run the measurements the arguments ask for."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--size", default="base")
