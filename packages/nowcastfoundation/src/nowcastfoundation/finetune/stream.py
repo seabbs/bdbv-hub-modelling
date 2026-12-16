@@ -2747,6 +2747,46 @@ def load_state(
     return state
 
 
+RECIPE_FIX: Final = (
+    "finetune.batch_size, and finetune.block_limit or BLOCK_LIMIT in "
+    "config/local.env"
+)
+"""The settings that fix a realised value by hand."""
+
+
+def check_recipe(
+    state: dict[str, Any] | None, recipe: dict[str, Any], where: Any
+) -> None:
+    """Refuse to resume a state saved with another realised recipe.
+
+    `recipe` is what this run's settings resolve to on its device (the
+    batch, the learning rates, the block limit, the precision); `auto`
+    resolves by the device's memory, so a run resumed on another card
+    may differ. A state saved without a recipe is not checked.
+
+    Raises
+    ------
+    ValueError
+        If any realised value differs from the state's.
+    """
+    saved = (state or {}).get("recipe")
+    if not saved:
+        return
+    differ = [
+        f"{k} {saved[k]}, not {recipe.get(k)}"
+        for k in sorted(saved)
+        if saved[k] != recipe.get(k)
+    ]
+    if differ:
+        raise ValueError(
+            f"{where} was trained with "
+            + "; ".join(differ)
+            + ": resume it where `auto` gives the same, or set "
+            + RECIPE_FIX
+            + " to the saved values"
+        )
+
+
 def code_commit() -> str:
     """Return the commit of the repository holding the trainer.
 
@@ -2835,8 +2875,12 @@ def build_parser() -> argparse.ArgumentParser:
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
     # Series a training step packs blocks up to (`plan_batches`).
+    # `auto` is what the GPU's memory holds (`ft.resolve_batch_size`);
+    # the learning rates scale with it (`ft.scaled_rate`).
     parser.add_argument(
-        "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
+        "--batch-size",
+        type=ft.batch_size_arg,
+        default=ft.workflow_finetune("batch_size"),
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -3140,6 +3184,16 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device)
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
+    # The batch and the rates it scales (`ft.scaled_rate`), as realised on
+    # this device; the settings and the state record them.
+    asked = args.batch_size
+    args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
+    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
+    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+    log(
+        f"batch {args.batch_size} series ({asked}), learning rate "
+        f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
+    )
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
@@ -3368,6 +3422,14 @@ def _main(root: Path | None = None) -> None:
     consumed = out / "consumed.txt"
     state_dir = out / "state"
     state = load_state(state_dir, model, optimiser, scaler)
+    recipe = {
+        "batch_size": args.batch_size,
+        "learning_rate": args.learning_rate,
+        "bias_lr": args.bias_lr,
+        "block_limit": ft.BLOCK_LIMIT,
+        "training_precision": precision,
+    }
+    check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
@@ -3463,6 +3525,7 @@ def _main(root: Path | None = None) -> None:
                 "trained": trained,
                 "chunk": chunk,
                 "start_loss": start_loss,
+                "recipe": recipe,
                 "history": history,
                 "seen": seen,
                 "timings": timings,

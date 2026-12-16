@@ -687,6 +687,57 @@ def resolve_block_limit(
     return cap if total is None else auto_block_limit(total, cap)
 
 
+REFERENCE_BATCH: Final = 256
+"""Series a step packs blocks up to on the smallest training GPU (8 GB):
+the batch the base learning rates are set for (`scaled_rate`)."""
+
+BATCH_STEP: Final = 256
+"""An `auto` batch is a whole number of these series."""
+
+
+def auto_batch_size(total: int | None) -> int:
+    """Return the series a step packs blocks up to on a GPU of `total` bytes.
+
+    The most series a training step holds with nothing recomputed
+    (`memory.held_capacity`), rounded down to `BATCH_STEP` and at least
+    `REFERENCE_BATCH`: 256 on an 8 GB card, 2,048 on a 48 GB one. Without
+    a GPU (None), `REFERENCE_BATCH`.
+    """
+    from nowcastfoundation import memory
+
+    if total is None:
+        return REFERENCE_BATCH
+    fits = memory.held_capacity(total) // BATCH_STEP * BATCH_STEP
+    return int(max(REFERENCE_BATCH, fits))
+
+
+def resolve_batch_size(value: int | str, device: str) -> int:
+    """Return the batch `value` gives on `device`: a number, or `auto`."""
+    if value != "auto":
+        return int(value)
+    return auto_batch_size(gpu_memory(device))
+
+
+def batch_size_arg(text: str) -> int | str:
+    """Read a `--batch-size`: a number of series or `auto`."""
+    return "auto" if text == "auto" else int(text)
+
+
+def scaled_rate(base: float, batch: int) -> float:
+    """Return the peak learning rate of a batch of `batch` series.
+
+    `base` is the rate at `REFERENCE_BATCH`; it grows with the square
+    root of the batch, the rule for adaptive optimisers such as AdamW
+    (Malladi et al., 2022), so a batch four times the reference trains
+    at twice the rate.
+    """
+    return (
+        base
+        if batch == REFERENCE_BATCH
+        else base * (batch / REFERENCE_BATCH) ** 0.5
+    )
+
+
 def gpu_memory(device: str) -> int | None:
     """Return the bytes of memory of the CUDA GPU `device` names.
 

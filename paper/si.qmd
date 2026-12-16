@@ -54,7 +54,7 @@ Chronos-2's group attention has no notion of which series is which, so on its ow
 
 - We add four learned biases to Chronos-2's group-attention scores (@tbl-attention-biases).
 - They start at zero, so fine-tuning starts from base Chronos-2, as for the relation biases TableFormer adds to a pretrained model [@Yang2022].
-- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$, both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
+- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ at a batch of 256 series, scaled with the batch (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
@@ -388,7 +388,8 @@ $$
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
 $$
 where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablations' runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
-- $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases.
+- $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate Chronos-2's fine-tuning recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the attention biases, both at a batch of 256 series.
+- A larger batch of $B$ series trains at $\eta_0 \sqrt{B / 256}$, the square-root rule for adaptive optimisers such as AdamW [@Malladi2022].
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
 - The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA and bias weights, their gradients and the loss stay in fp32.
 - Neither has weight decay or warmup, as in Chronos-2's fine-tuning [@Ansari2025], and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
@@ -466,7 +467,9 @@ The realised shares of the combinations of layout and options in the training bl
 Each simulation draws its settings, the grid's factors among them, independently from their sampling distributions, seeded per simulation.
 Training takes the simulations in order, in chunks.
 Each simulation gives up to 48 training blocks, which are shuffled within a chunk and packed into steps.
-Each step is filled until it holds 256 series or more, so one large block can make a step on its own.
+Each step is filled until it holds the batch size in series or more, so one large block can make a step on its own.
+The batch size is the most series a training step holds on the training GPU with nothing recomputed, in multiples of 256 and at least 256: 256 series on an 8 GB GPU and 2,048 on a 48 GB one.
+Runs on GPUs of different memory therefore train with different batches and learning rates, and each checkpoint records those it trained with.
 
 #### Fitting in GPU memory
 

@@ -85,11 +85,20 @@ finetune:
   draws: 1
   cuts: 48
   subset_seed: 1
+  # Peak learning rates at a batch of 256 series (finetune.chronos.
+  # REFERENCE_BATCH); a larger batch trains at these times the square
+  # root of its ratio to 256 (finetune.chronos.scaled_rate). The realised
+  # rates are in each checkpoint's settings and hash.
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
-  # Series a training step packs blocks up to; part of the recipe and
-  # the settings hash.
-  batch_size: 256
+  # Series a training step packs blocks up to. auto is the most a step
+  # holds on the training GPU with nothing recomputed, in multiples of
+  # 256 and at least 256 (finetune.chronos.auto_batch_size): 256 on an
+  # 8 GB card, 2,048 on a 48 GB one. A number fixes it. Runs on cards of
+  # different memory so train different recipes: the realised batch is
+  # in each checkpoint's settings and hash, and a run resumes only with
+  # the batch, rates, block limit and precision its state was saved with.
+  batch_size: auto
   # Series above which a training step recomputes its group attention
   # layers in backward, and off CUDA its whole encoder blocks (on CUDA
   # the trainer's memory rule decides those). `auto`: the most series a
