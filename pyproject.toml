@@ -73,7 +73,7 @@ dev = [
 # Brings torch, built for CUDA 12.6 on Linux. A group, not an extra, so the
 # fit store's dependency hash of the other models does not change.
 chronos = [
-    "chronos-forecasting==2.3.2",
+    "chronos-forecasting==3.0.0",
     "peft>=0.17",
     "torch>=2.7",
 ]
