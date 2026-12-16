@@ -707,15 +707,6 @@ class PaperFlow:
             for f in files
         ]
 
-    def ebola_before_arg(self) -> str:
-        """Return the Ebola development backtest's cut, as an argument.
-
-        The first prospective round (`ebola.prospective_from`), so the
-        development rounds are those before it; none while it is unset.
-        """
-        start = self.ebola.get("prospective_from")
-        return f"--before {start}" if start else ""
-
     # Further forecasts ---------------------------------------------------
 
     def provisional(self, study: str) -> str:

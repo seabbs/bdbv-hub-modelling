@@ -432,7 +432,7 @@ rule ebola_ablation_development:
         ft=lambda w: FLOW.ablation_env(w.ablation),
         backtest=FLOW.ebola_draws_command(),
         model=lambda w: FLOW.ablation_base(w.ablation),
-        before=FLOW.ebola_before_arg(),
+        before=FLOW.ebola_flag("development"),
         n=EBOLA["n_samples"],
         folder=lambda w, output: os.path.abspath(Path(output[0]).parent),
         config=EBOLA["config"],
