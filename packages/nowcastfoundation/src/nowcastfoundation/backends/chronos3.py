@@ -22,6 +22,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
@@ -40,6 +41,7 @@ __all__ = [
     "load",
     "model_name",
     "weights_of",
+    "window_quantiles",
 ]
 
 log = logging.getLogger(__name__)
@@ -200,6 +202,54 @@ def _pipeline_class() -> Any:
 
     class OptionedPipeline(Chronos3Pipeline):  # type: ignore[misc]
         options: InferenceOptions = InferenceOptions()
+        windows: Any = None
+        """Masks of forecast steps, `[K, H]`, whose totals a pass with
+        `aggregation="sum"` gives in place of its one mask's
+        (`window_quantiles`)."""
+
+        def _predict_step(
+            self,
+            context: Any,
+            group_ids: Any,
+            future_covariates: Any,
+            num_output_patches: int,
+            text: Any = None,
+            aggregation: str | None = None,
+            aggregation_mask: Any = None,
+        ) -> Any:
+            if self.windows is None or aggregation != "sum":
+                return super()._predict_step(
+                    context,
+                    group_ids,
+                    future_covariates,
+                    num_output_patches,
+                    text=text,
+                    aggregation=aggregation,
+                    aggregation_mask=aggregation_mask,
+                )
+            from chronos.chronos3.aggregation import AGGREGATIONS
+
+            size = num_output_patches * self.model_output_patch_size
+            future_covariates = future_covariates[..., :size]
+            future_covariates = torch.nn.functional.pad(
+                future_covariates,
+                (0, size - future_covariates.shape[-1]),
+                value=torch.nan,
+            )
+            masks = torch.as_tensor(self.windows, device=context.device)
+            masks = masks.float().expand(len(context), -1, -1)
+            with self._compile_scope(len(context)):
+                output = self.model(
+                    context=context,
+                    group_ids=group_ids,
+                    future_covariates=future_covariates,
+                    num_output_patches=num_output_patches,
+                    aggregation_mask=masks,
+                )
+            # (rows, windows, aggregations, quantiles) to the
+            # (rows, quantiles, steps) of a forecast, a window a step.
+            totals = output.aggregate_preds[:, :, AGGREGATIONS.index("sum")]
+            return totals.transpose(1, 2).to(context)
 
         def predict_quantiles(
             self, inputs: Any, *args: Any, **kwargs: Any
@@ -287,6 +337,60 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
         time.monotonic() - start,
     )
     return pipeline
+
+
+def window_quantiles(
+    pipeline: Any,
+    groups: Sequence[Any],
+    horizon: int,
+    windows: Any,
+    levels: Any,
+) -> list[Any]:
+    """Return each group's targets' window totals at `levels`.
+
+    The aggregation head's quantiles of the sum of each target row over
+    each window of forecast steps (`windows`, `[K, horizon]` bool), every
+    window in the same pass, as upstream's `predict_quantiles` with
+    `aggregation="sum"` gives each alone: upstream's inputs, passes and
+    processing, which for an aggregate leaves out symmetric averaging and
+    upsampling. Per group `[targets, K, levels]`. The per-step forecast
+    is not changed.
+
+    Raises
+    ------
+    ValueError
+        If `windows` is not `[K, horizon]` or a window has no step.
+    """
+    import numpy as np
+
+    from nowcastfoundation.backends.chronos2 import _predict
+
+    masks = np.asarray(windows, dtype=bool)
+    if masks.ndim != 2 or masks.shape[1] != horizon:
+        raise ValueError(f"windows of shape {masks.shape}, not [K, {horizon}]")
+    if not masks.any(1).all():
+        raise ValueError("every window needs at least one step")
+
+    class Windowed:
+        """The pipeline, each pass asking for the windows' totals."""
+
+        model = pipeline.model
+        backend = getattr(pipeline, "backend", "chronos2")
+
+        @staticmethod
+        def predict_quantiles(inputs: Any, **kwargs: Any) -> Any:
+            return pipeline.predict_quantiles(
+                inputs,
+                **kwargs,
+                aggregation="sum",
+                aggregation_indices=[0],
+            )
+
+    pipeline.windows = masks
+    try:
+        return _predict(Windowed(), groups, horizon, np.asarray(levels))
+    finally:
+        pipeline.windows = None
 
 
 def weights_of(backend: str, adapter: str | None = None) -> Any:
