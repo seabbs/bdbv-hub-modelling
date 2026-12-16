@@ -120,3 +120,35 @@ def _nothing():
     import contextlib
 
     return contextlib.nullcontext()
+
+
+def test_chronos2_trains_as_it_did():
+    """The default backend fine-tunes Chronos-2 as the trainer always did.
+
+    Its model, group attention, bias, adapter and loss split, with nothing
+    added to the settings, so Chronos-2's checkpoints keep their hashes.
+    """
+    from chronos.chronos2.model import Chronos2Model
+    from chronos_toy import batch_of
+    from chronos_toy import tiny_model as tiny2
+
+    from nowcastfoundation import group_attention
+
+    assert fs.BACKEND == "chronos2"
+    assert fs.backend_settings(fs.BACKEND) == {}
+    assert fs.model_class() is Chronos2Model
+    assert fs.backend_lora_config(True, "chronos2") == fs.lora_config(True)
+    assert isinstance(fs.loss_split(), fs._LossSplit)
+    ported, before = tiny2(), tiny2()
+    fs.attach_attention(ported, True)
+    group_attention.install(before)
+    series_bias.attach(before, series_bias.PAIRS)
+    batch = batch_of(toy_block())
+    for model in (ported, before):
+        model.train()
+        fs.forward(model, batch, fs.forward_inputs()).loss.backward()
+    for (name, want), (_, got) in zip(
+        before.named_parameters(), ported.named_parameters(), strict=True
+    ):
+        if want.grad is not None:
+            torch.testing.assert_close(got.grad, want.grad, msg=name)

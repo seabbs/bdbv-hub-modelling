@@ -189,6 +189,10 @@ FINETUNED_CONFIG: Final = Path(
 """Which fine-tuned checkpoint the fine-tuned models load: `hash`, `"latest"`
 or a settings hash."""
 
+COMPARED_CONFIG: Final = Path("packages/nowcastfoundation/config/compared.toml")
+"""The fine-tuned models the paper compares with the main one, by the
+release each loads (`compared_checkpoints`)."""
+
 FINETUNED_URL: Final = (
     "https://github.com/seabbs/bdbv-hub-modelling/releases/download"
 )
@@ -3633,18 +3637,18 @@ register_model(
 
 
 def compared_checkpoints(
-    path: Path | str = FINETUNED_CONFIG,
+    path: Path | str = COMPARED_CONFIG,
 ) -> dict[str, str]:
     """Return the fine-tuned models the paper compares, by their release.
 
-    `[compared]` in `path`: each model's name and the release of the run
-    it loads (`resolve_checkpoint`), such as `checkpoint-finetuned` for
-    fine-tuned Chronos-2 beside the main model.
+    Each model's name in `path` and the release of the run it loads
+    (`resolve_checkpoint`), such as `checkpoint-finetuned` for fine-tuned
+    Chronos-2 beside the main model.
 
     Parameters
     ----------
     path : pathlib.Path or str
-        A TOML file, `packages/nowcastfoundation/config/finetune.toml`.
+        A TOML file, `packages/nowcastfoundation/config/compared.toml`.
 
     Returns
     -------
@@ -3652,7 +3656,7 @@ def compared_checkpoints(
         The release spec by model name.
     """
     conf = tomllib.loads(Path(path).read_text())
-    return {str(k): str(v) for k, v in conf.get("compared", {}).items()}
+    return {str(k): str(v) for k, v in conf.items()}
 
 
 def _compared(name: str, spec: str) -> FoundationModel:
@@ -3660,7 +3664,7 @@ def _compared(name: str, spec: str) -> FoundationModel:
     return _zeroshot(name, "ragged", checkpoint=resolve_checkpoint(spec))
 
 
-if Path(FINETUNED_CONFIG).exists():
+if Path(COMPARED_CONFIG).exists():
     for _name, _spec in compared_checkpoints().items():
         register_model(
             _name,
