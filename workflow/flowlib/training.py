@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from flowlib import (
@@ -402,6 +403,20 @@ class Training:
             last = max(self.runs[before].ft["prefixes"])
             out["before"] = f"{self.train_dir(before)}/n{last}/settings.json"
         return out
+
+    def run_inputs(self, wc: Any) -> dict[str, Any]:
+        """Return a trainer part's batches and seed list (rule train_run).
+
+        Those of its last segment left to train, which hold every earlier
+        segment's (`segment_seeds` are nested); its earlier segments are
+        its own, or saved.
+        """
+        run = wc.run
+        todo = [n for n in self.trainable(run) if not self.saved(run, n)]
+        if not todo:
+            return {}
+        last = self.segment_inputs(SimpleNamespace(run=run, n=max(todo)))
+        return {k: v for k, v in last.items() if k not in ("prev", "before")}
 
     def run_before(self, run: str) -> str | None:
         """Return the run whose last checkpoint a run's segments wait on.

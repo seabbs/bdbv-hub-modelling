@@ -21,7 +21,11 @@ from nowcastrenewal.components.noise import (
     count_noise,
 )
 from nowcastrenewal.reporting.delays import report_delay_pmf
-from nowcastrenewal.reporting.observation import ObservedReports, nb1_scale
+from nowcastrenewal.reporting.observation import (
+    NegBin1Reports,
+    PoissonReports,
+    nb1_scale,
+)
 
 N = 200_000
 
@@ -82,9 +86,8 @@ def test_nb1_scale_is_the_engines() -> None:
 
 def test_observed_reports_draw_only_reported_cells() -> None:
     log_expected = jnp.log(jnp.array([[[3.0, 2.0, 0.0], [5.0, 1.0, 4.0]]]))
-    obs = ObservedReports(
+    obs = NegBin1Reports(
         "reports",
-        family="negbin1d",
         sqrt_phi=np.array([0.5]),
         onsets=np.full((2, 1), 3.0),
         delay_family="lognormal",
@@ -106,15 +109,7 @@ def test_observed_reports_draw_only_reported_cells() -> None:
 
 def test_observed_reports_can_be_conditioned() -> None:
     log_expected = jnp.log(jnp.array([[[3.0, 2.0], [5.0, 1.0]]]))
-    obs = ObservedReports(
-        "reports",
-        family="poisson",
-        sqrt_phi=np.array([1.0]),
-        onsets=np.full((2, 1), 3.0),
-        delay_family="lognormal",
-        values={"delay_median": 3.0, "delay_sdlog": 0.7},
-        max_delay=2,
-    )
+    obs = PoissonReports("reports")
     data = np.array([[[2, 1], [6, 0]]])
     with handlers.trace() as tr:
         obs(log_expected=log_expected, counts=data)

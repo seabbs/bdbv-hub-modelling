@@ -24,10 +24,12 @@ from numpyro import handlers
 from nowcastfoundation.simulator import batch as sb
 from nowcastfoundation.simulator.draws import (
     draw_design,
-    draw_values,
+    draw_setting,
+    draw_structure,
     generator,
     read_grid,
 )
+from nowcastrenewal.components.parameters import fixed
 from nowcastrenewal.components.pmfs import Delay, generation_time_pmf
 from nowcastrenewal.latent import imports as im
 from nowcastrenewal.latent import mixing as mx
@@ -107,13 +109,26 @@ def test_padded_r_keeps_its_days(relation: str) -> None:
 @pytest.mark.parametrize("switch", ["on", "off"])
 def test_padded_mixing_keeps_its_days(switch: str) -> None:
     n = 100
-    kw = {"share": 0.3, "switch": switch, "switch_at": 0.4}
-    kw["switch_days"] = 12.0
-    for kind in mx.KINDS:
-        if kind in ("distance", "time_varying"):
-            kw["xy"] = np.array([[0.0, 0.0], [1.0, 2.0]])
-        padded = mx.PlaceMixing("mixing", kind, horizon=n, **kw)
-        own = mx.PlaceMixing("mixing", kind, **kw)
+    structure = {
+        "mixing_switch": switch,
+        "mixing_switch_days": 12.0,
+        "mixing_order": [2, 1],
+    }
+    parameters = fixed(
+        {
+            "mixing_eps": 0.3,
+            "mixing_switch_at": 0.4,
+            "mixing_x": [0.0, 1.0],
+            "mixing_y": [0.0, 2.0],
+            "mixing_range": 1.0,
+        }
+    )
+    for kind in mx.MIXING.levels:
+        with handlers.seed(rng_seed=0), parameters:
+            padded = mx.MIXING.build(
+                kind, "mixing", structure, grid=GRID, horizon=n
+            )
+            own = mx.MIXING.build(kind, "mixing", structure, grid=GRID)
         np.testing.assert_array_equal(
             padded.shares(n + PAD)[:n], own.shares(n), err_msg=kind
         )
@@ -122,20 +137,29 @@ def test_padded_mixing_keeps_its_days(switch: str) -> None:
 @pytest.mark.parametrize("kind", im.KINDS)
 def test_padded_imports_keep_their_days(kind: str) -> None:
     n = 100
-    kw = {
-        "kind": kind,
-        "rate": 0.05,
-        "pulse_at": [0.2, 0.9, 1.0],
-        "pulse_size": 3.0,
-        "spread": [0.5, 0.3, 0.2],
+    shared = {
         "late": np.array([False, True, False]),
         "late_at": 0.95,
         "late_days": 14,
         "trickle": 0.1,
     }
+    own_kw = {
+        "none": {},
+        "constant": {"rate": 0.05},
+        "pulses": {
+            "pulse_at": [0.2, 0.9, 1.0],
+            "pulse_size": 3.0,
+            "spread": [0.5, 0.3, 0.2],
+        },
+    }[kind]
+    cls = {
+        "none": im.NoImports,
+        "constant": im.ConstantImports,
+        "pulses": im.PulseImports,
+    }[kind]
     unit = np.array([2.0, 1.0, 0.0])
-    padded = im.Imports("imports", horizon=n, **kw)
-    own = im.Imports("imports", **kw)
+    padded = cls("imports", horizon=n, **own_kw, **shared)
+    own = cls("imports", **own_kw, **shared)
     np.testing.assert_array_equal(
         run(padded.sample, n + PAD, unit=unit)[:n],
         run(own.sample, n, unit=unit),
@@ -143,15 +167,27 @@ def test_padded_imports_keep_their_days(kind: str) -> None:
 
 
 def _sims(seed: int, k: int) -> list[tuple[pd.DataFrame, dict, dict, int]]:
-    """Grid simulations of up to six strata, as the batch draws them."""
+    """Grid simulations of up to six strata, as the batch draws them.
+
+    Each is its strata, design and structure, with a generation time's
+    `gt_mean` and `gt_cv` drawn too so `simulate_latent` can run alone,
+    and the frame's days at a 28-day longest delay (the outbreak model
+    samples its own).
+    """
     out = []
     for i in range(200):
         design = draw_design(GRID, generator(seed, i, 1), weeks=8)
         if int(design["n_places"]) * int(design["n_ages"]) > 6:
             continue
-        values = draw_values(GRID, design, generator(seed, i, 2))
+        rng = generator(seed, i, 2)
+        values = {
+            **draw_structure(GRID, design, rng),
+            "gt_mean": draw_setting(GRID, "gt_mean", rng),
+            "gt_cv": draw_setting(GRID, "gt_cv", rng),
+        }
         strata = pd.DataFrame(sb._strata(design))
-        out.append((strata, design, values, sb._n_days(values)))
+        n_days = outbreak.frame_days(int(values["weeks"]), 28)
+        out.append((strata, design, values, n_days))
         if len(out) == k:
             return out
     raise RuntimeError("too few simulations")
@@ -175,6 +211,7 @@ def _latent(sim: tuple, key: int, pad: int, lag_bucket: int = 1) -> Any:
             kinds=tuple(GRID["factors"]["trajectory"]),
             days=n + pad,
             lag_bucket=lag_bucket,
+            grid=GRID,
         )
 
 
@@ -207,13 +244,13 @@ def test_days_shorter_than_the_series_raise() -> None:
 
 
 def _traced(sim: tuple, key: int) -> tuple[Any, dict[str, Any]]:
-    strata, design, values, n_days = sim
+    strata, design, values, _ = sim
     with (
         jax.enable_x64(True),
         handlers.trace() as tr,
         handlers.seed(rng_seed=jax.random.key(key)),
     ):
-        latent = outbreak.outbreak_model(n_days, strata, design, values)
+        latent = outbreak.outbreak_model(strata, design, values, grid=GRID)
     return latent, tr
 
 
@@ -253,11 +290,15 @@ def test_bucketed_outbreaks_expect_the_same_reports(
 
     bucketed = runs()
     _unbucketed(monkeypatch)
-    for sim, a, b in zip(sims, bucketed, runs(), strict=True):
+    for a, b in zip(bucketed, runs(), strict=True):
         if isinstance(a, str):
             assert a == b
             continue
-        n_days = sim[3]
+        # The outbreak model samples its longest delay, the same for the
+        # same key with and without the bucketing.
+        got = b[0].settings
+        n_days = outbreak.frame_days(got["weeks"], got["max_delay"])
+        assert a[0].settings["max_delay"] == got["max_delay"]
         np.testing.assert_allclose(a[0].onsets, b[0].onsets, rtol=RTOL)
         site = "expected::log_expected"
         expected = np.asarray(b[1][site]["value"])
@@ -271,13 +312,21 @@ def test_bucketed_outbreaks_expect_the_same_reports(
 
 
 def _totals(sim: tuple, keys: range) -> np.ndarray:
-    """Each key's reported total."""
-    strata, design, values, n_days = sim
+    """Each key's reported total, NaN where the key's run raises.
+
+    A key samples the simulation's parameters too, its generation time
+    among them, which may be longer than a short series.
+    """
+    strata, design, values, _ = sim
     out = []
     for key in keys:
-        _, counts, _ = outbreak.simulate_outbreak(
-            key, n_days, strata, design, values
-        )
+        try:
+            _, counts, _ = outbreak.simulate_outbreak(
+                key, strata, design, values, grid=GRID
+            )
+        except ValueError:
+            out.append(np.nan)
+            continue
         out.append(counts["count"].sum())
     return np.asarray(out, dtype=float)
 
@@ -289,13 +338,19 @@ def test_bucketed_counts_match_in_distribution(
     # Padding the triangle moves its count and revision draws, so the
     # counts are the same in distribution, not draw for draw: with the
     # same keys, the totals' mean and quantiles agree within their noise.
+    # A key also samples the parameters, the same with and without the
+    # bucketing, so a key that cannot run fails in both.
     sim = _revised(4242)
     keys = range(40)
     bucketed = _totals(sim, keys)
     _unbucketed(monkeypatch)
     own = _totals(sim, keys)
+    ran = np.isfinite(bucketed)
+    np.testing.assert_array_equal(ran, np.isfinite(own))
+    assert ran.sum() >= 30
+    bucketed, own = bucketed[ran], own[ran]
     diff = bucketed - own
-    se = diff.std(ddof=1) / np.sqrt(len(keys))
+    se = diff.std(ddof=1) / np.sqrt(len(diff))
     assert abs(diff.mean()) < 4 * se + 1e-9
     for q in (0.1, 0.5, 0.9):
         assert np.quantile(bucketed, q) == pytest.approx(

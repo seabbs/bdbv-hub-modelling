@@ -60,6 +60,10 @@ def _profile_path(cfg: Mapping[str, str]) -> Path:
 
 
 PROFILE = _profile_path({"COMPUTE": "slurm"})
+
+GPU_RULES = frozenset({"train_segment", "train_run", "train_real"})
+"""The trainers, which a GPU partition must take: `compute.GPU_RULES`
+(tested), kept here so the doctor runs with the standard library."""
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
 CHRONOS = "amazon/chronos-2"
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
@@ -362,7 +366,7 @@ def check_partitions(
                     Check("GPU partition", OK, f"{part}: {listed[part]}")
                 )
     for rule, need in sorted(profile.items()):
-        pool = gpu if rule in ("train_segment", "train_real") else partitions
+        pool = gpu if rule in GPU_RULES else partitions
         runtime = float(need.get("runtime") or 0)
         mem = float(need.get("mem_mb") or 0)
         fits = [
@@ -787,11 +791,11 @@ def check_root_use(cfg: Mapping[str, str]) -> Check:
 def footprint(dry_run: str) -> dict[str, Any]:
     """Return a dry run's planned cluster jobs and what they ask for.
 
-    Each `rule` block is a Slurm job (a `localrule` runs where the
-    controller is): its threads times its runtime limit gives core-hours,
-    its `gpu` times the limit GPU-hours, both upper bounds, the largest
-    `disk_mb` the most one job may write and the largest `mem_mb` the
-    most memory one job asks for.
+    Each `rule` or `checkpoint` block is a Slurm job (a `localrule` runs
+    where the controller is): its threads times its runtime limit gives
+    core-hours, its `gpu` times the limit GPU-hours, both upper bounds,
+    the largest `disk_mb` the most one job may write and the largest
+    `mem_mb` the most memory one job asks for.
     """
     out = {"jobs": 0, "local": 0, "core_hours": 0.0, "gpu_hours": 0.0}
     out["disk_mb"] = 0
@@ -801,7 +805,7 @@ def footprint(dry_run: str) -> dict[str, Any]:
         if head.startswith("localrule "):
             out["local"] += 1
             continue
-        if not head.startswith("rule "):
+        if not head.startswith(("rule ", "checkpoint ")):
             continue
         threads = int(_field(block, "threads") or 1)
         res = dict(

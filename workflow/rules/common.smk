@@ -6,6 +6,7 @@ import functools
 import hashlib
 import json
 import shlex
+import time
 import tomllib
 
 from flowlib import (
@@ -27,6 +28,7 @@ from flowlib import (
     segments,
     simulator,
     training,
+    trainrun,
     variants,
     zenodo,
 )
@@ -47,6 +49,27 @@ def cluster_rule(rule):
     """`rule` on a cluster, whose measured peak its jobs ask for at least;
     None elsewhere (`memory.from_benchmark`'s `cluster`)."""
     return rule if ON_CLUSTER else None
+
+
+# How a Slurm run trains (flowlib.compute.slurm_trainer): one job a run
+# (rule train_run) under SLURM_TRAINER=run, its default; one job a
+# segment (rule train_segment) otherwise and off Slurm.
+TRAINS_BY_RUN = compute.trains_by_run(LOCAL)
+# A Slurm GPU job's partitions: every GPU partition of the site's file,
+# so it starts on whichever frees a GPU first (flowlib.compute).
+GPU_PARTITIONS = compute.gpu_partitions(LOCAL)
+
+
+# The scoring shards' group where Slurm scores on the CPU, 4 shards a job
+# (the profile's group-components); else none, one shard a job.
+SCORE_GROUP = "score" if compute.slurm_scoring(LOCAL) == "cpu" else None
+
+
+def gpu_partition(gpu):
+    """A job's `slurm_partition` where it takes `gpu` GPUs on Slurm and
+    the site has several GPU partitions; else none, and the plugin picks
+    one. Spread into a rule's resources."""
+    return {"slurm_partition": GPU_PARTITIONS} if gpu and GPU_PARTITIONS else {}
 
 
 def cluster_mb(rule):
@@ -242,6 +265,7 @@ training_seeds = TRAINING.training_seeds
 held_range = TRAINING.held_range
 listed_batches = TRAINING.listed_batches
 segment_inputs = TRAINING.segment_inputs
+run_inputs = TRAINING.run_inputs
 fetch_source = TRAINING.fetch_source
 finetune_inputs = TRAINING.finetune_inputs
 published_checkpoints = TRAINING.published_checkpoints
@@ -279,6 +303,7 @@ checkpoint_shards = SCORING.checkpoint_shards
 FORECAST = SCORING.forecast
 CHECKPOINT_FORECAST = SCORING.checkpoint_forecast
 GERMANY_FORECAST = SCORING.germany_forecast
+CHECK_FORECAST = SCORING.check_forecast
 # The card memory (MB) a trainer plans in where scoring shares its card
 # (flowlib.gpushare), 0 for all of it: its `gpu_mem_mb` claim and its
 # TRAINER_GPU_MB.
@@ -296,6 +321,8 @@ ft_check_priority = SCORING.ft_check_priority
 unit_env = SCORING.unit_env
 checkpoint_env = SCORING.checkpoint_env
 germany_env = SCORING.germany_env
+join_env = SCORING.join_env
+check_env = SCORING.check_env
 evaluation_priority = SCORING.evaluation_priority
 unit_rows = SCORING.unit_rows
 unit_shell = SCORING.unit_shell

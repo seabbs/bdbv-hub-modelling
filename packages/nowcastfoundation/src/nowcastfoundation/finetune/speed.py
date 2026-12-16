@@ -114,8 +114,13 @@ class StepProfile:
         if self.done:
             return
         self.profiler.step()
-        if self.done:
+        # The profiler's step writes the trace and sets `done` (`_write`).
+        if self.finished():
             self.profiler.stop()
+
+    def finished(self) -> bool:
+        """Return whether the profiled steps are written."""
+        return self.done
 
     def _write(self, prof: Any) -> None:
         self.out.mkdir(parents=True, exist_ok=True)
