@@ -222,3 +222,24 @@ def test_ci_forecasts_at_the_one_small_size_setting(name: str) -> None:
     env = _workflow(name)["env"]
     assert env[chronos3.SIZE_ENV] == "tiny"
     assert env[chronos3.SIZE_ENV] in chronos3.SIZES
+
+
+def test_an_unreleased_small_checkpoint_skips_the_fine_tuned_fits(
+    monkeypatch,
+) -> None:
+    # Until the small run is trained and released, the store plans no
+    # fine-tuned fit, and says so, rather than failing or loading base.
+    from bdbvhub.store import store
+    from nowcasteval.labels import FINETUNED
+
+    step = next(
+        s
+        for s in _workflow("fit-store.yml")["jobs"]["plan"]["steps"]
+        if s.get("id") == "finetuned"
+    )
+    assert store.SKIP_FINETUNED_ENV in step["run"]
+    assert "::warning::" in step["run"]
+    monkeypatch.delenv(store.SKIP_FINETUNED_ENV, raising=False)
+    assert set(FINETUNED) & set(store.stored_models())
+    monkeypatch.setenv(store.SKIP_FINETUNED_ENV, "1")
+    assert not set(FINETUNED) & set(store.stored_models())

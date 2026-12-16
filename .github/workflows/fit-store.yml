@@ -226,10 +226,19 @@ jobs:
         id: finetuned
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        # With no release of the run CHRONOS_SIZE loads (the small run
+        # untrained), the store plans no fine-tuned fit
+        # (BDBV_SKIP_FINETUNED, `bdbvhub.store.store.stored_models`).
         run: |
-          hash=$(uv run bdbvhub finetuned-checkpoint)
-          echo "hash=$hash" >> "$GITHUB_OUTPUT"
-          echo "BDBV_CHRONOS_FT=$hash" >> "$GITHUB_ENV"
+          if hash=$(uv run bdbvhub finetuned-checkpoint); then
+            echo "hash=$hash" >> "$GITHUB_OUTPUT"
+            echo "BDBV_CHRONOS_FT=$hash" >> "$GITHUB_ENV"
+          else
+            msg="No $CHRONOS_SIZE fine-tuned checkpoint is released: the store fits no fine-tuned model."
+            echo "::warning::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "BDBV_SKIP_FINETUNED=1" >> "$GITHUB_ENV"
+          fi
       # The open round, as the submission finds it, and its own
       # checkpoint release (`task workflow:release-hub-checkpoint`). The
       # fine-tuned model loads that release at the round's origin

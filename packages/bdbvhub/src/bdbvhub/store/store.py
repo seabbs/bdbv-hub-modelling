@@ -247,21 +247,33 @@ COMMIT_FILE: Final = ".commit"
 """The fetched store's version, written by `fit-store-artifact fetch`."""
 
 
+SKIP_FINETUNED_ENV: Final = "BDBV_SKIP_FINETUNED"
+"""Set (by the fit store's workflow) when no checkpoint of the run the
+fine-tuned models load is released: the store then plans none of them."""
+
+
 def stored_models() -> list[str]:
     """Return the registered models the store holds.
 
     Those marked fitted and the random walks (`SAMPLE_FREE`). Models only
-    the paper's workflow runs (`ModelSpec.paper_only`) are left out.
+    the paper's workflow runs (`ModelSpec.paper_only`) are left out, and
+    the fine-tuned models (`nowcasteval.labels.FINETUNED`) where
+    `SKIP_FINETUNED_ENV` is set.
 
     Returns
     -------
     list of str
         Model names.
     """
+    from nowcasteval.labels import FINETUNED
+
+    skipped = set(FINETUNED) if os.environ.get(SKIP_FINETUNED_ENV) else set()
     return [
         s.name
         for s in list_models()
-        if (s.fitted or s.name in SAMPLE_FREE) and not s.paper_only
+        if (s.fitted or s.name in SAMPLE_FREE)
+        and not s.paper_only
+        and s.name not in skipped
     ]
 
 
