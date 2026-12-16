@@ -204,6 +204,11 @@ def _batches(
 def _loss(
     model: Any, batch: dict[str, Any], accepted: frozenset[str], device: str
 ) -> Any:
+    """Return the model's loss on a batch.
+
+    The rows' places must be assigned (`series_bias.assigned`) around the
+    call and, while training, its backward, which recomputes the bias.
+    """
     import torch
 
     inputs = {
@@ -211,8 +216,7 @@ def _loss(
         for k, v in batch.items()
         if k in accepted
     }
-    with series_bias.assigned(model, batch.get("series_rows")):
-        return model(**inputs).loss
+    return model(**inputs).loss
 
 
 def _held_out(
@@ -232,11 +236,9 @@ def _held_out(
     losses = []
     with torch.no_grad(), chronos2.training_autocast(device, precision):
         for indices in plan:
-            losses.append(
-                float(
-                    _loss(model, data._build_batch(indices), accepted, device)
-                )
-            )
+            batch = data._build_batch(indices)
+            with series_bias.assigned(model, batch.get("series_rows")):
+                losses.append(float(_loss(model, batch, accepted, device)))
     model.train()
     return float(np.mean(losses))
 
@@ -309,10 +311,12 @@ def spike(
     for step in range(steps):
         indices = plan[step % len(plan)]
         batch = data._build_batch(indices)
-        with chronos2.training_autocast(device, precision):
-            loss = _loss(model, batch, accepted, device).float()
-        scaled = scaler.scale(loss) if scaler.is_enabled() else loss
-        scaled.backward()
+        # Assigned through backward, which recomputes the bias.
+        with series_bias.assigned(model, batch.get("series_rows")):
+            with chronos2.training_autocast(device, precision):
+                loss = _loss(model, batch, accepted, device).float()
+            scaled = scaler.scale(loss) if scaler.is_enabled() else loss
+            scaled.backward()
         value = float(loss.detach())
         stream.finite_step(params, optimiser, value, scaler)
         peak = max(peak, _peak_memory(device))

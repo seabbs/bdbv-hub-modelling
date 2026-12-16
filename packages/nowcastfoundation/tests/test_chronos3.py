@@ -289,3 +289,22 @@ def test_the_batch_keys_are_chronos3s_inputs():
         "num_output_patches",
     } <= accepted
     assert "target_idx_ranges" not in accepted
+
+
+def test_recomputed_blocks_with_the_bias_give_the_same_gradients():
+    """The bias's rows stay assigned through backward, which recomputes."""
+    base = tiny_model()
+    bias3.attach(base)
+    _set_bias(base)
+    model = copy.deepcopy(base)
+    ga3.install(model, ga.Settings(kernel="sdpa", recompute_above=1))
+    inputs = ragged_inputs()
+    for m in (base, model):
+        m.train()
+        with series_bias.assigned(m, two_block_rows()):
+            m(**inputs).loss.backward()
+    for (name, want), (_, got) in zip(
+        base.named_parameters(), model.named_parameters(), strict=True
+    ):
+        if want.grad is not None:
+            torch.testing.assert_close(got.grad, want.grad, msg=name)
