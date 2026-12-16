@@ -39,6 +39,11 @@ args=(--device cuda --size "${MODEL_SIZE:-base}")
 if [ -n "$VAL" ]; then
   args+=(--val-blocks "$(realpath "$VAL")")
 fi
+# FORECAST_COST_ONLY: the parts to run, e.g. "ebola germany validation".
+if [ -n "${FORECAST_COST_ONLY:-}" ]; then
+  # shellcheck disable=SC2206
+  args+=(--only $FORECAST_COST_ONLY)
+fi
 HF_HUB_OFFLINE=1 uv run --frozen --group chronos python \
   workflow/scripts/forecast_cost.py "${args[@]}" \
   | tee "$OUT/forecast-cost.jsonl"

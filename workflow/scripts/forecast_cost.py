@@ -39,6 +39,9 @@ GERMANY = (119, 41, 310)
 
 HORIZON = 42
 
+PARTS = ("packed", "ebola", "germany", "kernels", "validation")
+"""The parts a run measures (`--only`)."""
+
 
 def emit(**row: Any) -> None:
     """Print one measurement as a JSON line."""
@@ -176,6 +179,13 @@ def main() -> None:
     parser.add_argument("--size", default="base")
     parser.add_argument("--val-blocks", type=Path)
     parser.add_argument("--val-n", type=int, default=2000)
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        choices=PARTS,
+        default=list(PARTS),
+        help="the parts to run (default all)",
+    )
     args = parser.parse_args()
 
     import os
@@ -188,14 +198,16 @@ def main() -> None:
     pipeline = backend3.load(backend3.Weights(args.size), args.device)
     small = block(10, 13, 120, 0)  # 140 rows, about one pass of 128
     per = rows_of(small)
-    for target in (128, 256, 512, 1024):
+    for target in (128, 256, 512, 1024) if "packed" in args.only else ():
         os.environ["CHRONOS_BATCH"] = str(target)
         groups = [block(10, 13, 120, s) for s in range(max(1, target // per))]
         time_pass(pipeline, groups, f"packed-{target}")
     os.environ.pop("CHRONOS_BATCH", None)
-    time_pass(pipeline, [block(*EBOLA, 1)], "ebola-largest-view")
-    time_pass(pipeline, [block(*GERMANY, 2)], "germany-whole")
-    if args.device.startswith("cuda"):
+    if "ebola" in args.only:
+        time_pass(pipeline, [block(*EBOLA, 1)], "ebola-largest-view")
+    if "germany" in args.only:
+        time_pass(pipeline, [block(*GERMANY, 2)], "germany-whole")
+    if args.device.startswith("cuda") and "kernels" in args.only:
         import torch
 
         config = pipeline.model.config
@@ -203,7 +215,7 @@ def main() -> None:
         dim = getattr(config, "d_kv", 64)
         for rows in (1024, 2288, 4998):
             kernels(rows, 8, heads, dim, torch.bfloat16)
-    if args.val_blocks is not None:
+    if args.val_blocks is not None and "validation" in args.only:
         validation(args.val_blocks, args.device, args.size, args.val_n)
 
 
