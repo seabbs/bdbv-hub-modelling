@@ -86,8 +86,8 @@ $$
 and $-\infty$ where row $j$ is not observed.
 - $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
 - They take the place of upstream's $-\infty$ between groups, so the mask keeps upstream's size and the attention is upstream's own.
-- $\lambda_i$ counts every observed key row $i$ can read: its own place's rows and its parent's and children's.
-- They train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ at a batch of 256 series, scaled with the batch (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
+- The keys counted in $\lambda_i$ are every observed row that row $i$ can read, in its own place, its parent and its children.
+- The up and down values train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ at a batch of 256 series, scaled with the batch (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
 - The values follow Moirai's any-variate attention bias [@Woo2024], and the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
 - The ablation without the hierarchy has $-\infty$ in place of $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$, so it is upstream's mask with one group per place.
 
