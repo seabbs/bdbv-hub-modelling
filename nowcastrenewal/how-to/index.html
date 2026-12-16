@@ -407,6 +407,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#extend-pyrenew-with-a-simulator-component" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extend pyrenew with a simulator component
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -604,6 +615,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#extend-pyrenew-with-a-simulator-component" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extend pyrenew with a simulator component
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -713,6 +735,54 @@ Here the kernel decays with the distance between the two places.</p>
 </code></pre></div>
 <p><code>select_release</code> then picks the newest of them that qualifies.</p>
 <p>Next: <a href="../reference/">Reference</a>.</p>
+<h2 id="extend-pyrenew-with-a-simulator-component">Extend pyrenew with a simulator component<a class="headerlink" href="#extend-pyrenew-with-a-simulator-component" title="Permanent link">&para;</a></h2>
+<p>The fine-tuning simulator (<code>simulation.outbreak</code>) is built from pyrenew components.
+Each part extends pyrenew's <code>RandomVariable</code> and holds its parameters as pyrenew random variables, built from the grid's sampling distributions (grid.yaml), so every continuous parameter is a numpyro site named <code>param/&lt;name&gt;</code>.
+Here the grid's <code>symmetric</code> mixing level builds its component, which samples the share of transmission that moves.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">numpyro</span><span class="w"> </span><span class="kn">import</span> <span class="n">handlers</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">nowcastrenewal.components.parameters</span><span class="w"> </span><span class="kn">import</span> <span class="n">grid_variable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">nowcastrenewal.latent.mixing</span><span class="w"> </span><span class="kn">import</span> <span class="n">MIXING</span><span class="p">,</span> <span class="n">SymmetricMixing</span>
+
+<span class="n">grid</span> <span class="o">=</span> <span class="p">{</span>
+    <span class="s2">"distributions"</span><span class="p">:</span> <span class="p">{</span>
+        <span class="s2">"mixing_eps"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"dist"</span><span class="p">:</span> <span class="s2">"beta"</span><span class="p">,</span>
+            <span class="s2">"a"</span><span class="p">:</span> <span class="mf">0.7</span><span class="p">,</span>
+            <span class="s2">"b"</span><span class="p">:</span> <span class="mf">8.0</span><span class="p">,</span>
+            <span class="s2">"lower"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span>
+            <span class="s2">"upper"</span><span class="p">:</span> <span class="mf">1.0</span><span class="p">,</span>
+        <span class="p">}</span>
+    <span class="p">}</span>
+<span class="p">}</span>
+<span class="c1"># A grid setting is a pyrenew DistributionalVariable.</span>
+<span class="n">share</span> <span class="o">=</span> <span class="n">grid_variable</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="s2">"mixing_eps"</span><span class="p">)</span>
+<span class="k">with</span> <span class="n">handlers</span><span class="o">.</span><span class="n">trace</span><span class="p">()</span> <span class="k">as</span> <span class="n">trace</span><span class="p">,</span> <span class="n">handlers</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">rng_seed</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+    <span class="n">mixing</span> <span class="o">=</span> <span class="n">MIXING</span><span class="o">.</span><span class="n">build</span><span class="p">(</span><span class="s2">"symmetric"</span><span class="p">,</span> <span class="s2">"mixing"</span><span class="p">,</span> <span class="p">{},</span> <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span> <span class="n">horizon</span><span class="o">=</span><span class="mi">30</span><span class="p">)</span>
+    <span class="n">kernel</span><span class="p">,</span> <span class="n">shares</span> <span class="o">=</span> <span class="n">mixing</span><span class="p">(</span><span class="n">n</span><span class="o">=</span><span class="mi">30</span><span class="p">,</span> <span class="n">place</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">age</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
+<span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">mixing</span><span class="p">,</span> <span class="n">SymmetricMixing</span><span class="p">)</span>
+<span class="k">assert</span> <span class="s2">"param/mixing_eps"</span> <span class="ow">in</span> <span class="n">trace</span>
+</code></pre></div>
+<p>A part pyrenew lacks is a subclass of its own: here mixing that only flows into the first place.
+Swapping it into the simulator's <code>mixing</code> slot changes nothing else, as each step takes its parts from its slots.</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastrenewal.components.registry</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fixed</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">nowcastrenewal.simulation.outbreak</span><span class="w"> </span><span class="kn">import</span> <span class="n">MODEL_PARTS</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">IntoFirstPlace</span><span class="p">(</span><span class="n">SymmetricMixing</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Symmetric mixing whose infections only move into the first place."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">place_weights</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_places</span><span class="p">):</span>
+        <span class="n">weights</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">place_weights</span><span class="p">(</span><span class="n">n_places</span><span class="p">)</span>
+        <span class="n">weights</span><span class="p">[</span><span class="mi">1</span><span class="p">:,</span> <span class="p">:]</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">return</span> <span class="n">weights</span>
+
+
+<span class="n">parts</span> <span class="o">=</span> <span class="n">MODEL_PARTS</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">mixing</span><span class="o">=</span><span class="n">Fixed</span><span class="p">(</span><span class="n">IntoFirstPlace</span><span class="o">.</span><span class="n">from_grid</span><span class="p">))</span>
+<span class="k">assert</span> <span class="n">parts</span><span class="o">.</span><span class="n">slots</span><span class="p">[</span><span class="s2">"mixing"</span><span class="p">]</span><span class="o">.</span><span class="n">builder</span> <span class="o">==</span> <span class="n">IntoFirstPlace</span><span class="o">.</span><span class="n">from_grid</span>
+</code></pre></div>
+<p>The simulator reuses pyrenew's <code>HierarchicalNormalPrior</code> for pooled values, its <code>AR1</code> for smooth patterns, its infection initialisation and latent process base classes, and its count noise.
+Its own components add what pyrenew has no part for: the renewal with depletion, mixing, imports, shifts and variants, and the whole reporting side (the reporting triangle, delay effects, report days, revisions and bursts).</p>
 
 
 

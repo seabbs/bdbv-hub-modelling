@@ -4743,6 +4743,39 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.SIMULATOR_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;SIMULATOR_VERSION
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.MODEL_PARTS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;MODEL_PARTS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.frame_days" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;frame_days
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nowcastrenewal.simulation.outbreak.outbreak_model" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9241,6 +9274,39 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;LAG_BUCKET
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.SIMULATOR_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;SIMULATOR_VERSION
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.MODEL_PARTS" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;MODEL_PARTS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.simulation.outbreak.frame_days" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;frame_days
       
     </span>
   </a>
@@ -65051,20 +65117,25 @@ import comes from here, so adding to it refits nothing.</p>
 
         <p>A simulated outbreak as one numpyro model.</p>
 <p><code>outbreak_model</code> runs a simulation's layers in one model from the shared
-components: the latent infections and expected reference events
-(<code>latent.simulate.simulate_latent</code>), then the reporting delay and its
-effects, the report days, the observation noise and the revisions
-(<code>reporting.simulate.reporting_model</code>). The grid's draws (design and
-values) enter as fixed values; every random quantity is a numpyro site,
-so the model is sampled forward under one seed and could be conditioned
-on reported counts (<code>"draw_{k}::reports::counts"</code>). The latent arrays
+components: the generation time and the reporting delay's parameters,
+which set the series' length, then the latent infections and expected
+reference events (<code>latent.simulate.simulate_latent</code>), then the reporting
+delay's effects, the report days, the observation noise and the
+revisions (<code>reporting.simulate.reporting_model</code>). The design and its
+design-time structure (<code>nowcastfoundation.simulator.draws</code>) enter as
+fixed values. Every continuous parameter is a numpyro site sampled by
+the part that uses it, a pyrenew <code>DistributionalVariable</code> built from
+grid.yaml (<code>components.parameters</code>), so the model is sampled forward
+under one seed and its trace holds every parameter under <code>param/</code>. The
+latent arrays
 run over the frame's days rounded up to a multiple of <code>BUCKET</code>, so
 simulations of near lengths share compiled shapes; the latent run is
 cropped to the frame and is the same as without the padding. The
 triangle's count and revision draws are made on flat arrays of a few
 sizes (<code>components.draws.padded_draws</code>).</p>
-<p><code>simulate_outbreak</code> samples it and returns the latent run, the counts in
-the simulator's long format and the values the reporting adds.</p>
+<p><code>simulate_outbreak</code> samples it and returns the latent run, with every
+value of the simulation (<code>Latent.settings</code>), the counts in the simulator's
+long format and the values the reporting adds.</p>
 
 
 
@@ -65136,8 +65207,90 @@ lengths and pads a pmf by at most 15 zero lags.</p>
 
 </div>
 
+<div class="doc doc-object doc-attribute">
 
 
+
+<h3 id="nowcastrenewal.simulation.outbreak.SIMULATOR_VERSION" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">SIMULATOR_VERSION</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#nowcastrenewal.simulation.outbreak.SIMULATOR_VERSION" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">SIMULATOR_VERSION</span> <span class="o">=</span> <span class="mi">2</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The simulator's version: which simulations a seed gives. A change that
+changes any seed's simulation raises it (and retires the grid's rounds);
+a refactor keeps it, and <code>test_simulator_reference</code> checks such a
+refactor's output is unchanged.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="nowcastrenewal.simulation.outbreak.MODEL_PARTS" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">MODEL_PARTS</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+<a href="#nowcastrenewal.simulation.outbreak.MODEL_PARTS" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_PARTS</span><span class="p">:</span> <span class="n">ModelParts</span> <span class="o">=</span> <span class="n">LATENT</span> <span class="o">|</span> <span class="n">REPORTING</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The outbreak's parts, by slot: the latent side's (<code>LATENT</code>) and the
+reporting side's (<code>REPORTING</code>). Replace a slot to simulate with another
+part, <code>MODEL_PARTS.replace(mixing=...)</code>.</p>
+
+    </div>
+
+</div>
+
+
+
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="nowcastrenewal.simulation.outbreak.frame_days" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">frame_days</span>
+
+
+<a href="#nowcastrenewal.simulation.outbreak.frame_days" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">frame_days</span><span class="p">(</span><span class="n">weeks</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">max_delay</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Return the reporting frame's days: series, longest delay, horizon.</p>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/simulation/outbreak.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">83</span>
+<span class="normal">84</span>
+<span class="normal">85</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">frame_days</span><span class="p">(</span><span class="n">weeks</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">max_delay</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the reporting frame's days: series, longest delay, horizon."""</span>
+    <span class="k">return</span> <span class="mi">7</span> <span class="o">*</span> <span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">weeks</span><span class="p">)</span> <span class="o">+</span> <span class="nb">int</span><span class="p">(</span><span class="n">max_delay</span><span class="p">)</span> <span class="o">//</span> <span class="mi">7</span> <span class="o">+</span> <span class="mi">4</span><span class="p">)</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
 
 <div class="doc doc-object doc-function">
 
@@ -65147,7 +65300,7 @@ lengths and pads a pmf by at most 15 zero lags.</p>
 
 
 <a href="#nowcastrenewal.simulation.outbreak.outbreak_model" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">outbreak_model</span><span class="p">(</span><span class="n">n_days</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">strata</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span> <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Latent</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">outbreak_model</span><span class="p">(</span><span class="n">strata</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">structure</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span> <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n">parts</span><span class="p">:</span> <span class="n">ModelParts</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">grid</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Latent</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -65166,22 +65319,6 @@ lengths and pads a pmf by at most 15 zero lags.</p>
         </tr>
       </thead>
       <tbody>
-          <tr class="doc-section-item">
-            <td>
-                <code>n_days</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>Days of the reporting frame, the generation time's span included.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
           <tr class="doc-section-item">
             <td>
                 <code>strata</code>
@@ -65207,7 +65344,8 @@ lengths and pads a pmf by at most 15 zero lags.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The simulation's design and values.</p>
+                <p>The simulation's design and its design-time structure
+(<code>draws.draw_structure</code>).</p>
               </div>
             </td>
             <td>
@@ -65216,14 +65354,15 @@ lengths and pads a pmf by at most 15 zero lags.</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>values</code>
+                <code>structure</code>
             </td>
             <td>
                   <code><span title="mapping">mapping</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The simulation's design and values.</p>
+                <p>The simulation's design and its design-time structure
+(<code>draws.draw_structure</code>).</p>
               </div>
             </td>
             <td>
@@ -65294,6 +65433,39 @@ lengths and pads a pmf by at most 15 zero lags.</p>
                   <code><span title="nowcastrenewal.latent.rt.KINDS">KINDS</span></code>
             </td>
           </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>parts</code>
+            </td>
+            <td>
+                  <code><span title="nowcastrenewal.components.registry.ModelParts">ModelParts</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The outbreak's parts, by slot; <code>MODEL_PARTS</code> if None.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>grid</code>
+            </td>
+            <td>
+                  <code><span title="collections.abc.Mapping">Mapping</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The grid, whose distributions the parts sample their parameters
+from.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
       </tbody>
     </table>
 
@@ -65313,7 +65485,8 @@ lengths and pads a pmf by at most 15 zero lags.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>The latent run; the reporting is in the trace's sites.</p>
+                <p>The latent run, with the simulation's structure and sampled
+parameters in <code>settings</code>; the reporting is in the trace's sites.</p>
               </div>
             </td>
           </tr>
@@ -65323,38 +65496,7 @@ lengths and pads a pmf by at most 15 zero lags.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/simulation/outbreak.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 57</span>
-<span class="normal"> 58</span>
-<span class="normal"> 59</span>
-<span class="normal"> 60</span>
-<span class="normal"> 61</span>
-<span class="normal"> 62</span>
-<span class="normal"> 63</span>
-<span class="normal"> 64</span>
-<span class="normal"> 65</span>
-<span class="normal"> 66</span>
-<span class="normal"> 67</span>
-<span class="normal"> 68</span>
-<span class="normal"> 69</span>
-<span class="normal"> 70</span>
-<span class="normal"> 71</span>
-<span class="normal"> 72</span>
-<span class="normal"> 73</span>
-<span class="normal"> 74</span>
-<span class="normal"> 75</span>
-<span class="normal"> 76</span>
-<span class="normal"> 77</span>
-<span class="normal"> 78</span>
-<span class="normal"> 79</span>
-<span class="normal"> 80</span>
-<span class="normal"> 81</span>
-<span class="normal"> 82</span>
-<span class="normal"> 83</span>
-<span class="normal"> 84</span>
-<span class="normal"> 85</span>
-<span class="normal"> 86</span>
-<span class="normal"> 87</span>
-<span class="normal"> 88</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 88</span>
 <span class="normal"> 89</span>
 <span class="normal"> 90</span>
 <span class="normal"> 91</span>
@@ -65379,271 +65521,10 @@ lengths and pads a pmf by at most 15 zero lags.</p>
 <span class="normal">110</span>
 <span class="normal">111</span>
 <span class="normal">112</span>
-<span class="normal">113</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_model</span><span class="p">(</span>
-    <span class="n">n_days</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">strata</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
-    <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-    <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-    <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
-    <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span>
-    <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
-    <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"linear"</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Latent</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Run a simulated outbreak's layers as one numpyro model.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    n_days : int</span>
-<span class="sd">        Days of the reporting frame, the generation time's span included.</span>
-<span class="sd">    strata : pandas.DataFrame</span>
-<span class="sd">        The strata (`place`, `age`, `.group`), places first then ages.</span>
-<span class="sd">    design, values : mapping</span>
-<span class="sd">        The simulation's design and values.</span>
-<span class="sd">    draws : int</span>
-<span class="sd">        Observation draws.</span>
-<span class="sd">    kinds, incubation_cv, depletion</span>
-<span class="sd">        As `latent.simulate.simulate_latent`.</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    Latent</span>
-<span class="sd">        The latent run; the reporting is in the trace's sites.</span>
-<span class="sd">    """</span>
-    <span class="n">gt</span> <span class="o">=</span> <span class="n">generation_time_pmf</span><span class="p">(</span>
-        <span class="n">Delay</span><span class="o">.</span><span class="n">from_mean_cv</span><span class="p">(</span>
-            <span class="n">design</span><span class="p">[</span><span class="s2">"gt_family"</span><span class="p">],</span> <span class="n">values</span><span class="p">[</span><span class="s2">"gt_mean"</span><span class="p">],</span> <span class="n">values</span><span class="p">[</span><span class="s2">"gt_cv"</span><span class="p">]</span>
-        <span class="p">)</span>
-    <span class="p">)</span>
-    <span class="n">latent</span> <span class="o">=</span> <span class="n">simulate_latent</span><span class="p">(</span>
-        <span class="n">n_days</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">gt</span><span class="p">),</span>
-        <span class="n">gt</span><span class="p">,</span>
-        <span class="n">strata</span><span class="p">,</span>
-        <span class="n">design</span><span class="p">,</span>
-        <span class="n">values</span><span class="p">,</span>
-        <span class="n">kinds</span><span class="p">,</span>
-        <span class="n">incubation_cv</span><span class="p">,</span>
-        <span class="n">depletion</span><span class="p">,</span>
-        <span class="n">days</span><span class="o">=</span><span class="n">round_up</span><span class="p">(</span><span class="n">n_days</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">gt</span><span class="p">),</span> <span class="n">BUCKET</span><span class="p">),</span>
-        <span class="n">lag_bucket</span><span class="o">=</span><span class="n">LAG_BUCKET</span><span class="p">,</span>
-    <span class="p">)</span>
-    <span class="n">frame</span> <span class="o">=</span> <span class="n">reporting_frame</span><span class="p">(</span>
-        <span class="n">values</span><span class="p">,</span>
-        <span class="n">n_days</span><span class="p">,</span>
-        <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"place"</span><span class="p">]),</span>
-        <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"age"</span><span class="p">]),</span>
-        <span class="n">days</span><span class="o">=</span><span class="n">round_up</span><span class="p">(</span><span class="n">n_days</span><span class="p">,</span> <span class="n">BUCKET</span><span class="p">),</span>
-    <span class="p">)</span>
-    <span class="k">with</span> <span class="n">padded_draws</span><span class="p">(</span><span class="n">min_ndim</span><span class="o">=</span><span class="mi">3</span><span class="p">):</span>
-        <span class="n">reporting_model</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">design</span><span class="p">,</span> <span class="n">values</span><span class="p">,</span> <span class="n">latent</span><span class="o">.</span><span class="n">onsets</span><span class="p">,</span> <span class="n">draws</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">latent</span>
-</code></pre></div></td></tr></table></div>
-            </details>
-    </div>
-
-</div>
-
-<div class="doc doc-object doc-function">
-
-
-<h3 id="nowcastrenewal.simulation.outbreak.simulate_outbreak" class="doc doc-heading">
-<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">simulate_outbreak</span>
-
-
-<a href="#nowcastrenewal.simulation.outbreak.simulate_outbreak" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">simulate_outbreak</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">n_days</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">strata</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span> <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Latent</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>
-</code></pre></div>
-
-    <div class="doc doc-contents ">
-
-        <p>Sample a simulated outbreak forward (<code>outbreak_model</code>).</p>
-
-
-<p><span class="doc-section-title">Parameters:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Name</th>
-          <th>Type</th>
-          <th>Description</th>
-          <th>Default</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                <code>key</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>The simulation's seed.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>n_days</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>strata</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>design</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>values</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>draws</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>kinds</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>incubation_cv</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-          <tr class="doc-section-item">
-            <td>
-                <code>depletion</code>
-            </td>
-            <td>
-                  <code><span title="int">int</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>As <code>outbreak_model</code>.</p>
-              </div>
-            </td>
-            <td>
-                <em>required</em>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-    <p><span class="doc-section-title">Returns:</span></p>
-    <table>
-      <thead>
-        <tr>
-          <th>Type</th>
-          <th>Description</th>
-        </tr>
-      </thead>
-      <tbody>
-          <tr class="doc-section-item">
-            <td>
-                  <code><span title="tuple">tuple</span></code>
-            </td>
-            <td>
-              <div class="doc-md-description">
-                <p>The latent run, the counts (<code>reporting.simulate.COUNT_COLUMNS</code>)
-and the values the reporting adds.</p>
-              </div>
-            </td>
-          </tr>
-      </tbody>
-    </table>
-
-
-            <details class="mkdocstrings-source">
-              <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/simulation/outbreak.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">116</span>
+<span class="normal">113</span>
+<span class="normal">114</span>
+<span class="normal">115</span>
+<span class="normal">116</span>
 <span class="normal">117</span>
 <span class="normal">118</span>
 <span class="normal">119</span>
@@ -65693,16 +65574,402 @@ and the values the reporting adds.</p>
 <span class="normal">163</span>
 <span class="normal">164</span>
 <span class="normal">165</span>
-<span class="normal">166</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulate_outbreak</span><span class="p">(</span>
-    <span class="n">key</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-    <span class="n">n_days</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="normal">166</span>
+<span class="normal">167</span>
+<span class="normal">168</span>
+<span class="normal">169</span>
+<span class="normal">170</span>
+<span class="normal">171</span>
+<span class="normal">172</span>
+<span class="normal">173</span>
+<span class="normal">174</span>
+<span class="normal">175</span>
+<span class="normal">176</span>
+<span class="normal">177</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">outbreak_model</span><span class="p">(</span>
     <span class="n">strata</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
-    <span class="n">values</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+    <span class="n">structure</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
     <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span>
     <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
     <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"linear"</span><span class="p">,</span>
+    <span class="n">parts</span><span class="p">:</span> <span class="n">ModelParts</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">grid</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Latent</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Run a simulated outbreak's layers as one numpyro model.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    strata : pandas.DataFrame</span>
+<span class="sd">        The strata (`place`, `age`, `.group`), places first then ages.</span>
+<span class="sd">    design, structure : mapping</span>
+<span class="sd">        The simulation's design and its design-time structure</span>
+<span class="sd">        (`draws.draw_structure`).</span>
+<span class="sd">    draws : int</span>
+<span class="sd">        Observation draws.</span>
+<span class="sd">    kinds, incubation_cv, depletion</span>
+<span class="sd">        As `latent.simulate.simulate_latent`.</span>
+<span class="sd">    parts : ModelParts, optional</span>
+<span class="sd">        The outbreak's parts, by slot; `MODEL_PARTS` if None.</span>
+<span class="sd">    grid : Mapping</span>
+<span class="sd">        The grid, whose distributions the parts sample their parameters</span>
+<span class="sd">        from.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    Latent</span>
+<span class="sd">        The latent run, with the simulation's structure and sampled</span>
+<span class="sd">        parameters in `settings`; the reporting is in the trace's sites.</span>
+<span class="sd">    """</span>
+    <span class="n">sim</span> <span class="o">=</span> <span class="n">MODEL_PARTS</span> <span class="k">if</span> <span class="n">parts</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">parts</span>
+    <span class="n">v</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">structure</span><span class="p">)</span>
+    <span class="n">v</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+        <span class="n">sim</span><span class="o">.</span><span class="n">component</span><span class="p">(</span>
+            <span class="s2">"generation_time"</span><span class="p">,</span> <span class="n">design</span><span class="p">,</span> <span class="s2">"generation_time"</span><span class="p">,</span> <span class="n">v</span><span class="p">,</span> <span class="n">grid</span><span class="o">=</span><span class="n">grid</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">gt</span> <span class="o">=</span> <span class="n">generation_time_pmf</span><span class="p">(</span>
+        <span class="n">Delay</span><span class="o">.</span><span class="n">from_mean_cv</span><span class="p">(</span><span class="n">design</span><span class="p">[</span><span class="s2">"gt_family"</span><span class="p">],</span> <span class="n">v</span><span class="p">[</span><span class="s2">"gt_mean"</span><span class="p">],</span> <span class="n">v</span><span class="p">[</span><span class="s2">"gt_cv"</span><span class="p">])</span>
+    <span class="p">)</span>
+    <span class="n">v</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+        <span class="n">sim</span><span class="o">.</span><span class="n">component</span><span class="p">(</span>
+            <span class="s2">"reporting_delay"</span><span class="p">,</span>
+            <span class="n">design</span><span class="p">,</span>
+            <span class="s2">"reporting_delay"</span><span class="p">,</span>
+            <span class="n">v</span><span class="p">,</span>
+            <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span>
+            <span class="n">design</span><span class="o">=</span><span class="n">design</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="p">)</span>
+    <span class="n">n_days</span> <span class="o">=</span> <span class="n">frame_days</span><span class="p">(</span><span class="n">v</span><span class="p">[</span><span class="s2">"weeks"</span><span class="p">],</span> <span class="n">v</span><span class="p">[</span><span class="s2">"max_delay"</span><span class="p">])</span>
+    <span class="n">latent</span> <span class="o">=</span> <span class="n">simulate_latent</span><span class="p">(</span>
+        <span class="n">n_days</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">gt</span><span class="p">),</span>
+        <span class="n">gt</span><span class="p">,</span>
+        <span class="n">strata</span><span class="p">,</span>
+        <span class="n">design</span><span class="p">,</span>
+        <span class="n">v</span><span class="p">,</span>
+        <span class="n">kinds</span><span class="p">,</span>
+        <span class="n">incubation_cv</span><span class="p">,</span>
+        <span class="n">depletion</span><span class="p">,</span>
+        <span class="n">days</span><span class="o">=</span><span class="n">round_up</span><span class="p">(</span><span class="n">n_days</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">gt</span><span class="p">),</span> <span class="n">BUCKET</span><span class="p">),</span>
+        <span class="n">lag_bucket</span><span class="o">=</span><span class="n">LAG_BUCKET</span><span class="p">,</span>
+        <span class="n">parts</span><span class="o">=</span><span class="n">sim</span><span class="p">,</span>
+        <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="n">frame</span> <span class="o">=</span> <span class="n">reporting_frame</span><span class="p">(</span>
+        <span class="n">latent</span><span class="o">.</span><span class="n">settings</span><span class="p">,</span>
+        <span class="n">n_days</span><span class="p">,</span>
+        <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"place"</span><span class="p">]),</span>
+        <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"age"</span><span class="p">]),</span>
+        <span class="n">days</span><span class="o">=</span><span class="n">round_up</span><span class="p">(</span><span class="n">n_days</span><span class="p">,</span> <span class="n">BUCKET</span><span class="p">),</span>
+    <span class="p">)</span>
+    <span class="k">with</span> <span class="n">padded_draws</span><span class="p">(</span><span class="n">min_ndim</span><span class="o">=</span><span class="mi">3</span><span class="p">):</span>
+        <span class="n">latent</span><span class="o">.</span><span class="n">settings</span> <span class="o">=</span> <span class="n">reporting_model</span><span class="p">(</span>
+            <span class="n">frame</span><span class="p">,</span>
+            <span class="n">design</span><span class="p">,</span>
+            <span class="n">latent</span><span class="o">.</span><span class="n">settings</span><span class="p">,</span>
+            <span class="n">latent</span><span class="o">.</span><span class="n">onsets</span><span class="p">,</span>
+            <span class="n">draws</span><span class="p">,</span>
+            <span class="n">parts</span><span class="o">=</span><span class="n">sim</span><span class="p">,</span>
+            <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">latent</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
+<h3 id="nowcastrenewal.simulation.outbreak.simulate_outbreak" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">simulate_outbreak</span>
+
+
+<a href="#nowcastrenewal.simulation.outbreak.simulate_outbreak" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">simulate_outbreak</span><span class="p">(</span><span class="n">key</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">strata</span><span class="p">:</span> <span class="n">DataFrame</span><span class="p">,</span> <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">structure</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span> <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span> <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'linear'</span><span class="p">,</span> <span class="n">parts</span><span class="p">:</span> <span class="n">ModelParts</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">grid</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Latent</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Sample a simulated outbreak forward (<code>outbreak_model</code>).</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>key</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The simulation's seed.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>strata</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>design</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>structure</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>draws</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>kinds</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>incubation_cv</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>depletion</code>
+            </td>
+            <td>
+                  <code><span title="pandas.DataFrame">DataFrame</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>parts</code>
+            </td>
+            <td>
+                  <code><span title="nowcastrenewal.components.registry.ModelParts">ModelParts</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>grid</code>
+            </td>
+            <td>
+                  <code><span title="nowcastrenewal.components.registry.ModelParts">ModelParts</span> | None</code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>As <code>outbreak_model</code>.</p>
+              </div>
+            </td>
+            <td>
+                  <code>None</code>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="tuple">tuple</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>The latent run, whose <code>settings</code> hold the structure and every
+parameter (<code>components.parameters.parameters_of</code> and the parts'
+values); the counts (<code>reporting.simulate.COUNT_COLUMNS</code>); and the
+values the reporting adds.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/simulation/outbreak.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">180</span>
+<span class="normal">181</span>
+<span class="normal">182</span>
+<span class="normal">183</span>
+<span class="normal">184</span>
+<span class="normal">185</span>
+<span class="normal">186</span>
+<span class="normal">187</span>
+<span class="normal">188</span>
+<span class="normal">189</span>
+<span class="normal">190</span>
+<span class="normal">191</span>
+<span class="normal">192</span>
+<span class="normal">193</span>
+<span class="normal">194</span>
+<span class="normal">195</span>
+<span class="normal">196</span>
+<span class="normal">197</span>
+<span class="normal">198</span>
+<span class="normal">199</span>
+<span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span>
+<span class="normal">212</span>
+<span class="normal">213</span>
+<span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span>
+<span class="normal">218</span>
+<span class="normal">219</span>
+<span class="normal">220</span>
+<span class="normal">221</span>
+<span class="normal">222</span>
+<span class="normal">223</span>
+<span class="normal">224</span>
+<span class="normal">225</span>
+<span class="normal">226</span>
+<span class="normal">227</span>
+<span class="normal">228</span>
+<span class="normal">229</span>
+<span class="normal">230</span>
+<span class="normal">231</span>
+<span class="normal">232</span>
+<span class="normal">233</span>
+<span class="normal">234</span>
+<span class="normal">235</span>
+<span class="normal">236</span>
+<span class="normal">237</span>
+<span class="normal">238</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">simulate_outbreak</span><span class="p">(</span>
+    <span class="n">key</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+    <span class="n">strata</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+    <span class="n">design</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+    <span class="n">structure</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
+    <span class="n">draws</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="n">kinds</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">KINDS</span><span class="p">,</span>
+    <span class="n">incubation_cv</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.5</span><span class="p">,</span>
+    <span class="n">depletion</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"linear"</span><span class="p">,</span>
+    <span class="n">parts</span><span class="p">:</span> <span class="n">ModelParts</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">grid</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Latent</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Sample a simulated outbreak forward (`outbreak_model`).</span>
 
@@ -65710,14 +65977,18 @@ and the values the reporting adds.</p>
 <span class="sd">    ----------</span>
 <span class="sd">    key : int</span>
 <span class="sd">        The simulation's seed.</span>
-<span class="sd">    n_days, strata, design, values, draws, kinds, incubation_cv, depletion</span>
+<span class="sd">    strata, design, structure, draws, kinds, incubation_cv, depletion</span>
+<span class="sd">        As `outbreak_model`.</span>
+<span class="sd">    parts, grid</span>
 <span class="sd">        As `outbreak_model`.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    tuple</span>
-<span class="sd">        The latent run, the counts (`reporting.simulate.COUNT_COLUMNS`)</span>
-<span class="sd">        and the values the reporting adds.</span>
+<span class="sd">        The latent run, whose `settings` hold the structure and every</span>
+<span class="sd">        parameter (`components.parameters.parameters_of` and the parts'</span>
+<span class="sd">        values); the counts (`reporting.simulate.COUNT_COLUMNS`); and the</span>
+<span class="sd">        values the reporting adds.</span>
 <span class="sd">    """</span>
     <span class="k">with</span> <span class="p">(</span>
         <span class="n">jax</span><span class="o">.</span><span class="n">enable_x64</span><span class="p">(</span><span class="kc">True</span><span class="p">),</span>
@@ -65725,19 +65996,21 @@ and the values the reporting adds.</p>
         <span class="n">handlers</span><span class="o">.</span><span class="n">seed</span><span class="p">(</span><span class="n">rng_seed</span><span class="o">=</span><span class="n">jax</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">key</span><span class="p">))),</span>
     <span class="p">):</span>
         <span class="n">latent</span> <span class="o">=</span> <span class="n">outbreak_model</span><span class="p">(</span>
-            <span class="n">n_days</span><span class="p">,</span>
             <span class="n">strata</span><span class="p">,</span>
             <span class="n">design</span><span class="p">,</span>
-            <span class="n">values</span><span class="p">,</span>
+            <span class="n">structure</span><span class="p">,</span>
             <span class="n">draws</span><span class="p">,</span>
             <span class="n">kinds</span><span class="p">,</span>
             <span class="n">incubation_cv</span><span class="p">,</span>
             <span class="n">depletion</span><span class="p">,</span>
+            <span class="n">parts</span><span class="p">,</span>
+            <span class="n">grid</span><span class="o">=</span><span class="n">grid</span><span class="p">,</span>
         <span class="p">)</span>
+    <span class="n">latent</span><span class="o">.</span><span class="n">settings</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">parameters_of</span><span class="p">(</span><span class="n">tr</span><span class="p">),</span> <span class="o">**</span><span class="n">latent</span><span class="o">.</span><span class="n">settings</span><span class="p">}</span>
     <span class="n">counts</span><span class="p">,</span> <span class="n">added</span> <span class="o">=</span> <span class="n">tabulate</span><span class="p">(</span>
         <span class="n">tr</span><span class="p">,</span>
         <span class="n">design</span><span class="p">,</span>
-        <span class="n">values</span><span class="p">,</span>
+        <span class="n">latent</span><span class="o">.</span><span class="n">settings</span><span class="p">,</span>
         <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">latent</span><span class="o">.</span><span class="n">onsets</span><span class="p">),</span>
         <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"place"</span><span class="p">]),</span>
         <span class="nb">list</span><span class="p">(</span><span class="n">strata</span><span class="p">[</span><span class="s2">"age"</span><span class="p">]),</span>
