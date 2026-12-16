@@ -96,7 +96,11 @@ def test_a_group_takes_one_gpu_turn_at_a_time():
         assert "--set-resource-scopes" not in args, mode
     # With no GPU kept for scoring, the GPU jobs in flight are as with a
     # job a shard.
-    assert _caps({})["gpu"] == _caps({"SLURM_SCORING": "gpu-shards"})["gpu"]
+    normal = {"HPC_SHARE": "normal"}
+    assert (
+        _caps(normal)["gpu"]
+        == _caps({**normal, "SLURM_SCORING": "gpu-shards"})["gpu"]
+    )
 
 
 def test_score_groups_by_mode():
@@ -130,22 +134,25 @@ def test_the_turn_lock_and_keep_store_wrap_a_command_only_when_grouped():
         assert compute.turn_shell(cfg, cmd, "/root") == cmd
 
 
-def test_with_a_kept_gpu_scoring_runs_on_it_beside_the_trainer():
-    # HPC_SHARE=large: two GPUs, one kept for scoring (SLURM_SCORE_GPUS).
-    # The trainer takes one and the checkpoints' and references' GPU jobs
-    # the other, one at a time, so a run holds two GPUs at most.
+def test_by_default_scoring_runs_on_a_second_gpu_beside_the_trainer():
+    # The default share (HPC_SHARE=large): two GPUs, one kept for scoring
+    # (SLURM_SCORE_GPUS). The trainer takes one and the checkpoints' and
+    # references' GPU jobs the other, one at a time, so a run holds two
+    # GPUs at most.
     from flowlib import doctor
 
-    large = {"HPC_SHARE": "large"}
-    assert compute.slurm_gpus({"COMPUTE": "slurm", **large}) == (2, 1)
-    assert _caps(large)["gpu"] == "2"
-    assert _caps(large)["train_gpus"] == "1"
-    # With none kept, the GPU jobs queue for any free GPU, as with a job
-    # a shard.
+    assert compute.slurm_gpus({"COMPUTE": "slurm"}) == (2, 1)
+    for cfg in ({}, {"HPC_SHARE": "large"}):
+        assert _caps(cfg)["gpu"] == "2"
+        assert _caps(cfg)["train_gpus"] == "1"
+    # One GPU (HPC_SHARE=normal), or none kept: the GPU jobs queue for
+    # any free GPU, as with a job a shard.
     half = str(doctor.profile_jobs() // 2)
-    assert _caps({})["gpu"] == half
-    assert _caps({**large, "SLURM_SCORE_GPUS": "0"})["gpu"] == half
-    assert _caps({**large, "SLURM_SCORING": "gpu-shards"})["gpu"] == half
+    normal = {"HPC_SHARE": "normal"}
+    assert compute.slurm_gpus({"COMPUTE": "slurm", **normal}) == (1, 0)
+    assert _caps(normal)["gpu"] == half
+    assert _caps({"SLURM_SCORE_GPUS": "0"})["gpu"] == half
+    assert _caps({"SLURM_SCORING": "gpu-shards"})["gpu"] == half
 
 
 def test_every_scoring_shard_rule_is_grouped_and_limited():

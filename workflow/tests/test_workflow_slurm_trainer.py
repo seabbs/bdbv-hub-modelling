@@ -83,20 +83,22 @@ def test_gpu_scoring_jobs_queue_within_half_the_job_limit():
     # Each shard queues for a GPU of its own: the run holds at most half
     # its jobs in flight as GPU jobs, so the CPU jobs keep the rest; the
     # trainers still take one GPU, the share's less the kept one.
+    # With one GPU (HPC_SHARE=normal), none kept for scoring.
+    normal = {"HPC_SHARE": "normal"}
     assert compute.gpu_jobs({"COMPUTE": "slurm"}) == doctor.profile_jobs() // 2
-    assert _caps({}) | {"cluster_cores": "-"} == {
+    assert _caps(normal) | {"cluster_cores": "-"} == {
         "cluster_cores": "-",
         "gpu": str(doctor.profile_jobs() // 2),
         "train_gpus": "1",
         "sim_slots": "128",
         "gpu_turn": "1",
     }
-    assert _caps({"SLURM_JOBS": "20"})["gpu"] == "10"
-    assert _caps({"HPC_SHARE": "large"})["train_gpus"] == "1"
+    assert _caps({**normal, "SLURM_JOBS": "20"})["gpu"] == "10"
+    assert _caps({})["train_gpus"] == "1"
     # On the CPU, the GPUs in flight are the share's, as before.
     cpu = {"SLURM_SCORING": "cpu"}
-    assert _caps(cpu)["gpu"] == "1"
-    assert _caps({**cpu, "HPC_SHARE": "large"})["gpu"] == "2"
+    assert _caps({**cpu, **normal})["gpu"] == "1"
+    assert _caps(cpu)["gpu"] == "2"
 
 
 def test_a_gpu_job_goes_to_every_gpu_partition_at_once(tmp_path):

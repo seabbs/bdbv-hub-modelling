@@ -64,7 +64,7 @@ def _caps(cfg):
     return dict(r.split("=") for r in _option(args, "--resources"))
 
 
-def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
+def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     tmp_path,
 ):
     # Runs train one after another on one GPU; the trainer's kept cores
@@ -99,21 +99,26 @@ def test_a_cluster_run_takes_one_node_s_cores_and_one_gpu_by_default(
         "partitions:\n  normal:\n    max_threads: 40\n"
         "  gpu:\n    max_threads: 32\n    max_gpu: 2\n"
     )
-    assert _caps({**cpu, "SLURM_PARTITIONS": str(parts)}) == {
+    normal = {**cpu, "SLURM_PARTITIONS": str(parts), "HPC_SHARE": "normal"}
+    assert _caps(normal) == {
         "cluster_cores": "40",
         "gpu": "1",
         "train_gpus": "1",
         **sims,
     }
-    # A larger share, named; or set outright.
+    # The default share, large; or set outright.
     # With two GPUs one is kept for the scoring: the trainers take one.
-    large = {**cpu, "SLURM_PARTITIONS": str(parts), "HPC_SHARE": "large"}
-    assert _caps(large) == {
-        "cluster_cores": "80",
-        "gpu": "2",
-        "train_gpus": "1",
-        **sims,
-    }
+    large = {**cpu, "SLURM_PARTITIONS": str(parts)}
+    assert (
+        _caps(large)
+        == _caps({**large, "HPC_SHARE": "large"})
+        == {
+            "cluster_cores": "80",
+            "gpu": "2",
+            "train_gpus": "1",
+            **sims,
+        }
+    )
     assert _caps({**cpu, "MAX_CORES": "16", "MAX_GPUS": "2"}) == {
         "cluster_cores": "16",
         "gpu": "2",
@@ -310,7 +315,8 @@ def test_the_launcher_is_off_under_slurm_and_on_one_machine(tmp_path):
 @pytest.mark.parametrize(
     ("cfg", "expected"),
     [
-        ({}, (1, 0)),
+        ({}, (2, 1)),
+        ({"HPC_SHARE": "normal"}, (1, 0)),
         ({"HPC_SHARE": "large"}, (2, 1)),
         ({"HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"}, (2, 0)),
         ({"MAX_GPUS": "4", "SLURM_SCORE_GPUS": "2"}, (4, 2)),
