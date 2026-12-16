@@ -51,14 +51,13 @@ def _horizons() -> pd.DataFrame:
     )
 
 
-def _rolling() -> pd.DataFrame:
+def _seven_day() -> pd.DataFrame:
     return pd.DataFrame(
         {
-            "outbreaks": [100, 100, 200, 200],
-            "window": [7, 3, 7, 3],
-            "ratio": [0.9, 0.8, 1.0, 0.95],
-            "inside90": [0.9, 0.85, 0.9, 0.88],
-            "rough_ratio": [1.5, 1.3, 1.2, 1.1],
+            "outbreaks": [100, 200],
+            "ratio": [0.9, 1.0],
+            "inside90": [0.9, 0.9],
+            "rough_ratio": [1.5, 1.2],
             "n": 50,
         }
     )
@@ -70,13 +69,12 @@ def _titles(fig) -> list[str]:
 
 def test_the_figure_has_each_standard_panel() -> None:
     fig = progress_figure(
-        _loss(), _horizons(), _rolling(), None, run="finetuned"
+        _loss(), _horizons(), _seven_day(), None, run="finetuned"
     )
     titles = _titles(fig)
-    assert titles[:4] == [
+    assert titles[:3] == [
         "Loss",
-        "7-day sum check",
-        "3-day sum check",
+        "Rolling-sum check",
         "BDBV check, relative CRPS",
     ]
     # One German row per part of the horizons, as the checkpoint curve.
@@ -95,7 +93,7 @@ def test_a_run_on_real_data_alone_is_drawn_by_its_share_of_training() -> None:
         {"n100": "n500", "n200": "n1000"}
     )
     rows["outbreaks"] = 0
-    fig = progress_figure(_loss(), rows, _rolling(), None, run="realdata")
+    fig = progress_figure(_loss(), rows, _seven_day(), None, run="realdata")
     german = [
         ax for ax in fig.get_axes() if ax.get_title().startswith("germany")
     ]
@@ -105,27 +103,9 @@ def test_a_run_on_real_data_alone_is_drawn_by_its_share_of_training() -> None:
         assert [t.get_text() for t in ax.get_xticklabels()] == ["1/2", "all"]
 
 
-def test_each_rolling_window_has_its_own_panel() -> None:
-    rows = _rolling()
-    fig = progress_figure(_loss(), _horizons(), rows, None)
-    for ax, window in zip(fig.get_axes()[1:3], (7, 3), strict=True):
-        label = "Rolling / summed daily medians"
-        (line,) = [x for x in ax.get_lines() if x.get_label() == label]
-        assert list(line.get_ydata()) == list(
-            rows.loc[rows["window"] == window, "ratio"]
-        )
-
-
-def test_a_check_that_pools_its_windows_is_not_drawn() -> None:
-    pooled = _rolling().drop(columns="window")
-    fig = progress_figure(_loss(), _horizons(), pooled, None)
-    for ax in fig.get_axes()[1:3]:
-        assert ax.texts[0].get_text() == "No checkpoint checked yet"
-
-
 def test_the_bdbv_panel_is_held_out_of_development_runs() -> None:
-    fig = progress_figure(_loss(), _horizons(), _rolling(), None)
-    bdbv = fig.get_axes()[3]
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), None)
+    bdbv = fig.get_axes()[2]
     assert "Held out" in bdbv.texts[0].get_text()
 
 
@@ -137,8 +117,8 @@ def test_the_bdbv_panel_draws_the_fine_tuned_model_by_checkpoint() -> None:
             "relative_crps": [0.9, 1.1, 0.8, 1.1],
         }
     )
-    fig = progress_figure(_loss(), _horizons(), _rolling(), bdbv)
-    ax = fig.get_axes()[3]
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), bdbv)
+    ax = fig.get_axes()[2]
     lines = {line.get_label(): line for line in ax.get_lines()}
     tuned = next(v for k, v in lines.items() if k.endswith("fine-tuned"))
     assert list(tuned.get_xdata()) == [100, 200]
@@ -149,7 +129,7 @@ def test_panels_without_rows_say_so() -> None:
     empty = pd.DataFrame(
         columns=["kind", "series", "step", "outbreaks", "loss"]
     )
-    seven = _rolling().iloc[:0]
+    seven = _seven_day().iloc[:0]
     horizons = _horizons().iloc[:0]
     fig = progress_figure(empty, horizons, seven, None)
     texts = [t.get_text() for ax in fig.get_axes() for t in ax.texts]
@@ -164,7 +144,7 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
     files = {
         "loss": _loss(),
         "horizons": _horizons(),
-        "seven-day": _rolling(),
+        "seven-day": _seven_day(),
     }
     for name, frame in files.items():
         frame.to_csv(tmp_path / f"{name}.csv", index=False)
@@ -185,11 +165,11 @@ def test_the_cli_writes_the_figure(tmp_path: Path) -> None:
 def test_the_reported_checkpoint_is_marked() -> None:
     # The checkpoint the run reports, its lowest validation loss.
     fig = progress_figure(
-        _loss(), _horizons(), _rolling(), None, run="finetuned", reported=100
+        _loss(), _horizons(), _seven_day(), None, run="finetuned", reported=100
     )
     loss = fig.get_axes()[0]
     assert any("reported" in t.get_text() for t in loss.texts)
-    fig = progress_figure(_loss(), _horizons(), _rolling(), None)
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), None)
     assert not any("reported" in t.get_text() for t in fig.get_axes()[0].texts)
 
 
@@ -244,10 +224,10 @@ def test_the_validation_wis_is_drawn_by_checkpoint() -> None:
     # Each checkpoint's WIS on the validation simulations, by
     # part of the horizons, relative to zero-shot.
     fig = progress_figure(
-        _loss(), _horizons(), _rolling(), None, validation=_validation()
+        _loss(), _horizons(), _seven_day(), None, validation=_validation()
     )
     titles = _titles(fig)
     for part in ("every horizon", "nowcasts", "forecasts"):
         assert f"Validation WIS, {part}" in titles
-    fig = progress_figure(_loss(), _horizons(), _rolling(), None)
+    fig = progress_figure(_loss(), _horizons(), _seven_day(), None)
     assert not any(t.startswith("Validation WIS") for t in _titles(fig))

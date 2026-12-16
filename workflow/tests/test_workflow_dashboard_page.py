@@ -552,22 +552,15 @@ def test_checkpoint_tables_show_the_rolling_sum_check(tmp_path):
     where = ctx.runs[0].folder / "train" / "n250"
     (where / "seven-day.json").write_text(
         json.dumps(
-            {
-                "rolling": {
-                    "7": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.5},
-                    "3": {"ratio": 0.97, "inside90": 0.85, "rough_ratio": 1.2},
-                }
-            }
+            {"seven_day": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.5}}
         )
     )
     out = page.build(ctx)
     assert (
-        "<th>7-day / daily sums<th>sums in 7-day 90%"
-        "<th>7-day roughness / truth"
-        "<th>3-day / daily sums<th>sums in 3-day 90%"
-        "<th>3-day roughness / truth" in out
+        "<th>rolling / daily sums<th>sums in rolling 90%"
+        "<th>rolling roughness / truth" in out
     )
-    assert "<td>1.02<td>91%<td>1.50<td>0.97<td>85%<td>1.20" in out
+    assert "<td>1.02<td>91%<td>1.50" in out
 
 
 def test_the_trainer_s_losses_are_labelled_validation(tmp_path):
