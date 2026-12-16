@@ -309,6 +309,9 @@ CHECK_FORECAST = SCORING.check_forecast
 # TRAINER_GPU_MB.
 TRAINER_GPU_MB = SCORING.trainer_gpu_mb()
 TRAINER_GPU_ENV = f"TRAINER_GPU_MB={TRAINER_GPU_MB} " if TRAINER_GPU_MB else ""
+# This machine's trainer speed settings (flowlib.machine.trainer_speed_env),
+# beside it in the trainer's environment.
+TRAINER_SPEED_ENV = machine.trainer_speed_env(LOCAL)
 GERMANY_UNIT = scoring.GERMANY_UNIT
 EVALUATE = scoring.EVALUATE
 newest_first = compute.newest_first

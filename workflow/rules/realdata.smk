@@ -126,7 +126,7 @@ rule train_real:
         side_cores=0,
         side_mem_mb=0,
     params:
-        gpu_plan=TRAINER_GPU_ENV,
+        gpu_plan=TRAINER_GPU_ENV + TRAINER_SPEED_ENV,
         train=lambda wc: train_dir(wc.run),
         prev=lambda wc, input: (
             f"--prev {Path(input.get('prev')).parent}/state"

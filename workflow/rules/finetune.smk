@@ -135,7 +135,7 @@ NOTIFY_SHELL = """        # An optional notification line; it never fails the ru
 # A trainer's settings beside its segment's: those of its run, the same
 # for every segment it trains (rules train_segment and train_run).
 TRAINER_PARAMS = dict(
-    gpu_plan=TRAINER_GPU_ENV,
+    gpu_plan=TRAINER_GPU_ENV + TRAINER_SPEED_ENV,
     held=lambda wc: held_range(wc.run),
     prefixes=lambda wc: " ".join(str(p) for p in run_of(wc).ft["prefixes"]),
     blocks=lambda wc: run_of(wc).ft["cuts"] * run_of(wc).ft["draws"],

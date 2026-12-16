@@ -233,6 +233,8 @@ OPTIONAL = (
     "SCORE_HERE_UNTIL",
     "SCORE_HOSTS",
     "SCORE_WORKERS",
+    "TRAIN_EMPTY_CACHE_EVERY",
+    "TRAIN_PROFILE_STEPS",
     "VALIDATION_SHARDS",
 )
 """Settings read where set, with no default (`RUN` only to refuse it)."""

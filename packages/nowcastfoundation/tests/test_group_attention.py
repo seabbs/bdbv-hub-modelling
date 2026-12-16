@@ -473,3 +473,81 @@ def test_shared_step_masks_forecast_as_one_step_a_call_bit_for_bit(
         ga, "step_runs", lambda valid: [(t, t + 1) for t in range(len(valid))]
     )
     torch.testing.assert_close(forecast(model, pairs), shared, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize(
+    "dtype", [torch.float16, torch.bfloat16, torch.float32]
+)
+def test_a_kernel_mask_is_the_cast_mask_and_gives_its_gradients(dtype):
+    # Built at the kernel's precision in an aligned buffer, the mask holds
+    # what autocast's cast of the full-precision mask holds, and passes
+    # back the gradients that cast and `torch.where` pass back.
+    g = torch.Generator().manual_seed(0)
+    steps, heads, rows, keys = 3, 4, 5, 13
+    allowed = torch.rand(steps, 1, rows, keys, generator=g) < 0.6
+    weight = torch.randn(heads, 1, 1, generator=g)
+    pair = torch.rand(rows, keys, generator=g) < 0.3
+
+    def build(kernel):
+        w = weight.clone().requires_grad_()
+        on = w * pair
+        off = torch.finfo(torch.float32).min + on
+        if kernel:
+            out = ga.kernel_mask(allowed, on, off, dtype)
+        else:
+            out = torch.where(allowed, on, off).to(dtype)
+        grad = torch.randn(
+            out.shape, generator=torch.Generator().manual_seed(1)
+        )
+        out.backward(grad.to(dtype))
+        return out.detach(), w.grad
+
+    want, want_grad = build(False)
+    got, got_grad = build(True)
+    assert got.dtype == dtype
+    assert got.shape == want.shape
+    assert got.stride(-2) % ga.MASK_ALIGN == 0
+    assert torch.equal(got, want)
+    assert torch.equal(got_grad, want_grad)
+
+
+def test_a_kernel_mask_without_the_bias_is_the_cast_mask():
+    allowed = torch.rand(2, 1, 3, 7) < 0.5
+    on = torch.zeros(())
+    off = torch.full((), torch.finfo(torch.float32).min)
+    got = ga.kernel_mask(allowed, on, off, torch.float16)
+    want = torch.where(allowed, on, off).to(torch.float16)
+    assert torch.equal(got, want)
+    assert got.stride(-2) % ga.MASK_ALIGN == 0
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
+def test_on_cuda_the_kernel_mask_trains_as_the_cast_mask():
+    torch.manual_seed(0)
+    dev = "cuda"
+    steps, heads, rows, d = 3, 4, 37, 16
+    q, k, v = (torch.randn(steps, heads, rows, d, device=dev) for _ in range(3))
+    allowed = torch.rand(steps, 1, rows, rows, device=dev) < 0.7
+    pair = torch.rand(rows, rows, device=dev) < 0.3
+    weight = torch.randn(heads, 1, 1, device=dev)
+
+    def run(kernel):
+        w = weight.clone().requires_grad_()
+        on = w * pair
+        off = torch.finfo(torch.float32).min + on
+        with torch.autocast("cuda", dtype=torch.float16):
+            mask = (
+                ga.kernel_mask(allowed, on, off, torch.float16)
+                if kernel
+                else torch.where(allowed, on, off)
+            )
+            out = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=mask, scale=1.0
+            )
+        out.float().sum().backward()
+        return out.detach(), w.grad
+
+    want, want_grad = run(False)
+    got, got_grad = run(True)
+    assert torch.equal(got, want)
+    assert torch.equal(got_grad, want_grad)

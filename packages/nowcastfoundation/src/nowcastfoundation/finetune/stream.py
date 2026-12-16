@@ -59,7 +59,9 @@ from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import (
     blockstore,
     combinations,
+    shapes,
     simulations,
+    speed,
     verify,
 )
 from nowcastfoundation.finetune import chronos as ft
@@ -1101,8 +1103,10 @@ def train_step(
         ):
             with chronos2.training_autocast(str(device), precision):
                 loss = forward(model, batch, accepted, device, not keep).loss
-            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
-            loss = loss.float()
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss. A
+            # padded batch's mean loss is scaled back to its own series
+            # (`shapes.pad_batch`).
+            loss = loss.float() * batch.get("loss_scale", 1.0)
             scaled = loss * share
             if scaler is not None:
                 scaled = scaler.scale(scaled)
@@ -1748,12 +1752,15 @@ class ByLength:
         batch_size: int,
         mode: Any,
         bias: bool = False,
+        pad: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
 
         # With the series bias, each batch carries its rows' places and
-        # parents (`block_rows`).
+        # parents (`block_rows`). With `pad`, each batch is padded to a
+        # fixed shape (`shapes.pad_batch`).
         self.bias = bias
+        self.pad = pad
         self.batch_size = batch_size
         self.inputs = [tensors(b) for b in blocks]
         self.lengths = [b["prediction_length"] for b in blocks]
@@ -1782,7 +1789,8 @@ class ByLength:
         batch = self.data[length]._build_batch([self.local[i] for i in indices])
         if self.bias:
             batch["series_rows"] = block_rows([self.inputs[i] for i in indices])
-        return trim_context(batch)
+        batch = trim_context(batch)
+        return batch if self.pad is None else self.pad(batch)
 
     def indices(self) -> Any:
         """Yield every block's index once, in batches of one length.
@@ -1961,11 +1969,17 @@ def validation_loss(
     return float(np.average(losses, weights=weights))
 
 
-def free_memory() -> None:
-    """Return the GPU memory PyTorch caches but does not use."""
+def free_memory(cache: bool = True) -> None:
+    """Collect garbage; return the GPU memory PyTorch caches but does not use.
+
+    Without `cache`, the garbage alone: the cache is kept for the next
+    step to reuse (`speed.cache_every`).
+    """
     import torch
 
     gc.collect()
+    if not cache:
+        return
     if torch.backends.mps.is_available():
         torch.mps.empty_cache()
     elif torch.cuda.is_available():
@@ -2759,6 +2773,108 @@ def load_state(
     return state
 
 
+COMPILE_RECOMPILES: Final = 1024
+"""Programs `torch.compile` keeps for the step, one a padded shape and
+path (recomputed or not), before it stops compiling new ones."""
+
+
+def compile_step(model: Any, device: Any) -> Any:
+    """Return `model` compiled for training steps of padded batches.
+
+    Dynamic shapes, so each padded shape compiles quickly from the
+    first; the group attention's chunk is fixed at the device's size for
+    a step now (`group_attention.chunk_elements`), so a step's free memory
+    does not change what is compiled. The parameters are `model`'s.
+    """
+    import torch
+    import torch._dynamo
+
+    from nowcastfoundation import group_attention
+
+    for name in ("recompile_limit", "cache_size_limit"):
+        if hasattr(torch._dynamo.config, name):
+            setattr(torch._dynamo.config, name, COMPILE_RECOMPILES)
+    settings = group_attention.installed(model)
+    if settings is not None and settings.chunk is None:
+        group_attention.configure(
+            model,
+            chunk=group_attention.chunk_elements(device, settings, grad=True),
+        )
+    return torch.compile(model, dynamic=True)
+
+
+def fixed_shape(
+    buckets: tuple[int, ...],
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Return a batch's padding to its series bucket (`shapes.pad_batch`).
+
+    A batch above every bucket is padded in its context alone.
+    """
+
+    def pad(batch: dict[str, Any]) -> dict[str, Any]:
+        n = int(batch["context"].shape[0])
+        series = shapes.bucket(n, buckets) or n
+        return shapes.pad_batch(batch, series, shapes.WIDTH_STEP)
+
+    return pad
+
+
+def compile_settings(buckets: tuple[int, ...]) -> dict[str, Any]:
+    """Return the settings of a compiled step, none without one.
+
+    Compiled, a step draws other attention dropout masks than an
+    uncompiled one, so the settings and the hash record it.
+    """
+    if not buckets:
+        return {}
+    return {
+        "compiled_step": {
+            "series_buckets": list(buckets),
+            "width_step": shapes.WIDTH_STEP,
+        }
+    }
+
+
+RECIPE_FIX: Final = (
+    "finetune.batch_size, and finetune.block_limit or BLOCK_LIMIT in "
+    "config/local.env"
+)
+"""The settings that fix a realised value by hand."""
+
+
+def check_recipe(
+    state: dict[str, Any] | None, recipe: dict[str, Any], where: Any
+) -> None:
+    """Refuse to resume a state saved with another realised recipe.
+
+    `recipe` is what this run's settings resolve to on its device (the
+    batch, the learning rates, the block limit, the precision); `auto`
+    resolves by the device's memory, so a run resumed on another card
+    may differ. A state saved without a recipe is not checked.
+
+    Raises
+    ------
+    ValueError
+        If any realised value differs from the state's.
+    """
+    saved = (state or {}).get("recipe")
+    if not saved:
+        return
+    differ = [
+        f"{k} {saved[k]}, not {recipe.get(k)}"
+        for k in sorted(saved)
+        if saved[k] != recipe.get(k)
+    ]
+    if differ:
+        raise ValueError(
+            f"{where} was trained with "
+            + "; ".join(differ)
+            + ": resume it where `auto` gives the same, or set "
+            + RECIPE_FIX
+            + " to the saved values"
+        )
+
+
 def code_commit() -> str:
     """Return the commit of the repository holding the trainer.
 
@@ -2847,8 +2963,12 @@ def build_parser() -> argparse.ArgumentParser:
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
     # Series a training step packs blocks up to (`plan_batches`).
+    # `auto` is what the GPU's memory holds (`ft.resolve_batch_size`);
+    # the learning rates scale with it (`ft.scaled_rate`).
     parser.add_argument(
-        "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
+        "--batch-size",
+        type=ft.batch_size_arg,
+        default=ft.workflow_finetune("batch_size"),
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -2900,6 +3020,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # How the group attention runs (`group_attention.Settings`).
     attention_options(parser)
+    # Compile the training step, its batches padded to fixed shapes
+    # (`shapes.resolve_compile`): auto on CUDA alone. TRAIN_COMPILE in the
+    # environment overrides the workflow's `finetune.compile`.
+    parser.add_argument(
+        "--compile",
+        choices=shapes.COMPILE_CHOICES,
+        default=os.environ.get("TRAIN_COMPILE")
+        or ft.workflow_finetune("compile"),
+    )
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     parser.add_argument(
@@ -3160,6 +3289,16 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device)
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
+    # The batch and the rates it scales (`ft.scaled_rate`), as realised on
+    # this device; the settings and the state record them.
+    asked = args.batch_size
+    args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
+    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
+    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+    log(
+        f"batch {args.batch_size} series ({asked}), learning rate "
+        f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
+    )
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
@@ -3290,6 +3429,13 @@ def _main(root: Path | None = None) -> None:
     precision = chronos2.training_precision(device, args.precision)
     scaler = chronos2.grad_scaler(device, precision)
     log(f"training precision {precision} ({args.precision})")
+    log(f"device {speed.describe_device(str(device))}")
+    cache_every = speed.cache_every()
+    if cache_every != 1:
+        log(
+            "GPU memory cache emptied "
+            + (f"every {cache_every} steps" if cache_every else "never")
+        )
     args.checkpoint_above = resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
@@ -3308,6 +3454,22 @@ def _main(root: Path | None = None) -> None:
     lora = lora_config(args.series_bias)
     model = lora_model(pipeline.model, lora)
     model.train()
+    # The training step compiled, its batches padded to fixed shapes
+    # (`shapes`), where `--compile` asks.
+    buckets = (
+        shapes.series_buckets(
+            (ft.BLOCK_LIMIT or ft.MAX_SERIES) + args.batch_size
+        )
+        if shapes.resolve_compile(args.compile, str(device))
+        else ()
+    )
+    step_model = compile_step(model, device) if buckets else model
+    if buckets:
+        log(
+            f"training step compiled, batches padded to {len(buckets)} "
+            f"series counts up to {buckets[-1]} and context in "
+            f"{shapes.WIDTH_STEP} steps"
+        )
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
     accepted = inspect.signature(Chronos2Model.forward).parameters
@@ -3375,12 +3537,22 @@ def _main(root: Path | None = None) -> None:
         ),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
+        **compile_settings(buckets),
         "seed": args.seed,
         "note": args.note,
     }
     consumed = out / "consumed.txt"
     state_dir = out / "state"
     state = load_state(state_dir, model, optimiser, scaler)
+    recipe = {
+        "batch_size": args.batch_size,
+        "learning_rate": args.learning_rate,
+        "bias_lr": args.bias_lr,
+        "block_limit": ft.BLOCK_LIMIT,
+        "training_precision": precision,
+        "compiled_step": bool(buckets),
+    }
+    check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.
     for group, base_lr in zip(
         optimiser.param_groups,
@@ -3476,6 +3648,7 @@ def _main(root: Path | None = None) -> None:
                 "trained": trained,
                 "chunk": chunk,
                 "start_loss": start_loss,
+                "recipe": recipe,
                 "history": history,
                 "seen": seen,
                 "timings": timings,
@@ -3495,7 +3668,7 @@ def _main(root: Path | None = None) -> None:
     def backward(part: list[int], share: float) -> float:
         """Accumulate the gradients of part of the open chunk's batch."""
         step = batch_backward(
-            data, model, accepted, device, rule, precision, scaler
+            data, step_model, accepted, device, rule, precision, scaler
         )
         return step(part, share)
 
@@ -3571,6 +3744,13 @@ def _main(root: Path | None = None) -> None:
     train_from: float | None = None
     eval_from = 0.0
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
+    # A few steps profiled where asked (`speed.StepProfile`); speed only.
+    profile = speed.StepProfile.from_env(out, str(device))
+    # Steps timed where asked, then the trainer stops (`speed.StepBench`).
+    bench = speed.StepBench.from_env(
+        out,
+        sync=torch.cuda.synchronize if str(device).startswith("cuda") else None,
+    )
     # The slowest chunk's time, and whether the run stops for `--stop-by`.
     slowest, stopped = 0.0, False
     while done < stop:
@@ -3661,6 +3841,7 @@ def _main(root: Path | None = None) -> None:
             args.batch_size,
             DatasetMode.TRAIN,
             args.series_bias,
+            fixed_shape(buckets) if buckets else None,
         )
         settle_heap()
         log(
@@ -3702,10 +3883,18 @@ def _main(root: Path | None = None) -> None:
                 )
                 report(skipped_steps=skipped, skipped_share=round(share, 4))
             # Batches differ in shape, so cached buffers pile up unless they
-            # are freed every step.
-            free_memory()
+            # are freed: every step unless `speed.cache_every` says otherwise.
+            free_memory(cache=speed.frees_cache(step + 1, cache_every))
+            if profile is not None:
+                profile.step()
             step += 1
             position += 1
+            if bench is not None and bench.step(
+                value, int(sizes[list(indices)].sum())
+            ):
+                log(f"step {step}: timed steps written to {bench.path}")
+                stop_pools()
+                return
             if rule is not None:
                 record_memory(out, step, rule)
                 if rule.cost != cost:
