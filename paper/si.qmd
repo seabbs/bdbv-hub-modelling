@@ -40,7 +40,7 @@ One SI section per paper section.
 $$
 a_{ij} = \operatorname{softmax}_j\!\left(\lambda_i \, (R_i \bar q_i)^\top (R_j \bar k_j) + M_{ij}\right),
 $$
-where $\bar q_i$ and $\bar k_j$ are the normalised query and key vectors of one head in one layer, $M_{ij}$ is the group mask, $\lambda_i$ grows with the logarithm of the number of observed keys the query can read, and $R_i$ turns half the dimensions of each vector by angles computed from row $i$'s history [@chronos_forecasting].
+where $\bar q_i$ and $\bar k_j$ are the normalised query and key vectors of one head in one layer, $M_{ij}$ is the group mask, $\lambda_i$ grows with the logarithm of the number of observed series in the query's group, and $R_i$ turns half the dimensions of each vector by angles computed from row $i$'s history [@chronos_forecasting].
 - In upstream Chronos-3, $M_{ij}$ is $0$ when rows $i$ and $j$ are in the same group and row $j$ is observed at that step, and $-\infty$ otherwise.
 - The score then depends on how the angles of two rows differ, so rows with different histories can be told apart, but the rows have no fixed order.
 - Chronos-3 does not divide the scores by the square root of the key dimension.
@@ -54,10 +54,10 @@ Chronos-3 gives 103 quantiles from 0.1% to 99.9%, with no 2.5% or 97.5% quantile
   - Quantiles are clipped at zero, and those of integer-valued series are rounded.
   - A series with no observed history takes zero as its history.
 - We depart from the defaults in five ways.
-  - Each place's count and lag series are one item, with the lag series as known future covariates, so each place is one group (Methods, *Model inputs*).
-    The package's cross-learning, which puts every series of a call in one group, is off, as we forecast many blocks in one pass.
-  - The mask between a place and its parent or children takes learned values (*Hierarchy in the group mask*).
-  - We fine-tune it with LoRA, as chronos-forecasting has no fine-tuning for Chronos-3 (*Fine-tuning*).
+  - Each block is one group, with the lag series as known future covariates of their place's count series (Methods, *Model inputs*).
+    Every series of a block reads every other, as under the package's cross-learning, and blocks forecast in one pass do not read each other.
+  - Learned biases are added to the group mask within a place and between a place and its parent or children (*Attention biases*).
+  - We fine-tune it with LoRA in our own trainer, as Chronos-3 ships no fine-tuning (*Fine-tuning*).
   - The fine-tuned models do not upsample histories, in training or forecasting.
     Zero-shot Chronos-3 upsamples histories of up to 1,024 steps four times before the model reads them, as the package does by default.
   - Its quantiles are interpolated to our levels and sampled with our copula (*Correlated trajectories*).
@@ -66,30 +66,31 @@ Chronos-3 gives 103 quantiles from 0.1% to 99.9%, with no 2.5% or 97.5% quantile
 
 ### Model inputs
 
-#### Hierarchy in the group mask
+#### Attention biases
 
-With one group per place, a place's series read each other but no other place's.
+The block is one group, so every series reads every other, and nothing tells the model which series belong to one place or which places contain which.
 
 - Each row $i$ belongs to a place $P(i)$, and each place $p$ has a parent $\pi(p)$ in the block, or none.
 - We identify places by name within each block, with no limit on the number of places.
 - A place's parent is the nearest prefix of its name in the block, else the country.
 - Training blocks include countries equal to, above or later than the sum of their places, so a place belongs to its parent without summing to it.
-- In layer $l$, the group mask between rows $i$ and $j$ with row $j$ observed at the step is
+- In layer $l$, the group mask between rows $i$ and $j$ of one block, with row $j$ observed at the step, is
 $$
 M^{(l)}_{ij} = \begin{cases}
-0 & \text{if } P(i) = P(j),\\
+b^{(l)}_\text{delays} & \text{if } i \neq j \text{ and } P(i) = P(j),\\
 b^{(l)}_\text{up} & \text{if } P(j) = \pi(P(i)),\\
 b^{(l)}_\text{down} & \text{if } P(i) = \pi(P(j)),\\
--\infty & \text{otherwise,}
+0 & \text{otherwise,}
 \end{cases}
 $$
-and $-\infty$ where row $j$ is not observed.
-- $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
-- They take the place of upstream's $-\infty$ between groups, so the mask keeps upstream's size and the attention is upstream's own.
-- The keys counted in $\lambda_i$ are every observed row that row $i$ can read, in its own place, its parent and its children.
-- The up and down values train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ at a batch of 256 series, scaled with the batch (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
-- The values follow Moirai's any-variate attention bias [@Woo2024], and the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
-- The ablation without the hierarchy has $-\infty$ in place of $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$, so it is upstream's mask with one group per place.
+and $-\infty$ where row $j$ is not observed or belongs to another block forecast in the same pass.
+- $b^{(l)}_\text{delays}$ covers a place's count series and its lag series, every pair of them either way round.
+- $b^{(l)}_\text{delays}$, $b^{(l)}_\text{up}$ and $b^{(l)}_\text{down}$ are learned, one each per layer and shared by the heads, and start at $0$.
+- They are added to upstream's mask, which is $0$ within the block, so they shift attention and never block it.
+- $\lambda_i$ is upstream's, from the number of observed series in the block.
+- The biases train at a learning rate of $10^{-3}$ and the LoRA adapter at $10^{-5}$ (*Learning rates*), both falling linearly to zero over the {{< meta results.training.simulations >}} simulations.
+- The biases follow Moirai's any-variate attention bias [@Woo2024], and the relative position biases of T5 [@Raffel2020] and the structural biases of Graphormer [@Ying2021].
+- The ablation without the biases has none of them, so it is upstream's mask over the block.
 
 #### Weekly and 7-day totals
 
@@ -350,8 +351,7 @@ $$
 W' = W + \frac{\alpha}{r} B A,
 $$
 where $A \in \mathbb{R}^{r \times d_\text{in}}$ and $B \in \mathbb{R}^{d_\text{out} \times r}$ are trained and $W$ is frozen [@Hu2021].
-- We use rank $r = 8$ and $\alpha = 16$.
-- These are the defaults of chronos-forecasting's fine-tuning and of AutoGluon [@chronos_forecasting; @autogluon].
+- We chose rank $r = 8$ and $\alpha = 16$.
 - We apply it to the query, key, value and output projections of the time and group attention of every layer, 24 in base, 4 in tiny and 6 in mini, and to the output layer.
 - The aggregation head and the text input stay frozen.
 - Chronos-3's released configuration has no dropout, so it fine-tunes without dropout, as released [@chronos3].
@@ -387,13 +387,10 @@ $$
 \eta_t = \eta_0 \left(1 - \frac{s_t}{N}\right),
 $$
 where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablation's runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
-- $\eta_0 = 10^{-5}$ for the LoRA adapter, the rate chronos-forecasting recommends for LoRA and AutoGluon's default [@chronos_forecasting; @autogluon], and $\eta_0 = 10^{-3}$ for the up and down values of the group mask, both at a batch of 256 series.
-- A larger batch of $B$ series trains at $\eta_0 \sqrt{B / 256}$, the square-root rule for adaptive optimisers such as AdamW [@Malladi2022].
-- The schedule's shape depends only on the simulations trained, so it is the same at any batch.
-- The factor offsets only the number of steps: a batch of $B$ series takes about $256 / B$ as many optimiser steps over the same simulations, and AdamW moves the weights by about the learning rate at each step.
+- $\eta_0 = 10^{-5}$ for the LoRA adapter and $\eta_0 = 10^{-3}$ for the attention biases, at a batch of 256 series.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
-- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA weights and the up and down values, their gradients and the loss stay in fp32.
-- Neither has weight decay or warmup, as in chronos-forecasting's fine-tuning [@chronos_forecasting], and the up and down values follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
+- The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA weights and the attention biases, their gradients and the loss stay in fp32.
+- Neither has weight decay or warmup, and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].
 - A step that runs out of GPU memory is run again in halves.
 - A single block that still runs out of memory waits only while another process holds the GPU memory it needs, and otherwise stops the run, so no block is dropped.
 - A step whose loss or gradients are not finite is skipped and counted.
@@ -464,9 +461,8 @@ The realised shares of the combinations of layout and options in the training bl
 Each simulation draws its settings, the grid's factors among them, independently from their sampling distributions, seeded per simulation.
 Training takes the simulations in order, in chunks.
 Each simulation gives up to 48 training blocks, which are shuffled within a chunk and packed into steps.
-Each step is filled until it holds the batch size in series or more, so one large block can make a step on its own.
-The batch size is the most series a training step holds on the training GPU with nothing recomputed, in multiples of 256 from 256 to 4,096: 256 series on an 8 GB GPU, 1,792 on a 48 GB A40 and 3,328 on an 80 GB A100.
-Runs on GPUs of different memory therefore train with different batches and learning rates, and each checkpoint records those it trained with.
+The batch is 256 series.
+Blocks are packed into one step only while they hold 256 series between them, and a block of more than 256 series is a step of its own.
 
 #### Fitting in GPU memory
 
@@ -1049,7 +1045,7 @@ Held-out synthetic data, our models on the test simulations, as @fig-synthetic-s
 ![](build/figures/si/synthetic-si-variants.png)
 
 Held-out synthetic data, variants of our models in the layout of @fig-synthetic-si-results-development: the random walk nowcast, the fine-tuned model, and zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts.
-The ablation without the hierarchy is compared by checkpoint (@fig-compare-nohierarchy). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-scores}
@@ -1149,7 +1145,7 @@ German nowcast hub, our models on the test period, as @fig-germany-si-results-de
 ![](build/figures/si/germany-si-variants.png)
 
 German nowcast hub, variants of our models in the layout of @fig-germany-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on the test period only.
-The ablation without the hierarchy is compared by checkpoint (@fig-compare-nohierarchy). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
 ::: {#fig-germany-si-hub-development}
@@ -1281,7 +1277,7 @@ One row per model, ranked by (A) within the real-time rows, the hub's teams and 
 ![](build/figures/si/ebola-si-variants.png)
 
 Ebola forecasting hub, variants of our models in the layout of @fig-ebola-si-results-development: the random walk nowcast, the fine-tuned model, zero-shot Chronos-3 and the fine-tuned model given the random walk nowcast's median as complete counts, and Chronos-3 base fine-tuned on real data, on rounds after {{< meta results.realdata_after >}} only.
-The ablation without the hierarchy is compared by checkpoint (@fig-compare-nohierarchy). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
+The ablation without the attention biases is compared by checkpoint (@fig-compare-nobiases). {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
 ::: {#tbl-ebola-scores}
@@ -1438,20 +1434,20 @@ German nowcast hub, daily counts: the layout of @fig-germany-si-results-developm
 Chronos-3 base zero-shot (`foundation_zeroshot`), fine-tuned on simulations (`foundation`) and fine-tuned on real data (`foundation_real`), by level: WIS on the German test period and on Ebola rounds after the real-data model's last training release, relative to `randomwalknowcast`. Blank cells have no scores yet.
 :::
 
-### Hierarchy against no hierarchy
+### Attention biases against none
 
-- We compare the fine-tuned model with the ablation without the hierarchy (`nohierarchy`), which has one group per place and no attention between places (Methods, *Hierarchy in the group mask*).
+- We compare the fine-tuned model with the ablation without the attention biases (`nobiases`), which groups the block as Chronos-3 alone does (Methods, *Attention biases*).
 - Both runs share the grid, the data order, the recipe and the checkpoints.
-- @fig-compare-nohierarchy shows the trainer's validation loss and German development-period relative scores of both runs by checkpoint and level.
-- @fig-progress-nohierarchy gives the ablation's own progress, as @fig-progress-finetuned does for the fine-tuned model.
+- @fig-compare-nobiases shows the trainer's validation loss and German development-period relative scores of both runs by checkpoint and level.
+- @fig-progress-nobiases gives the ablation's own progress, as @fig-progress-finetuned does for the fine-tuned model.
 - We forecast the ablation's reported checkpoint in the same way as the fine-tuned model, and scored it relative to the fine-tuned model on the forecasts both made.
 - During development we scored it on the German development period, from the same checkpoint scoring as the fine-tuned model, and on the retrospective Ebola rounds.
 - At the paper run we also scored it on the simulated test set, the German test period and the prospective Ebola rounds.
 - @tbl-synthetic-ablations and @tbl-germany-ablations give the scores on the simulations and the German hub.
 
-![Progress of the run without the hierarchy (`nohierarchy`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nohierarchy.png){#fig-progress-nohierarchy}
+![Progress of the run without the attention biases (`nobiases`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nobiases.png){#fig-progress-nobiases}
 
-![Hierarchy against no hierarchy: the trainer's validation loss and German development-period relative scores, by checkpoint and level. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nohierarchy.png){#fig-compare-nohierarchy}
+![Attention biases against none: the trainer's validation loss and German development-period relative scores, by checkpoint and level. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nobiases.png){#fig-compare-nobiases}
 
 ::: {#tbl-synthetic-ablations}
 {{< include build/tables/si/synthetic-ablations.md >}}
@@ -1478,9 +1474,9 @@ Ebola hub: the ablation's reported checkpoint against the fine-tuned model, WIS 
 ### Model size
 
 - Chronos-3 comes in five sizes, of which we fine-tuned three: tiny, with 25 million parameters in 4 layers of width 384; mini, with 46 million in 6 layers of width 512; and base, with 473 million in 24 layers of width 1,024 [@chronos3].
-- Each trained as the base size did, on the same simulations and blocks, with the same LoRA rank, adapted layers, hierarchy in the group mask and learning rates, so they differ only in the pretrained model (Methods, *Fine-tuning*).
+- Each trained as the base size did, on the same simulations and blocks, with the same LoRA rank, adapted layers, attention biases and learning rates, so they differ only in the pretrained model (Methods, *Fine-tuning*).
 - The workflow trains base on one NVIDIA A40 (48 GB) and tiny and mini on one NVIDIA RTX 2070 (8 GB).
-- We scored each size's reported checkpoint relative to fine-tuned Chronos-3 base on the forecasts both made, on the held-out simulations, the German hub and the Ebola hub, as for the ablation (*Hierarchy against no hierarchy*).
+- We scored each size's reported checkpoint relative to fine-tuned Chronos-3 base on the forecasts both made, on the held-out simulations, the German hub and the Ebola hub, as for the ablation (*Attention biases against none*).
 - We recorded each run's training time, its peak GPU memory in training, and the time and peak memory of one forecast of the Ebola hub's largest release, its 27 blocks and 26,268 series, on each GPU and on CPU.
 - @tbl-model-size gives these.
   Tiny scored @placeholder and mini @placeholder relative to base on the held-out simulations, and @placeholder and @placeholder on the German test period.
