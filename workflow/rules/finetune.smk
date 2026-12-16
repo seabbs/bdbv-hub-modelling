@@ -215,7 +215,8 @@ rule train_segment:
     wildcard_constraints:
         run=SEGMENT_RUN,
     # The trainer, the run's critical path, goes before every other job;
-    # runs take the GPUs in turn (`Training.run_before`).
+    # runs past those that train at once wait their turn
+    # (`Training.run_before`).
     priority: TRAINING.trainer_priority
     conda:
         TOOLS_ENV

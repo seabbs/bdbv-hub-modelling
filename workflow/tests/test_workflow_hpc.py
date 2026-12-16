@@ -181,3 +181,17 @@ def test_submit_cleans_up_the_marks_left_on_whole_checkpoints(
     assert got is not None
     assert "not whole" in got
     assert len(ran) == 1
+
+
+def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
+    sent = []
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
+    monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(
+        hpc.subprocess,
+        "run",
+        lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
+    )
+    assert hpc.main(["submit", "--share", "large", "--parallel-runs", "2"]) == 0
+    command = shlex.split(sent[0][2])[2]
+    assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command

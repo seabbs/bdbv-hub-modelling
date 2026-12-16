@@ -608,3 +608,87 @@ def test_each_run_passes_its_own_id_to_its_jobs():
     ).read_text()
     assert "claims.RUN" in common
     assert "register_envvars(claims.RUN)" in common
+
+
+# Several runs training at once (`PARALLEL_RUNS`).
+
+
+def test_parallel_runs_trains_that_many_runs_at_once_beside_scoring():
+    # PARALLEL_RUNS=<n> on Slurm: n trainers at once, a GPU each, and the
+    # scoring keeps its own GPU; Slurm starts each trainer as a GPU frees.
+    slurm = {"COMPUTE": "slurm"}
+    assert compute.parallel_runs(slurm) == 1
+    assert (_caps({})["train_gpus"], _caps({})["gpu"]) == ("1", "2")
+    many = {"PARALLEL_RUNS": "3"}
+    assert compute.parallel_runs({**slurm, **many}) == 3
+    assert compute.slurm_gpus({**slurm, **many})[1] == 1
+    assert (_caps(many)["train_gpus"], _caps(many)["gpu"]) == ("3", "4")
+    # With one GPU's share and none kept, as many as asked.
+    normal = {"HPC_SHARE": "normal", **many}
+    assert _caps(normal)["train_gpus"] == "3"
+    with pytest.raises(ValueError, match="PARALLEL_RUNS"):
+        compute.parallel_runs({**slurm, "PARALLEL_RUNS": "0"})
+
+
+def _runs_dry(tmp_path: Path, local: str) -> tuple[list[str], str]:
+    """Return a Slurm dry run's trainer jobs for three runs, and its args."""
+    pytest.importorskip("snakemake")
+    pytest.importorskip("snakemake_executor_plugin_slurm")
+    from test_workflow_dryrun import FT, dry_run
+
+    tmp_path.mkdir(exist_ok=True)
+    parts = tmp_path / "partitions.yaml"
+    example = (PROFILE / "partitions.example.yaml").read_text()
+    parts.write_text(
+        example.replace("  # neilGPU:", "  neilGPU:").replace("  #   ", "    ")
+    )
+    text = f"COMPUTE=slurm\nDEVICE=cuda\nSLURM_PARTITIONS={parts}\n{local}"
+    cfg = dict(line.split("=", 1) for line in text.split())
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\n{text}\n"
+    )
+    runs = ["a", "b", "c"]
+    config = {
+        **FT,
+        "runs": {r: {} for r in runs},
+        "train_runs": runs,
+        "finetune": {**FT["finetune"], "eval": "offload"},
+    }
+    args = compute.args(cfg)
+    out = dry_run(
+        tmp_path,
+        "finetune",
+        config=config,
+        quiet=False,
+        extra=["-p", *args, "--cores", "1"],
+    )
+    assert out.returncode == 0, out.stderr + out.stdout
+    blocks = [
+        b
+        for b in re.split(r"\n(?=\s*(?:rule|checkpoint) \w+:)", out.stdout)
+        if re.match(r"\s*(?:rule|checkpoint) train_run:", b)
+    ]
+    return blocks, " ".join(_option(args, "--resources"))
+
+
+def test_a_dry_run_caps_the_trainers_at_parallel_runs(tmp_path):
+    # Each run's trainer is one GPU job, on any GPU partition the site
+    # lists, and none waits on another run's last checkpoint: the cap is
+    # the run's `train_gpus`, which Slurm fills as GPUs free.
+    blocks, caps = _runs_dry(tmp_path, "PARALLEL_RUNS=3\n")
+    trained = {re.search(r"wildcards: .*run=(\w+)", b)[1] for b in blocks}
+    assert trained == {"a", "b", "c"}
+    for block in blocks:
+        res = dict(
+            kv.split("=", 1)
+            for kv in re.search(r"resources: (.*)", block)[1].split(", ")
+            if "=" in kv
+        )
+        assert (res["gpu"], res["train_gpus"]) == ("1", "1")
+        assert res["slurm_partition"] == "gpu,neilGPU"
+    assert "train_gpus=3" in caps
+    assert "gpu=4" in caps
+    # By default one trainer at once, beside the scoring's GPU.
+    _blocks, caps = _runs_dry(tmp_path / "default", "")
+    assert "train_gpus=1" in caps
+    assert "gpu=2" in caps

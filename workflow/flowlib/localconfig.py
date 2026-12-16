@@ -110,6 +110,11 @@ DEFAULTS = (
     # + 1 in workflow/config.yaml; 0 where nothing trains, which keeps
     # no memory for it either (flowlib.machine.side_mem).
     ("TRAINER_CORES", "4"),
+    # The most runs that train at once, a GPU each
+    # (flowlib.compute.parallel_runs; empty: one a trainer GPU, on Slurm
+    # the share's less those kept for scoring; 1: one after another).
+    # Scheduling only, outside every checkpoint's hash.
+    ("PARALLEL_RUNS", ""),
     # The CUDA GPUs the workflow shares out, comma-separated ids (empty:
     # CUDA_VISIBLE_DEVICES', else every one nvidia-smi lists;
     # flowlib.machine.gpu_ids).

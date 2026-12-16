@@ -357,9 +357,11 @@ If the trainer stopped after reaching a segment's prefix but before Snakemake re
 Every run trains to its full budget, then reports the checkpoint with the lowest validation loss (`select_checkpoint`).
 
 Each trainer takes one GPU slot.
-Runs train in turn, in the order of `train_runs`, each to its last checkpoint before the next starts (`Training.run_before`).
-With several GPUs, as many runs train at once as there are GPUs.
+As many runs train at once as there are trainer GPUs, one GPU each (`compute.parallel_runs`).
 With one GPU, one run trains at a time.
+`PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
+When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`).
+How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 
@@ -777,6 +779,7 @@ The set-up, each run's commands, the settings and troubleshooting are on the doc
 - `SLURM_SCORING=gpu`, the default, scores each checkpoint in one GPU job that runs its shards in turn, and each reference in one GPU job of its own (`flowlib.compute.score_group`); `gpu-shards` makes each shard a GPU job of its own, and `cpu` scores on the CPU nodes, 4 shards a job.
   A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
   By default (`HPC_SHARE=large`) the trainer takes one GPU and these jobs run in turn on the second (`SLURM_SCORE_GPUS`, `flowlib.compute.slurm_gpus`); `HPC_SHARE=normal` takes one GPU.
+- `PARALLEL_RUNS=<n>` queues up to n runs' trainers at once, a GPU each on any listed GPU partition, beside the scoring's GPU (`flowlib.compute.parallel_runs`).
 - Simulation batches go 16 to a job, at most `SLURM_SIM_JOBS` jobs at once (8 by default, 128 cores; up to 32 when the cluster is quiet), held by the `sim_slots` resource.
 - The doctor (`task workflow:doctor`, `-- --plan finetune` for the run's footprint) checks the site's partitions and limits before a run.
 
