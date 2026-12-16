@@ -170,6 +170,41 @@ def validation(path: Path, device: str, size: str, n: int) -> None:
             seconds=round(time.perf_counter() - start, 1),
             **parts,
         )
+        start = time.perf_counter()
+        counts = count_losses(model, blocks)
+        emit(
+            kind="validation_counts",
+            scale=mode,
+            blocks=len(blocks),
+            seconds=round(time.perf_counter() - start, 1),
+            **counts,
+        )
+
+
+def count_losses(model: Any, blocks: list[Any]) -> dict[str, float]:
+    r"""Return the quantile loss of `blocks`' forecasts in count units.
+
+    The loss `validation_parts` reports is in each row's scaled units,
+    which differ between scaling modes; this one is on the counts, and on
+    log(1 + counts), so modes compare. Each is the mean over target steps
+    with a truth of $2 |y - q_\tau| (1\{y \le q_\tau\} - \tau)$, averaged
+    over the model's levels.
+    """
+    from nowcastfoundation.finetune import evaluate
+
+    levels = np.asarray(model.chronos_config.quantiles, dtype=float)
+    tau = levels[None, :, None]
+    sums = {"counts": 0.0, "log_counts": 0.0}
+    n = 0
+    for _, raw, target, _ in evaluate._predictions(model, blocks, 256):
+        y = target[:, None, :]
+        keep = np.broadcast_to(np.isfinite(y), raw.shape)
+        for name, f in (("counts", lambda x: x), ("log_counts", np.log1p)):
+            q, t = f(np.maximum(raw, 0)), f(np.maximum(np.nan_to_num(y), 0))
+            loss = 2 * np.abs(t - q) * ((t <= q) - tau)
+            sums[name] += float(loss[keep].sum()) / len(levels)
+        n += int(np.isfinite(target).sum())
+    return {k: v / max(n, 1) for k, v in sums.items()} | {"steps": n}
 
 
 def main() -> None:
