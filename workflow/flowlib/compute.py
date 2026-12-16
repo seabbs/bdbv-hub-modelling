@@ -1027,16 +1027,21 @@ def gpu_partitions(cfg: Mapping[str, str]) -> str:
 SHARES = {"normal": (1, 1), "large": (2, 2)}
 """Each `HPC_SHARE`: CPU nodes' worth of cores, and GPUs, held at once."""
 
+SHARE = "large"
+"""The `HPC_SHARE` unless set: two GPUs, the trainer on one and the
+scoring on the other (`slurm_gpus`)."""
+
 
 def share(cfg: Mapping[str, str]) -> tuple[int, int]:
     """Return the cores and GPUs a Slurm run's jobs hold at once.
 
-    `HPC_SHARE` normal (the default): one CPU node's cores (`node_cores`)
-    and one GPU, so runs train one after another; large: two nodes' cores
-    and two GPUs, one kept for scoring (`slurm_gpus`). `MAX_CORES` and
-    `MAX_GPUS` set them outright.
+    `HPC_SHARE` large (the default, `SHARE`): two CPU nodes' cores
+    (`node_cores`) and two GPUs, one kept for scoring (`slurm_gpus`);
+    normal: one node's cores and one GPU, which the trainer takes, so
+    scoring queues for any free GPU. `MAX_CORES` and `MAX_GPUS` set them
+    outright.
     """
-    name = cfg.get("HPC_SHARE") or "normal"
+    name = cfg.get("HPC_SHARE") or SHARE
     if name not in SHARES:
         raise ValueError(f"HPC_SHARE={name}: one of {', '.join(SHARES)}")
     nodes, gpus = SHARES[name]

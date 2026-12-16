@@ -35,7 +35,7 @@ ROOT=$HOME/bdbv-rounds
 SLURM_ACCOUNT=<account>
 SLURM_PARTITIONS=$HOME/bdbv-site/partitions.yaml
 DEVICE=cuda
-FORECAST_DEVICE=cpu
+FORECAST_DEVICE=cuda
 HF_HOME=$HOME/hf
 SLURM_SCORING=gpu
 SLURM_SIM_JOBS=8
@@ -92,15 +92,15 @@ task workflow:hpc-stop          # stop the controller; running jobs, the trainer
 task workflow:hpc-results       # copy checkpoints, scores and reports back to output/cluster-results/
 ```
 
-`task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=large` takes two nodes' cores and two GPUs.
+`task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=normal` takes one node's cores and one GPU.
 
-To fine-tune one run on a GPU node's two GPUs, with its scoring on the second:
+To fine-tune one run, with its scoring on a second GPU:
 
 ```sh
-task workflow:hpc-submit SHARE=large RUNS=finetuned
+task workflow:hpc-submit RUNS=finetuned
 ```
 
-`SHARE=large` sets `HPC_SHARE=large`: two GPUs, one kept for scoring (`SLURM_SCORE_GPUS=1`).
+The default share (`HPC_SHARE=large`) holds two GPUs, one kept for scoring (`SLURM_SCORE_GPUS=1`).
 The trainer holds one GPU for the whole run.
 Each checkpoint's scoring job and each zero-shot or reference job runs on the other, one at a time, as its checkpoint lands.
 The run never holds more than the two GPUs.
@@ -118,7 +118,7 @@ Each goes in the cluster's `config/local.env`.
 | `SLURM_SIM_JOBS` | 8 simulation jobs at once, 128 cores | Up to 32 when the cluster is quiet; lower when it is busy |
 | `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
-| `HPC_SHARE` | `normal`: one CPU node's cores and one GPU | `large`: two nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) |
+| `HPC_SHARE` | `large`: two CPU nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) | `normal`: one node's cores and one GPU, where GPUs are scarce; scoring then queues for any free GPU |
 | `MAX_CORES`, `MAX_GPUS` | from `HPC_SHARE` | To set the share outright |
 | `SLURM_NICE` | none | A `--nice` for every job, to yield to others |
 | `SCRATCH` | the node's `TMPDIR` | The site's scratch folder for each job's temporary files |
@@ -149,7 +149,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 A checkpoint's scoring job holds its validation loss, 7-day check, validation forecasts, synthetic validation, German and Ebola shards.
 It runs them one at a time on its GPU, each as the same command as a job of its own, so the results are the same.
 Each shard's output is written as it ends, so the dashboard shows it before the job ends.
-With a GPU kept for scoring (`HPC_SHARE=large`), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
+With a GPU kept for scoring (`HPC_SHARE=large`, the default), the run's GPU jobs in flight are its two GPUs: the trainer on one, the scoring and reference jobs in turn on the other.
 With none kept (`HPC_SHARE=normal`, or `SLURM_SCORE_GPUS=0`), they are at most half its jobs, queued for any free GPU, so the CPU jobs keep the rest.
 Precision `auto` picks bf16 on an A40.
 

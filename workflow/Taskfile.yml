@@ -332,7 +332,7 @@ tasks:
 
   hpc-submit:
     dir: ..
-    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default); SHARE=large for two nodes' cores and both GPUs"
+    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one"
     cmds:
       - python3 workflow/scripts/hpc.py submit --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --runs "{{.RUNS}}" --share "{{.SHARE}}"
 

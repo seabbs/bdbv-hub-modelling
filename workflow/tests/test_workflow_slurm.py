@@ -67,28 +67,28 @@ def _caps(cfg):
 def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     tmp_path,
 ):
-    # Runs train one after another on one GPU; the trainer's kept cores
-    # (side_cores) are one machine's.
+    # Two GPUs, one kept for scoring: the trainer takes the other; the
+    # trainer's kept cores (side_cores) are one machine's.
     args = compute.args({"COMPUTE": "slurm", "TRAINER_CORES": "4"})
     flat = " ".join(args)
     assert "side_cores" not in flat
     assert "--nice" not in flat
     assert "cluster_cores=threads" in _option(args, "--default-resources")
-    # Scoring on the CPU, the run's GPU jobs in flight are its share's;
-    # scoring on GPUs, they queue up to half its jobs. Simulations hold
-    # 8 jobs of 16 batches (`sim_slots`); a grouped job's shards take
-    # their turn on its GPU (`gpu_turn`).
+    # The run's GPU jobs in flight are its share's two: the trainer and,
+    # in turn, the scoring. Simulations hold 8 jobs of 16 batches
+    # (`sim_slots`); a grouped job's shards take their turn on its GPU
+    # (`gpu_turn`).
     cpu = {"SLURM_SCORING": "cpu"}
     sims = {"sim_slots": "128"}
     assert _caps(cpu) == {
-        "cluster_cores": "64",
-        "gpu": "1",
+        "cluster_cores": "128",
+        "gpu": "2",
         "train_gpus": "1",
         **sims,
     }
     assert _caps({}) == {
-        "cluster_cores": "64",
-        "gpu": "16",
+        "cluster_cores": "128",
+        "gpu": "2",
         "train_gpus": "1",
         **sims,
         "gpu_turn": "1",
@@ -331,7 +331,7 @@ def test_a_slurm_run_keeps_its_second_gpu_for_scoring(cfg, expected):
 
 def test_a_trainer_always_keeps_a_gpu():
     with pytest.raises(ValueError, match="SLURM_SCORE_GPUS"):
-        compute.slurm_gpus({"SLURM_SCORE_GPUS": "1"})
+        compute.slurm_gpus({"HPC_SHARE": "normal", "SLURM_SCORE_GPUS": "1"})
 
 
 def _gpu_rules(tmp_path, share):

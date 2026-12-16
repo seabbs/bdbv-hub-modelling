@@ -845,7 +845,7 @@ def footprint_check(
 
     cfg = cfg or {}
     cores, gpus = compute.share(cfg)
-    name = cfg.get("HPC_SHARE") or "normal"
+    name = cfg.get("HPC_SHARE") or compute.SHARE
     wall = max(found["core_hours"] / cores, found["gpu_hours"] / max(gpus, 1))
     return Check(
         "planned footprint",
@@ -857,7 +857,7 @@ def footprint_check(
         f"{found.get('mem_mb', 0) / 1024:.1f} GB of memory asked by one "
         f"job. Share of the cluster ({name}): at most {cores} cores and "
         f"{gpus} GPU(s) at once, so at least {wall:.0f} hours of "
-        "wall time (HPC_SHARE=large: two nodes' cores and two GPUs)",
+        "wall time (HPC_SHARE=normal: one node's cores and one GPU)",
     )
 
 

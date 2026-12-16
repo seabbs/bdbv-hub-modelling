@@ -238,7 +238,11 @@ def test_each_scoring_shard_can_be_a_gpu_job_of_its_own(tmp_path):
 
 
 def test_slurm_can_train_by_segment_and_score_on_the_cpu(tmp_path):
-    out, blocks = _dry(tmp_path, "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\n")
+    # One GPU, the trainer's: the scoring runs on the CPU nodes.
+    out, blocks = _dry(
+        tmp_path,
+        "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\nHPC_SHARE=normal\n",
+    )
     assert "train_run" not in blocks
     assert "await_segment" not in blocks
     assert len(blocks["train_segment"]) == 2
