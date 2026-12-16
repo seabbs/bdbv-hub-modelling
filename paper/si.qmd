@@ -1606,41 +1606,34 @@ where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly or 
 - Each block's periods end on a day drawn at random, so its totals can end on any weekday.
 - Other daily blocks instead had a row per place with its rolling 7-day or 3-day sum, which the loss counts on every day, as the German target's 7-day sums are.
 
+### Chronos-2 fine-tuned model
+
+- The reported checkpoint of fine-tuned Chronos-2 is kept as the release `checkpoint-finetuned-chronos2` (settings hash 2ada33be90f4), with its validation scores.
+- Its quantile loss on the validation simulations fell from 0.554 at the start of fine-tuning to 0.242, 0.067 on the nowcasts and 0.174 on the forecasts.
+- Its 50% and 90% intervals covered 49.7% and 92.4% of the validation targets, 51.7% and 93.4% on the nowcasts and 47.5% and 91.2% on the forecasts.
+- Chronos-2's 21 quantile levels differ from Chronos-3's 103, so these losses are not comparable with Chronos-3's (*Loss*).
+
 ### Chronos-2 attention bias setups
 
 - We compared four attention bias setups of fine-tuned Chronos-2: all four biases, no biases, the within-place biases only (delays and aggregate-of), and the parent and child biases only.
 - All four runs shared the grid, the data order, the LoRA recipe and the checkpoints.
-- @fig-progress-withinplace and @fig-progress-parentchild give two of the runs' progress, in the panels of @fig-progress-finetuned.
-- @tbl-slots-summary gives each run's scores at the most simulations every run has reached.
-- During development the German development score at each run's reported checkpoint changed by {{< meta evidence.ablations.withinplace >}} with the within-place biases only and {{< meta evidence.ablations.parentchild >}} with the parent and child biases only, relative to all four.
-- TODO: these comparisons read the stored checkpoint scores of the Chronos-2 runs, which need run names apart from the Chronos-3 `finetuned` and `nobiases` runs.
-
-![Progress of the Chronos-2 run with the within-place biases only (`withinplace`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-withinplace.png){#fig-progress-withinplace}
-
-![Progress of the Chronos-2 run with the parent and child biases only (`parentchild`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-parentchild.png){#fig-progress-parentchild}
-
-::: {#tbl-slots-summary}
-{{< include build/tables/si/slots-summary.md >}}
-
-Each Chronos-2 attention bias setup at the most simulations every setup has reached: national WIS on the German development period, relative to `randomwalknowcast` (daily / weekly model), and the trainer's validation loss, with each cell's simulations in brackets. {{< meta evidence.live.label >}} Development data only.
-:::
+- With the within-place biases only the German development score changed by @placeholder, with the parent and child biases only by @placeholder, and with no biases by @placeholder, relative to all four.
+- TODO: no stored result holds these comparisons; fill from Chronos-2 checkpoint scores if they are recovered.
 
 ### Chronos-2 delays against no delays
 
 - We fine-tuned Chronos-2 on complete counts only, with the attention biases and without delay information, and compared it with its reporting-triangle run.
 - Both runs shared the grid, the data order, the recipe and the checkpoints.
-- @fig-compare-nodelays shows both runs by checkpoint, and @fig-progress-nodelays the no-delay run's own progress.
 - Without delay information the no-delay model has no counts after the last complete step, so its context ends there.
 - Its validation loss is on complete counts, so it is not like for like with the reporting-triangle run's, and we compared the two runs on German development scores.
-
-![Chronos-2 delays against no delays: validation loss by source and German development-period relative scores, by checkpoint. {{< meta evidence.live.label >}} Development data only.](build/figures/si/compare-nodelays.png){#fig-compare-nodelays}
-
-![Progress of the Chronos-2 no-delay run (`nodelays`) over its checkpoints, in the panels of @fig-progress-finetuned. Development data only.](build/figures/si/progress-nodelays.png){#fig-progress-nodelays}
+- Without delay information the German development score changed by @placeholder.
+- TODO: no stored result holds this comparison; fill from Chronos-2 checkpoint scores if they are recovered.
 
 ### Chronos-2 against Chronos-3
 
 - Relative to the random walk nowcast on the {{< meta results.synthetic.scope >}}, zero-shot Chronos-2 scored @placeholder on the reporting triangle, and fine-tuned Chronos-2 @placeholder, against {{< meta results.synthetic.models.foundation >}} for fine-tuned Chronos-3 base.
 - On the German {{< meta results.germany.scope >}}, zero-shot Chronos-2 scored @placeholder on the reporting triangle, and fine-tuned Chronos-2 @placeholder, against {{< meta results.germany.models.foundation >}} for fine-tuned Chronos-3 base.
 - On the Ebola hub, fine-tuned Chronos-2 scored @placeholder as submitted, against @placeholder for fine-tuned Chronos-3 base retrospectively.
+- TODO: the Ebola submissions as submitted are stored in the hub; the other Chronos-2 scores are not stored.
 
 ## References {.unnumbered}
