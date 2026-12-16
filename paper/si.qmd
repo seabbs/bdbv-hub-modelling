@@ -468,7 +468,7 @@ Each simulation draws its settings, the grid's factors among them, independently
 Training takes the simulations in order, in chunks.
 Each simulation gives up to 48 training blocks, which are shuffled within a chunk and packed into steps.
 Each step is filled until it holds the batch size in series or more, so one large block can make a step on its own.
-The batch size is the most series a training step holds on the training GPU with nothing recomputed, in multiples of 256 and at least 256: 256 series on an 8 GB GPU and 2,048 on a 48 GB one.
+The batch size is the most series a training step holds on the training GPU with nothing recomputed, in multiples of 256 from 256 to 4,096: 256 series on an 8 GB GPU, 1,792 on a 48 GB A40 and 3,328 on an 80 GB A100.
 Runs on GPUs of different memory therefore train with different batches and learning rates, and each checkpoint records those it trained with.
 
 #### Fitting in GPU memory

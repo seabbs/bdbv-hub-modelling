@@ -694,21 +694,27 @@ the batch the base learning rates are set for (`scaled_rate`)."""
 BATCH_STEP: Final = 256
 """An `auto` batch is a whole number of these series."""
 
+MAX_BATCH: Final = 4096
+"""The largest `auto` batch, whatever the card: a chunk of 100
+simulations still takes several hundred steps, and the learning rate at
+most four times its reference (`scaled_rate`)."""
+
 
 def auto_batch_size(total: int | None) -> int:
     """Return the series a step packs blocks up to on a GPU of `total` bytes.
 
     The most series a training step holds with nothing recomputed
-    (`memory.held_capacity`), rounded down to `BATCH_STEP` and at least
-    `REFERENCE_BATCH`: 256 on an 8 GB card, 2,048 on a 48 GB one. Without
-    a GPU (None), `REFERENCE_BATCH`.
+    (`memory.held_capacity`), rounded down to `BATCH_STEP`, at least
+    `REFERENCE_BATCH` and at most `MAX_BATCH`: 256 on an 8 GB RTX 2070,
+    1,536 on a 40 GB A100, 1,792 on an A40 and 3,328 on an 80 GB A100.
+    Without a GPU (None), `REFERENCE_BATCH`.
     """
     from nowcastfoundation import memory
 
     if total is None:
         return REFERENCE_BATCH
     fits = memory.held_capacity(total) // BATCH_STEP * BATCH_STEP
-    return int(max(REFERENCE_BATCH, fits))
+    return int(min(MAX_BATCH, max(REFERENCE_BATCH, fits)))
 
 
 def resolve_batch_size(value: int | str, device: str) -> int:
