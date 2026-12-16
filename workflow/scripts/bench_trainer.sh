@@ -6,8 +6,9 @@
 #SBATCH --output=bench-trainer-%j.log
 # An optional diagnostic: training needs none of it, as `batch_size: auto`
 # sets the batch from the GPU's memory. It times the fine-tuning trainer's
-# steps on this machine's GPU, one option at a time: steps a minute, series a second, peak GPU memory and the GPU's
-# use while it trains (nvidia-smi dmon). One Slurm job, on one GPU:
+# steps on this machine's GPU, one option at a time: steps a minute,
+# series a second, peak GPU memory and the GPU's use while it trains
+# (nvidia-smi dmon). One Slurm job, on one GPU:
 #
 #   sbatch --partition=<gpu partition> --gres=gpu:a40:1 \
 #     workflow/scripts/bench_trainer.sh <round sims dir> <out dir>
