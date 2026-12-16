@@ -2968,12 +2968,8 @@ def build_parser() -> argparse.ArgumentParser:
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
     # Series a training step packs blocks up to (`plan_batches`).
-    # `auto` is what the GPU's memory holds (`ft.resolve_batch_size`);
-    # the learning rates scale with it (`ft.scaled_rate`).
     parser.add_argument(
-        "--batch-size",
-        type=ft.batch_size_arg,
-        default=ft.workflow_finetune("batch_size"),
+        "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -3294,14 +3290,8 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device)
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
-    # The batch and the rates it scales (`ft.scaled_rate`), as realised on
-    # this device; the settings and the state record them.
-    asked = args.batch_size
-    args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
-    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
-    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
     log(
-        f"batch {args.batch_size} series ({asked}), learning rate "
+        f"batch {args.batch_size} series, learning rate "
         f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
     )
     ft.CUTS = args.cuts

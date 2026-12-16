@@ -52,8 +52,7 @@ $defs:
       subset_seed: {type: integer}
       learning_rate: {type: number, exclusiveMinimum: 0}
       bias_lr: {type: number, exclusiveMinimum: 0}
-      batch_size:
-        oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
+      batch_size: {$ref: "#/$defs/positive"}
       checkpoint_above:
         oneOf: [{const: auto}, {$ref: "#/$defs/count"}]
       attention: {enum: [auto, flex, sdpa]}
