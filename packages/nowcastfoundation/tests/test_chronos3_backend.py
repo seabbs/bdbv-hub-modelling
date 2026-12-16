@@ -126,7 +126,9 @@ def loads(monkeypatch):
     """Record what `backends.chronos3.load` is given, loading nothing."""
     loaded = []
     monkeypatch.setattr(
-        b3, "load", lambda weights, device=None: loaded.append(weights) or "c3"
+        b3,
+        "load",
+        lambda weights, device=None: loaded.append(weights) or "c3",  # noqa: ARG005
     )
     forecaster._chronos.cache_clear()
     yield loaded
@@ -149,7 +151,7 @@ def test_a_checkpoint_loads_with_the_backend_it_trained(
     (segment / "settings.json").write_text(
         json.dumps({"hash": "abc", "backend": "chronos3-mini"})
     )
-    monkeypatch.setattr(forecaster, "finetuned_adapter", lambda c: adapter)
+    monkeypatch.setattr(forecaster, "finetuned_adapter", lambda _: adapter)
     checkpoint = forecaster.Checkpoint("abc", ())
     assert forecaster._chronos(checkpoint) == "c3"
     assert loads == [b3.Chronos3Weights("mini", adapter=str(adapter))]
@@ -175,11 +177,13 @@ def test_the_compared_checkpoints_are_registered(monkeypatch):
     from nowcastutils.base import get_model
 
     asked = []
-    monkeypatch.setattr(
-        forecaster,
-        "resolve_checkpoint",
-        lambda spec: asked.append(spec) or forecaster.Checkpoint(spec, ()),
-    )
+
+    def resolve(spec):
+        asked.append(spec)
+        return forecaster.Checkpoint(spec, ())
+
+    resolve.cache_clear = lambda: None
+    monkeypatch.setattr(forecaster, "resolve_checkpoint", resolve)
     pinned = forecaster.compared_checkpoints()
     assert pinned["foundation_chronos2"] == "checkpoint-finetuned"
     assert pinned["foundation_chronos3_mini"] == "checkpoint-chronos3mini"

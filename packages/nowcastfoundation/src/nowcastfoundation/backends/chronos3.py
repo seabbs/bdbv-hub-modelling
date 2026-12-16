@@ -3,14 +3,11 @@
 
 A `Chronos3Weights` names a Chronos-3 size at a pinned revision, an
 optional LoRA adapter and the inference options (`InferenceOptions`).
-Given as a `FoundationModel`'s checkpoint, it is loaded by `load` once
-`dispatch` has routed `forecaster._chronos` to it, and every other step
-of a forecast (the blocks, the passes of `backends.chronos2._predict`,
-the quantiles kept and the copula) runs as for Chronos-2. Chronos-2
-stays the default: the forecaster's code is not changed, so no model
-list, fit key or stage key of Chronos-2 changes, and no registered model
-uses Chronos-3 until `register_models` is called, which calls
-`dispatch`.
+Given as a `FoundationModel`'s checkpoint, or named by a fine-tuned
+checkpoint's `backend` (`BACKENDS`), `forecaster._chronos` loads it with
+`load`, and every other step of a forecast (the blocks, the passes of
+`backends.chronos2._predict`, the quantiles kept and the copula) runs as
+for Chronos-2.
 
 The pipeline groups each pass's series as Chronos-2's does: every group
 of a pass attends only within itself (`cross_learning` off). Its group
@@ -25,21 +22,21 @@ import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
-from functools import partial
 from typing import Any, Final
 
 __all__ = [
+    "BACKENDS",
+    "CHRONOS2",
     "MODELS",
     "REVISIONS",
     "SIZES",
     "Chronos3Weights",
     "InferenceOptions",
     "code_digest",
-    "dispatch",
     "frame_features_on_cpu",
     "load",
     "model_name",
-    "register_models",
+    "weights_of",
 ]
 
 log = logging.getLogger(__name__)
@@ -59,6 +56,22 @@ REVISIONS: Final = {
     "large": "7145d9f8c5e26d06b13dd03a26cb3276e22be9f6",
 }
 """Each checkpoint's commit, pinned so runs are reproducible."""
+
+CHRONOS2: Final = "chronos2"
+"""The backend of Chronos-2, and of a checkpoint that names none."""
+
+BACKENDS: Final = (CHRONOS2, *(f"chronos3-{size}" for size in SIZES))
+"""The backends a model fine-tunes and forecasts with: Chronos-2 or a
+Chronos-3 size (`chronos3-<size>`)."""
+
+
+def size_of(backend: str) -> str:
+    """Return the Chronos-3 size `backend` names."""
+    if backend not in BACKENDS or backend == CHRONOS2:
+        raise ValueError(
+            f"{backend!r} is not a Chronos-3 backend: one of {BACKENDS[1:]}"
+        )
+    return backend.removeprefix("chronos3-")
 
 
 @dataclass(frozen=True)
@@ -111,7 +124,7 @@ class Chronos3Weights:
     """A Chronos-3 size, its revision, an optional adapter and the options.
 
     Given as a `FoundationModel`'s checkpoint, `forecaster._chronos`
-    loads it with `load` (`dispatch`). Its repr keys the forecasts and
+    loads it with `load`. Its repr keys the forecasts and
     quantiles kept, so it names everything that changes them: the size,
     revision, adapter and options.
 
@@ -268,70 +281,12 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     return pipeline
 
 
-def dispatch() -> None:
-    """Route `forecaster._chronos` to `load` for `Chronos3Weights`.
-
-    The forecaster's functions load their pipeline through the module's
-    `_chronos`, which this replaces in this process with a cached
-    function that loads `Chronos3Weights` with `load` and anything else
-    with the forecaster's own. Called again, it does nothing.
-    """
-    import functools
-
-    from nowcastfoundation import forecaster
-
-    if getattr(forecaster._chronos, "routes_chronos3", False):
-        return
-    original = forecaster._chronos
-
-    @functools.cache
-    def routed(checkpoint: Any = None) -> Any:
-        if isinstance(checkpoint, Chronos3Weights):
-            return load(checkpoint)
-        return original(checkpoint)
-
-    routed.routes_chronos3 = True  # type: ignore[attr-defined]
-    forecaster._chronos = routed
+def weights_of(backend: str, adapter: str | None = None) -> Any:
+    """Return the `Chronos3Weights` of a Chronos-3 `backend` and adapter."""
+    return Chronos3Weights(size_of(backend), adapter=adapter)
 
 
 def model_name(size: str, layout: str = "ragged") -> str:
     """Return the registered name of zero-shot Chronos-3 of `size`."""
     suffix = "" if layout == "ragged" else f"_{layout}"
     return f"foundation_zeroshot_chronos3_{size}{suffix}"
-
-
-def _zeroshot3(name: str, size: str, layout: str) -> Any:
-    from nowcastfoundation import forecaster
-
-    return forecaster._zeroshot(
-        name,
-        layout,
-        checkpoint=Chronos3Weights(size),  # type: ignore[arg-type]
-    )
-
-
-def register_models(sizes: tuple[str, ...] = SIZES) -> list[str]:
-    """Register zero-shot Chronos-3 models of `sizes`, ragged layout.
-
-    Each builds the blocks `foundation_zeroshot` builds, with Chronos-3
-    of its size for Chronos-2. Not registered on import, so no model
-    list, fit key or stage of Chronos-2 changes; a run that compares
-    them calls this first (`dispatch`). Returns their names.
-    """
-    from nowcastutils.base import register_model
-
-    dispatch()
-    names = []
-    for size in sizes:
-        name = model_name(size)
-        register_model(
-            name,
-            partial(_zeroshot3, name, size, "ragged"),
-            f"Chronos-3 {size} zero-shot on the hub target's releases, "
-            "ragged layout, in the fine-tuned model's blocks.",
-            fitted=True,
-            paper_only=True,
-            replace=True,
-        )
-        names.append(name)
-    return names

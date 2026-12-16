@@ -55,6 +55,7 @@ from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
 from nowcastfoundation import series_bias
 from nowcastfoundation.backends import Series
+from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends.chronos2 import (
     CHRONOS_KEYS,
     CHRONOS_MODEL,
@@ -1441,10 +1442,39 @@ def _hub_adapter(checkpoint: Checkpoint) -> Path:
     return folder
 
 
+def adapter_backend(adapter: Path) -> str:
+    """Return the backend a fine-tuned adapter trained on.
+
+    Its training settings' `backend` (`backend3.BACKENDS`), in the
+    adapter folder or, for a run's own segment, the folder above it;
+    Chronos-2 when they name none.
+    """
+    for where in (adapter, adapter.parent):
+        try:
+            settings = json.loads((where / "settings.json").read_text())
+        except (OSError, ValueError):
+            continue
+        return str(settings.get("backend", backend3.CHRONOS2))
+    return backend3.CHRONOS2
+
+
 @cache
-def _chronos(checkpoint: Checkpoint | None = None) -> Any:
+def _chronos(
+    checkpoint: Checkpoint | backend3.Chronos3Weights | None = None,
+) -> Any:
+    if isinstance(checkpoint, backend3.Chronos3Weights):
+        return backend3.load(checkpoint)
     start = time.monotonic()
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
+    backend = backend3.CHRONOS2 if adapter is None else adapter_backend(adapter)
+    if backend != backend3.CHRONOS2:
+        pipeline = backend3.load(backend3.weights_of(backend, str(adapter)))
+        # The checkpoint, not where its adapter was read from.
+        if hasattr(pipeline, "cache_identity"):
+            pipeline.cache_identity = (
+                f"{checkpoint!r}#{backend}#{backend3.code_digest()[:16]}"
+            )
+        return pipeline
     from chronos import Chronos2Pipeline
 
     apply_threads()
@@ -3585,6 +3615,61 @@ register_model(
     fitted=True,
     paper_only=True,
 )
+
+
+register_model(
+    "foundation_zeroshot_chronos3_base",
+    partial(
+        _zeroshot,
+        "foundation_zeroshot_chronos3_base",
+        "ragged",
+        checkpoint=backend3.Chronos3Weights("base"),  # type: ignore[arg-type]
+    ),
+    "Chronos-3 base zero-shot on the hub target's releases, ragged layout, "
+    "in the fine-tuned model's blocks.",
+    fitted=True,
+    paper_only=True,
+)
+
+
+def compared_checkpoints(
+    path: Path | str = FINETUNED_CONFIG,
+) -> dict[str, str]:
+    """Return the fine-tuned models the paper compares, by their release.
+
+    `[compared]` in `path`: each model's name and the release of the run
+    it loads (`resolve_checkpoint`), such as `checkpoint-finetuned` for
+    fine-tuned Chronos-2 beside the main model.
+
+    Parameters
+    ----------
+    path : pathlib.Path or str
+        A TOML file, `packages/nowcastfoundation/config/finetune.toml`.
+
+    Returns
+    -------
+    dict
+        The release spec by model name.
+    """
+    conf = tomllib.loads(Path(path).read_text())
+    return {str(k): str(v) for k, v in conf.get("compared", {}).items()}
+
+
+def _compared(name: str, spec: str) -> FoundationModel:
+    """Build a compared fine-tuned model with the checkpoint `spec`."""
+    return _zeroshot(name, "ragged", checkpoint=resolve_checkpoint(spec))
+
+
+if Path(FINETUNED_CONFIG).exists():
+    for _name, _spec in compared_checkpoints().items():
+        register_model(
+            _name,
+            partial(_compared, _name, _spec),
+            f"Fine-tuned on simulated outbreaks, read from {_spec}, on the "
+            "hub target's releases, ragged layout (SI only).",
+            fitted=True,
+            paper_only=True,
+        )
 
 
 def realdata_pinned(path: Path | str = FINETUNED_CONFIG) -> bool:
