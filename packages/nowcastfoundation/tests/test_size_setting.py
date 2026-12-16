@@ -44,3 +44,17 @@ def test_latest_loads_the_set_size_s_run(monkeypatch, tmp_path):
     assert fc.main_run(conf) == "finetuned"
     monkeypatch.setenv(backend3.SIZE_ENV, "tiny")
     assert fc.main_run(conf) == "tiny"
+
+
+def test_a_cuda_forecast_loads_in_the_device_s_precision(monkeypatch):
+    # Upstream loads the checkpoint's fp16 on CUDA; the forecast runs in
+    # the precision the device's provenance records.
+    import torch
+
+    from nowcastfoundation.backends import runtime
+
+    monkeypatch.setattr(runtime, "inference_precision", lambda _d: "bf16")
+    assert backend3.load_dtype("cuda:0") is torch.bfloat16
+    monkeypatch.setattr(runtime, "inference_precision", lambda _d: "fp16")
+    assert backend3.load_dtype("cuda") is torch.float16
+    assert backend3.load_dtype("cpu") is None

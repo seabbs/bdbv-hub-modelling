@@ -36,6 +36,7 @@ __all__ = [
     "code_digest",
     "frame_features_on_cpu",
     "load",
+    "load_dtype",
     "size_setting",
     "weights_of",
     "window_quantiles",
@@ -293,13 +294,33 @@ def frame_features_on_cpu() -> None:
     text_layers.context_scale_features = features
 
 
+def load_dtype(device: str) -> Any:
+    """Return the dtype the weights load in on `device`, None for upstream's.
+
+    On CUDA, the device's precision (`runtime.inference_precision`), so
+    the forecast runs in the precision its provenance records; elsewhere
+    upstream's fp32.
+    """
+    import torch
+
+    from nowcastfoundation.backends import runtime
+
+    if not device.startswith("cuda"):
+        return None
+    return {
+        "bf16": torch.bfloat16,
+        "fp16": torch.float16,
+        "fp32": torch.float32,
+    }[runtime.inference_precision(device)]
+
+
 def load(weights: Weights, device: str | None = None) -> Any:
     """Return a Chronos-3 pipeline of `weights` on the torch device.
 
-    The weights load as upstream loads them: fp32 off CUDA, the
-    checkpoint's fp16 on CUDA, whose residual stream Chronos-3 keeps in
-    fp32; the forecast runs at that precision (`_pipeline_class`). The group
-    attention runs one group per place (`group_attention`), and an
+    The weights load in fp32 off CUDA and in the device's precision on
+    CUDA (`load_dtype`); the forecast runs at that precision
+    (`_pipeline_class`). The group attention runs one group per block
+    (`group_attention`), and an
     adapter, with any hierarchy bias it holds, loads on top. The
     pipeline's `cache_identity` keys the quantiles kept: the weights and
     the Chronos-3 code (`code_digest`). On an Apple GPU the frame token's
@@ -317,8 +338,12 @@ def load(weights: Weights, device: str | None = None) -> Any:
     if device.startswith("mps"):
         frame_features_on_cpu()
     cls = _pipeline_class()
+    dtype = load_dtype(device)
     pipeline = cls.from_pretrained(
-        weights.model, revision=weights.revision, device_map=device
+        weights.model,
+        revision=weights.revision,
+        device_map=device,
+        **({} if dtype is None else {"dtype": dtype}),
     )
     model = pipeline.model
     group_attention.install(model)
