@@ -46,6 +46,7 @@ rule evaluate_base_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -127,6 +128,7 @@ rule evaluate_checkpoint_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -208,6 +210,7 @@ rule seven_day_check:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -253,6 +256,7 @@ rule validation_forecasts:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -296,6 +300,7 @@ rule validation_forecasts_base:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         env=checkpoint_env,
@@ -398,6 +403,7 @@ rule validation_synthetic_base_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
@@ -484,6 +490,7 @@ rule validation_synthetic_reference_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
@@ -563,6 +570,7 @@ rule validation_synthetic_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
+        **gpu_partition(CHECKPOINT_FORECAST.gpu),
         # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
