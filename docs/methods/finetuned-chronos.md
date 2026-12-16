@@ -1,24 +1,25 @@
 # Using the fine-tuned model
 
-How to nowcast your own reporting triangle with the Chronos-2 checkpoints we fine-tuned on simulated outbreaks.
+How to nowcast your own reporting triangle with the Chronos-3 checkpoints we fine-tuned on simulated outbreaks.
 { .page-subtitle }
 
-This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-2.
+This page is for anyone who wants to nowcast their own data with our fine-tuned Chronos-3.
 Install the package, then call `chronos_ft.load("latest")` and `chronos_ft.forecast_triangle`.
 
 Each fine-tuning run's selected checkpoint is a GitHub release of this repository, `checkpoint-<run>`.
-A release holds a LoRA adapter for Chronos-2, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
+A release holds a LoRA adapter for Chronos-3 with its attention biases, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
+Our fine-tuned Chronos-2 checkpoints are the releases `checkpoint-finetuned-chronos2` and `checkpoint-finetuned-dev-chronos2`.
 How the checkpoints are made is in the paper's [supporting information](../paper/si.html#fine-tuning).
 
 ## Install
 
 ```sh
 uv add "nowcastfoundation @ git+https://github.com/seabbs/bdbv-hub-modelling#subdirectory=packages/nowcastfoundation"
-uv add chronos-forecasting==2.3.2 "peft>=0.17" "torch>=2.7"
+uv add chronos-forecasting==3.0.0 "peft>=0.17" "torch>=2.7"
 ```
 
 In a clone of this repository, `uv sync --group chronos` does the same.
-Chronos-2 runs on a CPU, a CUDA GPU or an Apple GPU.
+Chronos-3 runs on a CPU, a CUDA GPU or an Apple GPU.
 Set `GH_TOKEN` or `GITHUB_TOKEN` to a GitHub token if you list releases often, as anonymous requests are rate limited.
 
 ## Load a checkpoint
@@ -52,7 +53,7 @@ Cells after that are ignored, so they may be NaN.
 A missing cell before it is an error; give 0 where nothing was reported.
 The last delay is taken as final.
 
-The rows reported at every delay are Chronos-2's context.
+The rows reported at every delay are Chronos-3's context.
 Each count at each earlier delay is a covariate, known up to the last cut-off.
 This is the reporting-triangle layout of the `foundation` model ([Layouts](foundation.md#layouts)).
 Our checkpoints were fine-tuned with last delays of 2 to 7 weeks or 14 to 49 days, so triangles in those ranges match their training best.
@@ -64,11 +65,11 @@ The output has one row per place, reference time and quantile level:
 | `place` | `series`, or the key of each triangle when given a dict of places |
 | `reference` | the row's reference time, extended past the last row for dates and numbers |
 | `step` | rows after the last: 0 is the last row, below 0 the rows still being reported, above 0 rows ahead (`horizon`) |
-| `quantile_level` | the level, Chronos-2's own unless `quantile_levels` is given |
+| `quantile_level` | the level, Chronos-3's own unless `quantile_levels` is given |
 | `value` | the quantile of the row's final count |
 
-A dict of triangles, one per place with the same rows and delays, is forecast as one group, so Chronos-2 sees every place at once.
-`model=None` uses the pretrained Chronos-2, for a comparison with the fine-tuned one.
+A dict of triangles, one per place with the same rows and delays, is forecast as one group, so Chronos-3 sees every place at once.
+`model=None` uses the pretrained Chronos-3, for a comparison with the fine-tuned one.
 
 ## Example
 
@@ -76,10 +77,10 @@ A dict of triangles, one per place with the same rows and delays, is forecast as
 --8 < --"chronos_ft.py"
 ```
 
-The test suite runs this example with a stand-in for Chronos-2 (`packages/nowcastfoundation/tests/test_chronos_ft.py`).
+The test suite runs this example with a stand-in for Chronos-3 (`packages/nowcastfoundation/tests/test_chronos_ft.py`).
 
 ## Limits
 
 - The checkpoints were fine-tuned on simulated Ebola-like outbreaks for the BDBV hub. Check them on your own data before relying on them.
-- Quantiles are Chronos-2's for each row on its own. They are not joint draws, so they do not give the distribution of sums over rows.
+- Quantiles are Chronos-3's for each row on its own. They are not joint draws, so they do not give the distribution of sums over rows.
 - `"latest"` changes when a new release is published. Record `model.checkpoint.hash` with your results.

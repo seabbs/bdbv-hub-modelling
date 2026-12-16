@@ -1,10 +1,10 @@
 # Foundation models
 
-The `foundation` model and its comparison variants give the hub target's releases to the Chronos-2 time series foundation model[^chronos2].
+The `foundation` model and its comparison variants give the hub target's releases to the Chronos-3 time series foundation model[^chronos3].
 { .page-subtitle }
 
 This page is for readers who want to know how the foundation models turn the hub's data into forecasts.
-`foundation` is Chronos-2 fine-tuned on simulated outbreaks ([Fine-tuning](#fine-tuning)), reading the data as a reporting triangle.
+`foundation` is Chronos-3 fine-tuned on simulated outbreaks ([Fine-tuning](#fine-tuning)), reading the data as a reporting triangle.
 The data and notation are on the [Data methods page](data.md#target-and-notation).
 
 | Model | Weights | Layout |
@@ -17,7 +17,8 @@ The data and notation are on the [Data methods page](data.md#target-and-notation
 | `foundation_zeroshot_baselinenowcast` | pretrained | baselinenowcast |
 | `foundation_real` | fine-tuned on real data alone | reporting triangle |
 
-- None is fitted to these data. Chronos-2 forecasts in context.
+- None is fitted to these data. Chronos-3 forecasts in context.
+- They run Chronos-3 `base` (`amazon/chronos-3-base`) unless `CHRONOS_SIZE` names another size (`tiny`, `mini`, `small`, `base` or `large`). The Fit store's CI runs `tiny`.
 - Only `foundation` runs in the Fit store and the submission. The paper's workflow runs the variants.
 - Each model reads the cadence from the data. Daily releases give daily counts and the weekly hub target. Weekly releases give the weekly target only.
 - The hub model `seabbs-foundation` submits `foundation` once it is opted in ([Opting in](../submission/opting-in.md)).
@@ -25,8 +26,8 @@ The data and notation are on the [Data methods page](data.md#target-and-notation
 In brief, each model:
 
 1. lays out the hub target of every release by place, step and release lag ([Releases](#releases));
-2. puts every hub target, the country, the provinces and their health zones, each as its own series, in one block that Chronos-2 forecasts jointly ([Layouts](#layouts));
-3. draws 100 trajectories from Chronos-2's quantiles ([Trajectories](#trajectories));
+2. puts every hub target, the country, the provinces and their health zones, each as its own series, in blocks that Chronos-3 forecasts jointly ([Layouts](#layouts));
+3. draws 100 trajectories from Chronos-3's quantiles ([Trajectories](#trajectories));
 4. rounds the draws to counts ([Counts](#counts)).
 
 ## Releases
@@ -46,30 +47,35 @@ $X_{p,t}$ is the count of step $t$ at the vintage, with cut-off step $c$.
 
 ## Layouts
 
-Every hub target is a series in one block: the country, all 26 provinces, and every health zone of those provinces.
+Every hub target is a series: the country, all 26 provinces, and every health zone of those provinces.
 Each is the hub target itself, so the country is not the sum of the provinces and the zones are not split from them.
 Zone counts are zero before the zone releases start.
-Chronos-2 forecasts every target series in the block jointly, from one shared last step of context, $t^*$, which each layout sets differently.
+One joint block holds the country, every province and the active zones, those with at least 20 cases in the 8 weeks to the cut-off and one case in the last 4 weeks (`active_zone_cases` in `packages/nowcastfoundation/config/finetune.toml`).
+Each province has a block of itself and all its zones, which forecasts its zones not in the joint block.
+Every series of a block attends to every other, and blocks packed into one pass do not attend to each other.
+Chronos-3 forecasts every target series in a block jointly, from one shared last step of context, $t^*$, which each layout sets differently.
 
 - **Complete** (`*_complete`): the targets $X_{p,t}$ for $t \le t^*$.
   $t^*$ is the earliest over places of the week `randomwalk` starts its walk from, the latest week 95% complete under its delay ([supporting information](../paper/si.html#baselines)).
   It comes from the delay alone, so it needs no walk spread.
 - **Reporting triangle** (`*_ragged`): the same targets, with one lag series per place with cases and lag $d < D$, indexed by onset step as in a regression nowcast.
-  Lag series $d$ holds $Y_{p,t,d}$, missing where it is not yet reported, and Chronos-2 masks the missing values.
+  Lag series $d$ holds $Y_{p,t,d}$, missing where it is not yet reported, and Chronos-3 masks the missing values.
   $t^* = c - D$, the last step whose count is at lag $D$ or more, with $D$ estimated from the data (`lag_count`).
   $D$ is the first lag at which the steps 28 to 112 days (4 to 16 weeks) before the cut-off had 99% of their counts reported, pooled over places and releases, read from no release after the cut-off.
   It is at most 112 days or 16 weeks and at most what the history allows, with two steps of context before the longest lag, and that many when the window has no counts or never reaches 99%.
   A model can fix $D$ instead (`lags`); the SI compares the estimate with 4 weeks or 28 days.
   The lag series run past $t^*$ as known future values, which is how recent counts reach the nowcast.
   A place with no cases has no lag series, as they would be all zero.
-  The daily block also has each place's 7-day rolling sum as a series (`rolling7`), so the hub's 7-day target is a series of the block.
   So the daily block, where 75 of 546 places have cases, fits in memory.
 
-Chronos-2 standardises each series and takes its arcsinh, so counts go in as they are.
+Chronos-3 standardises each series and takes its arcsinh, so counts go in as they are.
+A place's count and lag series share one location and scale, the mean and standard deviation of the place's observed values to its cut-off (`nowcastfoundation.place_scale`).
+A place of one series keeps Chronos-3's own scaling.
+The zero-shot models scale the same way.
 
 ## Trajectories
 
-Chronos-2 gives 21 quantiles, from 1% to 99%, of each series at each step ahead.
+Chronos-3 gives 103 quantiles, from 0.1% to 99.9%, of each series at each step ahead.
 Each of the 100 trajectories reads each series and step's quantile function at a uniform level: linear between the quantiles and flat beyond them.
 The levels are joined by a Gaussian copula (`nowcastutils.trajectories.couple`), with correlation `rho` between consecutive steps of a series and `s` between series at a step.
 Both are fitted at each forecast (`fit_coupling`) from the model's own earlier forecasts.
@@ -85,11 +91,11 @@ The 56-day window is the only setting.
 A draw is rounded to the nearest count and floored at zero.
 Steps up to $t^*$ are their count at the vintage.
 The hub's target is weekly.
-A daily reporting-triangle model reads each week from its place's rolling 7-day series on the week's last day, and a daily complete model sums its seven daily draws.
+A daily model sums each week's days up to the forecast start and adds the total of its later days from Chronos-3's aggregation head, drawn by the same copula.
 
 ## Patches and context
 
-Chronos-2 reads a series in patches of 16 steps.
+Chronos-3 reads a series in patches of 16 steps.
 The context is every step from the first onset in the releases to $t^*$.
 
 ## Scoring
@@ -108,7 +114,22 @@ The renewal models fit the zones and sum them to their provinces instead ([Healt
 
 ## Fine-tuning
 
-The fine-tuned models (`foundation`, `foundation_complete`, `foundation_baselinenowcast`) load one LoRA checkpoint of Chronos-2, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
+The fine-tuned models (`foundation`, `foundation_complete`, `foundation_baselinenowcast`) load one LoRA checkpoint of Chronos-3, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
+The checkpoint also holds three learned attention biases (`nowcastfoundation.series_bias`, `nowcastfoundation.group_attention`).
+Each is one value per layer, shared by the heads, starting at zero and added to the attention between a kind of series pair:
+
+- `delays`, a place's count series and its own lag series;
+- `up`, a child's series reading its parent's;
+- `down`, a parent's series reading its child's.
+
+Totals over several days, such as a week, come from Chronos-3's aggregation head, frozen as released (`head_windows` in `nowcastfoundation.finetune.adapter`).
+Upstream Chronos-3 has no fine-tuning (`Chronos3Pipeline.fit` raises `NotImplementedError`), so our trainer (`nowcastfoundation.finetune.stream`) is the only training path.
+
+- A training block is one simulated dataset at one cut-off, laid out daily, weekly or every 3 days (`source_shares` in `BLOCK_DESIGN`).
+- A step trains one block, or several small blocks packed together while they hold at most 256 series. Packed blocks do not attend to each other.
+- The LoRA adapter has rank 8 and alpha 16. It trains at a learning rate of 1e-5 and the biases at 1e-3 (`finetune` in `workflow/config.yaml`).
+- `precision = "auto"` trains in bf16 autocast on an A40 or A100, fp16 autocast with a gradient scaler on an RTX 2070, and fp32 on a CPU or an Apple GPU. The adapter, the biases and the loss stay fp32.
+- The runs are `finetuned` (the main run), `realdata` (real data alone), `nobiases` (no attention biases, for the SI), and `tiny` and `mini` (the smaller sizes, for the SI).
 The simulations, the training and the checkpoints' scores are in the paper's [supporting information](../paper/si.html#fine-tuning), and how to load a checkpoint is on [Using the fine-tuned model](finetuned-chronos.md).
 
 | Part | Where |
@@ -125,7 +146,7 @@ The simulations, the training and the checkpoints' scores are in the paper's [su
 A checkpoint is named by its settings hash, of the blocks, the code and the training settings.
 Retraining from this repository gives the same hash.
 
-- The workflow stages each checkpoint locally as `checkpoint-slots-<hash>` (with the series bias) or `checkpoint-<hash>`, with a `sha256sums.txt`, and uploads nothing.
+- The workflow stages each checkpoint locally as `checkpoint-slots-<hash>` (with the attention biases) or `checkpoint-<hash>`, with a `sha256sums.txt`, and uploads nothing.
 - Each run reports the checkpoint with the lowest validation loss.
 - That checkpoint is released by hand to the run's one release, `checkpoint-<run>`, and replaced only when forced (`task workflow:release-checkpoint`, see [Endpoint releases](https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/README.md#endpoint-releases)).
 
@@ -141,6 +162,7 @@ Retraining from this repository gives the same hash.
 ### Downloads and the fit store
 
 - The adapter is downloaded once and checked against `sha256sums.txt` and the settings hash.
+- Forecasts run in fp32 on a CPU, bf16 on an A40, A100 or Apple GPU, and fp16 on an RTX 2070 (`PRECISION`, `auto` by default). Score keys carry no precision, as forecasts at another precision differ only at float rounding.
 - The checkpoint's hash and adapter SHA-256 key the stored fits, so a new checkpoint refits the fine-tuned models. Each stored fit records its checkpoint.
 - The fit store resolves the release once per run and passes its hash to every fit in `BDBV_CHRONOS_FT`.
 - If GitHub cannot be reached, building a model fails rather than fall back to an older download.
@@ -152,9 +174,9 @@ Retraining from this repository gives the same hash.
 
 ## Limitations
 
-- The zero-shot models use Chronos-2 as pretrained. It has not seen these data or outbreaks like them.
+- The zero-shot models use Chronos-3 as pretrained. It has not seen these data or outbreaks like them.
 - The fine-tuned models have seen only simulated outbreaks, whose delays and dynamics may not match these data.
-- The fine-tuned models were trained on blocks no larger than the memory budget allows, but forecast all 546 hub targets in one block.
-- Draws are independent across steps and places, so a weekly value of the daily complete model, a sum of seven daily draws, is too narrow, as are sums over weeks or places.
+- The fine-tuned models were trained on blocks no larger than the memory budget allows, but forecast each block whole.
+- With fewer than two earlier releases, draws are independent across steps and places, so sums over weeks or places are too narrow.
 
-[^chronos2]: Ansari A F et al. (2025) Chronos-2: From univariate to universal forecasting. arXiv:2510.15821. Code: <https://github.com/amazon-science/chronos-forecasting>.
+[^chronos3]: Amazon Science (2026) Chronos-3. Model card: <https://huggingface.co/amazon/chronos-3-base>. Code: <https://github.com/amazon-science/chronos-forecasting>, version 3.0.0.

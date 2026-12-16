@@ -61,6 +61,7 @@ Each round's $\rho_p$, the pairs behind it and any fall-back to the prior are re
 ## Fine-tuned checkpoint
 
 Each round's `seabbs-foundation` submission loads the checkpoint in the release `foundation-hub-submission-<reference date>`, such as `foundation-hub-submission-2026-12-05`.
+Rounds submitted before Chronos-3 used fine-tuned Chronos-2, and their releases hold its adapter.
 
 - Sam releases it by hand each week, before the window closes:
 

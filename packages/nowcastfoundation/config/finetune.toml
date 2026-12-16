@@ -41,7 +41,7 @@ active_zone_cases = 20
 active_zone_weeks = 8
 active_zone_recent_weeks = 4
 
-# The Chronos-2 checkpoint fine-tuned on real data alone, the German
+# The Chronos-3 checkpoint fine-tuned on real data alone, the German
 # development half, the public BDBV data up to the release below and the
 # Sierra Leone Ebola line list (`[realdata_germany]`, `[realdata_bdbv]`,
 # `[realdata_sierra_leone]`), that the SI-only

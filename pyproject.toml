@@ -69,7 +69,7 @@ dev = [
   "ruff>=0.6",
   "types-PyYAML",
 ]
-# Chronos-2 for the foundation models (`nowcastfoundation.forecaster`).
+# Chronos-3 for the foundation models (`nowcastfoundation.forecaster`).
 # Brings torch, built for CUDA 12.6 on Linux. A group, not an extra, so the
 # fit store's dependency hash of the other models does not change.
 chronos = [
@@ -218,7 +218,7 @@ filterwarnings = [
 ]
 markers = [
   "network: tests that download from GitHub (deselect with '-m \"not network\"')",
-  "slow: model fits, Chronos-2 inference, backtests and other long tests; CI runs them nightly, on dispatch and on PRs labelled full-tests",
+  "slow: model fits, Chronos-3 inference, backtests and other long tests; CI runs them nightly, on dispatch and on PRs labelled full-tests",
 ]
 
 [tool.coverage.run]

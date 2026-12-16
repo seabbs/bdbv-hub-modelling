@@ -40,7 +40,7 @@ Relative CRPS on the log scale is the same ratio of mean CRPS on the log scale.
 Coverage is whether $y$ falls in the central 50% and 90% sample intervals.
 
 - The baseline is `randomwalknowcast`, set by `[scores] baseline` in `docs/site.toml`.
-- Of the Chronos-2 models the site shows only `foundation` (`[models]` in `docs/site.toml`). The paper has the others.
+- Of the Chronos-3 models the site shows only `foundation` (`[models]` in `docs/site.toml`). The paper has the others.
 - The interactive summaries and the checks chart have a Relative to picker that makes any model the baseline. The overall score tables have a baseline filter.
 - A new baseline changes which forecasts are matched, so $n$ and the means change too.
 - A model with fewer forecasts than the baseline is marked partial, with its $n$, and listed after the others.
@@ -106,7 +106,7 @@ Every other model with a modelled delay forecasts the final count $X$ of week $w
     $$
 
 with the sign carried when $X < R_o$, $q$ kept in $[0, 1]$, and $q = 1$ for a week fully reported at the origin.
-A model with no modelled delay, such as a hub team or a Chronos-2 model ([Foundation models](foundation.md)), is scored on complete weeks only.
+A model with no modelled delay, such as a hub team or a Chronos-3 model ([Foundation models](foundation.md)), is scored on complete weeks only.
 
 **Complete weeks.** Each week's count in the first release whose cut-off is at least the truth delay after the week ends.
 The truth delay is `truth_delay` in `packages/nowcastbdbv/config/backtest.toml`.
@@ -204,9 +204,10 @@ The German COVID-19 hospitalisation nowcasting hub[^wolffram] collected nowcasts
 2. **Places.** Germany is the country.
    The states are its provinces in one task, and Germany's age groups its provinces in another.
    Germany's nowcast is the sum of the states.
+   Chronos-3 instead forecasts one block of every series: Germany, the states, the age groups and each state's age groups.
 3. **Targets.** The hub's targets are the 7-day sums ending on every day from the nowcast date to 28 days before it.
    Each nowcast date is forecast once, so every sum comes from one forecast.
-   Models of daily steps read each 7-day sum from their rolling-sum row (reporting-triangle layout) or sum their daily draws (complete layout).
+   A Chronos-3 model of daily steps sums each 7-day window's days to the forecast start and adds its aggregation head's total of the later days.
    The nowcast date is the cut-off, whatever its weekday.
    Models of weekly steps forecast the sums that end on a Saturday.
 4. **Pairing.** `randomwalk` and `randomwalknowcast` pair their draws inside their forecast, as on BDBV ([Correlated trajectories](#correlated-trajectories)).
