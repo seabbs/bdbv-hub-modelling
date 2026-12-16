@@ -14,7 +14,7 @@ from test_outbreak import GRID
 from nowcastfoundation.simulator import batch as sb
 from nowcastfoundation.simulator.draws import (
     draw_design,
-    draw_values,
+    draw_structure,
     generator,
 )
 from nowcastrenewal.simulation.outbreak import outbreak_model, simulate_outbreak
@@ -37,7 +37,7 @@ STRUCTURE = {
 
 
 @pytest.fixture(scope="module")
-def sim() -> tuple[pd.DataFrame, dict, dict, int]:
+def sim() -> tuple[pd.DataFrame, dict, dict]:
     for k in range(200):
         design = draw_design(GRID, generator(919, k, 1), weeks=8)
         n_s = int(design["n_places"]) * int(design["n_ages"])
@@ -47,28 +47,23 @@ def sim() -> tuple[pd.DataFrame, dict, dict, int]:
         if design["report_days"] != "daily":
             continue
         design.update(STRUCTURE)
-        values = draw_values(GRID, design, generator(919, k, 2))
+        structure = draw_structure(GRID, design, generator(919, k, 2))
         # Bursts, and a stratum whose own delay change varies smoothly.
-        walks = any("smooth" in c for c in values["delay_own_change"])
-        if not values["burst_strata"] or not walks:
+        walks = any("smooth" in c for c in structure["delay_own_change"])
+        if not structure["burst_strata"] or not walks:
             continue
-        return (
-            pd.DataFrame(sb._strata(design)),
-            design,
-            values,
-            sb._n_days(values),
-        )
+        return pd.DataFrame(sb._strata(design)), design, structure
     raise RuntimeError("no design")
 
 
 def test_every_part_runs_in_the_joint_model(sim) -> None:
-    strata, design, values, n_days = sim
+    strata, design, structure = sim
     with (
         jax.enable_x64(True),
         handlers.trace() as tr,
         handlers.seed(rng_seed=1),
     ):
-        outbreak_model(n_days, strata, design, values)
+        outbreak_model(strata, design, structure, grid=GRID)
     names = set(tr)
     for site in (
         "expected::reference::strata_location",
@@ -89,9 +84,9 @@ def test_every_part_runs_in_the_joint_model(sim) -> None:
 
 
 def test_the_outbreak_is_reproducible_with_withdrawals(sim) -> None:
-    strata, design, values, n_days = sim
-    a = simulate_outbreak(3, n_days, strata, design, values)
-    b = simulate_outbreak(3, n_days, strata, design, values)
+    strata, design, structure = sim
+    a = simulate_outbreak(3, strata, design, structure, grid=GRID)
+    b = simulate_outbreak(3, strata, design, structure, grid=GRID)
     pd.testing.assert_frame_equal(a[1], b[1])
     assert len(a[1]) > 0
     assert (a[1]["count"] < 0).any()

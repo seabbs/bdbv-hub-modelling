@@ -32,7 +32,12 @@ from test_reporting_expectation import _as_float, _report
 from nowcastrenewal.components.pmfs import Delay, censored_log_pmf
 from nowcastrenewal.model.observation import onset_expectations
 from nowcastrenewal.reporting.expectation import ReportingExpectation
-from nowcastrenewal.reporting.observation import ObservedReports
+from nowcastrenewal.reporting.observation import (
+    NegBin1Reports,
+    NegBinReports,
+    ObservedReports,
+    PoissonReports,
+)
 
 N_DAYS = 28
 
@@ -122,17 +127,23 @@ def _counts(seed: int, case: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
 
 def _phi(case: dict[str, Any], log_lambda: np.ndarray) -> float:
     """$\\phi$ the simulator gives the case's family (1 for Poisson)."""
-    if case["family"] == "poisson":
+    obs = _observed(case, log_lambda)
+    if not isinstance(obs, NegBinReports):
         return 1.0
-    return float(_observed(case, log_lambda).phi[0])
+    return float(obs.phi[0])
 
 
 def _observed(case: dict[str, Any], log_lambda: np.ndarray) -> ObservedReports:
+    """The case's family's observed reports, at the case's `sqrt_phi`."""
     n = log_lambda.shape[0]
-    return ObservedReports(
+    sqrt_phi = np.full(n, case.get("sqrt_phi", 1.0))
+    if case["family"] == "poisson":
+        return PoissonReports("obs")
+    if case["family"] == "negbin":
+        return NegBinReports("obs", sqrt_phi)
+    return NegBin1Reports(
         "obs",
-        case["family"],
-        np.full(n, case.get("sqrt_phi", 1.0)),
+        sqrt_phi,
         np.exp(log_lambda).T,
         case["design"]["delay_family"],
         VALUES,
@@ -232,10 +243,11 @@ def test_observation_log_densities_match_epinowcast(i: int) -> None:
     # and phi, so the families and phi agree exactly; numpyro's negative
     # binomial (through JAX's `betaln`) is good to about 1e-7 relative,
     # so ours is held to 1e-6.
-    mu, phi = np.exp(got), obs.phi[:, None, None]
-    if case["family"] == "poisson":
+    mu = np.exp(got)
+    if not isinstance(obs, NegBinReports):
         exact = stats.poisson.logpmf(counts, mu)
     else:
+        phi = obs.phi[:, None, None]
         size = phi * mu if case["family"] == "negbin1d" else phi + 0 * mu
         exact = stats.nbinom.logpmf(counts, size, size / (size + mu))
     np.testing.assert_allclose(

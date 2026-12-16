@@ -52,13 +52,14 @@ class OnTheDay:
         self.reporting = reporting
         self.calls: list[dict] = []
 
-    def __call__(self, _key, n_days, strata, design, values, draws=1, **_kw):
+    def __call__(self, _key, strata, design, values, draws=1, **_kw):
         self.calls.append(design)
         if self.fail:
             self.fail -= 1
             raise ValueError("stand-in error")
         k = len(strata)
-        days = np.arange(n_days)
+        # The model's frame: the series, a three-week delay and a horizon.
+        days = np.arange(sb._n_days({**values, "max_delay": 21}))
         path = pd.DataFrame(
             {
                 "day": days,
@@ -68,8 +69,12 @@ class OnTheDay:
                 "reff": 1.0,
             }
         )
+        # The model's settings: its structure and sampled parameters.
         latent = SimpleNamespace(
-            path=path, stratum_population=np.full(k, 100.0), attack=0.1
+            path=path,
+            stratum_population=np.full(k, 100.0),
+            attack=0.1,
+            settings={**values, "max_delay": 21, "gt_mean": 7.0},
         )
         dates = pd.Timestamp("2026-01-03") + pd.to_timedelta(
             int(values["offset"]) + days[: self.cases], "D"
@@ -222,7 +227,7 @@ def test_independent_strata_are_simulations_of_their_own():
         assert job.design["weeks"] == 8
         seen.append(job.id)
         outcome = sb._Outcome(
-            vals={**job.vals, "stratum_population": [100.0]},
+            vals={**job.vals, "stratum_population": [100.0], "max_delay": 21},
             counts=pd.DataFrame(
                 {
                     "draw": [1],
@@ -268,7 +273,7 @@ def _run_strata(b, design):
     while True:
         designs.append(job.design)
         outcome = sb._Outcome(
-            vals={**job.vals, "stratum_population": [100.0]},
+            vals={**job.vals, "stratum_population": [100.0], "max_delay": 21},
             counts=pd.DataFrame(
                 {
                     "draw": [1],
@@ -318,7 +323,7 @@ def test_independent_strata_record_the_outbreaks_regions():
         if design["n_places"] < 4:
             continue
         out, _ = _run_strata(sb._Batch(grid, seed, 1, 8), design)
-        shared = draws.draw_values(
+        shared = draws.draw_structure(
             grid, design, draws.generator(seed, 1, 1, sb.SHARED)
         )
         assert out.vals["place_region"] == shared["place_region"]
@@ -380,6 +385,10 @@ def test_the_cli_simulates_through_the_joint_model(tmp_path):
         "stratum_location",
         "stratum_population",
         "attack",
+        # Parameters, as the model sampled them.
+        "gt_mean",
+        "delay_median",
+        "max_delay",
     ):
         assert key in settings, key
     assert set(counts.columns) == set(sb.COUNTS)

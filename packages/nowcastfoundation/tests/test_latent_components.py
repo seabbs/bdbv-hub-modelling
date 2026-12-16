@@ -25,8 +25,17 @@ from nowcastrenewal.components.pmfs import (
 )
 from nowcastrenewal.components.reference import ReferenceEvents
 from nowcastrenewal.components.renewal import run_renewal
-from nowcastrenewal.latent.imports import Imports
-from nowcastrenewal.latent.mixing import PlaceMixing
+from nowcastrenewal.latent.imports import (
+    ConstantImports,
+    NoImports,
+    PulseImports,
+)
+from nowcastrenewal.latent.mixing import (
+    AsymmetricMixing,
+    NoMixing,
+    SymmetricMixing,
+    TimeVaryingMixing,
+)
 
 
 def gt_pmf(mean: float, family: str, cv: float) -> np.ndarray:
@@ -70,9 +79,8 @@ def test_mixing_shares_ramp_over_the_switch_days() -> None:
     n, share, at, days = 60, 0.2, 0.3, 9.0
     ramp = np.clip((np.arange(1, n + 1) - round(at * n)) / days, 0, 1)
     for switch, want in (("on", share * ramp), ("off", share * (1 - ramp))):
-        m = PlaceMixing(
+        m = TimeVaryingMixing(
             "mixing",
-            "time_varying",
             share=share,
             xy=np.zeros((2, 2)),
             distance_range=1.0,
@@ -81,9 +89,9 @@ def test_mixing_shares_ramp_over_the_switch_days() -> None:
             switch_days=days,
         )
         np.testing.assert_allclose(m.shares(n), want, rtol=1e-12)
-    flat = PlaceMixing("mixing", "symmetric", share=share)
+    flat = SymmetricMixing("mixing", share=share)
     np.testing.assert_allclose(flat.shares(n), share, rtol=1e-12)
-    np.testing.assert_allclose(PlaceMixing("m", "none").shares(n), 0.0)
+    np.testing.assert_allclose(NoMixing("m").shares(n), 0.0)
 
 
 def test_mixing_kernels_receive_from_the_other_places_in_age() -> None:
@@ -93,7 +101,7 @@ def test_mixing_kernels_receive_from_the_other_places_in_age() -> None:
     place = np.array([0, 0, 1, 1, 2, 2])
     age = np.array([1, 2, 1, 2, 1, 2])
     sym, _ = run(
-        PlaceMixing("m", "symmetric", share=0.2, quiet=[2]).sample,
+        SymmetricMixing("m", share=0.2, quiet=[2]).sample,
         10,
         place=place,
         age=age,
@@ -101,7 +109,7 @@ def test_mixing_kernels_receive_from_the_other_places_in_age() -> None:
     want = np.zeros((6, 6))
     want[0, 2] = want[2, 0] = want[1, 3] = want[3, 1] = 1.0
     np.testing.assert_allclose(sym, want, rtol=1e-12)
-    asym = PlaceMixing("m", "asymmetric", share=0.2, order=[2, 0, 1])
+    asym = AsymmetricMixing("m", share=0.2, order=[2, 0, 1])
     kernel = asym.place_kernel(3)
     np.testing.assert_allclose(
         kernel, [[0, 0, 1], [0.5, 0, 0.5], [0, 0, 0]], rtol=1e-12
@@ -117,14 +125,13 @@ def test_imports_fall_on_their_days() -> None:
     n, unit = 50, np.array([2.0, 1.0, 0.0])
     late = np.array([False, True, False])
     const = np.asarray(
-        run(Imports("i", kind="constant", rate=0.01).sample, n, unit=unit)
+        run(ConstantImports("i", rate=0.01).sample, n, unit=unit)
     )
     np.testing.assert_allclose(const, np.tile([0.02, 0.01, 0.0], (n, 1)))
     pulses = np.asarray(
         run(
-            Imports(
+            PulseImports(
                 "i",
-                kind="pulses",
                 pulse_at=[0.2, 0.5, 0.5001],
                 pulse_size=4.0,
                 spread=[0.5, 0.3, 0.2],
@@ -144,12 +151,12 @@ def test_imports_fall_on_their_days() -> None:
 
 def test_pulses_need_a_spread() -> None:
     with pytest.raises(ValueError, match="spread"):
-        Imports("i", kind="pulses", pulse_at=[0.5], pulse_size=1.0)
+        PulseImports("i", pulse_at=[0.5], pulse_size=1.0)
 
 
 def test_the_trickle_reaches_every_stratum_with_cases_but_late_ones() -> None:
     late = np.array([False, True, False])
-    imports = Imports("imports", kind="none", late=late, trickle=0.3)
+    imports = NoImports("imports", late=late, trickle=0.3)
     out = np.asarray(run(imports.sample, 10, unit=np.array([1.0, 1.0, 0.0])))
     np.testing.assert_allclose(out[:, 0], 0.3)
     np.testing.assert_allclose(out[:, 2], 0.0)
@@ -207,12 +214,15 @@ def test_latent_onsets_use_the_drawn_incubation_family_and_cv() -> None:
         if d["window"] == "early" and d["n_places"] * d["n_ages"] == 1:
             break
     d["incubation_family"] = "lognormal"
-    v = draws.draw_values(grid, d, rng)
-    v["incubation_mean"], v["incubation_cv"] = [6.0], 1.0
+    d["incubation_change"] = "static"
+    v = {**draws.draw_structure(grid, d, rng), "gt_mean": 7.0, "gt_cv": 0.6}
     gt = gt_pmf(v["gt_mean"], d["gt_family"], v["gt_cv"])
     strata = pd.DataFrame({"place": ["P01"], "age": ["A1"], ".group": [1]})
-    run_ = run(simulate_latent, 70, gt, strata, d, v)
-    pmf = delay_pmf(Delay.from_mean_cv("lognormal", 6.0, 1.0))
+    run_ = run(simulate_latent, 70, gt, strata, d, v, grid=grid)
+    # The run's sampled incubation mean and CV, and its ascertainment.
+    got = run_.settings
+    mean, cv = got["incubation_mean"][0], got["incubation_cv"]
+    pmf = delay_pmf(Delay.from_mean_cv("lognormal", mean, cv))
     inf = run_.infections[:, 0]
-    want = v["ascertainment"][0] * np.convolve(inf, pmf)[: len(inf)]
+    want = got["ascertainment"][0] * np.convolve(inf, pmf)[: len(inf)]
     np.testing.assert_allclose(run_.onsets[:, 0], want, rtol=1e-6, atol=1e-9)

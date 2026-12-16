@@ -297,7 +297,7 @@ The Hugging Face model card links the checkpoints record.
 - The token is `ZENODO_TOKEN` in `config/local.env`, never committed: a personal access token with the `deposit:write` and `deposit:actions` scopes. `ZENODO_SANDBOX=1` deposits on sandbox.zenodo.org instead, with a sandbox token.
 - Once published, the task prints the record id and concept DOI to copy into `workflow/zenodo.yaml`, and the paper's data availability statement cites the DOI.
 
-To publish the simulations once rounds 57 to 68 are complete on the rounds host:
+To publish the simulations once rounds 69 to 80 are complete on the rounds host:
 
 ```sh
 task workflow:publish-zenodo WHAT=sims DRY_RUN=1   # check the rounds and the files
@@ -314,8 +314,9 @@ Its concept DOI is `code_doi` in `workflow/zenodo.yaml` and in `CITATION.cff`.
 ### 1. Simulate (`rules/simulate.smk`)
 
 Round r is `batches` batches of `batch` outbreaks, with seeds from 30000 + 100 r.
-Each outbreak draws its settings independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) and has one observation draw.
-The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from the shared PyRenew components (`nowcastrenewal.simulation.outbreak`).
+Each outbreak draws its design and every discrete setting independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) with numpy, and has one observation draw.
+The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from PyRenew components (`nowcastrenewal.simulation.outbreak`), each sampling its continuous parameters from the grid's distributions as numpyro sites.
+Rounds 69 to 80 are the simulator's version 2 (`SIMULATOR_VERSION`).
 Outputs are in `<ROOT>/rounds/r<N>/`.
 
 <details><summary>Rules</summary>
@@ -338,7 +339,7 @@ Runs are the entries of `runs` in `workflow/config.yaml`, each a name and the `f
 Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `finetune` trains the runs in `train_runs`, or every run when unset.
 
-A run validates on round 57, trains on rounds 58 to 61 and 63 to 68 and tests on round 62 (`grid_rounds`).
+A run validates on round 69, trains on rounds 70 to 73 and 75 to 80 and tests on round 74 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.

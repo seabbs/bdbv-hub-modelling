@@ -31,9 +31,9 @@ so this is our own `RandomVariable`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Final
 
 import jax.numpy as jnp
 import numpy as np
@@ -53,6 +53,7 @@ from ..components.temporal import (
 
 __all__ = [
     "CHANGE_TERMS",
+    "WEEKDAY_PARTS",
     "ReferenceEffects",
     "ReferenceFrame",
     "ReportEffects",
@@ -63,6 +64,7 @@ __all__ = [
     "change_term",
     "delay_pattern",
     "report_days",
+    "weekday_profile",
 ]
 
 CHANGE_TERMS: dict[str, tuple[str, ...]] = {
@@ -753,7 +755,7 @@ class ReportEffects(RandomVariable):
         """Return the weekday draws `z`, or a pattern plus their noise.
 
         A sim with a `<kind>_dow_profile` (Monday to Sunday, unit sd;
-        `simulator.draws.weekday_pattern`) takes it plus `weekday_noise`
+        `weekday_profile`) takes it plus `weekday_noise`
         times `z`, a structured pattern rather than a free profile.
         """
         profile = self.values.get(f"{kind}_dow_profile")
@@ -761,3 +763,79 @@ class ReportEffects(RandomVariable):
             return z
         noise = float(self.values.get("weekday_noise", 0.0))
         return jnp.asarray(profile, dtype=float) + noise * z
+
+
+WEEKDAY_PARTS: Final = (
+    "weekend_dip",
+    "monday_dip",
+    "first_day_catch_up",
+    "friday_surge",
+    "quiet_day",
+    "weekdays_high",
+)
+"""The parts a structured weekday pattern draws from
+(`nowcastfoundation.simulator.draws.weekday_parts`)."""
+
+
+def _after(low: Sequence[int]) -> int:
+    """Return the first day after a run of low days, round the week."""
+    if not low:
+        return 0
+    ends = [d for d in low if (d + 1) % 7 not in low]
+    return (ends[0] + 1) % 7 if ends else 0
+
+
+def weekday_profile(
+    parts: Sequence[Mapping[str, Any]], sizes: Sequence[float]
+) -> np.ndarray:
+    """Return a structured log weekday profile, Monday to Sunday, unit sd.
+
+    Each part (`draws.weekday_parts`) adds its size: a weekend dip on its
+    days, a Sunday and Monday dip, a catch-up on the first day after the
+    low days so far read round the week, a Friday surge, a quiet day, or
+    Monday to Friday above the weekend. The sum is centred and scaled to
+    unit sd.
+
+    Parameters
+    ----------
+    parts : sequence of mapping
+        The parts, in order: each a `part` and, for a weekend dip or a
+        quiet day, its `days` (0 Monday).
+    sizes : sequence of float
+        Each part's size.
+
+    Returns
+    -------
+    numpy.ndarray
+        Shape `(7,)`; zeros if the parts cancel out.
+
+    Raises
+    ------
+    ValueError
+        If a part is not in `WEEKDAY_PARTS`.
+    """
+    p = np.zeros(7)
+    low: list[int] = []
+    for part, size in zip(parts, sizes, strict=True):
+        name = part["part"]
+        if name == "weekend_dip":
+            days = [int(d) for d in part["days"]]
+            low = sorted(set(low) | set(days))
+            p[days] -= size
+        elif name == "monday_dip":
+            low = sorted(set(low) | {6, 0})
+            p[[6, 0]] -= size
+        elif name == "first_day_catch_up":
+            p[_after(low)] += size
+        elif name == "friday_surge":
+            p[4] += size
+        elif name == "quiet_day":
+            p[int(part["days"][0])] -= size
+        elif name == "weekdays_high":
+            p[:5] += size / 2
+            p[5:] -= size / 2
+        else:
+            raise ValueError(f"unknown weekday pattern part {name}")
+    if p.std() == 0:
+        return np.zeros(7)
+    return (p - p.mean()) / p.std()
