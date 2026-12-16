@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import socket
 import subprocess
@@ -949,14 +950,66 @@ def check_short_jobs(
     return Check("short jobs", OK, "no measured rule runs under 5 minutes")
 
 
-def gpu_report(smi: str) -> Check:
-    """Report a GPU node's GPU and what the training's `auto` picks there.
+def memory_figures(total: int) -> dict[str, int]:
+    """Return what the training's `auto` resolves to on a card of `total`.
+
+    The series a step fits with every block recomputed (`fits`), the
+    block limit `auto` takes (`limit`, at most `block_limit_cap`), the
+    series above which group attention is recomputed (`held`) and the
+    series of a forecast pass at 27 tokens (`passes`). Needs
+    `nowcastfoundation`, so it runs in the uv environment.
+    """
+    from nowcastfoundation import memory
+    from nowcastfoundation.finetune import chronos as ft
+
+    cap = int(ft.workflow_finetune("block_limit_cap"))
+    return {
+        "fits": memory.training_capacity(total),
+        "limit": ft.auto_block_limit(total, cap),
+        "held": memory.held_capacity(total),
+        "passes": memory.forecast_budget(total, total) // 27,
+    }
+
+
+def _memory_figures_from_uv(total: int) -> dict[str, int] | None:
+    """Return `memory_figures` worked out in the uv environment, or None."""
+    try:
+        got = subprocess.run(
+            ["uv", "run", "--no-sync", "python", __file__, "--memory",
+             str(total)],
+            cwd=CHECKOUT, capture_output=True, text=True,
+        )  # fmt: skip
+    except OSError:
+        return None
+    if got.returncode:
+        return None
+    return json.loads(got.stdout)
+
+
+BLOCK_LIMIT_FIX = (
+    "speed settings only, apart from the block limit: `auto` takes more "
+    "series a block on a card with more memory, which changes the blocks "
+    "trained on and the settings hash, so set BLOCK_LIMIT in "
+    "config/local.env to compare or resume a run trained on another card; "
+    "Slurm gives each trainer a whole GPU, so train_runs sets how many "
+    "train at once"
+)
+"""What the GPU report's figures change, and how to hold the one that
+changes the training."""
+
+
+def gpu_report(
+    smi: str,
+    from_uv: Callable[[int], dict[str, int] | None] = _memory_figures_from_uv,
+) -> Check:
+    """Report a GPU and what the training's `auto` picks there.
 
     `smi` is `nvidia-smi --query-gpu=name,memory.total,compute_cap
     --format=csv,noheader` run there. The memory figures need
-    `nowcastfoundation`, which the doctor's plain `python3` (outside the
-    uv environment) may not import; without it the GPU, its memory and
-    precision are reported alone, with how to get the rest.
+    `nowcastfoundation` (`memory_figures`): where the doctor's plain
+    `python3` cannot import it, they come `from_uv`, the uv environment,
+    and without that the GPU, its memory and precision are reported
+    alone, with how to get the rest.
     """
     name, mem, cc = (f.strip() for f in smi.strip().splitlines()[0].split(","))
     mem_gb = float(mem.split()[0]) / 1024
@@ -967,8 +1020,10 @@ def gpu_report(smi: str) -> Check:
         f"{precision}"
     )
     try:
-        from nowcastfoundation import memory
+        figures = memory_figures(total)
     except ImportError:
+        figures = from_uv(total)
+    if figures is None:
         return Check(
             "GPU",
             OK,
@@ -977,18 +1032,55 @@ def gpu_report(smi: str) -> Check:
             "for them, run it in the uv environment: "
             "uv run python workflow/flowlib/doctor.py --gpu",
         )
-    fits = memory.training_capacity(total)
-    held = memory.held_capacity(total)
-    passes = memory.forecast_budget(total, total) // 27
     return Check(
         "GPU",
         OK,
-        f"{card}; block_limit auto: about {fits:,} series (up to "
-        f"block_limit_cap); checkpoint_above auto: {held:,} series; a "
-        f"forecast pass: about {passes:,} series at 27 tokens "
+        f"{card}; block_limit auto: {figures['limit']:,} series (about "
+        f"{figures['fits']:,} series fit, up to block_limit_cap); "
+        f"checkpoint_above auto: {figures['held']:,} series; a forecast "
+        f"pass: about {figures['passes']:,} series at 27 tokens "
         "(nowcastfoundation.memory)",
-        "speed settings only, apart from the block limit; Slurm gives each "
-        "trainer a whole GPU, so train_runs sets how many train at once",
+        BLOCK_LIMIT_FIX,
+    )
+
+
+SMI_QUERY = [
+    "nvidia-smi", "--query-gpu=name,memory.total,compute_cap",
+    "--format=csv,noheader",
+]  # fmt: skip
+"""The `nvidia-smi` query `gpu_report` reads."""
+
+
+def local_gpu(
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., Any] = subprocess.run,
+    system: str | None = None,
+    arch: str | None = None,
+) -> Check:
+    """Report this machine's GPU (`gpu_report`), off Slurm.
+
+    Without `nvidia-smi`, the device `auto` takes instead (an Apple GPU,
+    else the CPU) and the precision the trainer takes there.
+    """
+    if which("nvidia-smi"):
+        got = run(SMI_QUERY, capture_output=True, text=True)
+        if got.returncode == 0 and got.stdout.strip():
+            return gpu_report(got.stdout)
+    system = system or platform.system()
+    arch = arch or platform.machine()
+    if system == "Darwin" and arch == "arm64":
+        return Check(
+            "GPU",
+            OK,
+            "no NVIDIA GPU; the trainer runs on this Apple GPU (mps): "
+            "precision auto: fp32; block_limit auto: block_limit_cap",
+        )
+    return Check(
+        "GPU",
+        OK,
+        "no GPU found; the trainer runs on the cpu: precision auto: fp32; "
+        "block_limit auto: block_limit_cap",
+        "train where there is a GPU, or set DEVICE in config/local.env",
     )
 
 
@@ -1000,8 +1092,7 @@ def query_gpu(cfg: Mapping[str, str], partition: str) -> Check:
             "srun", f"--partition={partition}", "--gpus=1",
             "--cpus-per-task=1", "--mem=1G", "--time=2",
             *([f"--account={account}"] if account else []),
-            "nvidia-smi", "--query-gpu=name,memory.total,compute_cap",
-            "--format=csv,noheader",
+            *SMI_QUERY,
         ],
         capture_output=True, text=True,
     )  # fmt: skip
@@ -1084,12 +1175,18 @@ def main(argv: list[str] | None = None) -> int:
     """Print every check; exit 1 if any failed.
 
     `--plan TARGET` adds a dry run of TARGET and its footprint; `--gpu`
-    asks a GPU node for its GPU in a two-minute job; `--env` prints the
-    facts read in the project's environment.
+    reports the GPU the trainer gets and what its `auto` settings take
+    there: on Slurm a GPU node's, asked in a two-minute job, elsewhere
+    this machine's (`local_gpu`). `--env` prints the facts read in the
+    project's environment, and `--memory BYTES` the memory figures of a
+    card of BYTES (`memory_figures`), both for the doctor's plain python3.
     """
     args = list(sys.argv[1:] if argv is None else argv)
     if args == ["--env"]:
         print(json.dumps(env_facts(localconfig.read())))
+        return 0
+    if args[:1] == ["--memory"]:
+        print(json.dumps(memory_figures(int(args[1]))))
         return 0
     found = checks()
     cfg = localconfig.read()
@@ -1108,6 +1205,8 @@ def main(argv: list[str] | None = None) -> int:
         )
         if gpus:
             found.append(query_gpu(cfg, gpus[0]))
+    elif "--gpu" in args:
+        found.append(local_gpu())
     text, code = report(found)
     print(text)
     return code

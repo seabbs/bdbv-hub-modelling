@@ -270,7 +270,10 @@ def test_the_run_trains_in_one_process_with_the_segment_s_commands():
     shell = text.split('SEGMENT_SHELL = """', 1)[1].split('"""', 1)[0]
     assert "--until @UNTIL@@EXTRA@" in shell
     assert "prepare_segment.py" in shell
-    trainer = text.split("checkpoint train_run:", 1)[1].split("\ndef ", 1)[0]
+    rule = text.split("checkpoint train_run:", 1)[1].split("\nrule ", 1)[0]
+    assert "train_run_part(" in rule
+    common = (ROOT / "workflow" / "rules" / "common.smk").read_text()
+    trainer = common.split("def train_run_part(", 1)[1].split("\ndef ", 1)[0]
     assert "train_shell(" in trainer
     assert "trainrun.span(" in trainer
     assert "--keep-states --stop-by" in trainer

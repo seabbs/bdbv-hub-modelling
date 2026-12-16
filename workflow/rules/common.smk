@@ -327,6 +327,9 @@ CHECK_FORECAST = SCORING.check_forecast
 # TRAINER_GPU_MB.
 TRAINER_GPU_MB = SCORING.trainer_gpu_mb()
 TRAINER_GPU_ENV = f"TRAINER_GPU_MB={TRAINER_GPU_MB} " if TRAINER_GPU_MB else ""
+# This machine's trainer speed settings (flowlib.machine.trainer_speed_env),
+# beside it in the trainer's environment.
+TRAINER_SPEED_ENV = machine.trainer_speed_env(LOCAL)
 GERMANY_UNIT = scoring.GERMANY_UNIT
 EVALUATE = scoring.EVALUATE
 newest_first = compute.newest_first
@@ -621,3 +624,74 @@ def ebola_dev_outputs(wc=None):
                 f"{scores}/ebola-skill/n{n}.csv",
             ]
     return out
+
+
+def train_shell(n, prev, trainer_log, log, until=None, extra=""):
+    """`SEGMENT_SHELL` from segment `n` to prefix `until` (n): its
+    previous prefix's options (`runs.resume_options`), its trainer log
+    (appended to over every attempt), its rule log, and further trainer
+    options (`extra`)."""
+    return (
+        SEGMENT_SHELL.replace("@N@", n)
+        .replace("@UNTIL@", until or n)
+        .replace("@EXTRA@", extra)
+        .replace("@PREV@", prev)
+        .replace("@TRAINER_LOG@", trainer_log)
+        .replace("@LOG@", log)
+    )
+
+
+def notify_shell(n, settings):
+    """`NOTIFY_SHELL`: the line posted once prefix `n` is saved."""
+    return NOTIFY_SHELL.replace("@N@", n).replace("@SETTINGS@", settings)
+
+
+def segment_shell(n, prev, trainer_log, log, settings):
+    """The commands of segment `n` (`train_shell`, `notify_shell`)."""
+    return train_shell(n, prev, trainer_log, log) + notify_shell(n, settings)
+
+
+def trainer_parts(wc=None):
+    """Each trained run's next trainer part while a segment within reach
+    is left (`trainrun.next_part`), under SLURM_TRAINER=run. A part ends
+    with its record; the run then plans the next."""
+    if not TRAINS_BY_RUN:
+        return []
+    out = []
+    for run in TRAINING.trained_runs():
+        if RUNS[run].real:
+            continue
+        saved = [TRAINING.saved(run, n) for n in TRAINING.trainable(run)]
+        part = trainrun.next_part(train_dir(run), saved)
+        if part is not None:
+            out.append(trainrun.part_file(train_dir(run), part))
+    return out
+
+
+def train_run_part(input, output, params, wildcards, resources, log):
+    """Rule train_run's part: one trainer process from the first prefix
+    left through each after it (`trainrun.span`), saving each with its
+    state; it stops at a chunk's end before the part's time limit, less
+    the lead its last save needs. Its arguments keep the names of the
+    rule's, which `shell` formats the commands with."""
+    span = trainrun.span(params.segments)
+    stop_by = time.time() + 60 * resources.runtime - trainrun.LEAD_S
+    first, last = (str(span[0]), str(span[-1])) if span else ("", "")
+    if span:
+        shell(
+            train_shell(
+                first,
+                runs.resume_options(run_of(wildcards), span[0]),
+                f"{params.train}/n{first}.log",
+                log[0],
+                until=last,
+                extra=f" --keep-states --stop-by {stop_by:.0f}",
+            )
+        )
+    trained = [n for n in span if trainrun.landed(params.train, n)]
+    for n in trained:
+        shell(notify_shell(str(n), f"{params.train}/n{n}/settings.json"))
+    stopped = "done" if trained == span else "time"
+    trainrun.record(output[0], int(wildcards.part), trained, stopped)
+    with open(log[0], "a") as f:
+        f.write(f"trained {trained}; stopped: {stopped}\n")

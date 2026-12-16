@@ -56,7 +56,6 @@ def test_the_trainer_asks_for_its_measured_peak_with_a_margin():
 def test_the_cpu_jobs_ask_for_their_measured_peaks():
     # About 6 GB each on archie.
     for rule in (
-        "simulate_batch",
         "score_germany_shard",
         "score_run_germany_shard",
         "evaluate_base_shard",
@@ -68,6 +67,21 @@ def test_the_cpu_jobs_ask_for_their_measured_peaks():
         assert 5_000 <= peak <= 7_000, rule
         assert memory.cluster_mb(rule) == memory.padded(peak), rule
     assert memory.cluster_mb("no_such_rule") == 0
+
+
+def test_a_simulation_batch_asks_for_what_either_simulator_used():
+    # On archie a batch of the simulator's version 2 peaked at 7.7 GB,
+    # one of version 1 at up to 10 GB.
+    got = memory.cluster_mb("simulate_batch")
+    assert got >= memory.padded(7_700)
+    assert got >= 10_000
+
+
+def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
+    # On the LSHTM cluster ebola_reference ran in 8 GB and
+    # ebola_reference_skill was killed in 8 GB.
+    assert memory.cluster_mb("ebola_reference") >= 8_192
+    assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
 def test_the_profile_leaves_memory_to_the_measured_table():
@@ -202,6 +216,8 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         memory.cluster_mb("train_run", threads["train_run"])
     }
     assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
+    for rule in ("ebola_reference", "ebola_reference_skill"):
+        assert asked[rule] == {memory.cluster_mb(rule)}, rule
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
 

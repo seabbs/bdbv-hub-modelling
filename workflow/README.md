@@ -427,6 +427,26 @@ The batches every segment still to train reads rank above every job but the trai
 While one of them is still to simulate, the other side jobs also take their memory from `other_mem_mb`, the side memory less a batch's for each of `SIM_SLOTS`.
 So a batch never waits for side jobs that hold memory for hours.
 
+<details><summary>Training speed on a GPU</summary>
+
+`task workflow:doctor -- --gpu` reports the GPU the trainer gets and what its `auto` settings take there: the precision, the block limit and the series above which group attention is recomputed.
+On Slurm it asks a GPU node in a two-minute job; elsewhere it reads this machine.
+The precision and the recomputation change only speed.
+The block limit also changes what is trained on.
+`auto` takes more series a block on a card with more memory, so the blocks and the settings hash differ between cards.
+Set `BLOCK_LIMIT` in `config/local.env` to compare or resume a run trained on another card.
+
+Each segment logs its device: the card, its memory, compute capability and bf16 support, and the torch and CUDA versions.
+Two settings in `config/local.env` change only how fast the trainer steps, and neither enters the settings hash:
+
+- `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (1, every step, unless set; 0 never).
+  Emptying it every step leaves the most room for scoring on the same card, but each step then takes its memory from the driver again.
+  Where the trainer has the card to itself, a larger number keeps the memory for the next step.
+- `TRAIN_PROFILE_STEPS`: profiles that many steps after the first five of each segment.
+  It writes the operations that took the most time on the device and on the CPU to `train/profile/steps.txt`, and a trace that Perfetto opens to `train/profile/trace.json`.
+
+To compare settings or cards, take a segment's `train_s` over its steps (`train/timings/n<N>.json`) at the same block limit.
+
 </details>
 
 ### Real data alone (`rules/realdata.smk`)

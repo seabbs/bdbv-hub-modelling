@@ -66,6 +66,19 @@ def device(
 
 _device = device
 
+TRAINER_SPEED = ("TRAIN_EMPTY_CACHE_EVERY", "TRAIN_PROFILE_STEPS")
+"""This machine's trainer speed settings (nowcastfoundation.finetune.
+speed): speed only, so neither is in a checkpoint's settings."""
+
+
+def trainer_speed_env(cfg: Mapping[str, str]) -> str:
+    """Return the trainer's speed settings `cfg` sets, as its environment.
+
+    Each `TRAINER_SPEED` setting `cfg` gives, `KEY=value ` in turn; ""
+    with none, so the trainer's command is as without them.
+    """
+    return "".join(f"{k}={cfg[k]} " for k in TRAINER_SPEED if cfg.get(k))
+
 
 LAUNCH = "python3 workflow/flowlib/launch.py"
 """The command a job runs through on a shared machine: it pins the job to

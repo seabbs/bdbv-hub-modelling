@@ -95,7 +95,7 @@ task workflow:hpc-results       # copy checkpoints, scores and reports back to o
 `task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=large` takes two nodes' cores and two GPUs.
 Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
 `task workflow:hpc-stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
-On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
+On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
 
 ## Settings
 
