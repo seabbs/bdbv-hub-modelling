@@ -484,9 +484,10 @@ rule ft_check_forecast_shard:
             like=(("key", "shard"), ("fmodel", "key", "shard")),
             cluster=cluster_rule("ft_check_forecast_shard"),
         ),
-        gpu=FORECAST.gpu,
+        gpu=CHECK_FORECAST.gpu,
+        **gpu_partition(CHECK_FORECAST.gpu),
     params:
-        env=unit_env,
+        env=check_env,
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc: f"{FTC_DIR}/forecasts/{wc.fmodel}@{wc.key}",
         model=lambda wc: (

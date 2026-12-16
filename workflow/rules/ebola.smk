@@ -62,6 +62,8 @@ rule ebola_run_forecast_shard:
         run=SIM_RUN,
         shard=r"\d+",
     priority: newest_first(EBOLA_PRIORITY)
+    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    group: SCORE_GROUP
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
@@ -75,6 +77,7 @@ rule ebola_run_forecast_shard:
         gpu=GERMANY_FORECAST.gpu,
         gpu_mem_mb=GERMANY_FORECAST.gpu_mem_mb,
         gpu_scorers=GERMANY_FORECAST.gpu_scorers,
+        **gpu_partition(GERMANY_FORECAST.gpu),
     params:
         env=germany_env,
         data=lambda wc, input: Path(input.data[0]).parent,
@@ -117,7 +120,7 @@ rule ebola_run_forecast:
     resources:
         mem_mb=lambda wc, attempt: FORECAST_JOIN_MEMORY * attempt,
     params:
-        env=germany_env,
+        env=join_env,
         data=lambda wc, input: Path(input.data[0]).parent,
         segment=lambda wc, input: Path(input.settings).parent,
         model=lambda wc, input: ebola_model(Path(input.settings).parent),

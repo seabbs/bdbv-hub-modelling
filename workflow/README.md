@@ -297,7 +297,7 @@ The Hugging Face model card links the checkpoints record.
 - The token is `ZENODO_TOKEN` in `config/local.env`, never committed: a personal access token with the `deposit:write` and `deposit:actions` scopes. `ZENODO_SANDBOX=1` deposits on sandbox.zenodo.org instead, with a sandbox token.
 - Once published, the task prints the record id and concept DOI to copy into `workflow/zenodo.yaml`, and the paper's data availability statement cites the DOI.
 
-To publish the simulations once rounds 57 to 68 are complete on the rounds host:
+To publish the simulations once rounds 69 to 80 are complete on the rounds host:
 
 ```sh
 task workflow:publish-zenodo WHAT=sims DRY_RUN=1   # check the rounds and the files
@@ -314,8 +314,9 @@ Its concept DOI is `code_doi` in `workflow/zenodo.yaml` and in `CITATION.cff`.
 ### 1. Simulate (`rules/simulate.smk`)
 
 Round r is `batches` batches of `batch` outbreaks, with seeds from 30000 + 100 r.
-Each outbreak draws its settings independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) and has one observation draw.
-The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from the shared PyRenew components (`nowcastrenewal.simulation.outbreak`).
+Each outbreak draws its design and every discrete setting independently from the grid (`packages/nowcastfoundation/config/finetune/grid.yaml`) with numpy, and has one observation draw.
+The simulator is `nowcastfoundation.simulator`, which runs each outbreak as one numpyro model built from PyRenew components (`nowcastrenewal.simulation.outbreak`), each sampling its continuous parameters from the grid's distributions as numpyro sites.
+Rounds 69 to 80 are the simulator's version 2 (`SIMULATOR_VERSION`).
 Outputs are in `<ROOT>/rounds/r<N>/`.
 
 <details><summary>Rules</summary>
@@ -340,7 +341,7 @@ Each run keeps its files in `<ROOT>/runs/<run>/` and shares the rounds.
 `placescale`, the recipe with a place's rows on one shared loc and scale (`finetune.scale: place`), is not in `train_runs` and the paper does not read it.
 `task workflow:finetune RUNS=placescale` trains it from base Chronos-2, and scores it as every run.
 
-A run validates on round 57, trains on rounds 58 to 61 and 63 to 68 and tests on round 62 (`grid_rounds`).
+A run validates on round 69, trains on rounds 70 to 73 and 75 to 80 and tests on round 74 (`grid_rounds`).
 Its budget is 8,000 simulations, with checkpoints after 100, 200, 400, 800, 1600, 3200, 4800, 6400 and 8000 (`finetune.prefixes`).
 Its learning rate falls linearly to zero over the whole budget (`finetune.outbreaks`) from the first step.
 Training is one continuous run of `finetune-stream`, cut into one segment per checkpoint.
@@ -366,6 +367,7 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).
   A segment is planned only once its batches are listed, and nothing trains before the whole validation round is listed.
 - `train_segment`: one segment on the GPU.
+  On Slurm, `train_run` trains a run's checkpoints in one trainer process in one GPU job instead, and `await_segment` waits for each checkpoint (see [Run on a Slurm cluster](#run-on-a-slurm-cluster)).
   Its inputs are the batches holding its first N outbreaks, one spare, and the validation round.
   The trainer stops if a batch it waits for failed, is linked to round files that disagree, or has not come in six hours.
   A finished checkpoint is never retrained.
@@ -783,12 +785,26 @@ Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has j
 
 ### What runs where
 
-On the LSHTM cluster (14 CPU nodes of 20 to 64 cores and 320 GB to 1 TB, and one GPU node with two A40s of 48 GB):
+On the LSHTM cluster (CPU nodes of 32 to 192 cores and 512 GB to 1 TB in `normal`, `amd` and `intel`, 17.5 days; two GPU nodes, `gpu` and `neilGPU`, each with two A40s of 48 GB, 3 days):
 
-- Simulation batches go 16 to a job and scoring shards 4 to a job, on the CPU nodes; the plugin keeps CPU jobs off the GPU partition while a CPU partition fits them.
-- The trainers take a GPU, one A40 each, with its 8 cores on the GPU node; cutting runs in the trainer's own job.
-- With one A40 (the default share) the checkpoint scoring runs on the CPU nodes while a run trains, and on the A40 once none does. With `HPC_SHARE=large` one A40 is kept for the scoring, whole, by the same gres as the trainer's (`SLURM_SCORE_GPUS`, `compute.slurm_gpus`), so the runs train one at a time on the other. Two Slurm jobs never share a GPU.
-- By default the run holds one CPU node's cores and one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores and both A40s, one for training and one for scoring.
+- Simulation batches go 16 to a job on the CPU nodes; the plugin keeps CPU jobs off the GPU partitions while a CPU partition fits them.
+- Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), one A40 with 8 cores, for the GPU partitions' 3-day limit; cutting runs in the trainer's own job.
+  One trainer process trains from the first checkpoint left to the last, saving each checkpoint as it passes with the trainer's state beside it (`finetune-stream --keep-states`).
+  It does not restart, reload the model or re-cut between checkpoints, and its checkpoints are bit for bit those one job a segment makes (`test_finetune_stream_continuous.py`).
+  It stops at the end of a chunk once the next chunk, at 1.25 times the slowest so far, would end within 30 minutes of the job's limit (`--stop-by`), with its state saved; the run then plans the next part, which resumes from that state.
+  A part that reaches its limit mid-chunk is retried and resumes from the trainer's last save, as a segment's job does.
+- Each checkpoint is the output of a local job on the controller (`await_segment`), which takes no core and waits for the checkpoint to be saved whole with its state.
+  Its scoring is submitted as it lands, while the trainer goes on.
+  Runs train one after another, so a run's checkpoints wait while another run trains; a wait gives up when no run's trainer has been queued or running for 15 minutes.
+- Each scoring shard is a GPU job of its own, on a whole A40, queued as its checkpoint lands: the validation-loss shards, the 7-day check, the validation forecasts, the synthetic validation shards, the German and Ebola units' shards and the BDBV check's shards.
+  The joins after them forecast nothing and run on the CPU nodes.
+  At most half the run's jobs in flight (`SLURM_JOBS`, else the profile's) are GPU jobs, so the CPU jobs keep the rest.
+- With two or more GPU partitions in the partitions file, each GPU job is submitted to all of them (`-p gpu,neilGPU`) and starts on whichever frees a GPU first.
+  `neilGPU` is commented out in the example; uncomment it once your account may use it.
+- `SLURM_SCORING=cpu` scores on the CPU nodes instead, 4 shards to a job, while a run trains, and on the A40 once none does; with `HPC_SHARE=large` one A40 is kept for that scoring (`SLURM_SCORE_GPUS`, `compute.slurm_gpus`).
+  `SLURM_TRAINER=segment` trains one job a segment, as on one machine.
+- The run's trainers take one A40 at once, so runs train one after another; `HPC_SHARE=large` (or `task workflow:hpc-submit SHARE=large`) takes two nodes' cores.
+  Two Slurm jobs never share a GPU.
 - Precision `auto` picks bf16 on the A40s (compute capability 8.6).
 - `workflow/profiles/slurm/partitions.example.yaml` holds these partitions.
 
@@ -809,15 +825,15 @@ Never put it in `config/local.env`, a job script, the profile or the jobs' envir
 The LSHTM HPC's good-practice rules, and what the workflow does for each:
 
 - "Do not run jobs on the login node... testing is OK": the controller is a 1-core, 4 GB Slurm job (`task workflow:submit`); the login node runs the set-up, doctor, fetch and submit only.
-- "Minimise the number of nodes; use all resources on one node before adding another": 16 simulation batches go in one job, and 4 scoring shards (`groups`, `group-components` in the profile); a trainer takes its GPU and its cores in one job.
-- "Don't run many very short jobs": the same groups; the doctor flags any other rule whose measured median runtime is under 5 minutes.
+- "Minimise the number of nodes; use all resources on one node before adding another": 16 simulation batches go in one job (`groups`, `group-components` in the profile); a run's trainer takes its GPU and its cores in one job for every segment.
+- "Don't run many very short jobs": the same group; each scoring shard forecasts a share of a checkpoint's tasks on a GPU of its own; the doctor flags any other rule whose measured median runtime is under 5 minutes.
 - "Delete temp data when the job finishes": each job makes its own TMPDIR under `SCRATCH` (or the node's TMPDIR) and removes it when it ends, failed or not (the profile's `precommand`).
 - "Don't store data long term": `task workflow:hpc-results` copies back what a run keeps, then `task workflow:hpc-clean -- --yes` removes simulations, blocks, caches and trainer state; the doctor reports `ROOT`'s size and warns when home or `ROOT` is nearly full.
 - "Not configured for sensitive data, anonymise": the inputs are public aggregated counts (the BDBV hub's, the German hospitalisations), simulations, and the published de-identified Sierra Leone line list in `data/sierra-leone-ebola/`; nothing personal goes to the cluster.
 - At most 32 jobs queued or running (`SLURM_JOBS` sets another number), 20 submissions a minute, and Slurm asked for job states once a minute (`jobs`, `max-jobs-per-timespan`, `seconds-between-status-checks`).
   The doctor reads your limits from Slurm (`sacctmgr` association and QOS) and warns if the run, with its controller job, would pass them.
 - Memory requests are each rule's peak measured on archie with a margin, or its last peak on the cluster if larger (`flowlib.memory`): a trainer asks for about 18 GB with 3 cutting workers and 1.5 GB more for each further one (26 GB at the profile's 8 threads).
-- Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
+- Every job has a runtime limit in the profile, a few times what it was seen to take, so a job that hangs is ended; a run's trainer asks for the GPU partitions' 3 days and ends before them at a checkpoint; a trainer that fails stops its cutting workers and exits at once, freeing its GPU.
 - `slurm-efficiency-report` shows each job's use against its request.
 - Caches live in one place each: Chronos-2 in `HF_HOME` (about 0.5 GB), uv's in `UV_CACHE_DIR` (several GB), JAX's compiles in `JAX_CACHE` (trimmed at `JAX_CACHE_GB`, 2 GB).
 
@@ -825,8 +841,14 @@ The LSHTM HPC's good-practice rules, and what the workflow does for each:
 
 Slurm places and sizes every job.
 The single-machine budgets, including `TRAINER_CORES`, do not apply.
-Each GPU job asks for one GPU (`--gpus=1`), and the run holds its share's GPUs at once (`HPC_SHARE`), and its trainers take those not kept for scoring (`SLURM_SCORE_GPUS`), so the runs in `train_runs` train one after another.
-With `forecast.device: cuda`, forecasting jobs need `forecast.gpu: exclusive`.
+Each GPU job asks for one GPU (`--gpus=1`).
+The run's trainers take its share's GPUs less those kept for scoring (`HPC_SHARE`, `SLURM_SCORE_GPUS`), one A40, so the runs in `train_runs` train one after another.
+Its scoring shards queue for any GPU, at most half its jobs in flight; with `SLURM_SCORING=cpu` the run's GPU jobs are its share's.
+When a GPU job starts is Slurm's: a scoring shard queues behind other users' jobs and the run's own trainer.
+
+`task workflow:hpc-stop` stops the controller, not the run's trainer, which trains on until its part ends.
+A submit refuses while it runs: wait for it, or `scancel` it, and the next part resumes from its last save.
+At submit, the marks a stopped controller left on checkpoints the trainer has since saved whole are cleaned up (`hpc.clean_markers`); any other marked file stops the submit for a human to look at.
 
 To change job sizes, copy `workflow/profiles/slurm` outside the repository, edit `set-resources` (a `mem_mb` there replaces the measured one) and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
 That profile replaces the one `COMPUTE` gives, but the site's settings still come with it from `config/local.env` (`SLURM_ACCOUNT`, `SLURM_PARTITIONS`, the share and `SLURM_JOBS`), so leave the account and partitions file out of the copy.

@@ -100,3 +100,59 @@ assert list(releases["tag"]) == ["results-3169"]
 `select_release` then picks the newest of them that qualifies.
 
 Next: [Reference](reference.md).
+
+## Extend pyrenew with a simulator component
+
+The fine-tuning simulator (`simulation.outbreak`) is built from pyrenew components.
+Each part extends pyrenew's `RandomVariable` and holds its parameters as pyrenew random variables, built from the grid's sampling distributions (grid.yaml), so every continuous parameter is a numpyro site named `param/<name>`.
+Here the grid's `symmetric` mixing level builds its component, which samples the share of transmission that moves.
+
+```python
+from numpyro import handlers
+
+from nowcastrenewal.components.parameters import grid_variable
+from nowcastrenewal.latent.mixing import MIXING, SymmetricMixing
+
+grid = {
+    "distributions": {
+        "mixing_eps": {
+            "dist": "beta",
+            "a": 0.7,
+            "b": 8.0,
+            "lower": 0.0,
+            "upper": 1.0,
+        }
+    }
+}
+# A grid setting is a pyrenew DistributionalVariable.
+share = grid_variable(grid, "mixing_eps")
+with handlers.trace() as trace, handlers.seed(rng_seed=1):
+    mixing = MIXING.build("symmetric", "mixing", {}, grid=grid, horizon=30)
+    kernel, shares = mixing(n=30, place=[0, 1], age=[1, 1])
+assert isinstance(mixing, SymmetricMixing)
+assert "param/mixing_eps" in trace
+```
+
+A part pyrenew lacks is a subclass of its own: here mixing that only flows into the first place.
+Swapping it into the simulator's `mixing` slot changes nothing else, as each step takes its parts from its slots.
+
+```python
+from nowcastrenewal.components.registry import Fixed
+from nowcastrenewal.simulation.outbreak import MODEL_PARTS
+
+
+class IntoFirstPlace(SymmetricMixing):
+    """Symmetric mixing whose infections only move into the first place."""
+
+    def place_weights(self, n_places):
+        weights = super().place_weights(n_places)
+        weights[1:, :] = 0
+        return weights
+
+
+parts = MODEL_PARTS.replace(mixing=Fixed(IntoFirstPlace.from_grid))
+assert parts.slots["mixing"].builder == IntoFirstPlace.from_grid
+```
+
+The simulator reuses pyrenew's `HierarchicalNormalPrior` for pooled values, its `AR1` for smooth patterns, its infection initialisation and latent process base classes, and its count noise.
+Its own components add what pyrenew has no part for: the renewal with depletion, mixing, imports, shifts and variants, and the whole reporting side (the reporting triangle, delay effects, report days, revisions and bursts).

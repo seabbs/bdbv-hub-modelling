@@ -7,11 +7,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from numpyro import handlers
-from test_reporting_simulate import AGES, DESIGN, ONSETS, PLACES, VALS
+from test_reporting_simulate import DESIGN, VALS, report
 
 from nowcastrenewal.reporting.effects import ReferenceFrame
 from nowcastrenewal.reporting.revisions import OverReportingBursts, revise
-from nowcastrenewal.reporting.simulate import report_simulation
 
 G, T, D = 2, 30, 6
 FIRST = "2026-01-05"
@@ -130,13 +129,10 @@ def test_a_simulation_with_a_burst_keeps_its_final_counts(
         "burst_mult": [5.0],
         "burst_keep": [3],
     }
-    plain, _ = report_simulation(
-        design, values, ONSETS, PLACES, AGES, seed=2, draws=1
-    )
-    burst, _ = report_simulation(
-        {**design, "bursts": "yes"}, values, ONSETS, PLACES, AGES, seed=2,
-        draws=1,
-    )  # fmt: skip
+    # The burst's place and size are fixed (`report`), so both runs draw
+    # the same counts and the burst only adds its errors.
+    plain, _ = report(design, values, seed=2)
+    burst, _ = report({**design, "bursts": "yes"}, values, seed=2)
     key = ["location", "reference_date"]
     a = plain.groupby(key)["count"].sum()
     b = burst.groupby(key)["count"].sum()

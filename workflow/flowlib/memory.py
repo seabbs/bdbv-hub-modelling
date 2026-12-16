@@ -38,9 +38,13 @@ TRAINER_MIN_MB = 4096
 TRAINER_BENCHMARK = "train/benchmarks/train_segment/n{n}.tsv"
 """A segment's benchmark, in its run's folder (<ROOT>/runs/<run>/)."""
 
+RUN_TRAINER_BENCHMARK = "train/benchmarks/train_run/part-{part}.tsv"
+"""A trainer part's benchmark (rule train_run), in its run's folder."""
+
 
 CLUSTER_PEAK_MB = {
     "train_segment": 14_800,
+    "train_run": 14_800,
     "train_real": 14_800,
     "simulate_batch": 5_400,
     "score_germany_shard": 6_000,
@@ -70,7 +74,7 @@ CUT_WORKER_MB = 1536
 """The memory (MB) each further cutting worker adds: one process with the
 simulations it cuts (an estimate; its import alone is about 0.2 GB)."""
 
-TRAINERS = ("train_segment",)
+TRAINERS = ("train_segment", "train_run")
 """The rules whose threads are the trainer and its cutting workers."""
 
 

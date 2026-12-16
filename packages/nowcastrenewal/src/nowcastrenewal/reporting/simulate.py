@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Final
 
 import jax
 import jax.numpy as jnp
@@ -26,13 +26,28 @@ import pandas as pd
 from jax.typing import ArrayLike
 from numpyro import handlers
 
-from .effects import ReferenceFrame
+from ..components.parameters import Parameters
+from ..components.registry import (
+    Fixed,
+    ModelParts,
+    ModelPartsBuilder,
+    Registry,
+)
+from ..components.strata import REPORTING_STRATA
+from ..components.temporal import sample_change
+from ..latent.parameters import span_weeks
+from .delays import delay_family
+from .effects import ReferenceFrame, weekday_profile
 from .expectation import ReportingExpectation
-from .observation import ObservedReports, nb1_scale
+from .observation import OBSERVATION, nb1_scale
+from .parameters import reporting_delay_parameters
 from .revisions import OverReportingBursts, Revisions, withdrawal_rates
 
 __all__ = [
+    "BURSTS",
     "COUNT_COLUMNS",
+    "REPORTING",
+    "REPORTING_SLOTS",
     "START",
     "report_simulation",
     "reporting_frame",
@@ -82,18 +97,16 @@ def reporting_frame(
     )
 
 
-def _delay_family(design: Mapping[str, Any]) -> str:
-    parametric = design["delay_form"] != "non_parametric"
-    return str(design["delay_family"]) if parametric else "none"
-
-
 def reporting_model(
     frame: ReferenceFrame,
     design: Mapping[str, Any],
     values: Mapping[str, Any],
     onsets: ArrayLike,
     draws: int = 1,
-) -> None:
+    parts: ModelParts | None = None,
+    *,
+    grid: Mapping[str, Any],
+) -> dict[str, Any]:
     """Run the reporting step as a numpyro model.
 
     Parameters
@@ -109,44 +122,65 @@ def reporting_model(
         Observation draws: sites `"draw_{k}::reports::counts"`, with
         bursts `"draw_{k}::bursts::errors"` and, with revisions,
         `"draw_{k}::revisions::counts"`.
+    parts : ModelParts, optional
+        The parts, by slot (`REPORTING_SLOTS`); `REPORTING` if None.
+    grid : Mapping
+        The grid, whose distributions the parts sample their parameters
+        from (`components.parameters`).
+
+    Returns
+    -------
+    dict
+        `values` with the reporting parts' parameters, as sampled.
     """
+    sim = REPORTING if parts is None else parts
+    sim.require(REPORTING_SLOTS)
     D = int(values["max_delay"])
     x = jnp.asarray(onsets, dtype=float)
     x = jnp.pad(x, ((0, len(frame.dates) - x.shape[0]), (0, 0)))
     log_lambda = jnp.log(jnp.maximum(x, 1e-8)).T
-    expected = ReportingExpectation("expected", frame, design, values, D)
-    log_expected = expected(log_lambda=log_lambda)
-    observed = ObservedReports(
-        "reports",
-        family=str(np.atleast_1d(values["obs_family"])[0]),
-        sqrt_phi=np.atleast_1d(values["obs_sqrt_phi"]),
-        onsets=onsets,
-        delay_family=_delay_family(design),
-        values=values,
+    expected = sim.component(
+        "expectation",
+        design,
+        "expected",
+        values,
+        grid=grid,
+        frame=frame,
+        design=design,
         max_delay=D,
     )
-    bursts = None
-    if design.get("bursts") == "yes" and len(
-        np.atleast_1d(values["burst_strata"])
-    ):
-        bursts = OverReportingBursts(
-            "bursts",
-            frame,
-            values["burst_strata"],
-            values["burst_at"],
-            values["burst_days"],
-            values["burst_mult"],
-            values["burst_keep"],
-        )
-    over = np.zeros((len(frame.place), len(frame.dates)))
-    if design.get("withdrawals", "none") == "some":
-        over = withdrawal_rates(
-            frame,
-            values["withdraw_share"],
-            values["withdraw_at"],
-            values["withdraw_span"],
-        )
-    move = values["revise_move"] if design["revisions"] == "yes" else 0.0
+    v = dict(expected.values)
+    log_expected = expected(log_lambda=log_lambda)
+    observed = sim.component(
+        "observation",
+        design,
+        "reports",
+        v,
+        grid=grid,
+        design=design,
+        onsets=onsets,
+        max_delay=D,
+    )
+    v.update(observed.values)
+    bursts = sim.component(
+        "bursts", design, "bursts", v, grid=grid, frame=frame
+    )
+    if bursts is not None:
+        v.update(bursts.values)
+    # The revisions' parameters are the simulation's, so they are sampled
+    # once, outside the observation draws.
+    revisions = sim.component(
+        "revisions",
+        design,
+        "revisions",
+        v,
+        grid=grid,
+        design=design,
+        frame=frame,
+        reports=expected.reports,
+    )
+    if revisions is not None:
+        v.update(revisions.values)
     for k in range(draws):
         with handlers.scope(prefix=f"draw_{k}", divider="::"):
             counts = observed(log_expected=log_expected)
@@ -155,18 +189,12 @@ def reporting_model(
                 if bursts is None
                 else bursts(counts=counts, log_expected=log_expected)
             )
-            if revising(design):
-                Revisions(
-                    "revisions",
-                    over,
-                    move,
-                    values["revise_keep"],
-                    frame.observed,
-                    reports=expected.reports,
-                )(counts=counts, bursts=extra)
+            if revisions is not None:
+                revisions(counts=counts, bursts=extra)
             else:
                 reported = counts if extra is None else counts + extra
                 numpyro.deterministic("reported", reported)
+    return v
 
 
 def revising(design: Mapping[str, Any]) -> bool:
@@ -191,6 +219,8 @@ def report_simulation(
     ages: Sequence[str],
     seed: int,
     draws: int = 1,
+    *,
+    grid: Mapping[str, Any],
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Report one simulation's expected onsets.
 
@@ -208,6 +238,9 @@ def report_simulation(
         The step's seed for this simulation.
     draws : int
         Observation draws.
+    grid : Mapping
+        The grid, whose distributions the reporting parts sample their
+        parameters from.
 
     Returns
     -------
@@ -224,8 +257,8 @@ def report_simulation(
         handlers.trace() as tr,
         handlers.seed(rng_seed=int(seed)),
     ):
-        reporting_model(frame, design, values, x, draws)
-    return tabulate(tr, design, values, x, places, ages, draws)
+        v = reporting_model(frame, design, values, x, draws, grid=grid)
+    return tabulate(tr, design, v, x, places, ages, draws)
 
 
 def tabulate(
@@ -300,10 +333,13 @@ def tabulate(
     )
     total = x.sum(axis=1)
     low = int(np.argmax(total >= 1)) if np.any(total >= 1) else T
-    lam, s2, scale = nb1_scale(x, _delay_family(design), values, D)
+    lam, s2, scale = nb1_scale(x, delay_family(design), values, D)
     family = np.atleast_1d(values["obs_family"])
-    sqrt_phi = np.atleast_1d(np.asarray(values["obs_sqrt_phi"], dtype=float))
-    sqrt_phi_obs = np.where(family == "negbin1d", sqrt_phi * scale, sqrt_phi)
+    # A Poisson simulation has no dispersion: NaN.
+    sqrt_phi = np.atleast_1d(
+        np.asarray(values.get("obs_sqrt_phi", np.nan), dtype=float)
+    )
+    sqrt_phi_obs = np.where(family == "negbin1d", sqrt_phi * scale, np.nan)
     additions = {
         "stratum_location": location,
         "low_start_days": low,
@@ -312,3 +348,195 @@ def tabulate(
         "sqrt_phi_obs": sqrt_phi_obs.tolist(),
     }
     return counts.loc[:, list(COUNT_COLUMNS)], additions
+
+
+def reporting_expectation(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    grid: Mapping[str, Any],
+    frame: ReferenceFrame,
+    design: Mapping[str, Any],
+    max_delay: int,
+) -> ReportingExpectation:
+    """Build the log expected reports, sampling their parameters.
+
+    The weekday effects' sds (`reference_dow_sd`, `dow_sd`) and, for a
+    structured weekday pattern, each part's size (the profiles
+    `reference_dow_profile` and `report_dow_profile`,
+    `effects.weekday_profile`); each shock's place and size (`shock_at`,
+    `shock_mult`); the delay's noise (`delay_jitter_sd`,
+    `delay_strata_sd`, `delay_strata_jitter_sd`, `noise_days`), its cap
+    and stop (`report_cap_days`, `report_stop_at`), its and
+    ascertainment's change over time (`components.temporal.
+    sample_change`) and their links to the counts (`delay_counts_slope`,
+    `delay_counts_sd`, `asc_counts_slope`, `asc_counts_sd`): pyrenew
+    `DistributionalVariable`s from grid.yaml.
+    """
+    p = Parameters(grid)
+    v: dict[str, Any] = dict(values)
+    v["reference_dow_sd"] = p("reference_dow_sd")
+    v["dow_sd"] = p("dow_sd")
+    for kind in ("reference", "report"):
+        parts = v.get(f"{kind}_dow_parts")
+        if parts:
+            sizes = p(
+                "weekday_pattern_size", len(parts), site=f"{kind}_dow_sizes"
+            )
+            v[f"{kind}_dow_profile"] = p.record(
+                f"{kind}_dow_profile", weekday_profile(parts, sizes).tolist()
+            )
+    n_shocks = len(np.atleast_1d(v.get("shock_places") or []))
+    v["shock_at"] = p("shock_at", n_shocks).tolist()
+    v["shock_mult"] = p("shock_mult", n_shocks).tolist()
+    for key in (
+        "delay_jitter_sd",
+        "report_cap_days",
+        "report_stop_at",
+        "delay_strata_sd",
+        "delay_strata_jitter_sd",
+        "noise_days",
+    ):
+        v[key] = p(key)
+    span = span_weeks(grid, int(v["weeks"]))
+    for process in ("delay", "ascertainment"):
+        v.update(sample_change(p, process, design, v, span))
+    v["delay_counts_slope"] = p("delay_counts_slope")
+    v["delay_counts_sd"] = p("delay_counts_sd")
+    v["asc_counts_slope"] = p(
+        "ascertainment_counts_slope", site="asc_counts_slope"
+    )
+    v["asc_counts_sd"] = p("ascertainment_counts_sd", site="asc_counts_sd")
+    return ReportingExpectation(name, frame, design, v, max_delay)
+
+
+def no_bursts(
+    name: str,  # noqa: ARG001 - an empty slot
+    values: Mapping[str, Any],  # noqa: ARG001
+    **context: Any,  # noqa: ARG001
+) -> None:
+    """Leave the bursts slot empty."""
+    return
+
+
+def over_reporting_bursts(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    grid: Mapping[str, Any],
+    frame: ReferenceFrame,
+) -> OverReportingBursts | None:
+    """Build the drawn bursts, sampling their places and sizes.
+
+    Which strata burst, how often, for how many days and how long the
+    excess stands are design-time draws; each burst's place and size
+    (`burst_at`, `burst_mult`) are sampled. None if no stratum bursts.
+    """
+    n = len(np.atleast_1d(values.get("burst_strata") or []))
+    if not n:
+        return None
+    p = Parameters(grid)
+    v = {
+        "burst_at": p("burst_at", n).tolist(),
+        "burst_mult": p("burst_mult", n).tolist(),
+    }
+    bursts = OverReportingBursts(
+        name,
+        frame,
+        values["burst_strata"],
+        v["burst_at"],
+        values["burst_days"],
+        v["burst_mult"],
+        values["burst_keep"],
+    )
+    bursts.values = v
+    return bursts
+
+
+BURSTS: Registry[OverReportingBursts | None] = Registry(
+    "bursts", {"none": no_bursts, "yes": over_reporting_bursts}, default="none"
+)
+"""The bursts of each level of the grid's `bursts` factor."""
+
+
+def report_revisions(
+    name: str,
+    values: Mapping[str, Any],
+    *,
+    grid: Mapping[str, Any],
+    design: Mapping[str, Any],
+    frame: ReferenceFrame,
+    reports: ArrayLike | None,
+) -> Revisions | None:
+    """Build the revisions, sampling their parameters; None if none.
+
+    Two factors choose it: `revisions` (reports filed under a nearby day
+    and moved back) and `withdrawals` (first reports withdrawn). Each
+    stratum's withdrawn share, moved share and days kept
+    (`withdraw_share`, `revise_move`, `revise_keep`; shared, pooled or
+    independent as the design's `reporting_strata` level builds them,
+    `components.strata`) and the withdrawal segment's
+    place and span (`withdraw_at`, `withdraw_span`, one for all strata
+    unless each reports on its own) are sampled.
+    """
+    if not revising(design):
+        return None
+    p = Parameters(grid)
+    n_s = len(frame.place)
+    rep = str(design["reporting_strata"])
+
+    def strata(setting: str, probability: bool = False) -> list[float]:
+        rv = REPORTING_STRATA.build(
+            rep,
+            setting,
+            values,
+            grid=grid,
+            setting=setting,
+            n=n_s,
+            probability=probability,
+        )
+        return [float(e) for e in p.sample(rv)]
+
+    v: dict[str, Any] = {
+        "withdraw_share": strata("withdraw_share"),
+        "revise_move": strata("revise_move", probability=True),
+        "revise_keep": strata("revise_keep"),
+    }
+    n_seg = n_s if rep == "independent" else 1
+    for key in ("withdraw_at", "withdraw_span"):
+        x = np.atleast_1d(p(key, n_seg, site=f"{key}_segment"))
+        v[key] = p.record(key, np.broadcast_to(x, (n_s,)).tolist())
+    over = np.zeros((len(frame.place), len(frame.dates)))
+    if design.get("withdrawals", "none") == "some":
+        over = withdrawal_rates(
+            frame, v["withdraw_share"], v["withdraw_at"], v["withdraw_span"]
+        )
+    move = v["revise_move"] if design["revisions"] == "yes" else 0.0
+    revisions = Revisions(
+        name,
+        over,
+        move,
+        v["revise_keep"],
+        frame.observed,
+        reports=reports,
+    )
+    revisions.values = v
+    return revisions
+
+
+REPORTING_SLOTS: Final = ("expectation", "observation", "bursts", "revisions")
+"""The slots `reporting_model` asks its simulator for."""
+
+REPORTING: ModelParts = (
+    ModelPartsBuilder()
+    .add("reporting_delay", Fixed(reporting_delay_parameters))
+    .add("expectation", Fixed(reporting_expectation))
+    .add("observation", OBSERVATION)
+    .add("bursts", BURSTS)
+    .add("revisions", Fixed(report_revisions))
+    .build(("reporting_delay", *REPORTING_SLOTS))
+)
+"""The reporting side's parts, each sampling its own parameters from
+grid.yaml as pyrenew `DistributionalVariable`s: the grid's `observation`
+and `bursts` levels choose theirs; the others are fixed. `reporting_delay` is
+the outbreak model's, run first, as it sets the frame's length."""

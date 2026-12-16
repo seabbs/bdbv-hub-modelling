@@ -134,3 +134,50 @@ def test_clean_lists_only_what_can_be_remade(tmp_path):
 def test_the_dashboard_copy_is_the_snapshot_alone(tmp_path):
     got = hpc.rsync_snapshot("hpc", "/r", tmp_path)
     assert got[-2] == "hpc:/r/reports/dashboard-snapshot/"
+
+
+def _mark(incomplete, path):
+    import base64
+
+    name = base64.urlsafe_b64encode(str(path).encode()).decode()
+    incomplete.mkdir(parents=True, exist_ok=True)
+    (incomplete / name).write_text("")
+
+
+def test_submit_cleans_up_the_marks_left_on_whole_checkpoints(
+    tmp_path, monkeypatch
+):
+    # A controller stopped while it waited for a checkpoint leaves
+    # Snakemake's mark on it; the trainer then saves it whole. The next
+    # submit cleans the mark up, so Snakemake plans; any other marked
+    # file stops the submit.
+    import json
+
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    where = tmp_path / "root" / "runs" / "a" / "train" / "n100"
+    (where / "finetuned-ckpt").mkdir(parents=True)
+    (where / "finetuned-ckpt" / "adapter_model.safetensors").write_text("w")
+    (where / "settings.json").write_text(json.dumps({"hash": "abc"}))
+    (where / "state").mkdir()
+    (where / "state" / "state.json").write_text('{"done": 100}')
+    incomplete = tmp_path / ".snakemake" / "incomplete"
+    ran = []
+
+    def run(cmd, cwd):
+        assert cwd == tmp_path
+        ran.append(cmd)
+        return type("Done", (), {"returncode": 0})()
+
+    cfg = {"COMPUTE": "slurm"}
+    assert hpc.clean_markers(cfg, run) is None
+    assert ran == []
+    _mark(incomplete, where / "settings.json")
+    assert hpc.clean_markers(cfg, run) is None
+    (cmd,) = ran
+    assert "--cleanup-metadata" in cmd
+    assert str(where / "settings.json") in cmd
+    (where / "state" / "state.json").write_text('{"done": 50}')
+    got = hpc.clean_markers(cfg, run)
+    assert got is not None
+    assert "not whole" in got
+    assert len(ran) == 1
