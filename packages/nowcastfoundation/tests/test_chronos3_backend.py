@@ -1,5 +1,7 @@
 """The Chronos-3 backend: weights, inference options and loading."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -119,38 +121,72 @@ def test_groups_in_one_pass_forecast_as_each_alone(monkeypatch):
         torch.testing.assert_close(q, alone, rtol=1e-5, atol=1e-4)
 
 
-def test_dispatch_loads_chronos3_weights_and_leaves_chronos2(monkeypatch):
-    calls = []
+@pytest.fixture
+def loads(monkeypatch):
+    """Record what `backends.chronos3.load` is given, loading nothing."""
+    loaded = []
     monkeypatch.setattr(
-        forecaster, "_chronos", lambda checkpoint=None: calls.append(checkpoint)
+        b3, "load", lambda weights, device=None: loaded.append(weights) or "c3"
     )
-    monkeypatch.setattr(b3, "load", lambda weights: ("chronos3", weights))
-    b3.dispatch()
-    b3.dispatch()
+    forecaster._chronos.cache_clear()
+    yield loaded
+    forecaster._chronos.cache_clear()
+
+
+def test_the_forecaster_loads_chronos3_weights_with_their_backend(loads):
     weights = b3.Chronos3Weights("tiny")
-    assert forecaster._chronos(weights) == ("chronos3", weights)
-    forecaster._chronos(None)
-    assert calls == [None]
+    assert forecaster._chronos(weights) == "c3"
+    assert loads == [weights]
+    assert not hasattr(b3, "dispatch")
 
 
-def test_the_forecaster_is_unchanged_for_chronos2():
-    """The forecaster's code names no Chronos-3: its keys stay as they were."""
-    from nowcastutils import codekey
-
-    found = codekey.parts(
-        ["nowcastfoundation.forecaster:FoundationModel"], registries=False
+def test_a_checkpoint_loads_with_the_backend_it_trained(
+    tmp_path, monkeypatch, loads
+):
+    segment = tmp_path / "n100"
+    adapter = segment / "finetuned-ckpt"
+    adapter.mkdir(parents=True)
+    (segment / "settings.json").write_text(
+        json.dumps({"hash": "abc", "backend": "chronos3-mini"})
     )
-    assert not [k for k in found if "chronos3" in k]
+    monkeypatch.setattr(forecaster, "finetuned_adapter", lambda c: adapter)
+    checkpoint = forecaster.Checkpoint("abc", ())
+    assert forecaster._chronos(checkpoint) == "c3"
+    assert loads == [b3.Chronos3Weights("mini", adapter=str(adapter))]
 
 
-def test_registered_models_build_chronos3_weights(monkeypatch):
+@pytest.mark.parametrize(
+    ("settings", "backend"),
+    [({}, "chronos2"), ({"backend": "chronos3-base"}, "chronos3-base")],
+)
+def test_a_checkpoint_s_backend_is_in_its_settings(tmp_path, settings, backend):
+    (tmp_path / "settings.json").write_text(json.dumps(settings))
+    assert forecaster.adapter_backend(tmp_path) == backend
+
+
+def test_zero_shot_chronos3_base_is_registered():
     from nowcastutils.base import get_model
 
-    monkeypatch.setattr(b3, "dispatch", lambda: None)
-    (name,) = b3.register_models(("mini",))
-    assert name == "foundation_zeroshot_chronos3_mini"
-    model = get_model(name)
-    assert model.checkpoint == b3.Chronos3Weights("mini")
+    model = get_model("foundation_zeroshot_chronos3_base")
+    assert model.checkpoint == b3.Chronos3Weights("base")
+
+
+def test_the_compared_checkpoints_are_registered(monkeypatch):
+    from nowcastutils.base import get_model
+
+    asked = []
+    monkeypatch.setattr(
+        forecaster,
+        "resolve_checkpoint",
+        lambda spec: asked.append(spec) or forecaster.Checkpoint(spec, ()),
+    )
+    pinned = forecaster.compared_checkpoints()
+    assert pinned["foundation_chronos2"] == "checkpoint-finetuned"
+    assert pinned["foundation_chronos3_mini"] == "checkpoint-chronos3mini"
+    assert pinned["foundation_chronos3_tiny"] == "checkpoint-chronos3tiny"
+    for name, spec in pinned.items():
+        assert get_model(name).checkpoint.hash == spec
+    assert asked == list(pinned.values())
 
 
 def test_frame_features_from_the_cpu_are_the_features(monkeypatch):
