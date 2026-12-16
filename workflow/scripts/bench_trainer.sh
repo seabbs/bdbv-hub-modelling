@@ -30,7 +30,7 @@ set -euo pipefail
 SIMS=$(realpath "$1")
 OUT=$(realpath -m "$2")
 STEPS=${BENCH_STEPS:-150}
-OPTIONS=${OPTIONS:-reference tf32 nocache compiled batch1024 batch4096 limit2000}
+OPTIONS=${OPTIONS:-reference tf32 nocache batch1024 batch4096 limit2000}
 # Under sbatch the script runs from Slurm's copy of it, so the checkout is
 # the folder it was submitted from (the checkout's root, as above).
 if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
@@ -67,7 +67,6 @@ option() {
     reference) echo "" ;;
     nocache) echo "TRAIN_EMPTY_CACHE_EVERY=0 --" ;;
     tf32) echo "TORCH_ALLOW_TF32_CUBLAS_OVERRIDE=1 --" ;;
-    compiled) echo "TRAIN_COMPILE=on --" ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
     limit2000) echo "-- --block-limit 2000" ;;

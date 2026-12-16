@@ -115,13 +115,6 @@ finetune:
   attention: auto
   attention_chunk: null
   attention_margin: 0.1
-  # Compile the training step (finetune.shapes): auto on a CUDA GPU
-  # alone, on or off. Compiled, each batch is padded to one of a few
-  # series counts and its context to a multiple of 128 steps, the padding
-  # masked and out of the loss, and the step draws other attention
-  # dropout masks, so the settings and the hash record it. TRAIN_COMPILE
-  # in the environment overrides it.
-  compile: "off"
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
