@@ -440,46 +440,48 @@ def _kernel_mask_function() -> Any:
     if "kernel_mask" in _FUNCTIONS:
         return _FUNCTIONS["kernel_mask"]
 
-    class KernelMask(torch.autograd.Function):
-        """`torch.where(allowed, on, off).to(dtype)`, built at `dtype`.
+    def forward(ctx: Any, allowed: Any, on: Any, off: Any, dtype: Any) -> Any:
+        shape = np.broadcast_shapes(allowed.shape, on.shape, off.shape)
+        width = -(-shape[-1] // MASK_ALIGN) * MASK_ALIGN
+        out = torch.empty(
+            (*shape[:-1], width), dtype=dtype, device=allowed.device
+        )[..., : shape[-1]]
+        torch.where(allowed, on.to(dtype), off.to(dtype), out=out)
+        ctx.save_for_backward(allowed)
+        ctx.inputs = (on.shape, on.dtype, off.shape)
+        return out
 
-        Backward passes back what the cast and `torch.where` pass back:
-        the gradient cast to `on`'s precision, split by `allowed` and
-        summed to each input's shape, by the same operations, so the
-        gradients are the same to the bit.
-        """
+    def backward(ctx: Any, grad: Any) -> Any:
+        (allowed,) = ctx.saved_tensors
+        on_shape, precision, off_shape = ctx.inputs
+        grad = grad.to(precision)
+        zero = torch.zeros((), dtype=precision, device=grad.device)
+        grad_on = grad_off = None
+        if ctx.needs_input_grad[1]:
+            grad_on = torch.where(allowed, grad, zero).sum_to_size(on_shape)
+        if ctx.needs_input_grad[2]:
+            grad_off = torch.where(allowed, zero, grad).sum_to_size(off_shape)
+        return None, grad_on, grad_off, None
 
-        @staticmethod
-        def forward(
-            ctx: Any, allowed: Any, on: Any, off: Any, dtype: Any
-        ) -> Any:
-            shape = np.broadcast_shapes(allowed.shape, on.shape, off.shape)
-            width = -(-shape[-1] // MASK_ALIGN) * MASK_ALIGN
-            out = torch.empty(
-                (*shape[:-1], width), dtype=dtype, device=allowed.device
-            )[..., : shape[-1]]
-            torch.where(allowed, on.to(dtype), off.to(dtype), out=out)
-            ctx.save_for_backward(allowed)
-            ctx.inputs = (on.shape, on.dtype, off.shape)
-            return out
-
-        @staticmethod
-        def backward(ctx: Any, grad: Any) -> Any:
-            (allowed,) = ctx.saved_tensors
-            on_shape, precision, off_shape = ctx.inputs
-            grad = grad.to(precision)
-            zero = torch.zeros((), dtype=precision, device=grad.device)
-            grad_on = grad_off = None
-            if ctx.needs_input_grad[1]:
-                grad_on = torch.where(allowed, grad, zero).sum_to_size(on_shape)
-            if ctx.needs_input_grad[2]:
-                grad_off = torch.where(allowed, zero, grad).sum_to_size(
-                    off_shape
-                )
-            return None, grad_on, grad_off, None
-
-    _FUNCTIONS["kernel_mask"] = KernelMask
-    return KernelMask
+    # Made with `type` so mypy need not know torch's `Function`.
+    function = type(
+        "KernelMask",
+        (torch.autograd.Function,),
+        {
+            "__doc__": (
+                "`torch.where(allowed, on, off).to(dtype)`, built at "
+                "`dtype`. Backward passes back what the cast and "
+                "`torch.where` pass back: the gradient cast to `on`'s "
+                "precision, split by `allowed` and summed to each input's "
+                "shape, by the same operations, so the gradients are the "
+                "same to the bit."
+            ),
+            "forward": staticmethod(forward),
+            "backward": staticmethod(backward),
+        },
+    )
+    _FUNCTIONS["kernel_mask"] = function
+    return function
 
 
 _FUNCTIONS: dict[str, Any] = {}
