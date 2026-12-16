@@ -1,4 +1,4 @@
-"""The public entry point to the fine-tuned Chronos-2 (`chronos_ft`)."""
+"""The public entry point to the fine-tuned model (`chronos_ft`)."""
 
 from __future__ import annotations
 

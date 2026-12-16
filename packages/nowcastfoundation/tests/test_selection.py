@@ -36,7 +36,7 @@ def test_the_lowest_validation_loss_is_reported(tmp_path):
 
 
 def test_a_tie_keeps_the_earlier_checkpoint(tmp_path):
-    # As Chronos-2's trainer keeps the best: a later one must be lower.
+    # As the HF Trainer keeps the best: a later one must be lower.
     for n in (100, 200):
         _checkpoint(tmp_path, n, 0.3)
     assert selection.select(tmp_path, [100, 200])["n"] == 100

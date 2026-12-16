@@ -47,7 +47,7 @@ def test_a_checkpoint_s_sidecar_holds_its_losses_and_the_start(
     monkeypatch.setattr(
         fe, "score", lambda *_a, **_k: ({"held_out_loss": 0.5}, 12.0)
     )
-    with pytest.raises(ValueError, match="base Chronos-2"):
+    with pytest.raises(ValueError, match="no base model loss"):
         fe.write_checkpoint_sidecar(tmp_path / "n400", None, [], "cuda")
     _saved(tmp_path, 100, held_out_loss_start=0.9)
     got = fe.write_checkpoint_sidecar(tmp_path / "n400", None, [], "cuda")

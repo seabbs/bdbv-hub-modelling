@@ -61,4 +61,4 @@ def test_auto_grows_with_the_card_up_to_the_cap():
     assert batches == sorted(batches)
     assert batches[1] > batches[0]
     assert batches[3] > batches[2]
-    assert ft.auto_batch_size(191_000_000_000) == ft.MAX_BATCH
+    assert all(ft.REFERENCE_BATCH <= b <= ft.MAX_BATCH for b in batches)

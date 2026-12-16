@@ -133,6 +133,8 @@ def _run(**ft):
         "series_bias": False,
         "bias_lr": 0.001,
         "layout": "ragged",
+        "scale": "place",
+        "size": "base",
         "real_training": None,
     }
     return runs.Run("r", base | ft, "/x/r")
@@ -150,12 +152,16 @@ def test_a_segment_resumes_from_the_previous_prefix_s_state():
 
 
 def test_trainer_options_name_only_the_settings_given():
-    assert runs.trainer_options(_run()) == ""
-    assert runs.trainer_options(_run(precision="fp16")) == "--precision fp16"
+    # The size always: a machine's MODEL_SIZE may change it.
+    assert runs.trainer_options(_run()) == "--size base"
+    got = runs.trainer_options(_run(precision="fp16"))
+    assert got == "--precision fp16 --size base"
     got = runs.trainer_options(
         _run(series_bias=True, loss_horizon_days=7, quiet_min_cases=None)
     )
-    assert got == "--loss-horizon-days 7 --series-bias --bias-lr 0.001"
+    assert got == (
+        "--loss-horizon-days 7 --series-bias --bias-lr 0.001 --size base"
+    )
 
 
 def test_the_release_layer_is_passed_only_when_a_run_names_one():
@@ -163,7 +169,7 @@ def test_the_release_layer_is_passed_only_when_a_run_names_one():
     # a run set to null trains without them.
     assert "--release-layer" not in runs.trainer_options(_run())
     got = runs.trainer_options(_run(release_layer=LAYER))
-    assert got == f"--release-layer {LAYER}"
+    assert got == f"--release-layer {LAYER} --size base"
 
 
 def test_a_run_trains_without_waiting_on_any_other(tmp_path):

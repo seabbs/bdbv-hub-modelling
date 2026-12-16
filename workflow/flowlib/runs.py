@@ -282,9 +282,9 @@ def trainer_options(run: Run) -> str:
 
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
-    layout other than ragged, place scaling, the release layer, a
-    training precision other than fp32, the real-data blocks and the
-    model's size and settings (`model_option`).
+    layout other than ragged, a scale other than place, the release
+    layer, a training precision other than fp32, the real-data blocks
+    and the model's size and settings (`model_option`).
     """
     f = run.ft
     bias = ""

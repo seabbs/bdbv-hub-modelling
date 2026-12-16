@@ -1,7 +1,7 @@
-"""Masked real-data targets leave Chronos-2's loss their cells' terms short.
+"""Masked real-data targets leave the model's loss their cells' terms short.
 
 The real-data trainer masks training targets on the validation targets'
-days (`realtasks.mask_targets`) as missing, not zero. Chronos-2's loss
+days (`realtasks.mask_targets`) as missing, not zero. The model's loss
 drops a missing target's terms and keeps its denominator, every step and
 row of the batch, as it does for the truth's masked days and the
 simulated blocks' missing targets.

@@ -59,10 +59,10 @@ def test_the_start_enters_the_settings_with_its_hash(tmp_path):
     assert len(got["adapter_sha256"]) == 64
 
 
-def test_the_trainer_scales_by_row_unless_asked():
+def test_the_trainer_scales_by_place_unless_asked():
     parser = stream.build_parser()
     need = ["out", "train", "--validation-seeds", "1", "2"]
     args = parser.parse_args(need)
-    assert args.scale == "row"
+    assert args.scale == "place"
     assert args.init_adapter is None
-    assert parser.parse_args([*need, "--scale", "place"]).scale == "place"
+    assert parser.parse_args([*need, "--scale", "row"]).scale == "row"

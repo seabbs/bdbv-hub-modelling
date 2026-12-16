@@ -9,7 +9,6 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -54,14 +53,14 @@ def _cut(_sim_dir, ids, _seed, _per_simulation):
 
 
 def _base(*_args, **_kwargs):
-    # Chronos-2 trains with dropout: a resumed run must carry on the
+    # The model trains with dropout: a resumed run must carry on the
     # random state the run had.
     model = tiny_model()
     dropout = [m for m in model.modules() if isinstance(m, torch.nn.Dropout)]
     assert dropout
     for module in dropout:
         module.p = 0.1
-    return SimpleNamespace(model=model)
+    return model
 
 
 @pytest.fixture
@@ -73,8 +72,8 @@ def toy(monkeypatch):
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "_cut_part", _cut)
     monkeypatch.setattr(fs, "cut_pool", lambda *_a, **_k: ThreadPoolExecutor(1))
-    monkeypatch.setattr(chronos.Chronos2Pipeline, "from_pretrained", _base)
-    # The toy blocks' context is shorter than Chronos-2's.
+    monkeypatch.setattr(fs.adapter, "load_base", _base)
+    # The toy blocks' context is shorter than the trainer's.
     monkeypatch.setattr(fs.ft, "CONTEXT", T)
 
     def train(out: Path, *extra: str) -> None:

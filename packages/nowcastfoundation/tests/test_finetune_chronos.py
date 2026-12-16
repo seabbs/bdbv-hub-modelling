@@ -1041,22 +1041,6 @@ def test_mixed_blocks_keep_each_target_rows_place_and_level(monkeypatch):
     assert seen
 
 
-def test_block_options_vary_the_period_end_and_never_batch_reports():
-    from nowcastfoundation.finetune import chronos as finetune_chronos
-    from nowcastfoundation.finetune.chronos import block_options
-
-    rng = np.random.default_rng(0)
-    weekly = [block_options("daily+weekly", rng) for _ in range(3000)]
-    # Weekly batches come from the grid's weekday reporting alone.
-    assert all(set(o) == {"period_end"} for o in weekly)
-    assert not hasattr(finetune_chronos, "REPORT_BATCH_SHARE")
-    assert {o["period_end"] for o in weekly} == set(range(7))
-    assert {
-        block_options("daily+3day", rng)["period_end"] for _ in range(300)
-    } == {0, 1, 2}
-    assert block_options("weekly", rng)["period_end"] is None
-
-
 def test_one_draw_of_a_simulation_gives_48_blocks_of_a_year_s_context():
     from nowcastfoundation.finetune.chronos import CONTEXT, CUTS
     from nowcastfoundation.finetune.stream import snapshots
@@ -1168,7 +1152,7 @@ def test_every_layout_has_cadences_whose_shares_sum_to_one():
     for source in ft.SOURCE_SHARES:
         mix = ft.CADENCES[ft.native_cadence(source)]
         assert sum(mix.values()) == pytest.approx(1)
-    assert ft.native_cadence("daily+rolling7") == "daily"
+    assert ft.native_cadence("daily") == "daily"
     assert ft.native_cadence("3day") == "3day"
     assert ft.native_cadence("weekly") == "weekly"
 
@@ -1247,10 +1231,6 @@ def test_the_trainer_takes_its_design_from_the_grid():
             "daily",
             "weekly",
             "3day",
-            "daily+weekly",
-            "daily+rolling7",
-            "daily+3day",
-            "daily+rolling3",
         )
     finally:
         finetune_chronos.PARENTS = None

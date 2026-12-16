@@ -34,26 +34,13 @@ def test_layouts_are_drawn_at_their_shares(monkeypatch):
     import numpy as np
 
     monkeypatch.setattr(fs.ft, "SOURCES", tuple(fs.ft.SOURCE_SHARES))
-    assert sum(fs.ft.SOURCE_SHARES.values()) == pytest.approx(1)
-    assert set(fs.ft.SOURCE_SHARES) == {
-        "daily",
-        "weekly",
-        "3day",
-        "daily+weekly",
-        "daily+rolling7",
-        "daily+3day",
-        "daily+rolling3",
-    }
-    # The block design splits the mixed shares between period and
-    # rolling totals.
-    assert fs.ft.SOURCE_SHARES["daily+weekly"] == pytest.approx(0.125)
-    assert fs.ft.SOURCE_SHARES["daily+rolling7"] == pytest.approx(0.125)
-    assert fs.ft.SOURCE_SHARES["daily+3day"] == pytest.approx(0.05)
-    assert fs.ft.SOURCE_SHARES["daily+rolling3"] == pytest.approx(0.05)
+    assert set(fs.ft.SOURCE_SHARES) == {"daily", "weekly", "3day"}
+    # The shares are scaled to sum to one over the sources a run takes.
+    total = sum(fs.ft.SOURCE_SHARES.values())
     rng = np.random.default_rng(0)
     draws = [f"1-0001-{i:02d}" for i in range(10)]
     picks = [s for _ in range(200) for _, s, _ in fs.snapshots(draws, rng)]
     for source, share in fs.ft.SOURCE_SHARES.items():
         assert picks.count(source) / len(picks) == pytest.approx(
-            share, abs=0.01
+            share / total, abs=0.01
         )

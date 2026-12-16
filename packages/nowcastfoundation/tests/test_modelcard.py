@@ -74,22 +74,22 @@ def _card(**kw: object) -> str:
 
 def test_the_card_carries_the_hub_metadata() -> None:
     front = _front(_card())
-    assert front["base_model"] == "amazon/chronos-2"
+    assert front["base_model"] == "amazon/chronos-3-base"
     assert front["library_name"] == "peft"
     assert front["pipeline_tag"] == "time-series-forecasting"
     assert front["license"] == mc.LICENSE
-    assert {"nowcasting", "chronos-2", "lora"} <= set(front["tags"])
+    assert {"nowcasting", "lora"} <= set(front["tags"])
 
 
 def test_the_card_describes_the_checkpoint() -> None:
     card = _card()
     for text in (
-        "amazon/chronos-2",
+        "amazon/chronos-3-base",
         "29ec3766d36d6f73f0696f85560a422f50e8498c",
         "Apache-2.0",
         "rank 8",
         "alpha 16",
-        "series bias",
+        "biases on Chronos-3's group attention",
         "3,100 simulated outbreaks",
         "d907d9e5bb58",
         "one lag count a block",

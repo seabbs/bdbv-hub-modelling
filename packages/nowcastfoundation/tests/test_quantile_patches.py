@@ -15,9 +15,9 @@ from nowcastfoundation.backends.runtime import _predict  # noqa: E402
 
 @pytest.fixture
 def pipeline():
-    from chronos.chronos2 import Chronos2Pipeline
+    from chronos import Chronos3Pipeline
 
-    return Chronos2Pipeline(model=tiny_model())
+    return Chronos3Pipeline(model=tiny_model())
 
 
 def _ragged(horizon: int, seed: int = 0) -> dict:
