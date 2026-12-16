@@ -78,7 +78,7 @@ run() {
       --cut-workers "$workers" --block-store "$OUT/store" --eval offload \
       --quiet-min-cases 10 --series-bias --bias-lr 1e-3 \
       --learning-rate 1e-5 --precision auto --checkpoint-above auto \
-      --batch-size auto --block-limit auto \
+      --batch-size auto --block-limit auto --device "${DEVICE:-cuda}" \
       --release-layer packages/nowcastfoundation/config/finetune/release-layer.yaml \
       --until 100 "${args[@]}"
   ) > "$OUT/$name/run.log" 2>&1 || echo "$name failed: see $OUT/$name/run.log"
