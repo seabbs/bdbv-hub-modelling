@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=bdbv-forecast-cost
-#SBATCH --gres=gpu:a40:1
+#SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --time=01:00:00
@@ -11,8 +11,13 @@
 # Slurm job on one GPU, from a fresh checkout's root, with the weights
 # already in HF_HOME and no network or git calls on the node:
 #
-#   sbatch --partition=<gpu partition> [--nodelist=<node>] \
-#     workflow/scripts/forecast_cost.sh <out dir> [<held-out blocks>]
+#   set -a; . config/local.env; set +a
+#   SBATCH_ACCOUNT=$SLURM_ACCOUNT sbatch --partition=<gpu partition> \
+#     [--nodelist=<node>] workflow/scripts/forecast_cost.sh \
+#     <out dir> [<held-out blocks>]
+#
+# The account is the site's (`SLURM_ACCOUNT` in config/local.env); sbatch
+# takes it from `SBATCH_ACCOUNT`, as `#SBATCH` lines read no variables.
 #
 # <held-out blocks> is a run's held-out-blocks.pkl (never the test
 # round's). The results are <out dir>/forecast-cost.jsonl, with the GPU's
