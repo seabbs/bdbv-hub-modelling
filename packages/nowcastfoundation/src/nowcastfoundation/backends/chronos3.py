@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import json
 import logging
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Final
 
 __all__ = [
@@ -32,6 +34,7 @@ __all__ = [
     "SIZES",
     "Chronos3Weights",
     "InferenceOptions",
+    "adapter_settings",
     "code_digest",
     "frame_features_on_cpu",
     "load",
@@ -287,8 +290,35 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
 
 
 def weights_of(backend: str, adapter: str | None = None) -> Any:
-    """Return the `Chronos3Weights` of a Chronos-3 `backend` and adapter."""
-    return Chronos3Weights(size_of(backend), adapter=adapter)
+    """Return the `Chronos3Weights` of a Chronos-3 `backend` and adapter.
+
+    An adapter forecasts with the context upsampling its settings record
+    (`finetune.stream.backend_settings`), upstream's default where they
+    record none.
+    """
+    options = InferenceOptions()
+    if adapter is not None:
+        found = adapter_settings(adapter)
+        upsampling = bool(found.get("context_upsampling", True))
+        options = dataclasses.replace(options, context_upsampling=upsampling)
+    return Chronos3Weights(size_of(backend), options=options, adapter=adapter)
+
+
+def adapter_settings(adapter: str | Path) -> dict[str, Any]:
+    """Return the training settings of the checkpoint in `adapter`.
+
+    Its settings.json beside the adapter (a release) or in the folder
+    above (a training segment's); empty if neither reads.
+    """
+    adapter = Path(adapter)
+    for where in (adapter, adapter.parent):
+        try:
+            found = json.loads((where / "settings.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(found, dict):
+            return found
+    return {}
 
 
 def model_name(size: str, layout: str = "ragged") -> str:

@@ -176,17 +176,30 @@ BACKEND: str = backend3.CHRONOS2
 Chronos-3 size (`backends.chronos3.BACKENDS`)."""
 
 
-def backend_settings(backend: str) -> dict[str, Any]:
+def backend_settings(backend: str, upsampling: bool = False) -> dict[str, Any]:
     """Return what a backend adds to a checkpoint's settings.
 
     Nothing for Chronos-2, so its settings and hash are as they were; a
-    Chronos-3 size's name and its pinned revision, in place of
-    Chronos-2's.
+    Chronos-3 size's name, its pinned revision in place of Chronos-2's,
+    and whether its forecasts upsample short histories as upstream's do
+    (`upsampling`, off by default: the trainer never upsamples, so the
+    checkpoint forecasts as it trained).
+
+    Raises
+    ------
+    ValueError
+        If `upsampling` is asked of Chronos-2, which has none.
     """
     if backend == backend3.CHRONOS2:
+        if upsampling:
+            raise ValueError("context upsampling is Chronos-3's")
         return {}
     size = backend3.size_of(backend)
-    return {"backend": backend, "chronos_revision": backend3.REVISIONS[size]}
+    return {
+        "backend": backend,
+        "chronos_revision": backend3.REVISIONS[size],
+        "context_upsampling": upsampling,
+    }
 
 
 def model_class(backend: str | None = None) -> Any:
@@ -3081,6 +3094,9 @@ def build_parser() -> argparse.ArgumentParser:
     # and scale (nowcastfoundation.place_scale), which needs the series
     # bias's rows. In the settings hash only as `place`.
     parser.add_argument("--scale", choices=place_scale.MODES, default="row")
+    # Whether a Chronos-3 checkpoint forecasts through upstream's context
+    # upsampling (`backend_settings`); training never upsamples.
+    parser.add_argument("--context-upsampling", action="store_true")
     # Start from a saved adapter's LoRA and series bias weights rather
     # than a fresh adapter (`start_from`), with a fresh optimiser and the
     # run's own learning rate schedule.
@@ -3479,7 +3495,7 @@ def _main(root: Path | None = None) -> None:
     accepted = forward_inputs()
     base = {
         "chronos_revision": CHRONOS_REVISION,
-        **backend_settings(BACKEND),
+        **backend_settings(BACKEND, args.context_upsampling),
         "code_sha256": code_value(args.series_bias, args.grid_file),
         "lags": ft.LAG_RULE,
         "truth": ft.TRUTH_RULE,

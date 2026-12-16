@@ -53,5 +53,5 @@ def test_a_run_may_forecast_through_upsampling():
     run = found["chronos3base"]
     assert not run.ft.get("context_upsampling", False)
     assert "--context-upsampling" not in runs.trainer_options(run)
-    up = runs.Run(run.name, {**run.ft, "context_upsampling": True}, run.root)
+    up = runs.Run(run.name, {**run.ft, "context_upsampling": True}, run.dir)
     assert "--context-upsampling" in runs.trainer_options(up)

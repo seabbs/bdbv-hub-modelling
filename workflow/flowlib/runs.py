@@ -304,6 +304,13 @@ def trainer_options(run: Run) -> str:
 
 
 def backend_option(f: Mapping[str, Any]) -> str:
-    """Return a run's `--backend`, empty for Chronos-2, the default."""
+    """Return a run's `--backend`, empty for Chronos-2, the default.
+
+    With `--context-upsampling` where a Chronos-3 run forecasts through
+    upstream's upsampling (`context_upsampling`).
+    """
     backend = f.get("backend", "chronos2")
-    return "" if backend == "chronos2" else f"--backend {backend}"
+    if backend == "chronos2":
+        return ""
+    up = " --context-upsampling" if f.get("context_upsampling") else ""
+    return f"--backend {backend}{up}"
