@@ -189,7 +189,7 @@ def test_a_standalone_job_takes_the_state_passed_for_its_checkout(repo):
 def test_a_standalone_job_reads_the_state_with_git_where_none_was_passed(
     repo,
 ):
-    got = codestate.job_env(repo, "grid.yaml", {})
+    got = codestate.job_env(repo, "grid.yaml", {}, engine=("sim",))
     assert got[codestate.COMMIT] == _git(repo, "rev-parse", "HEAD")
     assert got[codestate.CHECKOUT] == str(repo.resolve())
 
@@ -199,7 +199,7 @@ def test_a_standalone_job_without_git_or_a_passed_state_fails_clearly(repo):
         raise FileNotFoundError("git")
 
     with pytest.raises(SystemExit, match="BDBV_CODE_COMMIT"):
-        codestate.job_env(repo, "grid.yaml", {}, run=no_git)
+        codestate.job_env(repo, "grid.yaml", {}, engine=("sim",), run=no_git)
 
 
 def test_the_env_command_prints_the_state_as_shell_exports(repo, capsys):
@@ -212,7 +212,7 @@ def test_the_env_command_prints_the_state_as_shell_exports(repo, capsys):
 
 def test_the_trainer_bench_takes_the_code_state_before_it_trains():
     script = (ROOT / "workflow/scripts/bench_trainer.sh").read_text()
-    state = script.index("codestate.py env")
+    state = script.index('codestate.py" env')
     assert state < script.index("finetune-stream")
     # Under sbatch the script runs from Slurm's copy: the checkout is
     # where it was submitted from.
