@@ -543,9 +543,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         sw=0.6,
         rx=3,
     )
-    g.text(
-        LEAF_X, frame_y + 9, "Ablation", size=SMALL, fill=MUTED, italic=True
-    )
+    g.text(LEAF_X, frame_y + 9, "Ablation", size=SMALL, fill=MUTED, italic=True)
     # The fine-tuned model's settings.
     for (model, name, glyph, _), y in zip(SETTINGS, ys, strict=True):
         link(g, MID_X + MID_W, mid_y + mid_h / 2, LEAF_X, y + lh / 2, MUTED)
