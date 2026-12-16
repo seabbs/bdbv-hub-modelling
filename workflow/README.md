@@ -451,8 +451,9 @@ Two settings in `config/local.env` change only how fast the trainer steps, and n
 - `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (1, every step, unless set; 0 never).
   Emptying it every step leaves the most room for scoring on the same card, but each step then takes its memory from the driver again.
   Where the trainer has the card to itself, a larger number keeps the memory for the next step.
-- `TRAIN_PROFILE_STEPS`: profiles that many steps after the first five of each segment.
-  It writes the operations that took the most time on the device and on the CPU to `train/profile/steps.txt`, and a trace that Perfetto opens to `train/profile/trace.json`.
+- `TRAIN_PROFILE_STEPS`: profiles that many steps after the first five of each trainer process.
+  It writes the operations that took the most time on the device and on the CPU to `train/profile/n<N>-step<S>-steps.txt`, and a trace that Perfetto opens to `train/profile/n<N>-step<S>-trace.json`, where `n<N>` is the segment and `S` the step the process started at.
+  A segment that ends before the profile does writes the steps it recorded.
 
 To compare settings or cards, take a segment's `train_s` over its steps (`train/timings/n<N>.json`) at the same block limit.
 

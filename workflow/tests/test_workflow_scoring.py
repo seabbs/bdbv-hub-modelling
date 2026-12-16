@@ -225,35 +225,33 @@ def test_a_german_unit_on_a_gpu_is_one_worker_s_memory(tmp_path):
     assert s.unit_memory_floor() == scoring.WORKER_MB + scoring.COORDINATOR_MB
 
 
-def test_german_units_stay_on_the_cpu_beside_a_free_gpu(tmp_path, monkeypatch):
-    # The config's `score.device: cpu`: with a GPU no run trains on, the
-    # validation-loss evaluation takes it and the German units keep their CPU
-    # workers.
+def test_german_units_follow_the_scoring_device_by_default(
+    tmp_path, monkeypatch
+):
+    # The config's `score.device: null`: with a GPU no run trains on, the
+    # German units forecast Germany's whole block on it.
     monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
-    assert s.sc["device"] == "cpu"
+    assert s.sc["device"] is None
+    assert s.germany_forecast == s.checkpoint_forecast
+    assert s.germany_forecast.device == "cuda"
+
+
+def test_german_units_stay_on_a_device_the_config_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
+    s = _scoring(
+        tmp_path,
+        labels=[],
+        local_extra={"SCORE_WORKERS": "3"},
+        score_extra={"device": "cpu"},
+    )
     assert s.checkpoint_forecast.device == "cuda"
     assert s.germany_forecast.device == "cpu"
     assert s.germany_forecast.gpu == 0
     assert (
         s.unit_memory_floor() == 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
     )
-    env = s.germany_env(None, 3, None)
-    assert "DEVICE=cpu" in env
-
-
-def test_german_units_follow_the_scoring_device_when_unset(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
-    s = _scoring(
-        tmp_path,
-        labels=[],
-        local_extra={"SCORE_WORKERS": "3"},
-        score_extra={"device": None},
-    )
-    assert s.germany_forecast == s.checkpoint_forecast
-    assert s.germany_forecast.device == "cuda"
+    assert "DEVICE=cpu" in s.germany_env(None, 3, None)
 
 
 def test_each_evaluation_job_takes_a_forecasting_job_s_threads(tmp_path):

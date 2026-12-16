@@ -1,5 +1,9 @@
 """The trainer's speed settings: none changes the steps or the hash."""
 
+import subprocess
+import sys
+import textwrap
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -41,27 +45,94 @@ def test_free_memory_without_the_cache_leaves_it(monkeypatch):
 
 
 def test_no_profile_unless_asked(tmp_path):
-    assert speed.StepProfile.from_env(tmp_path, "cpu", {}) is None
-    assert (
-        speed.StepProfile.from_env(tmp_path, "cpu", {speed.PROFILE_ENV: "0"})
-        is None
-    )
+    assert speed.StepProfile.from_env(tmp_path, "cpu", {}, name="n1") is None
+    env = {speed.PROFILE_ENV: "0"}
+    assert speed.StepProfile.from_env(tmp_path, "cpu", env, name="n1") is None
 
 
 def test_a_profile_covers_its_steps_after_the_warm_up(tmp_path):
     env = {speed.PROFILE_ENV: "2"}
-    profile = speed.StepProfile.from_env(tmp_path, "cpu", env, warmup=1)
+    profile = speed.StepProfile.from_env(
+        tmp_path, "cpu", env, warmup=1, name="n100-step0"
+    )
     assert profile is not None
     x = torch.randn(64, 64)
     for _ in range(6):
         (x @ x).sum()
         profile.step()
     assert profile.done
-    table = (tmp_path / speed.PROFILE_DIR / "steps.txt").read_text()
+    table = (tmp_path / speed.PROFILE_DIR / "n100-step0-steps.txt").read_text()
     assert "2 steps" in table
     assert "cpu" in table
     assert "aten::mm" in table
-    assert (tmp_path / speed.PROFILE_DIR / "trace.json").exists()
+    assert (tmp_path / speed.PROFILE_DIR / "n100-step0-trace.json").exists()
+
+
+def test_each_segment_and_start_writes_a_profile_of_its_own(tmp_path):
+    env = {speed.PROFILE_ENV: "1"}
+    x = torch.randn(8, 8)
+    for name in ("n100-step0", "n200-step3391"):
+        profile = speed.StepProfile.from_env(
+            tmp_path, "cpu", env, warmup=0, name=name
+        )
+        for _ in range(3):
+            (x @ x).sum()
+            profile.step()
+    written = sorted(p.name for p in (tmp_path / speed.PROFILE_DIR).iterdir())
+    assert written == [
+        "n100-step0-steps.txt",
+        "n100-step0-trace.json",
+        "n200-step3391-steps.txt",
+        "n200-step3391-trace.json",
+    ]
+
+
+def test_a_profile_cut_short_writes_the_steps_it_recorded(tmp_path):
+    env = {speed.PROFILE_ENV: "20"}
+    profile = speed.StepProfile.from_env(
+        tmp_path, "cpu", env, warmup=1, name="n100-step0"
+    )
+    x = torch.randn(64, 64)
+    for _ in range(4):
+        (x @ x).sum()
+        profile.step()
+    profile.close()
+    profile.close()
+    assert profile.done
+    table = (tmp_path / speed.PROFILE_DIR / "n100-step0-steps.txt").read_text()
+    assert "2 of 20 steps" in table
+
+
+def test_a_process_ending_mid_profile_exits_cleanly(tmp_path):
+    # The profiler left recording at exit aborted the process.
+    code = textwrap.dedent(
+        f"""
+        import torch
+        from pathlib import Path
+        from nowcastfoundation.finetune import speed
+        profile = speed.StepProfile.from_env(
+            Path({str(tmp_path)!r}), "cpu", {{speed.PROFILE_ENV: "20"}},
+            warmup=1, name="n100-step0",
+        )
+        x = torch.randn(64, 64)
+        for _ in range(4):
+            (x @ x).sum()
+            profile.step()
+        """
+    )
+    run = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr[-2000:]
+    assert (tmp_path / speed.PROFILE_DIR / "n100-step0-steps.txt").exists()
+
+
+def test_a_trainer_profile_is_named_by_its_segment_and_first_step():
+    assert fs.profile_name(800, 0) == "n800-step0"
+    assert fs.profile_name(8000, 3391) == "n8000-step3391"
 
 
 def test_the_device_line_names_the_cpu():

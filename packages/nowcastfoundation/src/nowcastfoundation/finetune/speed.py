@@ -79,20 +79,33 @@ class StepProfile:
 
     It waits `warmup` steps, records `steps`, then writes the operations
     that took the most time on the device and on the CPU
-    (`PROFILE_DIR/steps.txt`) and a trace Chrome's or Perfetto's trace
-    viewer opens (`PROFILE_DIR/trace.json`). `step` is called after each
-    training step; once written, it does nothing.
+    (`PROFILE_DIR/<name>-steps.txt`) and a trace Chrome's or Perfetto's
+    trace viewer opens (`PROFILE_DIR/<name>-trace.json`). `name` tells
+    apart the profiles of a run's segments and restarts. `step` is called
+    after each training step; once written, it does nothing. `close`, which
+    also runs at exit, stops a profile its trainer ended early and writes
+    the steps it recorded.
     """
 
     def __init__(
-        self, out: Path, device: str, steps: int, warmup: int = PROFILE_WARMUP
+        self,
+        out: Path,
+        device: str,
+        steps: int,
+        warmup: int = PROFILE_WARMUP,
+        name: str = "steps",
     ) -> None:
+        import atexit
+
         import torch
         from torch.profiler import ProfilerActivity, profile, schedule
 
         self.out = Path(out) / PROFILE_DIR
+        self.name = name
         self.device = device
         self.steps = steps
+        self.warmup = warmup
+        self.seen = 0
         self.cuda = device.startswith("cuda") and torch.cuda.is_available()
         activities = [ProfilerActivity.CPU]
         if self.cuda:
@@ -104,6 +117,8 @@ class StepProfile:
             on_trace_ready=self._write,
         )
         self.profiler.start()
+        # A profiler left recording when the process exits aborts it.
+        atexit.register(self.close)
 
     @classmethod
     def from_env(
@@ -112,18 +127,21 @@ class StepProfile:
         device: str,
         env: Mapping[str, str] | None = None,
         warmup: int = PROFILE_WARMUP,
+        *,
+        name: str,
     ) -> StepProfile | None:
         """Return the profile `PROFILE_ENV` asks for, or None if unset or 0."""
         env = os.environ if env is None else env
         text = (env.get(PROFILE_ENV) or "").strip()
         if not text or int(text) <= 0:
             return None
-        return cls(out, device, int(text), warmup)
+        return cls(out, device, int(text), warmup, name)
 
     def step(self) -> None:
         """Mark a training step's end."""
         if self.done:
             return
+        self.seen += 1
         self.profiler.step()
         # The profiler's step writes the trace and sets `done` (`_write`).
         if self.finished():
@@ -133,11 +151,34 @@ class StepProfile:
         """Return whether the profiled steps are written."""
         return self.done
 
+    def close(self) -> None:
+        """Stop a profile not yet written, writing the steps it recorded.
+
+        A profile stopped before its first recorded step writes nothing.
+        """
+        if self.done:
+            return
+        self.profiler.stop()
+        self.done = True
+
+    def recorded(self) -> int:
+        """Return the steps recorded so far, after the wait and warm-up."""
+        return max(0, min(self.steps, self.seen - self.warmup - 1))
+
     def _write(self, prof: Any) -> None:
+        recorded = self.recorded()
+        self.done = True
+        if recorded == 0:
+            return
         self.out.mkdir(parents=True, exist_ok=True)
         events = prof.key_averages()
+        count = (
+            f"{self.steps}"
+            if recorded >= self.steps
+            else f"{recorded} of {self.steps}"
+        )
         parts = [
-            f"{self.steps} steps on {describe_device(self.device)}",
+            f"{count} steps on {describe_device(self.device)}",
             "",
         ]
         if self.cuda:
@@ -152,8 +193,10 @@ class StepProfile:
             "By time on the CPU:",
             events.table(sort_by="self_cpu_time_total", row_limit=PROFILE_ROWS),
         ]
-        (self.out / "steps.txt").write_text("\n".join(parts) + "\n")
-        prof.export_chrome_trace(str(self.out / "trace.json"))
+        (self.out / f"{self.name}-steps.txt").write_text(
+            "\n".join(parts) + "\n"
+        )
+        prof.export_chrome_trace(str(self.out / f"{self.name}-trace.json"))
         self.done = True
 
 

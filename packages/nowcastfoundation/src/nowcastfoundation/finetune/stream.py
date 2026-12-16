@@ -64,7 +64,6 @@ from nowcastfoundation.finetune import (
     adapter,
     blockstore,
     combinations,
-    shapes,
     simulations,
     speed,
     verify,
@@ -1122,10 +1121,8 @@ def train_step(
         ):
             with runtime.training_autocast(str(device), precision):
                 loss = forward(model, batch, accepted, device).loss
-            # Kept fp32 whatever the autocast; a no-op on an fp32 loss. A
-            # padded batch's mean loss is scaled back to its own series
-            # (`shapes.pad_batch`).
-            loss = loss.float() * batch.get("loss_scale", 1.0)
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
+            loss = loss.float()
             scaled = loss * share
             if scaler is not None:
                 scaled = scaler.scale(scaled)
@@ -1604,15 +1601,12 @@ class ByLength:
         batch_size: int,
         mode: Any,
         bias: bool = False,
-        pad: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
 
         # With the series bias, each batch carries its rows' places and
-        # parents (`block_rows`). With `pad`, each batch is padded to a
-        # fixed shape (`shapes.pad_batch`).
+        # parents (`block_rows`).
         self.bias = bias
-        self.pad = pad
         self.batch_size = batch_size
         self.inputs = [tensors(b) for b in blocks]
         self.lengths = [b["prediction_length"] for b in blocks]
@@ -1641,8 +1635,7 @@ class ByLength:
         batch = self.data[length]._build_batch([self.local[i] for i in indices])
         if self.bias:
             batch["series_rows"] = block_rows([self.inputs[i] for i in indices])
-        batch = trim_context(batch)
-        return batch if self.pad is None else self.pad(batch)
+        return trim_context(batch)
 
     def indices(self) -> Any:
         """Yield every block's index once, in batches of one length.
@@ -2316,6 +2309,11 @@ SPLIT_KEYS = ("wait_s", "cut_s", "train_s", "eval_s")
 training and evaluating, in seconds."""
 
 
+def profile_name(stop: int, step: int) -> str:
+    """Return the name of a profile of segment `n<stop>` from step `step`."""
+    return f"n{stop}-step{step}"
+
+
 def segment_timings(
     saved: dict[str, Any] | None, segment: str, now: float
 ) -> dict[str, Any]:
@@ -2585,58 +2583,6 @@ def load_state(
     return state
 
 
-COMPILE_RECOMPILES: Final = 1024
-"""Programs `torch.compile` keeps for the step, one a padded shape and
-path (recomputed or not), before it stops compiling new ones."""
-
-
-def compile_step(model: Any) -> Any:
-    """Return `model` compiled for training steps of padded batches.
-
-    Dynamic shapes, so each padded shape compiles quickly from the
-    first. The parameters are `model`'s.
-    """
-    import torch
-    import torch._dynamo
-
-    for name in ("recompile_limit", "cache_size_limit"):
-        if hasattr(torch._dynamo.config, name):
-            setattr(torch._dynamo.config, name, COMPILE_RECOMPILES)
-    return torch.compile(model, dynamic=True)
-
-
-def fixed_shape(
-    buckets: tuple[int, ...],
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Return a batch's padding to its series bucket (`shapes.pad_batch`).
-
-    A batch above every bucket is padded in its context alone.
-    """
-
-    def pad(batch: dict[str, Any]) -> dict[str, Any]:
-        n = int(batch["context"].shape[0])
-        series = shapes.bucket(n, buckets) or n
-        return shapes.pad_batch(batch, series, shapes.WIDTH_STEP)
-
-    return pad
-
-
-def compile_settings(buckets: tuple[int, ...]) -> dict[str, Any]:
-    """Return the settings of a compiled step, none without one.
-
-    Compiled, a step draws other attention dropout masks than an
-    uncompiled one, so the settings and the hash record it.
-    """
-    if not buckets:
-        return {}
-    return {
-        "compiled_step": {
-            "series_buckets": list(buckets),
-            "width_step": shapes.WIDTH_STEP,
-        }
-    }
-
-
 RECIPE_FIX: Final = (
     "finetune.batch_size, and finetune.block_limit or BLOCK_LIMIT in "
     "config/local.env"
@@ -2767,13 +2713,9 @@ def build_parser() -> argparse.ArgumentParser:
     # Cases a block needs reported in the 28 days up to its cut-off to be
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
-    # Series a training step packs blocks up to (`plan_batches`).
-    # `auto` is what the GPU's memory holds (`ft.resolve_batch_size`);
-    # the learning rates scale with it (`ft.scaled_rate`).
+    # Most series of a step of several blocks (`plan_batches`).
     parser.add_argument(
-        "--batch-size",
-        type=ft.batch_size_arg,
-        default=ft.workflow_finetune("batch_size"),
+        "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -2822,15 +2764,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--checkpoint-above",
         type=checkpoint_above_arg,
         default=ft.workflow_finetune("checkpoint_above"),
-    )
-    # Compile the training step, its batches padded to fixed shapes
-    # (`shapes.resolve_compile`): auto on CUDA alone. TRAIN_COMPILE in the
-    # environment overrides the workflow's `finetune.compile`.
-    parser.add_argument(
-        "--compile",
-        choices=shapes.COMPILE_CHOICES,
-        default=os.environ.get("TRAIN_COMPILE")
-        or ft.workflow_finetune("compile"),
     )
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
@@ -3112,14 +3045,8 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device), size=args.size
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
-    # The batch and the rates it scales (`ft.scaled_rate`), as realised on
-    # this device; the settings and the state record them.
-    asked = args.batch_size
-    args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
-    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
-    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
     log(
-        f"batch {args.batch_size} series ({asked}), learning rate "
+        f"batch {args.batch_size} series, learning rate "
         f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
     )
     ft.CUTS = args.cuts
@@ -3278,22 +3205,6 @@ def _main(root: Path | None = None) -> None:
     if args.init_adapter is not None:
         start_from(model, args.init_adapter)
     model.train()
-    # The training step compiled, its batches padded to fixed shapes
-    # (`shapes`), where `--compile` asks.
-    buckets = (
-        shapes.series_buckets(
-            (ft.BLOCK_LIMIT or ft.MAX_SERIES) + args.batch_size
-        )
-        if shapes.resolve_compile(args.compile, str(device))
-        else ()
-    )
-    step_model = compile_step(model) if buckets else model
-    if buckets:
-        log(
-            f"training step compiled, batches padded to {len(buckets)} "
-            f"series counts up to {buckets[-1]} and context in "
-            f"{shapes.WIDTH_STEP} steps"
-        )
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
     accepted = adapter.accepted_inputs()
@@ -3362,7 +3273,6 @@ def _main(root: Path | None = None) -> None:
         ),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
-        **compile_settings(buckets),
         "seed": args.seed,
         "note": args.note,
     }
@@ -3375,7 +3285,6 @@ def _main(root: Path | None = None) -> None:
         "bias_lr": args.bias_lr,
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
-        "compiled_step": bool(buckets),
     }
     check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.
@@ -3493,7 +3402,7 @@ def _main(root: Path | None = None) -> None:
     def backward(part: list[int], share: float) -> float:
         """Accumulate the gradients of part of the open chunk's batch."""
         step = batch_backward(
-            data, step_model, accepted, device, rule, precision, scaler
+            data, model, accepted, device, rule, precision, scaler
         )
         return step(part, share)
 
@@ -3570,7 +3479,11 @@ def _main(root: Path | None = None) -> None:
     eval_from = 0.0
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
     # A few steps profiled where asked (`speed.StepProfile`); speed only.
-    profile = speed.StepProfile.from_env(out, str(device))
+    # Named by the segment and the step it starts at, so neither another
+    # segment nor a restart of this one overwrites it.
+    profile = speed.StepProfile.from_env(
+        out, str(device), name=profile_name(stop, step)
+    )
     # Steps timed where asked, then the trainer stops (`speed.StepBench`).
     bench = speed.StepBench.from_env(
         out,
@@ -3658,15 +3571,12 @@ def _main(root: Path | None = None) -> None:
         sizes = np.array([int(b["context"].shape[0]) for b in blocks])
         rng = np.random.default_rng([args.seed, done])
         lengths = np.array([b["prediction_length"] for b in blocks])
-        plan = ft.plan_by_length(
-            lengths, sizes, args.batch_size, rng, ft.MAX_SERIES
-        )
+        plan = ft.plan_by_length(lengths, sizes, args.batch_size, rng)
         data = ByLength(
             blocks,
             args.batch_size,
             DatasetMode.TRAIN,
             series_bias.needs_rows(model),
-            fixed_shape(buckets) if buckets else None,
         )
         settle_heap()
         log(
@@ -3718,6 +3628,8 @@ def _main(root: Path | None = None) -> None:
                 value, int(sizes[list(indices)].sum())
             ):
                 log(f"step {step}: timed steps written to {bench.path}")
+                if profile is not None:
+                    profile.close()
                 stop_pools()
                 return
             if rule is not None:
@@ -3899,6 +3811,9 @@ def _main(root: Path | None = None) -> None:
         if done < stop and stops_before(args.stop_by, time.time(), slowest):
             stopped = True
             break
+    # A segment that ended before its profile did writes what it recorded.
+    if profile is not None:
+        profile.close()
     # The next chunk, cut ahead past this segment's end, is finished and
     # kept in the store, so the next segment loads it rather than cutting
     # it again with the GPU idle. A run stopped for `--stop-by` keeps only

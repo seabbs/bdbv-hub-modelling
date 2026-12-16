@@ -70,11 +70,11 @@ def test_batches_use_every_block_once_and_pack_by_size():
     used = sorted(i for batch in plan for i in batch)
     assert used == list(range(len(sizes)))
     for batch in plan:
-        # One size class per batch, and only a block of 256 series or more
-        # makes a batch past twice the batch size.
+        # One size class per batch. Blocks share a step only while together
+        # they hold at most the batch size, so a block of 256 series or
+        # more is a step on its own.
         assert len({size_class(int(sizes[i])) for i in batch}) == 1
-        total = sizes[batch].sum()
-        assert total < 2 * 256 or len(batch) == 1
+        assert sizes[batch].sum() <= 256 or len(batch) == 1
 
 
 def test_a_mixed_batch_is_moved_aside_to_run_again(tmp_path):
@@ -128,11 +128,15 @@ def test_the_trainer_has_no_way_to_skip_a_block():
     assert not hasattr(finetune_stream, "skipped_lines")
 
 
-def test_no_batch_holds_more_series_than_the_budget_allows():
+def test_only_blocks_well_under_the_batch_share_a_step():
     rng = np.random.default_rng(3)
-    sizes = rng.integers(100, 200, 50)
-    for batch in plan_batches(sizes, 256, rng, most=300):
-        assert sizes[batch].sum() <= 300 or len(batch) == 1
+    sizes = rng.integers(130, 250, 50)
+    # No two of these fit in 256 series, so each is a step on its own.
+    assert all(len(b) == 1 for b in plan_batches(sizes, 256, rng))
+    small = rng.integers(20, 60, 50)
+    plan = plan_batches(small, 256, rng)
+    assert max(len(b) for b in plan) > 1
+    assert all(small[b].sum() <= 256 for b in plan)
 
 
 def test_flat_places_can_nest_in_regions_with_levels_recorded():
@@ -798,12 +802,12 @@ def test_batches_share_one_prediction_length():
     rng = np.random.default_rng(1)
     lengths = np.array([16] * 30 + [64] * 30 + [80] * 10)
     sizes = rng.integers(5, 300, len(lengths))
-    plan = plan_by_length(lengths, sizes, 256, rng, 2000)
+    plan = plan_by_length(lengths, sizes, 256, rng)
     used = sorted(i for length, batch in plan for i in batch)
     assert used == list(range(len(lengths)))
     for length, batch in plan:
         assert set(lengths[batch]) == {length}
-        assert sizes[batch].sum() <= 2000 or len(batch) == 1
+        assert sizes[batch].sum() <= 256 or len(batch) == 1
 
 
 def test_a_seed_list_gives_the_training_seeds_in_its_order(tmp_path):

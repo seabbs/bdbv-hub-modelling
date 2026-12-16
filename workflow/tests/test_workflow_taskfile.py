@@ -441,3 +441,23 @@ def test_the_hub_reports_build_on_demand_or_watched(task, has, lacks):
     text = out.stdout + out.stderr
     assert [h for h in has if h not in text] == []
     assert [x for x in lacks if x in text] == []
+
+
+def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
+    # On a shared login node /tmp/uvcache belongs to whoever made it first.
+    files = [
+        ROOT / "Taskfile.yml",
+        ROOT / "packages/bdbvhub/Taskfile.yml",
+        ROOT / "packages/bdbvsubmission/run_dry.sh",
+    ]
+    lines = [
+        line
+        for f in files
+        for line in f.read_text().splitlines()
+        if "/tmp" in line
+        and "cache" in line.lower()
+        and not line.lstrip().startswith("#")
+    ]
+    assert lines
+    for line in lines:
+        assert 'env "USER"' in line or "${USER" in line, line
