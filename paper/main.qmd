@@ -322,10 +322,10 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
 ### Baselines
 
 - **Foundation model baselines.**
-  - We compared the fine-tuned model with zero-shot Chronos-2 in two ways (@fig-design C).
-  - Zero-shot Chronos-2 on the reporting triangle gets the same inputs as the fine-tuned model, so only the weights differ.
-  - Zero-shot Chronos-2 on complete data gets each place's latest counts as if complete, with no delay information.
-  - We plotted each checkpoint's scores against both (Supporting Information, *Checkpoint curve*).
+  - We compared the fine-tuned model with zero-shot Chronos-3 base on the reporting triangle, which gets the same inputs, so only the weights differ (@fig-design C).
+  - We also compared it with Chronos-2, zero-shot and fine-tuned the same way (Supporting Information, *Chronos-2*).
+    Zero-shot Chronos-2 on the reporting triangle gets the same inputs, and on complete data gets each place's latest counts as if complete, with no delay information.
+  - We plotted each Chronos-2 checkpoint's scores against both of its zero-shot forms (Supporting Information, *Checkpoint curve*).
 
 - **Random walk nowcast.**
   - The random walk nowcast nowcasts recent weeks with our port of baselinenowcast, which we extended to releases more than a day apart, and forecasts each nowcast draw with a random walk on the log scale [@Johnson2025] (@fig-design B; Supporting Information, *Baselines*).
@@ -339,9 +339,12 @@ The trajectories give a nowcast up to the latest data and a forecast after it.](
   - They fit the hub's known and imputed onset dates separately, as the hub imputes missing onset dates [@lison2024].
   - Key references: [@abbottepinowcast; @pyrenew].
 
+TODO: redraw Figure 2A with fine-tuned Chronos-3 base, tiny and mini beside Chronos-2 and its ablations.
+
 ![The study design.
 (A) What we fine-tune Chronos-2 on.
 Zero-shot Chronos-2 is used as pretrained, and each fine-tuned model trains LoRA adapters on simulated or real data.
+Chronos-3 base, the fine-tuned model of the main text, and its tiny and mini sizes are fine-tuned on simulated data as Chronos-2 is, with all attention biases.
 Each glyph shows the model's input block and attention biases as in Figure 1.
 The fine-tuned model has all attention biases.
 The ablations differ from the fine-tuned model only in their attention biases or delay information (Sensitivity analyses).
@@ -353,7 +356,7 @@ Bars split the held-out simulations into validation and test sets, and the Germa
 The Ebola hub's rounds before the fine-tuned model's first submission, on 5 December 2026, are retrospective and those from it prospective, and neither part is held out.
 The dashed parts are held out until the final model.
 Marks over a part, or notes, give the data a model is scored on where it differs.
-On the held-out simulations Chronos-2 estimates the maximum delay from the data (Model inputs).
+On the held-out simulations the foundation models estimate the maximum delay from the data (Model inputs).
 Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig-design}
 
 ### Evaluation on held-out synthetic data
@@ -375,7 +378,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Data aggregations and levels.**
   - We forecast each held-out outbreak at four origins, from daily counts released weekly, and scored its weekly totals.
   - We also forecast {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks, spread over the seeds, under each other data aggregation the model takes, at the same origins.
-    The models forecast under them were the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model.
+    The models forecast under them were the random walk nowcast, zero-shot Chronos-3 base, zero-shot Chronos-2 on both inputs and the fine-tuned model.
   - The other aggregations are grouped by the data the model takes.
     - Weekly counts released weekly give weekly totals.
     - Daily counts released daily give weekly totals, 7-day and 3-day rolling sums ending each day, 3-day totals ending on the origin and every third day either side, and daily counts.
@@ -388,7 +391,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **Data.**
   - We used the German COVID-19 hospitalisation nowcast hub's reporting triangle, nationally, by its 16 states and by six age groups (0–4, 5–14, 15–34, 35–59, 60–79 and 80+ years) (@fig-design C), and compared with the hub's models.
-  - Chronos-2 forecasts each nowcast date as one block holding Germany, its states, its age groups and each state's age groups, which the hub did not target.
+  - The foundation models forecast each nowcast date as one block holding Germany, its states, its age groups and each state's age groups, which the hub did not target.
     It is not cut into views, as the training block limit does not apply to forecasts.
   - The other models forecast Germany with its states and Germany with its age groups as two tasks, as each needs places that sum to the country.
   - Our models saw only reports made within 40 days of each reference date, so we set the maximum delay to 40 days, matching the hub's truth, rather than estimating it (Supporting Information, *Lag count*).
@@ -407,7 +410,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - Where reporting settles later than the hub's truth, as German reports more than 40 days after the reference date do, our simulation-trained models target the settled count rather than the count at 40 days.
   - We report 95% rather than 90% coverage, as the hub's quantiles have no 5% or 95% level.
   - We scored each model at the hub's quantile levels of 2.5%, 10%, 25%, 50%, 75%, 90% and 97.5%.
-  - Chronos-2's 21 quantiles do not include 2.5% or 97.5% (Foundation model), so we interpolated them linearly to the hub's levels, with no sampling.
+  - Neither Chronos-3's 103 quantiles nor Chronos-2's 21 include 2.5% or 97.5% (Foundation model), so we interpolated them linearly to the hub's levels, with no sampling.
   - The random walk nowcast gives samples, so we scored it on the quantiles of 1,000 draws with common random numbers.
   - As @Wolffram2023 did, we replaced one team's erroneous values by its nowcast of the day before, and filled another's missing 10% quantiles from a normal through its 2.5% and 25% quantiles.
   - Key references: [@Johnson2025; @amaralPostprocessingWeightedCombination2025].
@@ -420,6 +423,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
     The random walk nowcast and the renewal model were submitted every round from 7 November 2026, and the fine-tuned model from 5 December 2026.
+    The fine-tuned submissions were fine-tuned Chronos-2 from 5 December 2026 to @placeholder, and fine-tuned Chronos-3 base from @placeholder.
     Each round's fine-tuned submission used a checkpoint released for that round, by default the newest saved checkpoint of the main fine-tuning run, so the submitted model may change between rounds.
   - We report two types of forecast.
     Real-time forecasts are what we submitted each round, made from the data available then.
@@ -442,7 +446,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - The other is one block per province, of the province and all its zones.
   - The country, provinces and active zones take their forecast from the single block, and every other zone from its province's block.
   - The hub takes sampled trajectories, so we joined each model's draws across places and weeks into trajectories (Supporting Information, *Correlated trajectories*).
-  - The hub does not require forecasts to add up across levels, so Chronos-2 submitted its own national forecast, while the random walk nowcast's is the sum of its paired province draws (Baselines).
+  - The hub does not require forecasts to add up across levels, so the fine-tuned model submitted its own national forecast, while the random walk nowcast's is the sum of its paired province draws (Baselines).
 
 - **Scoring.**
   - We scored as for held-out synthetic data, relative to the random walk nowcast, and compared with the other submissions, except as below.
@@ -454,7 +458,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     The hub's baseline is in it, as the hub documents no rule for its ensembles, and our group's submissions are not.
   - Our group also submitted two models as epiforecasts-renewal and epiforecasts-integral, which we score as our real-time forecasts rather than as other teams'.
   - We scored each real-time forecast as submitted to the hub.
-  - We scored our final models retrospectively on every round, each forecasting a round from the last release before the round closed: the fine-tuned model, zero-shot Chronos-2 and the random walk nowcast.
+  - We scored our final models retrospectively on every round, each forecasting a round from the last release before the round closed: the fine-tuned model, zero-shot Chronos-3 base, zero-shot and fine-tuned Chronos-2 and the random walk nowcast.
   - The renewal model variants were run only in the rounds, so we scored them as each round issued them from 7 November 2026: the submitted variant's hub submission and the others' forecasts in that round's release.
   - $T$ is 42 days, the maximum delay, and each week is scored against the first release at least $T$ days after the week ends.
     $T$ is part of the scoring rule, not a choice tuned on the data.
@@ -470,12 +474,13 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Common setup.**
   - Unless stated otherwise, we ran each sensitivity analysis on the held-out synthetic data and both case studies, and scored it as in each, relative to the random walk nowcast.
   - Each analysis's name in brackets is its name in the figures and tables.
+  - The attention bias and delay ablations, the real-data fine-tune and the nowcast as input use Chronos-2, fine-tuned as Chronos-3 base is, and compare with fine-tuned Chronos-2 (Supporting Information, *Chronos-2*).
 
 - **Attention biases and delay information.**
-  - Besides the fine-tuned model, which has all four attention biases, we fine-tuned ablations with no attention biases (No attention biases), with only the biases within a place, delays and aggregate-of (Within place only), and with only the parent and child attention biases (Parent and child only) (@fig-design A).
+  - Besides fine-tuned Chronos-2, which has all four attention biases, we fine-tuned Chronos-2 ablations with no attention biases (No attention biases), with only the biases within a place, delays and aggregate-of (Within place only), and with only the parent and child attention biases (Parent and child only) (@fig-design A).
   - We also fine-tuned one ablation on complete counts, with the attention biases but without delay information (No delay information), to test whether delay information improves performance (@fig-design A).
     It has no lag series, so its delays bias has no pairs.
-  - We forecast each ablation's reported checkpoint in the same way as the fine-tuned model, and scored it relative to the fine-tuned model on the forecasts both made.
+  - We forecast each ablation's reported checkpoint in the same way as fine-tuned Chronos-2, and scored it relative to fine-tuned Chronos-2 on the forecasts both made.
     During development we scored them on the German development period and the retrospective Ebola rounds.
     At the paper run we also scored them on the simulated test set, the German test period and the prospective Ebola rounds.
   - Unlike the other analyses, we also compared them by checkpoint, on validation loss and German development scores, which only guided development (Supporting Information, *Checkpoint curve*).
@@ -501,8 +506,12 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We tested whether Chronos-2 does better given the delay information than given a nowcast as complete counts.
   - Up to the cut-off, each place's daily counts were the median of the draws of our baselinenowcast port, the random walk nowcast's nowcast, and its 7-day sums the median of the random walk nowcast's 7-day nowcast draws.
   - Chronos-2 forecast from the day after the cut-off, and each sample's values up to the cut-off were one of these nowcast draws, so the samples carry the nowcast's uncertainty.
-  - We did this for zero-shot Chronos-2 and the model fine-tuned on simulations, with no further fine-tuning (Zero-shot (baselinenowcast) and Fine-tuned (baselinenowcast); @fig-design C).
+  - We did this for zero-shot Chronos-2 and Chronos-2 fine-tuned on simulations, with no further fine-tuning (Zero-shot (baselinenowcast) and Fine-tuned (baselinenowcast); @fig-design C).
   - We compared them with the same models given the reporting triangle, Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
+
+- **Model size.**
+  - We fine-tuned the tiny and mini sizes of Chronos-3 as we fine-tuned the base size, on the same simulations with the same recipe (Fine-tuning).
+  - We scored their reported checkpoints relative to fine-tuned Chronos-3 base, and recorded their training time, memory and forecast time (Supporting Information, *Model size*).
 
 - **Trajectory pairing.**
   - For the Ebola hub only, we compared the random walk nowcast's rolling copula with no pairing (rolling and off).
@@ -516,11 +525,15 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 - **Software packages.**
   - We implemented the methods in a set of Python packages in one repository, each documented with examples and tested for correctness [@abbott_bdbv_hub_modelling_2026].
   - `nowcastrenewal` is our port of the epinowcast model to Python on top of PyRenew, with its simulator, the renewal forecasters and the BVDOutbreakSize inputs [@abbottepinowcast; @pyrenew; @BVDOutbreakSize].
-  - `nowcastfoundation` holds the simulation grid, the Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@Ansari2025; @Hu2021].
+  - `nowcastfoundation` holds the simulation grid, the Chronos-3 and Chronos-2 forecasters with the attention biases, and fine-tuning with LoRA and checkpoint scoring, built on PyTorch, chronos-forecasting and PEFT [@chronos3; @Ansari2025; @Hu2021].
   - `nowcastbaselines` holds the random walks, our JAX port of baselinenowcast and the copula that pairs places [@Johnson2025].
   - `nowcasteval` scores forecasts by level and over releases with scoringrules, checked against scoringutils, and makes the score figures [@zanetta_scoringrules_2024; @bosse2022scoringutils].
   - `nowcastgermany` and `nowcastbdbv` give each case study's data as forecast tasks.
   - `bdbvhub` and `bdbvsubmission` fit, store and check forecasts, and submit them to the Ebola hub through an automated, gated workflow.
+
+- **Hardware.**
+  - The workflow fine-tunes Chronos-3 base on one NVIDIA A40 GPU (48 GB) of the LSHTM high-performance computing cluster.
+  - It fine-tunes Chronos-2 and the tiny and mini sizes of Chronos-3 on one NVIDIA RTX 2070 (8 GB), which we also used for development and tests (Supporting Information, *Model size*).
 
 - **Workflow and monitoring.**
   - A Snakemake workflow runs the evaluation from the raw data to every figure and table, and we release the simulations and fine-tuned checkpoints.
@@ -530,6 +543,9 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **Model names.**
   - Every figure, and every table in the Supporting Information, names our models Random walk nowcast, Zero-shot (complete data), Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
+  - The fine-tuned model is Chronos-3 base, and the zero-shot models are Chronos-3 base on the reporting triangle and Chronos-2 on complete data.
+
+TODO: the pipeline's figures and quoted scores read `foundation` from the paper workflow's `final_run` and the zero-shot rows from Chronos-2; point `final_run` at `chronos3base` and add `foundation_zeroshot_chronos3_base` to the scored models once the run is released.
 
 ### Simulated outbreaks and the development process
 
@@ -587,8 +603,8 @@ Simulated outbreaks against the German development period.
 
 ### Performance on held-out synthetic data
 
-- The first paragraph describes the nowcasts: whether the fine-tuned model's intervals [cover / miss] the final counts as recent counts fill in, and whether zero-shot Chronos-2 [follows the incomplete recent counts down].
-- The second paragraph gives the scores in the abstract's order: the fine-tuned model against zero-shot Chronos-2 on the reporting triangle and on complete data, then against the random walk nowcast, then by horizon and simulation setting (Supporting Information, *Held-out synthetic data*; *Checkpoint curve*).
+- The first paragraph describes the nowcasts: whether the fine-tuned model's intervals [cover / miss] the final counts as recent counts fill in, and whether zero-shot Chronos-3 [follows the incomplete recent counts down].
+- The second paragraph gives the scores in the abstract's order: the fine-tuned model against zero-shot Chronos-3 on the reporting triangle and zero-shot Chronos-2 on complete data, then against the random walk nowcast, then by horizon and simulation setting (Supporting Information, *Held-out synthetic data*; *Checkpoint curve*).
 
 ::: {#fig-synthetic}
 ![](build/figures/main/synthetic-results.png)
@@ -609,14 +625,14 @@ In a development build the test panels (grey) are placeholders drawn from the va
 The fine-tuned model is checkpoint `{{< meta results.finetuned >}}`. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
-On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
-The fine-tuned model [outperformed / matched] zero-shot Chronos-2 and the random walk nowcast, [most at short horizons / across horizons] (@fig-synthetic).
+On the {{< meta results.synthetic.scope >}}, the fine-tuned model scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against @placeholder for zero-shot Chronos-3 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} for zero-shot Chronos-2 on complete data.
+The fine-tuned model [outperformed / matched] zero-shot Chronos-3 and the random walk nowcast, [most at short horizons / across horizons] (@fig-synthetic).
 The scores for each data aggregation and level are in the Supporting Information (*Held-out synthetic data*).
 
 ### Performance on the German COVID-19 hospitalisation nowcast hub
 
 - The first paragraph describes the national nowcasts against the truth, on the development and test periods.
-- The second paragraph gives the test period's scores in the abstract's order: the fine-tuned model against zero-shot Chronos-2 on both inputs and the hub's models, relative to the random walk nowcast, then by location, age group and horizon (Supporting Information, *German nowcast hub*).
+- The second paragraph gives the test period's scores in the abstract's order: the fine-tuned model against zero-shot Chronos-3, zero-shot Chronos-2 on complete data and the hub's models, relative to the random walk nowcast, then by location, age group and horizon (Supporting Information, *German nowcast hub*).
 - Key references: [@Wolffram2023; @amaralPostprocessingWeightedCombination2025].
 
 ::: {#fig-germany}
@@ -656,7 +672,7 @@ Where a run has the hub's test scores and holds ours out, our rows there are gre
 @fig-germany-si-hub-development gives the mean WIS and its parts, and @fig-germany-si-hub-pairwise compares the models pairwise. {{< meta results.germany.label >}} {{< meta results.germany.note >}}
 :::
 
-On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
+On the {{< meta results.germany.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast, against [X] for zero-shot Chronos-3 on the reporting triangle and [X] for zero-shot Chronos-2 on complete data.
 It [outperformed / performed comparably to] the hub's models, ranking [X] of [X] (@fig-germany-hub).
 The scores nationally, by state and by age group, and for the daily counts, are in the Supporting Information (*German nowcast hub*).
 
@@ -675,7 +691,7 @@ The scores nationally, by state and by age group, and for the daily counts, are 
   - Key references: [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast; @bdbv_accidda_chromantis].
 
 - The first paragraph describes the national nowcasts against the truth.
-- The second paragraph gives the scores in the abstract's order: the fine-tuned model as submitted and as finalised against zero-shot Chronos-2 on both inputs, the other hub submissions and our renewal model, relative to the random walk nowcast, then by location and horizon (Supporting Information, *Ebola hub submissions*).
+- The second paragraph gives the scores in the abstract's order: the fine-tuned model as submitted and as finalised against zero-shot Chronos-3, zero-shot Chronos-2 on complete data, the other hub submissions and our renewal model, relative to the random walk nowcast, then by location and horizon (Supporting Information, *Ebola hub submissions*).
 
 ::::: {.content-visible when-meta="results.ebola.shown"}
 
@@ -684,7 +700,7 @@ The scores nationally, by state and by age group, and for the daily counts, are 
 
 Ebola forecasting hub, our models: forecasts against the truth and scores, for the retrospective rounds (before the fine-tuned model's first submission on 5 December 2026; left column, upper rows) and the prospective rounds (from it; right column, lower rows).
 In each part, the real-time rows are what we submitted to the hub each round: the random walk nowcast and the renewal model in every round from 7 November 2026, and the fine-tuned model from 5 December 2026.
-The retrospective rows are our final models, forecasting each round afterwards from the last release before it closed: the fine-tuned model at the checkpoint fixed when the paper was finalised, the random walk nowcast and zero-shot Chronos-2 on the reporting triangle, on complete data and given the random walk nowcast (Methods, *Case study 2*).
+The retrospective rows are our final models, forecasting each round afterwards from the last release before it closed: the fine-tuned model at the checkpoint fixed when the paper was finalised, the random walk nowcast, zero-shot Chronos-3 on the reporting triangle, and zero-shot Chronos-2 on complete data and given the random walk nowcast (Methods, *Case study 2*).
 A submitted model shares its final model's colour, dotted.
 A model without forecasts of these rounds keeps its row as a grey band.
 The truth of each week is the first release at least 42 days after it ends, which leaves {{< meta results.ebola.truth_dates >}} weeks with truth.
@@ -727,7 +743,8 @@ A model of ours without forecasts of these rounds keeps its row as a grey band.
 Truth is as in @fig-ebola, and the scores cover horizons of {{< meta results.ebola.scored_horizons >}} weeks. {{< meta results.ebola.label >}} {{< meta results.ebola.note >}}
 :::
 
-{{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast as submitted and [X] as finalised, against [X] for zero-shot Chronos-2 on the reporting triangle and [X] on complete data.
+{{< meta results.ebola.status >}} On the {{< meta results.ebola.scope >}}, the fine-tuned model scored [X] relative to the random walk nowcast as submitted and [X] as finalised, against [X] for zero-shot Chronos-3 on the reporting triangle and [X] for zero-shot Chronos-2 on complete data.
+As submitted, the real-time submissions were fine-tuned Chronos-2 up to @placeholder and fine-tuned Chronos-3 base after it (Methods, *Case study 2*).
 As submitted, it [outperformed / performed comparably to] the other hub submissions and our renewal model (@fig-ebola-hub).
 The scores for the country, provinces and health zones are in the Supporting Information (*Ebola hub submissions*).
 
@@ -736,26 +753,28 @@ The scores for the country, provinces and health zones are in the Supporting Inf
 ### Sensitivity analyses
 
 Given the random walk nowcast's median as complete counts, zero-shot Chronos-2 scored {{< meta results.synthetic.models.foundation_zeroshot_baselinenowcast >}} on the {{< meta results.synthetic.scope >}} and {{< meta results.germany.models.foundation_zeroshot_baselinenowcast >}} on the German {{< meta results.germany.scope >}}, relative to the random walk nowcast.
-The fine-tuned model on the same input scored {{< meta results.synthetic.models.foundation_baselinenowcast >}} and {{< meta results.germany.models.foundation_baselinenowcast >}}, against {{< meta results.synthetic.models.foundation >}} and {{< meta results.germany.models.foundation >}} on the reporting triangle.
+Fine-tuned Chronos-2 on the same input scored {{< meta results.synthetic.models.foundation_baselinenowcast >}} and {{< meta results.germany.models.foundation_baselinenowcast >}}, against @placeholder and @placeholder on the reporting triangle.
 
 ::: {.content-visible when-meta="results.ebola.shown"}
-On the Ebola {{< meta results.ebola.scope >}}, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median and the fine-tuned model on the reporting triangle scored {{< meta results.ebola.models.foundation_zeroshot_baselinenowcast >}}, {{< meta results.ebola.models.foundation_baselinenowcast >}} and {{< meta results.ebola.models.foundation >}}.
+On the Ebola {{< meta results.ebola.scope >}}, zero-shot and fine-tuned Chronos-2 given the random walk nowcast's median and fine-tuned Chronos-2 on the reporting triangle scored {{< meta results.ebola.models.foundation_zeroshot_baselinenowcast >}}, {{< meta results.ebola.models.foundation_baselinenowcast >}} and @placeholder.
 :::
 
-Fine-tuning on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
+Fine-tuning Chronos-2 on real data instead of simulations changed the German held-out score by [X] and the Ebola score after {{< meta results.realdata_after >}} by [X] (Supporting Information, *Real-data fine-tune against synthetic*).
 
-Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the model with no attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Ablations against the fine-tuned model*).
+Relative to fine-tuned Chronos-2 on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, the Chronos-2 ablation with no attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}} (Supporting Information, *Ablations against the fine-tuned model*).
 With the within-place biases only it scored {{< meta results.synthetic.ablations.withinplace >}} and {{< meta results.germany.ablations.withinplace >}}.
 With the parent and child biases only it scored {{< meta results.synthetic.ablations.parentchild >}} and {{< meta results.germany.ablations.parentchild >}}.
 Without delay information it scored {{< meta results.synthetic.ablations.nodelays >}} and {{< meta results.germany.ablations.nodelays >}}.
-During development, the German development score at each run's reported checkpoint changed against the fine-tuned model by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.withinplace >}} with the within-place biases only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
+During development, the German development score at each run's reported checkpoint changed against fine-tuned Chronos-2 by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.withinplace >}} with the within-place biases only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
 
 ::: {.content-visible when-meta="results.ebola.shown"}
-On the Ebola {{< meta results.ebola.scope >}}, the four ablations in the same order scored {{< meta results.ebola.ablations.nobiases >}}, {{< meta results.ebola.ablations.withinplace >}}, {{< meta results.ebola.ablations.parentchild >}} and {{< meta results.ebola.ablations.nodelays >}} relative to the fine-tuned model.
+On the Ebola {{< meta results.ebola.scope >}}, the four ablations in the same order scored {{< meta results.ebola.ablations.nobiases >}}, {{< meta results.ebola.ablations.withinplace >}}, {{< meta results.ebola.ablations.parentchild >}} and {{< meta results.ebola.ablations.nodelays >}} relative to fine-tuned Chronos-2.
 :::
 
 On the Ebola hub, the median rolling $\rho_p$ between provinces was [X] for the random walk nowcast, and pairing changed its national CRPS by [X] against no pairing (Supporting Information, *Impact of correlated trajectories*).
 Nationally, shuffling each cell's draws on its own or sorting them into one rank per trajectory changed the fine-tuned model's energy score on log counts by [X] and [X] against its trajectories as drawn (Supporting Information, *Impact of correlated trajectories*).
+
+Fine-tuned Chronos-3 tiny and mini scored @placeholder and @placeholder relative to fine-tuned Chronos-3 base on the {{< meta results.synthetic.scope >}}, and @placeholder and @placeholder on the German {{< meta results.germany.scope >}}, at @placeholder and @placeholder of its training time (Supporting Information, *Model size*).
 
 Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the same model without it, which scored [X] relative to fitting each zone on its own (Supporting Information, *Renewal model variants*).
 
@@ -763,22 +782,24 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
 
 - **Summary.**
   - We aimed to combine the forecasting of a foundation time series model with the delay handling of nowcasting methods, without specialist configuration.
-  - Fine-tuned on simulations alone, Chronos-2 [beat / matched / fell short of] this aim.
-  - On held-out simulations it scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against {{< meta results.synthetic.models.foundation_zeroshot >}} for zero-shot Chronos-2 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} on complete data.
+  - Fine-tuned on simulations alone, Chronos-3 base [beat / matched / fell short of] this aim.
+  - On held-out simulations it scored {{< meta results.synthetic.models.foundation >}} relative to the random walk nowcast, against @placeholder for zero-shot Chronos-3 on the reporting triangle and {{< meta results.synthetic.models.foundation_zeroshot_complete >}} for zero-shot Chronos-2 on complete data.
+  - Fine-tuned Chronos-2 scored @placeholder, and fine-tuned Chronos-3 tiny and mini scored @placeholder and @placeholder (Supporting Information, *Chronos-2*; *Model size*).
   - On the German nowcast hub it scored [X] relative to the random walk nowcast, ranking [X] of [X] models.
   - On the Ebola hub it scored [X] as submitted from its first submission, in real time, ranking [X] of [X] submissions.
-  - Fine-tuning on real data instead scored [X] against fine-tuning on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
-  - Relative to the fine-tuned model on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, no attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}}, the within-place biases only {{< meta results.synthetic.ablations.withinplace >}} and {{< meta results.germany.ablations.withinplace >}}, the parent and child biases only {{< meta results.synthetic.ablations.parentchild >}} and {{< meta results.germany.ablations.parentchild >}}, and no delay information {{< meta results.synthetic.ablations.nodelays >}} and {{< meta results.germany.ablations.nodelays >}} (Supporting Information, *Ablations against the fine-tuned model*).
+  - Fine-tuning Chronos-2 on real data instead scored [X] against fine-tuning it on simulations (Supporting Information, *Real-data fine-tune against synthetic*).
+  - Relative to fine-tuned Chronos-2 on the {{< meta results.synthetic.scope >}} and the German {{< meta results.germany.scope >}}, no attention biases scored {{< meta results.synthetic.ablations.nobiases >}} and {{< meta results.germany.ablations.nobiases >}}, the within-place biases only {{< meta results.synthetic.ablations.withinplace >}} and {{< meta results.germany.ablations.withinplace >}}, the parent and child biases only {{< meta results.synthetic.ablations.parentchild >}} and {{< meta results.germany.ablations.parentchild >}}, and no delay information {{< meta results.synthetic.ablations.nodelays >}} and {{< meta results.germany.ablations.nodelays >}} (Supporting Information, *Ablations against the fine-tuned model*).
     During development, German development scores changed by {{< meta evidence.ablations.nobiases >}} with no attention biases, {{< meta evidence.ablations.withinplace >}} with the within-place biases only, {{< meta evidence.ablations.parentchild >}} with the parent and child biases only and {{< meta evidence.ablations.nodelays >}} without delay information (Supporting Information, *Attention bias setups*; *Delays against no delays*).
-  - Given the random walk nowcast's median as complete counts, the fine-tuned model scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
+  - Given the random walk nowcast's median as complete counts, fine-tuned Chronos-2 scored {{< meta results.synthetic.models.foundation_baselinenowcast >}}, [X] and [X] relative to the random walk nowcast on held-out simulations, the German hub and the Ebola hub.
   - Correlated trajectories changed the random walk nowcast's national CRPS by [X] (Supporting Information, *Impact of correlated trajectories*).
   - The random walk nowcast scored [X] against the other Ebola hub submissions [@Johnson2025] (Supporting Information, *Baselines*).
   - The renewal models built on our port of epinowcast, stabilised with BVDOutbreakSize and adapted to the hub's imputation of onset dates, scored [X] against the other Ebola hub submissions [@BVDOutbreakSize; @lison2024] (Supporting Information, *Renewal model*).
     Stabilising with BVDOutbreakSize changed national scores by [X], and pooling and transmission between places by [X] (Supporting Information, *Renewal model variants*).
 - **Strengths and limitations of the evaluation.**
-  - We used one foundation model, one source of synthetic data and two case studies.
+  - We used one foundation model family, one source of synthetic data and two case studies.
     However, the case studies differ in pathogen, reporting system and cadence, and one was in real time.
-  - We chose Chronos-2 because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.
+  - We chose Chronos-3 because it forecasts a group of related series in one block and takes known-future covariates, which the reporting triangle laid out as ragged series needs.
+  - We ran the attention bias, delay, real-data and nowcast-input analyses with Chronos-2 only, so they may not carry over to Chronos-3 (Sensitivity analyses).
   - We did not compare with epinowcast directly, or, for the synthetic study, with the model that generated the data.
     However, the German case study includes the hub's epinowcast-based model [@Wolffram2023].
   - We ported the epinowcast model to PyRenew rather than using it directly.
@@ -787,21 +808,21 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
     The ACCIDDA-Chromantis hub submission is one such model, a negative binomial nowcast followed by neural networks trained on past Ebola outbreaks, and we compare with it only through its Ebola hub forecasts [@bdbv_accidda_chromantis; @bdbv_modeling_hub_2026].
   - No Ebola round is held out from model development, as we kept looking at the data while submitting.
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
-  - Only our submissions are real-time forecasts, and the fine-tuned model was first submitted on 5 December 2026 (Methods, *Case study 2*).
+  - Only our submissions are real-time forecasts, and the fine-tuned model was first submitted on 5 December 2026, as fine-tuned Chronos-2 until @placeholder (Methods, *Case study 2*).
     The final model's scores on every round are retrospective and benefit from hindsight.
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
     The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
   - The German test period is a temporal hold-out of the same hub, reporting system and wave as the development period.
     The German hub comparison is also retrospective, against the teams' real-time submissions.
 - **Strengths and limitations of the model and data.**
-  - Fine-tuning ran on one machine, so it needs no shared compute, and the synthetic data can be tuned to a setting.
+  - Fine-tuning Chronos-3 base runs on one 48 GB GPU, and its tiny and mini sizes on an 8 GB GPU, so it needs no shared compute, and the synthetic data can be tuned to a setting.
   - We could only fine-tune and forecast with blocks that fit in the memory of our available GPUs, which forced several approximations (Methods; Supporting Information, *Fitting in GPU memory*).
-    We fine-tuned on blocks of at most 364 steps of history but forecast with all available data, and did not test whether this affects Chronos-2's handling of longer histories, which matters most for long series such as the German daily data.
+    We fine-tuned on blocks of at most 364 steps of history but forecast with all available data, and did not test whether this affects Chronos-3's handling of longer histories, which matters most for long series such as the German daily data.
     Views of systems too large for one block inform each other only through aggregated totals (Methods, *Fine-tuning*).
     For the Ebola case study we combine two forecasts, so zones outside the active block are forecast with their own province only, not with the country or zones in other provinces.
   - We used one layout, daily counts and daily lagged series, with an aggregate row per place in both reporting-triangle models, and could also have included weekly lagged series in the block.
   - The BDBV hub imputes missing onset dates from reporting delays, which can over-smooth its data (Methods, Data) [@bdbv_modeling_hub_2026].
-    Smoothed release histories mismatch the epinowcast reporting structure our simulations assume, which may disadvantage the fine-tuned Chronos-2.
+    Smoothed release histories mismatch the epinowcast reporting structure our simulations assume, which may disadvantage the fine-tuned model.
   - Few real data sets have full release histories, which limits fine-tuning on real data.
   - We simulate and fine-tune on counts only.
     Other common nowcasting targets are proportions, such as influenza-like illness as a share of visits, variant or sequence proportions, and wastewater samples [@Bracher2026; @macarthur_collaborative_2026; @johnsonBayesianGenerative2026].
