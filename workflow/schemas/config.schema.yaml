@@ -78,6 +78,9 @@ $defs:
       by_source_every: {$ref: "#/$defs/positive"}
       eval: {enum: [local, offload]}
       series_bias: {type: boolean}
+      backend:
+        enum: [chronos2, chronos3-tiny, chronos3-mini, chronos3-small,
+               chronos3-base, chronos3-large]
       # Only some of the bias's kinds of pair (series_bias.PAIRS); unset,
       # all of them.
       bias_pairs:

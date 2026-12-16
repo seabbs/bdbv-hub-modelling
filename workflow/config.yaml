@@ -91,6 +91,10 @@ finetune:
   # Series a training step packs blocks up to; part of the recipe and
   # the settings hash.
   batch_size: 256
+  # The model fine-tuned: chronos2, or a Chronos-3 size,
+  # chronos3-<tiny|mini|small|base|large> (nowcastfoundation.backends.chronos3).
+  # Chronos-2 adds nothing to the settings hash.
+  backend: chronos2
   # Series above which a training step recomputes its group attention
   # layers in backward, and off CUDA its whole encoder blocks (on CUDA
   # the trainer's memory rule decides those). `auto`: the most series a
@@ -248,6 +252,13 @@ runs:
   # pins. One target cuts, trains, scores and stages it:
   # `task workflow:finetune-realdata` (rule finetune_realdata). Not in
   # `train_runs`.
+  # Chronos-3 fine-tuned with the recipe: base, the main model, on an
+  # A40 (48 GB); mini and tiny, the SI's smaller sizes, also on an 8 GB
+  # card (README "Hardware"). The offloaded evaluator scores Chronos-2
+  # adapters only, so each scores its validation loss in the trainer.
+  chronos3base: {backend: chronos3-base, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 base"}
+  chronos3mini: {backend: chronos3-mini, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 mini"}
+  chronos3tiny: {backend: chronos3-tiny, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 tiny"}
   realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
@@ -260,7 +271,9 @@ runs:
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs: [finetuned, nobiases, withinplace, parentchild, nodelays]
+train_runs:
+  [finetuned, nobiases, withinplace, parentchild, nodelays, chronos3base,
+   chronos3mini, chronos3tiny]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub

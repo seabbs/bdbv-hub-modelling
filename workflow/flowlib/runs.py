@@ -268,7 +268,8 @@ def trainer_options(run: Run) -> str:
     The series bias, its rate and its kinds of pair where a run names
     only some (`bias_pairs`), the loss horizon, the quiet-block floor, a
     layout other than ragged, the release layer, a training precision
-    other than fp32 and the real-data blocks.
+    other than fp32, the real-data blocks and a backend other than
+    Chronos-2.
     """
     f = run.ft
     bias = ""
@@ -295,6 +296,13 @@ def trainer_options(run: Run) -> str:
                 "--real-training",
                 real_training_blocks(run) if f["real_training"] else None,
             ),
+            backend_option(f),
         )
         if a
     )
+
+
+def backend_option(f: Mapping[str, Any]) -> str:
+    """Return a run's `--backend`, empty for Chronos-2, the default."""
+    backend = f.get("backend", "chronos2")
+    return "" if backend == "chronos2" else f"--backend {backend}"
