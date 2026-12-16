@@ -59,6 +59,7 @@ from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
 from nowcastfoundation.finetune import (
     blockstore,
     combinations,
+    shapes,
     simulations,
     speed,
     verify,
@@ -1102,8 +1103,10 @@ def train_step(
         ):
             with chronos2.training_autocast(str(device), precision):
                 loss = forward(model, batch, accepted, device, not keep).loss
-            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
-            loss = loss.float()
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss. A
+            # padded batch's mean loss is scaled back to its own series
+            # (`shapes.pad_batch`).
+            loss = loss.float() * batch.get("loss_scale", 1.0)
             scaled = loss * share
             if scaler is not None:
                 scaled = scaler.scale(scaled)
@@ -1749,12 +1752,15 @@ class ByLength:
         batch_size: int,
         mode: Any,
         bias: bool = False,
+        pad: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
 
         # With the series bias, each batch carries its rows' places and
-        # parents (`block_rows`).
+        # parents (`block_rows`). With `pad`, each batch is padded to a
+        # fixed shape (`shapes.pad_batch`).
         self.bias = bias
+        self.pad = pad
         self.batch_size = batch_size
         self.inputs = [tensors(b) for b in blocks]
         self.lengths = [b["prediction_length"] for b in blocks]
@@ -1783,7 +1789,8 @@ class ByLength:
         batch = self.data[length]._build_batch([self.local[i] for i in indices])
         if self.bias:
             batch["series_rows"] = block_rows([self.inputs[i] for i in indices])
-        return trim_context(batch)
+        batch = trim_context(batch)
+        return batch if self.pad is None else self.pad(batch)
 
     def indices(self) -> Any:
         """Yield every block's index once, in batches of one length.
@@ -2747,6 +2754,68 @@ def load_state(
     return state
 
 
+COMPILE_RECOMPILES: Final = 1024
+"""Programs `torch.compile` keeps for the step, one a padded shape and
+path (recomputed or not), before it stops compiling new ones."""
+
+
+def compile_step(model: Any, device: Any) -> Any:
+    """Return `model` compiled for training steps of padded batches.
+
+    Dynamic shapes, so each padded shape compiles quickly from the
+    first; the group attention's chunk is fixed at the device's size for
+    a step now (`group_attention.chunk_elements`), so a step's free memory
+    does not change what is compiled. The parameters are `model`'s.
+    """
+    import torch
+    import torch._dynamo
+
+    from nowcastfoundation import group_attention
+
+    for name in ("recompile_limit", "cache_size_limit"):
+        if hasattr(torch._dynamo.config, name):
+            setattr(torch._dynamo.config, name, COMPILE_RECOMPILES)
+    settings = group_attention.installed(model)
+    if settings is not None and settings.chunk is None:
+        group_attention.configure(
+            model,
+            chunk=group_attention.chunk_elements(device, settings, grad=True),
+        )
+    return torch.compile(model, dynamic=True)
+
+
+def fixed_shape(
+    buckets: tuple[int, ...],
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Return a batch's padding to its series bucket (`shapes.pad_batch`).
+
+    A batch above every bucket is padded in its context alone.
+    """
+
+    def pad(batch: dict[str, Any]) -> dict[str, Any]:
+        n = int(batch["context"].shape[0])
+        series = shapes.bucket(n, buckets) or n
+        return shapes.pad_batch(batch, series, shapes.WIDTH_STEP)
+
+    return pad
+
+
+def compile_settings(buckets: tuple[int, ...]) -> dict[str, Any]:
+    """Return the settings of a compiled step, none without one.
+
+    Compiled, a step draws other attention dropout masks than an
+    uncompiled one, so the settings and the hash record it.
+    """
+    if not buckets:
+        return {}
+    return {
+        "compiled_step": {
+            "series_buckets": list(buckets),
+            "width_step": shapes.WIDTH_STEP,
+        }
+    }
+
+
 RECIPE_FIX: Final = (
     "finetune.batch_size, and finetune.block_limit or BLOCK_LIMIT in "
     "config/local.env"
@@ -2932,6 +3001,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     # How the group attention runs (`group_attention.Settings`).
     attention_options(parser)
+    # Compile the training step, its batches padded to fixed shapes
+    # (`shapes.resolve_compile`): auto on CUDA alone. TRAIN_COMPILE in the
+    # environment overrides the workflow's `finetune.compile`.
+    parser.add_argument(
+        "--compile",
+        choices=shapes.COMPILE_CHOICES,
+        default=os.environ.get("TRAIN_COMPILE")
+        or ft.workflow_finetune("compile"),
+    )
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     parser.add_argument(
@@ -3349,6 +3427,22 @@ def _main(root: Path | None = None) -> None:
     lora = lora_config(args.series_bias)
     model = lora_model(pipeline.model, lora)
     model.train()
+    # The training step compiled, its batches padded to fixed shapes
+    # (`shapes`), where `--compile` asks.
+    buckets = (
+        shapes.series_buckets(
+            (ft.BLOCK_LIMIT or ft.MAX_SERIES) + args.batch_size
+        )
+        if shapes.resolve_compile(args.compile, str(device))
+        else ()
+    )
+    step_model = compile_step(model, device) if buckets else model
+    if buckets:
+        log(
+            f"training step compiled, batches padded to {len(buckets)} "
+            f"series counts up to {buckets[-1]} and context in "
+            f"{shapes.WIDTH_STEP} steps"
+        )
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
     accepted = inspect.signature(Chronos2Model.forward).parameters
@@ -3416,6 +3510,7 @@ def _main(root: Path | None = None) -> None:
         ),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
+        **compile_settings(buckets),
         "seed": args.seed,
         "note": args.note,
     }
@@ -3428,6 +3523,7 @@ def _main(root: Path | None = None) -> None:
         "bias_lr": args.bias_lr,
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
+        "compiled_step": bool(buckets),
     }
     check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.
@@ -3545,7 +3641,7 @@ def _main(root: Path | None = None) -> None:
     def backward(part: list[int], share: float) -> float:
         """Accumulate the gradients of part of the open chunk's batch."""
         step = batch_backward(
-            data, model, accepted, device, rule, precision, scaler
+            data, step_model, accepted, device, rule, precision, scaler
         )
         return step(part, share)
 
@@ -3715,6 +3811,7 @@ def _main(root: Path | None = None) -> None:
             args.batch_size,
             DatasetMode.TRAIN,
             args.series_bias,
+            fixed_shape(buckets) if buckets else None,
         )
         settle_heap()
         log(

@@ -119,7 +119,564 @@ finetune:
   attention: auto
   attention_chunk: null
   attention_margin: 0.1
+# Settings of the top-level workflow (workflow/Snakefile) that are the
+# same on every machine. Machine settings (paths, host name, memory caps)
+# are in config/local.env (see config/local.env.example), never here.
+# Override any of these with `--config key=value`.
+
+# Simulation rounds to make or read, as round numbers. Unset (null),
+# every round of the grid: its validation, training and test rounds
+# (`grid_rounds`).
+rounds: null
+
+# Endpoint outputs (nowcastutils.endpoints): checkpoints, the paper's
+# stored input sets and a locally made fit store. No step uploads them: each writes under `local_root`, in
+# `<local_root>/<release tag>/`, and the `task workflow:release-*`
+# commands upload on purpose. Readers take them from `source`: `local`
+# (the local root only), `release` (the releases only) or
+# `local-then-release`. BDBV_OUTPUT_SOURCE and BDBV_LOCAL_ROOT in the
+# environment override these.
+endpoints:
+  source: local-then-release
+  local_root: output/endpoints
+
+# The grid's rounds, validation and test rounds and training sources: a
+# run takes these unless `finetune` sets them. The trainer monitors the
+# validation round; the test round is fresh seeds, never trained on or
+# monitored, and scored only for the final model. A round's number sets
+# its seeds and its release `sims-r<N>`, so a round is never simulated
+# twice (flowlib.grids): the grid validates on round 57, trains on 58 to
+# 61 and 63 to 68 and tests on 62.
+grid_rounds:
+  # Ten rounds of 800 for 8,000 simulations, not the test round (62).
+  rounds: [58, 59, 60, 61, 63, 64, 65, 66, 67, 68]
+  validation_round: 57
+  test_round: 62
+  topup_round: null
+  sources: [daily, weekly, 3day, daily+weekly, daily+rolling7, daily+3day,
+    daily+rolling3]
+
+# Rounds of earlier versions of the grid, first to last: their seeds and
+# sims-r<N> releases are never reused (flowlib.grids). When the grid
+# changes, its rounds join these and it takes new ones.
+retired_rounds: {first: 9, last: 56}
+
+simulate:
+  # The grid the simulator runs: its factors, sampling distributions,
+  # shares, floors and sim QC thresholds (nowcastfoundation.simulator
+  # reads it).
+  grid_file: packages/nowcastfoundation/config/finetune/grid.yaml
+  # Round r is `batches` batches from seed `seed_base` + 100 r, each
+  # `batch` outbreaks with exactly `draws` observation draws, each drawn
+  # independently from the grid: 40 of 20, 800 simulations. A simulation
+  # failing the sim QC is drawn again in its batch, so a round stays 800.
+  seed_base: 30000
+  batches: 40
+  batch: 20
+  draws: 1
+  # GitHub repository of the `sims-r<N>` releases.
+  repo: seabbs/bdbv-hub-modelling
+
+finetune:
+  # The continuous run, one training
+  # segment per prefix (`--until`), in <RUN>/train/n<N>/. Every
+  # fine-tuned setting trains on the same 8,000 simulations, its grid's
+  # ten training rounds, so they compare fairly, with checkpoints
+  # doubling from 100 to 3,200, then every 1,600. Each run's learning
+  # rate falls to zero over all 8,000 from the first step (`outbreaks`).
+  prefixes: [100, 200, 400, 800, 1600, 3200, 4800, 6400, 8000]
+  outbreaks: 8000
+  # Training seeds: the rounds' batches in seed order, or a fixed list
+  # from `seed_file` (one seed a line, in order). The validation round is
+  # one whole grid block, and the grid's training rounds the blocks
+  # trained on. The trainer monitors the first `holdout` simulations of
+  # the validation round; the scoring workflow scores it whole. Unset
+  # (null), the rounds, validation round and sources are `grid_rounds`.
+  rounds: null
+  seed_file: null
+  validation_round: null
+  holdout: 80
+  # Where the batches come from: `local` (this machine's rounds),
+  # `remote` (the rounds host's, REMOTE in config/local.env) or `release`
+  # (the sims-r<N> releases); SIMS_FROM in config/local.env sets it.
+  sims_from: local
+  # Chronos-2's recipe: one draw of each simulation cut at `cuts`
+  # cut-offs, the learning rate falling linearly to zero over the
+  # `outbreaks` simulations, and the series bias at its own rate `bias_lr`.
+  draws: 1
+  cuts: 48
+  subset_seed: 1
+  # Peak learning rates at a batch of 256 series (finetune.chronos.
+  # REFERENCE_BATCH); a larger batch trains at these times the square
+  # root of its ratio to 256 (finetune.chronos.scaled_rate). The realised
+  # rates are in each checkpoint's settings and hash.
+  learning_rate: 1.0e-5
+  bias_lr: 1.0e-3
+  # Series a training step packs blocks up to. auto is the most a step
+  # holds on the training GPU with nothing recomputed, in multiples of
+  # 256 and at least 256 (finetune.chronos.auto_batch_size): 256 on an
+  # 8 GB card, 2,048 on a 48 GB one. A number fixes it. Runs on cards of
+  # different memory so train different recipes: the realised batch is
+  # in each checkpoint's settings and hash, and a run resumes only with
+  # the batch, rates, block limit and precision its state was saved with.
+  batch_size: auto
+  # Series above which a training step recomputes its group attention
+  # layers in backward, and off CUDA its whole encoder blocks (on CUDA
+  # the trainer's memory rule decides those). `auto`: the most series a
+  # step with nothing recomputed fits on the training GPU
+  # (nowcastfoundation.memory.held_capacity), so a step recomputes only
+  # when it would not fit. Memory and speed only: the steps and the hash
+  # stay. A number fixes it (CHECKPOINT_ABOVE in config/local.env, or
+  # --config finetune.checkpoint_above=N).
+  checkpoint_above: auto
+  # How the group attention runs (nowcastfoundation.group_attention):
+  # `auto` picks FlexAttention where the device compiles it and attention
+  # dropout is off, else chunked scaled dot-product attention (`sdpa`);
+  # `flex` or `sdpa` force one. `attention_chunk` is an sdpa chunk's mask
+  # elements (null: sized from the free GPU memory) and `attention_margin`
+  # the share of GPU memory a chunk leaves unused. GROUP_ATTENTION,
+  # GROUP_ATTENTION_CHUNK and GROUP_ATTENTION_MARGIN override them.
+  # Memory and speed only: the steps and the hash stay.
+  attention: auto
+  attention_chunk: null
+  attention_margin: 0.1
+  # Compile the training step (finetune.shapes): auto on a CUDA GPU
+  # alone, on or off. Compiled, each batch is padded to one of a few
+  # series counts and its context to a multiple of 128 steps, the padding
+  # masked and out of the loss, and the step draws other attention
+  # dropout masks, so the settings and the hash record it. TRAIN_COMPILE
+  # in the environment overrides it.
+  compile: "off"
   # Training precision: fp32, fp16 or bf16 autocast (LoRA and bias
+  # weights and the loss kept fp32), or auto, the device's mixed
+  # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
+  # it) and fp32 elsewhere. Mixed precision enters the settings hash;
+  # fp32 leaves it as before. On the RTX 2070, 300 steps of fp16 ran at
+  # 60 steps a minute against fp32's 45, with validation loss 0.0003 from
+  # fp32's on the same seed, against 0.0027 between two fp32 seeds,
+  # so auto is the default. The resolved precision is recorded in each
+  # checkpoint's settings.
+  precision: auto
+  # Most series in a training or validation block. auto is the most the
+  # training GPU fits with every block recomputed, from its memory less
+  # a margin, at up to block_limit_cap (finetune.chronos.
+  # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
+  # config/local.env overrides it on one machine). A whole system over it
+  # is cut into views that each fit (finetune.chronos.system_views). The
+  # resolved limit and precision are recorded in each checkpoint's
+  # settings and hash, forecasts with a checkpoint use its limit, and
+  # every run of the chain must share them (flowlib.chain).
+  block_limit: auto
+  block_limit_cap: 6000
+  # Share of whole systems over the block limit cut as forecasts cut a
+  # system with active zones: one joint block of the country, every
+  # region or place and the leaves with the most cases in the 28 days to
+  # the cut-off, then each region or place with its leaves
+  # (finetune.chronos.active_views). The rest are cut by system_views.
+  active_view_share: 0.4
+  # Share of whole blocks of systems with a tier between the country and
+  # the leaves, within the limit, laid out as the Ebola forecast lays them
+  # out: the joint block of the country, every region or place and the
+  # leaves active by the forecasts' rule (finetune.toml active_zone_*),
+  # then each region or place with all its leaves
+  # (finetune.chronos.active_split).
+  active_view_share_fit: 0.05
+  sources: null
+  univariate_share: 0.2
+  # Days after the cut-off a training block's horizon, and so the loss,
+  # runs to (null: the whole horizon, AHEAD_WEEKS past the cut-off's
+  # week). Checkpoint scoring covers every horizon.
+  loss_horizon_days: null
+  # Cases a block needs reported across its places in the 28 days up to
+  # its cut-off, from what is known at the cut-off, to be trained on
+  # (null: keep every block).
+  quiet_min_cases: 10
+  chunk: 100
+  # Processes cutting blocks beside the trainer. The trainer claims them
+  # and itself as cores, so jobs beside it fit in what is left. Speed
+  # only: the steps and the hash stay.
+  cut_workers: 3
+  # Steps between the trainer's validation-loss evaluations: the monitor on the
+  # first 100 validation blocks, and by source (100 blocks a source) on a
+  # multiple of it. They only score: the steps trained are the same.
+  eval_every: 200
+  by_source_every: 200
+  # Where the trainer's validation-loss evaluation runs: `local` (in the
+  # trainer) or `offload` (the trainer saves adapter snapshots and the `evaluate`
+  # rules score them after each segment, on whichever machine
+  # WORKER_GROUPS gives `evaluate`; rules/evaluate.smk). Training is the
+  # same either way.
+  eval: offload
+  series_bias: true
+  # The training blocks' layout: ragged (each place's counts to the last
+  # complete step and its lag series) or complete (the same blocks
+  # without their lag series, so the context ends at the last complete
+  # step). Ragged adds nothing to the settings hash.
+  layout: ragged
+  # The release layer's file (null: none): late release starts, blocks
+  # with no lag series, lag count jitter and the release cadences, drawn
+  # per block at fine-tune time from the simulations already made
+  # (packages/nowcastfoundation/config/finetune/release-layer.yaml). Part
+  # of the recipe, so every run trains with it.
+  release_layer: packages/nowcastfoundation/config/finetune/release-layer.yaml
+  # Real-data blocks mixed into the training stream, spread over its
+  # chunks (null: none). `germany`: the German triangle's reports before
+  # the first scored German date (packages/nowcastgermany/config/germany.toml),
+  # so no scored
+  # target is trained on (rule real_training_blocks). Unset adds nothing
+  # to the settings hash.
+  real_training: null
+  # What a run trains on: `simulations` (the rounds, as above) or `real`
+  # (real data alone: the German development half and the public BDBV
+  # releases, packages/nowcastfoundation/config/finetune.toml
+  # `[realdata_germany]` and `[realdata_bdbv]`). A real run cuts its
+  # blocks (rules/realdata.smk): each slice's forecast task laid out as
+  # the fine-tuned model forecasts it, at the data rule's lag count. It
+  # trains with `finetune-real` (nowcastfoundation.finetune.realdata)
+  # with this recipe (series bias, learning rates, batch size, block
+  # limit) in passes over every block, as many as give `target_steps`,
+  # at most `max_passes`, the learning rate falling to zero over them.
+  # Its prefixes are thousandths of the whole training, each saved as a
+  # checkpoint n<N>.
+  data: simulations
+  # Part of the settings hash: changing it changes every checkpoint's hash.
+  note: 8,000 simulations, 48 cuts
+  # The checkpoint checked against zero-shot on the validation simulations.
+  check_at: 800
+
+# The fine-tuning runs, by name: each takes `finetune` with its entry's
+# keys on top (rounds, seed_file, prefixes, outbreaks, cuts, the recipe),
+# and keeps its files in <ROOT>/runs/<name>/ (flowlib.runs). Every run
+# takes the same rules through the {run} wildcard.
+runs:
+  # The fine-tuned model.
+  finetuned: {}
+  # The attention bias ablations (the paper's attention bias setups,
+  # paper/workflow/config.yaml `comparisons`). The biases fall in two
+  # families: within a place (delays: a place's daily count and lag rows,
+  # either way round; agg_of: its aggregate row reading them) and between
+  # places (up, down). Each ablation drops all biases or one family.
+  # No biases.
+  nobiases: {series_bias: false}
+  # The within-place biases alone (no up, down).
+  withinplace: {bias_pairs: [delays, agg_of]}
+  # The parent and child biases alone (no delays, agg_of).
+  parentchild: {bias_pairs: [up, down]}
+  # The recipe on complete counts, without delay information. It has no
+  # lag rows, so its delays bias has no pairs and it learns agg_of, up
+  # and down.
+  nodelays: {layout: complete}
+  # Chronos-2 fine-tuned on real data alone (`foundation_real`, the SI's
+  # "Fine-tuning on real data"): the recipe, layout and attention biases
+  # on the German development half and the BDBV releases. It trains in
+  # passes to the fine-tuned model's steps: those of the final checkpoint
+  # of the run `steps_from` names, an input of each checkpoint, so it
+  # trains after that run (`target_steps`, 82,040, an earlier fine-tuned
+  # run's final steps, only while that checkpoint is missing), at most 20
+  # passes, with checkpoints at 1/8, 1/4, 1/2 and all of them. It reports
+  # the one with the lowest loss on its validation dates, the last
+  # German nowcast dates (finetune.toml `validation_dates`, earlier
+  # dates' targets on their days masked; select_checkpoint), staged locally
+  # as checkpoint-<hash>, and
+  # released by hand as checkpoint-realdata
+  # (`task workflow:release-checkpoint RUN=realdata`),
+  # which `realdata` in packages/nowcastfoundation/config/finetune.toml
+  # pins. One target cuts, trains, scores and stages it:
+  # `task workflow:finetune-realdata` (rule finetune_realdata). Not in
+  # `train_runs`.
+  realdata:
+    data: real
+    prefixes: [125, 250, 500, 1000]
+    steps_from: finetuned
+    target_steps: 82040
+    max_passes: 20
+    eval: local
+    note: real data alone, German development half and BDBV releases
+
+# The runs `finetune` trains, scores and reports on (null: every run in
+# `runs`), each on a GPU of its own when there are enough, else in this
+# order. A run's saved segments are not trained again.
+train_runs: [finetuned, nobiases, withinplace, parentchild, nodelays]
+
+# The device and CPU threads of every forecasting job: checkpoint scoring
+# (the German units), validation-loss evaluation, backtests (German, Ebola), hub
+# forecasts and the paper's runs (flowlib.forecast). A machine overrides
+# them with FORECAST_DEVICE and FORECAST_THREADS in config/local.env.
+# With device cuda a job takes a whole GPU (the `gpu` resource), so it
+# waits for a free one: jobs never share a GPU.
+forecast:
+  device: cpu
+  threads: 2
+  # Most series in one forecast block: none, every block whole (as
+  # memory allows), whatever finetune.block_limit, which applies to
+  # training only. A number cuts a block over it into training's views.
+  # CHRONOS_BLOCK_LIMIT overrides it.
+  block_limit: none
+
+score:
+  # Checkpoints to score, as labels (`<hash>`, `slots-<hash>`); null takes
+  # every checkpoint staged under the local root (`checkpoint-<spec>`) and
+  # the one the main run's release (`checkpoint-<run>`) holds, from
+  # `published_from` (rule release_list). Only checkpoints of the current
+  # runs, staged or released after this time, are scored. Earlier
+  # checkpoints' cached rows stay in the tables.
+  labels: null
+  published_from: "2026-11-28T00:00:00Z"
+  # Checkpoints left out, by label.
+  skip: []
+  # Labels scored beside every checkpoint: randomwalknowcast and zero-shot
+  # Chronos-2.
+  reference: [reference]
+  # The evidence tables the scores merge into, kept rows of other rules.
+  evidence: evidence/checkpoint-scores.csv
+  checkpoints: evidence/checkpoints.csv
+  # The only branch `land` commits and pushes the tables on.
+  branch: checkpoint-scoring
+  # Worker processes each shard of a German unit splits its dates over,
+  # one thread each: the shard's rule's threads (SCORE_WORKERS in the
+  # local config overrides it). The scheduler starts shards only on free
+  # cores, so more shards at once never take the validation-loss evaluation's.
+  workers: 1
+  # The jobs each German unit's dates are forecast in, then joined by the
+  # unit itself, which finds them done (GERMANY_SHARDS overrides it).
+  germany_shards: 8
+  # The jobs each validation-loss pass (step 0, a checkpoint) is scored in, each
+  # on a forecasting job's threads (`forecast.threads`), then joined
+  # (EVAL_SHARDS in the local config overrides it).
+  eval_shards: 8
+  # The German units' device: cpu, cuda or mps, or null for the
+  # checkpoint scoring device (compute.scoring_forecast), a whole GPU
+  # once no run trains on it. On the CPU, so the GPU is left to training
+  # and the validation-loss evaluation: an 8 GB GPU runs out of memory on a
+  # unit and is slower than two CPU workers.
+  device: cpu
+  # Each checkpoint's WIS on the first `outbreaks` simulations of its
+  # run's validation round, as the paper scores its studies, at
+  # `samples` draws per forecast (rules validation_synthetic,
+  # validation_scores): for reporting and the checkpoint curves, not to
+  # choose the reported checkpoint. Each checkpoint's forecasts, and
+  # zero-shot's once for every run on the same simulations, are made in
+  # `shards` jobs of a share of the outbreaks each, on a forecasting
+  # job's threads, then joined (VALIDATION_SHARDS in the local config
+  # overrides it).
+  validation:
+    outbreaks: 80
+    samples: 100
+    shards: 8
+
+hub_rounds:
+  # The hub rounds report (rules/report.smk): our last this many submitted
+  # rounds against every hub team.
+  rounds: 4
+  # Our models as the fit store holds them for each round, with their
+  # zone runs (`fit-store load --models`), beside what we submitted.
+  models: [randomwalknowcast]
+
+ft_check:
+  # The BDBV foundation-model check (rules/report.smk, bdbvhub.ftcheck):
+  # every hub release forecast by each model, scored together with
+  # pairwise relative skill scaled to `reference`. `models` are made once
+  # per code change and reused; `finetuned` reruns alone for each
+  # checkpoint, `checkpoint`, or
+  # packages/nowcastfoundation/config/finetune.toml's when empty. A
+  # checkpoint is its spec, `slots-<hash>` for one with the series bias,
+  # for example slots-08f3982239a3.
+  reference: randomwalknowcast
+  models: [randomwalknowcast, foundation_zeroshot]
+  finetuned: foundation
+  checkpoint: ""
+  # The jobs each model's forecasts of the releases are made in, by
+  # release, then joined by the forecast itself, which reuses them.
+  shards: 6
+
+ebola_dev:
+  # The Ebola hub rounds (workflow/README.md, rules/ebola.smk):
+  # the reference models, the one the skills are scaled to, and the
+  # dashboard's unit folder (its `ebola` dataset reads the same one).
+  unit: &ebola_unit ebola-hub
+  reference: randomwalknowcast
+  models:
+    [randomwalknowcast, foundation_zeroshot, foundation_zeroshot_complete]
+  # The jobs each model's forecasts of the development releases are made
+  # in, by release, then joined by the forecast itself, which reuses them.
+  shards: 6
+
+
+dashboard:
+  # The fine-tuning and simulations dashboard (task workflow:dashboard;
+  # workflow/flowlib/dashboard).
+  # serve: true serves it with a run whose targets include finetune,
+  # simulate or push (flowlib.dashboard.serve), on
+  # DASHBOARD_HOST:DASHBOARD_PORT, showing the runs it trains and their
+  # simulations (/sims/), for as long as the coordinator (or that
+  # Snakemake run) lives.
+  serve: true
+  # It shows the workflow's runs (`runs` above), each in <ROOT>/runs/<run>,
+  # or those --run NAME picks; the first (the newest to train) is the one
+  # the status follows.
+  # The paper's live run (paper/workflow/config.yaml `live_run`) is shown
+  # as "Fine-tuned (reporting triangle)" whichever run trained last; each
+  # other run is named here: its paper model's display name
+  # (`paper_model`, default the fine-tuned model) then ", <variant>".
+  # A run not named here is "<model> - <its grid> grid".
+  run_names:
+    nobiases: {variant: no attention biases}
+    withinplace: {variant: within place only}
+    parentchild: {variant: parent and child only}
+    nodelays: {paper_model: foundation_complete}
+    realdata: {paper_model: foundation_real}
+  # Reference series, matched on rows by model and checkpoint; --ref adds
+  # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
+  # [,role=..]). Role: baseline (scores are relative to it), start (each
+  # run's curve starts from it, dashed) or other (dotted, the default).
+  references:
+    # Each takes its paper model's display name and colour
+    # (nowcasteval.labels: MODEL_LABELS, MODEL_STYLES).
+    - key: zero
+      paper_model: foundation_zeroshot
+      model: "^foundation_zeroshot$"
+      checkpoint: zero-shot
+      role: start
+    - key: complete
+      paper_model: foundation_zeroshot_complete
+      model: "^foundation_zeroshot_complete$"
+      checkpoint: zero-shot
+    # Zero-shot on baselinenowcast's point nowcast, off until picked; each
+    # checkpoint's variants are series of their own beside it
+    # (flowlib.dashboard.nowcasts.variant_id).
+    - key: zero_baselinenowcast
+      paper_model: foundation_zeroshot_baselinenowcast
+      model: "^foundation_zeroshot_baselinenowcast$"
+      checkpoint: zero-shot
+    - key: rw
+      paper_model: randomwalknowcast
+      # The 7-day sum ending each date.
+      model: "^randomwalknowcast$"
+      role: baseline
+  # Score studies in selector order with their labels, the order of their
+  # levels, and the target, score, source and level shown first.
+  studies:
+    germany: Germany
+    ebola: Ebola (development rounds)
+    # The tables' `held_out` rows: each release's validation loss on the
+    # validation round's blocks, never the test round.
+    held_out: validation loss
+  levels: [national, states, age, provinces]
+  score_defaults: {target: 7day, metric: wis, source: daily, level: national}
+  # Checkpoints no panel shows.
+  exclude: {hashes: []}
+  # The checkpoint scores' rule shown.
+  rule: own-quantile-wis_crps-1000-common
+  # Not shown: the German held-out half and the grid's test round, which
+  # are held out of model development. Every Ebola hub round is shown
+  # beside Germany.
+  # Datasets and score studies by key; mailbox lines matching `mail`.
+  held_out:
+    datasets: []
+    studies: []
+    mail: ""
+    # A dataset's held-out half, from its German config's split date: no
+    # nowcast date on or after it is read (flowlib.dashboard.context).
+    # The grid's test round (`grid_rounds.test_round`) is never listed
+    # with the simulations.
+    from: {germany: packages/nowcastgermany/config/germany.toml}
+  # Mailbox lines shown (a regular expression).
+  mail_filter: "slots|ckpt-scores|fm-finetune|sim round|workflow:"
+  # How often the server rebuilds the nowcast panels' data (s).
+  refresh_every: 300
+  # The nowcast panels' datasets, in selector order. Rows carry quantile,
+  # value and truth, from the per-checkpoint forecast folders in
+  # SCORE_CACHE/<unit>. sources: the model inputs shown (daily, weekly),
+  # or all.
+  # target: a line under the panels saying what every model forecasts,
+  # a string or one per target (7day, daily).
+  # truth: the truth line's caption.
+  datasets:
+    - key: germany
+      label: Germany (development half)
+      # The scoring units' cache folder (evaluation.checkpoint.GERMANY_UNIT),
+      # in SCORE_CACHE and in each run's own <run>/scores.
+      unit: germany-days
+      metric: WIS
+      truth: >-
+        black, each day's value as reported 40 days after it (the truth
+        scored); over time, the latest release
+      # Germany is daily only (packages/nowcastgermany/config/germany.toml): its
+      # models take the
+      # daily releases and forecast the hub's 7-day rolling sums.
+      sources: [daily]
+      # The horizon control. days: every model is drawn and scored over
+      # the German config's horizons (the nowcast to forecast_days ahead),
+      # so no model shows a different span. ranges: the control's choices,
+      # [first, last] day from the nowcast date (null: the end of days),
+      # applied to the bands, the scores and the WIS by horizon.
+      horizons:
+        days: packages/nowcastgermany/config/germany.toml
+        ranges:
+          all: [null, null]
+          nowcast: [null, 0]
+          forecast: [1, null]
+          week 1 ahead: [1, 7]
+          weeks 2-4 ahead: [8, null]
+        default: all
+      target:
+        7day: >-
+          the hub's 7-day rolling sums of hospitalisations by date of
+          report to the health office
+        daily: >-
+          each day's hospitalisations by date of report to the health
+          office, the daily counts the 7-day sums add up
+      groups:
+        - {name: national, match: "^DE$"}
+        - {name: states, match: "^DE-"}
+        - {name: ages, match: "^(\\d\\d-\\d\\d|80\\+)$"}
+    - key: ebola
+      label: Ebola (development rounds)
+      unit: *ebola_unit
+      metric: WIS
+      truth: >-
+        black, each week's count in the first release at least 42 days
+        after it ends (the truth scored); weeks no release has reached
+        yet have none
+      # Every model reads the hub's daily releases.
+      sources: [daily]
+      # Days from each release: the hub's weeks -4 to +3 from its round,
+      # which is 4 to 10 days after the release.
+      horizons:
+        days: [-28, 35]
+        ranges:
+          all: [null, null]
+          nowcast: [null, 0]
+          forecast: [1, null]
+        default: all
+      target:
+        weekly: >-
+          the hub's weekly confirmed cases, the 'wk inc confirmed cases'
+          target, by week ending Saturday
+      groups:
+        - {name: national, match: "^CD$"}
+        - {name: provinces, match: "^CD-"}
+
+rt_check:
+  # The Rt sense check of a stored renewal fit (rule rt_check,
+  # bdbvhub.reporting.rtcheck): the fit-store checkout to read, the tidy
+  # hub data with its BVDOutbreakSize cache, and where pages go, as
+  # <out_dir>/<model>-<origin>.html.
+  store: output/fit-store
+  data: data
+  out_dir: results/rt-check
+
+huggingface:
+  # `publish_hf` (rules/publish.smk): the Hub repository is
+  # [huggingface] repo in packages/nowcastfoundation/config/finetune.toml.
+  # `dry_run` writes the
+  # repository folder without uploading; it is also a dry run while the
+  # repository is empty. `scores` is a CSV of the checkpoint's scores
+  # relative to reference models for the model card
+  # (nowcastfoundation.modelcard.SCORE_COLUMNS); empty leaves them out.
+  dry_run: true
+  scores: ""
+ (LoRA and bias
   # weights and the loss kept fp32), or auto, the device's mixed
   # precision on a CUDA GPU (fp16 below compute capability 8, bf16 from
   # it) and fp32 elsewhere. Mixed precision enters the settings hash;
