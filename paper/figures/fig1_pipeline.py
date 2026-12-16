@@ -879,10 +879,11 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
     """Draw Chronos-3's layers, marking those with adapters; return bottom.
 
     Each of the 24 encoder layers of the base size has time attention,
-    group attention and a feed-forward block (`Chronos3EncoderBlock`). LoRA adapts the
-    query, key, value and output weights of both attentions and the
-    output layer (`finetune.stream.LORA_TARGETS`); the attention biases
-    (C) sit in group attention and train beside the adapters.
+    group attention and a feed-forward block (`Chronos3EncoderBlock`).
+    LoRA adapts the query, key, value and output weights of both
+    attentions and the output layer (`finetune.stream.LORA_TARGETS`);
+    the attention biases (C) sit in group attention and train beside the
+    adapters.
     """
     h, gap, tab = 10.5, 2.5, 7.0
     names = (
