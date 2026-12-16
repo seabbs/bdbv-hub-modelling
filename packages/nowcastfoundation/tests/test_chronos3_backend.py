@@ -238,3 +238,21 @@ def test_chronos2_forecasts_as_it_did(tmp_path, monkeypatch):
         "foundation_zeroshot_complete",
     }
     assert before <= {s.name for s in list_models()}
+
+
+@pytest.mark.parametrize(
+    ("settings", "upsampling"),
+    [({"context_upsampling": False}, False), ({}, True)],
+)
+def test_a_checkpoint_forecasts_with_the_upsampling_it_trained_with(
+    tmp_path, settings, upsampling
+):
+    (tmp_path / "settings.json").write_text(
+        json.dumps({"backend": "chronos3-base", **settings})
+    )
+    adapter = tmp_path / "finetuned-ckpt"
+    adapter.mkdir()
+    weights = b3.weights_of("chronos3-base", str(adapter))
+    assert weights.options.context_upsampling is upsampling
+    # Zero-shot keeps upstream's default.
+    assert b3.Chronos3Weights("base").options.context_upsampling

@@ -38,7 +38,13 @@ def test_a_chronos3_run_records_its_backend_and_revision():
     assert fs.backend_settings("chronos3-base") == {
         "backend": "chronos3-base",
         "chronos_revision": b3.REVISIONS["base"],
+        "context_upsampling": False,
     }
+    assert fs.backend_settings("chronos3-base", upsampling=True)[
+        "context_upsampling"
+    ]
+    with pytest.raises(ValueError, match="Chronos-3"):
+        fs.backend_settings("chronos2", upsampling=True)
 
 
 def test_the_parser_takes_a_backend():

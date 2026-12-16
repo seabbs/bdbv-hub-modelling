@@ -46,3 +46,12 @@ def test_chronos3_base_scales_by_place_only_as_an_option():
     opts = runs.trainer_options(run)
     assert "--backend chronos3-base" in opts
     assert "--scale place" in opts
+
+
+def test_a_run_may_forecast_through_upsampling():
+    _, found = _found()
+    run = found["chronos3base"]
+    assert not run.ft.get("context_upsampling", False)
+    assert "--context-upsampling" not in runs.trainer_options(run)
+    up = runs.Run(run.name, {**run.ft, "context_upsampling": True}, run.root)
+    assert "--context-upsampling" in runs.trainer_options(up)
