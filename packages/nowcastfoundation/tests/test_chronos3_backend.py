@@ -13,17 +13,43 @@ from nowcastfoundation.backends import chronos3 as b3  # noqa: E402
 from nowcastfoundation.backends.chronos2 import _predict  # noqa: E402
 
 
-def test_the_options_are_chosen_for_our_blocks():
-    options = b3.InferenceOptions()
-    assert options.kwargs() == {
-        "cross_learning": False,
-        "symmetric_averaging": False,
-        "context_upsampling": False,
-        "trend_differencing": False,
-        "clip_nonnegative": True,
-        "snap_integers": False,
-        "nan_context_fallback": None,
+def test_the_options_are_upstream_s_but_for_the_groups():
+    """Upstream's defaults, but each block of a pass is its own group."""
+    import inspect
+
+    from chronos import Chronos3Pipeline
+
+    upstream = {
+        name: p.default
+        for name, p in inspect.signature(
+            Chronos3Pipeline.predict
+        ).parameters.items()
+        if name in b3.InferenceOptions.__dataclass_fields__
     }
+    options = b3.InferenceOptions().kwargs()
+    assert set(options) == set(upstream)
+    assert {k for k in options if options[k] != upstream[k]} == {
+        "cross_learning"
+    }
+    assert options["cross_learning"] is False
+
+
+def test_the_pipeline_forecasts_at_upstream_s_precision(monkeypatch):
+    """Our autocast around `_predict` does not reach Chronos-3's pass."""
+    from chronos import Chronos3Pipeline
+
+    seen = {}
+
+    def predict(self, inputs, **kwargs):  # noqa: ARG001
+        seen["autocast"] = torch.is_autocast_enabled("cpu")
+        return [torch.zeros(1, len(self.quantiles), 4)]
+
+    monkeypatch.setattr(Chronos3Pipeline, "predict", predict)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        _pipeline().predict_quantiles(
+            [np.ones(32)], prediction_length=4, quantile_levels=[0.5]
+        )
+    assert seen["autocast"] is False
 
 
 def test_weights_take_their_sizes_pinned_revision():
@@ -39,7 +65,7 @@ def test_weights_take_their_sizes_pinned_revision():
 def test_other_options_are_other_weights():
     a = b3.Chronos3Weights("small")
     b = b3.Chronos3Weights(
-        "small", options=b3.InferenceOptions(snap_integers=True)
+        "small", options=b3.InferenceOptions(snap_integers=False)
     )
     assert a != b
     assert repr(a) != repr(b)
@@ -66,14 +92,14 @@ def test_the_pipeline_predicts_with_its_options(monkeypatch):
         [np.ones(32)], prediction_length=4, quantile_levels=[0.5]
     )
     assert seen["cross_learning"] is False
-    assert seen["snap_integers"] is False
+    assert seen["snap_integers"] is True
     pipeline.predict_quantiles(
         [np.ones(32)],
         prediction_length=4,
         quantile_levels=[0.5],
-        snap_integers=True,
+        snap_integers=False,
     )
-    assert seen["snap_integers"] is True
+    assert seen["snap_integers"] is False
 
 
 def test_groups_in_one_pass_forecast_as_each_alone(monkeypatch):
