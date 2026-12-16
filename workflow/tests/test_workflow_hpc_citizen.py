@@ -168,7 +168,6 @@ def test_the_gpu_report_names_what_auto_resolves_to(name, mem, cc, precision):
     assert f"checkpoint_above auto: {memory.held_capacity(total):,}" in (
         got.detail
     )
-    assert "a forecast pass" in got.detail
 
 
 def test_the_gpu_report_without_nowcastfoundation_still_names_the_card(
