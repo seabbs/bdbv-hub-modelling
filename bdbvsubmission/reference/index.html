@@ -16850,7 +16850,8 @@ key, else the model's newest stored fit (<code>run.json</code> <code>store</code
 <code>fit-store unpack</code>), which the line says. A fit made in the
 run (<code>candidate.sh</code> with <code>FIT_SOURCE=fit</code>, a local run) says so.
 A random walk fits nothing, but its stored forecast is read the same
-way, and the line names it a forecast.</p>
+way, and the line names it a forecast. So is the fine-tuned model's
+(<code>direct</code>), which has no line when it forecast in the run.</p>
 
 
             <details class="mkdocstrings-source">
@@ -16890,7 +16891,9 @@ way, and the line names it a forecast.</p>
 <span class="normal">335</span>
 <span class="normal">336</span>
 <span class="normal">337</span>
-<span class="normal">338</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">338</span>
+<span class="normal">339</span>
+<span class="normal">340</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Where the submitted model's fit came from, or "" for no fit.</span>
 
 <span class="sd">    A fitted candidate reads the fit store's fit of the current code's</span>
@@ -16898,12 +16901,14 @@ way, and the line names it a forecast.</p>
 <span class="sd">    `fit-store unpack`), which the line says. A fit made in the</span>
 <span class="sd">    run (`candidate.sh` with `FIT_SOURCE=fit`, a local run) says so.</span>
 <span class="sd">    A random walk fits nothing, but its stored forecast is read the same</span>
-<span class="sd">    way, and the line names it a forecast.</span>
+<span class="sd">    way, and the line names it a forecast. So is the fine-tuned model's</span>
+<span class="sd">    (`direct`), which has no line when it forecast in the run.</span>
 <span class="sd">    """</span>
     <span class="n">run</span> <span class="o">=</span> <span class="n">provenance</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"run"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
-    <span class="k">if</span> <span class="s2">"store"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">run</span> <span class="ow">or</span> <span class="n">run</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"kind"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"direct"</span><span class="p">:</span>
+    <span class="n">direct</span> <span class="o">=</span> <span class="n">run</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"kind"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"direct"</span>
+    <span class="k">if</span> <span class="s2">"store"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">run</span> <span class="ow">or</span> <span class="p">(</span><span class="n">direct</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">run</span><span class="p">[</span><span class="s2">"store"</span><span class="p">]):</span>
         <span class="k">return</span> <span class="s2">""</span>
-    <span class="n">what</span> <span class="o">=</span> <span class="s2">"forecast"</span> <span class="k">if</span> <span class="n">run</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"kind"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"randomwalk"</span> <span class="k">else</span> <span class="s2">"fit"</span>
+    <span class="n">what</span> <span class="o">=</span> <span class="s2">"forecast"</span> <span class="k">if</span> <span class="n">direct</span> <span class="ow">or</span> <span class="n">run</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"kind"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"randomwalk"</span> <span class="k">else</span> <span class="s2">"fit"</span>
     <span class="n">head</span> <span class="o">=</span> <span class="n">what</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span>
     <span class="n">made</span> <span class="o">=</span> <span class="s2">"made"</span> <span class="k">if</span> <span class="n">what</span> <span class="o">==</span> <span class="s2">"forecast"</span> <span class="k">else</span> <span class="s2">"fitted"</span>
     <span class="n">store</span> <span class="o">=</span> <span class="n">run</span><span class="p">[</span><span class="s2">"store"</span><span class="p">]</span>
@@ -16952,9 +16957,7 @@ nowcast's <code>checkpoint.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">341</span>
-<span class="normal">342</span>
-<span class="normal">343</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">343</span>
 <span class="normal">344</span>
 <span class="normal">345</span>
 <span class="normal">346</span>
@@ -16965,7 +16968,9 @@ nowcast's <code>checkpoint.json</code>.</p>
 <span class="normal">351</span>
 <span class="normal">352</span>
 <span class="normal">353</span>
-<span class="normal">354</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">checkpoint_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">354</span>
+<span class="normal">355</span>
+<span class="normal">356</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">checkpoint_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The fine-tuned checkpoint the submitted model loaded, or "".</span>
 
 <span class="sd">    From `run.json` `checkpoint`, which `candidate.sh` copies from the</span>
@@ -17000,16 +17005,15 @@ nowcast's <code>checkpoint.json</code>.</p>
 
         <p>The stored copula fit the fine-tuned model drew by, or "".</p>
 <p>From <code>run.json</code> <code>copula_source</code>, which <code>candidate.sh</code> copies from the
-nowcast's <code>copula-source.json</code>: the fit store's fit for this round
-(<code>stored</code>), its latest fit of another round, data or checkpoint
-(<code>latest</code>), or none, so independent draws (<code>none</code>).</p>
+nowcast's <code>copula-source.json</code>: the copula fitted with the stored
+forecast (<code>store</code>), a copula fit given to the nowcast for this round
+(<code>stored</code>), one of another round, data or checkpoint (<code>latest</code>), or
+none, so independent draws (<code>none</code>).</p>
 
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">357</span>
-<span class="normal">358</span>
-<span class="normal">359</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">359</span>
 <span class="normal">360</span>
 <span class="normal">361</span>
 <span class="normal">362</span>
@@ -17031,13 +17035,19 @@ nowcast's <code>copula-source.json</code>: the fit store's fit for this round
 <span class="normal">378</span>
 <span class="normal">379</span>
 <span class="normal">380</span>
-<span class="normal">381</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">copula_source_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">381</span>
+<span class="normal">382</span>
+<span class="normal">383</span>
+<span class="normal">384</span>
+<span class="normal">385</span>
+<span class="normal">386</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">copula_source_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The stored copula fit the fine-tuned model drew by, or "".</span>
 
 <span class="sd">    From `run.json` `copula_source`, which `candidate.sh` copies from the</span>
-<span class="sd">    nowcast's `copula-source.json`: the fit store's fit for this round</span>
-<span class="sd">    (`stored`), its latest fit of another round, data or checkpoint</span>
-<span class="sd">    (`latest`), or none, so independent draws (`none`).</span>
+<span class="sd">    nowcast's `copula-source.json`: the copula fitted with the stored</span>
+<span class="sd">    forecast (`store`), a copula fit given to the nowcast for this round</span>
+<span class="sd">    (`stored`), one of another round, data or checkpoint (`latest`), or</span>
+<span class="sd">    none, so independent draws (`none`).</span>
 <span class="sd">    """</span>
     <span class="n">used</span> <span class="o">=</span> <span class="p">(</span><span class="n">provenance</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"run"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"copula_source"</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">used</span><span class="p">:</span>
@@ -17049,6 +17059,8 @@ nowcast's <code>copula-source.json</code>: the fit store's fit for this round
         <span class="sa">f</span><span class="s2">"Copula: rho </span><span class="si">{</span><span class="n">fit</span><span class="p">[</span><span class="s1">'rho'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">, s </span><span class="si">{</span><span class="n">fit</span><span class="p">[</span><span class="s1">'s'</span><span class="p">]</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2"> from "</span>
         <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">fit</span><span class="p">[</span><span class="s1">'n_origins'</span><span class="p">]</span><span class="si">}</span><span class="s2"> earlier releases"</span>
     <span class="p">)</span>
+    <span class="k">if</span> <span class="n">used</span><span class="p">[</span><span class="s2">"source"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"store"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">head</span><span class="si">}</span><span class="s2">, fitted with the stored forecast."</span>
     <span class="k">if</span> <span class="n">used</span><span class="p">[</span><span class="s2">"source"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"stored"</span><span class="p">:</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">head</span><span class="si">}</span><span class="s2">, fitted ahead for this round."</span>
     <span class="k">return</span> <span class="p">(</span>
@@ -17082,12 +17094,7 @@ nowcast's <code>copula.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">384</span>
-<span class="normal">385</span>
-<span class="normal">386</span>
-<span class="normal">387</span>
-<span class="normal">388</span>
-<span class="normal">389</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">389</span>
 <span class="normal">390</span>
 <span class="normal">391</span>
 <span class="normal">392</span>
@@ -17102,7 +17109,12 @@ nowcast's <code>copula.json</code>.</p>
 <span class="normal">401</span>
 <span class="normal">402</span>
 <span class="normal">403</span>
-<span class="normal">404</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">copula_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">404</span>
+<span class="normal">405</span>
+<span class="normal">406</span>
+<span class="normal">407</span>
+<span class="normal">408</span>
+<span class="normal">409</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">copula_line</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The copula the submitted model's draws were paired by, or "".</span>
 
 <span class="sd">    From `run.json` `copula`, which `candidate.sh` copies from the</span>
@@ -17147,12 +17159,7 @@ nowcast's <code>copula.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">407</span>
-<span class="normal">408</span>
-<span class="normal">409</span>
-<span class="normal">410</span>
-<span class="normal">411</span>
-<span class="normal">412</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">412</span>
 <span class="normal">413</span>
 <span class="normal">414</span>
 <span class="normal">415</span>
@@ -17168,7 +17175,12 @@ nowcast's <code>copula.json</code>.</p>
 <span class="normal">425</span>
 <span class="normal">426</span>
 <span class="normal">427</span>
-<span class="normal">428</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">checks_table</span><span class="p">(</span>
+<span class="normal">428</span>
+<span class="normal">429</span>
+<span class="normal">430</span>
+<span class="normal">431</span>
+<span class="normal">432</span>
+<span class="normal">433</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">checks_table</span><span class="p">(</span>
     <span class="n">fit</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">ppc</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">checks</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
@@ -17216,12 +17228,7 @@ nowcast's <code>copula.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">452</span>
-<span class="normal">453</span>
-<span class="normal">454</span>
-<span class="normal">455</span>
-<span class="normal">456</span>
-<span class="normal">457</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">457</span>
 <span class="normal">458</span>
 <span class="normal">459</span>
 <span class="normal">460</span>
@@ -17303,7 +17310,12 @@ nowcast's <code>copula.json</code>.</p>
 <span class="normal">536</span>
 <span class="normal">537</span>
 <span class="normal">538</span>
-<span class="normal">539</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span>
+<span class="normal">539</span>
+<span class="normal">540</span>
+<span class="normal">541</span>
+<span class="normal">542</span>
+<span class="normal">543</span>
+<span class="normal">544</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">selected_dir</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
@@ -17415,12 +17427,12 @@ nowcast's <code>copula.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">542</span>
-<span class="normal">543</span>
-<span class="normal">544</span>
-<span class="normal">545</span>
-<span class="normal">546</span>
-<span class="normal">547</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">selected_validation</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">547</span>
+<span class="normal">548</span>
+<span class="normal">549</span>
+<span class="normal">550</span>
+<span class="normal">551</span>
+<span class="normal">552</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">selected_validation</span><span class="p">(</span><span class="n">provenance</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Hub validation result of the selected attempt."""</span>
     <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">provenance</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"attempts"</span><span class="p">,</span> <span class="p">[]):</span>
         <span class="k">if</span> <span class="n">a</span><span class="p">[</span><span class="s2">"id"</span><span class="p">]</span> <span class="o">==</span> <span class="n">provenance</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"selected"</span><span class="p">):</span>
@@ -17450,12 +17462,7 @@ nowcast's <code>copula.json</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/bdbvsubmission/src/bdbvsubmission/build_pr_body.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">550</span>
-<span class="normal">551</span>
-<span class="normal">552</span>
-<span class="normal">553</span>
-<span class="normal">554</span>
-<span class="normal">555</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">555</span>
 <span class="normal">556</span>
 <span class="normal">557</span>
 <span class="normal">558</span>
@@ -17504,7 +17511,12 @@ nowcast's <code>copula.json</code>.</p>
 <span class="normal">601</span>
 <span class="normal">602</span>
 <span class="normal">603</span>
-<span class="normal">604</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="normal">604</span>
+<span class="normal">605</span>
+<span class="normal">606</span>
+<span class="normal">607</span>
+<span class="normal">608</span>
+<span class="normal">609</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">(</span><span class="n">argv</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Command line entry point."""</span>
     <span class="n">p</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="vm">__doc__</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()[</span><span class="mi">0</span><span class="p">])</span>
     <span class="n">p</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
