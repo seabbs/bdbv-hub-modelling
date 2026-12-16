@@ -18,7 +18,7 @@ chronos = pytest.importorskip("chronos.chronos3")
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from chronos_toy import T, tiny_model, toy_block  # noqa: E402
+from chronos_toy import N_PLACES, T, tiny_model, toy_block  # noqa: E402
 
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -46,7 +46,7 @@ def _cut(_sim_dir, ids, _seed, _per_simulation):
                 "cadence": "daily",
                 "cut": j,
                 "mix": "toy",
-                "levels": ["place"],
+                "levels": ["national"] + ["place"] * (N_PLACES - 1),
             }
             pairs.append((f"{simulation}-1", block))
     return pairs, []
@@ -154,3 +154,27 @@ def test_a_run_stops_once_the_next_chunk_would_pass_its_time():
     assert not fs.stops_before(now + 125, now, 100)
     assert fs.stops_before(now + 124, now, 100)
     assert np.isclose(fs.STOP_MARGIN, 1.25)
+
+
+def test_the_trainer_starts_with_a_memory_rule(tmp_path, toy, monkeypatch):
+    # On CUDA the trainer plans memory by its rule (`memory_rule`); here
+    # one stands in on the CPU, so the start-up that reads it runs.
+    made = []
+
+    def rule(model, _device, state):
+        made.append(fs.MemoryRule(16 * 2**30, fs.fixed_footprint(model), state))
+        return made[-1]
+
+    class Peak:  # the CPU has no CUDA peak to read
+        def start(self):
+            pass
+
+        def peak(self):
+            return 2**20
+
+    monkeypatch.setattr(fs, "memory_rule", rule)
+    monkeypatch.setattr(fs, "CudaPeak", Peak)
+    out = tmp_path / "run"
+    toy(out, "--until", "2")
+    assert made
+    assert (out / "n2" / "settings.json").exists()

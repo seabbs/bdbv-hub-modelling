@@ -3304,7 +3304,6 @@ def _main(root: Path | None = None) -> None:
             f"memory: {rule.total / 1e9:.2f} GB on the device, "
             f"{rule.footprint / 1e9:.2f} GB held, {rule.budget / 1e9:.2f} GB "
             f"for a step's activations at {rule.cost} bytes a series token"
-            + (", the series bias held where it fits" if rule.bias else "")
         )
     step, done, position = 0, 0, 0
     # The outbreaks trained on, in order, and those of the current chunk.
