@@ -9,12 +9,13 @@
 # steps a minute, series a second, peak GPU memory and the GPU's use,
 # clocks and power while it trains (nvidia-smi dmon). One Slurm job, on one GPU:
 #
+#   eval "$(python3 workflow/flowlib/codestate.py env)"
 #   sbatch --partition=<gpu partition> --account=<account> --gres=gpu:1 \
 #     workflow/scripts/bench_trainer.sh <round sims dir> <out dir>
 #
-# submitted from the checkout's root, where git runs (sbatch passes the
-# code state on, so the GPU node needs no git), or as a plain script on a
-# workstation. <round sims dir> is a round's
+# from the checkout's root, where git runs: the eval sets the code state
+# and sbatch passes it on, so the GPU node needs no git. On a workstation
+# it runs as a plain script. <round sims dir> is a round's
 # simulations (<ROOT>/rounds/r<N>/sims, never the test round's): its first
 # five batches give the validation outbreaks and the rest one chunk of
 # training outbreaks. The first option cuts the chunk into <out>/store,
