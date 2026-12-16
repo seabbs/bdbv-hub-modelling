@@ -2504,6 +2504,11 @@ SPLIT_KEYS = ("wait_s", "cut_s", "train_s", "eval_s")
 training and evaluating, in seconds."""
 
 
+def profile_name(stop: int, step: int) -> str:
+    """Return the name of a profile of segment `n<stop>` from step `step`."""
+    return f"n{stop}-step{step}"
+
+
 def segment_timings(
     saved: dict[str, Any] | None, segment: str, now: float
 ) -> dict[str, Any]:
@@ -3745,7 +3750,11 @@ def _main(root: Path | None = None) -> None:
     eval_from = 0.0
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
     # A few steps profiled where asked (`speed.StepProfile`); speed only.
-    profile = speed.StepProfile.from_env(out, str(device))
+    # Named by the segment and the step it starts at, so neither another
+    # segment nor a restart of this one overwrites it.
+    profile = speed.StepProfile.from_env(
+        out, str(device), name=profile_name(stop, step)
+    )
     # Steps timed where asked, then the trainer stops (`speed.StepBench`).
     bench = speed.StepBench.from_env(
         out,
@@ -3893,6 +3902,8 @@ def _main(root: Path | None = None) -> None:
                 value, int(sizes[list(indices)].sum())
             ):
                 log(f"step {step}: timed steps written to {bench.path}")
+                if profile is not None:
+                    profile.close()
                 stop_pools()
                 return
             if rule is not None:
@@ -4074,6 +4085,9 @@ def _main(root: Path | None = None) -> None:
         if done < stop and stops_before(args.stop_by, time.time(), slowest):
             stopped = True
             break
+    # A segment that ended before its profile did writes what it recorded.
+    if profile is not None:
+        profile.close()
     # The next chunk, cut ahead past this segment's end, is finished and
     # kept in the store, so the next segment loads it rather than cutting
     # it again with the GPU idle. A run stopped for `--stop-by` keeps only
