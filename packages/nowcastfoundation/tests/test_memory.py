@@ -119,3 +119,42 @@ def test_a_scorer_s_need_holds_a_pass_and_its_chunks():
     room = need - memory.CONTEXT_BYTES - memory.WEIGHTS_BYTES
     assert memory.forecast_budget(room, room, 0) >= 1000 * 27 - 1
     assert memory.scorer_bytes(1000, 27, "fp32") > need
+
+
+A40 = 48 * 2**30
+
+
+def test_chronos2_s_sizing_is_the_default():
+    assert memory.training_capacity(A40) == memory.training_capacity(
+        A40, backend="chronos2"
+    )
+    assert memory.held_capacity(A40) == memory.held_capacity(
+        A40, backend="chronos2"
+    )
+    assert memory.forecast_budget(A40, A40) == memory.forecast_budget(
+        A40, A40, backend="chronos2"
+    )
+
+
+def test_a_larger_chronos3_fits_fewer_series():
+    sizes = ("chronos3-tiny", "chronos3-mini", "chronos3-base")
+    fits = [memory.training_capacity(A40, backend=b) for b in sizes]
+    assert fits == sorted(fits, reverse=True)
+    chronos2 = memory.training_capacity(A40)
+    # Base's layers are 24 of width 1,024 against Chronos-2's 12 of 768.
+    assert fits[-1] == pytest.approx(chronos2 / (8 / 3), rel=0.05)
+
+
+def test_a_chronos3_forecast_counts_its_upsampled_tokens():
+    small = memory.forecast_budget(A40, A40, backend="chronos3-small")
+    chronos2 = memory.forecast_budget(A40, A40)
+    # Chronos-3 small is Chronos-2's width and depth, at four times the
+    # tokens of a short history.
+    assert small == pytest.approx(chronos2 / 4, rel=0.05)
+
+
+def test_the_block_limit_follows_the_backend():
+    from nowcastfoundation.finetune import chronos as ft
+
+    base = ft.auto_block_limit(A40, 6000, backend="chronos3-base")
+    assert base < ft.auto_block_limit(A40, 6000)
