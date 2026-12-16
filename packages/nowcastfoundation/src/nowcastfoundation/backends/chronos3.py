@@ -246,6 +246,7 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     the Chronos-3 code (`code_digest`). On an Apple GPU the frame token's
     features run on the CPU (`frame_features_on_cpu`).
     """
+    from nowcastfoundation import place_scale
     from nowcastfoundation.backends.chronos2 import (
         apply_threads,
         torch_device,
@@ -266,6 +267,8 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     group_attention.install(model)
     if weights.adapter is not None:
         model = bias3.load_adapter(model, weights.adapter)
+        # The input scaling the checkpoint trained with (`place_scale`).
+        place_scale.apply(model, place_scale.adapter_mode(weights.adapter))
         pipeline = cls(model=model)
     pipeline.options = weights.options
     # Its forecasts' memory (`memory.scaled`).

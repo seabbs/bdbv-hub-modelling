@@ -277,6 +277,10 @@ runs:
   # Chronos-2. Not in `train_runs`: `RUNS=placescale` trains it, and the
   # paper does not read it.
   placescale: {scale: place}
+  # Chronos-3 base with the same scaling, through upstream's loc and scale
+  # hook. Not in `train_runs` either: `RUNS=chronos3base-placescale`.
+  chronos3base-placescale:
+    {backend: chronos3-base, scale: place, eval: local, note: "8,000 simulations, 48 cuts, Chronos-3 base, shared place scale"}
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
@@ -416,6 +420,7 @@ dashboard:
     chronos3base: {variant: Chronos-3 base}
     chronos3mini: {variant: Chronos-3 mini}
     chronos3tiny: {variant: Chronos-3 tiny}
+    chronos3base-placescale: {variant: "Chronos-3 base, shared place scale"}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]
   # [,role=..]). Role: baseline (scores are relative to it), start (each

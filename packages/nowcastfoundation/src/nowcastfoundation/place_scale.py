@@ -30,6 +30,15 @@ future values, and each row's place and role are those the series bias
 is given (`series_bias.assigned`). The `row` mode installs nothing and is
 Chronos-2's own scaling.
 
+Chronos-3 (`chronos.chronos3`) takes the same loc and scale through
+upstream's own hook: its instance norm calls `adjust_loc_scale` on the
+loc and scale it computed, before its arcsinh. `install` wraps the
+model's `_embed` to pass a hook that returns the shared ones, from the
+pass's context and known future values, masked and cut to the model's
+context length as upstream cuts them. The known future values, the loss
+targets and the quantiles then take them as they take upstream's.
+Instance norm, arcsinh and inverse stay upstream's.
+
 A checkpoint trained in `place` mode states it in its settings
 (`settings`), so its settings hash is its own, and the forecaster and
 evaluator apply the mode its settings state (`adapter_mode`).
@@ -153,6 +162,22 @@ def _norm_class() -> Any:
     return PlaceNorm
 
 
+_CHRONOS3: Final = "_place_scale_chronos3"
+"""Attribute marking a Chronos-3 model whose `_embed` scales by place."""
+
+
+def _chronos3(model: Any) -> Any | None:
+    """Return the Chronos-3 model in `model`, or None if it has none."""
+    try:
+        from chronos.chronos3.model import Chronos3Model
+    except ImportError:
+        return None
+    for module in model.modules():
+        if isinstance(module, Chronos3Model):
+            return module
+    return None
+
+
 def _chronos(model: Any) -> Any:
     """Return the Chronos-2 model in `model` (a PEFT model or itself)."""
     for module in model.modules():
@@ -163,7 +188,78 @@ def _chronos(model: Any) -> Any:
 
 def installed(model: Any) -> bool:
     """Whether a model scales its inputs by place."""
+    base3 = _chronos3(model)
+    if base3 is not None:
+        return bool(getattr(base3, _CHRONOS3, False))
     return hasattr(_chronos(model).instance_norm, _PENDING)
+
+
+def _embed_by_place(
+    self: Any,
+    context: Any,
+    context_mask: Any = None,
+    group_ids: Any = None,
+    future_covariates: Any = None,
+    future_covariates_mask: Any = None,
+    num_output_patches: int = 1,
+    future_target: Any = None,
+    future_target_mask: Any = None,
+    adjust_loc_scale: Any = None,
+    norm_skip: Any = None,
+) -> Any:
+    """Chronos-3's `_embed`, its instance norm given each place's scale.
+
+    A method of the model (`install`). The hook (`adjust_loc_scale`)
+    replaces the loc and scale upstream computed by `shared_loc_scale`
+    of the same context, masked and cut as upstream cuts it, and the
+    known future values. Rows upstream keeps raw (`norm_skip`) stay raw.
+
+    Raises
+    ------
+    ValueError
+        If no rows are assigned (`series_bias.assigned`), or another
+        hook is given.
+    """
+    import torch
+    from chronos.chronos3.layers import LocScale
+
+    from nowcastfoundation import series_bias
+
+    state = getattr(self, series_bias.STATE, None)
+    rows = None if state is None else state["rows"]
+    if rows is None:
+        raise ValueError(
+            "scale = place needs each row's place: assign the rows "
+            "(series_bias.assigned) on a model with the series bias"
+        )
+    if adjust_loc_scale is not None:
+        raise ValueError("scale = place takes the loc and scale hook")
+    pool = context if context.is_floating_point() else context.float()
+    if context_mask is not None:
+        pool = torch.where(context_mask > 0, pool, torch.nan)
+    pool = pool[..., -self.chronos_config.context_length :]
+    future = future_covariates
+    if future is not None and future_covariates_mask is not None:
+        future = torch.where(future_covariates_mask > 0, future, torch.nan)
+    eps = self.instance_norm.eps
+
+    def shared(found: Any) -> Any:
+        loc, scale = shared_loc_scale(pool, future, rows, eps)
+        return LocScale(loc, scale, found.skip)
+
+    return type(self)._embed(
+        self,
+        context,
+        context_mask,
+        group_ids,
+        future_covariates,
+        future_covariates_mask,
+        num_output_patches,
+        future_target,
+        future_target_mask,
+        adjust_loc_scale=shared,
+        norm_skip=norm_skip,
+    )
 
 
 def _encode_by_place(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -188,9 +284,15 @@ def _encode_by_place(self: Any, *args: Any, **kwargs: Any) -> Any:
 
 
 def install(model: Any) -> None:
-    """Scale a Chronos-2 model's inputs by place (module docstring)."""
+    """Scale a model's inputs by place (module docstring)."""
     import types
 
+    base3 = _chronos3(model)
+    if base3 is not None:
+        if not getattr(base3, _CHRONOS3, False):
+            base3._embed = types.MethodType(_embed_by_place, base3)
+            setattr(base3, _CHRONOS3, True)
+        return
     base = _chronos(model)
     if hasattr(base.instance_norm, _PENDING):
         return

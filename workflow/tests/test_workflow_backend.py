@@ -35,3 +35,14 @@ def test_chronos3_runs_score_their_validation_loss_in_the_trainer():
     _, found = _found()
     for size in SIZES:
         assert found[f"chronos3{size}"].ft["eval"] == "local"
+
+
+def test_chronos3_base_scales_by_place_only_as_an_option():
+    cfg, found = _found()
+    run = found["chronos3base-placescale"]
+    assert run.ft["backend"] == "chronos3-base"
+    assert run.ft["scale"] == "place"
+    assert "chronos3base-placescale" not in runs.trained(cfg, found)
+    opts = runs.trainer_options(run)
+    assert "--backend chronos3-base" in opts
+    assert "--scale place" in opts
