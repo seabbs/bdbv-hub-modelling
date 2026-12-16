@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import compute
+from flowlib import claims, compute
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -112,18 +112,20 @@ def test_score_groups_by_mode():
     assert compute.GPU_SCORE_GROUPS["checkpoint"] == "gpu-{run}-n{n}"
 
 
-def test_the_turn_lock_wraps_a_command_only_when_grouped():
+def test_the_turn_lock_and_keep_store_wrap_a_command_only_when_grouped():
     cmd = "echo {output} > {log}"
-    gpu = compute.turn_shell({"COMPUTE": "slurm"}, cmd)
-    assert gpu.startswith("( flock 9 && ")
-    assert cmd in gpu
-    assert gpu.endswith('9>"${{TMPDIR:-/tmp}}/bdbv-gpu-turn.lock"')
+    gpu = compute.turn_shell({"COMPUTE": "slurm"}, cmd, "/root")
+    # One shard at a time, its outputs kept for a retry of its job.
+    assert gpu == (
+        f"( flock 9; {claims.kept('/root', cmd)} ) "
+        '9>"${{TMPDIR:-/tmp}}/bdbv-gpu-turn.lock"'
+    )
     for cfg in (
         {"COMPUTE": "slurm", "SLURM_SCORING": "gpu-shards"},
         {"COMPUTE": "slurm", "SLURM_SCORING": "cpu"},
         {},
     ):
-        assert compute.turn_shell(cfg, cmd) == cmd
+        assert compute.turn_shell(cfg, cmd, "/root") == cmd
 
 
 def test_every_scoring_shard_rule_is_grouped_and_limited():
@@ -279,7 +281,7 @@ def test_a_checkpoint_scores_in_one_gpu_job(plans):
     for job in jobs:
         res = _res(job)
         assert (res["gpu"], res[compute.GPU_TURN]) == ("1", "1"), job["rule"]
-        assert job["shell"].startswith("( flock 9 && "), job["rule"]
+        assert job["shell"].startswith("( flock 9; "), job["rule"]
     checkpoints = {
         (_wc(j)["run"], _wc(j)["n"])
         for j in jobs
@@ -339,15 +341,16 @@ def test_each_reference_scores_in_one_gpu_job_of_its_own(plans):
 def test_grouped_and_per_shard_scoring_plan_the_same_commands(plans):
     # Results are the same as one GPU job a shard: each shard runs the
     # same command on the same inputs, wildcards and device; the group
-    # only adds the turn lock around it.
+    # only adds the turn lock and the keep store around it.
     def plan(jobs, unwrap):
         out = set()
         for job in _scoring(jobs):
             shell = job["shell"]
             if unwrap:
                 m = re.fullmatch(
-                    r"\( flock 9 && (.*) \) 9>\"\$\{TMPDIR:-/tmp\}"
-                    r"/bdbv-gpu-turn\.lock\"",
+                    r"\( flock 9; rc=0; \S+ \S+ reuse .*? \|\| rc=\$\?; "
+                    r"if \[ \"\$rc\" -eq 0 \]; then (.*); \S+ \S+ keep .*"
+                    r" \) 9>\"\$\{TMPDIR:-/tmp\}/bdbv-gpu-turn\.lock\"",
                     shell,
                 )
                 assert m, shell
@@ -409,7 +412,7 @@ rule shard:
     resources:
         gpu=1,
         gpu_turn=1,
-        mem_mb=lambda wc: 1000 * (int(wc.k) + 1),
+        mem_mb=lambda wc, attempt: 1000 * (int(wc.k) + 1) * attempt,
         runtime=10,
     shell:
         @SHELL@
@@ -426,21 +429,33 @@ SHARD = (
     "echo start {wildcards.k} $(ls out/ck | wc -l) >> out/trace.txt && "
     "sleep 1 && "
     "if [ -e FAIL ] && [ {wildcards.k} = 2 ]; then exit 1; fi && "
+    "if [ -e ONCE ] && [ {wildcards.k} = 2 ]; then rm ONCE; exit 1; fi && "
+    'if [ "$MEM" -lt "${{NEEDS:-0}}" ] && [ {wildcards.k} = 2 ]; '
+    "then exit 137; fi && "
     "echo {wildcards.k} > {output} && echo end {wildcards.k} >> out/trace.txt"
 )
-"""A shard: it notes how many shards' outputs it found written."""
+"""A shard: it notes how many shards' outputs it found written. Shard 2
+fails while FAIL exists, once if ONCE exists, and as if killed for its
+memory while its job has less than NEEDS megabytes."""
 
 
-def _toy(tmp_path: Path) -> subprocess.CompletedProcess:
+def _toy(
+    tmp_path: Path, *extra: str, needs: int = 0
+) -> subprocess.CompletedProcess:
     pytest.importorskip("snakemake_executor_plugin_cluster_generic")
     if shutil.which("flock") is None:
         pytest.skip("no flock")
-    shell = compute.turn_shell({"COMPUTE": "slurm"}, SHARD)
+    shell = compute.turn_shell({"COMPUTE": "slurm"}, SHARD, str(tmp_path))
+    # The keep store's helper, where the shard's shell runs it.
+    (tmp_path / "workflow").mkdir(exist_ok=True)
+    flowlib = tmp_path / "workflow" / "flowlib"
+    if not flowlib.exists():
+        flowlib.symlink_to(Path(compute.__file__).parent)
     (tmp_path / "Snakefile").write_text(TOY.replace("@SHELL@", repr(shell)))
     (tmp_path / "submit.sh").write_text(
         "#!/bin/bash\n"
         'echo "gpu=$1 mem_mb=$2 runtime=$3 threads=$4" >> out/submits.txt\n'
-        'bash "${@: -1}" > /dev/null 2>&1\n'
+        'MEM=$2 bash "${@: -1}" > /dev/null 2>&1\n'
         "echo job$RANDOM\n"
     )
     (tmp_path / "submit.sh").chmod(0o755)
@@ -452,6 +467,8 @@ def _toy(tmp_path: Path) -> subprocess.CompletedProcess:
         **os.environ,
         "XDG_CACHE_HOME": str(tmp_path / "cache"),
         "TMPDIR": str(tmp_path / "tmp"),
+        "NEEDS": str(needs),
+        claims.RUN: "run-1",
     }
     snakemake = Path(sys.executable).parent / "snakemake"
     return subprocess.run(
@@ -473,6 +490,7 @@ def _toy(tmp_path: Path) -> subprocess.CompletedProcess:
             "gpu-{ck}=10",
             "--latency-wait",
             "2",
+            *extra,
         ],
         cwd=tmp_path,
         env=env,
@@ -511,17 +529,55 @@ def test_a_group_job_writes_each_shard_as_it_ends(tmp_path):
     assert found == [0, 1, 2, 3]
 
 
-def test_a_failed_group_job_loses_its_finished_shards(tmp_path):
+def test_a_failed_group_job_keeps_its_finished_shards_for_its_retry(
+    tmp_path,
+):
     # A shard that fails does not stop the others in its job: they run on
     # and write their outputs. When the job ends failed, Snakemake removes
-    # the outputs of every job in the group, the finished shards' too,
-    # and a retry runs every shard again.
+    # the outputs of every job in the group; the retry puts back the
+    # finished shards' from the keep store and runs only the one that
+    # failed.
+    (tmp_path / "ONCE").write_text("")
+    out = _toy(tmp_path, "--retries", "1")
+    assert out.returncode == 0, out.stderr
+    starts = sorted(step[1] for step in _trace(tmp_path) if step[0] == "start")
+    assert starts == ["0", "1", "2", "2", "3"]
+    for k in range(4):
+        assert (tmp_path / "out" / "ck" / f"{k}.txt").read_text() == f"{k}\n"
+
+
+def test_a_group_job_retried_with_more_memory_keeps_its_finished_shards(
+    tmp_path,
+):
+    # Shard 2 dies as if killed for its memory; the retry asks for twice
+    # the memory and runs shard 2 alone.
+    out = _toy(tmp_path, "--retries", "1", needs=8000)
+    assert out.returncode == 0, out.stderr
+    mems = [
+        line.split()[1]
+        for line in (tmp_path / "out" / "submits.txt").read_text().splitlines()
+    ]
+    assert mems == ["mem_mb=4000", "mem_mb=8000"]
+    starts = sorted(step[1] for step in _trace(tmp_path) if step[0] == "start")
+    assert starts == ["0", "1", "2", "2", "3"]
+
+
+def test_a_group_job_that_fails_again_keeps_nothing_half_written(tmp_path):
+    # A shard that never ends well is never kept: its retry runs it again,
+    # and with it failing for good the run fails with no output of it.
     (tmp_path / "FAIL").write_text("")
-    out = _toy(tmp_path)
+    out = _toy(tmp_path, "--retries", "1")
     assert out.returncode != 0
-    ends = [step[1] for step in _trace(tmp_path) if step[0] == "end"]
-    assert sorted(ends) == ["0", "1", "3"]
-    assert (
-        "Removing output files of failed job shard" in out.stdout + out.stderr
-    )
-    assert not list((tmp_path / "out").glob("ck/*.txt"))
+    starts = sorted(step[1] for step in _trace(tmp_path) if step[0] == "start")
+    assert starts == ["0", "1", "2", "2", "3"]
+    assert not (tmp_path / "out" / "ck" / "2.txt").exists()
+
+
+def test_each_run_passes_its_own_id_to_its_jobs():
+    # The keep store serves only retries within the run that kept a
+    # shard: the planning Snakemake names the run, and its jobs get it.
+    common = (
+        Path(compute.__file__).parents[1] / "rules" / "common.smk"
+    ).read_text()
+    assert "claims.RUN" in common
+    assert "register_envvars(claims.RUN)" in common
