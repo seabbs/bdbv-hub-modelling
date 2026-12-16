@@ -1476,3 +1476,75 @@ def test_without_a_pin_the_realdata_checkpoint_is_the_toml_s(
     monkeypatch.setattr(foundation, "resolve_checkpoint", fake)
     assert foundation.realdata_checkpoint() == ("abc123", True)
     assert foundation.realdata_available() == foundation.realdata_pinned()
+
+
+HEAD_TOTAL = 100.0
+
+
+@pytest.fixture
+def head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Chronos-3 with every window's total at `HEAD_TOTAL`, recorded."""
+    from nowcastfoundation.backends import chronos3 as b3
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):
+        seen.append((groups, horizon, np.asarray(windows)))
+        return [
+            np.full(
+                (
+                    np.atleast_2d(g["target"]).shape[0],
+                    len(windows),
+                    len(levels),
+                ),
+                HEAD_TOTAL,
+            )
+            for g in groups
+        ]
+
+    monkeypatch.setattr(b3, "window_quantiles", totals)
+    monkeypatch.setattr(foundation, "_chronos", lambda *_: _FakePipeline())
+    return seen
+
+
+def _chronos3(source: str = "daily") -> FoundationModel:
+    return dataclasses.replace(
+        _model("foundation_zeroshot_chronos3_base", source),
+        sample=_constant(0.0),
+    )
+
+
+@pytest.mark.usefixtures("head")
+def test_chronos3_has_no_aggregate_rows() -> None:
+    model = _chronos3()
+    assert model.head
+    assert model.period is None
+    assert not _model("foundation_zeroshot", "daily").head
+
+
+def test_chronos3_weeks_are_the_head_s_totals(
+    task: ForecastTask, head: list
+) -> None:
+    out = _chronos3().forecast(task)
+    assert head, "the head gave no totals"
+    groups, horizon, windows = head[-1]
+    # Count rows only: one target row a place.
+    for g in groups:
+        assert len(g["target"]) == len(g["places"])
+    assert windows.shape[1] == horizon
+    # Each week's draws are its reported days to the context, all zero
+    # draws past it, plus the head's total of its forecast days.
+    reported = _reported(task, out)
+    forecast = out["value"].to_numpy() - reported
+    assert np.isin(np.round(forecast, 6), [0.0, HEAD_TOTAL]).all()
+    assert (np.round(forecast, 6) == HEAD_TOTAL).any()
+
+
+def test_chronos3_week_quantiles_are_the_head_s(
+    task: ForecastTask, head: list
+) -> None:
+    out = _chronos3().quantiles(task, [0.1, 0.5, 0.9])
+    assert head
+    forecast = out["value"].to_numpy() - _reported(task, out)
+    assert np.isin(np.round(forecast, 6), [0.0, HEAD_TOTAL]).all()
+    assert (np.round(forecast, 6) == HEAD_TOTAL).any()
