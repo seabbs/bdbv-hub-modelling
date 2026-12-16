@@ -89,6 +89,10 @@ def test_gpu_scoring_jobs_queue_within_half_the_job_limit():
     }
     assert _caps({"SLURM_JOBS": "20"})["gpu"] == "10"
     assert _caps({"HPC_SHARE": "large"})["train_gpus"] == "1"
+    # The trainers take as many GPUs as runs train at once.
+    large = {"HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"}
+    assert _caps(large)["train_gpus"] == "2"
+    assert _caps({**large, "PARALLEL_RUNS": "1"})["train_gpus"] == "1"
     # On the CPU, the GPUs in flight are the share's, as before.
     cpu = {"SLURM_SCORING": "cpu"}
     assert _caps(cpu)["gpu"] == "1"

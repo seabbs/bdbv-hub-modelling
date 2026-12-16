@@ -1,5 +1,7 @@
 """Runs train at once, a GPU each, and take turns when GPUs are fewer.
 
+`PARALLEL_RUNS` caps the runs that train at once below the GPUs.
+
 Snakemake schedules two runs' first segments for real, with the
 simulator and the trainer stood in for by a `uv` that writes their
 outputs and logs when each trainer ran and on which GPU.
@@ -38,12 +40,16 @@ esac
 """
 
 
-def _train(tmp_path, gpus):
-    """Return each trainer's run, GPU, start and end, trained on `gpus`."""
+def _train(tmp_path, gpus, parallel=""):
+    """Return each trainer's run, GPU, start and end, trained on `gpus`.
+
+    At most `parallel` runs at once (`PARALLEL_RUNS`; empty: unset).
+    """
     log = tmp_path / "trainers.log"
     ids = ",".join(str(i) for i in range(gpus))
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nGPUS={ids}\n"
+        f"PARALLEL_RUNS={parallel}\n"
     )
     (tmp_path / "bin").mkdir()
     uv = tmp_path / "bin" / "uv"
@@ -92,3 +98,42 @@ def test_one_gpu_trains_the_runs_in_turn(tmp_path):
     (ga, sa, ea), (gb, sb, eb) = got["a"], got["b"]
     assert ga == gb == "0"
     assert ea <= sb or eb <= sa
+
+
+def test_parallel_runs_one_trains_the_runs_in_turn_on_two_gpus(tmp_path):
+    got = _train(tmp_path, 2, parallel="1")
+    assert set(got) == {"a", "b"}
+    (_, sa, ea), (_, sb, eb) = got["a"], got["b"]
+    # In the order of `train_runs`.
+    assert ea <= sb
+
+
+def _trainer_commands(tmp_path, parallel):
+    """Return the trainer commands of a dry run on two GPUs."""
+    tmp_path.mkdir()
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nGPUS=0,1\n"
+        f"PARALLEL_RUNS={parallel}\n"
+    )
+    config = {**FT, "runs": {"a": {}, "b": {}}, "train_runs": ["a", "b"]}
+    targets = [
+        f"{tmp_path}/runs/{run}/train/n250/settings.json" for run in "ab"
+    ]
+    out = dry_run(tmp_path, *targets, config=config, quiet=False)
+    assert out.returncode == 0, out.stderr[-3000:]
+    return sorted(
+        line.strip()
+        for line in out.stdout.splitlines()
+        if "finetune-stream" in line
+    )
+
+
+def test_parallel_runs_leaves_the_trainers_commands_as_they_are(tmp_path):
+    # The settings each checkpoint's hash is made from reach the trainer
+    # on its command line: scheduling leaves them as they are.
+    one = _trainer_commands(tmp_path / "one", "1")
+    two = _trainer_commands(tmp_path / "two", "2")
+    assert len(one) == 2
+    assert [c.replace("/one/", "/") for c in one] == [
+        c.replace("/two/", "/") for c in two
+    ]
