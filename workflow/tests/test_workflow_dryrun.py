@@ -1920,3 +1920,56 @@ def test_a_finished_zero_shot_is_not_run_again(tmp_path):
     assert _jobs_of(out, "validation_synthetic_base_shard") == []
     assert _jobs_of(out, "validation_synthetic_base") == []
     assert len(_jobs_of(out, "validation_synthetic_reference_shard")) == 3
+
+
+def _two_runs(tmp_path, parallel, quiet=True):
+    """Return a dry run of two runs' first segments on two GPUs.
+
+    At most `parallel` runs train at once (`PARALLEL_RUNS`).
+    """
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nGPUS=0,1\n"
+        f"PARALLEL_RUNS={parallel}\n"
+    )
+    config = {**FT, "runs": {"a": {}, "b": {}}, "train_runs": ["a", "b"]}
+    targets = [
+        f"{tmp_path}/runs/{run}/train/n250/settings.json" for run in "ab"
+    ]
+    out = dry_run(tmp_path, *targets, config=config, quiet=quiet)
+    assert out.returncode == 0, out.stderr + out.stdout
+    return out.stdout
+
+
+def _trainers(stdout):
+    jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", stdout, re.M))
+    return int(jobs["train_segment"])
+
+
+def test_two_runs_train_at_once_on_two_gpus(tmp_path):
+    # Each run's first segment alone.
+    assert _trainers(_two_runs(tmp_path, "")) == 2
+    assert _trainers(_two_runs(tmp_path / "two", "2")) == 2
+
+
+def test_parallel_runs_one_trains_the_second_run_after_the_first(tmp_path):
+    # Run b's first segment waits on run a's last.
+    assert _trainers(_two_runs(tmp_path, "1")) == 3
+
+
+def _first_segments(tmp_path, parallel):
+    """Return each run's first segment's trainer command."""
+    stdout = _two_runs(tmp_path, parallel, quiet=False)
+    return sorted(
+        line.strip().replace(str(tmp_path), "ROOT")
+        for line in stdout.splitlines()
+        if "finetune-stream" in line and "--until 250 " in line
+    )
+
+
+def test_parallel_runs_leaves_the_trainers_commands_as_they_are(tmp_path):
+    # The settings each checkpoint's hash is made from reach the trainer
+    # on its command line: how many runs train at once leaves them be.
+    one = _first_segments(tmp_path / "one", "1")
+    assert len(one) == 2
+    assert one == _first_segments(tmp_path / "two", "2")
