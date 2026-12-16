@@ -223,12 +223,8 @@ def task_blocks(
     out = []
     for view, mine in run._views(places, tri):
         sub = _sub(tri, places, view)
-        period = run._period(sub)
-        group = layout_block(sub, run.layout, view, start, period)
+        group = layout_block(sub, run.layout, view, start)
         counts = truth.rows(tuple(view), list(tri.times))
-        if period is not None:
-            sums = truth.rows(tuple(view), list(tri.times), sums=True)
-            counts = np.concatenate([counts, sums])
         ahead = counts[:, start:].copy()
         ahead[:, late[start:]] = np.nan
         if np.isnan(ahead).all():
@@ -266,7 +262,7 @@ def task_blocks(
             "target_places": list(group["target_places"]),
             "levels": tuple(levels[k] for k in group["target_places"]),
             "parent": "exact",
-            "source": f"{run.source}+rolling7" if period else run.source,
+            "source": run.source,
             "view": "joint" if NATIONAL in view else "province",
             "forecasts": tuple(mine),
             "lag": lags,
