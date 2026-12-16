@@ -426,6 +426,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     The random walk nowcast and the renewal model were submitted every round from 7 November 2026, and the fine-tuned model from 5 December 2026.
     The fine-tuned submissions were fine-tuned Chronos-2 from 5 December 2026 to @placeholder, and fine-tuned Chronos-3 base from @placeholder.
     Each round's fine-tuned submission used a checkpoint released for that round, by default the newest saved checkpoint of the main fine-tuning run, so the submitted model may change between rounds.
+    When the base forecast for a round was not made in time, the submission used the fine-tuned Chronos-3 tiny checkpoint (Supporting Information, *Model size*) under the same hub model, and the round's record names which checkpoint made it.
   - We report two types of forecast.
     Real-time forecasts are what we submitted each round, made from the data available then.
     Retrospective forecasts are our final models' forecasts of each round, made afterwards from the last release before the round closed.

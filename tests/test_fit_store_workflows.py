@@ -217,9 +217,8 @@ def test_no_chronos_bundle_is_stored() -> None:
 def test_ci_forecasts_at_the_one_small_size_setting(name: str) -> None:
     # CI cannot run base: one setting, CHRONOS_SIZE, runs its zero-shot
     # forecasts at tiny and loads the tiny run's release as "latest".
-    from nowcastfoundation.backends import chronos3
-
     from bdbvhub.store import store
+    from nowcastfoundation.backends import chronos3
 
     env = _workflow(name)["env"]
     assert env[chronos3.SIZE_ENV] == "tiny"

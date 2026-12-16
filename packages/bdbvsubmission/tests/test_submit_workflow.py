@@ -152,8 +152,8 @@ def _preflight_args(script: str, dry_run: str) -> list[str]:
 
 def test_the_foundation_release_is_checked_before_chronos_only() -> None:
     """A job checks the round's foundation release as soon as detect
-    finishes. Only chronos waits for it, so a missing release never
-    holds up the renewal or random walk tracks."""
+    finishes. No track waits for it: without the release chronos submits
+    the small checkpoint's forecast."""
     workflow = ROOT / ".github" / "workflows" / "submit.yml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]
     job = jobs["foundation-release"]
@@ -169,13 +169,9 @@ def test_the_foundation_release_is_checked_before_chronos_only() -> None:
             "--foundation-release",
         ]
         assert ("--dry-run" in args) is flagged, dry_run
-    assert "foundation-release" in jobs["chronos"]["needs"]
-    assert (
-        "needs.foundation-release.result == 'success'"
-        in (jobs["chronos"]["if"])
-    )
     assert "foundation-release" in jobs["outcome"]["needs"]
-    for name in ("prepare", "await-fits", "fit", "gate", "submit", "baseline"):
+    tracks = ("prepare", "await-fits", "fit", "gate", "submit", "baseline")
+    for name in (*tracks, "chronos"):
         assert "foundation-release" not in str(jobs[name].get("needs")), name
 
 
@@ -254,7 +250,8 @@ def test_the_wait_covers_the_fine_tuned_forecast_when_it_is_on() -> None:
     assert "artifact.py fetch output/fit-store" in "\n".join(names[:pin])
     step = job["steps"][pin]
     assert "SIZE" not in step.get("env", {})
-    assert job["outputs"]["size"] == f"${{{{ steps.{step['id']}.outputs.size }}}}"
+    size = f"${{{{ steps.{step['id']}.outputs.size }}}}"
+    assert job["outputs"]["size"] == size
 
 
 def test_a_missing_round_release_does_not_stop_chronos() -> None:

@@ -70,7 +70,8 @@ def test_the_hpc_s_base_forecast_is_used_when_stored(tmp_path: Path) -> None:
     assert out == "size=base\n"
     # The store is asked for the base forecast of the round's release.
     log = (tmp_path / "log").read_text()
-    assert f"fit-store round-size --store output/fit-store --origin {AS_OF} " in log
+    asked = f"fit-store round-size --store output/fit-store --origin {AS_OF} "
+    assert asked in log
     assert f"ROUND={AS_OF}={TAG}" in log
 
 

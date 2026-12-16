@@ -18,9 +18,12 @@ name: Fit store
 # The fine-tuned model (`foundation`) is fitted at the open round's
 # origin with the round's own checkpoint release,
 # foundation-hub-submission-<date>, and at every other origin with the
-# main run's (`plan`, BDBV_CHRONOS_ROUND). That one fit forecasts the
-# round and fits its copula, and the store keeps both with the
-# checkpoint, so the submission submits that forecast as it is.
+# main run's (`plan`, BDBV_CHRONOS_ROUND). The round's release is base,
+# so at CI's small size every origin loads the small run's checkpoint:
+# the forecast the submission falls back to without the HPC's base
+# forecast. That one fit forecasts the round and fits its copula, and
+# the store keeps both with the checkpoint, so the submission submits
+# that forecast as it is.
 #
 # A model that fits each zone on its own (renewalsp) is fitted in shards
 # (bdbvhub.store.shards.SHARDS): each shard is one fit job that fits its
@@ -159,7 +162,8 @@ env:
   # The Chronos-3 size CI forecasts at: tiny, as CI cannot run base. The
   # zero-shot models run at it and "latest" loads its run's release
   # (`nowcastfoundation.backends.chronos3.size_setting`). Base forecasts
-  # come from the HPC.
+  # come from the HPC; a round without one submits this size's
+  # (`bdbvhub.store.store.FALLBACK_SIZE`).
   CHRONOS_SIZE: tiny
   STORE: output/fit-store
   FIT_STORE: ${{ inputs.store || 'fit-store' }}
