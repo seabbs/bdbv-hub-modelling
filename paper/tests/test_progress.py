@@ -72,7 +72,11 @@ def test_the_figure_has_each_standard_panel() -> None:
         _loss(), _horizons(), _seven_day(), None, run="finetuned"
     )
     titles = _titles(fig)
-    assert titles[:3] == ["Loss", "7-day check", "BDBV check, relative CRPS"]
+    assert titles[:3] == [
+        "Loss",
+        "Rolling-sum check",
+        "BDBV check, relative CRPS",
+    ]
     # One German row per part of the horizons, as the checkpoint curve.
     assert titles.count("germany, national (n = 400)") == len(HORIZON_TITLES)
     subtitles = [s._suptitle.get_text() for s in fig.subfigs[1:]]

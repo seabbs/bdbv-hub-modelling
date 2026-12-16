@@ -543,8 +543,8 @@ def test_the_trainer_status_is_folded_and_the_loss_open(tmp_path):
     assert "<details class=sec id=loss open>" in page_html
 
 
-def test_checkpoint_tables_show_the_7_day_check(tmp_path):
-    # The 7-day row against its daily rows' sums (median
+def test_checkpoint_tables_show_the_rolling_sum_check(tmp_path):
+    # The rolling row against its daily rows' sums (median
     # ratio, sums inside its 90% interval) and its roughness over the
     # truth's (1 is as smooth as the truth), from the checkpoint's
     # seven-day.json (rule seven_day_check).
@@ -557,8 +557,8 @@ def test_checkpoint_tables_show_the_7_day_check(tmp_path):
     )
     out = page.build(ctx)
     assert (
-        "<th>7-day / daily sums<th>sums in 7-day 90%<th>7-day roughness / truth"
-        in out
+        "<th>rolling / daily sums<th>sums in rolling 90%"
+        "<th>rolling roughness / truth" in out
     )
     assert "<td>1.02<td>91%<td>1.50" in out
 
