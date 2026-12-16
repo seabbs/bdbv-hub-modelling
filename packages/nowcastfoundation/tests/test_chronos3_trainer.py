@@ -139,6 +139,10 @@ def test_chronos2_trains_as_it_did():
     assert fs.model_class() is Chronos2Model
     assert fs.backend_lora_config(True, "chronos2") == fs.lora_config(True)
     assert isinstance(fs.loss_split(), fs._LossSplit)
+    card = 48 * 2**30
+    assert fs.ft.auto_block_limit(card, 6000) == fs.ft.auto_block_limit(
+        card, 6000, backend="chronos2"
+    )
     ported, before = tiny2(), tiny2()
     fs.attach_attention(ported, True)
     group_attention.install(before)

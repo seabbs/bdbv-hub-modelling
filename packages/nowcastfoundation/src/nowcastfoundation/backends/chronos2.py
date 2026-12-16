@@ -346,16 +346,18 @@ def device_memory() -> tuple[int, int] | None:
     return gpu_memory.cuda_room(None)
 
 
-def pass_budget(device: str) -> tuple[int | None, int | None]:
+def pass_budget(
+    device: str, backend: str = "chronos2"
+) -> tuple[int | None, int | None]:
     """Return a forward pass's most rows, or most series x tokens.
 
     `CHRONOS_BATCH` rows where a machine sets it; on CUDA as many series x
     tokens as the free memory less `MEMORY_MARGIN` of the total holds at
     a forecast's cost (`memory.forecast_budget`), so a pass fills the
     device; elsewhere `chronos_batch()` rows, as larger passes gain
-    nothing on a CPU. Group attention costs no memory per pair of series
-    (`group_attention`), so a pass packing many groups costs what its
-    series and tokens do.
+    nothing on a CPU. At `backend`'s cost (`memory.scaled`). Group
+    attention costs no memory per pair of series (`group_attention`), so
+    a pass packing many groups costs what its series and tokens do.
     """
     from nowcastfoundation import memory as gpu_memory
 
@@ -365,7 +367,7 @@ def pass_budget(device: str) -> tuple[int | None, int | None]:
     if found is None:
         return chronos_batch(), None
     free, total = found
-    budget = gpu_memory.forecast_budget(free, total, MEMORY_MARGIN)
+    budget = gpu_memory.forecast_budget(free, total, MEMORY_MARGIN, backend)
     if inference_precision(device) == "fp32":
         budget = max(1, budget // 2)
     return None, budget
@@ -477,7 +479,7 @@ def _predict(
         for i, q in zip(chunk, quantiles, strict=True):
             out[i] = q
 
-    rows, tokens = pass_budget(device)
+    rows, tokens = pass_budget(device, getattr(pipeline, "backend", "chronos2"))
     chunks = _passes(groups, rows, tokens, horizon)
     for k, chunk in enumerate(chunks, start=1):
         run(chunk)

@@ -285,13 +285,14 @@ test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_the_runner_s_sh
 test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device"
 parts = { "nowcastfoundation.finetune.evaluate:_RowLosses" = ["562112c9d1eda583", "39ed41c7604708c4"] }
 
-# The trainer fine-tunes Chronos-3 by its backend; its default, Chronos-2,
-# trains as it did (the trainer), with nothing added to its settings,
-# and the forecaster registers the Chronos-3 models beside it.
+# The trainer fine-tunes Chronos-3 by its backend, sized by it; its
+# default, Chronos-2, trains as it did (the trainer), with nothing added
+# to its settings, and the forecaster registers the Chronos-3 models.
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2_trains_as_it_did"
 
 [equivalence.parts]
+"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:<module>" = ["", "e3b0c44298fc1c14"]
 "nowcastfoundation.backends.chronos3:BACKENDS" = ["", "db5f2fede7771c42"]
 "nowcastfoundation.backends.chronos3:CHRONOS2" = ["", "fd8542f12b9450cf"]
@@ -313,8 +314,10 @@ test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2
 "nowcastfoundation.chronos3.series_bias:<module>" = ["", "e3b0c44298fc1c14"]
 "nowcastfoundation.chronos3.series_bias:attach" = ["", "b7c664d711e34786"]
 "nowcastfoundation.chronos3:<module>" = ["", "e3b0c44298fc1c14"]
+"nowcastfoundation.finetune.chronos:auto_block_limit" = ["e67f1db3f9c8f9e5", "f44a8ba4e68c96b5"]
+"nowcastfoundation.finetune.chronos:resolve_block_limit" = ["80ac851246c1db6d", "47195f79403125c8"]
 "nowcastfoundation.finetune.stream:BACKEND" = ["", "7e72a670e9b40c6b"]
-"nowcastfoundation.finetune.stream:_main" = ["8780b26736c1865c", "04d8e03d0cbb932e"]
+"nowcastfoundation.finetune.stream:_main" = ["8780b26736c1865c", "59dcd310bd6fac71"]
 "nowcastfoundation.finetune.stream:attach_attention" = ["5b97b6a14caadf5d", "976991cee6777069"]
 "nowcastfoundation.finetune.stream:backend_lora_config" = ["", "5ad4513c44ce82a9"]
 "nowcastfoundation.finetune.stream:backend_settings" = ["", "c659240bdf57cdcb"]
@@ -324,16 +327,26 @@ test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2
 "nowcastfoundation.finetune.stream:loss_split" = ["", "c29dfd28275e69d5"]
 "nowcastfoundation.finetune.stream:model_class" = ["", "5e597e87ea1861f4"]
 "nowcastfoundation.finetune.stream:recompute_every_block" = ["0cfc0133b5991433", "5c0e029cae532712"]
+"nowcastfoundation.finetune.stream:resolve_checkpoint_above" = ["c99b33193e797de8", "bb0b28caa74dd1ee"]
 "nowcastfoundation.finetune.stream:validation_by_level" = ["0a2303015d364c24", "dd6f0a9d7c9d4a4b"]
 "nowcastfoundation.finetune.stream:validation_loss" = ["99eb562db02ab0a7", "2232de2eb6dc9e79"]
 "nowcastfoundation.finetune.stream:validation_parts" = ["0522e9289203018f", "81d6fa22b72fd23f"]
 "nowcastfoundation.forecaster:<module>" = ["f9f72999dc49a760", "60b291217d9ed13e"]
 "nowcastfoundation.forecaster:COMPARED_CONFIG" = ["", "42da1be5f8d4c565"]
 "nowcastfoundation.forecaster:compared_checkpoints" = ["", "8540f990c93e61ea"]
+"nowcastfoundation.memory:SCALES" = ["", "26792071fd52f413"]
+"nowcastfoundation.memory:UPSAMPLING" = ["", "43f361b602f0704f"]
+"nowcastfoundation.memory:WEIGHTS" = ["", "a8a1146c5aeb6b40"]
+"nowcastfoundation.memory:_WIDTH_DEPTH" = ["", "c522521a8d8c5c1a"]
+"nowcastfoundation.memory:forecast_budget" = ["bc269f87f4f8a31e", "aa52b0ac68fe0a45"]
+"nowcastfoundation.memory:held_capacity" = ["b0042964b1cc604e", "0ab4cf8d36d54d13"]
+"nowcastfoundation.memory:room" = ["722610d91416db78", "c86c19f32c5e9eaf"]
+"nowcastfoundation.memory:scaled" = ["", "45f07fb6dc184663"]
+"nowcastfoundation.memory:training_capacity" = ["f14a49364ce39101", "fa382459915bf746"]
 
-# The trainer fine-tunes Chronos-3 by its backend; its default, Chronos-2,
-# trains as it did (the real-data trainer), with nothing added to its settings,
-# and the forecaster registers the Chronos-3 models beside it.
+# The trainer fine-tunes Chronos-3 by its backend, sized by it; its
+# default, Chronos-2, trains as it did (the real-data trainer), with nothing added
+# to its settings, and the forecaster registers the Chronos-3 models.
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2_trains_as_it_did"
 
@@ -357,19 +370,35 @@ test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2
 "nowcastfoundation.finetune.stream:loss_split" = ["", "c29dfd28275e69d5"]
 "nowcastfoundation.finetune.stream:model_class" = ["", "5e597e87ea1861f4"]
 "nowcastfoundation.finetune.stream:recompute_every_block" = ["0cfc0133b5991433", "5c0e029cae532712"]
+"nowcastfoundation.finetune.stream:resolve_checkpoint_above" = ["c99b33193e797de8", "bb0b28caa74dd1ee"]
 "nowcastfoundation.finetune.stream:validation_parts" = ["0522e9289203018f", "81d6fa22b72fd23f"]
 "nowcastfoundation.forecaster:<module>" = ["f9f72999dc49a760", "60b291217d9ed13e"]
 "nowcastfoundation.forecaster:COMPARED_CONFIG" = ["", "42da1be5f8d4c565"]
 "nowcastfoundation.forecaster:compared_checkpoints" = ["", "8540f990c93e61ea"]
+"nowcastfoundation.memory:SCALES" = ["", "26792071fd52f413"]
+"nowcastfoundation.memory:UPSAMPLING" = ["", "43f361b602f0704f"]
+"nowcastfoundation.memory:WEIGHTS" = ["", "a8a1146c5aeb6b40"]
+"nowcastfoundation.memory:_WIDTH_DEPTH" = ["", "c522521a8d8c5c1a"]
+"nowcastfoundation.memory:held_capacity" = ["b0042964b1cc604e", "0ab4cf8d36d54d13"]
+"nowcastfoundation.memory:room" = ["722610d91416db78", "c86c19f32c5e9eaf"]
+"nowcastfoundation.memory:scaled" = ["", "45f07fb6dc184663"]
 
-# The trainer fine-tunes Chronos-3 by its backend; its default, Chronos-2,
-# trains as it did (the evaluator), with nothing added to its settings,
-# and the forecaster registers the Chronos-3 models beside it.
+# The trainer fine-tunes Chronos-3 by its backend, sized by it; its
+# default, Chronos-2, trains as it did (the evaluator), with nothing added
+# to its settings, and the forecaster registers the Chronos-3 models.
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_chronos3_trainer.py::test_chronos2_trains_as_it_did"
 
 [equivalence.parts]
+"nowcastfoundation.backends.chronos2:pass_budget" = ["bed3f552b62eac01", "7f2ae6fd1cbe8303"]
 "nowcastfoundation.backends.chronos3:<module>" = ["", "e3b0c44298fc1c14"]
 "nowcastfoundation.forecaster:<module>" = ["f9f72999dc49a760", "60b291217d9ed13e"]
 "nowcastfoundation.forecaster:COMPARED_CONFIG" = ["", "42da1be5f8d4c565"]
 "nowcastfoundation.forecaster:compared_checkpoints" = ["", "8540f990c93e61ea"]
+"nowcastfoundation.memory:SCALES" = ["", "26792071fd52f413"]
+"nowcastfoundation.memory:UPSAMPLING" = ["", "43f361b602f0704f"]
+"nowcastfoundation.memory:WEIGHTS" = ["", "a8a1146c5aeb6b40"]
+"nowcastfoundation.memory:_WIDTH_DEPTH" = ["", "c522521a8d8c5c1a"]
+"nowcastfoundation.memory:forecast_budget" = ["bc269f87f4f8a31e", "aa52b0ac68fe0a45"]
+"nowcastfoundation.memory:room" = ["722610d91416db78", "c86c19f32c5e9eaf"]
+"nowcastfoundation.memory:scaled" = ["", "45f07fb6dc184663"]

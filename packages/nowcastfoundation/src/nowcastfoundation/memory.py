@@ -18,6 +18,12 @@ forecast's group attention chunks take a share of the spare memory
 model and the code, not the card, so other cards use them with their own
 memory (`room`, `capacity`).
 
+Chronos-3 (`BACKENDS`) takes Chronos-2's costs scaled by its width times
+depth against Chronos-2's (`SCALES`; estimated, not fitted), its own
+weights (`WEIGHTS`), and a forecast four times the tokens, as upstream
+upsamples a short history (`UPSAMPLING`). The trainer's memory rule then
+fits each run's own cost on CUDA (`finetune.stream.MemoryRule`).
+
 Used by the forecast passes' packing (`backends.chronos2.pass_budget`),
 the trainer's `checkpoint_above: auto` (`held_capacity`) and the
 training block limit (`training_capacity`, for `finetune.block_limit:
@@ -36,10 +42,13 @@ __all__ = [
     "FORECAST",
     "FORECAST_HELD",
     "MARGIN",
+    "SCALES",
     "SHARE_ENV",
     "TRAIN_HELD",
     "TRAIN_RECOMPUTED",
     "TRAIN_TOKENS",
+    "UPSAMPLING",
+    "WEIGHTS",
     "WEIGHTS_BYTES",
     "Cost",
     "cuda_room",
@@ -113,32 +122,84 @@ TRAIN_TOKENS: Final = 36
 horizons."""
 
 
-def room(total: int, margin: float = MARGIN) -> float:
+_WIDTH_DEPTH: Final = {
+    "chronos2": 768 * 12,
+    "chronos3-tiny": 384 * 4,
+    "chronos3-mini": 512 * 6,
+    "chronos3-small": 768 * 12,
+    "chronos3-base": 1024 * 24,
+    "chronos3-large": 1536 * 36,
+}
+
+SCALES: Final = {
+    name: v / _WIDTH_DEPTH["chronos2"] for name, v in _WIDTH_DEPTH.items()
+}
+"""Each backend's cost a series and token against Chronos-2's: its model
+width times its encoder blocks over Chronos-2's (768 x 12)."""
+
+UPSAMPLING: Final = {name: 1 if name == "chronos2" else 4 for name in SCALES}
+"""Tokens a forecast runs over against its context's: Chronos-3
+upsamples a history of up to 1,024 steps four times, as upstream does."""
+
+WEIGHTS: Final = {
+    "chronos2": WEIGHTS_BYTES,
+    "chronos3-tiny": 100_000_000,
+    "chronos3-mini": 190_000_000,
+    "chronos3-small": 630_000_000,
+    "chronos3-base": 1_900_000_000,
+    "chronos3-large": 6_000_000_000,
+}
+"""Each backend's weights in fp32, its LoRA adapter and their optimiser
+state (Chronos-3's from its parameter counts)."""
+
+
+def scaled(cost: Cost, backend: str, forecast: bool = False) -> Cost:
+    """Return `cost` for `backend`: Chronos-2's own, else scaled.
+
+    By `SCALES`, and for a `forecast` by `UPSAMPLING` too.
+    """
+    if backend == "chronos2":
+        return cost
+    factor = SCALES[backend] * (UPSAMPLING[backend] if forecast else 1)
+    return Cost(cost.fixed, int(cost.per_token * factor))
+
+
+def room(
+    total: int, margin: float = MARGIN, backend: str = "chronos2"
+) -> float:
     """Return the bytes above the weights a card of `total` bytes offers."""
-    return total * (1 - margin) - WEIGHTS_BYTES
+    return total * (1 - margin) - WEIGHTS[backend]
 
 
 def training_capacity(
-    total: int, tokens: int = TRAIN_TOKENS, precision: str = "fp16"
+    total: int,
+    tokens: int = TRAIN_TOKENS,
+    precision: str = "fp16",
+    backend: str = "chronos2",
 ) -> int:
     """Return the most series a fully recomputed training step fits.
 
     On a card of `total` bytes, with every encoder block recomputed in
     backward: the training block limit's fit (`finetune.block_limit:
-    auto`).
+    auto`), for `backend` (`scaled`).
     """
-    return TRAIN_RECOMPUTED.at(precision).most(room(total), tokens)
+    cost = scaled(TRAIN_RECOMPUTED, backend).at(precision)
+    return cost.most(room(total, backend=backend), tokens)
 
 
 def held_capacity(
-    total: int, tokens: int = TRAIN_TOKENS, precision: str = "fp16"
+    total: int,
+    tokens: int = TRAIN_TOKENS,
+    precision: str = "fp16",
+    backend: str = "chronos2",
 ) -> int:
     """Return the most series a training step with nothing recomputed fits.
 
     Above it a step recomputes its group attention layers in backward
-    (`finetune.checkpoint_above: auto`).
+    (`finetune.checkpoint_above: auto`), for `backend` (`scaled`).
     """
-    return TRAIN_HELD.at(precision).most(room(total), tokens)
+    cost = scaled(TRAIN_HELD, backend).at(precision)
+    return cost.most(room(total, backend=backend), tokens)
 
 
 def series_chunk(
@@ -158,15 +219,19 @@ def series_chunk(
     return max(1, int(room // per))
 
 
-def forecast_budget(free: int, total: int, margin: float = 0.1) -> int:
+def forecast_budget(
+    free: int, total: int, margin: float = 0.1, backend: str = "chronos2"
+) -> int:
     """Return the series x tokens a forecast pass may hold.
 
     From the card's `free` bytes (what PyTorch caches but does not use
     included) less `margin` of its `total`: what the group attention
-    chunks leave (`CHUNK_SHARE`), after `FORECAST`'s fixed cost.
+    chunks leave (`CHUNK_SHARE`), after `FORECAST`'s fixed cost, at
+    `backend`'s cost (`scaled`).
     """
-    spare = (free - margin * total) * (1 - CHUNK_SHARE) - FORECAST.fixed
-    return max(1, int(spare // FORECAST.per_token))
+    cost = scaled(FORECAST, backend, forecast=True)
+    spare = (free - margin * total) * (1 - CHUNK_SHARE) - cost.fixed
+    return max(1, int(spare // cost.per_token))
 
 
 CONTEXT_BYTES: Final = 500_000_000

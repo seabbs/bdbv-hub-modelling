@@ -653,30 +653,39 @@ LIMIT_STEP: Final = 50
 """The block limit is a whole number of these series."""
 
 
-def auto_block_limit(total: int, cap: int, tokens: int | None = None) -> int:
+def auto_block_limit(
+    total: int,
+    cap: int,
+    tokens: int | None = None,
+    backend: str = "chronos2",
+) -> int:
     """Return the most series a GPU with `total` bytes trains in a block.
 
-    The most series a training step with every encoder block recomputed
-    fits (`memory.training_capacity`, at `tokens` tokens, by default
-    `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP`, at least
-    `LIMIT_STEP` and at most `cap`.
+    The most series a training step of `backend` with every encoder block
+    recomputed fits (`memory.training_capacity`, at `tokens` tokens, by
+    default `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP`, at
+    least `LIMIT_STEP` and at most `cap`.
     """
     from nowcastfoundation import memory
 
     tokens = memory.TRAIN_TOKENS if tokens is None else tokens
-    fits = memory.training_capacity(total, tokens) // LIMIT_STEP * LIMIT_STEP
+    fits = memory.training_capacity(total, tokens, backend=backend)
+    fits = fits // LIMIT_STEP * LIMIT_STEP
     return int(min(cap, max(LIMIT_STEP, fits)))
 
 
 def resolve_block_limit(
-    value: int | str | None, device: str, cap: int | None = None
+    value: int | str | None,
+    device: str,
+    cap: int | None = None,
+    backend: str = "chronos2",
 ) -> int | None:
     """Return the block limit `value` gives on `device`.
 
     A number is kept and None is no limit. `auto` is `auto_block_limit`
-    of the GPU's memory (`gpu_memory`), so the real-data blocks cut beside
-    the trainer get its limit. Without a GPU it is `cap`. `cap` defaults
-    to the workflow's `finetune.block_limit_cap`.
+    of the GPU's memory (`gpu_memory`) for `backend`, so the real-data
+    blocks cut beside the trainer get its limit. Without a GPU it is
+    `cap`. `cap` defaults to the workflow's `finetune.block_limit_cap`.
     """
     if value is None:
         return None
@@ -684,7 +693,9 @@ def resolve_block_limit(
         return int(value)
     cap = int(workflow_finetune("block_limit_cap")) if cap is None else cap
     total = gpu_memory(device)
-    return cap if total is None else auto_block_limit(total, cap)
+    if total is None:
+        return cap
+    return auto_block_limit(total, cap, backend=backend)
 
 
 def gpu_memory(device: str) -> int | None:

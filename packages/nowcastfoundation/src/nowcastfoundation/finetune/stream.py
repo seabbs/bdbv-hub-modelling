@@ -1431,7 +1431,7 @@ def resolve_checkpoint_above(
     total = ft.gpu_memory(device) if str(device).startswith("cuda") else None
     if total is None:
         return OFF_GPU_CHECKPOINT_ABOVE
-    return memory.held_capacity(total, precision=precision)
+    return memory.held_capacity(total, precision=precision, backend=BACKEND)
 
 
 def attention_options(parser: argparse.ArgumentParser) -> None:
@@ -3257,7 +3257,7 @@ def _main(root: Path | None = None) -> None:
     ft.LOSS_HORIZON_DAYS = args.loss_horizon_days
     ft.QUIET_MIN_CASES = args.quiet_min_cases
     ft.BLOCK_LIMIT = ft.resolve_block_limit(
-        args.block_limit, torch_device(args.device)
+        args.block_limit, torch_device(args.device), backend=args.backend
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
     ft.CUTS = args.cuts

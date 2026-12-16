@@ -268,6 +268,8 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
         model = bias3.load_adapter(model, weights.adapter)
         pipeline = cls(model=model)
     pipeline.options = weights.options
+    # Its forecasts' memory (`memory.scaled`).
+    pipeline.backend = f"chronos3-{weights.size}"
     digest = hashlib.sha256(
         f"{weights!r}|{code_digest()}".encode()
     ).hexdigest()[:16]
