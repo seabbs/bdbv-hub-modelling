@@ -162,3 +162,38 @@ def test_chronos2_trains_as_it_did():
     ):
         if want.grad is not None:
             torch.testing.assert_close(got.grad, want.grad, msg=name)
+
+
+def test_the_head_trains_only_when_asked(monkeypatch):
+    from chronos3_toy import ragged_inputs, tiny_model
+
+    from nowcastfoundation.chronos3 import finetune as ft3
+
+    assert fs.backend_settings("chronos3-base").get("aggregation_head") is None
+    assert (
+        fs.backend_settings("chronos3-base", head=True)["aggregation_head"]
+        == "trained"
+    )
+    with pytest.raises(ValueError, match="Chronos-3"):
+        fs.backend_settings("chronos2", head=True)
+    frozen = ft3.lora_model(tiny_model(aggregation=True), bias=False)
+    trained = ft3.lora_model(
+        tiny_model(aggregation=True), bias=False, head=True
+    )
+
+    def head_grads(model, on):
+        monkeypatch.setattr(fs, "HEAD_LOSS", on)
+        model.train()
+        model.zero_grad()
+        accepted = inspect.signature(model.base_model.model.forward).parameters
+        fs.forward(model, ragged_inputs(), accepted).loss.backward()
+        return [
+            p.grad
+            for n, p in model.named_parameters()
+            if "aggregation_head" in n and p.requires_grad
+        ]
+
+    assert head_grads(frozen, False) == []
+    grads = head_grads(trained, True)
+    assert grads
+    assert any(g is not None and bool(g.abs().sum() > 0) for g in grads)
