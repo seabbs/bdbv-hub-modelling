@@ -10,7 +10,7 @@ MODELS = ("foundation_zeroshot",)
 
 
 def _scores() -> pd.DataFrame:
-    """Checkpoint scores: zero-shot, the live run, no hierarchy, another run."""
+    """Checkpoint scores: zero-shot, the live run, no biases, another run."""
     rows = []
     for ck, run, n in [
         ("zero-shot", "zero-shot", 0),
@@ -79,12 +79,12 @@ def test_the_curve_keeps_zero_shot_and_the_live_run_by_level() -> None:
     assert set(out["study"]) == {"germany"}
 
 
-def test_the_hierarchy_comparison_comes_from_checkpoint_scores() -> None:
+def test_the_bias_comparison_comes_from_checkpoint_scores() -> None:
     from paperpipe.evidence import COMPARISONS, comparison_rows
 
-    labels = COMPARISONS["nohierarchy"][1]
+    labels = COMPARISONS["nobiases"][1]
     out = comparison_rows(_scores(), "one-model", "flat", labels)
-    assert set(out["run"]) == {"Fine-tuned", "No hierarchy"}
+    assert set(out["run"]) == {"Fine-tuned", "No attention biases"}
     # One set per study and level, not pooled.
     assert {"German national, daily", "German states, daily"} <= set(out["set"])
     assert not any(name.startswith("BDBV") for name in out["set"])
@@ -102,13 +102,13 @@ def test_the_evidence_has_the_compact_tables_and_labels(tmp_path) -> None:
         tmp_path / "fig",
         tmp_path / "e.yml",
         run="one-model",
-        comparisons={"nohierarchy": "flat"},
+        comparisons={"nobiases": "flat"},
     )
     table = (tmp_path / "si" / "checkpoint-table.md").read_text()
     assert "Zero-shot" in table
     assert "slots-z" not in table
     assert (tmp_path / "si" / "live-summary.md").is_file()
-    assert (tmp_path / "fig" / "compare-nohierarchy.png").is_file()
+    assert (tmp_path / "fig" / "compare-nobiases.png").is_file()
     live = yaml.safe_load((tmp_path / "e.yml").read_text())["evidence"]["live"]
     # The evidence reads no BDBV scores, so it quotes no BDBV checkpoint.
     assert "ebola" not in live
@@ -196,11 +196,11 @@ def test_a_comparison_waits_on_the_variant_it_names(tmp_path) -> None:
             tmp_path / "fig",
             tmp_path / "e.yml",
             run="one-model",
-            comparisons={"nohierarchy": variant},
+            comparisons={"nobiases": variant},
         )
         waiting = numbers["evidence"]["waiting"]
-        assert (COMPARISONS["nohierarchy"][0] in waiting) is waits
-        assert (tmp_path / "fig" / "compare-nohierarchy.png").is_file()
+        assert (COMPARISONS["nobiases"][0] in waiting) is waits
+        assert (tmp_path / "fig" / "compare-nobiases.png").is_file()
     # The real-data run is quoted from its held-out scores alone.
     assert not (tmp_path / "fig" / "compare-realdata.png").exists()
 
@@ -210,7 +210,7 @@ def test_the_trainer_s_loss_is_named_the_validation_loss() -> None:
 
     scores = _scores()
     scores.loc[scores["study"] == "held_out", "level"] = "national"
-    labels = COMPARISONS["nohierarchy"][1]
+    labels = COMPARISONS["nobiases"][1]
     out = comparison_rows(scores, "one-model", "flat", labels)
     assert "Validation loss, national" in set(out["set"])
     assert not out["set"].str.startswith("Held-out").any()

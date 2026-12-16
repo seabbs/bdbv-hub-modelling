@@ -152,9 +152,9 @@ VALIDATION_LEVELS: Final = ("national", "intermediate", "leaf")
 tables), each reported on its own."""
 
 COMPARISONS: Final = {
-    "nohierarchy": (
-        "the fine-tuned and no hierarchy runs' scores by checkpoint",
-        ("Fine-tuned", "No hierarchy"),
+    "nobiases": (
+        "the fine-tuned and no-biases runs' scores by checkpoint",
+        ("Fine-tuned", "No attention biases"),
     ),
 }
 """Each fine-tuning comparison of the live run with a variant: what it
@@ -949,7 +949,7 @@ def coupling_numbers(rows: pd.DataFrame) -> dict:
     return out
 
 
-ABLATIONS: Final = ("nohierarchy",)
+ABLATIONS: Final = ("nobiases",)
 """The ablation runs the paper quotes against the live run, by their name
 in the paper config's `comparisons`."""
 
@@ -1326,7 +1326,7 @@ def write_evidence(
         data["block_combinations"],
         ["block_combinations"],
     )
-    for name in ("nohierarchy", "daily"):
+    for name in ("nobiases", "daily"):
         rows = data[f"compare_{name}"]
         figure(
             f"compare-{name}",

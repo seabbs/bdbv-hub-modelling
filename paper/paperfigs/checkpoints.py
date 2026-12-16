@@ -27,9 +27,9 @@ __all__ = [
     "drop_real_data",
 ]
 
-ABLATIONS: Final = ("nohierarchy",)
+ABLATIONS: Final = ("nobiases",)
 """The ablation runs, by their name in the paper config's `comparisons`:
-one group per place, with no attention between places."""
+upstream grouping of the block, with no attention biases."""
 
 REAL_DATA: Final = "_real"
 """Suffix of the models fine-tuned on real data alone (the German

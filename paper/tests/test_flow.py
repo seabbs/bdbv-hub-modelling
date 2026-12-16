@@ -554,12 +554,12 @@ def test_the_evidence_reads_the_workflow_runs_comparison() -> None:
     assert CONFIG["evidence"]["checkpoint_scores"] == {
         "file": "$ROOT/runs/comparison.csv"
     }
-    # The no-hierarchy run writes the joint tally and cuts the same blocks
+    # The no-biases run writes the joint tally and cuts the same blocks
     # as the fine-tuned model's run, so its tally is that run's design.
     assert CONFIG["evidence"]["block_combinations"] == {
-        "file": "$ROOT/runs/nohierarchy/train/block-combinations.csv"
+        "file": "$ROOT/runs/nobiases/train/block-combinations.csv"
     }
-    assert CONFIG["comparisons"] == {"nohierarchy": "nohierarchy"}
+    assert CONFIG["comparisons"] == {"nobiases": "nobiases"}
     assert set(CONFIG["comparisons"].values()) <= set(runs)
     assert set(CONFIG["progress"]) <= set(runs)
     for name in CONFIG["comparisons"]:
@@ -568,7 +568,7 @@ def test_the_evidence_reads_the_workflow_runs_comparison() -> None:
 
 def test_the_comparisons_are_passed_by_run_name() -> None:
     flow = _flow()
-    assert flow.comparisons_arg() == "--comparison nohierarchy=nohierarchy"
+    assert flow.comparisons_arg() == "--comparison nobiases=nobiases"
 
 
 def test_an_offline_config_leaves_the_workflow_inputs_out(
@@ -755,15 +755,15 @@ def test_the_evidence_reads_each_compared_run_s_selection(
 ) -> None:
     runs = tmp_path / "runs"
     _select(runs / "finetuned", 1600)
-    _select(runs / "nohierarchy", 800)
+    _select(runs / "nobiases", 800)
     flow = _flow(runs_dir=str(runs), live_run="finetuned")
     assert (
         flow.selected_arg()
-        == "--selected finetuned=1600 --selected nohierarchy=800"
+        == "--selected finetuned=1600 --selected nobiases=800"
     )
     assert flow.selection_files() == [
         f"{runs}/finetuned/train/selected.json",
-        f"{runs}/nohierarchy/train/selected.json",
+        f"{runs}/nobiases/train/selected.json",
     ]
 
 

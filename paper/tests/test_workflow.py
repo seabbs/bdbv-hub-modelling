@@ -662,7 +662,7 @@ def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
     the German development half, as the workflow leaves them."""
     runs = tmp / "runs"
     segments = {}
-    for run, n in (("finetuned", 8000), ("nohierarchy", 6400)):
+    for run, n in (("finetuned", 8000), ("nobiases", 6400)):
         segment = runs / run / "train" / f"n{n}"
         (segment / "finetuned-ckpt").mkdir(parents=True)
         (segment / "finetuned-ckpt" / "adapter_model.safetensors").write_text(
@@ -689,7 +689,7 @@ def _ablation_runs(tmp: Path) -> tuple[Path, dict[str, Path]]:
     return runs, segments
 
 
-ABLATION_LAYOUTS = {"nohierarchy": "foundation"}
+ABLATION_LAYOUTS = {"nobiases": "foundation"}
 TEST_RULES = ("synthetic_ablation", "germany_ablation", "ebola_ablation")
 DEV_RULES = ("germany_ablation_development", "ebola_ablation_development")
 
@@ -836,10 +836,10 @@ def test_a_development_build_waits_on_an_unselected_ablation(
     # An ablation run still training has no selection: no build forecasts
     # any of its checkpoints.
     base, cfg, segments = _ablation_config(tmp_path)
-    (segments["nohierarchy"].parent / "selected.json").unlink()
+    (segments["nobiases"].parent / "selected.json").unlink()
     dev = _snakemake("development", "-n", "-p", "--configfile", base, str(cfg))
     assert dev.returncode == 0, dev.stderr
     log = (dev.stdout + dev.stderr).splitlines()
     for rule in DEV_RULES:
         assert _jobs(log, rule) == 0, rule
-    assert "--ablation nohierarchy:" not in dev.stdout + dev.stderr
+    assert "--ablation nobiases:" not in dev.stdout + dev.stderr

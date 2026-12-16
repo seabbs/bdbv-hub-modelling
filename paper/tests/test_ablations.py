@@ -16,7 +16,7 @@ SPLIT = pd.Timestamp("2022-02-10")
 SCORES = {
     "randomwalknowcast": 2.0,
     "foundation": 1.0,
-    "foundation_nohierarchy": 1.2,
+    "foundation_nobiases": 1.2,
 }
 
 
@@ -48,20 +48,20 @@ def _scores(models: dict[str, float] = SCORES) -> pd.DataFrame:
 
 
 def test_the_ablation_has_its_own_model_name() -> None:
-    assert ABLATIONS == ("nohierarchy",)
-    assert [ablation_model(a) for a in ABLATIONS] == ["foundation_nohierarchy"]
+    assert ABLATIONS == ("nobiases",)
+    assert [ablation_model(a) for a in ABLATIONS] == ["foundation_nobiases"]
 
 
 def test_an_unknown_ablation_has_no_model_name() -> None:
     with pytest.raises(ValueError, match="Unknown ablation"):
-        ablation_model("nobiases")
+        ablation_model("nodelays")
 
 
 def test_an_ablation_s_forecasts_take_its_name() -> None:
     # The run's reported checkpoint forecasts as the fine-tuned model.
     frame = pd.DataFrame({"model": ["foundation"] * 2, "value": [1, 2]})
-    out = relabel(frame, "nohierarchy", "foundation")
-    assert out["model"].unique().tolist() == ["foundation_nohierarchy"]
+    out = relabel(frame, "nobiases", "foundation")
+    assert out["model"].unique().tolist() == ["foundation_nobiases"]
     assert out["value"].tolist() == [1, 2]
 
 
@@ -74,15 +74,15 @@ def test_an_ablation_keeps_only_the_model_it_forecasts_as() -> None:
             "value": [1, 2],
         }
     )
-    out = relabel(frame, "nohierarchy", "foundation")
-    assert out["model"].tolist() == ["foundation_nohierarchy"]
+    out = relabel(frame, "nobiases", "foundation")
+    assert out["model"].tolist() == ["foundation_nobiases"]
     assert out["value"].tolist() == [1]
 
 
 def test_an_ablation_file_without_its_model_fails() -> None:
     frame = pd.DataFrame({"model": ["randomwalknowcast"]})
     with pytest.raises(ValueError, match="foundation"):
-        relabel(frame, "nohierarchy", "foundation")
+        relabel(frame, "nobiases", "foundation")
 
 
 def test_ablations_are_dropped_from_the_other_outputs() -> None:
@@ -98,7 +98,7 @@ def test_the_ablation_is_scored_relative_to_the_fine_tuned_model() -> None:
     held = table.loc[table["period"] == "held out"].set_index("model")
     assert set(held.index) == {"foundation", *map(ablation_model, ABLATIONS)}
     assert held.loc["foundation", "rel_score"] == pytest.approx(1.0)
-    assert held.loc["foundation_nohierarchy", "rel_score"] == pytest.approx(1.2)
+    assert held.loc["foundation_nobiases", "rel_score"] == pytest.approx(1.2)
 
 
 def test_without_ablation_forecasts_the_table_is_empty() -> None:
@@ -124,7 +124,7 @@ def test_score_tables_write_the_ablations_apart_from_the_main_table(
     )
     assert tmp_path / "si" / "germany-ablations.csv" in written
     ablations = pd.read_csv(tmp_path / "si" / "germany-ablations.csv")
-    assert "foundation_nohierarchy" in set(ablations["model"])
+    assert "foundation_nobiases" in set(ablations["model"])
     main = pd.read_csv(tmp_path / "main" / "germany-scores.csv")
     assert set(main["model"]) == {"randomwalknowcast", "foundation"}
 
@@ -141,7 +141,7 @@ def test_the_summary_quotes_the_ablation_on_the_scored_part() -> None:
     out = study_summary(
         {"study": "germany", "source": "real"}, main, ablations=table
     )
-    assert out["ablations"] == {"nohierarchy": 1.2}
+    assert out["ablations"] == {"nobiases": 1.2}
 
 
 def test_the_summary_says_an_ablation_is_pending_without_scores() -> None:
