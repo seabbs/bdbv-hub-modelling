@@ -128,6 +128,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Choice of model.**
   - We chose Chronos-3 as our target foundation model because it scores highly on time series forecasting benchmarks [@chronos3; @Ansari2025; @Aksu2024; @Shchur2025].
+  - We first developed and explored the method with its predecessor Chronos-2 [@Ansari2025], and switched to Chronos-3 when it was released (Supporting Information, *Chronos-2*).
   - In addition, infectious disease forecasters already commonly use Chronos models zero-shot [@bdbv_ohtjhu_bm; @bdbv_accidda_insightcast].
   - It is also one of few currently available foundation time series models with all of the features we need for this work.
   - It forecasts several series jointly and uses covariates, both past values and values known over the forecast horizon.
@@ -424,7 +425,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
   - We excluded the hub's first release, on 18 August, as it reports cumulative counts rather than new reports.
   - We submitted the fine-tuned model, the random walk nowcast and the renewal models to the hub in real time (@fig-design A, B).
     The random walk nowcast and the renewal model were submitted every round from 7 November 2026, and the fine-tuned model from 5 December 2026.
-    These fine-tuned submissions used Chronos-2 [@Ansari2025], and we score them as submitted.
+    The fine-tuned submissions were fine-tuned Chronos-2 [@Ansari2025] until @placeholder and fine-tuned Chronos-3 after it (Supporting Information, *Chronos-2*), and we score them as submitted.
     Each round's fine-tuned submission used a checkpoint released for that round, by default the newest saved checkpoint of the main fine-tuning run, so the submitted model may change between rounds.
   - We report two types of forecast.
     Real-time forecasts are what we submitted each round, made from the data available then.
@@ -583,6 +584,7 @@ TODO: check that every zero-shot row the pipeline scores is Chronos-3 base once 
   - Early in the Ebola hub's life we submitted the random walk nowcast and renewal models to it.
   - Its weekly releases start with a backfill, which led us to add training blocks whose releases start late.
   - We first submitted the fine-tuned model to the round of 5 December 2026, after scoring released checkpoints on past Ebola rounds (Methods, *Case study 2*).
+  - We developed the method with Chronos-2 and switched to Chronos-3 when it was released, so our fine-tuned submissions were Chronos-2 until @placeholder (Supporting Information, *Chronos-2*).
   - Key references: [@BVDOutbreakSize].
 
 ::: {#fig-sims}
@@ -797,6 +799,7 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - No Ebola round is held out from model development, as we kept looking at the data while submitting.
     We knew the structure of the data and its challenges from submitting other models to the hub, and this shaped the simulation design.
   - Only our submissions are real-time forecasts, and the fine-tuned model was first submitted on 5 December 2026 (Methods, *Case study 2*).
+  - Our fine-tuned submissions were Chronos-2 until @placeholder, so their real-time scores are in part of a different model from the one we describe (Supporting Information, *Chronos-2*).
     The final model's scores on every round are retrospective and benefit from hindsight.
     The German test period and the simulated test set were fixed in advance, so they are held out for every decision.
     The real-data fine-tune's Ebola scores are retrospective, from data released before each round closed (Supporting Information, *Real-data fine-tune against synthetic*).
@@ -835,9 +838,8 @@ Nationally, the renewal model using BVDOutbreakSize scored [X] relative to the s
   - This gives a case study for adding domain knowledge to foundation models in other fields where a well-tested generative model of the data exists.
   - Key references: [@Kalahasti2026; @Cai2026; @Wang2025; @Jafari2026; @Du2025; @Li2025; @Aygun2025; @Martinson2026; @Koucha2026; @Laglil2026; @Das2024b; @Hu2021; @Dudley2025; @Dooley2023; @Hollmann2025; @Ansari2025].
 - **Chronos-2.**
-  - We first adapted Chronos-2 [@Ansari2025] to known groups, reporting delays and totals, with learned attention biases and series of totals beside each place's counts.
-  - Chronos-3's grouping, covariates and aggregation head cover the series of totals, so with it we kept only the attention biases.
-  - Our fine-tuned Ebola hub submissions used the adapted Chronos-2, so their real-time scores are not of the model described here (Methods, *Case study 2*).
+  - We first developed the method with Chronos-2 [@Ansari2025], with learned attention biases and series of totals beside each place's counts, and switched to Chronos-3 when it was released (Supporting Information, *Chronos-2*).
+  - Chronos-3's aggregation head replaces the series of totals, and we kept the attention biases.
   - We did not explore the differences between the two.
 - **Comparison with nowcasting methods.**
   - Chain ladder methods are simple and fast but have limited forecasting support, while generative models can forecast but need expert knowledge to configure for each target and reporting system [@Johnson2025; @abbottepinowcast].
