@@ -36,6 +36,7 @@ __all__ = [
     "InferenceOptions",
     "code_digest",
     "dispatch",
+    "frame_features_on_cpu",
     "load",
     "model_name",
     "register_models",
@@ -201,6 +202,30 @@ def _pipeline_class() -> Any:
     return OptionedPipeline
 
 
+def frame_features_on_cpu() -> None:
+    """Compute the frame token's context features on the CPU from MPS.
+
+    `chronos.chronos3.text_layers.context_scale_features` counts steps in
+    float64, which Apple GPUs do not have (chronos-forecasting 3.0.0,
+    upstream issue 564). From an MPS tensor it then runs on the CPU, in
+    float64 as on any other device, so the features are the same; other
+    devices run it as before. Called again, it does nothing.
+    """
+    from chronos.chronos3 import text_layers
+
+    original = text_layers.context_scale_features
+    if getattr(original, "on_cpu_from_mps", False):
+        return
+
+    def features(context: Any, scale: Any) -> Any:
+        if context.device.type != "mps":
+            return original(context, scale)
+        return original(context.cpu(), scale.cpu()).to(context.device)
+
+    features.on_cpu_from_mps = True  # type: ignore[attr-defined]
+    text_layers.context_scale_features = features
+
+
 def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     """Return a Chronos-3 pipeline of `weights` on the torch device.
 
@@ -211,7 +236,8 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     attention runs from the rows' groups (`chronos3.group_attention`),
     and an adapter, with any series bias it holds, loads on top. The
     pipeline's `cache_identity` keys the quantiles kept: the weights and
-    the Chronos-3 code (`code_digest`).
+    the Chronos-3 code (`code_digest`). On an Apple GPU the frame token's
+    features run on the CPU (`frame_features_on_cpu`).
     """
     import torch
 
@@ -226,6 +252,8 @@ def load(weights: Chronos3Weights, device: str | None = None) -> Any:
     start = time.monotonic()
     apply_threads()
     device = torch_device(device)
+    if device.startswith("mps"):
+        frame_features_on_cpu()
     dtype = torch.float32 if inference_precision(device) == "fp32" else None
     cls = _pipeline_class()
     pipeline = cls.from_pretrained(

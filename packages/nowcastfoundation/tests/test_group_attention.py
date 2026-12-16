@@ -324,13 +324,16 @@ def test_the_dense_mask_is_never_built(monkeypatch):
         built.append(args[0])
         return real(*args, **kwargs)
 
+    # Chronos-2's dense mask, laid out as each chronos-forecasting
+    # version builds it.
+    dense = {"qb, bt -> qbt", "qb, bt -> tqb"}
     monkeypatch.setattr(torch, "einsum", spy)
     run(model, series_bias.PAIRS, train=False)
-    assert "qb, bt -> qbt" not in built
+    assert not dense & set(built)
     # A model without it still builds Chronos-2's own.
     assert Chronos2Encoder._construct_and_invert_group_time_mask
     run(tiny_model(), None, train=False)
-    assert "qb, bt -> qbt" in built
+    assert dense & set(built)
 
 
 def test_a_deep_copy_runs_on_its_own_bias():

@@ -248,7 +248,7 @@ def spike(
     steps: int = 300,
     batch_size: int = 512,
     lr: float = 1e-4,
-    bias_lr: float = 1e-2,
+    bias_lr: float = 1e-3,
     bias: bool = True,
     seed: int = 1,
     per_simulation: int = 8,
@@ -268,11 +268,17 @@ def spike(
 
     from nowcastfoundation import group_attention as ga
     from nowcastfoundation.backends import chronos2
-    from nowcastfoundation.backends.chronos3 import MODELS, REVISIONS
+    from nowcastfoundation.backends.chronos3 import (
+        MODELS,
+        REVISIONS,
+        frame_features_on_cpu,
+    )
     from nowcastfoundation.chronos3 import group_attention
     from nowcastfoundation.finetune import stream
 
     device = chronos2.torch_device(device)
+    if device.startswith("mps"):
+        frame_features_on_cpu()
     precision = chronos2.training_precision(device, precision)
     torch.manual_seed(seed)
     start = time.monotonic()

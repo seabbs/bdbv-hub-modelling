@@ -125,3 +125,19 @@ def test_registered_models_build_chronos3_weights(monkeypatch):
     assert name == "foundation_zeroshot_chronos3_mini"
     model = get_model(name)
     assert model.checkpoint == b3.Chronos3Weights("mini")
+
+
+def test_frame_features_from_the_cpu_are_the_features(monkeypatch):
+    from chronos.chronos3 import text_layers
+
+    original = text_layers.context_scale_features
+    monkeypatch.setattr(text_layers, "context_scale_features", original)
+    b3.frame_features_on_cpu()
+    b3.frame_features_on_cpu()
+    patched = text_layers.context_scale_features
+    assert patched is not original
+    gen = torch.Generator().manual_seed(0)
+    context = torch.rand(5, 70, generator=gen) * 50
+    context[1, :30] = torch.nan
+    scale = torch.rand(5, 1, generator=gen) + 0.5
+    assert torch.equal(patched(context, scale), original(context, scale))
