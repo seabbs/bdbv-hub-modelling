@@ -544,4 +544,3 @@ test = "packages/nowcastfoundation/tests/test_chronos3_backend.py::test_chronos2
 "nowcastfoundation.forecaster:<module>" = ["f9f72999dc49a760", "60b291217d9ed13e"]
 "nowcastfoundation.forecaster:COMPARED_CONFIG" = ["", "42da1be5f8d4c565"]
 "nowcastfoundation.forecaster:compared_checkpoints" = ["", "8540f990c93e61ea"]
-"nowcastutils.pointers:<module>" = ["e3b0c44298fc1c14", ""]
