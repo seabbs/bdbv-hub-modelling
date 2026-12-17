@@ -47,7 +47,7 @@ END
 def _fake_squeue(tmp_path, monkeypatch, listing):
     """Put an `squeue` printing `listing` first on PATH."""
     bin_ = tmp_path / "bin"
-    bin_.mkdir()
+    bin_.mkdir(parents=True)
     squeue = bin_ / "squeue"
     squeue.write_text(SQUEUE.format(listing))
     squeue.chmod(0o755)

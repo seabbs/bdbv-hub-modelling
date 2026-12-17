@@ -51,7 +51,7 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -171,20 +171,28 @@ def worktree_command(path: str, commit: str) -> str:
     )
 
 
+def busy_command() -> str:
+    """Return the shell refusing while a workflow controller is queued.
+
+    A queued or running controller refuses, so two never move one
+    checkout. Other workflow jobs left queued or running do not refuse: the new
+    controller starts once they end (`old_jobs`).
+    """
+    return (
+        f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}-controller"; '
+        'then echo "a workflow controller is queued or running: '
+        'task workflow:stop, and let it end, first" >&2; exit 1; fi'
+    )
+
+
 def update_command(path: str, url: str, commit: str) -> str:
     """Return the shell bringing the cluster's checkout to `commit`.
 
-    It refuses while any of the workflow's jobs is queued or running, so
-    no job's code changes under it.
+    It refuses while a controller is queued or running (`busy_command`).
     """
     q = shlex.quote
-    busy = (
-        f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}"; then '
-        'echo "the workflow has jobs queued or running: '
-        'task workflow:stop, and let them end, first" >&2; exit 1; fi'
-    )
     return (
-        f"{busy}; "
+        f"{busy_command()}; "
         f"if [ ! -d {q(path)}/.git ]; then git clone -q {q(url)} {q(path)}; fi"
         f" && cd {q(path)} && git fetch -q origin"
         f" && git checkout -q --detach {q(commit)}"
@@ -257,11 +265,33 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
+def old_jobs() -> list[str]:
+    """Return the ids of the workflow's jobs queued or running here.
+
+    Its controllers are left out: these are the jobs a stopped run left.
+    """
+    listing = subprocess.run(
+        ["squeue", "-u", os.environ.get("USER", ""), "-h", "-o", "%i %j"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    return [
+        job
+        for job, name in (
+            line.split(maxsplit=1)
+            for line in listing.splitlines()
+            if line.strip()
+        )
+        if name.startswith(JOB_PREFIX)
+        and not name.startswith(f"{JOB_PREFIX}-controller")
+    ]
+
+
 def sbatch_command(
     cfg: Mapping[str, str],
     target: str,
     variant: str = "",
     commit: str = "",
+    after: Sequence[str] = (),
 ) -> list[str]:
     """Return the sbatch line of the controller job running `target`.
 
@@ -269,14 +299,16 @@ def sbatch_command(
     ROOT): two Snakemake runs from different checkouts each lock only
     their own, so on one ROOT they could write the same shared file (a
     round, the hub data, a score cache) at once. A second waits for the
-    first. Its comment names its variant and commit, for status and stop.
+    first. It starts once the jobs `after` end (`afterany`). Its comment
+    names its variant and commit, for status and stop.
     """
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     account = cfg.get("SLURM_ACCOUNT")
+    wait = f",afterany:{':'.join(after)}" if after else ""
     return [
         "sbatch",
         f"--job-name={controller_name(cfg['ROOT'])}",
-        "--dependency=singleton",
+        f"--dependency=singleton{wait}",
         f"--comment=variant={variant or '-'};commit={commit[:12] or '-'}",
         *CONTROLLER,
         *([f"--account={account}"] if account else []),
@@ -358,7 +390,15 @@ def login_submit(target: str) -> int:
     logs.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **state.env()}
     if jobs_can_submit(cfg):
-        line = sbatch_command(cfg, target, cfg.get("VARIANT", ""), state.commit)
+        after = old_jobs()
+        if after:
+            print(
+                "The controller starts once these workflow jobs end: "
+                + " ".join(after)
+            )
+        line = sbatch_command(
+            cfg, target, cfg.get("VARIANT", ""), state.commit, after
+        )
         return subprocess.run(line, env=env).returncode
     log = logs / f"controller-login-{int(time.time())}.log"
     print(
