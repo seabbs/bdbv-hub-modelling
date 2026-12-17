@@ -86,6 +86,15 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
+def test_a_run_s_ebola_skill_asks_for_what_the_reference_s_does():
+    # On the LSHTM cluster (a smoke run) a run's ebola_run_skill ran out
+    # of memory at 4 GB and at 8 GB, as the reference's skill did at 8 GB.
+    assert memory.cluster_mb("ebola_run_skill") >= 16_384
+    rules = (Path(__file__).parents[1] / "rules" / "ebola.smk").read_text()
+    block = rules.split("rule ebola_run_skill:", 1)[1].split("\nrule ", 1)[0]
+    assert 'cluster=cluster_rule("ebola_run_skill")' in block
+
+
 def test_the_rules_killed_at_their_request_ask_twice_it():
     # On the LSHTM cluster (a smoke run) each ran out of memory at its
     # request, its true peak unknown: a BDBV check shard at 7.5 and
