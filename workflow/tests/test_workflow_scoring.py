@@ -418,3 +418,26 @@ def test_the_german_nowcasts_take_the_config_s_workers_unless_the_machine_s(
     done.parent.mkdir(parents=True)
     done.touch()
     assert s.nowcast_shard(wc) == []
+
+
+def test_every_german_unit_reruns_when_its_code_key_moves(
+    tmp_path, monkeypatch
+):
+    # A checkpoint's or a run's German shards take the same code key as
+    # the reference's, so shards done on other code run again, and redo
+    # the rows whose keys moved, before their gather checks them.
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path)
+    ref = s.germany_key_input(SimpleNamespace(label="reference"))
+    assert ref == s.reference_key_input("reference")
+    label = s.germany_key_input(SimpleNamespace(label="slots-aaa"))
+    run = s.germany_key_input(SimpleNamespace(run="x", n="100"))
+    assert Path(label[0]).name.startswith("slots-aaa-")
+    assert Path(run[0]).name.startswith("x-n100-")
+    # The first key is dated from the epoch, so units already done stay.
+    assert Path(run[0]).stat().st_mtime == 0
+    monkeypatch.setattr(scoring, "_digest", lambda _files: "moved")
+    again = s.germany_key_input(SimpleNamespace(run="x", n="100"))
+    assert again != run
+    assert Path(again[0]).stat().st_mtime > 0

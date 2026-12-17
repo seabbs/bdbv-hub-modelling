@@ -363,6 +363,8 @@ def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
     for job in german:
         fit = done[_wc(job)["shard"]]
         assert fit in job["input"].split(", "), job["rule"]
+        # and its unit's code key, so it reruns when that moves.
+        assert "<ROOT>/scores/keys/" in job["input"], job["rule"]
 
 
 def test_each_reference_scores_in_one_gpu_job_of_its_own(plans):
