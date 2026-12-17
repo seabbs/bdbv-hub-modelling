@@ -228,7 +228,7 @@ def training_releases(
     """
     t = releases.loc[
         (releases["part"] != "held-out")
-        & releases["source"].astype(str).str.startswith("daily")
+        & (releases["source"].astype(str) == "daily")
     ]
     rows = {"All": len(t)}
     for k in at_most:

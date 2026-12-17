@@ -22,7 +22,7 @@ SETTINGS = {
     "lags": "one lag count a block: the largest 99% delay",
     "lora": {"r": 8, "alpha": 16, "modules_to_save": ["series_bias"]},
     "series_bias": {"pairs": "same place", "per": "encoder layer and head"},
-    "sources": ["daily", "weekly", "daily+rolling7"],
+    "sources": ["daily", "weekly", "3day"],
     "context": 364,
     "loss_horizon_days": 7,
     "learning_rate": 1e-05,
@@ -94,12 +94,19 @@ def test_the_card_describes_the_checkpoint() -> None:
         "d907d9e5bb58",
         "one lag count a block",
         "late_start",
-        "daily+rolling7",
+        "`daily`, `weekly`, `3day`",
         "08f3982239a3",
         "a" * 64,
         "014a2bac52a0",
     ):
         assert text in card, text
+
+
+def test_the_card_has_one_target_row_a_place() -> None:
+    card = _card()
+    assert "a target row per place" in card
+    assert "second target row" not in card
+    assert "aggregation head, not from target rows" in card
 
 
 def test_the_card_states_the_loss_horizon() -> None:

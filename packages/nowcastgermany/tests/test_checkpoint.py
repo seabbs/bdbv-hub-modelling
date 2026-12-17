@@ -70,8 +70,11 @@ def test_the_german_config_has_no_weekly_models():
 @pytest.mark.parametrize(
     ("settings", "run"),
     [
-        ({"series_bias": True, "sources": ["daily+weekly"]}, "one-model"),
-        ({"series_bias": True, "sources": ["daily"]}, "attn-bias"),
+        (
+            {"series_bias": True, "sources": ["daily", "weekly", "3day"]},
+            "one-model",
+        ),
+        ({"series_bias": True, "sources": ["daily"]}, "one-model"),
         ({"series_slots": {"init": "zero"}}, "slots-zeroinit"),
         ({"series_slots": {"init": "x"}}, "slots"),
         ({}, "no-slots"),

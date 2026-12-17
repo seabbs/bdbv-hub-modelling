@@ -83,7 +83,7 @@ FINAL_OUTBREAKS: Final = 8400
 with the lowest validation loss (`nowcastfoundation.selection`)."""
 FINAL_GRID: Final = "r5"
 CURRENT_RUNS: Final = frozenset({"one-model"})
-"""Runs whose adapters this code loads (series bias, mixed layouts)."""
+"""Runs whose adapters this code loads (series bias)."""
 VALIDATION_LOSS_LEVELS: Final = ("leaf", "national", "intermediate")
 GERMANY_CELL: Final = ["origin", "location", "target_end_date"]
 HORIZON_PARTS: Final = {
@@ -198,13 +198,11 @@ def segment_layout(segment: Path | None) -> str:
 def run_of(settings: Mapping[str, Any]) -> str:
     """Return a checkpoint's run from its settings.
 
-    `one-model`: the series bias with mixed-frequency layouts (a source
-    such as `daily+weekly`); `attn-bias`: earlier series-bias trials;
-    `slots-zeroinit` and `slots`: the slots runs; `no-slots`.
+    `one-model`: the series bias; `slots-zeroinit` and `slots`: the
+    slots runs; `no-slots`.
     """
     if settings.get("series_bias"):
-        mixed = any("+" in str(s) for s in settings.get("sources", []))
-        return "one-model" if mixed else "attn-bias"
+        return "one-model"
     slots = settings.get("series_slots")
     if not slots:
         return "no-slots"

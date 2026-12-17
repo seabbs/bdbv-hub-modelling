@@ -13,8 +13,8 @@ zero over the passes. The passes are as many as give the fine-tuned run's
 steps (`--target-steps`), at most `--max-passes` (`choose_passes`). The
 blocks of the last `--validation-dates` German nowcast dates validate:
 their loss is logged and they are not trained on. Every earlier German
-date trains, its blocks' targets on the days the validation targets
-depend on masked out of the loss (`realtasks.mask_targets`), so no
+date trains, its blocks' targets on the days of the validation targets
+masked out of the loss (`realtasks.mask_targets`), so no
 validation target is a training target (`realtasks.check_masked`). The
 Sierra Leone blocks of the cutter's last weeks validate with them
 (`split_blocks`). The workflow reports the checkpoint with the lowest
@@ -104,7 +104,7 @@ def split_blocks(
 
     The blocks of `data`'s last `validation_dates` cut dates validate and
     those of its earlier dates train (`realtasks.split_cuts`), their
-    targets on the days the validation targets depend on masked
+    targets on the days of the validation targets masked
     (`realtasks.mask_targets`). A block of another dataset validates if
     its cutter gave it the `validation` role, as the Sierra Leone blocks'
     last weeks (`bdbvhub.sierra_leone_blocks.assign_roles`), and trains

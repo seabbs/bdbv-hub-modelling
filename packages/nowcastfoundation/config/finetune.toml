@@ -64,9 +64,9 @@ realdata = ""
 # truth delay, each day's target its count as reported `truth_delay` days
 # later. The last `validation_dates` nowcast dates validate: not
 # trained on, their loss chooses the reported checkpoint. Every earlier
-# date trains, its blocks' target cells on the days the validation
-# targets depend on (a 7-day sum's 6 days before included) masked out of
-# the loss, so no validation target is a training target. The workflow
+# date trains, its blocks' target cells on the days of the validation
+# targets masked out of the loss, so no validation target is a training
+# target. The workflow
 # passes it to `finetune-real --validation-dates`, which masks and checks
 # the blocks' own targets.
 [realdata_germany]

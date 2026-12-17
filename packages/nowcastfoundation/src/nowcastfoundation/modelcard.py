@@ -48,7 +48,7 @@ PIPELINE_TAG: Final = "time-series-forecasting"
 """The Hub's task of the model."""
 
 TAGS: Final = (
-    "chronos-2",
+    "chronos-3",
     "lora",
     "nowcasting",
     "epidemiology",
@@ -255,12 +255,12 @@ def _layout(settings: Mapping[str, Any]) -> list[str]:
         "the block:",
         "",
         "- a target row per place of its counts by reference date "
-        "(daily, or one step per period);",
-        "- for the sources with period totals, a second target row per "
-        "place of its 7-day (or 3-day) totals;",
+        "(daily, or one step per 3 days or week);",
         "- each place's lag series (the counts reported by each delay) as "
         "past and future covariates.",
         "",
+        "Totals over several steps, such as 7-day sums, come from "
+        "Chronos-3's aggregation head, not from target rows.",
         f"Sources trained on: {sources}.",
         "The `nowcastfoundation` package builds the block "
         "(`forecaster.layout_block`) and loads the adapter "

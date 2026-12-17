@@ -120,9 +120,10 @@ def test_the_release_history_counts_releases_at_each_scored_origin(
 def _releases() -> pd.DataFrame:
     rows = [
         ("1-100", "daily", "daily", 0, 2),
-        ("1-100", "daily+rolling7", "weekly", 30, 5),
+        ("1-100", "daily", "weekly", 30, 5),
         ("1-100", "daily", "daily", 0, 40),
         ("1-100", "weekly", "weekly", 0, 3),
+        ("1-100", "3day", "3day", 30, 1),
         ("held-out", "daily", "daily", 0, 1),
     ]
     return pd.DataFrame(
