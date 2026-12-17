@@ -97,6 +97,7 @@ set-resources:
   - validation_synthetic_base:runtime=30
   - validation_synthetic_reference:runtime=30
   - validation_scores:runtime=30
+  - germany_nowcasts_shard:runtime=240
   - score_germany:runtime=240
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120

@@ -244,6 +244,7 @@ properties:
       - workers
       - eval_shards
       - germany_shards
+      - nowcast_workers
       - device
       - validation
     properties:
@@ -258,6 +259,7 @@ properties:
       workers: {type: integer, minimum: 1}
       eval_shards: {type: integer, minimum: 1}
       germany_shards: {type: integer, minimum: 1}
+      nowcast_workers: {type: integer, minimum: 1}
       device:
         oneOf: [{type: "null"}, {enum: [cpu, cuda, mps]}]
       validation:

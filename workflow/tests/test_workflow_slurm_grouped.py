@@ -259,7 +259,13 @@ def _jobs(stdout: str) -> list[dict]:
         if rule and "rule" not in current:
             current["rule"] = rule[1]
         field = re.match(r"\s+(\w+): (.*)", line)
-        if field and field[1] in ("wildcards", "resources", "input", "output"):
+        if field and field[1] in (
+            "wildcards",
+            "resources",
+            "input",
+            "output",
+            "threads",
+        ):
             current[field[1]] = field[2]
         if line.startswith("Shell command: "):
             current["shell"] = line.removeprefix("Shell command: ")
@@ -344,16 +350,19 @@ def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
         # A CPU job of its own, its dates over worker processes.
         assert job["group"] is None
         assert res.get("gpu", "0") == "0"
-        assert int(res["_cores"]) > 1
-    done = {j["output"] for j in fits}
+        assert "JAX_PLATFORMS=cpu " in job["shell"]
+        assert "SCORE_WORKERS=" in job["shell"]
+    done = {_wc(j)["shard"]: j["output"] for j in fits}
     german = [
         j
         for j in jobs
         if j["rule"] in ("score_germany_shard", "score_run_germany_shard")
     ]
     assert german
+    # Each German shard reads the nowcasts of its own dates.
     for job in german:
-        assert done <= set(job["input"].split(", ")), job["rule"]
+        fit = done[_wc(job)["shard"]]
+        assert fit in job["input"].split(", "), job["rule"]
 
 
 def test_each_reference_scores_in_one_gpu_job_of_its_own(plans):

@@ -48,6 +48,44 @@ checkpoint release_list:
         "> {output} 2>{log}"
 
 
+rule germany_nowcasts_shard:
+    # Shard `shard` of the German development dates' baselinenowcast
+    # nowcasts, fitted once on the CPU into the score cache's nowcast
+    # folder, which every German unit's shard `shard` then reads.
+    input:
+        germany=GERMANY_TRIANGLE,
+    output:
+        f"{CACHE}/{NOWCAST_SHARDS}/{{shard}}.done",
+    log:
+        f"{CACHE}/log/germany-nowcasts-{{shard}}.log",
+    benchmark:
+        f"{CACHE}/benchmarks/germany_nowcasts_shard/{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
+    priority: REFERENCE_PRIORITY
+    conda:
+        TOOLS_ENV
+    # Each thread is a worker process of one thread.
+    threads: NOWCAST_WORKERS
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/germany_nowcasts_shard/{{shard}}.tsv",
+            NOWCAST_MEMORY,
+            like=("shard",),
+            cluster=cluster_rule("germany_nowcasts_shard"),
+        ),
+    params:
+        env=nowcast_env,
+        cache=CACHE,
+        shards=GERMANY_SHARDS,
+    shell:
+        "env {params.env} SCORE_WORKERS={threads} "
+        "GERMANY_TRIANGLE={input.germany} "
+        "SCORE_SHARD={wildcards.shard}/{params.shards} "
+        f"{EVALUATE} nowcasts {{params.cache}} > {{log}} 2>&1 "
+        "&& touch {output}"
+
+
 rule score_germany_shard:
     # Shard `shard` of a German unit's dates, into the unit's per-date
     # cache (`score.germany_shards`).
@@ -57,6 +95,8 @@ rule score_germany_shard:
         # as reruns follow file times); it redoes only the rows of the
         # models whose key moved.
         code=lambda wc: SCORING.reference_key_input(wc.label),
+        # Its dates' baselinenowcast nowcasts, fitted on the CPU first.
+        nowcasts=nowcast_shard,
     output:
         f"{CACHE}/{GERMANY_UNIT}/shards/{{label}}-{{shard}}.done",
     log:
@@ -131,6 +171,7 @@ rule score_run_germany_shard:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         germany=GERMANY_TRIANGLE,
+        nowcasts=nowcast_shard,
     output:
         f"{RUN}/scores/{GERMANY_UNIT}/shards/n{{n}}-{{shard}}.done",
     log:

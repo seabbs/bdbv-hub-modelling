@@ -296,6 +296,10 @@ score:
   # The jobs each German unit's dates are forecast in, then joined by the
   # unit itself, which finds them done (GERMANY_SHARDS overrides it).
   germany_shards: 8
+  # Worker processes each shard of the German baselinenowcast fits splits
+  # its dates over, on the CPU, before any German unit forecasts
+  # (NOWCAST_WORKERS in the local config overrides it).
+  nowcast_workers: 8
   # The jobs each validation-loss pass (step 0, a checkpoint) is scored in, each
   # on a forecasting job's threads (`forecast.threads`), then joined
   # (EVAL_SHARDS in the local config overrides it).

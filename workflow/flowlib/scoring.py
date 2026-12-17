@@ -239,6 +239,15 @@ every scoring job reads and adds to
 (`nowcastfoundation.forecaster.cached_nowcast`): they do not depend on the
 checkpoint."""
 
+NOWCAST_SHARDS = "baselinenowcast-shards"
+"""The score cache's folder of the stamps of `NOWCAST_CACHE`'s fits of
+the German development dates, one a shard (`nowcast_shard`)."""
+
+NOWCAST_WORKER_MB = 2048
+"""The least memory (MB) of each worker fitting German nowcasts, an
+estimate: the triangle, a chunk of dates' tasks and their nowcasts. Its
+benchmark's peak takes over once it has one."""
+
 QUANTILE_CACHE = "chronos-quantiles"
 """The score cache's folder of Chronos-3's quantiles of each group, which
 every forecasting job reads and adds to
@@ -305,6 +314,11 @@ class Scoring:
         # machine's `SCORE_WORKERS`, else the config's `score.workers`.
         self.score_workers = int(
             local.get("SCORE_WORKERS") or self.sc["workers"]
+        )
+        # The worker processes fitting the German nowcasts, on the CPU:
+        # the machine's `NOWCAST_WORKERS`, else `score.nowcast_workers`.
+        self.nowcast_workers = int(
+            local.get("NOWCAST_WORKERS") or self.sc["nowcast_workers"]
         )
         # The shards a German unit's dates are forecast in: the machine's
         # `GERMANY_SHARDS`, else the config's `score.germany_shards`.
@@ -428,6 +442,27 @@ class Scoring:
         """
         workers = 1 if self.germany_forecast.gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
+
+    def nowcast_memory_floor(self) -> int:
+        """Return a German nowcast shard's least memory."""
+        return NOWCAST_WORKER_MB * self.nowcast_workers + COORDINATOR_MB
+
+    def nowcast_shard(self, wc: Any) -> str:
+        """Return the stamp of the German nowcasts of a unit's shard.
+
+        Shard k of the nowcasts fits the dates shard k of every German
+        unit forecasts, so a unit's shard reads them all from the cache.
+        """
+        return f"{self.cache}/{NOWCAST_SHARDS}/{wc.shard}.done"
+
+    def nowcast_env(
+        self,
+        wc: Any,  # noqa: ARG002
+        threads: int,
+        resources: Any,
+    ) -> str:
+        """Return `unit_env` for the German nowcasts: on the CPU."""
+        return self._env(self.forecast.on("cpu"), threads, resources)
 
     def base_shards(self, wc: Any) -> list[str]:
         """Return step 0's shard files (`eval_shards` of them)."""

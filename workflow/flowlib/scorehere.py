@@ -741,11 +741,14 @@ def provenance(device: str, threads: int) -> dict[str, Any]:
 # Running a shard here.
 
 
-def summary_pending(text: str, root: Path, rule: str) -> list[str]:
+def summary_pending(
+    text: str, root: Path, rule: str, here: Path | None = None
+) -> list[str]:
     """Return the files a Snakemake `--summary` would make but `rule`'s.
 
     Relative to `root` (the job's stand-in ROOT): what must come from
-    the host. A file outside it raises `ValueError`.
+    the host. A file outside it raises `ValueError`, but for those under
+    `here`, which this machine makes itself.
     """
     out = []
     for line in text.splitlines():
@@ -756,6 +759,8 @@ def summary_pending(text: str, root: Path, rule: str) -> list[str]:
         if made_by == rule or "update pending" not in plan_:
             continue
         p = Path(path)
+        if here is not None and p.is_relative_to(here):
+            continue
         if not p.is_relative_to(root):
             raise ValueError(
                 f"{path} is outside ROOT: it cannot come from the host"
@@ -1029,12 +1034,18 @@ class Session:
         shard = job.shard
         self.link.pull(self.s.host_root, shard.extras, self.s.cache)
         job.linked |= link_tree(self.s.cache, root, shard.extras)
+        # The German nowcasts the host fits on its CPUs are not copied: a
+        # German shard here fits any its score cache lacks, and logs it.
+        stamps = self.s.score_cache / scoring.NOWCAST_SHARDS
+        stamps.mkdir(parents=True, exist_ok=True)
+        for k in range(self.s.counts.germany):
+            (stamps / f"{k}.done").touch()
         pulled: set[str] = set()
         for _ in range(6):
             got = self._snakemake(job, root, "--summary")
             if got.returncode:
                 raise RuntimeError(f"summary failed: {got.stdout[-800:]}")
-            need = summary_pending(got.stdout, root, shard.rule)
+            need = summary_pending(got.stdout, root, shard.rule, stamps)
             if not need:
                 return
             fresh = [r for r in need if r not in pulled]

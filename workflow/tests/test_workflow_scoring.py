@@ -398,3 +398,17 @@ def test_the_evaluation_rules_are_keyed_on_the_evaluator_s_stage_value(
     (moved,) = sc.evaluator_key_input()
     assert moved != first
     assert Path(moved).stat().st_mtime > 0
+
+
+def test_the_german_nowcasts_take_the_config_s_workers_unless_the_machine_s(
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path)
+    assert s.nowcast_workers == s.sc["nowcast_workers"] > 1
+    assert s.nowcast_memory_floor() > s.nowcast_workers * 1024
+    s = _scoring(tmp_path, local_extra={"NOWCAST_WORKERS": "3"})
+    assert s.nowcast_workers == 3
+    shard = s.nowcast_shard(SimpleNamespace(shard="2"))
+    assert shard == f"{s.cache}/{scoring.NOWCAST_SHARDS}/2.done"

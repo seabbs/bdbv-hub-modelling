@@ -144,6 +144,7 @@ RULE_GROUPS = {
     "evaluate_checkpoint": "evaluate",
     "verify_checkpoint": "publish",
     "publish_checkpoint": "publish",
+    "germany_nowcasts_shard": "score",
     "score_germany_shard": "score",
     "score_germany": "score",
     "score_run_germany_shard": "score",

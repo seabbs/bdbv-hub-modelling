@@ -332,6 +332,10 @@ SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
 GERMANY_SHARDS = SCORING.germany_shard_count
 germany_shards = SCORING.germany_shards
+NOWCAST_WORKERS = SCORING.nowcast_workers
+NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
+nowcast_shard = SCORING.nowcast_shard
+nowcast_env = SCORING.nowcast_env
 # A unit run after its shards finds every date done: one process, small.
 JOIN_MEMORY = slurm_grows(2048)
 EVALUATION_THREADS = SCORING.evaluation_threads
@@ -352,6 +356,7 @@ TRAINER_GPU_ENV = f"TRAINER_GPU_MB={TRAINER_GPU_MB} " if TRAINER_GPU_MB else ""
 # beside it in the trainer's environment.
 TRAINER_SPEED_ENV = machine.trainer_speed_env(LOCAL)
 GERMANY_UNIT = scoring.GERMANY_UNIT
+NOWCAST_SHARDS = scoring.NOWCAST_SHARDS
 EVALUATE = scoring.EVALUATE
 newest_first = compute.newest_first
 checkpoint_labels = SCORING.checkpoint_labels
