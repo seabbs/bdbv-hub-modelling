@@ -1,12 +1,12 @@
 [project]
 name = "nowcastfoundation"
 version = "0.1.0"
-description = "Foundation-model nowcasts and forecasts: Chronos-2 forecasters, fine-tuning helpers and checkpoint scoring"
+description = "Foundation-model nowcasts and forecasts: Chronos-3 forecasters, fine-tuning helpers and checkpoint scoring"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Sam Abbott", email = "sam.abbott@lshtm.ac.uk" }]
 requires-python = ">=3.13"
-# Chronos-2, torch, peft and safetensors are imported by `forecaster`,
+# Chronos-3, torch, peft and safetensors are imported by `forecaster`,
 # `series_bias` and `checkpoint` but stay in the workspace's `chronos`
 # dependency group, so the runtime export every fit key holds leaves them
 # out.

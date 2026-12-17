@@ -823,7 +823,7 @@ GPU_SCORE_GROUPS = {
 """Each GPU scoring job's group, by what it scores: a run's checkpoint
 (its validation loss, 7-day check and validation forecasts, synthetic
 validation, German and Ebola units), the run's zero-shot validation loss
-and forecasts, zero-shot Chronos-2 and each baseline reference on the
+and forecasts, zero-shot Chronos-3 and each baseline reference on the
 synthetic validation set, a German reference label, and a BDBV check
 model. The profile's `group-components` merges each one's shards
 (`GROUP_COMPONENTS`)."""

@@ -16,7 +16,7 @@
 test = "packages/nowcastfoundation/tests/test_finetune_chronos.py::test_the_code_commit_the_workflow_passes_is_the_checkouts_head"
 parts = { "nowcastfoundation.finetune.stream:code_commit" = ["c623b7a0ea353afe", "c15955fc18c73c94"] }
 
-# Chronos-2's quantiles of each group kept and read again, predicted at
+# Chronos-3's quantiles of each group kept and read again, predicted at
 # their whole output patches and cut: every forecast as it was.
 [[equivalence]]
 test = "packages/bdbvhub/tests/test_quantile_cache.py::test_the_kept_quantiles_draw_and_couple_as_predicting_them"

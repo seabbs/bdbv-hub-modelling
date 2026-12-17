@@ -60,7 +60,7 @@ DEFINITIONS = [
         "date; the recent, still incomplete weeks enter only through its "
         "lag series (what each release added, lags 0-3). Lag rows of "
         "places with no cases dropped.",
-        "Chronos-2's native quantiles per place and week.",
+        "Chronos-3's native quantiles per place and week.",
         "The native quantiles interpolated to the hub's levels: one "
         "week is one step, so no draws and no summing.",
     ),
@@ -76,7 +76,7 @@ DEFINITIONS = [
         "Each place's daily counts up to 28 days before the nowcast "
         "date; the recent, still incomplete days enter only through its "
         "lag series (lags 0-27). No weekly row.",
-        "Chronos-2's quantiles per place and day.",
+        "Chronos-3's quantiles per place and day.",
         "1,000 draws, an independent uniform per series and day (not "
         "joint paths); the 7 days summed per draw; quantiles of the "
         "1,000 sums. Independent days make the sums too narrow. Being "
@@ -112,7 +112,7 @@ TRUTH = (
     "to 28 the forecast days), against that sum as reported 40 days "
     "after it ends. A weekly model's steps are Sunday-Saturday weeks, "
     "so for each target weekday its dates are shifted so that its weeks "
-    "end on that day. In the runs shown, every Chronos-2 forecast is "
+    "end on that day. In the runs shown, every Chronos-3 forecast is "
     "raised to at least the count already reported; this floor is not "
     "part of the model's output and is being dropped. Quantile WIS at "
     "the hub's seven levels, on "
@@ -521,7 +521,7 @@ def build(
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         "<title>German r7 results</title>"
         f"<style>{style}{page.ui_colours()}</style>{head}"
-        "<h1>Fine-tuned Chronos-2 on the German development half</h1>"
+        "<h1>Fine-tuned Chronos-3 on the German development half</h1>"
         "<p class=mut>German development half only. "
         f"Forecasts from {html.escape(where)}.</p>" + "\n".join(parts)
     )
