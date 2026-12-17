@@ -666,6 +666,21 @@ class Scoring:
             return []
         return [key_file(f"{self.cache}/keys", label, key)]
 
+    def germany_key_input(self, wc: Any) -> list[str]:
+        """Return a German unit's code-key file (`key_file`).
+
+        The reference's, or a checkpoint's or a run's checkpoint's on the
+        same code (`reference_code`'s files), so a unit's shards run
+        again when it moves and redo the rows whose model keys moved,
+        before the unit's gather checks every row's key.
+        """
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            name = f"{wc.run}-n{wc.n}"
+        else:
+            name = wc.label
+        key = _digest(_code([REFERENCE_ENTRY], REFERENCE_FILES))
+        return [key_file(f"{self.cache}/keys", name, key)]
+
     def evaluator_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the evaluator's code-key file (`key_file`).
 

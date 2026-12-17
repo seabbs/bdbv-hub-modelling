@@ -91,10 +91,10 @@ rule score_germany_shard:
     # cache (`score.germany_shards`).
     input:
         germany=GERMANY_TRIANGLE,
-        # The reference reruns when its models' code changes (a key file,
-        # as reruns follow file times); it redoes only the rows of the
-        # models whose key moved.
-        code=lambda wc: SCORING.reference_key_input(wc.label),
+        # A unit's shards rerun when its models' code changes (a key file,
+        # as reruns follow file times); each redoes only the rows of the
+        # models whose key moved, so its gather finds every row current.
+        code=SCORING.germany_key_input,
         # Its dates' baselinenowcast nowcasts, fitted on the CPU first.
         nowcasts=nowcast_shard,
     output:
@@ -143,7 +143,7 @@ rule score_germany:
     # none, and stamps the unit done.
     input:
         germany=GERMANY_TRIANGLE,
-        code=lambda wc: SCORING.reference_key_input(wc.label),
+        code=SCORING.germany_key_input,
         shards=germany_shards,
     output:
         f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
@@ -171,6 +171,8 @@ rule score_run_germany_shard:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         germany=GERMANY_TRIANGLE,
+        # Its unit's code key: done on other code, it runs again.
+        code=SCORING.germany_key_input,
         nowcasts=nowcast_shard,
     output:
         f"{RUN}/scores/{GERMANY_UNIT}/shards/n{{n}}-{{shard}}.done",
