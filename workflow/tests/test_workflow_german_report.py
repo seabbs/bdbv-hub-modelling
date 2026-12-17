@@ -3,6 +3,7 @@
 import csv
 import gzip
 import importlib.util
+import json
 from pathlib import Path
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "german_report.py"
@@ -44,4 +45,7 @@ def test_each_checkpoint_folder_is_drawn_as_its_own_run(tmp_path):
     names = {"n10": "smoke n10"}
     body, _ = report.fans({"n10": units / "n10"}, tmp_path / "out", names)
     assert "No forecasts to draw" not in body
-    assert (tmp_path / "out" / "data" / "germany" / "DE.json").exists()
+    data = json.loads(
+        (tmp_path / "out" / "data" / "germany" / "DE.json").read_text()
+    )
+    assert "n10" in data["series"]

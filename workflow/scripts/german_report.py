@@ -399,7 +399,6 @@ def fans(
                 label=run or label,
                 colour=c,
                 hashes=(key,),
-                n={key: n},
             )
         )
         sizes[key] = n
