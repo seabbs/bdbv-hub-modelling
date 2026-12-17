@@ -545,8 +545,11 @@ def germany_nowcasts(
     """
     if max_delay is not None:
         triangle = within_delay(triangle, max_delay)
+    # As the German study runs them (`_german`).
     built = [
-        _german(nowcast_model(m)) for m in models if m in BASELINENOWCAST_MODELS
+        replace(nowcast_model(m), active_zone_cases=None)
+        for m in models
+        if m in BASELINENOWCAST_MODELS
     ]
     if not built:
         return

@@ -845,8 +845,11 @@ def _start_nowcast_worker(
     _TRIANGLE[:] = [hub_triangle(path)]
 
 
-def _nowcast_chunk(tasks_dir: Path, chunk: list[str]) -> None:
-    """Fit a chunk of dates' nowcasts with this process's triangle."""
+def _nowcast_chunk(tasks_dir: Path, chunk: list[str]) -> list[str]:
+    """Fit a chunk of dates' nowcasts with this process's triangle.
+
+    Returns the chunk.
+    """
     from nowcastgermany import evaluation as de
 
     config = de.load_germany_config(GERMANY_CONFIG)
@@ -860,6 +863,7 @@ def _nowcast_chunk(tasks_dir: Path, chunk: list[str]) -> None:
         horizons=config.horizons,
         max_delay=config.truth_delay,
     )
+    return chunk
 
 
 def germany_nowcast_unit(cache: Path) -> None:
@@ -888,18 +892,23 @@ def germany_nowcast_unit(cache: Path) -> None:
     start = time.monotonic()
     if n_workers <= 1 or len(chunks) <= 1:
         _TRIANGLE[:] = [hub_triangle(path)]
-        done = [((tasks_dir, c), _nowcast_chunk(tasks_dir, c)) for c in chunks]
+        done: Iterator[list[str]] = (
+            _nowcast_chunk(tasks_dir, c) for c in chunks
+        )
     else:
-        done = workers.pooled(
-            _nowcast_chunk,
-            [(tasks_dir, c) for c in chunks],
-            n_workers,
-            _start_nowcast_worker,
-            (path,),
-            START_METHOD,
+        done = (
+            got
+            for _, got in workers.pooled(
+                _nowcast_chunk,
+                [(tasks_dir, c) for c in chunks],
+                n_workers,
+                _start_nowcast_worker,
+                (path,),
+                START_METHOD,
+            )
         )
     count = 0
-    for (_, chunk), _ in done:
+    for chunk in done:
         count += len(chunk)
         print(
             f"nowcasts {len(chunk)} dates to {chunk[-1]} "
