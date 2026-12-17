@@ -316,3 +316,17 @@ def test_batches_are_built_ahead_only_when_asked():
     assert speed.prefetches({}) is False
     assert speed.prefetches({speed.PREFETCH_ENV: "0"}) is False
     assert speed.prefetches({speed.PREFETCH_ENV: "1"}) is True
+
+
+def test_a_profile_names_the_trainer_s_phases(tmp_path):
+    import json
+
+    profile = speed.StepProfile(tmp_path, "cpu", steps=1, warmup=0)
+    for _ in range(3):
+        with speed.phase("records"):
+            torch.ones(2).sum()
+        profile.step()
+    profile.close()
+    trace = json.loads(next(tmp_path.glob("profile/*-trace.json")).read_text())
+    names = {e.get("name") for e in trace["traceEvents"]}
+    assert "bdbv.records" in names
