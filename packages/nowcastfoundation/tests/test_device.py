@@ -16,6 +16,7 @@ def loaded(monkeypatch):
 
     from nowcastfoundation import forecaster as foundation
     from nowcastfoundation import group_attention
+    from nowcastfoundation.backends import runtime
 
     seen: dict[str, Any] = {}
 
@@ -25,9 +26,12 @@ def loaded(monkeypatch):
         @classmethod
         def from_pretrained(cls, *_args, device_map=None, **_kw):
             seen["device"] = device_map
+            seen["dtype"] = _kw.get("dtype")
             return cls()
 
     monkeypatch.setattr(chronos, "Chronos3Pipeline", Pipeline)
+    # The device's precision, as a CUDA card without bf16 reports it.
+    monkeypatch.setattr(runtime, "inference_precision", lambda _d: "fp16")
     monkeypatch.setattr(
         group_attention,
         "install",
@@ -44,6 +48,7 @@ def test_chronos_loads_on_the_device_setting(loaded, monkeypatch):
     monkeypatch.setenv("DEVICE", "cuda:1")
     pipeline = foundation._chronos(None)
     assert seen["device"] == "cuda:1"
+    assert str(seen["dtype"]) == "torch.float16"
     # Its group attention computes the mask as it uses it.
     assert seen["installed"] is pipeline.model
 

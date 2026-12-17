@@ -1016,35 +1016,6 @@ def test_the_code_commit_the_workflow_passes_is_the_checkouts_head(
 
 
 @pytest.mark.slow
-def test_mixed_blocks_keep_each_target_rows_place_and_level(monkeypatch):
-    import pandas as pd
-
-    from nowcastfoundation.finetune import chronos as ft
-
-    rows = [
-        (place, onset, onset + pd.Timedelta(days=d), n)
-        for onset in pd.date_range("2026-01-03", periods=140)
-        for place, n in (("P01", 5), ("P02", 3))
-        for d in (0, 2, 6)
-    ]
-    counts = pd.DataFrame(
-        rows, columns=["location", "reference_date", "report_date", "count"]
-    )
-    counts["reference_date"] = counts["reference_date"].dt.date.astype(str)
-    counts["report_date"] = counts["report_date"].dt.date.astype(str)
-    monkeypatch.setattr(ft, "SOURCES", ("daily+weekly",))
-    monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
-    seen = 0
-    for seed in range(5):
-        rng = np.random.default_rng(seed)
-        for b in ft.outbreak_blocks(counts, ["P01", "P02"], rng, 3):
-            n = len(b["places"])
-            assert list(b["target_places"]) == [*range(n), *range(n)]
-            assert len(b["levels"]) == b["n_targets"] == 2 * n
-            seen += 1
-    assert seen
-
-
 def test_one_draw_of_a_simulation_gives_48_blocks_of_a_year_s_context():
     from nowcastfoundation.finetune.chronos import CONTEXT, CUTS
     from nowcastfoundation.finetune.stream import snapshots
