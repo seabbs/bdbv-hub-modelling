@@ -1,6 +1,8 @@
 """A cluster run driven from a laptop (workflow/scripts/hpc.py)."""
 
+import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,6 +34,51 @@ def test_the_checkout_never_moves_under_running_jobs():
     assert got.index("squeue") < got.index("git fetch")
     assert "exit 1" in got
     assert "--detach abc123" in got
+
+
+SQUEUE = """\
+#!/bin/sh
+cat <<'END'
+{}
+END
+"""
+
+
+def _fake_squeue(tmp_path, monkeypatch, listing):
+    """Put an `squeue` printing `listing` first on PATH."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    squeue = bin_ / "squeue"
+    squeue.write_text(SQUEUE.format(listing))
+    squeue.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+
+
+def test_old_jobs_wait_and_only_a_live_controller_refuses(
+    tmp_path, monkeypatch
+):
+    # A stopped run's jobs still queued or running do not stop the
+    # checkout moving; another controller does.
+    _fake_squeue(tmp_path, monkeypatch, "bdbv_rule_train_run\nbdbv_rule_score")
+    busy = ["bash", "-c", hpc.busy_command()]
+    assert subprocess.run(busy).returncode == 0
+    _fake_squeue(
+        tmp_path / "live", monkeypatch, "bdbv_rule_score\nbdbv-controller-1"
+    )
+    got = subprocess.run(busy, capture_output=True, text=True)
+    assert got.returncode == 1
+    assert "controller" in got.stderr
+
+
+def test_the_controller_starts_once_old_jobs_end(tmp_path, monkeypatch):
+    _fake_squeue(
+        tmp_path,
+        monkeypatch,
+        "101 bdbv_rule_train_run\n102 bdbv_rule_score\n7 other_job",
+    )
+    assert hpc.old_jobs() == ["101", "102"]
+    got = hpc.sbatch_command({"ROOT": "/r"}, "finetune", after=["101", "102"])
+    assert "--dependency=singleton,afterany:101:102" in got
 
 
 def test_the_controller_is_a_small_long_job_with_the_target():
