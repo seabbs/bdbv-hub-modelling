@@ -1040,7 +1040,7 @@ def _block_size(groups, horizon, n, _seed):
     ]
 
 
-@pytest.mark.usefixtures("in_root")
+@pytest.mark.usefixtures("in_root", "zero_head")
 def test_a_live_run_forecasts_the_provinces_as_the_stored_fit(
     target: pd.DataFrame,
     delays: pd.DataFrame,

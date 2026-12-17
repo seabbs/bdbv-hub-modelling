@@ -281,6 +281,43 @@ def _one_province_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BDBV_PROVINCE_WORKERS", "1")
 
 
+class _HeadPipeline:
+    """A stand-in for the model the aggregation head's totals come from."""
+
+    quantiles = (0.1, 0.5, 0.9)
+
+
+def stub_head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Put every aggregation head window's total at zero; record each call.
+
+    For tests whose sampler stands in for Chronos-3: the weekly totals
+    past the context then need neither torch nor a checkpoint.
+    """
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.backends import chronos3
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):  # type: ignore[no-untyped-def]
+        seen.append((groups, horizon, np.asarray(windows)))
+        return [
+            np.zeros(
+                (np.atleast_2d(g["target"]).shape[0], len(windows), len(levels))
+            )
+            for g in groups
+        ]
+
+    monkeypatch.setattr(chronos3, "window_quantiles", totals)
+    monkeypatch.setattr(forecaster, "_chronos", lambda *_: _HeadPipeline())
+    return seen
+
+
+@pytest.fixture
+def zero_head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """The aggregation head at zero for one test (`stub_head`)."""
+    return stub_head(monkeypatch)
+
+
 @pytest.fixture(scope="session")
 def target() -> pd.DataFrame:
     return load_target(DATA)

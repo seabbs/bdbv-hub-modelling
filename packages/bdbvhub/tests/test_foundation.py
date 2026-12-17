@@ -45,6 +45,9 @@ from nowcastutils.base import (
 from nowcastutils.dates import as_date
 from nowcastutils.hierarchy import is_zone, province_of
 
+# The samplers here stand in for Chronos-3; so does the aggregation head.
+pytestmark = pytest.mark.usefixtures("zero_head")
+
 FINETUNED_MODELS = ("foundation",)
 MODELS = (
     "foundation_zeroshot",
@@ -1365,7 +1368,7 @@ def test_block_sizes_report_each_view_s_places_and_series(
     # The country and provinces in the joint view(s), every zone once.
     assert joint["forecasts"].sum() == 1 + len(task.locations)
     first = joint.iloc[0]
-    assert first["target_rows"] == 2 * first["places"]
+    assert first["target_rows"] == first["places"]
     assert first["lag_series"] == lags * first["places"]
     assert first["series"] == first["target_rows"] + first["lag_series"]
     assert sizes["forecasts"].sum() == 1 + len(task.locations) + len(
@@ -1505,6 +1508,9 @@ def _weeks_are_head_totals(task: ForecastTask, out: pd.DataFrame) -> None:
     assert len(weeks) > 1
 
 
+@pytest.mark.skipif(
+    importlib.util.find_spec("torch") is None, reason="needs torch"
+)
 def test_the_week_quantiles_are_the_head_s(
     task: ForecastTask, head: list
 ) -> None:

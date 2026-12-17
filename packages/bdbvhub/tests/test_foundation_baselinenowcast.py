@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from conftest import stub_head
 from nowcastgermany.data import ALL_AGES, GERMANY
 
 NOWCAST = "2021-11-22"
@@ -63,6 +64,7 @@ def _triangle(
 
 
 pytest.importorskip("jax")
+pytestmark = pytest.mark.usefixtures("zero_head")
 
 
 def _capture(store):
@@ -277,6 +279,7 @@ def own_quantiles(many):
 
     mp = pytest.MonkeyPatch()
     mp.setattr(forecaster, "native_sampler", _fake_native)
+    stub_head(mp)
     try:
         model = get_model("foundation_zeroshot_baselinenowcast")
         weekly = model.quantiles(many, LEVELS)
