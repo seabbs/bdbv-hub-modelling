@@ -71,6 +71,7 @@ def test_step_zero_is_scored_only_when_the_run_has_no_start_loss(
         return {"held_out_loss": 0.7, "kinds": ["start"], "seconds": 1.0}
 
     monkeypatch.setattr(fe, "snapshot_result", result)
+    monkeypatch.setattr(fs, "free_memory", lambda: None)
 
     def start(train):
         fs.backfill_start(train, None, [], "cpu", lambda **_: None)

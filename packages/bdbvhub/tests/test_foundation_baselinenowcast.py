@@ -264,7 +264,7 @@ def _monotone(table, key):
 
 
 @pytest.fixture(scope="module")
-def own_quantiles(many, module_zero_head):
+def own_quantiles(many, module_zero_head):  # noqa: ARG001
     # The model's own quantiles, 7-day and daily, with a fake Chronos-3.
     from bdbvhub.models import get_model
     from nowcastfoundation import forecaster
