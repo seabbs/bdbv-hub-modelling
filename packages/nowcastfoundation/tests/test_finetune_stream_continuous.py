@@ -210,3 +210,25 @@ def test_an_offloaded_run_backfills_with_the_start_loss_it_scores(
         got = json.loads((out / f"n{n}" / fs.sidecar.SIDECAR).read_text())
         assert got["held_out_loss_start"] == step0["held_out_loss"]
         assert np.isfinite(got["held_out_loss"])
+
+
+@pytest.mark.slow
+def test_batches_built_ahead_train_the_same_checkpoints(
+    tmp_path, toy, monkeypatch, capfd
+):
+    from nowcastfoundation.finetune import speed
+
+    in_turn = tmp_path / "in-turn" / "train"
+    toy(in_turn, "--until", "4")
+    monkeypatch.setenv(speed.PREFETCH_ENV, "1")
+    ahead = tmp_path / "ahead" / "train"
+    capfd.readouterr()
+    toy(ahead, "--until", "4")
+    logged = "".join(capfd.readouterr())
+    assert "built while the step before it runs" in logged
+    for n in (2, 4):
+        assert _adapter(ahead, n) == _adapter(in_turn, n), n
+        assert _hash(ahead, n) == _hash(in_turn, n), n
+    assert (ahead / "consumed.txt").read_text() == (
+        in_turn / "consumed.txt"
+    ).read_text()

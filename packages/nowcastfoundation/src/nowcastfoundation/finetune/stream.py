@@ -3240,6 +3240,9 @@ def _main(root: Path | None = None) -> None:
     log(f"training precision {precision} ({args.precision})")
     log(f"device {speed.describe_device(str(device))}")
     cache_every = speed.cache_every()
+    prefetch = speed.prefetches()
+    if prefetch:
+        log("each step's batch built while the step before it runs")
     if cache_every:
         log(f"GPU memory cache emptied every {cache_every} steps")
     args.checkpoint_above = resolve_checkpoint_above(
@@ -3623,11 +3626,16 @@ def _main(root: Path | None = None) -> None:
         rng = np.random.default_rng([args.seed, done])
         lengths = np.array([b["prediction_length"] for b in blocks])
         plan = ft.plan_by_length(lengths, sizes, args.batch_size, rng)
-        data = ByLength(
-            blocks,
-            args.batch_size,
-            DatasetMode.TRAIN,
-            series_bias.needs_rows(model),
+        # The next step's batch is built while this one runs, if asked
+        # (`speed.Batches`), the same batches either way.
+        data = speed.Batches(
+            ByLength(
+                blocks,
+                args.batch_size,
+                DatasetMode.TRAIN,
+                series_bias.needs_rows(model),
+            ),
+            ahead=prefetch,
         )
         settle_heap()
         log(
@@ -3648,6 +3656,9 @@ def _main(root: Path | None = None) -> None:
             # whatever ran before it.
             optimiser.zero_grad()
             cost = rule.cost if rule is not None else 0
+            data.follow(
+                plan[position + 1][1] if position + 1 < len(plan) else None
+            )
             value = accumulate(list(indices), backward, zero)
             if not finite_step(params, optimiser, value, scaler):
                 # The step still counts, so the schedule, the evaluation
@@ -3676,8 +3687,9 @@ def _main(root: Path | None = None) -> None:
             step += 1
             position += 1
             if bench is not None and bench.step(
-                value, int(sizes[list(indices)].sum())
+                value, int(sizes[list(indices)].sum()), data.seconds()
             ):
+                data.close()
                 log(f"step {step}: timed steps written to {bench.path}")
                 if profile is not None:
                     profile.close()
@@ -3749,6 +3761,7 @@ def _main(root: Path | None = None) -> None:
                 (out / "history.json").write_text(json.dumps(history))
             if step % SAVE_EVERY == 0:
                 snapshot()
+        data.close()
         trained.extend(chunk)
         chunk = []
         done, position = len(trained), 0
