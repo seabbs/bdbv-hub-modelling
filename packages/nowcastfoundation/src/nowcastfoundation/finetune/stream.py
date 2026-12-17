@@ -1324,6 +1324,13 @@ MEMORY_MARGIN: Final = 0.15
 """Share of the device's memory a step leaves unused (`MemoryRule`): the
 CUDA context, the display and the allocator's fragmentation."""
 
+PAIR_BYTES: Final = 1_000
+"""GPU memory a training step holds per pair of a block's series and
+token, over all layers: each layer's dense group mask and its bias
+gradient (`MemoryRule`). Estimated from base Chronos-3 on an A40, where a
+held step of 1,260 series and 8 tokens peaked about 10.6 GB above its
+series x tokens cost (about 835 bytes per pair and token), rounded up."""
+
 FIT_FROM: Final = 2_000
 """Fewest series x tokens of a step whose measured peak fits the cost, so
 fixed costs of small steps do not inflate it."""
@@ -1365,17 +1372,19 @@ class MemoryRule:
     """Decide which training steps recompute their activations.
 
     A step's peak is predicted as its series x tokens (`batch_tokens`)
-    times the activation cost per series and token. A step predicted over
+    times the activation cost per series and token, plus its series x
+    series x tokens times `PAIR_BYTES`. A step predicted over
     the budget, the device's total memory less the trainer's fixed
     footprint (`fixed_footprint`) and `MEMORY_MARGIN` of the total, is
     recomputed from the start, which gives the same gradients in less
     memory. The cost starts at `ACTIVATION_BYTES`. Each step run without
     recomputation of at least `FIT_FROM` series x tokens has its measured
-    peak recorded, and once `FIT_AFTER` are, the cost is the most any of
-    them used per series and token. A step that runs out of memory raises
-    the cost so that one its size is recomputed. The cost depends only on
-    the steps run, so the same run history on the same card makes the
-    same decisions, and it is kept in the trainer's state (`state`).
+    peak, less its pairs' part, recorded, and once `FIT_AFTER` are, the
+    cost is the most any of them used per series and token. A step that
+    runs out of memory raises the cost so that one its size is recomputed.
+    The cost depends only on the steps run, so the same run history on the
+    same card makes the same decisions, and it is kept in the trainer's
+    state (`state`).
     """
 
     def __init__(
@@ -1401,7 +1410,12 @@ class MemoryRule:
 
     def predict(self, series: int, tokens: int) -> int:
         """Return a step's predicted peak without recomputation."""
-        return series * tokens * self.cost
+        return series * tokens * self.cost + self.pairs(series, tokens)
+
+    @staticmethod
+    def pairs(series: int, tokens: int) -> int:
+        """Return a step's bytes for its pairs of series (`PAIR_BYTES`)."""
+        return series * series * tokens * PAIR_BYTES
 
     def needs_recompute(self, series: int, tokens: int) -> bool:
         """Return whether a step must recompute its activations to fit."""
@@ -1428,11 +1442,13 @@ class MemoryRule:
         if recomputed or series * tokens < FIT_FROM:
             return
         self.measured += 1
-        self.most = max(self.most, -(-peak // (series * tokens)))
+        own = peak - self.pairs(series, tokens)
+        self.most = max(self.most, -(-own // (series * tokens)))
 
     def ran_out(self, series: int, tokens: int) -> None:
         """Change the rule so that a step this size is recomputed whole."""
-        self.floor = max(self.floor, self.budget // (series * tokens) + 1)
+        left = max(self.budget - self.pairs(series, tokens), 0)
+        self.floor = max(self.floor, left // (series * tokens) + 1)
 
     def state(self) -> dict[str, Any]:
         """Return what a resumed run needs to make the same decisions."""

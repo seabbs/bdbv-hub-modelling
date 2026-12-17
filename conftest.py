@@ -314,7 +314,7 @@ def stub_head(monkeypatch: pytest.MonkeyPatch) -> list:
 
 @pytest.fixture
 def zero_head(monkeypatch: pytest.MonkeyPatch) -> list:
-    """The aggregation head at zero for one test (`stub_head`)."""
+    """Put the aggregation head at zero for one test (`stub_head`)."""
     return stub_head(monkeypatch)
 
 

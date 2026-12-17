@@ -119,7 +119,9 @@ def test_a_batch_over_the_budget_is_recomputed_up_front(monkeypatch):
     batch = bias_batch()
     accepted = adapter.accepted_inputs()
     series, tokens = batch["context"].shape[0], fs.batch_tokens(batch)
-    need = series * tokens * fs.ACTIVATION_BYTES
+    need = series * tokens * fs.ACTIVATION_BYTES + fs.MemoryRule.pairs(
+        series, tokens
+    )
     total = 8 * 10**9
     margin = int(fs.MEMORY_MARGIN * total)
     roomy = fs.MemoryRule(total, total - margin - need)
@@ -175,10 +177,11 @@ def test_the_cost_is_fitted_from_measured_peaks_and_kept_in_the_state():
     rule.record(10, 10, False, 10**9)
     rule.record(1000, 10, True, 10**12)
     assert rule.measured == 0
+    pairs = fs.MemoryRule.pairs(1000, 10)
     for i in range(fs.FIT_AFTER - 1):
-        rule.record(1000, 10, False, 1000 * 10 * (200_000 + i))
+        rule.record(1000, 10, False, 1000 * 10 * (200_000 + i) + pairs)
     assert rule.cost == fs.ACTIVATION_BYTES
-    rule.record(1000, 10, False, 1000 * 10 * 300_000)
+    rule.record(1000, 10, False, 1000 * 10 * 300_000 + pairs)
     # The most a measured step used per series and token.
     assert rule.cost == 300_000
     again = fs.MemoryRule(8 * 10**9, 10**9, rule.state())
