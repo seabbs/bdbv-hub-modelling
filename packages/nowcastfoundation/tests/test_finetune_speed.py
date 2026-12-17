@@ -1,5 +1,8 @@
 """The trainer's speed settings: none changes the steps or the hash."""
 
+import gc
+import weakref
+
 import pytest
 
 torch = pytest.importorskip("torch")
@@ -62,6 +65,20 @@ def test_a_profile_covers_its_steps_after_the_warm_up(tmp_path):
     assert "cpu" in table
     assert "aten::mm" in table
     assert (tmp_path / speed.PROFILE_DIR / "trace.json").exists()
+
+
+def test_a_written_profile_keeps_none_of_its_events(tmp_path):
+    # The trainer collects garbage after every step (`stream.free_memory`),
+    # which walks every object alive: events kept would slow each later step.
+    env = {speed.PROFILE_ENV: "2"}
+    profile = speed.StepProfile.from_env(tmp_path, "cpu", env, warmup=1)
+    assert profile is not None
+    events = weakref.ref(profile.profiler)
+    for _ in range(6):
+        profile.step()
+    assert profile.done
+    gc.collect()
+    assert events() is None
 
 
 def test_the_device_line_names_the_cpu():

@@ -81,7 +81,8 @@ class StepProfile:
     that took the most time on the device and on the CPU
     (`PROFILE_DIR/steps.txt`) and a trace Chrome's or Perfetto's trace
     viewer opens (`PROFILE_DIR/trace.json`). `step` is called after each
-    training step; once written, it does nothing.
+    training step; once written, it does nothing and keeps none of the
+    events it recorded.
     """
 
     def __init__(
@@ -98,7 +99,7 @@ class StepProfile:
         if self.cuda:
             activities.append(ProfilerActivity.CUDA)
         self.done = False
-        self.profiler = profile(
+        self.profiler: profile | None = profile(
             activities=activities,
             schedule=schedule(wait=warmup, warmup=1, active=steps, repeat=1),
             on_trace_ready=self._write,
@@ -122,12 +123,16 @@ class StepProfile:
 
     def step(self) -> None:
         """Mark a training step's end."""
-        if self.done:
+        if self.profiler is None:
             return
         self.profiler.step()
         # The profiler's step writes the trace and sets `done` (`_write`).
         if self.finished():
             self.profiler.stop()
+            # The trainer collects garbage after every step, which walks
+            # every object alive: the events, millions of them, would slow
+            # each step left in the segment.
+            self.profiler = None
 
     def finished(self) -> bool:
         """Return whether the profiled steps are written."""
