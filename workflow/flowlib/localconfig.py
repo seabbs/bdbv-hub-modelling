@@ -246,6 +246,7 @@ OPTIONAL = (
     "SCORE_WORKERS",
     "TRAIN_EMPTY_CACHE_EVERY",
     "TRAIN_PROFILE_STEPS",
+    "TRAIN_PREFETCH",
     "VALIDATION_SHARDS",
 )
 """Settings read where set, with no default (`RUN` only to refuse it)."""

@@ -66,9 +66,13 @@ def device(
 
 _device = device
 
-TRAINER_SPEED = ("TRAIN_EMPTY_CACHE_EVERY", "TRAIN_PROFILE_STEPS")
+TRAINER_SPEED = (
+    "TRAIN_EMPTY_CACHE_EVERY",
+    "TRAIN_PROFILE_STEPS",
+    "TRAIN_PREFETCH",
+)
 """This machine's trainer speed settings (nowcastfoundation.finetune.
-speed): speed only, so neither is in a checkpoint's settings."""
+speed): speed only, so none is in a checkpoint's settings."""
 
 
 def trainer_speed_env(cfg: Mapping[str, str]) -> str:
