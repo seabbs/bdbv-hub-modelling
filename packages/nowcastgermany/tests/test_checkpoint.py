@@ -193,17 +193,6 @@ def test_validation_loss_rows_from_settings():
     assert list(got.columns) == ck.COLUMNS
 
 
-def test_the_reported_model_is_the_live_runs_final_checkpoint():
-    rows = pd.DataFrame(
-        {
-            "run": ["one-model", "one-model", "no-slots"],
-            "grid": ["r5", "r5", "r5"],
-            "outbreaks": [8400, 500, 8400],
-        }
-    )
-    assert ck.chosen(rows).tolist() == [True, False, False]
-
-
 def test_the_cli_names_its_units():
     with pytest.raises(SystemExit):
         ck.main(["nope", "cache"])

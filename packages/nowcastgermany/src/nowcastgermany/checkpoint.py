@@ -77,13 +77,6 @@ GERMANY_CHUNK: Final = 5
 """German dates forecast together (`germany_unit`) unless `SCORE_DATES`
 in the environment (local config) says otherwise. Each date has two
 tasks (states, ages): small enough for `score.mem_mb`."""
-FINAL_OUTBREAKS: Final = 8400
-"""The old `one-model` run's reported model: its final checkpoint, at
-8,400 outbreaks of grid r5 (`chosen`). Runs since report the checkpoint
-with the lowest validation loss (`nowcastfoundation.selection`)."""
-FINAL_GRID: Final = "r5"
-CURRENT_RUNS: Final = frozenset({"one-model"})
-"""Runs whose adapters this code loads (series bias)."""
 VALIDATION_LOSS_LEVELS: Final = ("leaf", "national", "intermediate")
 GERMANY_CELL: Final = ["origin", "location", "target_end_date"]
 HORIZON_PARTS: Final = {
@@ -124,7 +117,6 @@ COLUMNS: Final = [
     "loss",
     "loss_zero_shot",
     "run",
-    "chosen",
     "target",
     "daily_rule",
     "layout",
@@ -217,19 +209,6 @@ def outbreaks_and_grid(settings: Mapping[str, Any]) -> tuple[int, str]:
     return (
         int(settings.get("n_outbreaks") or 0),
         str(settings.get("grid") or "unknown"),
-    )
-
-
-def chosen(rows: pd.DataFrame) -> pd.Series:
-    """Mark the old `one-model` run's reported model's rows.
-
-    Its final checkpoint (`FINAL_OUTBREAKS`, `FINAL_GRID`); runs since
-    report their lowest validation loss (`nowcastfoundation.selection`).
-    """
-    return (
-        rows["run"].astype(str).isin(CURRENT_RUNS)
-        & (rows["grid"].astype(str) == FINAL_GRID)
-        & (rows["outbreaks"] == FINAL_OUTBREAKS)
     )
 
 
@@ -1002,7 +981,6 @@ def table(
     new["grid"] = new["checkpoint"].map({h: m[2] for h, m in meta.items()})
     runs = {h: run_of(m[0]) for h, m in meta.items()}
     new["run"] = new["checkpoint"].map(runs).fillna("zero-shot")
-    new["chosen"] = chosen(new)
     merged = merge_evidence(_existing(evidence, COLUMNS), new)
     merged.round(4).to_csv(evidence, index=False)
     ck = _existing(checkpoints, ["checkpoint", "outbreaks", "grid"])
@@ -1147,7 +1125,6 @@ def run_table(
     new["outbreaks"] = new["outbreaks"].fillna(0).astype(int)
     new["grid"] = new["checkpoint"].map({lb: m[1] for lb, m in meta.items()})
     new["run"] = np.where(new["checkpoint"] == "zero-shot", "zero-shot", run)
-    new["chosen"] = False
     return new.reindex(columns=COLUMNS)
 
 
