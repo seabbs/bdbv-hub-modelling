@@ -213,7 +213,9 @@ def test_no_chronos_bundle_is_stored() -> None:
         assert "-chronos" not in (WORKFLOWS / name).read_text(), name
 
 
-@pytest.mark.parametrize("name", ["fit-store.yml", "fit-candidates.yml"])
+@pytest.mark.parametrize(
+    "name", ["fit-store.yml", "fit-candidates.yml", "site-results.yml"]
+)
 def test_ci_forecasts_at_the_one_small_size_setting(name: str) -> None:
     # CI cannot run base: one setting, CHRONOS_SIZE, runs its zero-shot
     # forecasts at tiny and loads the tiny run's release as "latest".
