@@ -243,10 +243,25 @@ def test_finetune_trains_one_segment_per_prefix(tmp_path):
     jobs = dry(tmp_path, "finetune", config=FT)
     assert jobs["train_segment"] == 2
     # 500 outbreaks are 25 batches of 20, one spare, and the validation
-    # round's 40 batches.
-    assert jobs["fetch_batch"] == 66
-    # On one machine the batches are simulated here.
+    # round's 40 batches, simulated here.
     assert jobs["simulate_batch"] == 66
+
+
+def test_a_run_on_local_rounds_links_its_batches_with_no_jobs(tmp_path):
+    # A job a batch would take a slot of the cluster profile's rate
+    # limit each: the run's links are made as it plans, dangling until
+    # the batch lands, and its jobs wait on the rounds' files.
+    jobs = dry(tmp_path, "finetune", config=FT)
+    assert "fetch_batch" not in jobs
+    sims = tmp_path / "runs" / "finetuned" / "sims"
+    links = sorted(p.name for p in sims.iterdir())
+    assert len(links) == 2 * 66
+    link = sims / "counts-30200.csv.gz"
+    assert link.is_symlink()
+    assert not link.readlink().is_absolute()
+    assert link.resolve() == (
+        tmp_path / "rounds" / "r2" / "sims" / "counts-30200.csv.gz"
+    ).resolve()
 
 
 def test_finetune_asks_for_its_scores(tmp_path):
