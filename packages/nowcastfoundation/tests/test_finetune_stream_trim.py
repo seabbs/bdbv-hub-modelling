@@ -66,8 +66,10 @@ def test_a_trimmed_batch_trains_as_the_padded_one():
     )
     assert cut_loss == pytest.approx(loss, rel=1e-6)
     assert len(grads) == len(cut_grads)
+    # Float32 sums over different lengths: equal to rounding, which on
+    # some CPUs reaches 1e-7 in a gradient near zero.
     for a, b in zip(grads, cut_grads, strict=True):
-        assert torch.allclose(a, b, rtol=1e-4, atol=1e-7)
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
 
 
 def test_the_trainer_s_batches_are_trimmed():
