@@ -1629,7 +1629,7 @@ def test_rt_check_is_one_job_per_model_and_origin(tmp_path):
 
 
 def test_each_checkpoint_gets_its_7_day_check(tmp_path):
-    # The 7-day check is a workflow rule per checkpoint,
+    # The rolling-sum check is a workflow rule per checkpoint,
     # on the validation blocks, whichever way the run evaluates.
     where = tmp_path / "runs" / "finetuned" / "train" / "n250"
     (where / "finetuned-ckpt").mkdir(parents=True)

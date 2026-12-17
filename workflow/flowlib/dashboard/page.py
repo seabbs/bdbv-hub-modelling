@@ -861,19 +861,28 @@ def bias_section(ctx: Context, live: Run, st: Status) -> str:
     )
 
 
-def seven_day_check(
-    s: Mapping[str, Any],
-) -> tuple[float | None, float | None, float | None]:
+ROLLING_WINDOWS = ("7", "3")
+"""The rolling-sum check's windows, in days."""
+
+
+def rolling_cells(s: Mapping[str, Any]) -> list[str]:
     """Return a checkpoint's rolling-sum check (rule seven_day_check).
 
-    The rolling row's median over the sum of the daily rows' medians
-    across the same window, the share of those sums inside its 90%
-    interval, and the
-    roughness of its median over the truth's (1 is as smooth as the
-    truth; more carries a weekday cycle). None where not scored.
+    For each window, the rolling row's median over the sum of the daily
+    rows' medians across the window, the share of those sums inside its
+    90% interval, and the roughness of its median over the truth's (1 is
+    as smooth as the truth); n/a where not scored.
     """
-    check = s.get("seven_day") or {}
-    return check.get("ratio"), check.get("inside90"), check.get("rough_ratio")
+    out = []
+    for window in ROLLING_WINDOWS:
+        check = (s.get("rolling") or {}).get(window) or {}
+        inside = check.get("inside90")
+        out += [
+            _fmt(check.get("ratio"), 2) or "n/a",
+            f"{inside:.0%}" if inside is not None else "n/a",
+            _fmt(check.get("rough_ratio"), 2) or "n/a",
+        ]
+    return out
 
 
 def checkpoint_table(
@@ -895,16 +904,19 @@ def checkpoint_table(
     den = {"raw": 1, "start": info["full0"], "base": info["bfull"]}[mode]
     partial_of = {p["name"]: p for p in info.get("ck_partial") or ()}
     by_head = "".join(f"<th>{html.escape(src)}" for src in sources)
+    rolling_head = "".join(
+        f"<th>{w}-day / daily sums<th>sums in {w}-day 90%"
+        f"<th>{w}-day roughness / truth"
+        for w in ROLLING_WINDOWS
+    )
     out = [
         f"<table><tr><th>run<th>ckpt<th>hash<th>{head}<th>nowcast part"
-        f"<th>forecast part<th>rolling / daily sums<th>sums in rolling 90%"
-        f"<th>rolling roughness / truth"
+        f"<th>forecast part{rolling_head}"
         f"<th>validation start{by_head}<th>saved</tr>"
     ]
     for name, s, mtime in rows:
         by = s.get("held_out_loss_by_source") or {}
         ho = s.get("held_out_loss")
-        ratio, inside, rough = seven_day_check(s)
         losses = [
             _fmt(ho / den if ho and den else None) or "n/a",
             # The validation loss's two parts (labels.HORIZON_PARTS), at the
@@ -924,9 +936,7 @@ def checkpoint_table(
             name,
             html.escape(str(s.get("hash", ""))),
             *losses,
-            _fmt(ratio, 2) or "n/a",
-            f"{inside:.0%}" if inside is not None else "n/a",
-            _fmt(rough, 2) or "n/a",
+            *rolling_cells(s),
             _fmt(s.get("held_out_loss_start")),
             *(_fmt(by.get(src)) or "n/a" for src in sources),
             datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")

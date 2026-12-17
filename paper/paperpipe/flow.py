@@ -522,7 +522,7 @@ class PaperFlow:
         """Return a run's progress tables: made, stored or none.
 
         With `runs_dir`, the run's own reports from the workflow's rules
-        run_progress (losses, the 7-day check and the BDBV check) and
+        run_progress (losses, the rolling-sum check and the BDBV check) and
         horizon_table (German relative scores by horizon), of the
         checkpoints it has saved. Without it, the copies the hosts
         published (`paperpipe.stored`), those that exist, which leave out

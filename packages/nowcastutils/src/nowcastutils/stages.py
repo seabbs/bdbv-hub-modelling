@@ -98,8 +98,8 @@ STAGES: dict[str, Stage] = {
   block store).
 - trainer, realdata-trainer: a checkpoint's code (`code_sha256`); a
   variant per series-bias setting.
-- evaluator: validation-loss evaluation, its 7-day check and the base model's
-  forecasts (workflow/scripts/evaluate_offloaded.py).
+- evaluator: validation-loss evaluation, its rolling-sum check and the base
+  model's forecasts (workflow/scripts/evaluate_offloaded.py).
 - german-model: one German model's rows; a variant per model.
 - bdbv-check: the BDBV check and the runs' Ebola forecasts (`bdbvhub
   ft-check`).

@@ -7,7 +7,7 @@
     python workflow/scripts/evaluate_offloaded.py validation-base TRAIN/n<N>
 
 `base` scores step 0 alone (base Chronos-2, the start loss), `checkpoint`
-segment n<N>'s adapter, `seven-day` its 7-day check (`SEVEN_DAY`, beside
+segment n<N>'s adapter, `seven-day` its rolling-sum check (`SEVEN_DAY`, beside
 its settings), `validation` its forecasts of a sample of the validation
 blocks and `validation-base` base Chronos-2's of the same blocks
 (`evaluations.VALIDATION_FILE`, `VALIDATION_BASE`), with the trainer's own
@@ -401,11 +401,14 @@ def checkpoint_gather(where: Path, device: str, paths: Sequence[Path]) -> None:
 
 
 SEVEN_DAY = "seven-day.json"
-"""A checkpoint's 7-day check (`seven_day`), beside its settings."""
+"""A checkpoint's rolling-sum check (`seven_day`), beside its settings."""
 
 
 def seven_day(where: Path, device: str) -> None:
-    """Write a checkpoint's 7-day check on its run's validation blocks."""
+    """Write a checkpoint's rolling-sum check on its validation blocks.
+
+    Under `rolling`, by window in days (`fe.rolling_check`).
+    """
     settings = json.loads((where / "settings.json").read_text())
     blocks = fe.load_blocks(
         where.parent / fs.VALIDATION_SET, settings.get("n_validation")
@@ -413,8 +416,8 @@ def seven_day(where: Path, device: str) -> None:
     base = fe.load_base(device)
     series_bias.attach_for(base, where / "finetuned-ckpt")
     t0 = time.perf_counter()
-    with logging_batches(f"{where.name} 7-day"):
-        check = fe.seven_day_check(
+    with logging_batches(f"{where.name} rolling sums"):
+        check = fe.rolling_check(
             where / "finetuned-ckpt",
             base,
             blocks,
@@ -423,9 +426,9 @@ def seven_day(where: Path, device: str) -> None:
     seconds = time.perf_counter() - t0
     fe.write_json(
         where / SEVEN_DAY,
-        {"seven_day": check, "device": device, "seconds": seconds},
+        {"rolling": check, "device": device, "seconds": seconds},
     )
-    fs.log(f"{where.name}: 7-day check {check} in {seconds:.0f} s")
+    fs.log(f"{where.name}: rolling-sum check {check} in {seconds:.0f} s")
 
 
 def validation(where: Path, device: str, base_only: bool = False) -> None:

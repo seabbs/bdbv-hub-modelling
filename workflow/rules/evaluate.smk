@@ -1,6 +1,6 @@
 # Offloaded validation-loss evaluation: with `finetune.eval: offload`,
 # score step 0 and each checkpoint, in the `evaluate` group
-# (WORKER_GROUPS places it). With the 7-day check and the validation
+# (WORKER_GROUPS places it). With the rolling-sum check and the validation
 # forecasts, each runs on the checkpoint scoring device
 # (`compute.scoring_forecast`): a share of the trainer's card where it
 # has room (flowlib.gpushare), else the CPU, while a run trains; a whole
@@ -176,10 +176,11 @@ rule evaluate_checkpoint:
 
 
 rule seven_day_check:
-    # Each checkpoint's 7-day row against the 7-day sums
-    # of its daily rows (median ratio, sums in its 90% interval) and the
+    # Each checkpoint's 7-day and 3-day rolling rows, each window on its
+    # own, against the sums of its daily rows (median ratio,
+    # sums in its 90% interval) and the
     # roughness of its median against the truth's, on the run's validation
-    # blocks (nowcastfoundation.finetune.evaluate.seven_day_check), on the
+    # blocks (nowcastfoundation.finetune.evaluate.rolling_check), on the
     # forecasting device beside the trainer, however the run evaluates.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
@@ -310,7 +311,7 @@ rule validation_forecasts_base:
 
 rule run_progress:
     # A run's fine-tuning progress tables from its own files, as they
-    # stand: losses by step, the 7-day check and the BDBV check by
+    # stand: losses by step, the rolling-sum check and the BDBV check by
     # checkpoint, for its SI figure (flowlib.progress; the paper's
     # progress_<run> rule).
     input:

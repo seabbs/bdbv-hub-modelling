@@ -41,7 +41,10 @@ VALIDATION_LOSS = {
     "held_out_loss": 0.27,
     "held_out_loss_by_level": {"national": 0.15, "leaf": 0.30},
 }
-SEVEN_DAY = {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.1, "n": 500}
+ROLLING = {
+    "7": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.1, "n": 500},
+    "3": {"ratio": 1.04, "inside90": 0.87, "rough_ratio": 1.2, "n": 200},
+}
 SCORES = pd.DataFrame(
     {
         "study": ["Germany", "Germany", "BDBV"],
@@ -61,7 +64,7 @@ def _front(card: str) -> dict:
 
 
 def _card(**kw: object) -> str:
-    evaluation = mc.CardEvaluation(VALIDATION_LOSS, SEVEN_DAY, SCORES)
+    evaluation = mc.CardEvaluation(VALIDATION_LOSS, ROLLING, SCORES)
     args = {
         "settings": SETTINGS,
         "sha256": SUMS,
@@ -118,6 +121,8 @@ def test_the_card_reports_the_evaluation() -> None:
     assert "national" in card
     assert "1.02" in card
     assert "91%" in card
+    assert "with 3-day rows" in card
+    assert "87%" in card
     # One row per model and study, relative to the reference.
     assert (
         "| Germany | 7-day | fine-tuned | randomwalknowcast | WIS | 0.82 |"

@@ -7,8 +7,8 @@ checkpoints it has saved:
 - `loss_rows`: the trainer's training loss by step, the validation loss by
   source at each evaluated step, the validation loss by level at the start
   and at each saved checkpoint, and each checkpoint's step and outbreaks;
-- `seven_day_rows`: each checkpoint's 7-day check (rule
-  `seven_day_check`);
+- `rolling_rows`: each checkpoint's rolling-sum check by window, 7 and
+  3 days (rule `seven_day_check`);
 - `bdbv_rows`: each released checkpoint's BDBV check, relative CRPS by
   model (rule `ft_check_page`), where its page is built.
 
@@ -29,16 +29,17 @@ from flowlib.evaluations import checkpoint_settings, merged_history
 __all__ = [
     "BDBV_COLUMNS",
     "LOSS_COLUMNS",
-    "SEVEN_DAY_COLUMNS",
+    "ROLLING_COLUMNS",
     "bdbv_rows",
     "loss_rows",
-    "seven_day_rows",
+    "rolling_rows",
     "write_progress",
 ]
 
 LOSS_COLUMNS: Final = ("kind", "series", "step", "outbreaks", "loss")
-SEVEN_DAY_COLUMNS: Final = (
+ROLLING_COLUMNS: Final = (
     "outbreaks",
+    "window",
     "ratio",
     "inside90",
     "rough_ratio",
@@ -121,17 +122,21 @@ def loss_rows(train: Path | str, prefixes: Iterable[int]) -> list[dict]:
     return out
 
 
-def seven_day_rows(train: Path | str) -> list[dict]:
-    """Return each checked checkpoint's 7-day check, by outbreaks."""
+def rolling_rows(train: Path | str) -> list[dict]:
+    """Return each checkpoint's rolling-sum check by outbreaks and window.
+
+    A check from before the windows were split has no `rolling`, and is
+    left out until it is rerun.
+    """
     out = []
     for n, where in _segments(Path(train)):
         got = _read(where / "seven-day.json")
-        check = (got or {}).get("seven_day") if isinstance(got, dict) else None
-        if not check:
-            continue
-        out.append(
-            {"outbreaks": n} | {k: check.get(k) for k in SEVEN_DAY_COLUMNS[1:]}
-        )
+        checks = got.get("rolling") if isinstance(got, dict) else None
+        out += [
+            {"outbreaks": n, "window": int(window)}
+            | {k: check.get(k) for k in ROLLING_COLUMNS[2:]}
+            for window, check in (checks or {}).items()
+        ]
     return out
 
 
@@ -184,5 +189,5 @@ def write_progress(
 ) -> None:
     """Write a run's three progress tables, each with its header."""
     _write(loss_rows(train, prefixes), LOSS_COLUMNS, Path(loss))
-    _write(seven_day_rows(train), SEVEN_DAY_COLUMNS, Path(seven_day))
+    _write(rolling_rows(train), ROLLING_COLUMNS, Path(seven_day))
     _write(bdbv_rows(train, ft_check), BDBV_COLUMNS, Path(bdbv))
