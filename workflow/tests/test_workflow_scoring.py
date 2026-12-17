@@ -24,6 +24,14 @@ def test_the_report_names_the_references_and_saved_checkpoints():
     )
 
 
+def test_a_size_s_report_takes_the_baseline_from_base_s_reference():
+    got = scoring.report_args("tiny", [100], ["reference"], "/c/g", "tiny")
+    assert got.endswith(
+        "--from reference=/c/g/reference-tiny "
+        "--from randomwalknowcast=/c/g/reference"
+    )
+
+
 def _scoring(
     tmp_path, labels=None, listing=None, local_extra=None, score_extra=None
 ):

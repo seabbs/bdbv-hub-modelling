@@ -49,3 +49,14 @@ def test_each_checkpoint_folder_is_drawn_as_its_own_run(tmp_path):
         (tmp_path / "out" / "data" / "germany" / "DE.json").read_text()
     )
     assert "n10" in data["series"]
+
+
+def test_the_baseline_label_keeps_only_the_baseline_s_rows():
+    # A smaller size's report reads randomwalknowcast from base's
+    # reference unit, whose zero-shot rows are base's, not the run's.
+    import pandas as pd
+
+    gr = _script()
+    s = pd.DataFrame({"model": ["randomwalknowcast", "foundation_zeroshot"]})
+    assert gr.label_rows(s, gr.BASELINE)["model"].tolist() == [gr.BASELINE]
+    assert gr.label_rows(s, gr.ZERO_SHOT)["model"].tolist() == list(s["model"])

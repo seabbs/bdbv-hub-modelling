@@ -1245,9 +1245,8 @@ def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
     assert ck.is_reference("reference-tiny")
     assert not ck.is_reference("reference-nope")
     assert not ck.is_reference("abc123")
-    assert ck.label_models("reference-tiny", config) == ck.label_models(
-        "reference", config
-    )
+    # Only the models a size changes: randomwalknowcast is base's.
+    assert ck.label_models("reference-tiny", config) == ("foundation_zeroshot",)
     rows = pd.DataFrame({"model": ["foundation_zeroshot"]})
     assert ck.tag(rows, "reference-tiny")["checkpoint"].tolist() == [
         "zero-shot"
@@ -1262,3 +1261,20 @@ def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
     monkeypatch.delenv("CHRONOS_SIZE", raising=False)
     ck._pin("reference")
     assert "CHRONOS_SIZE" not in os.environ
+
+
+def test_a_size_s_reference_takes_the_baseline_from_base_s_unit(tmp_path):
+    # `reference-<size>` forecasts no randomwalknowcast: its rows come
+    # from base's `reference` unit beside it; base's own are as cached.
+    def write(folder, models):
+        folder.mkdir(parents=True)
+        pd.DataFrame(
+            {"model": models, "origin": ["2022-01-01"] * len(models)}
+        ).to_csv(folder / "2022-01-01.csv.gz", index=False)
+
+    write(tmp_path / "reference", ["randomwalknowcast", "foundation_zeroshot"])
+    write(tmp_path / "reference-tiny", ["foundation_zeroshot"])
+    got = ck.unit_cached("reference-tiny", tmp_path / "reference-tiny")
+    assert sorted(got["model"]) == ["foundation_zeroshot", "randomwalknowcast"]
+    base = ck.unit_cached("reference", tmp_path / "reference")
+    assert sorted(base["model"]) == ["foundation_zeroshot", "randomwalknowcast"]

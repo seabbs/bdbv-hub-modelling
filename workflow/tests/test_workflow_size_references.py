@@ -128,6 +128,12 @@ def test_a_run_s_tables_read_its_size_s_reference(tmp_path):
     }
     assert refs["tiny-finetuned"].endswith("/reference-tiny")
     assert refs["finetuned"].endswith("/reference")
+    # Tiny's randomwalknowcast rows are base's reference unit's.
+    labels = {
+        re.search(r"label=(\S+?)(?:,|$)", j["wildcards"])[1]
+        for j in _jobs_of(out, "score_germany")
+    }
+    assert labels == {"reference", "reference-tiny"}
 
 
 def test_each_size_has_its_own_ebola_references(tmp_path):
