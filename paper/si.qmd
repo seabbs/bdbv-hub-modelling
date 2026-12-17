@@ -61,7 +61,7 @@ Chronos-3 gives 103 quantiles from 0.1% to 99.9%, with no 2.5% or 97.5% quantile
   - The fine-tuned models do not upsample histories, in training or forecasting.
     Zero-shot Chronos-3 upsamples histories of up to 1,024 steps four times before the model reads them, as the package does by default.
   - Its quantiles are interpolated to our levels and sampled with our copula (*Correlated trajectories*).
-- The aggregation head, which forecasts a series' total, maximum or minimum over a window of forecast steps, gives our weekly and 7-day totals and is not trained (*Weekly and 7-day totals*).
+- The aggregation head, which forecasts a series' total, maximum or minimum over a window of forecast steps, gives every total of daily counts we forecast and is not trained (*Weekly and 7-day totals*).
 - The text input is not used.
 
 ### Model inputs
@@ -102,7 +102,7 @@ and $-\infty$ where row $j$ is not observed or belongs to another block packed i
 $$
 y^{(k)}_{p,t} = \sum_{s=t-k+1}^{t} y_{p,s},
 $$
-where $y_{p,s}$ is place $p$'s daily count on day $s$ and $k = 7$ for weekly totals and 7-day sums.
+where $y_{p,s}$ is place $p$'s daily count on day $s$, $k = 7$ for weekly totals and 7-day sums, and $k = 3$ for 3-day totals and sums.
 - Its days up to the last complete date are taken from the context, and the aggregation head forecasts the total of the rest.
 - The head forecasts every window of a block in the same forward pass, and the daily forecasts are unchanged.
 - The head is used as released.
@@ -600,7 +600,7 @@ Places below that level are forecast on their own, not summed to their parent.
   $\sigma_p$ is estimated as above from the changes over 7 days in the reported daily counts, pooled over weekdays.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
   Releases are weekly, or daily for the aggregations from daily releases (Methods, *Evaluation on held-out synthetic data*).
-  For 3-day totals the random walk nowcast sums each sample's daily counts over the 3 days.
+  For 3-day totals and rolling sums the random walk nowcast sums each sample's daily counts over the 3 days.
 
 **Limitations.**
 

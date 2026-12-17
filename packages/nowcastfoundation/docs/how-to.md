@@ -17,14 +17,6 @@ assert weekly.partial.shape == (1, 7, 2)
 assert weekly.final[0, -1] < weekly.final[0, 0] == 70
 ```
 
-`rolling_totals` gives each day's sum over the `k` days to it instead.
-
-```python
-from nowcastfoundation.forecaster import rolling_totals
-
-assert rolling_totals(tri.final, 7)[0, -1] == 52
-```
-
 ## Name a checkpoint
 
 Each fine-tuning run releases its reported checkpoint on GitHub as `checkpoint-<run>`.

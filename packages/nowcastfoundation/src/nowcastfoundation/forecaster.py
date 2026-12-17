@@ -1038,29 +1038,6 @@ def step_days(source: str) -> int:
     return 7 if source == "weekly" else BINNED.get(source, 1)
 
 
-def rolling_totals(days: np.ndarray, k: int) -> np.ndarray:
-    """Return each place's `k`-day sums ending on each day.
-
-    Parameters
-    ----------
-    days : numpy.ndarray
-        Daily counts, `[L, T]`.
-    k : int
-        Days in each sum.
-
-    Returns
-    -------
-    numpy.ndarray
-        `[L, T]`, the sum of days `t - k + 1` to `t` on day `t`, NaN on
-        the first `k - 1` days.
-    """
-    out = np.full(days.shape, np.nan)
-    if days.shape[1] >= k:
-        sums = np.cumsum(np.pad(days, ((0, 0), (1, 0))), axis=1)
-        out[:, k - 1 :] = sums[:, k:] - sums[:, :-k]
-    return out
-
-
 def hub_triangle(
     rows: pd.DataFrame,
     source: str,
@@ -2530,6 +2507,13 @@ class FoundationModel:
         The weeks to the cut-off `active_zone_cases` counts over.
     active_zone_recent_weeks : int
         The weeks to the cut-off an active zone has a case in.
+    window_days : int
+        Days each target of the daily source sums: the days ending on its
+        target end date, those past the context totalled by the
+        aggregation head (`_head_windows`). 7 (the default) gives weekly
+        totals and 7-day rolling sums, 3 gives 3-day totals or 3-day
+        rolling sums, as the task's target end dates fall. Other lengths
+        need the daily source and are not taken by baselinenowcast.
     """
 
     name: str
@@ -2556,6 +2540,7 @@ class FoundationModel:
     active_zone_cases: int | None = None
     active_zone_weeks: int = 8
     active_zone_recent_weeks: int = 4
+    window_days: int = 7
     size: str = field(default_factory=backend3.size_setting)
     reads_zones: ClassVar[bool] = True
 
@@ -2565,6 +2550,15 @@ class FoundationModel:
             self.layout != "complete" or self.source not in ("daily", FROM_DATA)
         ):
             raise ValueError("baselinenowcast needs the complete layout, daily")
+        if self.window_days < 1:
+            raise ValueError(f"window_days of {self.window_days}, not >= 1")
+        if self.window_days != 7 and (
+            self.baselinenowcast or self.source not in ("daily", FROM_DATA)
+        ):
+            raise ValueError(
+                f"window_days of {self.window_days} needs the daily source, "
+                "without baselinenowcast"
+            )
 
     def series_limit(self) -> int | None:
         """Return the most series in one block this model predicts.
@@ -2574,36 +2568,36 @@ class FoundationModel:
         """
         return self.resolved_block_limit()
 
-    def _head_weeks(
+    def _head_windows(
         self,
         values: np.ndarray,
         steps: np.ndarray,
         times: Sequence[str],
-        weeks: Sequence[str],
+        ends: Sequence[str],
         start: int,
         block: tuple[Any, Any, Sequence[str], bool],
         levels: np.ndarray | None,
         seed: int,
     ) -> None:
-        """Put each week's 7-day total in `values` (`[S, L, W]`), in place.
+        """Put each target's total in `values` (`[S, L, W]`), in place.
 
-        A week is the 7 days ending on its date. Its total is its days to
-        the context, as `steps` holds them (`[S, L, T]` on the days
-        `times`), plus the aggregation head's total of its days past the
-        context, every week a window of one pass
-        (`backends.chronos3.window_quantiles`). The totals are drawn as
-        the per-step forecasts are, by the copula (`couple`, the task's
-        fit, `copula_fit`), or with `levels`, path `k` is the total's
-        quantile at `levels[k]`.
+        A target is the `window_days` days ending on its date in `ends`.
+        Its total is its days to the context, as `steps` holds them
+        (`[S, L, T]` on the days `times`), plus the aggregation head's
+        total of its days past the context, every target a window of one
+        pass (`backends.chronos3.window_quantiles`). The totals are drawn
+        as the per-step forecasts are, by the copula (`couple`, the
+        task's fit, `copula_fit`), or with `levels`, path `k` is the
+        total's quantile at `levels[k]`.
         """
         groups, views, places, whole = block
         horizon = steps.shape[2] - start
         day = np.array([as_date(t).toordinal() for t in times])
-        end = np.array([as_date(w).toordinal() for w in weeks])
+        end = np.array([as_date(w).toordinal() for w in ends])
         within = (day[None, :] <= end[:, None]) & (
-            day[None, :] > end[:, None] - 7
+            day[None, :] > end[:, None] - self.window_days
         )  # [W, T]
-        for w in range(len(weeks)):
+        for w in range(len(ends)):
             values[:, :, w] = steps[:, :, :start][:, :, within[w, :start]].sum(
                 axis=2
             )
@@ -2637,15 +2631,23 @@ class FoundationModel:
 
         With `FROM_DATA`, the daily releases when the task has them, so one
         pass gives the daily counts and the 7-day target from its 7-day
-        rows, else the weekly releases. A fixed source is kept. A task
-        with a study `max_delay` $D$ (days) gives lags 0 to $D$, in the
-        source's steps (weeks rounded up), unless the model fixes `lags`.
+        rows, else the weekly releases; a model with other than 7-day
+        windows (`window_days`) needs the daily ones. A fixed source is
+        kept. A task with a study `max_delay` $D$ (days) gives lags 0 to
+        $D$, in the source's steps (weeks rounded up), unless the model
+        fixes `lags`.
         """
         run = self
         if self.source == FROM_DATA:
             daily = (
                 task.daily_history is not None and not task.daily_history.empty
             )
+            if not daily and self.window_days != 7:
+                raise ModelUnavailableError(
+                    f"{self.name} sums {self.window_days}-day windows of "
+                    f"daily releases, and the task for {task.vintage} has "
+                    "none."
+                )
             run = replace(self, source="daily" if daily else "weekly")
         if task.max_delay is not None and not run.lags:
             steps = -(-int(task.max_delay) // step_days(run.source))
@@ -2767,6 +2769,7 @@ class FoundationModel:
             # cut-off): the counts reported, with no forecast.
             start = len(tri.times)
             drawn = np.zeros((task.n_samples, len(places), 0))
+            groups, views, whole = [], [], True
         else:
             # Zero-shot and fine-tuned models build the same block, the
             # zero-case places' lag rows included; only the weights differ.
@@ -2840,8 +2843,8 @@ class FoundationModel:
         values = np.stack(
             [steps[:, :, week_of == w].sum(axis=2) for w in weeks], axis=2
         )
-        if horizon > 0 and step_days(self.source) == 1:
-            self._head_weeks(
+        if step_days(self.source) == 1:
+            self._head_windows(
                 values,
                 steps,
                 tri.times,

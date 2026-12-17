@@ -100,8 +100,7 @@ def test_both_baselinenowcast_variants_are_registered():
 
 def test_the_context_is_the_median_nowcast_to_the_cut_off(task):
     # Chronos-3 sees each place's counts corrected by the median of
-    # baselinenowcast's nowcast draws, up to and with the cut-off day, as
-    # the 7-day rows see the median of the walk's 7-day draws, and
+    # baselinenowcast's nowcast draws, up to and with the cut-off day, and
     # forecasts from the day after it.
     from bdbvhub.models import get_model
     from nowcastfoundation.forecaster import baselinenowcast_draws

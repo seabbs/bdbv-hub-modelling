@@ -204,7 +204,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Weekly and 7-day totals.**
   - A block holds no series of totals.
-    Weekly totals and 7-day sums come from Chronos-3's aggregation head (Foundation model).
+    Every total of daily counts, such as weekly totals and 7-day or 3-day sums, comes from Chronos-3's aggregation head (Foundation model).
   - Each window's total is the sum of its days already in the context plus the head's forecast of the total of its forecast days.
   - The head forecasts every window in the same forward pass as the daily forecasts.
   - We use the head as released, without fine-tuning it.
@@ -385,8 +385,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     The models forecast under them were the random walk nowcast, zero-shot Chronos-3 base on both inputs and the fine-tuned model.
   - The other aggregations are grouped by the data the model takes.
     - Weekly counts released weekly give weekly totals.
-    - Daily counts released daily give weekly totals, 7-day rolling sums ending each day, and daily counts.
-    - Daily releases summed into 3-day steps give 3-day totals ending on the origin and every third day either side.
+    - Daily counts released daily give weekly totals, 7-day and 3-day rolling sums ending each day, 3-day totals ending on the origin and every third day either side, and daily counts.
+    - Daily releases summed into 3-day steps give the same 3-day totals.
   - We report scores on the weekly totals from weekly releases of daily counts, by aggregation, and pooled over the aggregations on the outbreaks and models every aggregation has.
   - The pooled score sums WIS over every target, so aggregations with more targets, such as 7-day rolling sums ending each day, and larger counts weigh more.
   - We also report scores by level of each simulation's hierarchy: the country, its places, its age groups and the age groups of each place.

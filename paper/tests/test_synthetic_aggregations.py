@@ -43,6 +43,8 @@ def test_the_aggregations_are_those_the_forecaster_takes():
         "7day",
         "daily",
         "3day_steps",
+        "3day_totals",
+        "3day_rolling",
     }
     assert synthetic.DEFAULT_AGGREGATION == "weekly"
 
@@ -188,7 +190,7 @@ def test_three_day_aggregations_have_daily_releases(aggregation):
     assert (steps == np.timedelta64(1, "D")).all()
 
 
-@pytest.mark.parametrize("aggregation", THREE_DAY)
+@pytest.mark.parametrize("aggregation", ["3day_steps", "3day_totals"])
 def test_three_day_totals_end_on_the_origin_and_every_third_day(aggregation):
     counts = _counts(("P01", "P02"))
     weekly = synthetic.outbreak_tasks(counts, "9-0001", 1, 10)[0]
@@ -203,6 +205,17 @@ def test_three_day_totals_end_on_the_origin_and_every_third_day(aggregation):
     last = pd.Timestamp(weekly.target_end_dates[-1])
     assert first <= ends.min() < first + pd.Timedelta(days=3)
     assert last - pd.Timedelta(days=3) < ends.max() <= last
+
+
+def test_three_day_rolling_sums_end_on_every_day():
+    counts = _counts(("P01", "P02"))
+    task = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 10, aggregation="3day_rolling"
+    )[0]
+    seven = synthetic.outbreak_tasks(
+        counts, "9-0001", 1, 10, aggregation="7day"
+    )[0]
+    assert task.target_end_dates == seven.target_end_dates
 
 
 @pytest.mark.parametrize("aggregation", THREE_DAY)
@@ -239,14 +252,19 @@ def test_observations_give_three_day_sums_as_reported():
         )
 
 
-def test_three_day_steps_are_the_forecaster_s_source():
+def test_each_three_day_aggregation_gives_the_forecaster_its_windows():
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
 
     chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
     steps = synthetic.aggregation_model(chronos, "3day_steps")
-    assert steps.source == "3day"
-    # The daily aggregations keep the model as it is.
-    assert synthetic.aggregation_model(chronos, "7day") is chronos
+    assert (steps.source, steps.window_days) == ("3day", 7)
+    # Daily counts: the head totals 3-day windows of the daily steps.
+    for aggregation in ("3day_totals", "3day_rolling"):
+        model = synthetic.aggregation_model(chronos, aggregation)
+        assert (model.source, model.window_days) == (FROM_DATA, 3)
+    # The other daily aggregations keep the model as it is.
+    for aggregation in ("weekly_daily_releases", "7day", "daily"):
+        assert synthetic.aggregation_model(chronos, aggregation) is chronos
 
 
 def test_each_three_day_aggregation_gives_the_walk_three_day_sums():
@@ -274,8 +292,33 @@ class _Steps:
         return out
 
 
+@pytest.fixture
+def head(monkeypatch):
+    """The head's window totals: each window's days at the last step."""
+    from nowcastfoundation import forecaster
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):
+        masks = np.asarray(windows, dtype=bool)
+        seen.append((horizon, masks))
+        out = []
+        for g in groups:
+            last = np.nan_to_num(np.atleast_2d(g["target"])[:, -1])
+            total = last[:, None] * masks.sum(axis=1)[None, :]
+            out.append(np.repeat(total[:, :, None], len(levels), axis=2))
+        return out
+
+    class _Head:
+        quantiles = (0.1, 0.5, 0.9)
+
+    monkeypatch.setattr(forecaster.backend3, "window_quantiles", totals)
+    monkeypatch.setattr(forecaster, "_chronos", lambda *_: _Head())
+    return seen
+
+
 @pytest.mark.parametrize("aggregation", THREE_DAY)
-def test_the_forecaster_forecasts_every_three_day_target(aggregation):
+def test_the_forecaster_forecasts_every_three_day_target(aggregation, head):
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
 
     counts = _counts(("P01", "P02"))
@@ -293,6 +336,31 @@ def test_the_forecaster_forecasts_every_three_day_target(aggregation):
     # A 3-day count of 6 onsets a day is near 18, well short of a week's.
     place = out.loc[out["location"] == synthetic.series_label("9-0001", "P01")]
     assert place["value"].median() == pytest.approx(18, rel=0.5)
+    if aggregation == "3day_steps":
+        # 3-day steps are the source's own: no head windows.
+        assert head == []
+        return
+    # Daily counts: every target past the context is a head window of
+    # its days past the context, at most 3 of them in a row.
+    assert head
+    for horizon, masks in head:
+        assert masks.shape[1] == horizon
+        assert (masks.sum(axis=1) >= 1).all()
+        assert (masks.sum(axis=1) <= 3).all()
+        for row in masks:
+            days = np.flatnonzero(row)
+            assert (np.diff(days) == 1).all()
+            # A window wholly past the context has all 3 days.
+            if days[0] > 0:
+                assert len(days) == 3
+        if aggregation == "3day_totals":
+            # Non-overlapping windows.
+            assert masks.sum(axis=0).max() == 1
+        else:
+            # A window ending on each day past the context.
+            assert len(masks) == horizon
+            ends = [np.flatnonzero(row)[-1] for row in masks]
+            assert ends == list(range(horizon))
 
 
 def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():

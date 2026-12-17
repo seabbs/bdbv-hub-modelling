@@ -390,15 +390,6 @@ def test_a_late_country_keeps_its_late_reports_in_its_truth() -> None:
     assert truth.sum() == counts["count"].sum()
 
 
-def test_rolling_totals_sum_each_window_ending_on_each_day() -> None:
-    from nowcastfoundation.forecaster import rolling_totals
-
-    days = np.arange(10, dtype=float)[None, :]
-    out = rolling_totals(days, 3)
-    assert np.isnan(out[0, :2]).all()
-    assert np.allclose(out[0, 2:], [3, 6, 9, 12, 15, 18, 21, 24])
-
-
 def test_daily_releases_are_every_day_to_the_cut() -> None:
     from nowcastfoundation.finetune import release_days
 
