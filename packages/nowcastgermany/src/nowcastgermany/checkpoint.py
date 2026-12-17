@@ -57,7 +57,7 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
-from nowcasteval.labels import FINETUNED, FINETUNED_OF, base_model
+from nowcasteval.labels import FINETUNED, base_model
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
 from nowcastutils import endpoints, stages, workers
 
@@ -154,6 +154,10 @@ def german_models(config: Path = GERMANY_CONFIG) -> tuple[str, ...]:
     return tuple(tomllib.loads(Path(config).read_text())["nowcast"]["models"])
 
 
+ZERO_SHOT: Final = "foundation_zeroshot"
+"""The prefix of the zero-shot Chronos-3 models the reference runs."""
+
+
 def label_models(
     label: str, config: Path = GERMANY_CONFIG, layout: str = "ragged"
 ) -> tuple[str, ...]:
@@ -166,7 +170,7 @@ def label_models(
     """
     models = german_models(config)
     if label == REFERENCE:
-        zero = [m for m in models if m in FINETUNED_OF]
+        zero = [m for m in models if m.startswith(ZERO_SHOT)]
         return (BASELINE, *zero)
     return tuple(
         (
