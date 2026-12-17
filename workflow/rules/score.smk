@@ -275,7 +275,7 @@ rule run_table:
     # A run's saved checkpoints in the tables' rows (German relative
     # scores and validation losses), under the run's name.
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
         offloaded=lambda wc: [
             f for n in run_prefixes(wc.run) for f in offloaded(wc.run, n)
@@ -301,7 +301,7 @@ rule daily_table:
     # A run's saved checkpoints on both German views, daily counts and
     # 7-day sums, relative to the German config's references.
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
     output:
         f"{RUN}/reports/compare-daily.csv",
@@ -325,7 +325,7 @@ rule horizon_table:
     # the forecasts, relative to the German config's references, for its
     # SI progress figure (nowcastgermany.checkpoint.horizon_table).
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
     output:
         f"{RUN}/reports/horizon-scores.csv",

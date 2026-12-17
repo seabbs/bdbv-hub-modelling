@@ -73,6 +73,35 @@ BASELINE: Final = "randomwalknowcast"
 REFERENCE: Final = "reference"
 REFERENCE_PIN: Final = "e8a1f5ae338b"
 """The checkpoint the reference pins, which its models never load."""
+
+
+def reference_label(size: str) -> str:
+    """Return the reference's label at Chronos-3 size `size`.
+
+    `REFERENCE` at the default size, else `reference-<size>`, whose
+    zero-shot models forecast at that size (`_pin`).
+    """
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    return REFERENCE if size == backend3.SIZE else f"{REFERENCE}-{size}"
+
+
+def reference_size(label: str) -> str | None:
+    """Return the size a reference label sets, None for none.
+
+    `reference-<size>` sets `size`; `REFERENCE` and checkpoints set none.
+    """
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    size = label.removeprefix(f"{REFERENCE}-")
+    return size if size != label and size in backend3.SIZES else None
+
+
+def is_reference(label: str) -> bool:
+    """Return whether `label` is a reference, at any size."""
+    return label == REFERENCE or reference_size(label) is not None
+
+
 GERMANY_CONFIG: Final = Path("packages/nowcastgermany/config/germany.toml")
 """The German evaluation's config, whose `nowcast.models` the units run."""
 GERMANY_UNIT: Final = "germany-days"
@@ -166,7 +195,7 @@ def label_models(
     trained on (`segment_layout`).
     """
     models = german_models(config)
-    if label == REFERENCE:
+    if is_reference(label):
         zero = [m for m in models if m.startswith(ZERO_SHOT)]
         return (BASELINE, *zero)
     return tuple(
@@ -253,7 +282,7 @@ def validation_loss_rows(
 def tag(rows: pd.DataFrame, label: str) -> pd.DataFrame:
     """Name a label's rows by checkpoint and zero-shot model (`base_model`)."""
     return rows.assign(
-        checkpoint="zero-shot" if label == REFERENCE else label,
+        checkpoint="zero-shot" if is_reference(label) else label,
         model=rows["model"].map(base_model),
     )
 
@@ -426,14 +455,21 @@ def _pin(label: str, segment: Path | None = None) -> None:
     """Pin the checkpoint, so no process resolves `latest` mid-run.
 
     A run's own `segment` folder, when given, is the checkpoint
-    (`forecaster.local_checkpoint`), else the release `label` names.
+    (`forecaster.local_checkpoint`), else the release `label` names. A
+    reference at a size (`reference_size`) sets the size its zero-shot
+    models forecast at.
     """
     if segment is not None:
         os.environ["BDBV_CHRONOS_FT"] = str(segment)
         return
     os.environ["BDBV_CHRONOS_FT"] = (
-        REFERENCE_PIN if label == REFERENCE else label
+        REFERENCE_PIN if is_reference(label) else label
     )
+    size = reference_size(label)
+    if size is not None:
+        from nowcastfoundation.backends import chronos3 as backend3
+
+        os.environ[backend3.SIZE_ENV] = size
 
 
 def _free() -> None:
@@ -544,7 +580,7 @@ def unit_code_value(label: str, layout: str = "ragged") -> str:
     redone (`unit_keys`).
     """
     models = label_models(label, layout=layout)
-    kind = REFERENCE if label == REFERENCE else "checkpoint"
+    kind = REFERENCE if is_reference(label) else "checkpoint"
     keys = {m: model_key(m) for m in models}
     return str(stages.combined_value("german-unit", keys, variant=kind))
 
@@ -983,7 +1019,7 @@ def _with_precision(
 ) -> pd.DataFrame:
     """Give each checkpoint's rows the precision its unit forecast in."""
     at = {
-        ("zero-shot" if lb == REFERENCE else lb): unit_precision(folder)
+        ("zero-shot" if is_reference(lb) else lb): unit_precision(folder)
         for lb, folder in folders.items()
     }
     return rows.assign(precision=rows["checkpoint"].map(at))

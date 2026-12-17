@@ -17,7 +17,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from flowlib import compute, forecast, gpushare, machine, notify, releases
+from flowlib import (
+    compute,
+    forecast,
+    gpushare,
+    machine,
+    notify,
+    releases,
+    runs,
+)
 from flowlib.training import Training
 from nowcastutils import codekey, stages
 
@@ -216,17 +224,30 @@ def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     )
 
 
+def sized(label: str, size: str) -> str:
+    """Return reference `label`'s label at Chronos-3 size `size`.
+
+    `label` at the default size, else `<label>-<size>`, whose zero-shot
+    models forecast at `size` (`nowcastgermany.checkpoint.reference_size`).
+    """
+    return label if size == runs.SIZE else f"{label}-{size}"
+
+
 def report_args(
-    run: str, saved: Iterable[int], references: Iterable[str], unit_dir: str
+    run: str,
+    saved: Iterable[int],
+    references: Iterable[str],
+    unit_dir: str,
+    size: str = runs.SIZE,
 ) -> str:
     """Return the German report's LABEL=NAME arguments and reference folders.
 
     `saved` are the run's saved prefixes; each reference label's rows are
-    read from `unit_dir`/<label>.
+    read from `unit_dir`/<label> at the run's `size` (`sized`).
     """
     names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}" for n in saved}
     args = [shlex.quote(f"{k}={v}") for k, v in names.items()]
-    args += [f"--from {lb}={unit_dir}/{lb}" for lb in references]
+    args += [f"--from {lb}={unit_dir}/{sized(lb, size)}" for lb in references]
     return " ".join(args)
 
 
@@ -504,7 +525,7 @@ class Scoring:
         """
 
         def priority(wc: Any) -> float:
-            if wc.label in self.sc["reference"]:
+            if wc.label in self.reference_labels():
                 return reference
             return releases.priority(self.score_order(), wc.label, base)
 
@@ -692,10 +713,31 @@ class Scoring:
         key = str(stages.stage_value("evaluator"))
         return [key_file(f"{self.cache}/keys", EVALUATOR_KEY, key)]
 
+    def reference_labels(self) -> list[str]:
+        """Return the reference labels, at every size trained.
+
+        At the default size, and at each other size a trained run
+        fine-tunes (`sized`).
+        """
+        sizes = [runs.SIZE] + [
+            self.training.runs[r].size for r in self.training.trained_runs()
+        ]
+        return list(
+            dict.fromkeys(
+                sized(lb, s) for s in sizes for lb in self.sc["reference"]
+            )
+        )
+
     def references(self) -> list[str]:
-        """Return the reference labels' German units, shared by every run."""
+        """Return every reference label's German unit (`reference_labels`)."""
         unit = f"{self.cache}/{GERMANY_UNIT}"
-        return [f"{unit}/{label}.done" for label in self.sc["reference"]]
+        return [f"{unit}/{label}.done" for label in self.reference_labels()]
+
+    def run_references(self, run: str) -> list[str]:
+        """Return the German units of run `run`'s references, at its size."""
+        unit = f"{self.cache}/{GERMANY_UNIT}"
+        size = self.training.runs[run].size
+        return [f"{unit}/{sized(lb, size)}.done" for lb in self.sc["reference"]]
 
     def report_names(self, wc: Any) -> str:
         """Return the German report's LABEL=NAME arguments and folders."""
@@ -704,6 +746,7 @@ class Scoring:
             self.run_prefixes(wc.run),
             self.sc["reference"],
             f"{self.cache}/{GERMANY_UNIT}",
+            self.training.runs[wc.run].size,
         )
 
     def finetune_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002

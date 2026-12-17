@@ -21,12 +21,7 @@ def test_the_size_runs_take_the_main_recipe_at_another_size():
         same = ("learning_rate", "bias_lr", "series_bias", "layout")
         for key in (*same, "prefixes", "outbreaks", "cuts", "batch_size"):
             assert run.ft[key] == main.ft[key], (size, key)
-    assert runs.trained(cfg, found) == [
-        "finetuned",
-        "nobiases",
-        "tiny-finetuned",
-        "mini-finetuned",
-    ]
+    assert runs.trained(cfg, found) == ["finetuned", "tiny-finetuned"]
 
 
 def test_the_runs_train_on_the_plain_sources():

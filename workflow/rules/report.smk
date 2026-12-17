@@ -187,7 +187,7 @@ rule german_report:
     # The run's checkpoints on the German development half against
     # zero-shot and randomwalknowcast (workflow/scripts/german_report.py).
     input:
-        references(),
+        lambda wc: run_references(wc.run),
         lambda wc: run_units(wc.run),
     output:
         f"{RUN}/reports/german/index.html",
@@ -496,14 +496,14 @@ rule ft_check_forecast_shard:
         env=check_env,
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc: f"{FTC_DIR}/forecasts/{wc.fmodel}@{wc.key}",
-        model=lambda wc: (
-            FTC["finetuned"] if wc.fmodel.startswith("ft-") else wc.fmodel
-        ),
+        model=lambda wc: check_model(wc.fmodel)[0],
+        size=lambda wc: check_model(wc.fmodel)[1],
         checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
         shards=FTC_SHARDS,
     shell:
         turn_shell(
             "env {params.env} BDBV_DATA_DIR={params.data} "
+            "CHRONOS_SIZE={params.size} "
             "uv run --group chronos bdbvhub ft-check forecast "
             "--model {params.model} --checkpoint '{params.checkpoint}' "
             "--data {params.data} --out {params.out} "
@@ -540,12 +540,12 @@ rule ft_check_forecast:
         env=unit_env,
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc: f"{FTC_DIR}/forecasts/{wc.fmodel}@{wc.key}",
-        model=lambda wc: (
-            FTC["finetuned"] if wc.fmodel.startswith("ft-") else wc.fmodel
-        ),
+        model=lambda wc: check_model(wc.fmodel)[0],
+        size=lambda wc: check_model(wc.fmodel)[1],
         checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
     shell:
         "env {params.env} BDBV_DATA_DIR={params.data} "
+        "CHRONOS_SIZE={params.size} "
         "uv run --group chronos bdbvhub ft-check forecast "
         "--model {params.model} --checkpoint '{params.checkpoint}' "
         "--data {params.data} --out {params.out} > {log} 2>&1"

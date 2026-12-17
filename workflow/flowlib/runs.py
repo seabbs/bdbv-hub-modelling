@@ -34,6 +34,10 @@ nowcast dates the real-data run holds out."""
 SIZES = ("tiny", "mini", "small", "base", "large")
 """The Chronos-3 sizes a run fine-tunes (`finetune.size`, `--size`)."""
 
+SIZE = "base"
+"""The size zero-shot forecasts at unless a run names another
+(`nowcastfoundation.backends.chronos3.SIZE`)."""
+
 
 @dataclass(frozen=True)
 class Run:
@@ -71,6 +75,11 @@ class Run:
         (rules/realdata.smk), not on the simulation rounds.
         """
         return self.ft.get("data", "simulations") == "real"
+
+    @property
+    def size(self) -> str:
+        """The Chronos-3 size the run fine-tunes and is compared at."""
+        return str(self.ft.get("size") or SIZE)
 
     @property
     def check(self) -> int:

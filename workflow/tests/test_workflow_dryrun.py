@@ -944,10 +944,21 @@ def test_score_computes_nothing_on_bdbv(tmp_path):
     )
 
 
+def _reference_units():
+    """The committed config's German reference units: one at base and one
+    at each other size a trained run fine-tunes (`scoring.sized`)."""
+    config = yaml.safe_load(CONFIG.read_text())
+    sizes = {"base"} | {
+        (config["runs"][r] or {}).get("size", config["finetune"]["size"])
+        for r in config["train_runs"]
+    }
+    return len(config["score"]["reference"]) * len(sizes)
+
+
 def test_score_runs_each_unit_for_a_checkpoint_and_the_reference(tmp_path):
     config = {"score": {"labels": ["slots-aaa", "bbb"]}}
     jobs = dry(tmp_path, "score", config=config)
-    assert jobs["score_germany"] == 3
+    assert jobs["score_germany"] == 2 + _reference_units()
     assert jobs["score_release"] == 2
     assert jobs["score_table"] == 1
     assert "land" not in jobs
@@ -994,7 +1005,7 @@ def test_skipped_checkpoints_are_not_scored(tmp_path):
     )
     jobs = dry(tmp_path, "score", config=config)
     assert jobs["score_release"] == 1
-    assert jobs["score_germany"] == 2
+    assert jobs["score_germany"] == 1 + _reference_units()
 
 
 def test_a_checkpoint_released_after_the_tables_is_scored(tmp_path):
@@ -1020,7 +1031,8 @@ def test_a_checkpoint_released_after_the_tables_is_scored(tmp_path):
     for name in ("checkpoint-scores.csv", "checkpoints.csv"):
         (cache / "tables" / name).write_text("x\n")
     jobs = dry(tmp_path, "score")
-    assert jobs["score_germany"] == 1
+    # Label bbb, and the references but base's, which is done.
+    assert jobs["score_germany"] == 1 + _reference_units() - 1
     assert jobs["score_release"] == 1
 
 
@@ -1049,7 +1061,8 @@ def test_finished_units_are_kept(tmp_path):
     (tmp_path / "scores" / "germany-days" / "reference.done").write_text("")
     config = {"score": {"labels": ["aaa"]}}
     jobs = dry(tmp_path, "score", config=config)
-    assert jobs["score_germany"] == 1
+    # Label aaa, and the references but base's, which is done.
+    assert jobs["score_germany"] == 1 + _reference_units() - 1
 
 
 def _local(tmp_path, *lines):
@@ -1323,7 +1336,7 @@ def test_score_units_run_torch_beside_the_trainer_on_the_cpu(tmp_path):
     config = {"score": {"labels": ["aaa", "bbb"]}}
     blocks = score_jobs(tmp_path, config)
     units = [b for b in blocks if re.match(r"rule score_germany_shard:", b)]
-    assert len(units) == 3 * config_germany_shards()
+    assert len(units) == (2 + _reference_units()) * config_germany_shards()
     for block in units:
         assert "DEVICE=cpu" in block
         assert "CUDA_VISIBLE_DEVICES" not in block

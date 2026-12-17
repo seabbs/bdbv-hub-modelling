@@ -374,6 +374,7 @@ run_scores_dir = SCORING.run_scores_dir
 run_prefixes = SCORING.run_prefixes
 run_units = SCORING.run_units
 references = SCORING.references
+run_references = SCORING.run_references
 report_names = SCORING.report_names
 run_scores = SCORING.run_scores
 finetune_scores = SCORING.finetune_scores
@@ -426,13 +427,16 @@ ZERO_SHOT_MODEL = "foundation_zeroshot"
 
 def zero_shot_key(run, model=ZERO_SHOT_MODEL):
     """The key of a zero-shot model's forecasts of run `run`'s validation
-    simulations: its scored seeds, outbreaks, draws and model."""
+    simulations: its scored seeds, outbreaks, draws and model, and the
+    run's Chronos-3 size where it is not the default."""
     what = {
         "seeds": validation_scored_seeds(run),
         "outbreaks": VALIDATION["outbreaks"],
         "samples": VALIDATION["samples"],
         "model": model,
     }
+    if RUNS[run].size != runs.SIZE:
+        what["size"] = RUNS[run].size
     text = json.dumps(what, sort_keys=True).encode()
     return hashlib.sha256(text).hexdigest()[:12]
 
@@ -576,13 +580,54 @@ def ft_check_key():
     return scoring.ft_check_key()
 
 
+def sized_model(model, size):
+    """A check model's folder name at Chronos-3 size `size`: a Chronos-3
+    model's `<model>-<size>` at a size other than the default, which
+    forecasts at that size (`check_model`), else `model`."""
+    if size == runs.SIZE or not model.startswith("foundation"):
+        return model
+    return f"{model}-{size}"
+
+
+def check_model(fmodel):
+    """The model and Chronos-3 size of a check forecast folder's name
+    (`sized_model`); a fine-tuned checkpoint's (`ft-<ckpt>`) loads at the
+    size its settings record."""
+    if fmodel.startswith("ft-"):
+        return FTC["finetuned"], runs.SIZE
+    model, _, size = fmodel.rpartition("-")
+    if model and size in runs.SIZES:
+        return model, size
+    return fmodel, runs.SIZE
+
+
+def checkpoint_size(ckpt):
+    """The size of a run's saved checkpoint `slots-<hash>` (its run's),
+    the default for any other."""
+    import glob
+
+    key = ckpt.removeprefix("slots-")
+    for run in TRAINING.runs:
+        if TRAINING.runs[run].real:
+            continue
+        train = train_dir(run)
+        for settings in [
+            *glob.glob(f"{train}/n*/settings.json"),
+            *glob.glob(f"{train}/interim/*/settings.json"),
+        ]:
+            if json.loads(Path(settings).read_text()).get("hash") == key:
+                return RUNS[run].size
+    return runs.SIZE
+
+
 def ft_check_folders(ckpt):
-    """The forecast folders of the check's models and the checkpoint's,
-    each `<model>@<code key>`."""
+    """The forecast folders of the check's models, at the checkpoint's
+    size (`sized_model`), and the checkpoint's, each `<model>@<code key>`."""
     key = ft_check_key()
-    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in FTC["models"]] + [
-        f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"
-    ]
+    size = checkpoint_size(ckpt)
+    return [
+        f"{FTC_DIR}/forecasts/{sized_model(m, size)}@{key}" for m in FTC["models"]
+    ] + [f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"]
 
 
 # The Ebola hub rounds (rules/ebola.smk).
@@ -620,10 +665,29 @@ FORECAST_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
 
 
-def ebola_reference_folders():
-    """The reference models' BDBV check forecast folders."""
+def ebola_reference_folders(size=runs.SIZE):
+    """The reference models' BDBV check forecast folders at Chronos-3
+    size `size` (`sized_model`)."""
     key = ft_check_key()
-    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in EBOLA["models"]]
+    return [
+        f"{FTC_DIR}/forecasts/{sized_model(m, size)}@{key}" for m in EBOLA["models"]
+    ]
+
+
+def ebola_reference_size(ref):
+    """The size of an Ebola reference label, `reference` or
+    `reference-<size>` (`scoring.sized`)."""
+    size = ref.removeprefix("reference-")
+    return size if size != ref else runs.SIZE
+
+
+def ebola_references():
+    """The Ebola reference labels: at the default size and at each size a
+    trained run on simulations fine-tunes."""
+    sizes = [runs.SIZE] + [
+        RUNS[r].size for r in TRAINING.trained_runs() if not RUNS[r].real
+    ]
+    return list(dict.fromkeys(scoring.sized("reference", s) for s in sizes))
 
 
 def ebola_model(segment):
@@ -636,10 +700,12 @@ def ebola_model(segment):
 def ebola_dev_outputs(wc=None):
     """Every Ebola unit and skill table `finetune` asks for: the
     reference's and each checkpoint's in reach of each trained run."""
-    out = [
-        f"{CACHE}/{EBOLA_UNIT}/reference.done",
-        f"{CACHE}/ebola-skill/reference.csv",
-    ]
+    out = []
+    for ref in ebola_references():
+        out += [
+            f"{CACHE}/{EBOLA_UNIT}/{ref}.done",
+            f"{CACHE}/ebola-skill/{ref}.csv",
+        ]
     for run in TRAINING.trained_runs():
         if TRAINING.runs[run].real:
             continue

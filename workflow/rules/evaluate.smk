@@ -464,10 +464,13 @@ rule validation_synthetic_base_shard:
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
         model=ZERO_SHOT_MODEL,
+        # At the size of the runs keyed `key` (`zero_shot_key`).
+        size=lambda wc: RUNS[zero_shot_run(wc.key)].size,
         shards=VALIDATION_SHARDS,
     shell:
         turn_shell(
             "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            "CHRONOS_SIZE={params.size} "
             f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
             "--seeds {params.seeds} --models {params.model} "
             "--outbreaks {params.outbreaks} --samples {params.samples} "
@@ -559,10 +562,12 @@ rule validation_synthetic_reference_shard:
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
         model=lambda wc: REFERENCE_MODELS[wc.prefix],
+        size=lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size,
         shards=VALIDATION_SHARDS,
     shell:
         turn_shell(
             "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            "CHRONOS_SIZE={params.size} "
             f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
             "--seeds {params.seeds} --models {params.model} "
             "--outbreaks {params.outbreaks} --samples {params.samples} "

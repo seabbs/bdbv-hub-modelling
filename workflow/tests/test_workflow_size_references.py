@@ -150,3 +150,21 @@ def test_each_size_has_its_own_ebola_references(tmp_path):
 def test_this_launch_trains_finetuned_and_tiny_only():
     config = yaml.safe_load(CONFIG.read_text())
     assert config["train_runs"] == ["finetuned", "tiny-finetuned"]
+
+
+def test_a_smaller_size_s_bdbv_check_page_is_against_its_size(tmp_path):
+    _hub(tmp_path)
+    for run, tag in (("finetuned", "aaaaaa"), ("tiny-finetuned", "bbbbbb")):
+        # An interim checkpoint, released, its settings naming its hash.
+        seg = tmp_path / "runs" / run / "train" / "interim" / "s100"
+        seg.mkdir(parents=True)
+        (seg / "settings.json").write_text(json.dumps({"hash": tag}))
+        (seg / "published.json").write_text(json.dumps({"hash": tag}))
+    out = dry_run(tmp_path, "finetune", config=TWO, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    pages = {
+        re.search(r"--checkpoint (\S+)", j["shell"])[1]: j["shell"]
+        for j in _jobs_of(out, "ft_check_page")
+    }
+    assert re.search(r"foundation_zeroshot-tiny@", pages["slots-bbbbbb"])
+    assert not re.search(r"-tiny@", pages["slots-aaaaaa"])

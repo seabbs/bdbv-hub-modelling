@@ -261,7 +261,7 @@ runs:
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs: [finetuned, nobiases, tiny-finetuned, mini-finetuned]
+train_runs: [finetuned, tiny-finetuned]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub
@@ -290,7 +290,8 @@ score:
   # Checkpoints left out, by label.
   skip: []
   # Labels scored beside every checkpoint: randomwalknowcast and zero-shot
-  # Chronos-3.
+  # Chronos-3. A trained run of another size adds each at its size,
+  # `<label>-<size>`, which its reports and tables read.
   reference: [reference]
   # The evidence tables the scores merge into, kept rows of other rules.
   evidence: evidence/checkpoint-scores.csv

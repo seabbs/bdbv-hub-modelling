@@ -28,13 +28,16 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "mini-finetuned",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    # The real-data run trains through a target of its own.
-    assert runs.trained(cfg, found) == [
-        "finetuned",
-        "nobiases",
-        "tiny-finetuned",
-        "mini-finetuned",
-    ]
+    # The real-data run trains through a target of its own; this launch
+    # trains the main run and tiny.
+    assert runs.trained(cfg, found) == ["finetuned", "tiny-finetuned"]
+
+
+def test_a_run_s_size_is_its_own_else_base():
+    cfg = runs.load_config()
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    assert found["finetuned"].size == runs.SIZE == "base"
+    assert found["tiny-finetuned"].size == "tiny"
 
 
 def test_every_run_trains_with_the_release_layer():
