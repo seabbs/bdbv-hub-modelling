@@ -86,7 +86,7 @@ def test_the_controller_is_a_small_long_job_with_the_target():
     got = hpc.sbatch_command(cfg, "finetune")
     assert "--cpus-per-task=1" in got
     assert "--account=acct" in got
-    assert "--wrap=task workflow:finetune" in got
+    assert "--wrap=python3 workflow/scripts/hpc.py controller finetune" in got
     assert "--output=/r/logs/controller-%j.log" in got
     assert any(a.startswith("--job-name=bdbv") for a in got)
 
@@ -370,3 +370,52 @@ def test_an_unknown_run_name_is_an_error(monkeypatch, tmp_path, capsys):
     assert sent == []
     assert "no-such-run" in capsys.readouterr().err
     assert "tiny-finetuned" in hpc.config_runs()
+
+
+class _Fake:
+    """A stand-in `subprocess.run` for the controller: each target pass
+    returns the next of `codes`, each dry run the next of `plans`."""
+
+    def __init__(self, codes, plans):
+        self.codes, self.plans, self.calls = list(codes), list(plans), []
+
+    def __call__(self, argv, **_kw):
+        self.calls.append(argv)
+        if "-n" in argv:
+            return subprocess.CompletedProcess(argv, 0, self.plans.pop(0), "")
+        return subprocess.CompletedProcess(argv, self.codes.pop(0), "", "")
+
+
+def _passes(fake):
+    return [c for c in fake.calls if "-n" not in c]
+
+
+def test_the_controller_runs_the_target_again_while_work_appears():
+    # A run's turn comes once the run before it ends, so its work is
+    # planned only by a pass after: one controller trains every run.
+    fake = _Fake(
+        [0, 0, 0],
+        [
+            "train_run 1\nawait_segment 2\ntotal 3\n",
+            "train_run 1\ntotal 1\n",
+            "",
+        ],
+    )
+    assert hpc.controller("finetune", run=fake) == 0
+    assert _passes(fake) == [["task", "workflow:finetune"]] * 3
+    plan = next(c for c in fake.calls if "-n" in c)
+    assert plan[:3] == ["task", "workflow:finetune", "--"]
+
+
+def test_the_controller_stops_when_a_pass_fails():
+    fake = _Fake([1], [])
+    assert hpc.controller("finetune", run=fake) == 1
+    assert len(fake.calls) == 1
+
+
+def test_the_controller_stops_when_a_pass_makes_no_progress(capsys):
+    stuck = "train_run 1\ntotal 1\n"
+    fake = _Fake([0, 0], [stuck, stuck])
+    assert hpc.controller("finetune", run=fake) == 1
+    assert len(_passes(fake)) == 2
+    assert "no progress" in capsys.readouterr().err
