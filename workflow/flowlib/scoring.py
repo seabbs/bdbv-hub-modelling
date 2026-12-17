@@ -447,13 +447,23 @@ class Scoring:
         """Return a German nowcast shard's least memory."""
         return NOWCAST_WORKER_MB * self.nowcast_workers + COORDINATOR_MB
 
-    def nowcast_shard(self, wc: Any) -> str:
+    def nowcast_shard(self, wc: Any) -> list[str]:
         """Return the stamp of the German nowcasts of a unit's shard.
 
         Shard k of the nowcasts fits the dates shard k of every German
         unit forecasts, so a unit's shard reads them all from the cache.
+        None where the shard or its unit is done: making the stamp would
+        make them run again.
         """
-        return f"{self.cache}/{NOWCAST_SHARDS}/{wc.shard}.done"
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            unit = f"{self.run_scores_dir(wc.run)}/{GERMANY_UNIT}"
+            name = f"n{wc.n}"
+        else:
+            unit, name = f"{self.cache}/{GERMANY_UNIT}", wc.label
+        done = (f"{unit}/{name}.done", f"{unit}/shards/{name}-{wc.shard}.done")
+        if any(Path(p).exists() for p in done):
+            return []
+        return [f"{self.cache}/{NOWCAST_SHARDS}/{wc.shard}.done"]
 
     def nowcast_env(
         self,

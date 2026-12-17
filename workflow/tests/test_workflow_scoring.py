@@ -410,5 +410,11 @@ def test_the_german_nowcasts_take_the_config_s_workers_unless_the_machine_s(
     assert s.nowcast_memory_floor() > s.nowcast_workers * 1024
     s = _scoring(tmp_path, local_extra={"NOWCAST_WORKERS": "3"})
     assert s.nowcast_workers == 3
-    shard = s.nowcast_shard(SimpleNamespace(shard="2"))
-    assert shard == f"{s.cache}/{scoring.NOWCAST_SHARDS}/2.done"
+    wc = SimpleNamespace(label="aaa", shard="2")
+    stamp = f"{s.cache}/{scoring.NOWCAST_SHARDS}/2.done"
+    assert s.nowcast_shard(wc) == [stamp]
+    # A done shard or unit takes none, so it does not run again.
+    done = Path(s.cache) / scoring.GERMANY_UNIT / "aaa.done"
+    done.parent.mkdir(parents=True)
+    done.touch()
+    assert s.nowcast_shard(wc) == []
