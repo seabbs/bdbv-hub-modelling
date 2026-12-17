@@ -47,7 +47,7 @@ Freed cores go to the waiting job of highest priority, in one order:
    (`NEXT_BATCH_PRIORITY`, `Training.next_seeds`), earliest seed first,
    so the trainer never waits for them;
 3. the validation-loss evaluation (`EVALUATION_PRIORITY`): step 0, each
-   checkpoint's validation losses, 7-day check and validation forecasts,
+   checkpoint's validation losses, rolling-sum check and validation forecasts,
    newest checkpoint first, so the dashboard's validation loss never
    waits behind the scoring;
 4. the references every checkpoint is compared with
@@ -71,7 +71,7 @@ executor brings its own resources (Slurm, or a profile of its own) no
 pool is set and the claim changes nothing.
 
 Training has the GPU. A checkpoint's validation-loss evaluation and
-7-day check run on a GPU of its own, the whole GPU, once one has no run to
+rolling-sum check run on a GPU of its own, the whole GPU, once one has no run to
 train (`scoring_forecast`): another GPU of the machine, or its only GPU
 when no segment of any run is left to train. While every GPU has a run
 to train they share a trainer's card where it has room for both

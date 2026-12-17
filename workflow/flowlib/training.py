@@ -511,7 +511,7 @@ class Training:
                 continue
             # An offloaded run's validation losses, scored after each segment.
             out += [f for n in ns for f in self.offloaded(run, n)]
-            # Each checkpoint's 7-day check (rule seven_day_check).
+            # Each checkpoint's rolling-sum check (rule seven_day_check).
             out += [f"{train}/n{n}/seven-day.json" for n in ns]
             # Its validation forecasts and base Chronos-2's, for the
             # dashboard (rules validation_forecasts, _base).

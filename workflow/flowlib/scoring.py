@@ -311,9 +311,9 @@ class Scoring:
         self.germany_shard_count = int(
             local.get("GERMANY_SHARDS") or self.sc["germany_shards"]
         )
-        # Each validation-loss evaluation job (a pass's shard, the 7-day check,
-        # the validation forecasts) takes a forecasting job's threads, so
-        # it starts on the cores any one job frees.
+        # Each validation-loss evaluation job (a pass's shard, the
+        # rolling-sum check, the validation forecasts) takes a forecasting
+        # job's threads, so it starts on the cores any one job frees.
         self.evaluation_threads = self.unit_threads
         # The shards a validation-loss pass is scored in: the machine's
         # `EVAL_SHARDS`, else the config's `score.eval_shards`.

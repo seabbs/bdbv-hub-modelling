@@ -388,8 +388,8 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
     Each shard records its device, and the pass's result lists them (`device`); step 0's cache key and the German units' row keys hold the inference precision, never the device (`chronos2.precision_key`): a GPU at fp32 shares the CPU's keys, and a reduced precision (fp16, bf16) has its own.
   - They rerun only when the checkpoint, the validation set or the evaluator's stage value changes (`nowcastutils.stages`, which maps a change recorded as `[[equivalence]]` back to the code it replaced). The German reference and BDBV check are keyed on their code's files.
   - They are in the `evaluate` group, so `WORKER_GROUPS="evaluate=server"` runs them off the training machine.
-- `seven_day_check`: each checkpoint's 7-day check on the validation blocks (`n<N>/seven-day.json`).
-  It compares the 7-day row's median with the 7-day sums of the daily medians, and the roughness of the 7-day median with the truth's.
+- `seven_day_check`: each checkpoint's rolling-sum check on the validation blocks (`n<N>/seven-day.json`).
+  For the 7-day and 3-day rows separately, it compares the row's median with the rolling sums of the daily medians, and the roughness of the row's median with the truth's.
 - `run_progress`: a run's progress tables from its saved checkpoints (`<run>/reports/progress/`), which the paper's `progress_<run>` rules plot.
 - `select_checkpoint`: a run's reported checkpoint, `<run>/train/selected.json` (`nowcastfoundation.selection`).
   Once every checkpoint has a validation loss, it picks the lowest.

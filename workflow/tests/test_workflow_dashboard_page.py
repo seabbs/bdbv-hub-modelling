@@ -543,8 +543,8 @@ def test_the_trainer_status_is_folded_and_the_loss_open(tmp_path):
     assert "<details class=sec id=loss open>" in page_html
 
 
-def test_checkpoint_tables_show_the_7_day_check(tmp_path):
-    # The 7-day row against its daily rows' sums (median
+def test_checkpoint_tables_show_the_rolling_sum_check(tmp_path):
+    # The rolling row against its daily rows' sums (median
     # ratio, sums inside its 90% interval) and its roughness over the
     # truth's (1 is as smooth as the truth), from the checkpoint's
     # seven-day.json (rule seven_day_check).
@@ -552,15 +552,22 @@ def test_checkpoint_tables_show_the_7_day_check(tmp_path):
     where = ctx.runs[0].folder / "train" / "n250"
     (where / "seven-day.json").write_text(
         json.dumps(
-            {"seven_day": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.5}}
+            {
+                "rolling": {
+                    "7": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.5},
+                    "3": {"ratio": 0.97, "inside90": 0.85, "rough_ratio": 1.2},
+                }
+            }
         )
     )
     out = page.build(ctx)
     assert (
-        "<th>7-day / daily sums<th>sums in 7-day 90%<th>7-day roughness / truth"
-        in out
+        "<th>7-day / daily sums<th>sums in 7-day 90%"
+        "<th>7-day roughness / truth"
+        "<th>3-day / daily sums<th>sums in 3-day 90%"
+        "<th>3-day roughness / truth" in out
     )
-    assert "<td>1.02<td>91%<td>1.50" in out
+    assert "<td>1.02<td>91%<td>1.50<td>0.97<td>85%<td>1.20" in out
 
 
 def test_the_trainer_s_losses_are_labelled_validation(tmp_path):

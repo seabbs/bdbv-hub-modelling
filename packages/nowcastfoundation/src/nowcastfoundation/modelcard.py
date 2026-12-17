@@ -4,7 +4,7 @@
 `model_card` writes the card, `README.md` in a Hub repository, from the
 checkpoint's `settings.json`, the SHA-256 of its adapter files and its
 evaluation (`CardEvaluation`): the validation losses (`sidecar.SIDECAR`),
-the 7-day check (`finetune.evaluate.summarise_seven_day`) and its scores
+the rolling-sum check (`finetune.evaluate.rolling_check`) and its scores
 against the reference models. The card opens with the Hub's metadata
 (base model, licence, library, pipeline tag and tags).
 """
@@ -85,14 +85,15 @@ class CardEvaluation:
         The validation losses (`sidecar.SIDECAR`): `held_out_loss`,
         `held_out_loss_start` (base Chronos-2's) and
         `held_out_loss_by_level`, each optional.
-    seven_day : mapping
-        The 7-day check (`finetune.evaluate.summarise_seven_day`).
+    rolling : mapping
+        The rolling-sum check by window in days
+        (`finetune.evaluate.rolling_check`).
     scores : pandas.DataFrame or None
         Scores relative to a reference model, `SCORE_COLUMNS`.
     """
 
     validation_loss: Mapping[str, Any] = field(default_factory=dict)
-    seven_day: Mapping[str, Any] = field(default_factory=dict)
+    rolling: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     scores: pd.DataFrame | None = None
 
     def __post_init__(self) -> None:
@@ -283,19 +284,23 @@ def _validation_loss(losses: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _seven_day(check: Mapping[str, Any]) -> list[str]:
-    """Return the 7-day check section."""
-    lines = ["### 7-day check", ""]
-    if not check:
+def _rolling(checks: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Return the rolling-sum check section, a line per window."""
+    lines = ["### Rolling-sum check", ""]
+    if not checks:
         return [*lines, NOT_EVALUATED]
     return [
         *lines,
-        "On validation blocks with 7-day rows: the median of the 7-day row "
-        f"over the sum of the daily medians is {_number(check['ratio'])}, "
-        f"{float(check['inside90']):.0%} of the daily sums fall in the "
-        "7-day row's 90% interval, and the 7-day median is "
-        f"{_number(check['rough_ratio'])} times as rough as the truth "
-        f"({_count(check.get('n'))} steps).",
+        *(
+            f"- On validation blocks with {window}-day rows: the median of "
+            f"the {window}-day row over the sum of the daily medians is "
+            f"{_number(check['ratio'])}, {float(check['inside90']):.0%} of "
+            f"the daily sums fall in the {window}-day row's 90% interval, "
+            f"and the {window}-day median is "
+            f"{_number(check['rough_ratio'])} times as rough as the truth "
+            f"({_count(check.get('n'))} steps)."
+            for window, check in checks.items()
+        ),
     ]
 
 
@@ -407,7 +412,7 @@ def model_card(
         "",
         *_validation_loss(evaluation.validation_loss),
         "",
-        *_seven_day(evaluation.seven_day),
+        *_rolling(evaluation.rolling),
         "",
         *_scores(evaluation.scores),
         "",

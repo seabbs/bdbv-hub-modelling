@@ -991,32 +991,33 @@ def summarise_coverage(rows: Sequence[dict[str, Any]]) -> dict[str, float]:
     return out
 
 
-SEVEN_DAY_LEVELS = (0.05, 0.5, 0.95)
-"""The levels the 7-day check reads: the 90% interval's ends and the
+ROLLING_CHECK_LEVELS = (0.05, 0.5, 0.95)
+"""The levels the rolling-sum check reads: the 90% interval's ends and the
 median."""
 
-SEVEN_DAY_BLOCKS = 100
-"""Validation blocks with 7-day rows each checkpoint's 7-day check scores
-(`seven_day_check`)."""
+ROLLING_CHECK_BLOCKS = 100
+"""Validation blocks with rolling-sum rows, of either window, each
+checkpoint's rolling-sum check scores (`rolling_check`)."""
 
 
-def seven_day_parts(
+def rolling_parts(
     block: dict[str, Any],
     median: np.ndarray,
     lower: np.ndarray,
     upper: np.ndarray,
 ) -> dict[str, np.ndarray] | None:
-    """Return a block's 7-day check, step by step, or None without 7-day rows.
+    """Return a block's rolling-sum check by step, None without such rows.
 
     A `ROLLING` source's block has each place's daily row, then its
-    rolling-sum (7-day) row. The daily medians' rolling sums (the
-    context's last days included) are set against the 7-day row: their
-    ratio (`ratio`) and whether they fall in its 90% interval (`inside`).
-    `rough` and `rough_truth` are each place's mean absolute second
-    difference of the log (plus one) of the 7-day median and of the
-    truth: a 7-day median rougher than the truth carries a weekday cycle
-    the 7-day sums do not have. Steps with no truth (past the horizon)
-    are left out.
+    rolling-sum row, over the source's window (7 or 3 days). The daily
+    medians' rolling sums over that window (the context's last days
+    included) are set against the rolling row: their ratio (`ratio`) and
+    whether they fall in its 90% interval (`inside`). `rough` and
+    `rough_truth` are each place's mean absolute second difference of the
+    log (plus one) of the rolling median and of the truth. A 7-day median
+    rougher than the truth carries a weekday cycle the 7-day sums do not
+    have; 3-day sums keep part of that cycle, as their truth does. Steps
+    with no truth (past the horizon) are left out.
 
     Parameters
     ----------
@@ -1058,17 +1059,17 @@ def seven_day_parts(
     }
 
 
-def summarise_seven_day(
+def summarise_rolling(
     parts: Sequence[dict[str, np.ndarray] | None],
 ) -> dict[str, float]:
-    """Return the 7-day check over blocks' steps and places.
+    """Return one window's rolling-sum check over blocks' steps and places.
 
-    `ratio`, the median of the 7-day row over its daily sums;
+    `ratio`, the median of the rolling row over its daily sums;
     `inside90`, the share of daily sums in the row's 90% interval;
-    `rough` and `rough_truth`, the mean roughness of the 7-day median
-    and of the truth, and `rough_ratio` the first over the second (1 is
+    `rough` and `rough_truth`, the mean roughness of the rolling
+    median and of the truth, and `rough_ratio` the first over the second (1 is
     as smooth as the truth); `n`, the steps compared. Empty with no
-    7-day rows.
+    rolling rows.
     """
     found = [p for p in parts if p is not None and len(p["inside"])]
     if not found:
@@ -1091,30 +1092,37 @@ def summarise_seven_day(
     }
 
 
-def seven_day_check(
+def rolling_check(
     adapter: Path,
     base: Any,
     blocks: Sequence[dict[str, Any]],
     batch_size: int,
-    most: int = SEVEN_DAY_BLOCKS,
-) -> dict[str, float]:
-    """Return a checkpoint's 7-day check (`seven_day_parts`) on its blocks.
+    most: int = ROLLING_CHECK_BLOCKS,
+) -> dict[str, dict[str, float]]:
+    """Return a checkpoint's rolling-sum check, each window on its own.
 
-    The first `most` validation blocks with 7-day rows are predicted with
-    `base` and `adapter`, as `evaluate` loads them; the levels are read
-    as `at_levels` gives them.
+    `summarise_rolling` of the blocks (`rolling_parts`) of each `ROLLING`
+    window, by its days ("7", "3"); a window with no blocks is left out.
+    The first `most` validation blocks with rolling rows, of either
+    window, are predicted with `base` and `adapter`, as `evaluate` loads
+    them; the levels are read as `at_levels` gives them.
     """
     rolling = [b for b in blocks if b.get("source") in ROLLING][:most]
     if not rolling:
         return {}
     model = merged(base, adapter)
-    at = at_levels(model, SEVEN_DAY_LEVELS)
-    parts = []
+    at = at_levels(model, ROLLING_CHECK_LEVELS)
+    parts: dict[int, list[dict[str, np.ndarray] | None]] = {
+        window: [] for window in ROLLING.values()
+    }
     budget = eval_budget(str(next(model.parameters()).device))
     for block, raw, _ in _predictions(model, rolling, batch_size, budget):
         q = at(raw)
-        parts.append(seven_day_parts(block, q[:, 1], q[:, 0], q[:, 2]))
-    return summarise_seven_day(parts)
+        parts[ROLLING[block["source"]]].append(
+            rolling_parts(block, q[:, 1], q[:, 0], q[:, 2])
+        )
+    checks = {str(w): summarise_rolling(found) for w, found in parts.items()}
+    return {window: check for window, check in checks.items() if check}
 
 
 VALIDATION_LEVELS = (0.025, 0.1, 0.25, 0.5, 0.75, 0.9, 0.975)

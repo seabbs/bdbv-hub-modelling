@@ -388,21 +388,33 @@ def rolling_toy(seed: int) -> dict:
 
 
 @pytest.mark.usefixtures("short_context")
-def test_a_checkpoint_s_7_day_check_runs_on_its_7_day_blocks(tmp_path):
-    # One 7-day check per checkpoint (rule seven_day_check),
+def test_a_checkpoint_s_rolling_check_keeps_its_windows_apart(tmp_path):
+    # One rolling-sum check per checkpoint (rule seven_day_check),
     # not a second one inside the validation-loss evaluation.
     model = trained()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
-    base = tiny_model()
-    series_bias.attach(base)
-    val = [*blocks(2), rolling_toy(5), rolling_toy(6)]
-    got = fe.evaluate(where / "adapter", base, val, ["checkpoint"], 100)
+
+    def base():
+        # Scoring merges the adapter into its base, so each has its own.
+        model = tiny_model()
+        series_bias.attach(model)
+        return model
+
+    three = {**rolling_toy(6), "source": "daily+rolling3"}
+    val = [*blocks(2), rolling_toy(5), three]
+    got = fe.evaluate(where / "adapter", base(), val, ["checkpoint"], 100)
     assert "held_out_rolling" not in got
-    check = fe.seven_day_check(where / "adapter", base, val, 100)
-    assert check["n"] > 0
-    for key in ("ratio", "inside90", "rough", "rough_truth", "rough_ratio"):
-        assert np.isfinite(check[key])
+    checks = fe.rolling_check(where / "adapter", base(), val, 100)
+    assert set(checks) == {"7", "3"}
+    for check in checks.values():
+        assert check["n"] > 0
+        for key in ("ratio", "inside90", "rough", "rough_truth", "rough_ratio"):
+            assert np.isfinite(check[key])
+    # Each window's check is of its own blocks alone.
+    alone = fe.rolling_check(where / "adapter", base(), [three], 100)
+    assert set(alone) == {"3"}
+    assert alone["3"] == pytest.approx(checks["3"], rel=1e-4)
 
 
 @pytest.mark.usefixtures("short_context")
@@ -449,7 +461,7 @@ def _mixed(n: int = 4) -> list[dict]:
 @pytest.mark.usefixtures("short_context")
 def test_predictions_come_in_the_blocks_order_packed_or_not():
     # Batches group blocks by length; each block's quantiles must still
-    # be its own, in the order given (validation forecasts, 7-day check).
+    # be its own, in the order given (validation forecasts, rolling-sum check).
     model = trained()
     val = _mixed()
     one = fe._predictions(model, val, 100)
