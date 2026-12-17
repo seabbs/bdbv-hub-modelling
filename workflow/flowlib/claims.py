@@ -506,21 +506,35 @@ def untake(root: str, output: str) -> None:
             cpath.unlink(missing_ok=True)
 
 
+def _strict(command: str) -> str:
+    """Return shell that runs `command` and sets `rc` to its exit code.
+
+    In a subshell of its own with `set -e`, so it stops at its first
+    failing command, and outside any `||`, where `set -e` would not
+    hold. `rc` is then the code of whatever failed, even within a `&&`
+    list, which `set -e` lets pass, or a signal's 128 + its number.
+    """
+    return f"set +e; ( set -e; {command} ); rc=$?; set -e"
+
+
 def guard(root: str, command: str, output: str = "{output}") -> str:
     """Return a shard rule's shell `command` behind the claim guard.
 
     The job runs `command` only when `take` gives it the shard; a
     helper's committed result stands for it otherwise. Either way it
-    drops its claim when it ends. `output` is the rule's one output, or
-    the named one that stands for the shard where it has several.
+    drops its claim when it ends, then fails with `command`'s exit code
+    where `command` failed anywhere, even within a `&&` list, which
+    `set -e` lets pass. `output` is the rule's one output, or the named
+    one that stands for the shard where it has several.
     """
     me = "python3 workflow/flowlib/claims.py"
     r = shlex.quote(root)
     return (
         f"rc=0; {me} take {r} {output} || rc=$?; "
-        f'if [ "$rc" -eq 0 ]; then {command}; '
-        f'elif [ "$rc" -ne {ADOPTED} ]; then exit "$rc"; fi; '
-        f"{me} untake {r} {output}"
+        f'if [ "$rc" -eq 0 ]; then {_strict(command)}; '
+        f'elif [ "$rc" -ne {ADOPTED} ]; then exit "$rc"; else rc=0; fi; '
+        f"{me} untake {r} {output}; "
+        'if [ "$rc" -ne 0 ]; then exit "$rc"; fi'
     )
 
 
@@ -673,15 +687,17 @@ def kept(root: str, command: str) -> str:
 
     The job puts the shard's outputs back if it was kept in this run
     (`reuse`), and else runs `command` and, once it has ended well,
-    keeps them (`keep`). With `set -e`, as Snakemake runs every shell, a
-    failing command keeps nothing.
+    keeps them (`keep`). A command that fails anywhere, even within a
+    `&&` list, which `set -e` lets pass, fails the shell with its exit
+    code and keeps nothing.
     """
     me = "python3 workflow/flowlib/claims.py"
     template = hashlib.sha256(command.encode()).hexdigest()[:16]
     args = f"{shlex.quote(root)} {template} {{input}} -- {{output}}"
     return (
         f"rc=0; {me} reuse {args} || rc=$?; "
-        f'if [ "$rc" -eq 0 ]; then {command}; {me} keep {args}; '
+        f'if [ "$rc" -eq 0 ]; then {_strict(command)}; '
+        f'if [ "$rc" -ne 0 ]; then exit "$rc"; fi; {me} keep {args}; '
         f'elif [ "$rc" -ne {ADOPTED} ]; then exit "$rc"; fi'
     )
 
