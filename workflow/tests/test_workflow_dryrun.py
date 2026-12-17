@@ -247,21 +247,34 @@ def test_finetune_trains_one_segment_per_prefix(tmp_path):
     assert jobs["simulate_batch"] == 66
 
 
-def test_a_run_on_local_rounds_links_its_batches_with_no_jobs(tmp_path):
-    # A job a batch would take a slot of the cluster profile's rate
-    # limit each: the run's links are made as it plans, dangling until
-    # the batch lands, and its jobs wait on the rounds' files.
+def test_a_run_on_local_rounds_takes_no_job_a_batch(tmp_path):
+    # Each job takes a slot of the cluster profile's rate limit. A run
+    # on this machine's rounds trains on the rounds' files: a batch in is
+    # linked as the run plans, one to come by its own job as it lands.
+    # Only the scored validation batches are fetched, for the scoring.
+    landed = tmp_path / "rounds" / "r2" / "sims"
+    landed.mkdir(parents=True)
+    for name in ("counts-30200.csv.gz", "settings-30200.csv"):
+        (landed / name).write_text("x")
     jobs = dry(tmp_path, "finetune", config=FT)
-    assert "fetch_batch" not in jobs
+    assert jobs["fetch_batch"] == 4
     sims = tmp_path / "runs" / "finetuned" / "sims"
-    links = sorted(p.name for p in sims.iterdir())
-    assert len(links) == 2 * 66
+    assert sorted(p.name for p in sims.iterdir()) == [
+        "counts-30200.csv.gz",
+        "settings-30200.csv",
+    ]
     link = sims / "counts-30200.csv.gz"
-    assert link.is_symlink()
     assert not link.readlink().is_absolute()
-    assert link.resolve() == (
-        tmp_path / "rounds" / "r2" / "sims" / "counts-30200.csv.gz"
-    ).resolve()
+    assert link.resolve() == (landed / "counts-30200.csv.gz").resolve()
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    (job,) = [
+        j
+        for j in _jobs_of(out, "simulate_batch")
+        if "counts-30201.csv.gz" in j["shell"]
+    ]
+    assert f"for to in {sims}; do" in job["shell"]
+    assert "ln -sfr" in job["shell"]
 
 
 def test_finetune_asks_for_its_scores(tmp_path):

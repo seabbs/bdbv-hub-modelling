@@ -10,6 +10,7 @@ one and binds its methods.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,11 @@ SEGMENT_COPY_BACK: tuple[str, ...] = (
 them from a worker elsewhere (flowlib.compute)."""
 
 
+def batch_name(kind: str, seed: int | str) -> str:
+    """Return a batch's file name: its `counts` or `settings`."""
+    return f"{kind}-{seed}.{'csv.gz' if kind == 'counts' else 'csv'}"
+
+
 class Training:
     """The fine-tuning runs of a workflow config on this machine.
 
@@ -68,6 +74,7 @@ class Training:
         self.runs: dict[str, runs.Run] = runs.resolve(config, local)
         self.dir = f"{local['ROOT']}/runs"
         self._listed: dict[str, set[int]] = {}
+        self._wanted: dict[str, set[int]] | None = None
         self._next: frozenset[int] | None = None
 
     # Runs and their settings.
@@ -377,6 +384,59 @@ class Training:
             int(wc.seed), base, self.rounds.sim["seed_base"]
         )
 
+    def batch_inputs(
+        self, run: str, seeds: Any, kinds: tuple[str, ...] = ("settings",)
+    ) -> list[str]:
+        """Return the files of `run`'s batches `seeds` a job waits on.
+
+        A run reading this machine's rounds (`sims_from: local`) waits on
+        the rounds' files, with no job a batch, as each would take a slot
+        of the cluster profile's rate limit: its links to a round's batch
+        are made here, as it plans, if the batch is in, else by the batch's
+        job as it lands (`batch_links`). Otherwise the run's own copies
+        (rule fetch_batch).
+        """
+        there = self.runs[run]
+        sims = Path(f"{there.dir}/sims")
+        if there.ft["sims_from"] != "local":
+            return [str(sims / batch_name(k, s)) for s in seeds for k in kinds]
+        out = []
+        for seed in seeds:
+            rnd = Path(f"{self.rounds.dir}/r{self.rounds.round_of(seed)}/sims")
+            names = [batch_name(k, seed) for k in ("counts", "settings")]
+            if all((rnd / n).exists() for n in names):
+                sims.mkdir(parents=True, exist_ok=True)
+                for name in names:
+                    link = sims / name
+                    if not link.exists():
+                        link.unlink(missing_ok=True)
+                        link.symlink_to(os.path.relpath(rnd / name, sims))
+            out += [str(rnd / batch_name(k, seed)) for k in kinds]
+        return out
+
+    def batch_links(self, seed: int | str) -> list[str]:
+        """Return the sims folders a batch is linked into as it lands.
+
+        Those of the trained runs reading this machine's rounds whose
+        seeds hold it (`batch_inputs`).
+        """
+        if self._wanted is None:
+            self._wanted = {
+                run: {
+                    *self.training_seeds(run),
+                    *self.held_seeds(run),
+                    *self.validation_seeds(run),
+                }
+                for run in self.trained_runs()
+                if not self.runs[run].real
+                and self.runs[run].ft["sims_from"] == "local"
+            }
+        return [
+            f"{self.runs[run].dir}/sims"
+            for run, seeds in self._wanted.items()
+            if int(seed) in seeds
+        ]
+
     def segment_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a segment's batches, seed list and previous checkpoint.
 
@@ -389,10 +449,7 @@ class Training:
         if Path(f"{train}/n{n}/settings.json").exists():
             return {}
         out: dict[str, Any] = {
-            "sims": [
-                f"{there.dir}/sims/settings-{seed}.csv"
-                for seed in self.segment_seeds(run, n)
-            ],
+            "sims": self.batch_inputs(run, self.segment_seeds(run, n)),
             "seeds": f"{there.dir}/seeds.txt",
         }
         if there.ft["real_training"]:

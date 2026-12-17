@@ -373,7 +373,8 @@ Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
 - `seed_list`: the training seeds in order, from the rounds or a fixed `seed_file`.
   Rounds 9 to 32 belong to earlier grids (`retired_rounds`) and are never simulated again.
   When the grid changes, its rounds join `retired_rounds` and it takes new ones.
-- `fetch_batch`: a batch into `<ROOT>/runs/<run>/sims/`.
+- `fetch_batch`: a batch into `<ROOT>/runs/<run>/sims/`, from the rounds host or a release, or a scored validation batch from this machine's rounds.
+  A run on this machine's rounds trains on the rounds' files, with no job a batch, as each job takes a slot of the cluster profile's rate limit: its links are made as it plans, for a batch already in, and by each batch's `simulate_batch` job as it lands.
   It is a relative symbolic link to local rounds, so the runs share one copy, copied from the rounds host (`remote`) or downloaded from its release (`release`), as `SIMS_FROM` says.
   A copy or download lands whole, so the trainer never reads part of a batch.
 - Batch listing: on a machine without the rounds, the available batches are listed each time a run plans (`listed_batches` in `rules/common.smk`, saved in `<ROOT>/runs/<run>/available-batches.txt`).

@@ -6,9 +6,9 @@
 # state kept with the prefix before and stops once n<N> is saved
 # (`--until N`). Its inputs are the batches that hold the first N
 # outbreaks of the seed list, one spare, and the validation batches,
-# gathered in <ROOT>/runs/<run>/sims/ from this machine's rounds, the rounds
-# host's
-# (REMOTE) or the sims-r<N> releases (`fetch_batch`).
+# gathered in <ROOT>/runs/<run>/sims/: links to this machine's rounds,
+# made with no job a batch (Training.batch_inputs, batch_links), or copies
+# from the rounds host (REMOTE) or the sims-r<N> releases (`fetch_batch`).
 #
 # Targets: `finetune` (every prefix of each run in `train_runs`), or one
 # checkpoint,

@@ -73,6 +73,9 @@ rule simulate_batch:
         launch=lambda wc: machine.launch_prefix(LOCAL, threads=1),
         tmp=batch_tmp,
         summary=batch_summary,
+        # The runs reading this machine's rounds link the batch as it lands
+        # (Training.batch_links), with no job of their own.
+        links=lambda wc: " ".join(TRAINING.batch_links(wc.seed)),
     shell:
         # The simulator (its code and the grid) must be the committed one,
         # as the manifest records the commit: as the run that planned the
@@ -103,6 +106,10 @@ rule simulate_batch:
             "$uv" run --frozen python -m nowcastfoundation.simulator \
             {params.grid} {params.batch} {wildcards.seed} {params.sims} >{log} 2>&1
         gzip -t {output.counts}
+        for to in {params.links}; do
+            mkdir -p "$to"
+            ln -sfr {output.counts} {output.settings} "$to"/
+        done
         if [ -n "{params.summary}" ]; then
             "$uv" run --frozen python workflow/scripts/summarise_batch.py \
                 {params.summary} >>{log} 2>&1
