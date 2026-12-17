@@ -10,7 +10,8 @@ settings hash, so none of it is in the settings:
   again from the driver, and a step that runs out of memory empties the
   cache before it runs again.
 - `StepProfile`: PyTorch's profiler over `PROFILE_ENV` steps after a
-  warm-up, its tables and trace written to the run's `PROFILE_DIR`.
+  warm-up, its tables and trace written to the run's `PROFILE_DIR`;
+  `phase` names the trainer's host work between steps in its trace.
 - `StepBench`: times `BENCH_ENV` steps after a warm-up, writes their
   rate and every step's loss (`BENCH_FILE`) and stops the trainer, so
   two settings are compared on the same steps.
@@ -316,6 +317,13 @@ def describe_device(device: str) -> str:
     return f"{kind}; {version}"
 
 
+def phase(name: str) -> Any:
+    """Return a context naming its host work `bdbv.<name>` in a profile."""
+    import torch
+
+    return torch.profiler.record_function(f"bdbv.{name}")
+
+
 def cpu_cores() -> int:
     """Return the CPU cores this process may run on (its affinity)."""
     if hasattr(os, "sched_getaffinity"):
@@ -362,13 +370,14 @@ class Batches:
 
         start = time.perf_counter()
         pending, self.pending = self.pending, None
-        if pending is not None and pending[0] == tuple(part):
-            batch = pending[1].result()
-        else:
-            if pending is not None:
-                pending[1].result()
-                np.random.set_state(pending[2])  # noqa: NPY002
-            batch = self.data._build_batch(part)
+        with phase("build"):
+            if pending is not None and pending[0] == tuple(part):
+                batch = pending[1].result()
+            else:
+                if pending is not None:
+                    pending[1].result()
+                    np.random.set_state(pending[2])  # noqa: NPY002
+                batch = self.data._build_batch(part)
         self.waited += time.perf_counter() - start
         if self.pool is not None and self.next is not None:
             state = np.random.get_state()  # noqa: NPY002

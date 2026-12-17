@@ -3660,7 +3660,9 @@ def _main(root: Path | None = None) -> None:
                 plan[position + 1][1] if position + 1 < len(plan) else None
             )
             value = accumulate(list(indices), backward, zero)
-            if not finite_step(params, optimiser, value, scaler):
+            with speed.phase("update"):
+                updated = finite_step(params, optimiser, value, scaler)
+            if not updated:
                 # The step still counts, so the schedule, the evaluation
                 # steps and consumed.txt keep their step numbers.
                 skipped = record_skipped(
@@ -3681,7 +3683,8 @@ def _main(root: Path | None = None) -> None:
                 report(skipped_steps=skipped, skipped_share=round(share, 4))
             # Garbage is collected every step; the GPU memory cache is kept
             # for the next step unless `speed.cache_every` says otherwise.
-            free_memory(cache=speed.frees_cache(step + 1, cache_every))
+            with speed.phase("free_memory"):
+                free_memory(cache=speed.frees_cache(step + 1, cache_every))
             if profile is not None:
                 profile.step()
             step += 1
@@ -3695,30 +3698,36 @@ def _main(root: Path | None = None) -> None:
                     profile.close()
                 stop_pools()
                 return
-            if rule is not None:
-                record_memory(out, step, rule)
-                if rule.cost != cost:
-                    log(
-                        f"step {step}: activation cost now {rule.cost} "
-                        "bytes a series token"
+            with speed.phase("records"):
+                if rule is not None:
+                    record_memory(out, step, rule)
+                    if rule.cost != cost:
+                        log(
+                            f"step {step}: activation cost now {rule.cost} "
+                            "bytes a series token"
+                        )
+                with consumed.open("a") as f:
+                    f.write(
+                        f"{step}\t"
+                        + ",".join(
+                            f"{pairs[i][0]}:{'+'.join(sorted(set(blocks[i]['levels'])))}"
+                            for i in indices
+                        )
+                        + "\n"
                     )
-            with consumed.open("a") as f:
-                f.write(
-                    f"{step}\t"
-                    + ",".join(
-                        f"{pairs[i][0]}:{'+'.join(sorted(set(blocks[i]['levels'])))}"
-                        for i in indices
-                    )
-                    + "\n"
-                )
             if step % 10 == 0:
-                cut_ahead(trained + chunk)
-                # Save the next chunk once its cut is done, for a restart.
-                save_done_ahead()
-                history.append({"step": step, "loss": value})
-                report(
-                    stage="training", step=step, outbreaks=done, gpu=memory()
-                )
+                with speed.phase("every_10_steps"):
+                    cut_ahead(trained + chunk)
+                    # Save the next chunk once its cut is done, for a
+                    # restart.
+                    save_done_ahead()
+                    history.append({"step": step, "loss": value})
+                    report(
+                        stage="training",
+                        step=step,
+                        outbreaks=done,
+                        gpu=memory(),
+                    )
             if step % args.eval_every == 0 and offload:
                 history.append(offloaded_step(model, optimiser, step))
                 log(
