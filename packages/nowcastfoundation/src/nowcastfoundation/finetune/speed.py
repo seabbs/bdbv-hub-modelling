@@ -329,6 +329,6 @@ def phase(name: str) -> Any:
 
 def cpu_cores() -> int:
     """Return the CPU cores this process may run on (its affinity)."""
-    if hasattr(os, "sched_getaffinity"):
-        return len(os.sched_getaffinity(0))
-    return os.cpu_count() or 1
+    from nowcastutils.devices import usable_cpus
+
+    return usable_cpus()
