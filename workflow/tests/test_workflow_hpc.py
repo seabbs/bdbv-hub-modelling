@@ -239,15 +239,15 @@ def test_the_dashboard_copies_from_the_hpc_unless_local(monkeypatch, tmp_path):
         def terminate(self):
             pass
 
-    class Stopped(Exception):
+    class StoppedError(Exception):
         pass
 
     def stop(_):
-        raise Stopped
+        raise StoppedError
 
     monkeypatch.setattr(hpc.subprocess, "Popen", Server)
     monkeypatch.setattr(hpc.time, "sleep", stop)
-    with pytest.raises(Stopped):
+    with pytest.raises(StoppedError):
         hpc.main(["dashboard"])
     assert sent[0][0] == "rsync"
     assert sent[0][-2].startswith("h:/r/")
@@ -309,3 +309,9 @@ def test_logs_tail_the_controller_and_the_run_s_trainer():
     assert "/r/runs/tiny-finetuned/train/*.log" in got
     assert "tail -n 40" in got
     assert "/r/runs/*/train/*.log" in hpc.logs_command("/r", "", 40)
+
+
+def test_status_counts_the_unit_the_scoring_writes():
+    from flowlib import scoring
+
+    assert scoring.GERMANY_UNIT == hpc.SCORED

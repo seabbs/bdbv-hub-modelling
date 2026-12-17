@@ -8,6 +8,23 @@ The nodes need no git, GitHub login or internet: the login node fetches the data
 
 You need ssh access to the login node, and `git`, [uv](https://docs.astral.sh/uv/) and [Task](https://taskfile.dev) there.
 
+## Running on the HPC
+
+From the laptop, at a pushed commit, once the cluster is set up (steps 1 and 2):
+
+```sh
+task workflow:train RUN=tiny-finetuned  # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
+task workflow:train RUN=finetuned       # start base the same way
+task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
+task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
+task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
+task workflow:stop                      # stop the controller; running jobs, the trainer too, finish
+task workflow:results                   # copy checkpoints, scores and reports back to output/cluster-results/
+```
+
+Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.
+`LOCAL=1` does the same for a run on this machine, such as `task workflow:train RUN=mini-finetuned LOCAL=1`.
+
 ## 1. Once, on the laptop
 
 Name the cluster in the laptop's `config/local.env`: an ssh host from `~/.ssh/config`, and where the checkout goes on the cluster.
@@ -85,21 +102,8 @@ Rerun `task workflow:hpc-setup` from the laptop: the doctor should end with `Rea
 
 From the laptop, at a pushed commit:
 
-```sh
-task workflow:hpc-submit        # bring the checkout to this commit, check, fetch, submit the controller
-task workflow:hpc-status        # the run's Slurm jobs and its newest checkpoints
-task workflow:dashboard-remote  # copy the dashboards every 5 minutes and serve them here
-task workflow:hpc-stop          # stop the controller; running jobs, the trainer too, finish
-task workflow:hpc-results       # copy checkpoints, scores and reports back to output/cluster-results/
-```
-
-`task workflow:hpc-submit TARGET=simulate` runs another target, and `SHARE=normal` takes one node's cores and one GPU.
-
-To fine-tune one run, with its scoring on a second GPU:
-
-```sh
-task workflow:hpc-submit RUNS=finetuned
-```
+Start and watch each run with the commands of [Running on the HPC](#running-on-the-hpc).
+`task workflow:train TARGET=simulate` runs another target, and `SHARE=normal` takes one node's cores and one GPU.
 
 The default share (`HPC_SHARE=large`) holds two GPUs, one kept for scoring (`SLURM_SCORE_GPUS=1`).
 The trainer holds one GPU for the whole run.
@@ -109,7 +113,7 @@ The run never holds more than the two GPUs.
 To train several runs at once when GPUs are free, set how many trainers may be queued at once:
 
 ```sh
-task workflow:hpc-submit RUNS="finetuned realdata nobiases tiny-finetuned mini-finetuned" PARALLEL_RUNS=3
+task workflow:train RUNS="finetuned realdata nobiases tiny-finetuned mini-finetuned" PARALLEL_RUNS=3
 ```
 
 Each run's trainer is one GPU job, at most `PARALLEL_RUNS` of them at once, and Slurm starts each as a GPU frees on any GPU partition in the partitions file.
@@ -120,8 +124,8 @@ How many runs train at once changes no checkpoint.
 The cluster is shared, so ask for more only when its GPUs are idle (`sinfo` or `task -g hpc:nodes`).
 Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
 A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
-Neither `hpc-setup` nor `hpc-submit` moves the checkout while the workflow has jobs queued or running.
-`task workflow:hpc-stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
+Neither `hpc-setup` nor `train` moves the checkout while the workflow has jobs queued or running.
+`task workflow:stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
 
 ## Settings
@@ -135,7 +139,7 @@ Each goes in the cluster's `config/local.env`.
 | `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
 | `HPC_SHARE` | `large`: two CPU nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) | `normal`: one node's cores and one GPU, where GPUs are scarce; scoring then queues for any free GPU |
-| `PARALLEL_RUNS` | 1 trainer at once, beside the scoring's GPU | Up to one a run, to train runs at once while GPUs are idle; also `task workflow:hpc-submit PARALLEL_RUNS=<n>` |
+| `PARALLEL_RUNS` | 1 trainer at once, beside the scoring's GPU | Up to one a run, to train runs at once while GPUs are idle; also `task workflow:train PARALLEL_RUNS=<n>` |
 | `MAX_CORES`, `MAX_GPUS` | from `HPC_SHARE` | To set the share outright |
 | `SLURM_NICE` | none | A `--nice` for every job, to yield to others |
 | `SCRATCH` | the node's `TMPDIR` | The site's scratch folder for each job's temporary files |
@@ -176,7 +180,7 @@ Precision `auto` picks bf16 on an A40.
 - Small jobs go together: 16 simulation batches a job, and a checkpoint's scoring shards in one job.
 - Each job makes its own temporary folder under `SCRATCH` and removes it when it ends, failed or not.
 - The doctor reads your Slurm limits and warns if the run would pass them, and flags any ungrouped rule measured under 5 minutes a job.
-- `task workflow:hpc-clean -- --yes` removes what a run can remake once `hpc-results` has copied back what it keeps.
+- `task workflow:hpc-clean -- --yes` removes what a run can remake once `task workflow:results` has copied back what it keeps.
 - The login node checks the code with git at each submit and passes the commit to every job, so the nodes need no git; a simulation batch refuses to run if the simulator differs from it.
 - No GitHub token is needed: the hub's data comes over git and raw URLs.
   If you want one, to lift the release listings' rate limit, make it read-only for public repositories, store it with `gh auth login --with-token` on the login node, and never put it in `config/local.env`, a profile or a job's environment.
@@ -192,7 +196,7 @@ Precision `auto` picks bf16 on an A40.
   No retry asks for more than the largest `max_mem_mb` in the partitions file.
   A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards 32 GB, their join 8 GB and the Ebola reference unit and a run's Ebola skill 16 GB and a run's Ebola forecast shards 32 GB, twice what each ran out at, and the German shards 16 GB, above the 10.1 GB one peaked at, and the German gathers 4 GB, twice the request one ran out at.
   If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
-- **A stopped controller with the trainer still running**: `hpc-submit` refuses while the trainer runs.
+- **A stopped controller with the trainer still running**: `task workflow:train` refuses while the trainer runs.
   Wait for it, or cancel it on the login node, and the next part resumes from its last save:
 
   ```sh

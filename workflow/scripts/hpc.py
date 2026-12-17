@@ -5,18 +5,22 @@ On the laptop, `CLUSTER` in config/local.env names the cluster as
 cluster over ssh with it, and reads the cluster's ROOT from that
 checkout's own config/local.env, so none needs a path typed.
 
-On the laptop (`task workflow:hpc-<command>`):
+On the laptop (`task workflow:<command>`; each with `--local`, the
+task's LOCAL=1, does the same for a run on this machine instead):
 
     hpc.py setup     clone or update the cluster's checkout to this commit,
                      uv sync, fetch the data and Chronos-3, run the doctor
-    hpc.py submit [--target T] [--ref R] [--variant V] [--runs "A B"]
-                     [--share S] [--parallel-runs N]  update the checkout
-                     (REF: a worktree of its own), then submit (below),
-                     with the same options the local tasks take
-                     (flowlib.variants)
-    hpc.py dashboard copy the dashboards every 5 minutes and serve them here
+    hpc.py train [--run R | --runs "A B"] [--target T] [--ref R]
+                     [--variant V] [--share S] [--parallel-runs N]
+                     update the checkout (REF: a worktree of its own),
+                     then submit (below), with the same options the local
+                     tasks take (flowlib.variants)
     hpc.py status    the controllers by variant, the jobs, and each run's
-                     variant, commit and newest checkpoint
+                     variant, commit, newest checkpoint, trainer step and
+                     speed, and its checkpoints scored
+    hpc.py dashboard copy the dashboards every 5 minutes and serve them here
+    hpc.py logs [--run R] [--lines N]  the newest controller log and the
+                     run's newest trainer log
     hpc.py stop [--variant V]  stop the controller (of one variant); work
                      jobs already running finish
     hpc.py results   copy back what a run keeps (not simulations or caches)
@@ -73,6 +77,14 @@ REMADE = (
 """What `results` leaves on the cluster and `clean` removes, under ROOT:
 simulations, trainer state, cut blocks, compile caches and simulation
 summaries, all remade from the code and seeds."""
+
+SCORED = "germany-days"
+"""The scoring unit a run's checkpoint is scored by once its German unit
+is done (`flowlib.scoring.GERMANY_UNIT`; this script runs under the login
+node's own Python, without the workflow's packages)."""
+
+LINES = 40
+"""The lines `logs` shows of each log."""
 
 OFFLINE = {"UV_NO_SYNC": "1", "UV_OFFLINE": "1", "HF_HUB_OFFLINE": "1"}
 """The controller's jobs run with no internet and no environment sync."""
@@ -165,7 +177,7 @@ def update_command(path: str, url: str, commit: str) -> str:
     busy = (
         f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}"; then '
         'echo "the workflow has jobs queued or running: '
-        'task workflow:hpc-stop, and let them end, first" >&2; exit 1; fi'
+        'task workflow:stop, and let them end, first" >&2; exit 1; fi'
     )
     return (
         f"{busy}; "
@@ -412,8 +424,53 @@ def status_command() -> str:
     )
 
 
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def trainer_state(train: Path) -> str:
+    """Return a trainer's stage, step and simulations, from its status."""
+    status = _read_json(train / "stream-status.json")
+    if not isinstance(status, dict) or not status:
+        return ""
+    parts = [str(status.get("stage") or "-")]
+    if "step" in status:
+        parts.append(f"step {status['step']}")
+    if "outbreaks" in status:
+        parts.append(
+            f"{status['outbreaks']}/{status.get('target', '?')} simulations"
+        )
+    return ", ".join(parts)
+
+
+def trainer_speed(train: Path) -> str:
+    """Return a trainer's speed over its newest segment's finished chunks."""
+    files = sorted(
+        (train / "timings").glob("*.json"), key=lambda p: p.stat().st_mtime
+    )
+    timings = _read_json(files[-1]) if files else None
+    chunks = (timings or {}).get("chunks") or []
+    seconds = sum(float(c.get("seconds") or 0) for c in chunks)
+    if seconds <= 0:
+        return ""
+    sims = sum(int(c["last"]) - int(c["first"]) + 1 for c in chunks)
+    steps = sum(int(c.get("steps") or 0) for c in chunks)
+    return (
+        f"{sims * 3600 / seconds:.0f} simulations/h, "
+        f"{steps * 60 / seconds:.1f} steps/min"
+    )
+
+
 def runs_summary(root: Path | str) -> str:
-    """Return each run under ROOT: variant, commit, newest checkpoint."""
+    """Return each run under ROOT: variant, commit, newest checkpoint.
+
+    Then, where they are known, its trainer's stage, step and simulations
+    (`trainer_state`), its speed (`trainer_speed`) and how many of its
+    saved checkpoints are scored (`SCORED`).
+    """
     lines = []
     for run in sorted(Path(root).expanduser().glob("runs/*/")):
         found = {}
@@ -427,10 +484,33 @@ def runs_summary(root: Path | str) -> str:
         ]
         newest = f"n{max(saved)}" if saved else "none"
         commit = (found.get("commit") or "-")[:12]
-        lines.append(
-            f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
-        )
+        scored = len(list((run / "scores" / SCORED).glob("n*.done")))
+        more = [
+            trainer_state(run / "train"),
+            trainer_speed(run / "train"),
+            f"scored {scored}/{len(saved)}" if saved else "",
+        ]
+        line = f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
+        extra = "; ".join(m for m in more if m)
+        lines.append(f"{line}  {extra}" if extra else line)
     return "\n".join(lines)
+
+
+def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
+    """Return the shell showing the newest controller and trainer logs.
+
+    The newest of ROOT's controller logs and of the run's trainer logs
+    (`runs/<run>/train/*.log`; any run's without `run`), `lines` each.
+    """
+    where = run or "*"
+    tail = f"tail -n {int(lines)}"
+    return (
+        f"c=$(ls -t {root}/logs/controller-*.log 2>/dev/null | head -1); "
+        f"t=$(ls -t {root}/runs/{where}/train/*.log 2>/dev/null | head -1); "
+        'for f in $c $t; do echo "== $f"; '
+        f'{tail} "$f"; done; '
+        '[ -n "$c$t" ] || echo "no logs yet"'
+    )
 
 
 def stop_command(variant: str = "") -> str:
@@ -465,7 +545,7 @@ def clean(yes: bool) -> int:
             shutil.rmtree(p)
     if not yes:
         print(
-            "Copy the results back first (task workflow:hpc-results on the "
+            "Copy the results back first (task workflow:results on the "
             "laptop), then: task workflow:hpc-clean -- --yes"
         )
     return 0
@@ -479,11 +559,74 @@ def _remote(command_of_root: str | None, command: str = "") -> int:
     return subprocess.run(on_cluster(host, path, command)).returncode
 
 
-def _options(rest: list[str]) -> argparse.Namespace:
+def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    """Return the options and the arguments past them (the dashboard's)."""
     p = argparse.ArgumentParser(prog="hpc.py")
-    for name in ("target", "ref", "variant", "runs", "share", "parallel-runs"):
+    for name in (
+        "target",
+        "ref",
+        "variant",
+        "run",
+        "runs",
+        "share",
+        "parallel-runs",
+    ):
         p.add_argument(f"--{name}", default="")
-    return p.parse_args(rest)
+    p.add_argument("--lines", type=int, default=LINES)
+    p.add_argument("--local", action="store_true")
+    return p.parse_known_args(rest)
+
+
+def local_command(
+    what: str, o: argparse.Namespace, extra: list[str]
+) -> list[str]:
+    """Return the command a laptop command runs for a run on this machine.
+
+    `train` the target's task with the runs; `dashboard` the dashboard
+    server, of the run if given, with `extra`; `logs` the logs under
+    ROOT; `stop` the coordinator's stop file; `status` and `results` run
+    nothing (`main` prints them).
+    """
+    if what == "train":
+        given = (
+            ("RUNS", o.runs or o.run),
+            ("VARIANT", o.variant),
+            ("PARALLEL_RUNS", o.parallel_runs),
+        )
+        return [
+            "task",
+            f"workflow:{o.target or 'finetune'}",
+            *(f"{k}={v}" for k, v in given if v),
+        ]
+    if what == "dashboard":
+        return [
+            "uv", "run", "--group", "paper", "python",
+            "workflow/scripts/dashboard.py",
+            *(["--run", o.run] if o.run else []), *extra,
+        ]  # fmt: skip
+    if what == "logs":
+        root = str(Path(localconfig.read()["ROOT"]).expanduser())
+        return ["bash", "-c", logs_command(root, o.run, o.lines)]
+    if what == "stop":
+        return [
+            "bash",
+            "-c",
+            "mkdir -p output && touch output/coordinator.stop",
+        ]
+    return []
+
+
+def _local(what: str, o: argparse.Namespace, extra: list[str]) -> int:
+    """Run a laptop command for a run on this machine (`local_command`)."""
+    root = Path(localconfig.read()["ROOT"]).expanduser()
+    if what == "status":
+        print(runs_summary(root))
+        return 0
+    if what == "results":
+        print(f"A run here keeps its results under {root}: nothing to copy.")
+        return 0
+    command = local_command(what, o, extra)
+    return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -493,14 +636,17 @@ def main(argv: list[str] | None = None) -> int:
     target = rest[0] if rest else "finetune"
     if what == "setup":
         return setup()
-    if what == "submit":
-        o = _options(rest)
+    laptop = ("train", "status", "dashboard", "logs", "stop", "results")
+    o, extra = _options(rest) if what in laptop else (None, [])
+    if o is not None and o.local:
+        return _local(what, o, extra)
+    if what == "train":
         return submit(
             o.target or "finetune",
             o.share,
             o.ref,
             o.variant,
-            o.runs,
+            o.runs or o.run,
             o.parallel_runs,
         )
     if what == "runs":
@@ -515,8 +661,10 @@ def main(argv: list[str] | None = None) -> int:
         return subprocess.run(
             on_cluster(host, path, status_command())
         ).returncode
+    if what == "logs":
+        return _remote(logs_command("{root}", o.run, o.lines))
     if what == "stop":
-        return _remote(None, stop_command(_options(rest).variant))
+        return _remote(None, stop_command(o.variant))
     if what == "results":
         host, path = cluster(localconfig.read())
         root = remote_value(host, path, "ROOT")

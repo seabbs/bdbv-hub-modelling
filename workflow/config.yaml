@@ -372,7 +372,7 @@ ebola_dev:
 
 
 dashboard:
-  # The fine-tuning and simulations dashboard (task workflow:dashboard;
+  # The fine-tuning and simulations dashboard (task workflow:dashboard LOCAL=1;
   # workflow/flowlib/dashboard).
   # serve: true serves it with a run whose targets include finetune,
   # simulate or push (flowlib.dashboard.serve), on

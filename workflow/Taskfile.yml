@@ -286,11 +286,6 @@ tasks:
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
 
-  dashboard:
-    dir: ..
-    desc: Serve the fine-tuning dashboard alone on DASHBOARD_HOST:DASHBOARD_PORT (config/local.env), for the runs under DASHBOARD_ROOT; `-- --run NAME` for some of them (dashboard.serve serves it with a run instead)
-    cmds:
-      - uv run --group paper python workflow/scripts/dashboard.py {{.CLI_ARGS}}
 
 
   dashboard-snapshot:
@@ -324,6 +319,50 @@ tasks:
     cmds:
       - python3 workflow/scripts/hpc.py login-submit {{.TARGET | default "finetune"}}
 
+  # Starting and watching a run (docs/foundation/slurm.md, "Running on the
+  # HPC"): on the HPC (CLUSTER in config/local.env) by default, from a
+  # laptop; LOCAL=1 does the same for a run on this machine.
+  train:
+    dir: ..
+    desc: "Train RUN (or RUNS=\"A B\"; every run of train_runs when unset) on the HPC: bring its checkout to this pushed commit, run the doctor, fetch, and submit the controller of TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one, PARALLEL_RUNS=<n>, REF=, VARIANT=; LOCAL=1 trains here"
+    cmds:
+      - python3 workflow/scripts/hpc.py train{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}"
+
+
+  status:
+    dir: ..
+    desc: "The HPC run's controllers and Slurm jobs, and each run's newest checkpoint, trainer stage, step and speed, and checkpoints scored; LOCAL=1 for the runs here"
+    cmds:
+      - python3 workflow/scripts/hpc.py status{{if eq (.LOCAL | default "0") "1"}} --local{{end}}
+
+
+  dashboard:
+    dir: ..
+    desc: "Copy the HPC run's dashboards every 5 minutes and serve them here on DASHBOARD_PORT; LOCAL=1 serves this machine's fine-tuning dashboard on DASHBOARD_HOST:DASHBOARD_PORT for the runs under DASHBOARD_ROOT (RUN= for one)"
+    cmds:
+      - python3 workflow/scripts/hpc.py dashboard{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" {{.CLI_ARGS}}
+
+
+  logs:
+    dir: ..
+    desc: "The HPC run's newest controller log and RUN's newest trainer log (any run's when unset), LINES (40) of each; LOCAL=1 for the logs here"
+    cmds:
+      - python3 workflow/scripts/hpc.py logs{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" --lines {{.LINES | default "40"}}
+
+
+  stop:
+    dir: ..
+    desc: "Stop the HPC run's controller (VARIANT= for one variant's); running work jobs, the trainer too, finish; LOCAL=1 stops the coordinator here"
+    cmds:
+      - python3 workflow/scripts/hpc.py stop{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --variant "{{.VARIANT}}"
+
+
+  results:
+    dir: ..
+    desc: "Copy back what the HPC run keeps (checkpoints, scores, reports) into output/cluster-results/; LOCAL=1 says where a run here keeps them"
+    cmds:
+      - python3 workflow/scripts/hpc.py results{{if eq (.LOCAL | default "0") "1"}} --local{{end}}
+
 
   hpc-setup:
     dir: ..
@@ -332,32 +371,12 @@ tasks:
       - python3 workflow/scripts/hpc.py setup
 
 
-  hpc-submit:
-    dir: ..
-    desc: "From a laptop: bring the cluster's checkout to this pushed commit and submit TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one; PARALLEL_RUNS=<n> trains up to n runs at once, a GPU each"
-    cmds:
-      - python3 workflow/scripts/hpc.py submit --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --runs "{{.RUNS}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}"
 
 
-  hpc-status:
-    dir: ..
-    desc: "From a laptop: the run's Slurm jobs on the cluster and its newest checkpoints"
-    cmds:
-      - python3 workflow/scripts/hpc.py status
 
 
-  hpc-stop:
-    dir: ..
-    desc: "From a laptop: stop the cluster run's controller; running work jobs finish"
-    cmds:
-      - python3 workflow/scripts/hpc.py stop --variant "{{.VARIANT}}"
 
 
-  hpc-results:
-    dir: ..
-    desc: "From a laptop: copy back what a cluster run keeps (checkpoints, scores, reports) into output/cluster-results/"
-    cmds:
-      - python3 workflow/scripts/hpc.py results
 
 
   hpc-clean:
@@ -367,11 +386,6 @@ tasks:
       - python3 workflow/scripts/hpc.py clean {{.CLI_ARGS}}
 
 
-  dashboard-remote:
-    dir: ..
-    desc: "From a laptop: copy the cluster run's dashboards every 5 minutes and serve them here on DASHBOARD_PORT"
-    cmds:
-      - python3 workflow/scripts/hpc.py dashboard
 
 
   # The hub reports (workflow/README.md, "Reports").

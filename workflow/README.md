@@ -63,15 +63,16 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:publish-zenodo WHAT=sims` | Deposit a Zenodo record: `sims`, `checkpoints` or `outputs`. |
 | `task workflow:land` | Commit the score tables to `evidence/` and push. |
 | `task workflow:publish-hf CK=n6400` | Write a checkpoint's Hugging Face folder. Uploads only with `UPLOAD=true`. |
-| `task workflow:dashboard` | Serve the fine-tuning dashboard. |
+| `task workflow:dashboard` | Serve the HPC run's dashboards here, copied every 5 minutes; `LOCAL=1` serves this machine's. |
 | `task workflow:dashboard-static` | Write the dashboard as one static page. |
 | `task workflow:dashboard-snapshot` | Write both dashboards once as files. |
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
-| `task workflow:hpc-setup`, `task workflow:hpc-submit`, `task workflow:hpc-status`, `task workflow:hpc-stop`, `task workflow:hpc-results` | Drive a cluster run from a laptop (`CLUSTER`). |
+| `task workflow:train RUN=<run>` | Start a run on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. |
+| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and copy back the HPC run; `LOCAL=1` for a run here. |
+| `task workflow:hpc-setup` | Set up the cluster's checkout from a laptop. |
 | `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
-| `task workflow:dashboard-remote` | Serve a cluster run's dashboards on a laptop. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
 | `task workflow:monitor` | Serve the job monitor. |
 | `task workflow:dag -- NAME=TARGET` | Build a target's graphs for the monitor's `/dag/` page. |
@@ -586,10 +587,10 @@ The dashboard shows a fine-tuning run's losses, scores and nowcasts, and the sim
 It is not a Snakemake job, so it never holds the workflow's lock.
 
 - **With a run.** `dashboard.serve: true` (the default) starts it when a run starts on a machine whose `TARGETS` include `finetune`, `simulate` or `push`. It stops when the coordinator stops.
-- **Alone.** `task workflow:dashboard`, from any checkout.
+- **Alone.** `task workflow:dashboard LOCAL=1`, from any checkout. Without `LOCAL=1` it serves the HPC run's.
 
 ```sh
-LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard -- --run finetuned
+LOCAL_CONFIG=/path/to/machine.env task workflow:dashboard LOCAL=1 RUN=finetuned
 ```
 
 It shows the runs under `DASHBOARD_ROOT` (default `ROOT`), most recently active first.
@@ -727,12 +728,12 @@ For example, a half learning rate on one run, against the repository's:
 task workflow:finetune VARIANT=half-lr RUNS=finetuned
 ```
 
-On a cluster, the same options go to `task workflow:hpc-submit`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
 
 ```sh
-task workflow:hpc-submit REF=my-branch VARIANT=half-lr RUNS=finetuned
-task workflow:hpc-status            # controllers by variant, each run's variant, commit and newest checkpoint
-task workflow:hpc-stop VARIANT=half-lr
+task workflow:train REF=my-branch VARIANT=half-lr RUNS=finetuned
+task workflow:status            # controllers by variant, each run's variant, commit, newest checkpoint, step and speed
+task workflow:stop VARIANT=half-lr
 ```
 
 A `REF` runs in a worktree of its own beside the cluster's checkout (`<checkout>-<commit>`), so refs do not move each other's code.

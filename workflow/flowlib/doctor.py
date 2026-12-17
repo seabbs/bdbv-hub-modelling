@@ -628,7 +628,7 @@ def check_dashboard(cfg: Mapping[str, str]) -> list[Check]:
                 "dashboard snapshot",
                 OK,
                 f"{snap.parent} {seen}; view it from a laptop with "
-                "task workflow:dashboard-remote",
+                "task workflow:dashboard",
             )
         )
         return out
@@ -801,7 +801,7 @@ def check_root_use(cfg: Mapping[str, str]) -> Check:
         "ROOT use",
         OK,
         f"{root} holds {size}; copy results back and clean when a run is "
-        "done (task workflow:hpc-results, task workflow:hpc-clean)",
+        "done (task workflow:results, task workflow:hpc-clean)",
     )
 
 

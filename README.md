@@ -76,7 +76,7 @@ task --list-all                                 # every task
 | Try the models | the [Getting started](https://samabbott.co.uk/bdbv-hub-modelling/getting-started/) page |
 | Simulate, fine-tune and score | `task workflow:all`, see the [workflow](workflow/README.md) |
 | Render the paper | `task paper`, see the [paper](paper/README.md) |
-| Watch a fine-tuning run | `task workflow:dashboard` |
+| Start and watch a run on the HPC | `task workflow:train RUN=<run>`, `task workflow:status`, `task workflow:dashboard` |
 
 Some parts need extras:
 
