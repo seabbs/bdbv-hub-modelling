@@ -259,7 +259,7 @@ def _jobs(stdout: str) -> list[dict]:
         if rule and "rule" not in current:
             current["rule"] = rule[1]
         field = re.match(r"\s+(\w+): (.*)", line)
-        if field and field[1] in ("wildcards", "resources", "output"):
+        if field and field[1] in ("wildcards", "resources", "input", "output"):
             current[field[1]] = field[2]
         if line.startswith("Shell command: "):
             current["shell"] = line.removeprefix("Shell command: ")
@@ -333,6 +333,27 @@ def test_a_checkpoint_scores_in_one_gpu_job(plans):
             and (_wc(j)["run"], _wc(j)["n"]) == (run, n)
         ]
         assert len(before) == len(mine) == 32
+
+
+def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
+    jobs = plans["gpu"]
+    fits = [j for j in jobs if j["rule"] == "germany_nowcasts_shard"]
+    assert fits
+    for job in fits:
+        res = _res(job)
+        # A CPU job of its own, its dates over worker processes.
+        assert job["group"] is None
+        assert res.get("gpu", "0") == "0"
+        assert int(res["_cores"]) > 1
+    done = {j["output"] for j in fits}
+    german = [
+        j
+        for j in jobs
+        if j["rule"] in ("score_germany_shard", "score_run_germany_shard")
+    ]
+    assert german
+    for job in german:
+        assert done <= set(job["input"].split(", ")), job["rule"]
 
 
 def test_each_reference_scores_in_one_gpu_job_of_its_own(plans):
