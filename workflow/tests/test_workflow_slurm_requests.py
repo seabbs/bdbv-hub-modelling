@@ -56,8 +56,6 @@ def test_the_trainer_asks_for_its_measured_peak_with_a_margin():
 def test_the_cpu_jobs_ask_for_their_measured_peaks():
     # About 6 GB each on archie.
     for rule in (
-        "score_germany_shard",
-        "score_run_germany_shard",
         "evaluate_base_shard",
         "evaluate_checkpoint_shard",
         "validation_synthetic_shard",
@@ -67,6 +65,10 @@ def test_the_cpu_jobs_ask_for_their_measured_peaks():
         assert 5_000 <= peak <= 7_000, rule
         assert memory.cluster_mb(rule) == memory.padded(peak), rule
     assert memory.cluster_mb("no_such_rule") == 0
+    # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run).
+    for rule in ("score_germany_shard", "score_run_germany_shard"):
+        assert memory.CLUSTER_PEAK_MB[rule] == 10_100
+        assert memory.cluster_mb(rule) >= memory.padded(10_100)
 
 
 def test_a_simulation_batch_asks_for_what_either_simulator_used():

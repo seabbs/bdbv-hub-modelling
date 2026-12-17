@@ -50,8 +50,8 @@ CLUSTER_PEAK_MB = {
     "train_run": 14_800,
     "train_real": 14_800,
     "simulate_batch": 8_000,
-    "score_germany_shard": 6_000,
-    "score_run_germany_shard": 6_000,
+    "score_germany_shard": 10_100,
+    "score_run_germany_shard": 10_100,
     "ebola_run_forecast_shard": 6_000,
     "ft_check_forecast_shard": 6_000,
     "evaluate_base_shard": 6_000,
@@ -71,7 +71,8 @@ real-data trainer is taken as one. A simulation batch of the simulator's
 version 2 peaked at 7.7 GB, one of version 1 at up to 10 GB: 8 GB with
 the margin holds both. The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
-peaked near 6 GB each. The Ebola reference skill table was killed in
+peaked near 6 GB each, but a German shard at 10.1 GB on the LSHTM
+cluster (a smoke run). The Ebola reference skill table was killed in
 8 GB, so it asks for twice that, as a retry would."""
 
 CLUSTER_FLOOR_MB = {

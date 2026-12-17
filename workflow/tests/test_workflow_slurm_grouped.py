@@ -406,7 +406,10 @@ def test_grouped_and_per_shard_scoring_plan_the_same_commands(plans):
             if unwrap:
                 m = re.fullmatch(
                     r"\( flock 9; rc=0; \S+ \S+ reuse .*? \|\| rc=\$\?; "
-                    r"if \[ \"\$rc\" -eq 0 \]; then (.*); \S+ \S+ keep .*"
+                    r"if \[ \"\$rc\" -eq 0 \]; then set \+e; "
+                    r"\( set -e; (.*) \); rc=\$\?; set -e; "
+                    r"if \[ \"\$rc\" -ne 0 \]; then exit \"\$rc\"; fi; "
+                    r"\S+ \S+ keep .*"
                     r" \) 9>\"\$\{TMPDIR:-/tmp\}/bdbv-gpu-turn\.lock\"",
                     shell,
                 )
