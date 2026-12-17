@@ -194,11 +194,22 @@ rule ebola_run_skill:
         f"{RUN}/scores/ebola-skill/n{{n}}.csv",
     log:
         f"{RUN}/scores/log/ebola-skill-n{{n}}.log",
+    benchmark:
+        f"{RUN}/scores/benchmarks/ebola_run_skill/n{{n}}.tsv"
     wildcard_constraints:
         run=SIM_RUN,
     priority: newest_first(EBOLA_PRIORITY)
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/scores/benchmarks/ebola_run_skill/n{{n}}.tsv",
+            machine.DEFAULT_MB,
+            like=("n",),
+            cluster=cluster_rule("ebola_run_skill"),
+        ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
         label=lambda wc: shlex.quote(
