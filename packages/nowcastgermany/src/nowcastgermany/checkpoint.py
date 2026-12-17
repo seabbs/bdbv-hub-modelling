@@ -756,7 +756,9 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     root = cache / GERMANY_UNIT / label
     root.mkdir(parents=True, exist_ok=True)
-    record_precision(root)
+    # The gather, a CPU job, keeps the precision its shards recorded.
+    if shard != CHECK:
+        record_precision(root)
     dates = de.nowcast_dates(config, held_out=False)
     if isinstance(shard, tuple):
         dates = sorted(dates)[shard[0] :: shard[1]]
