@@ -29,6 +29,16 @@
 # a few steps (TRAIN_PROFILE_STEPS), and the table counts the
 # scaled-dot-product attention kernels its trace ran with gradients.
 # SIZE is the Chronos-3 size trained (default base).
+#
+# The `cpu<N>` options train on N of the job's cores (taskset), torch's
+# threads as many, and profile 10 steps; `cpu<N>prefetch` builds each
+# step's batch while the step before it runs (TRAIN_PREFETCH). None cuts
+# the next chunk while it trains (--outbreaks 100), so their steps run
+# beside no cutting. Ask sbatch for the most cores any option takes
+# (--cpus-per-task). WORKERS is the trainer's cutting workers (default
+# the job's cores less one). The table's `series_per_s_unprofiled` is
+# the rate over the timed steps after the profile, and `build_ms` the
+# mean time a step waited for its batches.
 set -euo pipefail
 
 SIMS=$(realpath "$1")
@@ -63,7 +73,7 @@ held=$(head -5 "$OUT/all-seeds.txt")
 tail -n +6 "$OUT/all-seeds.txt" > "$OUT/seeds.txt"
 first=$(echo "$held" | head -1)
 last=$(echo "$held" | tail -1)
-workers=$(( ${SLURM_CPUS_PER_TASK:-$(nproc)} - 1 ))
+workers=${WORKERS:-$(( ${SLURM_CPUS_PER_TASK:-$(nproc)} - 1 ))}
 
 # option NAME: the environment and the trainer's arguments of an option.
 option() {
@@ -71,6 +81,14 @@ option() {
     reference) echo "" ;;
     emptycache) echo "TRAIN_EMPTY_CACHE_EVERY=1 --" ;;
     kernels) echo "TRAIN_PROFILE_STEPS=5 --" ;;
+    cpu*prefetch)
+      local n=${1#cpu}
+      echo "CORES=${n%prefetch} TRAIN_PROFILE_STEPS=10 TRAIN_PREFETCH=1" \
+        "-- --outbreaks 100"
+      ;;
+    cpu*)
+      echo "CORES=${1#cpu} TRAIN_PROFILE_STEPS=10 -- --outbreaks 100"
+      ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
     limit2000) echo "-- --block-limit 2000" ;;
@@ -79,18 +97,28 @@ option() {
 }
 
 run() {
-  local name=$1 envs=() args=() seen=0
+  local name=$1 envs=() args=() seen=0 pin=()
   for word in $(option "$name"); do
     if [ "$word" = "--" ]; then seen=1
     elif [ $seen = 0 ]; then envs+=("$word")
     else args+=("$word"); fi
   done
+  # CORES=N: the trainer runs on the first N of the job's cores.
+  for word in "${envs[@]}"; do
+    if [ "${word%%=*}" = CORES ]; then
+      pin=(taskset -c "$(python3 -c "import os
+print(','.join(map(str, sorted(os.sched_getaffinity(0))[:${word#*=}])))")")
+    fi
+  done
   mkdir -p "$OUT/$name"
+  # The option's environment, which the table reads.
+  printf '%s\n' "${envs[@]}" > "$OUT/$name/option.txt"
   nvidia-smi dmon -s pucm -o T > "$OUT/$name/dmon.txt" &
   local dmon=$!
   (
     cd "$REPO"
-    env TRAIN_BENCH_STEPS="$STEPS" HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
+    "${pin[@]}" env TRAIN_BENCH_STEPS="$STEPS" \
+      HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}" \
       "${envs[@]}" uv run --group chronos finetune-stream \
       "$OUT/sims" "$OUT/$name" \
       --seed-list "$OUT/seeds.txt" --validation-seeds "$first" "$last" \
@@ -115,6 +143,7 @@ done
 # One row an option: its rate, memory and the GPU's use while it trained.
 uv run --project "$REPO" python - "$OUT" $OPTIONS <<'EOF'
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -123,6 +152,7 @@ import pandas as pd
 
 out, names = Path(sys.argv[1]), sys.argv[2:]
 rows = []
+
 for name in names:
     bench = out / name / "bench.json"
     if not bench.exists():
@@ -149,12 +179,44 @@ for name in names:
         ),
         "",
     )
+    # The timed steps after any profile, and each one's wait for batches.
+    profiled = next(
+        (
+            int(w.split("=")[1])
+            for w in (out / name / "option.txt").read_text().split()
+            if w.startswith("TRAIN_PROFILE_STEPS=")
+        ),
+        0,
+    )
+    first = b["warmup"] + (profiled + 1 if profiled else 0)
+    seconds = b.get("step_seconds", [])[first:]
+    builds = b.get("build_seconds", [])[b["warmup"] :]
+    device = next(
+        (
+            line
+            for line in (out / name / "run.log").read_text().splitlines()
+            if "[train] device " in line
+        ),
+        "",
+    )
+    cores = re.search(r"(\d+) CPU cores", device)
+    threads = re.search(r"(\d+) torch threads", device)
     rows.append(
         {
             "option": name,
             "batch": batch,
+            "cores": cores[1] if cores else "",
+            "torch_threads": threads[1] if threads else "",
             "steps_per_min": round(b["steps_per_min"], 1),
             "series_per_s": round(b["series_per_s"]),
+            "series_per_s_unprofiled": (
+                round(sum(b["series"][first:]) / sum(seconds))
+                if seconds
+                else ""
+            ),
+            "build_ms": (
+                round(1e3 * sum(builds) / len(builds), 1) if builds else ""
+            ),
             "peak_gb": round(memory["measured"].max() / 1e9, 2),
             "recomputed": round(memory["recomputed"].mean(), 3),
             "sm_pct": round(busy[5].mean()),
