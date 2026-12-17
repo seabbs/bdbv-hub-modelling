@@ -190,7 +190,7 @@ Precision `auto` picks bf16 on an A40.
   Snakemake removes the outputs of a failed group job, the finished shards' too, so each shard keeps hard links to its outputs once it ends well, under `<ROOT>/.score-here/kept/`, and the retry puts them back (`flowlib.claims.kept`).
   A kept shard serves only a retry in the same run, with the same command and inputs, and only if its files are unchanged.
   No retry asks for more than the largest `max_mem_mb` in the partitions file.
-  A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards 32 GB, their join 8 GB and the Ebola reference unit and a run's Ebola skill 16 GB and a run's Ebola forecast shards 32 GB, twice what each ran out at, and the German shards 16 GB, above the 10.1 GB one peaked at.
+  A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards 32 GB, their join 8 GB and the Ebola reference unit and a run's Ebola skill 16 GB and a run's Ebola forecast shards 32 GB, twice what each ran out at, and the German shards 16 GB, above the 10.1 GB one peaked at, and the German gathers 4 GB, twice the request one ran out at.
   If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
 - **A stopped controller with the trainer still running**: `hpc-submit` refuses while the trainer runs.
   Wait for it, or cancel it on the login node, and the next part resumes from its last save:

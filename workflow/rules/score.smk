@@ -147,14 +147,23 @@ rule score_germany:
         shards=germany_shards,
     output:
         f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
+    benchmark:
+        f"{CACHE}/benchmarks/score_germany/{{label}}.tsv"
     log:
         f"{CACHE}/log/{GERMANY_UNIT}-{{label}}.log",
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
     conda:
         TOOLS_ENV
     threads: 1
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
-        mem_mb=JOIN_MEMORY,
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/score_germany/{{label}}.tsv",
+            JOIN_MEMORY,
+            like=("label",),
+            cluster=cluster_rule("score_germany"),
+        ),
     params:
         env=join_env,
         copy_back=unit_rows(GERMANY_UNIT),
@@ -229,14 +238,23 @@ rule score_run_germany:
         shards=germany_shards,
     output:
         f"{RUN}/scores/{GERMANY_UNIT}/n{{n}}.done",
+    benchmark:
+        f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv"
     log:
         f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}.log",
     priority: newest_first(CHECKPOINT_PRIORITY)
     conda:
         TOOLS_ENV
     threads: 1
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
-        mem_mb=JOIN_MEMORY,
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv",
+            JOIN_MEMORY,
+            like=("n",),
+            cluster=cluster_rule("score_run_germany"),
+        ),
     params:
         env=join_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",

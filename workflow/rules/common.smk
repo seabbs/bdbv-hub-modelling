@@ -337,7 +337,7 @@ NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
 nowcast_shard = SCORING.nowcast_shard
 nowcast_env = SCORING.nowcast_env
 # A unit run after its shards finds every date done: one process, small.
-JOIN_MEMORY = slurm_grows(2048)
+JOIN_MEMORY = 2048
 EVALUATION_THREADS = SCORING.evaluation_threads
 EVALUATION_MEMORY = SCORING.evaluation_memory_floor()
 EVAL_SHARDS = SCORING.eval_shards

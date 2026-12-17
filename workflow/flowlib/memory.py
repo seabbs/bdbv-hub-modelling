@@ -83,6 +83,8 @@ CLUSTER_FLOOR_MB = {
     "ebola_run_forecast_shard": 32_768,
     "score_germany_shard": 16_384,
     "score_run_germany_shard": 16_384,
+    "score_germany": 4_096,
+    "score_run_germany": 4_096,
 }
 """The least (MB) a rule asks for on a cluster, where its peak is not
 measured: estimates, twice the largest request each ran out of memory at
@@ -91,8 +93,9 @@ BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB, its
 join at 4 GB, the Ebola reference unit at 8 GB, a run's Ebola skill at
 8 GB and a run's Ebola forecast shard at 16 GB. A German shard ended
 near its 7.7 GB request where another peaked at 10.1 GB: 16 GB gives
-that peak headroom. A measured peak, with `MARGIN`, replaces an estimate once it
-is larger."""
+that peak headroom. A run's German gather ran out at 2 GB and finished
+at 4 GB; the reference's gather runs the same code. A measured peak,
+with `MARGIN`, replaces an estimate once it is larger."""
 
 NODE_MB: int | None = None
 """The memory (MB) of the cluster's largest node, which no attempt asks
