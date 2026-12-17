@@ -109,7 +109,7 @@ The run never holds more than the two GPUs.
 To train several runs at once when GPUs are free, set how many trainers may be queued at once:
 
 ```sh
-task workflow:hpc-submit RUNS="finetuned realdata nobiases tiny mini" PARALLEL_RUNS=3
+task workflow:hpc-submit RUNS="finetuned realdata nobiases tiny-finetuned mini-finetuned" PARALLEL_RUNS=3
 ```
 
 Each run's trainer is one GPU job, at most `PARALLEL_RUNS` of them at once, and Slurm starts each as a GPU frees on any GPU partition in the partitions file.

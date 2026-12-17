@@ -249,18 +249,19 @@ runs:
   # The SI's ablation: upstream's group attention over the whole block,
   # with no delay, up or down biases.
   nobiases: {series_bias: false}
-  # The SI's size comparison: the recipe on the smaller Chronos-3 sizes.
-  tiny:
+  # The SI's size comparison: the recipe on the smaller Chronos-3 sizes,
+  # each run named <size>-finetuned and released as checkpoint-<run>.
+  tiny-finetuned:
     size: tiny
     note: "8,000 simulations, 48 cuts, tiny"
-  mini:
+  mini-finetuned:
     size: mini
     note: "8,000 simulations, 48 cuts, mini"
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
 # order. A run's saved segments are not trained again.
-train_runs: [finetuned, nobiases, tiny, mini]
+train_runs: [finetuned, nobiases, tiny-finetuned, mini-finetuned]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub
@@ -389,8 +390,8 @@ dashboard:
   # A run not named here is "<model> - <its grid> grid".
   run_names:
     nobiases: {variant: no biases}
-    tiny: {variant: tiny}
-    mini: {variant: mini}
+    tiny-finetuned: {variant: tiny}
+    mini-finetuned: {variant: mini}
     realdata: {paper_model: foundation_real}
   # Reference series, matched on rows by model and checkpoint; --ref adds
   # or replaces one (name=MODEL_REGEX[,checkpoint=..][,label=..][,colour=..]

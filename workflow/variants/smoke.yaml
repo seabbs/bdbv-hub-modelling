@@ -2,7 +2,7 @@
 # smoke run of the launch path, HPC test 3: two checkpoints of the mini
 # run on the first 20 simulations, a few steps each, and every
 # checkpoint scored as the full run scores it, on fewer shards.
-# `VARIANT=smoke RUNS=mini`, under a ROOT of its own.
+# `VARIANT=smoke RUNS=mini-finetuned`, under a ROOT of its own.
 finetune:
   prefixes: [10, 20]
   outbreaks: 20

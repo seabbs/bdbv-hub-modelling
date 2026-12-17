@@ -222,6 +222,10 @@ run is released again (`finetune.stream.release_run`). `"latest"` is the
 main run's (`latest_release`), and a spec may name one
 (`resolve_checkpoint`)."""
 
+SIZE_RUN_SUFFIX: Final = "-finetuned"
+"""Suffix of the run of a size other than base, `<size>-finetuned`
+(`main_run`), released as `checkpoint-<size>-finetuned`."""
+
 HUB_RELEASE_PREFIX: Final = "foundation-hub-submission-"
 """Tag prefix of each hub round's release of the checkpoint its
 foundation submission loads, `foundation-hub-submission-<reference
@@ -249,7 +253,7 @@ def main_run(path: Path | str = FINETUNED_CONFIG) -> str:
 
     `run` in `path`, the workflow's run name (the paper's `live_run`),
     or, with a size set other than base (`backends.chronos3.size_setting`,
-    as CI sets `tiny`), the run of that size, named by it.
+    as CI sets `tiny`), the run of that size, `<size>-finetuned`.
 
     Raises
     ------
@@ -258,7 +262,7 @@ def main_run(path: Path | str = FINETUNED_CONFIG) -> str:
     """
     size = backend3.size_setting()
     if size != backend3.SIZE:
-        return size
+        return f"{size}{SIZE_RUN_SUFFIX}"
     run = str(tomllib.loads(Path(path).read_text()).get("run", ""))
     if not run:
         raise ValueError(f"No main fine-tuning run (`run`) in {path}.")
@@ -3518,8 +3522,8 @@ def compared_checkpoints(
     """Return the fine-tuned models the paper compares, by their release.
 
     Each model's name in `path` and the release of the run it loads
-    (`resolve_checkpoint`), such as `checkpoint-mini` for the mini size
-    beside the main model.
+    (`resolve_checkpoint`), such as `checkpoint-mini-finetuned` for the
+    mini size beside the main model.
 
     Parameters
     ----------

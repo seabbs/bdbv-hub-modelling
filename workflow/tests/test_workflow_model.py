@@ -61,7 +61,7 @@ def test_the_model_option_names_the_size_and_its_settings():
 def test_every_run_passes_its_size_to_the_trainer():
     _, found = _found()
     assert "--size base" in runs.trainer_options(found["finetuned"])
-    assert "--size tiny" in runs.trainer_options(found["tiny"])
+    assert "--size tiny" in runs.trainer_options(found["tiny-finetuned"])
     for run in found.values():
         opts = runs.trainer_options(run)
         assert "--context-upsampling" not in opts

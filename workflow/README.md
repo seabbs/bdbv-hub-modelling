@@ -162,7 +162,7 @@ The detached-job helpers in `tools/` use the same switch.
 
 ### Hardware
 
-The main model, Chronos-3 base (`runs.finetuned`), fine-tunes on an A40 (48 GB) of the LSHTM cluster, as do `nobiases` and the SI's smaller sizes (`runs.tiny`, `runs.mini`).
+The main model, Chronos-3 base (`runs.finetuned`), fine-tunes on an A40 (48 GB) of the LSHTM cluster, as do `nobiases` and the SI's smaller sizes (`runs.tiny-finetuned`, `runs.mini-finetuned`).
 Base does not fit an 8 GB card at the recipe's batch, so a machine with one, such as archie's RTX 2070, sets `MODEL_SIZE=mini` in `config/local.env` and every run there fine-tunes mini, for development and tests.
 Each machine trains its share of `train_runs` with `RUNS`: the end of [`config/local.env.example`](../config/local.env.example) holds the recommended settings for each card.
 The weekly hub forecast runs on either.

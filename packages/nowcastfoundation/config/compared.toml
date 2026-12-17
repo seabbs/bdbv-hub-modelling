@@ -2,5 +2,5 @@
 # from its run's release (`nowcastfoundation.forecaster.compared_checkpoints`):
 # the smaller sizes, each trained with the main run's recipe
 # (workflow/config.yaml `runs`).
-foundation_mini = "checkpoint-mini"
-foundation_tiny = "checkpoint-tiny"
+foundation_mini = "checkpoint-mini-finetuned"
+foundation_tiny = "checkpoint-tiny-finetuned"
