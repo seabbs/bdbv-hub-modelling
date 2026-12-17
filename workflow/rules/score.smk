@@ -147,10 +147,10 @@ rule score_germany:
         shards=germany_shards,
     output:
         f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
-    benchmark:
-        f"{CACHE}/benchmarks/score_germany/{{label}}.tsv"
     log:
         f"{CACHE}/log/{GERMANY_UNIT}-{{label}}.log",
+    benchmark:
+        f"{CACHE}/benchmarks/score_germany/{{label}}.tsv"
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
     conda:
         TOOLS_ENV
@@ -238,10 +238,10 @@ rule score_run_germany:
         shards=germany_shards,
     output:
         f"{RUN}/scores/{GERMANY_UNIT}/n{{n}}.done",
-    benchmark:
-        f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv"
     log:
         f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}.log",
+    benchmark:
+        f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv"
     priority: newest_first(CHECKPOINT_PRIORITY)
     conda:
         TOOLS_ENV
