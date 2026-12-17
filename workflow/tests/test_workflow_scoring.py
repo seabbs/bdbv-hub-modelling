@@ -454,8 +454,6 @@ def test_every_german_unit_reruns_when_its_code_key_moves(
 def test_a_key_is_first_for_its_own_name_alone(tmp_path):
     # `reference-tiny`'s key is no earlier key of `reference`: base's
     # reference, keyed after it, is dated from the epoch and never reruns.
-    import os
-
     scoring.key_file(tmp_path, "reference-tiny", "abc")
     path = scoring.key_file(tmp_path, "reference", "abc")
-    assert os.stat(path).st_mtime == 0
+    assert Path(path).stat().st_mtime == 0

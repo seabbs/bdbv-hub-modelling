@@ -117,7 +117,11 @@ def key_file(folder: Path | str, name: str, key: str) -> str:
     if path.is_file():
         return str(path)
     folder.mkdir(parents=True, exist_ok=True)
-    first = not any(folder.glob(f"{name}-*.key"))
+    # Its own name's keys alone: a key holds no `-`, so `reference-tiny`'s
+    # are not `reference`'s.
+    first = not any(
+        "-" not in p.stem[len(name) + 1 :] for p in folder.glob(f"{name}-*.key")
+    )
     fd, name_ = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.")
     os.close(fd)
     tmp = Path(name_)
