@@ -293,3 +293,29 @@ def test_a_large_block_runs_the_efficient_kernel_on_cuda():
             model(**inputs)
     finally:
         GroupSelfAttention.forward = forward
+
+
+def test_the_group_mask_is_built_on_its_inputs_device_alone():
+    # A tensor made on the host and copied to the GPU in each layer's mask
+    # waits for the GPU's queued work, every layer of every step.
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    mixed = []
+
+    class Devices(TorchDispatchMode):
+        def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+            found = {
+                a.device.type
+                for a in (*args, *(kwargs or {}).values())
+                if isinstance(a, torch.Tensor)
+            }
+            if len(found) > 1:
+                mixed.append(str(func))
+            return func(*args, **(kwargs or {}))
+
+    group = torch.ones(4, 4, dtype=torch.bool, device="meta")
+    attention_mask = torch.ones(4, 6, device="meta")
+    with Devices():
+        out = ga.group_mask(group, attention_mask, torch.bfloat16)
+    assert out.device.type == "meta"
+    assert mixed == []
