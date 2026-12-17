@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from conftest import stub_head
 from nowcastgermany.data import ALL_AGES, GERMANY
 
 NOWCAST = "2021-11-22"
@@ -266,14 +265,13 @@ def _monotone(table, key):
 
 
 @pytest.fixture(scope="module")
-def own_quantiles(many):
+def own_quantiles(many, module_zero_head):
     # The model's own quantiles, 7-day and daily, with a fake Chronos-3.
     from bdbvhub.models import get_model
     from nowcastfoundation import forecaster
 
     mp = pytest.MonkeyPatch()
     mp.setattr(forecaster, "native_sampler", _fake_native)
-    stub_head(mp)
     try:
         model = get_model("foundation_zeroshot_baselinenowcast")
         weekly = model.quantiles(many, LEVELS)

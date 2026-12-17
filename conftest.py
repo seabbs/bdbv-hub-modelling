@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -316,6 +317,16 @@ def stub_head(monkeypatch: pytest.MonkeyPatch) -> list:
 def zero_head(monkeypatch: pytest.MonkeyPatch) -> list:
     """Put the aggregation head at zero for one test (`stub_head`)."""
     return stub_head(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def module_zero_head() -> Iterator[list]:
+    """Put the aggregation head at zero for a module (`stub_head`)."""
+    patch = pytest.MonkeyPatch()
+    try:
+        yield stub_head(patch)
+    finally:
+        patch.undo()
 
 
 @pytest.fixture(scope="session")
