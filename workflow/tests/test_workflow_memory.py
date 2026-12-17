@@ -80,5 +80,5 @@ def test_without_a_known_node_memory_the_growth_is_not_capped(monkeypatch):
 )
 def test_on_a_cluster_a_german_shard_starts_above_its_measured_peak(rule):
     # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run)
-    # and was killed at its 7.7 GB request.
+    # and another ended near its 7.7 GB request.
     assert memory.cluster_mb(rule) >= 16_384
