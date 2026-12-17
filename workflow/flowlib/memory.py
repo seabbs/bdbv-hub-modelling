@@ -59,6 +59,7 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
+    "validation_scores": 13_100,
     "ebola_reference": 6_500,
     "ebola_reference_skill": 13_100,
 }
@@ -71,7 +72,9 @@ the margin holds both. The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
 peaked near 6 GB each. The Ebola reference unit ran in 8 GB, its peak
 taken as 6.5 GB so it asks for those 8 GB; its skill table was killed in
-8 GB, so it asks for twice that, as a retry would."""
+8 GB, so it asks for twice that, as a retry would. The validation score
+table was killed in 2 GB on Unicorn; its 16 GB request is an estimate,
+not a measured peak."""
 
 PEAK_CUT_WORKERS = 3
 """The cutting workers beside the trainer when it was measured."""
