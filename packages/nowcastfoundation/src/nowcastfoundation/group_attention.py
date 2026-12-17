@@ -117,7 +117,9 @@ def group_mask(
     keep = observed & group[None, None]
     # Contiguous keys, as upstream's own mask: SDPA's memory-efficient
     # kernel needs them, and otherwise runs the math kernel's full scores.
-    out = torch.where(keep, value, torch.full((), low, dtype=dtype))
+    # `low` is a number, not a host tensor, whose copy to the GPU would
+    # wait for its queued work.
+    out = torch.where(keep, value, low)
     return out.contiguous()
 
 
