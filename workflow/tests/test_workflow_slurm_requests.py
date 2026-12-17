@@ -84,6 +84,22 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
+def test_the_validation_score_table_asks_for_more_than_it_was_killed_at():
+    # On Unicorn validation_scores was killed at the 2 GB default, and at
+    # 2 GB again on each retry.
+    assert memory.cluster_mb("validation_scores") == 16_384
+    (block,) = re.findall(
+        r"\nrule validation_scores:\n(.*?)\n    shell:",
+        (RULES / "evaluate.smk").read_text(),
+        flags=re.S,
+    )
+    # Sized by from_benchmark, which doubles the request at each retry.
+    assert "mem_mb=memory.from_benchmark(" in block
+    assert 'cluster=cluster_rule("validation_scores")' in block
+    mem = memory.from_benchmark("none.tsv", 2_048, cluster="validation_scores")
+    assert [mem({}, attempt=k) for k in (1, 2, 3)] == [16_384, 32_768, 65_536]
+
+
 def test_the_profile_leaves_memory_to_the_measured_table():
     # One place for the numbers: the profile would override them.
     sized = _set("set-resources")
@@ -208,7 +224,11 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         memory.cluster_mb("train_run", threads["train_run"])
     }
     assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
-    for rule in ("ebola_reference", "ebola_reference_skill"):
+    for rule in (
+        "ebola_reference",
+        "ebola_reference_skill",
+        "validation_scores",
+    ):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
