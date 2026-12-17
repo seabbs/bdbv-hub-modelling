@@ -95,7 +95,7 @@ def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     # (`sim_slots`); a grouped job's shards take their turn on its GPU
     # (`gpu_turn`).
     cpu = {"SLURM_SCORING": "cpu"}
-    sims = {"sim_slots": "128"}
+    sims = {"sim_slots": "24"}
     assert _caps(cpu) == {
         "cluster_cores": "128",
         "gpu": "2",

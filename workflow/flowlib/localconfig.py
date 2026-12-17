@@ -84,8 +84,8 @@ DEFAULTS = (
     # scoring shard a GPU job of its own; or cpu, the CPU nodes while a
     # run trains, 4 shards a job (empty: gpu).
     ("SLURM_SCORING", ""),
-    # The simulation jobs of 16 batches a Slurm run holds at once
-    # (flowlib.compute.slurm_sim_jobs; empty: 8).
+    # The simulation jobs, one batch each, a Slurm run holds at once
+    # (flowlib.compute.slurm_sim_jobs; empty: 24).
     ("SLURM_SIM_JOBS", ""),
     # Where the dashboard (workflow/scripts/dashboard.py) listens: its
     # host (an address of this machine; 127.0.0.1 keeps it local) and
