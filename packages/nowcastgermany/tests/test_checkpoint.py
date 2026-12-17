@@ -1227,3 +1227,35 @@ def test_a_shard_cleans_dropped_models_from_its_own_dates_alone(
     # Its own date is cleaned; the other shard's is left to that shard.
     assert pd.read_csv(root / f"{dates[0]}.csv.gz").empty
     assert set(pd.read_csv(root / f"{dates[1]}.csv.gz")["model"]) == {"dropped"}
+
+
+def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
+    tmp_path, monkeypatch
+):
+    # `reference-<size>` is zero-shot at a smaller size: the reference's
+    # models, its rows zero-shot's, forecast at that size; `reference`
+    # leaves the size to the environment.
+    config = tmp_path / "germany.toml"
+    config.write_text(
+        '[nowcast]\nmodels = ["randomwalknowcast", "foundation_zeroshot",'
+        ' "foundation"]\n'
+    )
+    assert ck.reference_label("base") == "reference"
+    assert ck.reference_label("tiny") == "reference-tiny"
+    assert ck.is_reference("reference-tiny")
+    assert not ck.is_reference("reference-nope")
+    assert not ck.is_reference("abc123")
+    assert ck.label_models("reference-tiny", config) == ck.label_models(
+        "reference", config
+    )
+    rows = pd.DataFrame({"model": ["foundation_zeroshot"]})
+    assert ck.tag(rows, "reference-tiny")["checkpoint"].tolist() == [
+        "zero-shot"
+    ]
+    monkeypatch.delenv("CHRONOS_SIZE", raising=False)
+    ck._pin("reference-tiny")
+    assert os.environ["CHRONOS_SIZE"] == "tiny"
+    assert os.environ["BDBV_CHRONOS_FT"] == ck.REFERENCE_PIN
+    monkeypatch.delenv("CHRONOS_SIZE", raising=False)
+    ck._pin("reference")
+    assert "CHRONOS_SIZE" not in os.environ
