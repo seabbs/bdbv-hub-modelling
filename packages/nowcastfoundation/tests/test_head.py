@@ -82,3 +82,32 @@ def b3_input(group):
     from nowcastfoundation.backends.runtime import _chronos_input
 
     return _chronos_input(group)
+
+
+def test_windows_over_the_head_s_tokens_split_and_give_the_same_totals(
+    monkeypatch,
+):
+    # The head runs every row of a pass over every window: its tokens are
+    # rows x windows x (queries + output patches), so the windows of a
+    # pass over `HEAD_TOKENS` go to the model a share at a time.
+    pipeline = _pipeline()
+    windows = _windows()
+    whole = b3.window_quantiles(pipeline, _groups(), HORIZON, windows, LEVELS)
+    calls: list[int] = []
+    pipeline.model.register_forward_hook(
+        lambda _m, _a, kw, _o: calls.append(kw["aggregation_mask"].shape[1]),
+        with_kwargs=True,
+    )
+    rows = sum(len(g["target"]) for g in _groups())
+    per_window = rows * (3 + -(-HORIZON // 16))
+    monkeypatch.setattr(b3, "HEAD_TOKENS", per_window)
+    split = b3.window_quantiles(pipeline, _groups(), HORIZON, windows, LEVELS)
+    assert calls == [1, 1, 1]
+    for a, b in zip(whole, split, strict=True):
+        torch.testing.assert_close(a, b, rtol=1e-5, atol=1e-5)
+
+
+def test_head_windows_per_call_fit_the_tokens():
+    # The German ragged block: 4,998 rows, 57 windows, 5 output patches.
+    assert b3.head_windows_per_call(4998, 5, 2**19) == 13
+    assert b3.head_windows_per_call(10**6, 5, 2**19) == 1

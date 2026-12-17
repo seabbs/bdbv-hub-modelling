@@ -3,13 +3,14 @@
 
 `_predict` gives groups of series (`nowcastfoundation.backends.Series`)
 to the pipeline in forward passes of up to `chronos_batch()` rows
-(`_passes`), a group over it alone in its pass, with each row's place
-and parent (`series_bias.batch_rows`).
+(`_passes`), a group over it or over `PASS_ROWS` alone in its pass, with
+each row's place and parent (`series_bias.batch_rows`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 from collections.abc import Callable, Sequence
 from typing import Any, Final
@@ -29,12 +30,15 @@ __all__ = [
     "chronos_batch",
     "device_memory",
     "device_provenance",
+    "free_cuda_cache",
     "grad_scaler",
     "inference_precision",
     "torch_device",
     "training_autocast",
     "training_precision",
 ]
+
+log = logging.getLogger(__name__)
 
 
 def torch_device(device: str | None = None) -> str:
@@ -311,7 +315,9 @@ def _passes(groups: Sequence[Series], rows: int) -> list[list[int]]:
     """Return the groups of each forward pass, by index.
 
     Groups of one schema share passes of at most `rows` rows, in order;
-    a group over it is a pass of its own.
+    a group over it, or over `PASS_ROWS` whatever `rows` is, is a pass of
+    its own. A pass's group mask and activations grow with its rows, so
+    two large blocks, such as two dates' German blocks, never share one.
     """
     by: dict[tuple[Any, ...], list[int]] = {}
     for i, g in enumerate(groups):
@@ -320,15 +326,29 @@ def _passes(groups: Sequence[Series], rows: int) -> list[list[int]]:
     for idx in by.values():
         chunk: list[int] = []
         used = 0
+        large = False
         for i in idx:
             n = _n_rows(groups[i])
-            if chunk and used + n > rows:
+            if chunk and (used + n > rows or large or n > PASS_ROWS):
                 out.append(chunk)
                 chunk, used = [], 0
             chunk.append(i)
             used += n
+            large = n > PASS_ROWS
         out.append(chunk)
     return out
+
+
+def free_cuda_cache() -> None:
+    """Return the CUDA memory PyTorch caches but no tensor uses to the card.
+
+    Off CUDA it does nothing. Called with no error in hand, so no
+    traceback still holds a failed pass's tensors.
+    """
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def device_memory() -> tuple[int, int] | None:
@@ -376,6 +396,28 @@ def check_mask(groups: Sequence[Series], horizon: int, device: str) -> None:
         )
 
 
+def _log_pass(
+    k: int, n: int, part: Sequence[Series], horizon: int, dtype: Any
+) -> None:
+    """Log a pass's groups, rows, tokens a row and the model's dtype.
+
+    At info for a pass over `PASS_ROWS` rows, whose memory is a large
+    block's, else at debug.
+    """
+    rows = sum(_n_rows(g) for g in part)
+    tokens = max(group_tokens(g, horizon) for g in part)
+    log.log(
+        logging.INFO if rows > PASS_ROWS else logging.DEBUG,
+        "pass %d of %d: %d groups, %d rows, %d tokens, %s",
+        k,
+        n,
+        len(part),
+        rows,
+        tokens,
+        dtype,
+    )
+
+
 def _predict(
     pipeline: Any,
     groups: Sequence[Series],
@@ -387,15 +429,19 @@ def _predict(
 
     Groups of one schema share forward passes of up to `chronos_batch()`
     rows (`_passes`), each pass one of the pipeline's batches; a pass of
-    several groups that runs out of memory is split between them. With
-    the group attention over places each pass carries its groups' rows'
-    places and parents, kept apart (`series_bias.batch_rows`).
+    several groups that runs out of memory is split between them, the
+    CUDA cache freed first. With the group attention over places each
+    pass carries its groups' rows' places and parents, kept apart
+    (`series_bias.batch_rows`). Each pass is logged (`_log_pass`), and
+    the CUDA cache is freed once every pass is done, so the next task or
+    model starts from an empty cache.
     """
     import torch
 
     model = getattr(pipeline, "model", None)
     # Each row's place, for the pair biases and the place scaling.
     bias = model is not None and series_bias.needs_rows(model)
+    dtype = getattr(model, "dtype", None)
     device = torch_device()
     out: list[Any] = [None] * len(groups)
 
@@ -406,6 +452,7 @@ def _predict(
             if bias
             else None
         )
+        failed = False
         try:
             with (
                 series_bias.assigned(model, rows)
@@ -420,9 +467,19 @@ def _predict(
                 )
         except torch.OutOfMemoryError:
             if len(chunk) == 1:
+                log.error(
+                    "out of memory in a pass of 1 group, %d rows, %d "
+                    "tokens, %s",
+                    _n_rows(part[0]),
+                    group_tokens(part[0], horizon),
+                    dtype,
+                )
                 raise
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            failed = True
+        if failed:
+            # Out of the `except`, the error and the tensors its
+            # traceback held are gone, so the cache can free them.
+            free_cuda_cache()
             half = len(chunk) // 2
             run(chunk[:half])
             run(chunk[half:])
@@ -432,8 +489,11 @@ def _predict(
 
     chunks = _passes(groups, chronos_batch())
     for k, chunk in enumerate(chunks, start=1):
-        check_mask([groups[i] for i in chunk], horizon, device)
+        part = [groups[i] for i in chunk]
+        _log_pass(k, len(chunks), part, horizon, dtype)
+        check_mask(part, horizon, device)
         run(chunk)
         if report is not None:
             report(k, len(chunks))
+    free_cuda_cache()
     return out

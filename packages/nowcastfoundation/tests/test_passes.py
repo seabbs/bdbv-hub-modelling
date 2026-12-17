@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -82,3 +83,90 @@ def test_a_pass_out_of_memory_is_split(monkeypatch):
     assert len(got) == 4
     assert all(g is not None for g in got)
     assert pipe.passes == [1, 1, 1, 1]
+
+
+def test_a_group_over_the_pass_rows_never_shares_a_pass(monkeypatch):
+    # Whatever CHRONOS_BATCH says, a block over `PASS_ROWS` rows is a
+    # pass of its own: its group mask and activations are a whole pass's.
+    big = runtime.PASS_ROWS + 1
+    groups = [_group(big), _group(big), _group(10), _group(10)]
+    assert runtime._passes(groups, rows=10**6) == [[0], [1], [2, 3]]
+    monkeypatch.setenv("CHRONOS_BATCH", str(10**6))
+    seen: list[int] = []
+
+    class _Counting(_Pipeline):
+        def predict_quantiles(self, inputs, **kw):
+            seen.append(len(inputs))
+            return super().predict_quantiles(inputs, **kw)
+
+    monkeypatch.setenv("DEVICE", "cpu")
+    pipe = _Counting(most=10)
+    runtime._predict(pipe, groups, 3, np.asarray(pipe.quantiles))
+    assert seen == [1, 1, 2]
+
+
+def test_each_pass_logs_its_groups_rows_tokens_and_dtype(monkeypatch, caplog):
+    import logging
+
+    import torch
+
+    monkeypatch.setenv("DEVICE", "cpu")
+    monkeypatch.delenv("CHRONOS_BATCH", raising=False)
+    pipe = _Pipeline(most=10)
+    # A model of bf16 weights with no series bias.
+    pipe.model = SimpleNamespace(dtype=torch.bfloat16)
+    monkeypatch.setattr(runtime.series_bias, "needs_rows", lambda _m: False)
+    big = runtime.PASS_ROWS + 1
+    groups = [_group(2), _group(2), _group(big)]
+    with caplog.at_level(logging.DEBUG, logger=runtime.__name__):
+        runtime._predict(pipe, groups, 16, np.asarray(pipe.quantiles))
+    lines = [r for r in caplog.records if r.name == runtime.__name__]
+    assert [r.getMessage() for r in lines] == [
+        "pass 1 of 2: 2 groups, 4 rows, 6 tokens, torch.bfloat16",
+        f"pass 2 of 2: 1 groups, {big} rows, 6 tokens, torch.bfloat16",
+    ]
+    # A pass over the pass rows is logged at info, the rest at debug.
+    assert [r.levelno for r in lines] == [logging.DEBUG, logging.INFO]
+
+
+def _record_frees(monkeypatch) -> list[bool]:
+    """Stand in a CUDA cache whose frees record if an error is in hand."""
+    import sys
+
+    import torch
+
+    frees: list[bool] = []
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "empty_cache",
+        lambda: frees.append(sys.exc_info()[0] is None),
+    )
+    monkeypatch.setattr(runtime, "device_memory", lambda: None)
+    return frees
+
+
+def test_a_pass_out_of_memory_frees_the_cache_once_the_error_is_gone(
+    monkeypatch,
+):
+    # Inside the `except` the error's traceback still holds the failed
+    # pass's tensors, so the cache is freed after it, before the halves.
+    monkeypatch.setenv("DEVICE", "cpu")
+    monkeypatch.setenv("CHRONOS_BATCH", "1000")
+    frees = _record_frees(monkeypatch)
+    pipe = _Pipeline(most=1)
+    runtime._predict(
+        pipe, [_group(1) for _ in range(2)], 3, np.asarray(pipe.quantiles)
+    )
+    assert frees
+    assert all(frees)
+    assert pipe.passes == [1, 1]
+
+
+def test_the_cuda_cache_is_freed_after_each_call(monkeypatch):
+    # Each task's and model's passes leave the next an empty cache.
+    monkeypatch.setenv("DEVICE", "cpu")
+    frees = _record_frees(monkeypatch)
+    pipe = _Pipeline(most=10)
+    runtime._predict(pipe, [_group(1)], 3, np.asarray(pipe.quantiles))
+    assert frees == [True]

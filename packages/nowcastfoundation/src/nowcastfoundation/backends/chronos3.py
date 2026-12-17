@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Final
 
 __all__ = [
+    "HEAD_TOKENS",
     "MODELS",
     "REVISIONS",
     "SIZE",
@@ -35,6 +36,7 @@ __all__ = [
     "adapter_settings",
     "code_digest",
     "frame_features_on_cpu",
+    "head_windows_per_call",
     "load",
     "load_dtype",
     "size_setting",
@@ -179,6 +181,27 @@ class Weights:
         return f"chronos-3-{self.size}"
 
 
+HEAD_TOKENS: Final = 2**19
+"""Most aggregation-head tokens of one model call.
+
+The head runs every row of a pass, its lag rows too, over every window:
+rows x windows x (its queries and the output patches) tokens, each
+through a feed-forward layer of `d_ff` (4,096 in `base`). The German
+ragged block of 4,998 rows with its 57 windows and 5 output patches is
+2.28 million tokens, a 17.4 GiB activation in bf16; at this many tokens
+one is 4 GiB, about the encoder's over that block."""
+
+
+def head_windows_per_call(rows: int, patches: int, tokens: int) -> int:
+    """Return the windows a model call takes within `tokens` head tokens.
+
+    For a pass of `rows` rows and `patches` output patches; at least one.
+    """
+    from chronos.chronos3.aggregation import AGGREGATIONS
+
+    return max(1, tokens // (rows * (len(AGGREGATIONS) + patches)))
+
+
 def code_digest() -> str:
     """Return a digest of the code a forecast runs.
 
@@ -245,17 +268,37 @@ def _pipeline_class() -> Any:
             )
             masks = torch.as_tensor(self.windows, device=context.device)
             masks = masks.float().expand(len(context), -1, -1)
-            with self._compile_scope(len(context)):
-                output = self.model(
-                    context=context,
-                    group_ids=group_ids,
-                    future_covariates=future_covariates,
-                    num_output_patches=num_output_patches,
-                    aggregation_mask=masks,
+            # The head's tokens grow with rows x windows: the windows go
+            # to the model a share at a time (`HEAD_TOKENS`), each
+            # window's total its own, so the same as in one call.
+            per = head_windows_per_call(
+                len(context), num_output_patches, HEAD_TOKENS
+            )
+            if per < masks.shape[1]:
+                log.info(
+                    "aggregation head: %d rows, %d windows, %d a call",
+                    len(context),
+                    masks.shape[1],
+                    per,
                 )
-            # (rows, windows, aggregations, quantiles) to the
-            # (rows, quantiles, steps) of a forecast, a window a step.
-            totals = output.aggregate_preds[:, :, AGGREGATIONS.index("sum")]
+            parts = []
+            for at in range(0, masks.shape[1], per):
+                with self._compile_scope(len(context)):
+                    output = self.model(
+                        context=context,
+                        group_ids=group_ids,
+                        future_covariates=future_covariates,
+                        num_output_patches=num_output_patches,
+                        aggregation_mask=masks[:, at : at + per],
+                    )
+                # (rows, windows, aggregations, quantiles): the sums.
+                parts.append(
+                    output.aggregate_preds[:, :, AGGREGATIONS.index("sum")]
+                )
+                del output
+            # To the (rows, quantiles, steps) of a forecast, a window a
+            # step.
+            totals = torch.cat(parts, dim=1)
             return totals.transpose(1, 2).to(context)
 
         def predict_quantiles(
