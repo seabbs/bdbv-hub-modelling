@@ -76,7 +76,7 @@ rule germany_nowcasts_shard:
         ),
     params:
         env=nowcast_env,
-        cache=CACHE,
+        cache=lambda wc, output: Path(output[0]).parents[1],
         shards=GERMANY_SHARDS,
     shell:
         "env {params.env} SCORE_WORKERS={threads} "
