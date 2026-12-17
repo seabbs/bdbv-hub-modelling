@@ -435,3 +435,42 @@ def test_the_kept_shell_keeps_nothing_when_its_command_fails(tmp_path):
     )
     assert done.returncode != 0
     assert not list((root / claims.FOLDER).glob("kept/*"))
+
+
+def _killed(out: Path) -> str:
+    """A unit's shell whose scorer is killed (as by an OOM kill)."""
+    log = out.parent / "unit.log"
+    kill = "sh -c 'kill -9 $$'"
+    return f"mkdir -p {out.parent} && {kill} > {log} 2>&1 && touch {out}"
+
+
+def test_a_killed_scorer_fails_the_guarded_shell(tmp_path):
+    root = tmp_path / "root"
+    out = root / REL
+    out.parent.mkdir(parents=True)
+    shell = claims.guard(str(root), _killed(out), output=str(out))
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell], cwd=CLAIMS_PY.parents[2]
+    )
+    assert done.returncode == 128 + 9
+    # It drops its claim all the same.
+    assert not list((root / claims.FOLDER / "claims").glob("*.json"))
+
+
+def test_a_killed_scorer_fails_a_grouped_shard_with_its_code(tmp_path):
+    # The group job's shell: its turn on the GPU, the keep store, then
+    # the claim guard, around the unit.
+    root, inp, out = _shard(tmp_path)
+    out.unlink()
+    inner = claims.guard(str(root), _killed(out), output="{output}")
+    shell = f'( flock 9; {claims.kept(str(root), inner)} ) 9>"{tmp_path}/lock"'
+    shell = shell.format(input=str(inp), output=str(out))
+    env = {**os.environ, claims.RUN: "run-1"}
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell],
+        cwd=CLAIMS_PY.parents[2],
+        env=env,
+    )
+    assert done.returncode == 128 + 9
+    assert not out.exists()
+    assert not list((root / claims.FOLDER).glob("kept/*"))
