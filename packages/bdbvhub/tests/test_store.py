@@ -1069,9 +1069,11 @@ def test_a_live_run_forecasts_the_provinces_as_the_stored_fit(
     )
 
     def provinces(task: ForecastTask) -> pd.Series:
-        out = model.forecast(task)
+        # The daily draws, where the block size shows: the weeks past the
+        # context are the aggregation head's.
+        _, out = model.forecast_both(task)
         out = out.loc[out["location"].isin(task.locations)]
-        return out.set_index(["location", "target_end_date", "sample"])["value"]
+        return out.set_index(["location", "date", "sample"])["value"]
 
     want = provinces(stored)
     for task in live:

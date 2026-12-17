@@ -47,6 +47,8 @@ from nowcastutils.hierarchy import is_zone, province_of
 
 # The samplers here stand in for Chronos-3; so does the aggregation head.
 pytestmark = pytest.mark.usefixtures("zero_head")
+_CHRONOS = foundation._chronos
+"""The model loader, as `zero_head` replaces it."""
 
 FINETUNED_MODELS = ("foundation",)
 MODELS = (
@@ -264,17 +266,18 @@ def test_draws_are_kept_as_drawn_at_zero_or_above(
         }
         values = out["value"].to_numpy()
         assert (values >= 0).all()
-    # A draw of 3.5 stays 3.5 where it is read, a draw below what is
-    # reported stays below it.
-    out = dataclasses.replace(get_model(name), sample=_constant(3.5)).forecast(
-        task
-    )
+    # The draws set the weekly totals of the weekly source; the daily
+    # source's weeks past the context are the aggregation head's. A draw
+    # of 3.5 stays 3.5 where it is read, a draw below what is reported
+    # stays below it.
+    weekly = _model(name, "weekly")
+    out = dataclasses.replace(weekly, sample=_constant(3.5)).forecast(task)
     assert (out["value"] % 1 != 0).any()
-    low = dataclasses.replace(get_model(name), sample=_constant(0.0))
+    low = dataclasses.replace(weekly, sample=_constant(0.0))
     out = low.forecast(task)
     assert (out["value"].to_numpy() < _reported(task, out)).any()
     # Draws above the reported counts raise the forecast past them.
-    high = dataclasses.replace(get_model(name), sample=_constant(1e4))
+    high = dataclasses.replace(weekly, sample=_constant(1e4))
     out = high.forecast(task)
     assert (out["value"].to_numpy() > _reported(task, out)).any()
 
@@ -306,17 +309,15 @@ def test_one_block_holds_every_target(source: str, task: ForecastTask) -> None:
         groups, horizon = store[0]
         assert len(groups) == 1
         seen[layout] = (groups[0], horizon)
-    # The targets are the hub-target series and, for the daily source,
-    # each place's 7-day rolling sums, in both layouts; the complete block
-    # has no lag series.
-    rows = 2 if source == "daily" else 1
+    # The targets are one count series a place, in both layouts; the
+    # complete block has no lag series.
     complete, _ = seen["complete"]
-    assert complete["target"].shape[0] == rows * n_places
+    assert complete["target"].shape[0] == n_places
     assert "future_covariates" not in complete
     ragged, horizon = seen["ragged"]
     # The lag series are covariates of every place, those with no cases
     # too, as the fine-tuned model has.
-    assert ragged["target"].shape[0] == rows * n_places
+    assert ragged["target"].shape[0] == n_places
     future = ragged["future_covariates"]
     assert ragged["past_covariates"].keys() == future.keys()
     lagged = {name.rsplit("_lag_", 1)[0] for name in future}
@@ -703,13 +704,14 @@ def test_adapter_of_another_sha256_fails_and_caches_nothing(
 
 
 def test_missing_adapter_is_stored_as_failed(
-    task: ForecastTask, fake_checkpoint
+    task: ForecastTask, fake_checkpoint, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from bdbvhub.store import store
 
     # The latest release lists its checksums but the adapter cannot be
     # downloaded. As a missing Chronos-3: a failed fit, not a fit with no
-    # forecast.
+    # forecast. The model is loaded as a run loads it, the adapter first.
+    monkeypatch.setattr(foundation, "_chronos", _CHRONOS)
     stored = store.fit("foundation", task, {}, "c")
     assert stored.meta["status"] == "failed"
     assert "checkpoint-finetuned" in stored.meta["error"]
@@ -1303,7 +1305,7 @@ def test_a_release_is_the_active_and_province_blocks_with_no_limit(
         assert len(groups) == 1
         assert set(groups[0]["places"]) == places
         # A numeric limit cuts the one block into training's views.
-        per = 2 + one.lag_count(task) * (name == "foundation_zeroshot")
+        per = 1 + one.lag_count(task) * (name == "foundation_zeroshot")
         store.clear()
         over = dataclasses.replace(one, block_limit=per * (len(places) - 1))
         over.forecast(task)
@@ -1315,7 +1317,7 @@ def test_a_release_is_the_active_and_province_blocks_with_no_limit(
 
 def _cut(model: FoundationModel, task: ForecastTask, places: int):
     """`model` with a block limit of `places` places of `task`."""
-    per = 2 + model.lag_count(task)
+    per = 1 + model.lag_count(task) * (model.layout == "ragged")
     return dataclasses.replace(model, block_limit=places * per)
 
 

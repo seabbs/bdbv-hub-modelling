@@ -59,9 +59,23 @@ def task(
     )[0]
 
 
+def _head(_pipeline, groups, _horizon, windows, levels):
+    """The aggregation head's window totals, 1,000 times the level."""
+    return [
+        np.broadcast_to(
+            1000 * np.asarray(levels, dtype=float),
+            (np.atleast_2d(g["target"]).shape[0], len(windows), len(levels)),
+        ).copy()
+        for g in groups
+    ]
+
+
 @pytest.fixture
 def fake_chronos(monkeypatch: pytest.MonkeyPatch) -> None:
+    from nowcastfoundation.backends import chronos3
+
     monkeypatch.setattr(foundation, "_chronos", lambda *_: _FakePipeline())
+    monkeypatch.setattr(chronos3, "window_quantiles", _head)
 
 
 @needs_torch
@@ -83,8 +97,8 @@ def test_native_quantiles_are_interpolated_to_the_levels(
 ) -> None:
     model = get_model("foundation_zeroshot")
     out = forecast_quantiles(model, task, LEVELS, seed=1)
-    # Steps after the reported counts: no floor lifts them, so each is
-    # the native quantile read at the level (0.025 between 0.01 and 0.05).
+    # Weeks after the reported counts: no floor lifts them, so each is
+    # the aggregation head's total at the level.
     last = out.loc[out["target_end_date"] == out["target_end_date"].max()]
     at = last.groupby("quantile")["value"].min()
     assert at[0.025] == 25.0
@@ -109,8 +123,8 @@ def test_sums_use_the_same_draws_for_every_model(
 def test_daily_sums_are_native_quantiles_whatever_the_seed(
     task: ForecastTask,
 ) -> None:
-    # The daily 7-day sums are read from the rolling rows' own quantiles,
-    # so no draws are made and the seed changes nothing.
+    # The 7-day sums past the context are the aggregation head's own
+    # quantiles, so no draws are made and the seed changes nothing.
     model = get_model("foundation_zeroshot")
     one = forecast_quantiles(model, task, LEVELS, n_draws=200, seed=4)
     other = forecast_quantiles(model, task, LEVELS, n_draws=200, seed=5)

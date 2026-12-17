@@ -334,6 +334,7 @@ def test_a_quantile_model_s_german_scores_do_not_depend_on_the_seed(
     triangle: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation.backends import chronos3
 
     class Pipeline:
         quantiles = (0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99)
@@ -352,6 +353,7 @@ def test_a_quantile_model_s_german_scores_do_not_depend_on_the_seed(
             ], None
 
     monkeypatch.setattr(foundation, "_chronos", lambda *_: Pipeline())
+    monkeypatch.setattr(chronos3, "window_quantiles", _level_totals)
     runs = [
         germany_forecasts(
             ["foundation_zeroshot"],
@@ -364,6 +366,29 @@ def test_a_quantile_model_s_german_scores_do_not_depend_on_the_seed(
     ]
     assert not runs[0].empty
     pd.testing.assert_frame_equal(*runs)
+
+
+def _level_totals(_pipeline, groups, _horizon, windows, levels):
+    """The aggregation head's window totals, 1,000 times the level."""
+    return [
+        np.broadcast_to(
+            1000 * np.asarray(levels, dtype=float),
+            (np.atleast_2d(g["target"]).shape[0], len(windows), len(levels)),
+        ).copy()
+        for g in groups
+    ]
+
+
+def _extrapolated_totals(_pipeline, groups, horizon, windows, levels):
+    """The aggregation head's window totals of `_Extrapolate`'s steps."""
+    out = []
+    for g in groups:
+        t = np.atleast_2d(g["target"]).astype(np.float64)
+        step = np.arange(1, horizon + 1)
+        path = t[:, -1:] + step * (t[:, -1:] - t[:, -2:-1])  # [R, H]
+        totals = path @ np.asarray(windows, dtype=float).T  # [R, W]
+        out.append(np.repeat(totals[:, :, None], len(levels), axis=2))
+    return out
 
 
 class _Extrapolate:
@@ -396,10 +421,12 @@ def test_each_scored_row_is_the_sum_of_its_own_seven_days(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from nowcastfoundation import forecaster as foundation
+    from nowcastfoundation.backends import chronos3
 
     # Counts rise by a known step a day and are reported in full three
-    # days on, so the last three days are forecast and a sum one day out
-    # of place is off by seven steps. The weeks cross ISO 2020's week 53.
+    # days on, so the last three days are forecast, each 7-day sum past
+    # them by the aggregation head, and a sum one day out of place is off
+    # by seven steps. The weeks cross ISO 2020's week 53.
     # Long enough for the lag rule to read complete steps (`lag_count`).
     first, last = pd.Timestamp("2020-06-01"), pd.Timestamp("2021-01-20")
     days = pd.date_range(first, last)
@@ -425,6 +452,7 @@ def test_each_scored_row_is_the_sum_of_its_own_seven_days(
         for (loc, age), counts in places.items()
     ).reset_index(drop=True)
     monkeypatch.setattr(foundation, "_chronos", lambda *_: _Extrapolate())
+    monkeypatch.setattr(chronos3, "window_quantiles", _extrapolated_totals)
     # Germany is daily only: every model forecasts every target day.
     drawn = germany_forecasts(
         ["foundation_zeroshot"],

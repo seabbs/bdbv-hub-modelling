@@ -17,9 +17,13 @@ from nowcasteval.backtest import BacktestConfig
 from nowcastfoundation import forecaster as foundation
 from nowcastutils.base import ForecastTask
 
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("torch") is None, reason="needs torch"
-)
+pytestmark = [
+    pytest.mark.skipif(
+        importlib.util.find_spec("torch") is None, reason="needs torch"
+    ),
+    # The aggregation head stands in for Chronos-3 too.
+    pytest.mark.usefixtures("zero_head"),
+]
 
 
 class _Pipeline:

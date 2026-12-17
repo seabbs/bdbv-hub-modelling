@@ -207,7 +207,7 @@ def _sums_to_cut_off(model, task, labels, draws):
 
 def test_the_7_day_sums_to_the_cut_off_are_the_walk_nowcast(many):
     # The 7-day sums to the cut-off are randomwalknowcast's 7-day nowcast
-    # draws, and Chronos-3's context of them is their median.
+    # draws, and Chronos-3's context holds one count series a place.
     from bdbvhub.models import get_model
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -220,13 +220,7 @@ def test_the_7_day_sums_to_the_cut_off_are_the_walk_nowcast(many):
     _sums_to_cut_off(model, many, days, draws)
     assert days[-1] == str(many.cutoff)[:10]
     target = np.atleast_2d(store[-1]["target"])
-    n = 1 + len(many.locations)
-    for j in range(len(many.locations)):
-        median = np.median(draws[:, j, -1])
-        assert target[n + 1 + j, -1] == pytest.approx(median, rel=1e-5)
-        assert target[n + 1 + j, -8] == pytest.approx(
-            np.median(draws[:, j, -8]), rel=1e-5
-        )
+    assert target.shape[0] == 1 + len(many.locations)
 
 
 def test_hub_week_targets_take_the_walk_weekly_nowcast():
