@@ -396,6 +396,15 @@ def precision_settings(precision: str) -> dict[str, Any]:
     return {"training_precision": f"{precision} autocast{scaler}, fp32 weights"}
 
 
+def source_settings(sources: tuple[str, ...]) -> dict[str, Any]:
+    """Return the sources' entry of a checkpoint's settings.
+
+    Every run names its sources, so the settings hash and the model
+    card's expected input (`modelcard`) follow them.
+    """
+    return {"sources": list(sources)}
+
+
 def quiet_settings(min_cases: int | None) -> dict[str, Any]:
     """Return the quiet cut-off rule's entry of a checkpoint's settings."""
     if min_cases is None:
@@ -3309,11 +3318,7 @@ def _main(root: Path | None = None) -> None:
             else {}
         ),
         "lr_decay": f"linear to zero over {args.outbreaks} outbreaks",
-        **(
-            {"sources": list(ft.SOURCES)}
-            if ft.SOURCES != ("weekly", "daily")
-            else {}
-        ),
+        **source_settings(ft.SOURCES),
         "batch_size": args.batch_size,
         "context": ft.CONTEXT,
         **horizon_settings(ft.LOSS_HORIZON_DAYS),

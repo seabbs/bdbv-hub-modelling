@@ -44,3 +44,12 @@ def test_layouts_are_drawn_at_their_shares(monkeypatch):
         assert picks.count(source) / len(picks) == pytest.approx(
             share / total, abs=0.01
         )
+
+
+@pytest.mark.parametrize(
+    "sources", [("daily", "weekly", "3day"), ("weekly", "daily"), ("3day",)]
+)
+def test_settings_record_every_runs_sources(sources):
+    # Each run's settings name its sources, whichever they are, so the
+    # settings hash and the model card's expected input follow them.
+    assert fs.source_settings(sources) == {"sources": list(sources)}
