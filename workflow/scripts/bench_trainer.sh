@@ -31,7 +31,7 @@
 # SIZE is the Chronos-3 size trained (default base).
 #
 # The `cpu<N>` options train on N of the job's cores (taskset), torch's
-# threads as many, and profile 10 steps; `cpu<N>prefetch` builds each
+# threads as many, and profile CPU_PROFILE steps (default 10, 0 none); `cpu<N>prefetch` builds each
 # step's batch while the step before it runs (TRAIN_PREFETCH). None cuts
 # the next chunk while it trains (--outbreaks 100), so their steps run
 # beside no cutting. Ask sbatch for the most cores any option takes
@@ -83,11 +83,12 @@ option() {
     kernels) echo "TRAIN_PROFILE_STEPS=5 --" ;;
     cpu*prefetch)
       local n=${1#cpu}
-      echo "CORES=${n%prefetch} TRAIN_PROFILE_STEPS=10 TRAIN_PREFETCH=1" \
+      echo "CORES=${n%prefetch} TRAIN_PROFILE_STEPS=${CPU_PROFILE:-10} TRAIN_PREFETCH=1" \
         "-- --outbreaks 100"
       ;;
     cpu*)
-      echo "CORES=${1#cpu} TRAIN_PROFILE_STEPS=10 -- --outbreaks 100"
+      echo "CORES=${1#cpu} TRAIN_PROFILE_STEPS=${CPU_PROFILE:-10}" \
+        "-- --outbreaks 100"
       ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
