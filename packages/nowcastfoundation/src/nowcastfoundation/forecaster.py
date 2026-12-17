@@ -2348,7 +2348,11 @@ def _write_nowcast(path: Path, packed: Mapping[str, Any]) -> None:
 
 
 def cached_nowcast(
-    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+    tri: HubTriangle,
+    places: Sequence[str],
+    task: ForecastTask,
+    stream: str,
+    prime: bool = False,
 ) -> tuple[HubTriangle, np.ndarray, tuple[np.ndarray, dict[str, np.ndarray]]]:
     """Return `baselinenowcast_draws` and `seven_day_nowcast` of a task.
 
@@ -2357,7 +2361,9 @@ def cached_nowcast(
     later calls (`NOWCAST_MEMORY`), and kept in the folder
     `BASELINENOWCAST_CACHE_ENV` names, if set, for other processes and
     checkpoints. Every call gets new arrays, the same, bit for bit, as
-    nowcasting again.
+    nowcasting again. A nowcast the folder lacks is logged as a warning,
+    as the workflow fits them before forecasting (`prime_nowcast`),
+    unless `prime` says this call is that fit.
 
     Returns
     -------
@@ -2373,6 +2379,12 @@ def cached_nowcast(
     if packed is None and path is not None:
         packed = _read_nowcast(path)
     if packed is None:
+        if path is not None and not prime:
+            log.warning(
+                "baselinenowcast: %s of %s not in the cache, fitted here",
+                stream,
+                str(task.cutoff)[:10],
+            )
         nowcast_tri, draws = baselinenowcast_draws(tri, places, task, stream)
         seven = seven_day_nowcast(task, places, nowcast_tri)
         packed = _pack(nowcast_tri.final, draws, seven)
@@ -2669,6 +2681,19 @@ class FoundationModel:
             steps = -(-int(task.max_delay) // step_days(run.source))
             run = replace(run, lags=steps + 1)
         return run
+
+    def prime_nowcast(self, task: ForecastTask) -> None:
+        """Fit `task`'s baselinenowcast nowcast into the cache, if not kept.
+
+        The nowcast `forecast_both` reads (`cached_nowcast`), made without
+        Chronos-3's weights. Nothing for a model without baselinenowcast.
+        """
+        run = self.for_task(task)
+        if not run.baselinenowcast:
+            return
+        rows, places, weeks = run._rows(task)
+        tri = run._triangle(rows, places, weeks[-1])
+        cached_nowcast(tri, places, task, run.stream or run.name, prime=True)
 
     @property
     def needs_snapshots(self) -> bool:
@@ -3468,6 +3493,23 @@ register_model(
     fitted=True,
     paper_only=True,
 )
+
+BASELINENOWCAST_MODELS: Final = (
+    "foundation_zeroshot_baselinenowcast",
+    "foundation_baselinenowcast",
+)
+"""The models forecasting on baselinenowcast's nowcast."""
+
+
+def nowcast_model(name: str) -> FoundationModel:
+    """Return the baselinenowcast model `name` with no Chronos-3 weights.
+
+    Its nowcasts (`FoundationModel.prime_nowcast`) are the registered
+    model's, zero-shot or fine-tuned alike: neither depends on weights.
+    """
+    if name not in BASELINENOWCAST_MODELS:
+        raise KeyError(f"{name} is not a baselinenowcast model")
+    return _zeroshot(name, "complete", baselinenowcast=True)
 
 
 def compared_checkpoints(

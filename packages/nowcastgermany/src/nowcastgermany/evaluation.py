@@ -52,7 +52,12 @@ from scipy.stats import norm
 from nowcasteval.marginals import forecast_quantiles
 from nowcasteval.nowcast import rolling_truth
 from nowcasteval.scoring import pairwise_skill, score_quantiles
-from nowcastfoundation.forecaster import FoundationModel, prefetch
+from nowcastfoundation.forecaster import (
+    BASELINENOWCAST_MODELS,
+    FoundationModel,
+    nowcast_model,
+    prefetch,
+)
 from nowcastgermany.data import (
     ALL_AGES,
     GERMANY,
@@ -70,6 +75,7 @@ from nowcastgermany.data import (
 from nowcastutils.base import (
     ForecastModel,
     ForecastTask,
+    ModelUnavailableError,
     get_model,
     list_models,
 )
@@ -517,6 +523,46 @@ def _timed_prefetch(
             }
         )
     return out
+
+
+def germany_nowcasts(
+    models: Sequence[str],
+    triangle: pd.DataFrame,
+    dates: Sequence[str],
+    n_samples: int,
+    seed: int,
+    tasks_dir: Path | None = None,
+    horizons: Sequence[int] = HORIZONS,
+    max_delay: int | None = None,
+) -> None:
+    """Fit the baselinenowcast models' nowcasts of `dates` into the cache.
+
+    Of `models`, those forecasting on baselinenowcast's nowcast
+    (`BASELINENOWCAST_MODELS`), each as `germany_forecasts` runs it but
+    with no Chronos-3 weights (`nowcast_model`), so the forecasts of any
+    checkpoint read them (`FoundationModel.prime_nowcast`). The arguments
+    are `germany_forecasts`'.
+    """
+    if max_delay is not None:
+        triangle = within_delay(triangle, max_delay)
+    built = [
+        _german(nowcast_model(m)) for m in models if m in BASELINENOWCAST_MODELS
+    ]
+    if not built:
+        return
+    for date in dates:
+        tasks = _tasks(
+            triangle, date, n_samples, seed, tasks_dir, horizons, max_delay
+        )
+        for task in tasks:
+            for model in built:
+                if not _takes(model, task):
+                    continue
+                try:
+                    model.prime_nowcast(task)
+                except ModelUnavailableError:
+                    # The forecast skips it too.
+                    continue
 
 
 def germany_forecasts(

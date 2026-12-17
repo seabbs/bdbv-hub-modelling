@@ -17,6 +17,10 @@ of `evidence/checkpoint-scores.csv` with `rule` = `RULE`:
 No BDBV rows are scored here: the workflow's BDBV check (`bdbvhub.ftcheck`)
 scores each released checkpoint on the BDBV releases.
 
+`nowcasts` fits the baselinenowcast models' nowcasts of the development
+half into the nowcast cache (`nowcastgermany.evaluation.germany_nowcasts`)
+before any unit forecasts, so no unit fits them on its GPU.
+
 A German unit splits its chunks of dates over `SCORE_WORKERS` worker
 processes (`score_workers`), its rule's threads; each chunk is forecast
 as one process would, so the rows are the same. On CUDA it forecasts in
@@ -31,6 +35,7 @@ grid.
 
 Usage:
   python -m nowcastgermany.checkpoint germany CACHE LABEL [SEGMENT]
+  python -m nowcastgermany.checkpoint nowcasts CACHE
   python -m nowcastgermany.checkpoint release CACHE HASH
   python -m nowcastgermany.checkpoint table CACHE EVIDENCE \\
     CHECKPOINTS HASH...
@@ -829,6 +834,81 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     print(f"germany {label} done", flush=True)
 
 
+def _start_nowcast_worker(
+    path: Path, counter: Any, n_workers: int, parent: int
+) -> None:
+    """Set up a nowcast worker: its own cores and the triangle."""
+    from nowcastgermany.data import hub_triangle
+
+    workers.watch_parent(parent)
+    workers.pin_worker(counter, n_workers)
+    _TRIANGLE[:] = [hub_triangle(path)]
+
+
+def _nowcast_chunk(tasks_dir: Path, chunk: list[str]) -> None:
+    """Fit a chunk of dates' nowcasts with this process's triangle."""
+    from nowcastgermany import evaluation as de
+
+    config = de.load_germany_config(GERMANY_CONFIG)
+    de.germany_nowcasts(
+        german_models(),
+        _TRIANGLE[0],
+        chunk,
+        config.n_samples,
+        config.seed,
+        tasks_dir,
+        horizons=config.horizons,
+        max_delay=config.truth_delay,
+    )
+
+
+def germany_nowcast_unit(cache: Path) -> None:
+    """Fit the baselinenowcast nowcasts of the German development dates.
+
+    Into the nowcast cache (`BASELINENOWCAST_CACHE`), each date as its
+    units forecast it, so they only read them. Its chunks of dates
+    (`score_dates`) are split over `score_workers()` processes; with a
+    shard (`score_shard`), only its share of the dates.
+    """
+    from nowcastgermany import evaluation as de
+    from nowcastgermany.data import hub_triangle
+
+    shard = score_shard()
+    config = de.load_germany_config(GERMANY_CONFIG)
+    path = triangle_path(config)
+    tasks_dir = german_tasks_dir(
+        cache, path, config.n_samples, config.seed, config.truth_delay
+    )
+    dates = sorted(de.nowcast_dates(config, held_out=False))
+    if isinstance(shard, tuple):
+        dates = dates[shard[0] :: shard[1]]
+    step = score_dates()
+    chunks = [dates[i : i + step] for i in range(0, len(dates), step)]
+    n_workers = score_workers()
+    start = time.monotonic()
+    if n_workers <= 1 or len(chunks) <= 1:
+        _TRIANGLE[:] = [hub_triangle(path)]
+        done = [((tasks_dir, c), _nowcast_chunk(tasks_dir, c)) for c in chunks]
+    else:
+        done = workers.pooled(
+            _nowcast_chunk,
+            [(tasks_dir, c) for c in chunks],
+            n_workers,
+            _start_nowcast_worker,
+            (path,),
+            START_METHOD,
+        )
+    count = 0
+    for (_, chunk), _ in done:
+        count += len(chunk)
+        print(
+            f"nowcasts {len(chunk)} dates to {chunk[-1]} "
+            f"({count}/{len(dates)}): {time.monotonic() - start:.0f} s",
+            flush=True,
+        )
+    print("nowcasts done", flush=True)
+
+
 def release_unit(cache: Path, label: str) -> None:
     """Write a checkpoint's settings.json, with any validation-loss sidecar.
 
@@ -1140,13 +1220,15 @@ def comparison(tables: Sequence[pd.DataFrame]) -> pd.DataFrame:
 
 def main(argv: Sequence[str]) -> None:
     """Run one unit, or rebuild the tables."""
-    if len(argv) < 3:
+    if len(argv) < 2:
         raise SystemExit(__doc__)
     study, cache = argv[0], Path(argv[1])
-    if study == "germany" and len(argv) <= 4:
+    if study == "germany" and 3 <= len(argv) <= 4:
         segment = Path(argv[3]) if len(argv) == 4 else None
         germany_unit(cache, argv[2], segment)
-    elif study == "release":
+    elif study == "nowcasts" and len(argv) == 2:
+        germany_nowcast_unit(cache)
+    elif study == "release" and len(argv) == 3:
         release_unit(cache, argv[2])
     elif study == "run" and len(argv) == 6:
         out = run_table(cache, Path(argv[2]), Path(argv[3]), argv[4])

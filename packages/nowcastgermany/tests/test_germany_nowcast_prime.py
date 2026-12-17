@@ -137,3 +137,28 @@ def test_priming_fits_without_logging_a_miss(
             NOWCAST_MODELS[:1], triangle, DATES, N_SAMPLES, 1, max_delay=40
         )
     assert not [r for r in caplog.records if "not in the cache" in r.message]
+
+
+def test_a_nowcast_shard_fits_its_share_of_the_development_dates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from nowcastgermany import checkpoint
+    from nowcastgermany import evaluation as de
+
+    seen: list[list[str]] = []
+
+    def record(models, _triangle, dates, *_args, **_kw):
+        assert set(NOWCAST_MODELS) <= set(models)
+        seen.append(list(dates))
+
+    monkeypatch.setattr(de, "germany_nowcasts", record)
+    monkeypatch.setattr(checkpoint, "german_tasks_dir", lambda *_: tmp_path)
+    monkeypatch.setattr("nowcastgermany.data.hub_triangle", lambda _: None)
+    monkeypatch.setenv(checkpoint.WORKERS_ENV, "1")
+    monkeypatch.setenv("SCORE_DATES", "5")
+    monkeypatch.setenv(checkpoint.SHARD_ENV, "1/2")
+    checkpoint.main(["nowcasts", str(tmp_path)])
+    config = de.load_germany_config(checkpoint.GERMANY_CONFIG)
+    every = sorted(de.nowcast_dates(config, held_out=False))
+    assert [d for c in seen for d in c] == every[1::2]
+    assert {len(c) for c in seen[:-1]} == {5}
