@@ -93,6 +93,7 @@ __all__ = [
     "QUANTILE_CACHE_ENV",
     "REALDATA_ENV",
     "RUN_RELEASE_PREFIX",
+    "SIZE_RUN_SUFFIX",
     "SLOTS_PREFIX",
     "SOURCES",
     "STAGED_PREFIX",

@@ -76,10 +76,13 @@ def _release(where: Path, spec: str, adapter: bytes) -> None:
 @pytest.fixture
 def releases(fake_checkpoint: str) -> Path:
     """The round's release of its own checkpoint, `SAME`, and the small
-    run's release, `checkpoint-<FALLBACK_SIZE>`."""
+    run's release, `checkpoint-<FALLBACK_SIZE>-finetuned`."""
     root = Path(urlparse(foundation.FINETUNED_URL).path)
     _release(root / TAG, "roundround01", b"round")
-    small = f"{foundation.RUN_RELEASE_PREFIX}{store.FALLBACK_SIZE}"
+    small = (
+        f"{foundation.RUN_RELEASE_PREFIX}{store.FALLBACK_SIZE}"
+        f"{foundation.SIZE_RUN_SUFFIX}"
+    )
     _release(root / small, "smallsmall01", b"small")
     if not (root / SAME).exists():
         shutil.copytree(root / f"checkpoint-{fake_checkpoint}", root / SAME)
