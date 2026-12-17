@@ -365,12 +365,19 @@ def test_with_two_gpus_two_runs_train_at_once(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("no_batches")
-def test_a_run_on_real_data_alone_is_not_in_the_order(tmp_path: Path) -> None:
+def test_a_run_on_real_data_alone_takes_its_turn_in_the_order(
+    tmp_path: Path,
+) -> None:
+    # It trains after the run before it, as the others do, its wait an
+    # input of each of its checkpoints (`real_inputs`).
     t = _three_runs(tmp_path)
     b = t.runs["b"]
     t.runs["b"] = dataclasses.replace(b, ft={**b.ft, "data": "real"})
-    assert _before(t, "b") is None
-    assert _before(t, "c") == _final(t, "a")
+    assert t.run_before("b") == "a"
+    assert t.real_inputs(SimpleNamespace(run="b", n="100"))["before"] == (
+        _final(t, "a")
+    )
+    assert _before(t, "c") == _final(t, "b")
 
 
 def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
@@ -382,10 +389,16 @@ def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("no_batches")
-def test_on_a_cluster_no_run_waits(tmp_path: Path) -> None:
+def test_on_slurm_the_runs_wait_their_turn(tmp_path: Path) -> None:
+    # One trainer at once by default: each run after the one before it,
+    # however Slurm frees the GPU between a run's parts.
     t = _three_runs(tmp_path)
     t.local = {**t.local, "COMPUTE": "slurm"}
-    assert _before(t, "c") is None
+    assert t.run_before("a") is None
+    assert t.run_before("c") == "b"
+    t.local = {**t.local, "PARALLEL_RUNS": "2"}
+    assert t.run_before("b") is None
+    assert t.run_before("c") == "a"
 
 
 @pytest.mark.usefixtures("no_batches")
@@ -483,3 +496,18 @@ def test_parallel_runs_leaves_each_run_s_settings_as_they_are(
     two = _three_runs(tmp_path, gpus="0,1")
     one.local = {**one.local, "PARALLEL_RUNS": "1"}
     assert one.runs == two.runs
+
+
+def test_a_run_s_trainer_parts_wait_for_the_run_before_it(
+    tmp_path: Path,
+) -> None:
+    # Under SLURM_TRAINER=run a run's parts are queued only once the run
+    # before it has saved its last checkpoint.
+    t = _three_runs(tmp_path)
+    t.local = {**t.local, "COMPUTE": "slurm"}
+    assert t.turn_come("a")
+    assert not t.turn_come("b")
+    done = Path(_final(t, "a"))
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert t.turn_come("b")

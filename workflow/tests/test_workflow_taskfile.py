@@ -489,3 +489,42 @@ def test_the_run_tasks_have_one_name_each():
     old = ("hpc-submit", "hpc-status", "hpc-stop", "hpc-results")
     assert [n for n in old if f"workflow:{n}" in tasks] == []
     assert "workflow:dashboard-remote" not in tasks
+
+
+def _config_runs():
+    import yaml
+
+    return list(
+        yaml.safe_load((ROOT / "workflow/config.yaml").read_text())["runs"]
+    )
+
+
+@pytest.mark.parametrize("run", _config_runs())
+def test_each_run_starts_by_its_own_name(run):
+    # `task workflow:<run>` starts that run, on the HPC unless LOCAL=1,
+    # through `hpc.py train`, with the same options as `train`.
+    def dry(*extra):
+        out = subprocess.run(
+            ["task", "--dry", f"workflow:{run}", *extra],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 0, out.stderr
+        return " ".join((out.stdout + out.stderr).split("\n"))
+
+    assert f'hpc.py train --run "{run}"' in dry()
+    assert "--local" not in dry()
+    assert f'hpc.py train --local --run "{run}"' in dry("LOCAL=1")
+    assert '--parallel-runs "2"' in dry("PARALLEL_RUNS=2")
+
+
+def test_the_real_data_run_alone_waits_on_no_run_before_it():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:finetune-realdata"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert 'RUNS="realdata" ' in out.stdout + out.stderr

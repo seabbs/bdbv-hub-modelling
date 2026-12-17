@@ -315,3 +315,11 @@ def test_status_counts_the_unit_the_scoring_writes():
     from flowlib import scoring
 
     assert scoring.GERMANY_UNIT == hpc.SCORED
+
+
+def test_an_unknown_run_name_is_an_error(monkeypatch, tmp_path, capsys):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["train", "--run", "no-such-run"]) != 0
+    assert sent == []
+    assert "no-such-run" in capsys.readouterr().err
+    assert "tiny-finetuned" in hpc.config_runs()
