@@ -192,6 +192,120 @@ def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
         "run",
         lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
     )
-    assert hpc.main(["submit", "--share", "large", "--parallel-runs", "2"]) == 0
+    assert hpc.main(["train", "--share", "large", "--parallel-runs", "2"]) == 0
     command = shlex.split(sent[0][2])[2]
     assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command
+
+
+def _laptop(monkeypatch, tmp_path):
+    """Run `hpc.main` on a laptop whose cluster is `h:p`, recording commands."""
+    sent = []
+    cfg = {"CLUSTER": "h:p", "ROOT": str(tmp_path), "DASHBOARD_PORT": "8"}
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
+    monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "remote_value", lambda *_: "/r")
+
+    def run(cmd, **_):
+        sent.append(cmd)
+        return type("R", (), {"returncode": 0})
+
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    return sent
+
+
+@pytest.mark.parametrize("what", ["train", "status", "logs", "stop", "results"])
+def test_each_laptop_command_runs_on_the_hpc_unless_local(
+    what, monkeypatch, tmp_path
+):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main([what]) == 0
+    assert sent
+    assert sent[0][0] in ("ssh", "rsync")
+    assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
+    sent.clear()
+    assert hpc.main([what, "--local"]) == 0
+    assert all(cmd[0] not in ("ssh", "rsync") for cmd in sent)
+
+
+def test_the_dashboard_copies_from_the_hpc_unless_local(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path)
+    served = []
+
+    class Server:
+        def __init__(self, cmd):
+            served.append(cmd)
+
+        def terminate(self):
+            pass
+
+    class Stopped(Exception):
+        pass
+
+    def stop(_):
+        raise Stopped
+
+    monkeypatch.setattr(hpc.subprocess, "Popen", Server)
+    monkeypatch.setattr(hpc.time, "sleep", stop)
+    with pytest.raises(Stopped):
+        hpc.main(["dashboard"])
+    assert sent[0][0] == "rsync"
+    assert sent[0][-2].startswith("h:/r/")
+    sent.clear()
+    assert hpc.main(["dashboard", "--local", "--run", "tiny-finetuned"]) == 0
+    (cmd,) = sent
+    assert "workflow/scripts/dashboard.py" in cmd
+    assert cmd[-2:] == ["--run", "tiny-finetuned"]
+
+
+def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["train", "--run", "tiny-finetuned"]) == 0
+    command = shlex.split(sent[0][2])[2]
+    assert "RUNS=tiny-finetuned " in command
+    assert command.endswith("hpc.py login-submit finetune")
+    sent.clear()
+    assert hpc.main(["train", "--run", "tiny-finetuned", "--local"]) == 0
+    assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
+
+
+def test_status_shows_each_run_s_step_speed_and_scoring(tmp_path):
+    import json
+
+    train = tmp_path / "runs" / "tiny-finetuned" / "train"
+    for n in (10, 20):
+        (train / f"n{n}").mkdir(parents=True)
+        (train / f"n{n}" / "settings.json").write_text("{}")
+    (train / "stream-status.json").write_text(
+        json.dumps(
+            {"stage": "training", "step": 79, "outbreaks": 20, "target": 8000}
+        )
+    )
+    (train / "timings").mkdir()
+    (train / "timings" / "n20.json").write_text(
+        json.dumps(
+            {
+                "chunks": [
+                    {"first": 1, "last": 10, "steps": 30, "seconds": 60.0},
+                    {"first": 11, "last": 20, "steps": 50, "seconds": 60.0},
+                ]
+            }
+        )
+    )
+    scores = tmp_path / "runs" / "tiny-finetuned" / "scores" / "germany-days"
+    scores.mkdir(parents=True)
+    (scores / "n10.done").write_text("")
+    got = hpc.runs_summary(tmp_path)
+    assert "tiny-finetuned  -  -  n20" in got
+    assert "training, step 79, 20/8000 simulations" in got
+    # 20 simulations and 80 steps in 120 s.
+    assert "600 simulations/h, 40.0 steps/min" in got
+    assert "scored 1/2" in got
+
+
+def test_logs_tail_the_controller_and_the_run_s_trainer():
+    got = hpc.logs_command("/r", "tiny-finetuned", 40)
+    assert "/r/logs/controller-*.log" in got
+    assert "/r/runs/tiny-finetuned/train/*.log" in got
+    assert "tail -n 40" in got
+    assert "/r/runs/*/train/*.log" in hpc.logs_command("/r", "", 40)

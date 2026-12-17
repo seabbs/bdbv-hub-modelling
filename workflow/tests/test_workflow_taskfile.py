@@ -461,3 +461,31 @@ def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
     assert lines
     for line in lines:
         assert 'env "USER"' in line or "${USER" in line, line
+
+
+LAPTOP = ("train", "status", "logs", "stop", "results", "dashboard")
+"""The tasks that start and watch a run, on the HPC unless LOCAL=1."""
+
+
+@pytest.mark.parametrize("name", LAPTOP)
+def test_each_run_task_goes_to_the_hpc_unless_local(name):
+    def dry(*extra):
+        out = subprocess.run(
+            ["task", "--dry", f"workflow:{name}", *extra],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 0, out.stderr
+        return out.stdout + out.stderr
+
+    assert f"hpc.py {name}" in dry()
+    assert "--local" not in dry()
+    assert "--local" in dry("LOCAL=1")
+
+
+def test_the_run_tasks_have_one_name_each():
+    tasks = _tasks()
+    old = ("hpc-submit", "hpc-status", "hpc-stop", "hpc-results")
+    assert [n for n in old if f"workflow:{n}" in tasks] == []
+    assert "workflow:dashboard-remote" not in tasks
