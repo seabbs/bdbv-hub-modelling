@@ -621,9 +621,7 @@ def test_a_foundation_release_not_on_chronos_3_is_refused(
     assert download and "adapter_config.json" in download[0]
 
 
-def test_the_release_check_accepts_the_chronos_3_sizes_the_forecaster_does() -> (
-    None
-):
+def test_the_release_check_takes_the_forecaster_s_chronos_3_sizes() -> None:
     """The base models `nowcastfoundation.backends.chronos3.MODELS` names,
     read from its source: this package cannot import it."""
     import ast
