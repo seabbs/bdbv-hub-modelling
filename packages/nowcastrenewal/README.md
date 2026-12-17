@@ -5,7 +5,7 @@ It holds renewal models fitted to case counts and a joint model that simulates o
 The two share one set of components.
 
 In this project the fitted models are the renewal track of the hub submission (`renewalbvd`, `renewalsp` and `renewal`), fitted by `bdbvhub` into the fit store.
-The simulator makes the outbreaks Chronos-2 is fine-tuned on, run by `nowcastfoundation.simulator` in the workflow's simulate step.
+The simulator makes the outbreaks Chronos-3 is fine-tuned on, run by `nowcastfoundation.simulator` in the workflow's simulate step.
 
 ## Start here
 

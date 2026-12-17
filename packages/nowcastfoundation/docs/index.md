@@ -1,6 +1,6 @@
 # nowcastfoundation
 
-Chronos-2 nowcasts and forecasts from reporting triangles, the simulation grid and fine-tuning on simulated outbreaks.
+Chronos-3 nowcasts and forecasts from reporting triangles, the simulation grid and fine-tuning on simulated outbreaks.
 { .page-subtitle }
 
 nowcastfoundation is the package in `packages/nowcastfoundation` of the repository ([Packages](https://samabbott.co.uk/bdbv-hub-modelling/packages/)).
@@ -11,12 +11,12 @@ nowcastfoundation is the package in `packages/nowcastfoundation` of the reposito
 uv pip install "git+https://github.com/seabbs/bdbv-hub-modelling#subdirectory=packages/nowcastfoundation"
 ```
 
-Forecasting with Chronos-2 needs torch, the `chronos` dependency group (`uv sync --group chronos` in a clone).
+Forecasting with Chronos-3 needs torch, the `chronos` dependency group (`uv sync --group chronos` in a clone).
 The examples on this site do not.
 
 ## Getting started
 
-Chronos-2 sees the hub target as a reporting triangle: each place's count at each step, as each later release reported it.
+Chronos-3 sees the hub target as a reporting triangle: each place's count at each step, as each later release reported it.
 We make daily releases for three weeks of one place, `A`.
 A day's count starts at 1 and reaches 10 three days after it.
 
@@ -67,6 +67,6 @@ full = hub_triangle(releases, "daily", ["A"], "2026-03-21", all_lags=True)
 assert lag_count(full, "daily") == 4
 ```
 
-The forecasters in `nowcastfoundation.forecaster` give these triangles to Chronos-2, zero-shot or with a fine-tuned checkpoint.
+The forecasters in `nowcastfoundation.forecaster` give these triangles to Chronos-3, zero-shot or with a fine-tuned checkpoint.
 
 Next: [How to](how-to.md).

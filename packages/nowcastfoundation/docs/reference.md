@@ -18,11 +18,9 @@ The nowcastfoundation API.
 
 ::: nowcastfoundation.group_attention
 
-::: nowcastfoundation.chronos3.group_attention
+::: nowcastfoundation.place_scale
 
-::: nowcastfoundation.chronos3.series_bias
-
-::: nowcastfoundation.chronos3.finetune
+::: nowcastfoundation.finetune.adapter
 
 ::: nowcastfoundation.simulator.draws
 
