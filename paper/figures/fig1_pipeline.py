@@ -62,10 +62,9 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The attention-bias colours: a place's daily series (delays), its
-# aggregate row reading them (aggregate-of), and a place and its parent
-# (up) or its children (down).
-SLOTS = ("#6f42c1", "#c0397a")
+# The attention-bias colours: a place's daily series (delays), and a
+# place and its parent (up) or its children (down).
+SLOTS = ("#6f42c1",)
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
 # One colour per place, the same in panels B, C and E, apart from the
@@ -225,7 +224,6 @@ class Svg:
                 ("aha", ACCENT),
                 ("ahup", PARENT_SLOT),
                 ("ahdown", CHILD_SLOT),
-                ("ahagg", SLOTS[1]),
             )
         )
         defs = (

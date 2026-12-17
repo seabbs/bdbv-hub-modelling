@@ -837,13 +837,14 @@ class PaperFlow:
         """Return the models the site's release backtest file is made with.
 
         The walks only: the paper's own backtest (`ebola_draws_models`)
-        replaces every model it runs, so the Chronos-3 ones run there
-        alone.
+        replaces every model it runs, so the Chronos-3 ones, every
+        `foundation` model, run there alone.
         """
-        from nowcasteval.labels import FINETUNED
-
-        chronos = {*FINETUNED, *FINETUNED.values(), REAL_MODEL}
-        return [m for m in self.ebola["backtest_models"] if m not in chronos]
+        return [
+            m
+            for m in self.ebola["backtest_models"]
+            if not m.startswith("foundation")
+        ]
 
     def synthetic_models_arg(self) -> str:
         """Return the synthetic runner's models option."""

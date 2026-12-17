@@ -30,9 +30,8 @@ cadence, the data the models take and the target scored, each as the
 deployed forecaster takes them. Every aggregation has the same origins.
 Its rows carry the aggregation as `target`; daily counts are each
 model's own daily quantiles (`daily_quantiles`), as the German study
-scores them, so a model without them has none. The 3-day aggregations
-are those the fine-tune trains on: 3-day steps, and daily counts with
-3-day totals or 3-day rolling sums.
+scores them, so a model without them has none. The 3-day aggregation
+is the one the fine-tune trains on: 3-day steps.
 """
 
 from __future__ import annotations
@@ -158,11 +157,7 @@ class Aggregation:
         quantiles at `QUANTILE_LEVELS`.
     days : int
         Days each target sums: 7 for weekly totals and 7-day sums, 3 for
-        3-day ones, 1 for daily counts.
-    row : str or None
-        The aggregate row each place has in the foundation models' daily
-        blocks (`nowcastfoundation.forecaster.PERIODS`), their default if
-        None.
+        3-day totals, 1 for daily counts.
     """
 
     releases: str
@@ -170,7 +165,6 @@ class Aggregation:
     ends: str
     quantiles: bool = False
     days: int = 7
-    row: str | None = None
 
 
 AGGREGATIONS: Final[dict[str, Aggregation]] = {
@@ -180,19 +174,14 @@ AGGREGATIONS: Final[dict[str, Aggregation]] = {
     "7day": Aggregation("daily", "daily", "daily"),
     "daily": Aggregation("daily", "daily", "daily", quantiles=True, days=1),
     "3day_steps": Aggregation("daily", "3day", "3day", days=3),
-    "3day_totals": Aggregation("daily", "daily", "3day", days=3, row="3day"),
-    "3day_rolling": Aggregation(
-        "daily", "daily", "daily", days=3, row="rolling3"
-    ),
 }
 """The aggregations the deployed forecaster takes, by the `target` their
 rows carry: weekly totals from daily counts released weekly (the Ebola
 hub's data, the default), from weekly counts released weekly and from
 daily counts released daily; from daily releases, 7-day rolling sums
 ending each day and daily counts (the German hub's targets); and from
-daily releases, 3-day totals from 3-day steps and from daily counts with
-3-day totals, and 3-day rolling sums ending each day (the training's
-3-day blocks)."""
+daily releases, 3-day totals from 3-day steps (the training's 3-day
+blocks)."""
 
 DEFAULT_AGGREGATION: Final = "weekly"
 """The aggregation every outbreak is scored on."""
@@ -780,17 +769,15 @@ def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
     """Return the model as it takes an aggregation's data.
 
     With weekly counts or 3-day steps, a foundation model takes them as
-    its source (`weekly` or `3day`), and its daily blocks have the
-    aggregation's aggregate row (`Aggregation.row`); the walks keep the
-    daily releases as their snapshots, which they need. The random walk
-    nowcast sums the aggregation's days (`sum_days`).
+    its source (`weekly` or `3day`); the walks keep the daily releases as
+    their snapshots, which they need. The random walk nowcast sums the
+    aggregation's days (`sum_days`).
     """
     agg = AGGREGATIONS[aggregation]
     if isinstance(model, FoundationModel):
-        source = model.source if agg.data == "daily" else agg.data
-        return dataclasses.replace(
-            model, source=source, aggregate=agg.row or model.aggregate
-        )
+        if agg.data == "daily":
+            return model
+        return dataclasses.replace(model, source=agg.data)
     if isinstance(model, RandomWalkNowcast) and agg.days > 1:
         return dataclasses.replace(model, sum_days=agg.days)
     return model

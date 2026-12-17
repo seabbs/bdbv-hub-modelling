@@ -600,7 +600,7 @@ Places below that level are forecast on their own, not summed to their parent.
   $\sigma_p$ is estimated as above from the changes over 7 days in the reported daily counts, pooled over weekdays.
 - Held-out simulations: the places are the intermediate level, and the leaves are forecast on their own.
   Releases are weekly, or daily for the aggregations from daily releases (Methods, *Evaluation on held-out synthetic data*).
-  For 3-day totals and rolling sums the random walk nowcast sums each sample's daily counts over the 3 days.
+  For 3-day totals the random walk nowcast sums each sample's daily counts over the 3 days.
 
 **Limitations.**
 
@@ -1104,7 +1104,7 @@ Held-out synthetic data scores by location and stratum. {{< meta results.synthet
 ::: {#fig-synthetic-si-breakdown}
 ![](build/figures/si/synthetic-si-breakdown.png)
 
-Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-2 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
+Held-out synthetic data: relative WIS against the random walk nowcast by level of the simulated hierarchy (panels) and data aggregation (columns), pooled over the aggregations, on the outbreaks and models every aggregation has, and over the levels as `all`. The further aggregations are of {{< meta results.synthetic.aggregation_outbreaks >}} held-out outbreaks spread over the seeds, forecast by the random walk nowcast, zero-shot Chronos-3 on both inputs and the fine-tuned model. {{< meta results.synthetic.label >}} {{< meta results.synthetic.note >}}
 :::
 
 ::: {#tbl-synthetic-level}
