@@ -450,7 +450,7 @@ Set `BLOCK_LIMIT` in `config/local.env` to compare or resume a run trained on an
 Each segment logs its device: the card, its memory, compute capability and bf16 support, and the torch and CUDA versions.
 Two settings in `config/local.env` change only how fast the trainer steps, and neither enters the settings hash:
 
-- `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (1, every step, unless set; 0 never).
+- `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (0, never, unless set). A step that runs out of memory empties the cache before it runs again.
   Emptying it every step leaves the most room for scoring on the same card, but each step then takes its memory from the driver again.
   Where the trainer has the card to itself, a larger number keeps the memory for the next step.
 - `TRAIN_PROFILE_STEPS`: profiles that many steps after the first five of each trainer process.

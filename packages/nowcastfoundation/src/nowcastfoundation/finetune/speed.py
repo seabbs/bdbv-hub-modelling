@@ -5,9 +5,10 @@ Nothing here changes a step's blocks, its gradients or a checkpoint's
 settings hash, so none of it is in the settings:
 
 - `cache_every`: the steps between returning the GPU memory PyTorch
-  caches but does not use to the driver (`CACHE_ENV`). Every step
-  unless set; a cached block is reused by the next step rather than
-  allocated again from the driver.
+  caches but does not use to the driver (`CACHE_ENV`). Never unless
+  set: a cached block is reused by the next step rather than allocated
+  again from the driver, and a step that runs out of memory empties the
+  cache before it runs again.
 - `StepProfile`: PyTorch's profiler over `PROFILE_ENV` steps after a
   warm-up, its tables and trace written to the run's `PROFILE_DIR`.
 - `StepBench`: times `BENCH_ENV` steps after a warm-up, writes their
@@ -52,8 +53,8 @@ BENCH_FILE: Final = "bench.json"
 def cache_every(env: Mapping[str, str] | None = None) -> int:
     """Return the steps between emptying PyTorch's GPU memory cache.
 
-    `CACHE_ENV` in `env` (by default the environment); 1, every step,
-    unless set, and 0 for never.
+    `CACHE_ENV` in `env` (by default the environment); 0, never, unless
+    set.
 
     Raises
     ------
@@ -63,7 +64,7 @@ def cache_every(env: Mapping[str, str] | None = None) -> int:
     env = os.environ if env is None else env
     text = (env.get(CACHE_ENV) or "").strip()
     if not text:
-        return 1
+        return 0
     if not text.isdigit():
         raise ValueError(f"{CACHE_ENV}={text}: a count of steps, 0 for never")
     return int(text)

@@ -3240,11 +3240,8 @@ def _main(root: Path | None = None) -> None:
     log(f"training precision {precision} ({args.precision})")
     log(f"device {speed.describe_device(str(device))}")
     cache_every = speed.cache_every()
-    if cache_every != 1:
-        log(
-            "GPU memory cache emptied "
-            + (f"every {cache_every} steps" if cache_every else "never")
-        )
+    if cache_every:
+        log(f"GPU memory cache emptied every {cache_every} steps")
     args.checkpoint_above = resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
@@ -3671,8 +3668,8 @@ def _main(root: Path | None = None) -> None:
                     + (" (WARNING: above 1%)" if share > SKIPPED_WARN else "")
                 )
                 report(skipped_steps=skipped, skipped_share=round(share, 4))
-            # Batches differ in shape, so cached buffers pile up unless they
-            # are freed: every step unless `speed.cache_every` says otherwise.
+            # Garbage is collected every step; the GPU memory cache is kept
+            # for the next step unless `speed.cache_every` says otherwise.
             free_memory(cache=speed.frees_cache(step + 1, cache_every))
             if profile is not None:
                 profile.step()
