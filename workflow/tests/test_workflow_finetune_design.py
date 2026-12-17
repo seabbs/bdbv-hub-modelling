@@ -63,12 +63,12 @@ def test_no_run_trains_for_its_own_length(run):
         assert key not in CONFIG["runs"][run]
 
 
-@pytest.mark.parametrize("run", SIZES)
-def test_a_size_run_changes_only_the_size_and_its_note(run):
+@pytest.mark.parametrize("size", SIZES)
+def test_a_size_run_changes_only_the_size_and_its_note(size):
     # The same budget, checkpoints and schedule as the fine-tuned model.
-    assert CONFIG["runs"][run] == {
-        "size": run,
-        "note": f"{DESIGN['note']}, {run}",
+    assert CONFIG["runs"][f"{size}-finetuned"] == {
+        "size": size,
+        "note": f"{DESIGN['note']}, {size}",
     }
 
 
