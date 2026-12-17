@@ -190,13 +190,18 @@ def label_models(
     """Return the models a label runs, of those the German config lists.
 
     The reference runs the baseline and the zero-shot Chronos-3 models
-    (ragged and complete); a checkpoint runs the ones fine-tuned on
+    (ragged and complete); a reference at another size
+    (`reference_size`) only the zero-shot ones, which the size changes,
+    its baseline rows base's (`unit_cached`); a checkpoint runs the ones
+    fine-tuned on
     simulations (`labels.FINETUNED`), `foundation` in the `layout` it was
     trained on (`segment_layout`).
     """
     models = german_models(config)
     if is_reference(label):
         zero = [m for m in models if m.startswith(ZERO_SHOT)]
+        if reference_size(label) is not None:
+            return tuple(zero)
         return (BASELINE, *zero)
     return tuple(
         (
@@ -1014,6 +1019,24 @@ def _cached(root: Path, target: str = "7day") -> pd.DataFrame | None:
     return rows.loc[keep].drop(columns="target")
 
 
+def unit_cached(
+    label: str, folder: Path, target: str = "7day"
+) -> pd.DataFrame | None:
+    """Return a label's cached rows of view `target` (`_cached`).
+
+    A reference at another size (`reference_size`) runs no baseline: its
+    baseline rows are those of base's `REFERENCE` unit beside it.
+    """
+    rows = _cached(Path(folder), target)
+    if reference_size(label) is None:
+        return rows
+    base = _cached(Path(folder).parent / REFERENCE, target)
+    if base is None:
+        return rows
+    base = base.loc[base["model"] == BASELINE]
+    return base if rows is None else pd.concat([rows, base], ignore_index=True)
+
+
 def _with_precision(
     rows: pd.DataFrame, folders: Mapping[str, Path]
 ) -> pd.DataFrame:
@@ -1045,7 +1068,7 @@ def germany_rows(
     )
     parts = []
     for label, folder in folders.items():
-        fc = _cached(folder, target)
+        fc = unit_cached(label, folder, target)
         if fc is None or fc.empty:
             continue
         keep = HORIZON_PARTS[horizons](fc["horizon"])
@@ -1133,6 +1156,15 @@ def _segments(train: Path) -> list[Path]:
     )
 
 
+def _reference_of(reference: Path | str) -> str:
+    """Return the label of a reference unit's folder.
+
+    Its name at a size (`reference_size`), else `REFERENCE`.
+    """
+    name = Path(reference).name
+    return name if reference_size(name) is not None else REFERENCE
+
+
 VIEWS: Final = {"7day": "7-day sums", "daily": "daily counts"}
 """The German views' names in the daily comparison's sets."""
 
@@ -1152,7 +1184,7 @@ def daily_table(
     config = de.load_germany_config(
         "packages/nowcastgermany/config/germany.toml"
     )
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in _segments(train)
         if (Path(scores) / d.name).is_dir()
@@ -1192,7 +1224,7 @@ def horizon_table(
     its checkpoint's outbreaks (0 for zero-shot) and the run's name.
     """
     segments = _segments(train)
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in segments
         if (Path(scores) / d.name).is_dir()
@@ -1231,7 +1263,7 @@ def run_table(
             json.loads((d / "settings.json").read_text()),
             json.loads(sidecar.read_text()) if sidecar.is_file() else None,
         )
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in segments
         if (Path(scores) / d.name).is_dir()

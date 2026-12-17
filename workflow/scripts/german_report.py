@@ -138,6 +138,16 @@ def score_folder(folder: Path) -> pd.DataFrame:
     return pd.concat(out, axis=1).reset_index()
 
 
+def label_rows(s: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Return the rows a label contributes.
+
+    The baseline label's are its model's alone: a smaller size's report
+    reads them from base's reference unit, whose zero-shot rows are
+    base's.
+    """
+    return s[s["model"] == BASELINE] if label == BASELINE else s
+
+
 def scores(
     folders: Mapping[str, Path], out_dir: Path, names: Mapping[str, str]
 ) -> pd.DataFrame:
@@ -157,7 +167,7 @@ def scores(
                 old.unlink()
             s = score_folder(folder)
             s.to_csv(path, index=False)
-        frames.append(s.assign(label=label))
+        frames.append(label_rows(s, label).assign(label=label))
     return pd.concat(frames, ignore_index=True)
 
 

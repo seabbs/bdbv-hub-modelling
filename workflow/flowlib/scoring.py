@@ -39,6 +39,9 @@ REFERENCE_NAMES = {
 """The German report's names of the reference unit's models."""
 
 REFERENCE = "reference"
+
+BASELINE = "randomwalknowcast"
+"""The reference unit's model no Chronos-3 size changes."""
 """The label of the unit of the models no checkpoint changes."""
 
 REFERENCE_ENTRY = "nowcastgermany.checkpoint"
@@ -243,11 +246,15 @@ def report_args(
     """Return the German report's LABEL=NAME arguments and reference folders.
 
     `saved` are the run's saved prefixes; each reference label's rows are
-    read from `unit_dir`/<label> at the run's `size` (`sized`).
+    read from `unit_dir`/<label> at the run's `size` (`sized`). At another
+    size the reference runs no randomwalknowcast, so its rows are read
+    from base's reference.
     """
     names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}" for n in saved}
     args = [shlex.quote(f"{k}={v}") for k, v in names.items()]
     args += [f"--from {lb}={unit_dir}/{sized(lb, size)}" for lb in references]
+    if size != runs.SIZE:
+        args += [f"--from {BASELINE}={unit_dir}/{lb}" for lb in references]
     return " ".join(args)
 
 
@@ -734,10 +741,15 @@ class Scoring:
         return [f"{unit}/{label}.done" for label in self.reference_labels()]
 
     def run_references(self, run: str) -> list[str]:
-        """Return the German units of run `run`'s references, at its size."""
+        """Return the German units of run `run`'s references, at its size.
+
+        At another size, base's too: its randomwalknowcast rows.
+        """
         unit = f"{self.cache}/{GERMANY_UNIT}"
         size = self.training.runs[run].size
-        return [f"{unit}/{sized(lb, size)}.done" for lb in self.sc["reference"]]
+        labels = [sized(lb, size) for lb in self.sc["reference"]]
+        labels += [lb for lb in self.sc["reference"] if lb not in labels]
+        return [f"{unit}/{lb}.done" for lb in labels]
 
     def report_names(self, wc: Any) -> str:
         """Return the German report's LABEL=NAME arguments and folders."""
