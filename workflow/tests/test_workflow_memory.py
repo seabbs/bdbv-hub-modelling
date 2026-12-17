@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from flowlib import memory
 
 
@@ -72,3 +73,12 @@ def test_the_node_s_memory_caps_the_growth_but_never_the_floor(
 def test_without_a_known_node_memory_the_growth_is_not_capped(monkeypatch):
     monkeypatch.setattr(memory, "NODE_MB", None)
     assert memory.per_attempt(4096)(SimpleNamespace(), 4) == 8 * 4096
+
+
+@pytest.mark.parametrize(
+    "rule", ["score_germany_shard", "score_run_germany_shard"]
+)
+def test_on_a_cluster_a_german_shard_starts_above_its_measured_peak(rule):
+    # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run)
+    # and was killed at its 7.7 GB request.
+    assert memory.cluster_mb(rule) >= 16_384
