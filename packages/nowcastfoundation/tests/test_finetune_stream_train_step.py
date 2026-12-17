@@ -280,3 +280,20 @@ def test_with_no_series_threshold_only_a_recompute_checkpoints(monkeypatch):
 def test_the_series_threshold_applies_only_without_a_rule():
     assert fs.series_threshold(733, None) == 733
     assert fs.series_threshold(733, fs.MemoryRule(8 * 10**9, 0)) is None
+
+
+def test_a_step_s_peak_grows_with_its_series_squared():
+    # Each layer holds a dense mask over a block's series pairs, and its
+    # bias gradient, so a step's peak has a series x series x tokens part
+    # that a cost learnt from small blocks leaves out.
+    rule = fs.MemoryRule(48 * 10**9, 0)
+    small, large = rule.predict(100, 8), rule.predict(1000, 8)
+    assert large - 10 * small == 8 * fs.PAIR_BYTES * (1000**2 - 10 * 100**2)
+    # The cost is learnt from what a step used beyond its pairs.
+    pairs = 1000 * 1000 * 10 * fs.PAIR_BYTES
+    for _ in range(fs.FIT_AFTER):
+        rule.record(1000, 10, False, 1000 * 10 * 300_000 + pairs)
+    assert rule.cost == 300_000
+    # A step that ran out still has its size recomputed.
+    rule.ran_out(2000, 9)
+    assert rule.needs_recompute(2000, 9)
