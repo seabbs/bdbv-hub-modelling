@@ -165,8 +165,8 @@ The account, partitions file, share and caps still come from `config/local.env`.
 |---|---|---|
 | Controller (Snakemake) | 1 core, 4 GB, 7 days | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
-| Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
-| Wait for each checkpoint (`await_segment`), from when its trainer's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |
+| Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
+| Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |
 | A checkpoint's scoring (`SLURM_SCORING=gpu`) | one GPU, the largest shard's memory and cores, the sum of the shards' runtimes | GPU |
 | A reference's scoring, a BDBV check model's forecasts | as a checkpoint's | GPU |
 | Joins, summaries and reports | one core and their measured memory | CPU |

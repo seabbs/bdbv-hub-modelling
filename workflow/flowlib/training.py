@@ -464,27 +464,30 @@ class Training:
     def run_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a trainer part's batches and seed list (rule train_run).
 
-        Those of its last segment left to train, which hold every earlier
-        segment's (`segment_seeds` are nested); its earlier segments are
-        its own, or saved.
+        Those of its first segment left to train: the trainer streams the
+        later segments' batches as they land (their waits ask for them,
+        `await_inputs`). Its earlier segments are saved.
         """
         run = wc.run
         todo = [n for n in self.trainable(run) if not self.saved(run, n)]
         if not todo:
             return {}
-        last = self.segment_inputs(SimpleNamespace(run=run, n=max(todo)))
-        return {k: v for k, v in last.items() if k not in ("prev", "before")}
+        first = self.segment_inputs(SimpleNamespace(run=run, n=min(todo)))
+        return {k: v for k, v in first.items() if k not in ("prev", "before")}
 
     def await_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a checkpoint's wait's inputs (rule await_segment).
 
-        Its run's trainer's (`run_inputs`), so the wait, and its clock,
-        start only once the trainer can be queued, not while its batches
-        are simulated. None once the checkpoint is saved, which is final.
+        Its segment's batches, so they are simulated while the trainer
+        runs, and its run's trainer's (`run_inputs`), so the wait, and
+        its clock, start only once the trainer can be queued. Segments'
+        batches are nested, so its own hold the trainer's. None once the
+        checkpoint is saved, which is final.
         """
         if self.saved(wc.run, int(wc.n)):
             return {}
-        return self.run_inputs(wc)
+        own = self.segment_inputs(wc)
+        return {k: v for k, v in own.items() if k not in ("prev", "before")}
 
     def run_before(self, run: str) -> str | None:
         """Return the run whose last checkpoint a run's segments wait on.
