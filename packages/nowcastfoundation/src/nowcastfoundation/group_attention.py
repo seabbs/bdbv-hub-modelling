@@ -111,9 +111,9 @@ def group_mask(
     low = torch.finfo(dtype).min
     observed = (attention_mask != 0).T[:, None, None, :]  # (time, 1, 1, k)
     value = torch.zeros((), dtype=dtype, device=attention_mask.device)
-    for i, kind in enumerate(pairs or {}):
+    for i, pair in enumerate((pairs or {}).values()):
         assert bias is not None
-        value = value + bias[i].to(dtype) * pairs[kind].to(dtype)
+        value = value + bias[i].to(dtype) * pair.to(dtype)
     keep = observed & group[None, None]
     # Contiguous keys, as upstream's own mask: SDPA's memory-efficient
     # kernel needs them, and otherwise runs the math kernel's full scores.
