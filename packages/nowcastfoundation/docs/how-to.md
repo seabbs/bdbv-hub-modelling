@@ -45,13 +45,11 @@ Both need the `chronos` group and the network, so they are not run here.
 ## Lay out the series bias
 
 The series bias ties a place's daily count and lag rows to each other (`delays`) and each place to its parent place (`up`, `down`).
-A place's aggregate row (its 7-day sums, weekly or 3-day totals) reads that place's daily count and lag rows through the directed `agg_of` bias, so each row carries its role.
-Checkpoints trained with one bias, `same`, for every pair of rows of a place load with it read as `delays`.
-Their `same` also covered a place's aggregate row and its daily rows, either way round, and those pairs now get no bias, so on blocks with aggregate rows they do not forecast exactly as when trained.
+Each row carries its role, `COUNT` for a target row and `LAG` for a lag row.
 `parents_of` finds each place's parent from its code, and the country is the parent of a place with no nearer one.
 
 ```python
-from nowcastfoundation.series_bias import block_rows, parents_of
+from nowcastfoundation.series_bias import COUNT, LAG, block_rows, parents_of
 
 places = ["CD", "CD-NK", "CD-NK-03", "CD-SK"]
 assert parents_of(places) == [-1, 0, 1, 0]
@@ -59,8 +57,8 @@ assert parents_of(places) == [-1, 0, 1, 0]
 rows = block_rows([0, 1, 2, 3], 8, parents_of(places))
 assert rows[0].tolist() == [0, 1, 2, 3, 0, 0, 1, 1, 2, 2, 3, 3]
 assert rows[1].tolist() == [-1, 0, 1, 0, -1, -1, 0, 0, 1, 1, 0, 0]
-# Roles: four count rows, no aggregate rows, then eight lag rows.
-assert rows[2].tolist() == [0] * 4 + [2] * 8
+# Roles: four count rows, then eight lag rows.
+assert rows[2].tolist() == [COUNT] * 4 + [LAG] * 8
 ```
 
 ## Draw a simulation's settings from a grid

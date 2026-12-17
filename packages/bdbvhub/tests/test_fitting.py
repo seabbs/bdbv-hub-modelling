@@ -414,7 +414,7 @@ def test_chronos_track_metadata_is_the_committed_file(
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root")
+@pytest.mark.usefixtures("in_root", "zero_head")
 def test_nowcast_records_the_checkpoint_it_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_checkpoint: str
 ) -> None:

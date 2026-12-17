@@ -92,10 +92,10 @@ def test_the_lags_are_the_ebola_maximum_delay(blocks):
 
 @pytest.mark.slow
 def test_blocks_are_laid_out_as_the_ebola_forecast(blocks):
-    # The forecasting path's layout: daily with 7-day rows, the joint block
+    # The forecasting path's layout: daily, a row per place, the joint block
     # of the country, provinces and active zones, and a block per province
     # of the province and its zones; no weekly-only blocks.
-    assert {b["source"] for b in blocks} == {"daily+rolling7"}
+    assert {b["source"] for b in blocks} == {"daily"}
     joint = [b for b in blocks if b["view"] == "joint"]
     provinces = [b for b in blocks if b["view"] == "province"]
     assert joint
@@ -111,5 +111,5 @@ def test_blocks_are_laid_out_as_the_ebola_forecast(blocks):
         assert b["places"][0].count("-") == 1
         assert all(p.startswith(b["places"][0]) for p in b["places"])
     for b in blocks:
-        assert b["n_targets"] == 2 * len(b["places"])
+        assert b["n_targets"] == len(b["places"])
         assert b["context"].shape[0] <= fb.BLOCK_LIMIT

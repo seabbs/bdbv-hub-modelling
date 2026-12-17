@@ -39,7 +39,7 @@ def _fitted(seen: list) -> object:
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root", "fake_checkpoint")
+@pytest.mark.usefixtures("in_root", "fake_checkpoint", "zero_head")
 def test_the_copula_is_fitted_ahead_and_read_by_the_nowcast(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,7 +101,7 @@ def _drawn(monkeypatch: pytest.MonkeyPatch, got: list) -> None:
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root", "fake_checkpoint")
+@pytest.mark.usefixtures("in_root", "fake_checkpoint", "zero_head")
 def test_another_rounds_stored_fit_is_drawn_by_and_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -129,7 +129,7 @@ def test_another_rounds_stored_fit_is_drawn_by_and_named(
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root", "fake_checkpoint")
+@pytest.mark.usefixtures("in_root", "fake_checkpoint", "zero_head")
 def test_with_no_stored_fit_the_draws_are_independent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -147,7 +147,7 @@ def test_with_no_stored_fit_the_draws_are_independent(
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root", "fake_checkpoint")
+@pytest.mark.usefixtures("in_root", "fake_checkpoint", "zero_head")
 def test_the_rounds_own_stored_fit_is_named_as_stored(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

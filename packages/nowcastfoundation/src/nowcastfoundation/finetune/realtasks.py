@@ -4,7 +4,7 @@
 A real-data block is a forecast task (`ForecastTask`, built by the study's
 own task builder) laid out by `FoundationModel` exactly as its forecast
 is: the source the task gives (`for_task`), the ragged triangle with each
-place's lag series and 7-day rows, and the model's views
+place's lag series, and the model's views
 (`active_views`, or `block_views` over the block limit). Its lags are
 those of the study's maximum delay, as its forecasts fix them, or as
 many as the history holds when it is shorter; in a share of blocks the
