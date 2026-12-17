@@ -163,7 +163,7 @@ The account, partitions file, share and caps still come from `config/local.env`.
 
 | Job | Asks for | Partition |
 |---|---|---|
-| Controller (Snakemake) | 1 core, 4 GB, 7 days | the site's default |
+| Controller (Snakemake), its target again while work is left, so each run of `train_runs` trains in its turn; it stops once a pass fails, plans nothing, or leaves the same jobs planned (`hpc.py controller`) | 1 core, 4 GB, 7 days | the site's default |
 | Simulation batches | 16 a job, one core and each batch's measured peak memory | CPU |
 | Trainer (`train_run`), one a run, `PARALLEL_RUNS` at once, from when its first segment's batches exist; it streams the later ones as they land | one GPU and 8 cores, the GPU partitions' 3 days | any GPU partition listed |
 | Wait for each checkpoint (`await_segment`), from when its segment's batches exist; it gives up after 15 minutes with no trainer queued or running | nothing: it runs in the controller | none |

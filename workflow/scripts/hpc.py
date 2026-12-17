@@ -32,6 +32,11 @@ On the cluster's login node:
                      checked by git here passed to it (flowlib.codestate)
     hpc.py clean [--yes]  remove what can be remade, once results are back
 
+In the controller job:
+
+    hpc.py controller [TARGET]  run the target, again while work is
+                     left, so every run of train_runs trains in turn
+
 The login node runs only these steps and the fetches, which need the
 internet the nodes lack. Snakemake runs in the controller job and submits
 the work. Where a job cannot submit jobs (`sbatch` refused inside a
@@ -314,8 +319,56 @@ def sbatch_command(
         *([f"--account={account}"] if account else []),
         f"--output={logs}/controller-%j.log",
         "--export=ALL",
-        f"--wrap=task workflow:{target}",
+        f"--wrap=python3 workflow/scripts/hpc.py controller {target}",
     ]
+
+
+PASSES = 20
+"""The most passes of its target a controller runs (`controller`)."""
+
+
+def planned_jobs(text: str) -> dict[str, int]:
+    """Return the jobs per rule of a dry run's job stats (none if done)."""
+    rows = re.findall(r"^(\w+)\s+(\d+)$", text, re.M)
+    return {rule: int(n) for rule, n in rows if rule != "total"}
+
+
+def controller(target: str, run: Any = subprocess.run) -> int:
+    """Run `target` again while it has work left (the controller job).
+
+    A run's turn comes once the run before it ends, so its work is
+    planned only by a pass after (flowlib.training `turn_come`): one
+    controller trains every run of `train_runs` in turn. It stops when a
+    pass fails, when a dry run plans nothing, or when a pass leaves the
+    same jobs planned as before it.
+    """
+    task = ["task", f"workflow:{target}"]
+    before: dict[str, int] | None = None
+    for _ in range(PASSES):
+        code = run(task, cwd=CHECKOUT).returncode
+        if code:
+            return int(code)
+        plan = run(
+            [*task, "--", "-n", "--quiet", "rules"],
+            cwd=CHECKOUT,
+            capture_output=True,
+            text=True,
+        )
+        if plan.returncode:
+            print(plan.stdout + plan.stderr, file=sys.stderr)
+            return int(plan.returncode)
+        jobs = planned_jobs(plan.stdout)
+        if not jobs:
+            return 0
+        if jobs == before:
+            print(
+                f"no progress: the same jobs are planned again: {jobs}",
+                file=sys.stderr,
+            )
+            return 1
+        before = jobs
+        print(f"more work planned, another pass: {jobs}")
+    return 0
 
 
 def jobs_can_submit(cfg: Mapping[str, str]) -> bool:
@@ -407,7 +460,10 @@ def login_submit(target: str) -> int:
     )
     with log.open("w") as out:
         subprocess.Popen(
-            ["nice", "-n", "19", "task", f"workflow:{target}"],
+            [
+                "nice", "-n", "19",
+                "python3", "workflow/scripts/hpc.py", "controller", target,
+            ],
             cwd=CHECKOUT, env=env, stdout=out, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, start_new_session=True,
         )  # fmt: skip
@@ -730,6 +786,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if what == "login-submit":
         return login_submit(target)
+    if what == "controller":
+        return controller(target)
     if what == "dashboard":
         return dashboard()
     if what == "status":
