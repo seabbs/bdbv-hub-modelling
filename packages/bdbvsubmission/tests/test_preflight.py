@@ -608,7 +608,9 @@ def test_foundation_release_mode_skips_without_foundation(
 
 
 @pytest.mark.parametrize("dry_run", [False, True])
-def test_a_foundation_release_not_on_chronos_3_is_refused(dry_run) -> None:
+def test_a_foundation_release_not_on_chronos_3_is_refused(
+    dry_run: bool,
+) -> None:
     runner = FakeRunner(real_git=False)
     release(runner, ASSETS, base="amazon/chronos-2")
     check = check_foundation_release(runner, REPO, ROUND, dry_run=dry_run)
@@ -619,7 +621,9 @@ def test_a_foundation_release_not_on_chronos_3_is_refused(dry_run) -> None:
     assert download and "adapter_config.json" in download[0]
 
 
-def test_the_release_check_accepts_the_chronos_3_sizes_the_forecaster_does():
+def test_the_release_check_accepts_the_chronos_3_sizes_the_forecaster_does() -> (
+    None
+):
     """The base models `nowcastfoundation.backends.chronos3.MODELS` names,
     read from its source: this package cannot import it."""
     import ast

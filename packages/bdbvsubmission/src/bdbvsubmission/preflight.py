@@ -61,6 +61,13 @@ RELEASE_ASSETS = (
 """Files a round's foundation release must hold
 (`nowcastfoundation.hub_release`)."""
 
+BASE_MODELS = tuple(
+    f"amazon/chronos-3-{size}"
+    for size in ("tiny", "mini", "small", "base", "large")
+)
+"""The base models a round's adapter may be trained on: the Chronos-3
+sizes (`nowcastfoundation.backends.chronos3.MODELS`)."""
+
 LABEL = {
     "ok": "OK",
     "warn": "WARN",
@@ -505,7 +512,8 @@ def check_cron_owner(runner: Runner, workflow_file: Path) -> Check:
 def check_foundation_release(
     runner: Runner, repo: str, round_date: str, *, dry_run: bool
 ) -> Check:
-    """The round's foundation release exists and holds every file.
+    """The round's foundation release exists, holds every file and its
+    adapter was trained on Chronos-3 (`BASE_MODELS`).
 
     A gap is `missing` in a live run and `warn` in a dry run.
     """
@@ -538,7 +546,42 @@ def check_foundation_release(
             f"{tag} lacks {', '.join(lacking)}",
             fix + " with REPLACE=1.",
         )
-    return Check(name, "ok", f"{tag} holds {', '.join(RELEASE_ASSETS)}")
+    res = runner(
+        [
+            "gh",
+            "release",
+            "download",
+            tag,
+            "-R",
+            repo,
+            "-p",
+            "adapter_config.json",
+            "-O",
+            "-",
+        ],
+        check=False,
+    )
+    if res.returncode != 0:
+        return _unknown(
+            name, res.stderr.strip() or "gh release download failed"
+        )
+    try:
+        base = json.loads(res.stdout or "{}").get("base_model_name_or_path")
+    except (json.JSONDecodeError, AttributeError):
+        return _unknown(name, f"{tag}'s adapter_config.json is not JSON")
+    if base not in BASE_MODELS:
+        return Check(
+            name,
+            gap,
+            f"{tag}'s adapter was trained on {base or 'no named base'}: "
+            "it is not a Chronos-3 adapter",
+            fix + " from a Chronos-3 checkpoint with REPLACE=1.",
+        )
+    return Check(
+        name,
+        "ok",
+        f"{tag} holds {', '.join(RELEASE_ASSETS)}, an adapter of {base}",
+    )
 
 
 def foundation_opted_in(path: Path) -> bool:
