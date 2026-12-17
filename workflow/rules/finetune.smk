@@ -256,8 +256,12 @@ rule train_segment:
 # COMPUTE=slurm, SLURM_TRAINER=run (flowlib.trainrun): one GPU job a
 # run trains its segments in turn, a part at a time, while each
 # checkpoint is the output of a local job that waits for it, so its
-# scoring starts as it lands.
+# scoring starts as it lands. A wait waits on the trainer's inputs, so
+# its clock (`trainrun.GRACE_S`) starts only once the trainer can be
+# queued, not while its batches are simulated.
 rule await_segment:
+    input:
+        unpack(await_inputs),
     output:
         settings=protected(f"{TRAIN}/n{{n}}/settings.json"),
         adapter=protected(f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors"),

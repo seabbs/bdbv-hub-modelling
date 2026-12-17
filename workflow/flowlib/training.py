@@ -418,6 +418,17 @@ class Training:
         last = self.segment_inputs(SimpleNamespace(run=run, n=max(todo)))
         return {k: v for k, v in last.items() if k not in ("prev", "before")}
 
+    def await_inputs(self, wc: Any) -> dict[str, Any]:
+        """Return a checkpoint's wait's inputs (rule await_segment).
+
+        Its run's trainer's (`run_inputs`), so the wait, and its clock,
+        start only once the trainer can be queued, not while its batches
+        are simulated. None once the checkpoint is saved, which is final.
+        """
+        if self.saved(wc.run, int(wc.n)):
+            return {}
+        return self.run_inputs(wc)
+
     def run_before(self, run: str) -> str | None:
         """Return the run whose last checkpoint a run's segments wait on.
 

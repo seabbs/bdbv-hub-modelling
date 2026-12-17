@@ -108,6 +108,23 @@ def test_a_saved_checkpoint_is_final(tmp_path: Path) -> None:
     ]
 
 
+def test_a_checkpoint_s_wait_starts_once_its_trainer_s_inputs_exist(
+    tmp_path: Path,
+) -> None:
+    # A checkpoint not saved waits on its run's trainer's inputs, so its
+    # wait's clock starts only once the trainer can be queued; a saved
+    # one waits on nothing.
+    t = _training(tmp_path)
+    got = t.await_inputs(_wc(n="100"))
+    assert got == t.run_inputs(_wc())
+    assert got["sims"]
+    done = Path(t.train_dir("x")) / "n100" / "settings.json"
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert t.await_inputs(_wc(n="100")) == {}
+    assert t.await_inputs(_wc(n="200")) == t.run_inputs(_wc())
+
+
 def test_released_batches_are_listed_once_per_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

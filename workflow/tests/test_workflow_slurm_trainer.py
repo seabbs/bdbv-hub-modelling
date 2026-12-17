@@ -218,10 +218,15 @@ def test_a_slurm_run_trains_in_one_gpu_job_and_waits_for_each_checkpoint(
     # Each checkpoint: a wait on the controller, holding no core.
     waits = blocks["await_segment"]
     assert len(waits) == 2
+    sims = set(re.findall(r"\S+/sims/settings-\d+\.csv", trainer))
+    assert sims
     for block in waits:
         assert "threads: 0" in block
         assert "trainrun.py await" in block
         assert "gpu" not in _resources(block)
+        # It waits on the trainer's batches, so its clock starts only
+        # once the trainer can be queued, not while they are simulated.
+        assert sims <= set(re.findall(r"\S+/sims/settings-\d+\.csv", block))
 
 
 def test_each_scoring_shard_can_be_a_gpu_job_of_its_own(tmp_path):

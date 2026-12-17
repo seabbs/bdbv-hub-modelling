@@ -291,6 +291,7 @@ held_range = TRAINING.held_range
 listed_batches = TRAINING.listed_batches
 segment_inputs = TRAINING.segment_inputs
 run_inputs = TRAINING.run_inputs
+await_inputs = TRAINING.await_inputs
 fetch_source = TRAINING.fetch_source
 finetune_inputs = TRAINING.finetune_inputs
 published_checkpoints = TRAINING.published_checkpoints

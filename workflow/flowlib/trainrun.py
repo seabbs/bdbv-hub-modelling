@@ -13,7 +13,9 @@ and its retry resumes from the trainer's own saves, as a segment's does.
 
 Each checkpoint is the output of a local job on the controller
 (`await_segment`) that waits for it to land whole (`landed`), so its
-scoring starts while the trainer goes on. The wait gives up once no
+scoring starts while the trainer goes on. The wait's inputs are the
+trainer's (`Training.await_inputs`), so it starts only once the trainer
+can be queued, not while its batches are simulated. It gives up once no
 run's trainer has been queued or running for `GRACE_S` (`queued`, from
 Snakemake's markers of the parts it has submitted): runs train one
 after another, so a run's checkpoints wait while another trains.
