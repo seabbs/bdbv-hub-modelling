@@ -13,8 +13,9 @@ You need ssh access to the login node, and `git`, [uv](https://docs.astral.sh/uv
 From the laptop, at a pushed commit, once the cluster is set up (steps 1 and 2):
 
 ```sh
-task workflow:train RUN=tiny-finetuned  # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
-task workflow:train RUN=finetuned       # start base the same way
+task workflow:tiny-finetuned            # start tiny: bring the checkout to this commit, run the doctor, submit on two GPUs
+task workflow:finetuned                 # start base the same way
+task workflow:train                     # start every run of train_runs, one after another in its order
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
 task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
@@ -23,7 +24,10 @@ task workflow:results                   # copy checkpoints, scores and reports b
 ```
 
 Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.
-`LOCAL=1` does the same for a run on this machine, such as `task workflow:train RUN=mini-finetuned LOCAL=1`.
+`LOCAL=1` does the same for a run on this machine, such as `task workflow:mini-finetuned LOCAL=1`.
+Each run of `runs` in `workflow/config.yaml` starts by its name; any other name is an error.
+`task workflow:train` trains `train_runs` in its order: tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata.
+With one trainer GPU each run waits for the one before it to save its last checkpoint; the scoring GPU scores each run's checkpoints as they land, so tiny is scored while mini trains.
 
 ## 1. Once, on the laptop
 
@@ -113,10 +117,10 @@ The run never holds more than the two GPUs.
 To train several runs at once when GPUs are free, set how many trainers may be queued at once:
 
 ```sh
-task workflow:train RUNS="finetuned realdata nobiases tiny-finetuned mini-finetuned" PARALLEL_RUNS=3
+task workflow:train PARALLEL_RUNS=3
 ```
 
-Each run's trainer is one GPU job, at most `PARALLEL_RUNS` of them at once, and Slurm starts each as a GPU frees on any GPU partition in the partitions file.
+Each run's trainer is one GPU job, at most `PARALLEL_RUNS` of them at once, started in `train_runs` order: each run waits for the run `PARALLEL_RUNS` places before it to save its last checkpoint. Slurm starts each as a GPU frees on any GPU partition in the partitions file.
 The scoring keeps its own GPU beside them.
 Runs past the cap wait for a trainer to end.
 How many runs train at once changes no checkpoint.

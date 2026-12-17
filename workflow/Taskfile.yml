@@ -143,9 +143,13 @@ tasks:
   finetune-realdata:
     dir: ..
     desc: Fine-tune Chronos-3 on real data alone (the realdata run, foundation_real) on the GPU, score its checkpoints and stage the reported one (lowest loss on its validation dates) locally as checkpoint-<hash> (uploads nothing; `task workflow:release-checkpoint RUN=realdata` releases it)
+    # Alone: it waits on no run before it in train_runs.
     cmds:
-      - task: wf
-        vars: {WF_TARGET: finetune_realdata}
+      - >-
+        {{if .VARIANT}}VARIANT={{.VARIANT}} {{end}}RUNS="{{.RUNS | default "realdata"}}"
+        {{.SNAKEMAKE}} finetune_realdata
+        $(python3 workflow/flowlib/compute.py)
+        {{.CLI_ARGS}}
 
 
   # The paper's steps, run by hand (never a tick target): its stored
@@ -324,9 +328,21 @@ tasks:
   # laptop; LOCAL=1 does the same for a run on this machine.
   train:
     dir: ..
-    desc: "Train RUN (or RUNS=\"A B\"; every run of train_runs when unset) on the HPC: bring its checkout to this pushed commit, run the doctor, fetch, and submit the controller of TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one, PARALLEL_RUNS=<n>, REF=, VARIANT=; LOCAL=1 trains here"
+    desc: "Train every run of train_runs, in its order, on the HPC: bring its checkout to this pushed commit, run the doctor, fetch, and submit the controller of TARGET (finetune by default) on two GPUs, the trainer's and the scoring's; SHARE=normal for one, PARALLEL_RUNS=<n>, REF=, VARIANT=; LOCAL=1 trains here. One run: task workflow:<run>"
     cmds:
       - python3 workflow/scripts/hpc.py train{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}" --runs "{{.RUNS}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}"
+
+
+  # A run by its name in workflow/config.yaml's `runs`, such as
+  # `task workflow:tiny-finetuned`: `train` of that run alone. Any other
+  # name is an error (hpc.py).
+  "*":
+    dir: ..
+    desc: "Train the run of this name (workflow/config.yaml `runs`) on the HPC, as train does; LOCAL=1 trains here"
+    vars:
+      NAME: "{{index .MATCH 0}}"
+    cmds:
+      - python3 workflow/scripts/hpc.py train{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.NAME}}" --target "{{.TARGET}}" --ref "{{.REF}}" --variant "{{.VARIANT}}" --share "{{.SHARE}}" --parallel-runs "{{.PARALLEL_RUNS}}"
 
 
   status:

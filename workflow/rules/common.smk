@@ -751,7 +751,9 @@ def trainer_parts(wc=None):
         return []
     out = []
     for run in TRAINING.trained_runs():
-        if RUNS[run].real:
+        # A run's parts wait their turn: the run before it trained to
+        # its end (`Training.turn_come`).
+        if RUNS[run].real or not TRAINING.turn_come(run):
             continue
         saved = [TRAINING.saved(run, n) for n in TRAINING.trainable(run)]
         part = trainrun.next_part(train_dir(run), saved)

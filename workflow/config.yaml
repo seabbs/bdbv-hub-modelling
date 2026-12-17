@@ -236,8 +236,8 @@ runs:
   # (`task workflow:release-checkpoint RUN=realdata`),
   # which `realdata` in packages/nowcastfoundation/config/finetune.toml
   # pins. One target cuts, trains, scores and stages it:
-  # `task workflow:finetune-realdata` (rule finetune_realdata). Not in
-  # `train_runs`.
+  # `task workflow:finetune-realdata` (rule finetune_realdata), alone; in
+  # `train_runs`, after the run before it.
   realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
@@ -260,8 +260,10 @@ runs:
 
 # The runs `finetune` trains, scores and reports on (null: every run in
 # `runs`), each on a GPU of its own when there are enough, else in this
-# order. A run's saved segments are not trained again.
-train_runs: [finetuned, tiny-finetuned]
+# order, each after the one before it trains to its end: the sizes by
+# speed, so the fallback checkpoint comes first, then the other
+# fine-tunes. A run's saved segments are not trained again.
+train_runs: [tiny-finetuned, mini-finetuned, finetuned, nobiases, realdata]
 
 # The device and CPU threads of every forecasting job: checkpoint scoring
 # (the German units), validation-loss evaluation, backtests (German, Ebola), hub

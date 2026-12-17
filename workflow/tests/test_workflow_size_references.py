@@ -7,6 +7,7 @@ base; base's keys and folders are as they were.
 """
 
 import hashlib
+import itertools
 import json
 import re
 
@@ -198,3 +199,32 @@ def test_a_smaller_size_s_bdbv_check_page_is_against_its_size(tmp_path):
     }
     assert re.search(r"foundation_zeroshot-tiny@", pages["slots-bbbbbb"])
     assert not re.search(r"-tiny@", pages["slots-aaaaaa"])
+
+
+def test_the_runs_train_in_order_each_after_the_one_before(tmp_path):
+    # With one trainer GPU: tiny, then mini, then base, then nobiases,
+    # each run's trainer of lower priority and waiting on the last
+    # checkpoint of the run before it.
+    order = ["tiny-finetuned", "mini-finetuned", "finetuned", "nobiases"]
+    config = {
+        **FT,
+        "runs": {
+            "tiny-finetuned": {"size": "tiny"},
+            "mini-finetuned": {"size": "mini"},
+            "finetuned": {},
+            "nobiases": {"series_bias": False},
+        },
+        "train_runs": order,
+    }
+    out = dry_run(tmp_path, "finetune", config=config, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    first = {}
+    for job in _jobs_of(out, "train_segment"):
+        run = re.search(r"run=([^,\s]+)", job["wildcards"])[1]
+        if "n=250" in job["wildcards"]:
+            first[run] = job
+    ranks = [first[r]["priority"] for r in order]
+    assert ranks == sorted(ranks, reverse=True)
+    for before, run in itertools.pairwise(order):
+        last = f"runs/{before}/train/n500/settings.json"
+        assert last in first[run]["shell"], run

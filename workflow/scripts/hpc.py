@@ -45,6 +45,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -77,6 +78,9 @@ REMADE = (
 """What `results` leaves on the cluster and `clean` removes, under ROOT:
 simulations, trainer state, cut blocks, compile caches and simulation
 summaries, all remade from the code and seeds."""
+
+CONFIG = CHECKOUT / "workflow" / "config.yaml"
+"""The workflow config, whose `runs` name the runs a task starts."""
 
 SCORED = "germany-days"
 """The scoring unit a run's checkpoint is scored by once its German unit
@@ -577,6 +581,31 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
     return p.parse_known_args(rest)
 
 
+def config_runs(path: Path | None = None) -> list[str]:
+    """Return the run names of the workflow config's `runs`.
+
+    Read as text, as the login node's python has no YAML: the keys
+    indented two spaces under the top-level `runs:`.
+    """
+    names, inside = [], False
+    for line in (path or CONFIG).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.rstrip() == "runs:"
+            continue
+        key = re.match(r"^  ([A-Za-z0-9_.-]+):", line)
+        if inside and key:
+            names.append(key[1])
+    return names
+
+
+def unknown_runs(given: str) -> list[str]:
+    """Return the runs of `given` (space separated) the config lacks."""
+    known = config_runs()
+    return [r for r in given.split() if r not in known]
+
+
 def local_command(
     what: str, o: argparse.Namespace, extra: list[str]
 ) -> list[str]:
@@ -638,6 +667,13 @@ def main(argv: list[str] | None = None) -> int:
         return setup()
     laptop = ("train", "status", "dashboard", "logs", "stop", "results")
     o, extra = _options(rest) if what in laptop else (None, [])
+    if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
+        print(
+            f"No run {', '.join(bad)} in workflow/config.yaml; its runs: "
+            f"{', '.join(config_runs())}",
+            file=sys.stderr,
+        )
+        return 2
     if o is not None and o.local:
         return _local(what, o, extra)
     if what == "train":

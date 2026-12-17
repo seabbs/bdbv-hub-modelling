@@ -28,9 +28,14 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "mini-finetuned",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    # The real-data run trains through a target of its own; this launch
-    # trains the main run and tiny.
-    assert runs.trained(cfg, found) == ["finetuned", "tiny-finetuned"]
+    # The sizes by speed, then the other fine-tunes.
+    assert runs.trained(cfg, found) == [
+        "tiny-finetuned",
+        "mini-finetuned",
+        "finetuned",
+        "nobiases",
+        "realdata",
+    ]
 
 
 def test_a_run_s_size_is_its_own_else_base():

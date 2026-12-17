@@ -69,7 +69,8 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:doctor` | Check this machine before starting the workflow, with a fix for each problem. |
 | `task workflow:fetch` | Fetch the data the jobs read, where there is internet. |
 | `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
-| `task workflow:train RUN=<run>` | Start a run on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. |
+| `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. Any other name is an error. |
+| `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
 | `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and copy back the HPC run; `LOCAL=1` for a run here. |
 | `task workflow:hpc-setup` | Set up the cluster's checkout from a laptop. |
 | `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
@@ -361,7 +362,8 @@ Each trainer takes one GPU slot.
 As many runs train at once as there are trainer GPUs, one GPU each (`compute.parallel_runs`).
 With one GPU, one run trains at a time.
 `PARALLEL_RUNS` in `config/local.env` (or `task workflow:finetune PARALLEL_RUNS=<n>`) caps that number; 1 trains the runs one after another.
-When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`).
+When fewer runs train at once than `train_runs` names, they start in its order, and each waits for the last checkpoint of the run it follows (`Training.run_before`), on Slurm too, where a run's trainer parts are queued only then (`Training.turn_come`).
+`train_runs` holds tiny, mini and base by speed, so the fallback checkpoint comes first, then nobiases and realdata, which takes its turn as the others do; `task workflow:finetune-realdata` trains it alone.
 How many runs train at once is scheduling only: no checkpoint's settings or hash change.
 
 Outputs are in `<ROOT>/runs/<run>/train/n<N>/`.
@@ -732,10 +734,10 @@ For example, a half learning rate on one run, against the repository's:
 task workflow:finetune VARIANT=half-lr RUNS=finetuned
 ```
 
-On a cluster, the same options go to `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
+On a cluster, the same options go to `task workflow:<run>` and `task workflow:train`, with `REF=<branch or commit>` to run a pushed ref:
 
 ```sh
-task workflow:train REF=my-branch VARIANT=half-lr RUNS=finetuned
+task workflow:finetuned REF=my-branch VARIANT=half-lr
 task workflow:status            # controllers by variant, each run's variant, commit, newest checkpoint, step and speed
 task workflow:stop VARIANT=half-lr
 ```

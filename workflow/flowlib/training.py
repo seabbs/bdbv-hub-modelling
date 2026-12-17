@@ -434,17 +434,31 @@ class Training:
 
         The one `compute.parallel_runs` places before it in
         `trained_runs`, so each of the runs that train at once trains to
-        its end before the next takes its GPU. None under
-        a cluster profile, which gives each trainer its own GPU, and for
-        runs on real data alone, which `real_inputs` orders.
+        its end before the next takes its GPU, on Slurm too, where a
+        run's GPU frees between its parts. A run on real data alone takes
+        its turn as the others do (`real_inputs`). None under another
+        cluster profile, which gives each trainer its own GPU.
         """
-        if (self.local.get("COMPUTE") or "single") not in compute.MODES:
+        mode = self.local.get("COMPUTE") or "single"
+        if mode not in (*compute.MODES, "slurm"):
             return None
-        order = [r for r in self.trained_runs() if not self.runs[r].real]
+        order = self.trained_runs()
         if run not in order:
             return None
         rank = order.index(run) - compute.parallel_runs(self.local)
         return order[rank] if rank >= 0 else None
+
+    def turn_come(self, run: str) -> bool:
+        """Return whether a run's trainer parts may be queued.
+
+        Whether the run before it (`run_before`) has saved its last
+        checkpoint, or there is none (`SLURM_TRAINER=run`).
+        """
+        before = self.run_before(run)
+        if before is None:
+            return True
+        last = max(self.runs[before].ft["prefixes"])
+        return Path(f"{self.train_dir(before)}/n{last}/settings.json").exists()
 
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
         """Return a batch's files in local rounds, if the run reads them."""
@@ -461,8 +475,9 @@ class Training:
 
         Its own run's block files (`runs.real_blocks`), the final
         checkpoint whose steps it aims at (`runs.steps_source`), so it
-        trains after that run, and, after the first, the previous
-        checkpoint, whose state it resumes from.
+        trains after that run, after the first the previous checkpoint,
+        whose state it resumes from, and the last checkpoint of the run
+        it waits its turn on (`run_before`).
         """
         run, n = self.runs[wc.run], int(wc.n)
         out: dict[str, Any] = dict(runs.real_blocks(run))
@@ -470,6 +485,9 @@ class Training:
             out["steps"] = steps
         if run.prev[n] is not None:
             out["prev"] = f"{run.train}/n{run.prev[n]}/settings.json"
+        if before := self.run_before(wc.run):
+            last = max(self.runs[before].ft["prefixes"])
+            out["before"] = f"{self.train_dir(before)}/n{last}/settings.json"
         return out
 
     def real_runs(self) -> list[str]:

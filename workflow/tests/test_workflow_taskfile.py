@@ -232,7 +232,10 @@ def test_every_workflow_task_is_in_the_readme():
     missing = [
         n
         for n in tasks
-        if not re.search(rf"task {re.escape(n)}(?![\w-])", readme)
+        # A run's own task, `workflow:*`, is `task workflow:<run>`.
+        if not re.search(
+            rf"task {re.escape(n.replace('*', '<run>'))}(?![\w-])", readme
+        )
     ]
     assert missing == []
 
