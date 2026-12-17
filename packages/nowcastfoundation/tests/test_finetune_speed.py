@@ -201,3 +201,42 @@ def test_a_written_profile_leaves_no_events_for_each_step_s_gc(tmp_path):
     assert profile.finished()
     gc.collect()
     assert len(gc.get_objects()) < before + 100_000
+
+
+def test_the_device_line_names_the_cpu_threads_beside_a_cuda_card(monkeypatch):
+    class Props:
+        total_memory = 48 * 2**30
+        multi_processor_count = 84
+
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d: "NVIDIA A40")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _d: Props)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d: (8, 6))
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    line = speed.describe_device("cuda")
+    assert f"{speed.cpu_cores()} CPU cores" in line
+    assert f"{torch.get_num_threads()} torch threads" in line
+
+
+def test_a_bench_records_each_step_s_seconds(tmp_path):
+    import json
+
+    bench = speed.StepBench(tmp_path, steps=2, warmup=1)
+    for _ in range(3):
+        bench.step(0.5, 10)
+    got = json.loads((tmp_path / speed.BENCH_FILE).read_text())
+    assert len(got["step_seconds"]) == 3
+    assert all(s >= 0 for s in got["step_seconds"])
+
+
+def test_a_profile_names_the_trainer_s_phases(tmp_path):
+    import json
+
+    profile = speed.StepProfile(tmp_path, "cpu", steps=1, warmup=0)
+    for _ in range(3):
+        with speed.phase("records"):
+            torch.ones(2).sum()
+        profile.step()
+    profile.close()
+    trace = json.loads(next(tmp_path.glob("profile/*-trace.json")).read_text())
+    names = {e.get("name") for e in trace["traceEvents"]}
+    assert "bdbv.records" in names
