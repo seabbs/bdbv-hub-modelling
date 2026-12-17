@@ -482,6 +482,7 @@ LEVEL_MIX = (
     "national",
     "single",
     "margins",
+    "age_grouped",
 )
 """A block's levels: the country, intermediate totals and leaves (as the
 deployed block: national, provinces, zones), leaves and the country,
@@ -489,7 +490,9 @@ leaves only, the country only, one leaf only, or the margins. The
 country only and one leaf only are univariate series from the same
 outbreaks. All levels need nested strata (regions of places, or places
 by ages). The margins are the country with each place's and each age
-group's total and no place-by-age leaves (`MARGINS_SHARE`)."""
+group's total and no place-by-age leaves (`MARGINS_SHARE`). Grouped by
+age is the country, each age group's total and the place-by-age leaves,
+with no place totals (`AGE_GROUPED_SHARE`)."""
 
 MARGINS_SHARE = 0.2
 """Share of the multivariate blocks of places by ages that hold their
@@ -596,7 +599,9 @@ def target_levels(places: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def whole_system(
-    provinces: list[str], rng: np.random.Generator
+    provinces: list[str],
+    rng: np.random.Generator,
+    age_rng: np.random.Generator | None = None,
 ) -> tuple[tuple[str, ...], str]:
     """Return a block of a whole simulated system and its level mix.
 
@@ -606,8 +611,10 @@ def whole_system(
     places are the country and its places. At `UNIVARIATE_SHARE`, and for
     a system of one stratum, the country alone. Places by ages hold their
     margins instead at `MARGINS_SHARE`: the country, the place totals and
-    the age totals. Strata are never cut out of the system they were
-    simulated with.
+    the age totals. Of the rest, at `AGE_GROUPED_SHARE` drawn from
+    `age_rng`, they are laid out by age: the country, the age totals and
+    the leaves, with no place totals. Strata are never cut out of the
+    system they were simulated with.
     """
     if len(provinces) < 2 or rng.random() < UNIVARIATE_SHARE:
         return (NATIONAL,), "national"
@@ -621,8 +628,13 @@ def whole_system(
             if len(parts) > 1 and re.fullmatch(r"A\d+", parts[1])
         }
     )
-    if ages and rng.random() < MARGINS_SHARE:
+    if not ages:
+        return (NATIONAL, *groups, *sorted(provinces)), "all_levels"
+    by_age = age_rng is not None and age_rng.random() < AGE_GROUPED_SHARE
+    if rng.random() < MARGINS_SHARE:
         return (NATIONAL, *groups, *ages), "margins"
+    if by_age:
+        return (NATIONAL, *ages, *sorted(provinces)), "age_grouped"
     return (NATIONAL, *groups, *ages, *sorted(provinces)), "all_levels"
 
 
@@ -731,7 +743,7 @@ VIEW_RULE: Final = (
 
 
 def system_views(
-    places: tuple[str, ...], cap: int
+    places: tuple[str, ...], cap: int, by_age: bool = False
 ) -> list[tuple[str, tuple[str, ...], list[str]]]:
     """Return the views of a whole system that hold at most `cap` places.
 
@@ -741,16 +753,32 @@ def system_views(
     the country alone if those do not fit; and each `subtree` is a place
     or region with its leaves and its own total (the country, for flat
     places), as many leaves as fit with it, so every leaf is in one.
-    Totals are sums of what the system simulated, never estimates.
+    With `by_age`, a system of places by ages is cut by age instead:
+    `top` is the country with the age totals, and each `subtree` an age
+    total with its place leaves. Totals are sums of what the system
+    simulated, never estimates.
     """
     places = tuple(places)
     if len(places) <= cap:
         return [("whole", places, [])]
     nested = any("-" in p for p in places)
-    if nested:
-        leaves = [p for p in places if "-" in p]
+    leaves = [p for p in places if "-" in p]
+    ages = sorted(
+        {
+            p.split("-")[1]
+            for p in leaves
+            if len(p.split("-")) > 1 and AGE.fullmatch(p.split("-")[1])
+        }
+    )
+    if by_age and ages:
+        top: tuple[str, ...] = (NATIONAL, *ages)
+        collapsed = ["strata"]
+        if len(top) > cap:
+            top, collapsed = (NATIONAL,), ["strata", "ages"]
+        trees = [(a, [p for p in leaves if p.split("-")[1] == a]) for a in ages]
+    elif nested:
         groups = sorted({p.split("-")[0] for p in leaves})
-        top: tuple[str, ...] = (NATIONAL, *groups)
+        top = (NATIONAL, *groups)
         collapsed = ["strata"]
         if len(top) > cap:
             top, collapsed = (NATIONAL,), ["strata", "places"]
@@ -783,6 +811,18 @@ ACTIVE_VIEW_SHARE_FIT: float = 0.0
 """Share of whole blocks of multi-tier systems within the block limit laid
 out as the Ebola forecast lays them out (`active_split`), rather than
 whole (`finetune.active_view_share_fit`)."""
+
+
+AGE_GROUPED_SHARE: float = 0.0
+"""Share of whole blocks of places by ages laid out by age: the country,
+the age totals and the leaves, with no place totals (`whole_system`,
+`finetune.age_grouped_share`)."""
+
+
+AGE_VIEW_SHARE: float = 0.0
+"""Share of systems of places by ages over the block limit cut by age:
+the country with the age totals, and each age total with its place
+leaves (`system_views`, `finetune.age_view_share`)."""
 
 
 def active_rule() -> tuple[int | None, int, int]:
@@ -1045,6 +1085,10 @@ def outbreak_blocks(
     # Whether a multi-tier system within the limit is laid out as the
     # Ebola forecast lays it out, from a child generator of its own.
     fit_rng = rng.spawn(1)[0]
+    # Whether a system of places by ages is laid out, or cut over the
+    # limit, by age: children of `fit_rng`, so every other generator's
+    # draws are as without them.
+    age_rng, age_view_rng = fit_rng.spawn(2)
     cutoffs = {
         source: cut_days(
             first, last.isoformat(), DAYS_PER_STEP[source], cuts, cut_rng
@@ -1080,7 +1124,7 @@ def outbreak_blocks(
             if WHOLE_SYSTEM:
                 # The whole system, however many series: a block is never
                 # skipped for its size.
-                places, mix = whole_system(provinces, rng)
+                places, mix = whole_system(provinces, rng, age_rng)
             elif len(provinces) > 1:
                 size = np.exp(rng.uniform(0, np.log(MAX_SERIES)))
                 fits = MAX_SERIES // rows - 1
@@ -1173,12 +1217,13 @@ def outbreak_blocks(
                     if over and view_rng.random() < ACTIVE_VIEW_SHARE
                     else None
                 )
+                by_age = over and age_view_rng.random() < AGE_VIEW_SHARE
                 while True:
                     views = []
                     split = (
                         fit_split
                         if fit_split is not None
-                        else system_views(places, cap)
+                        else system_views(places, cap, by_age)
                         if recent is None
                         else active_views(places, cap, recent)
                     )

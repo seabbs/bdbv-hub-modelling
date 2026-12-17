@@ -137,6 +137,14 @@ finetune:
   # then each region or place with all its leaves
   # (finetune.chronos.active_split).
   active_view_share_fit: 0.05
+  # Share of whole blocks of places by ages laid out by age: the country,
+  # each age group's total and the place-by-age leaves, with no place
+  # totals (finetune.chronos.whole_system).
+  age_grouped_share: 0.25
+  # Share of systems of places by ages over the block limit cut by age:
+  # the country with the age totals, then each age total with its place
+  # leaves (finetune.chronos.system_views).
+  age_view_share: 0.25
   sources: null
   univariate_share: 0.2
   # Days after the cut-off a training block's horizon, and so the loss,

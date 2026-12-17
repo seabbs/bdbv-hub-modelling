@@ -268,6 +268,19 @@ def view_settings(
     }
 
 
+def age_settings(grouped: float = 0.0, views: float = 0.0) -> dict[str, Any]:
+    """Return the age layouts' entry of a checkpoint's settings.
+
+    The share of whole blocks of places by ages laid out by age
+    (`finetune.chronos.whole_system`) and of those over the block limit
+    cut by age (`finetune.chronos.system_views`), each only when set.
+    """
+    return {
+        **({"age_grouped_share": grouped} if grouped else {}),
+        **({"age_view_share": views} if views else {}),
+    }
+
+
 VIEWS_FILE = "views.csv"
 """Each block cut from a system over the block limit, by outbreak, in the
 run's training folder (`record_views`)."""
@@ -926,6 +939,8 @@ def init_worker(
     cuts: int = ft.CUTS,
     active_view_share: float = 0.0,
     active_view_share_fit: float = 0.0,
+    age_grouped_share: float = 0.0,
+    age_view_share: float = 0.0,
 ) -> None:
     """Give a cutting worker the trainer's block settings."""
     global DRAWS_PER_PASS, SUBSET_SEED
@@ -940,6 +955,8 @@ def init_worker(
     ft.CUTS = cuts
     ft.ACTIVE_VIEW_SHARE = active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = active_view_share_fit
+    ft.AGE_GROUPED_SHARE = age_grouped_share
+    ft.AGE_VIEW_SHARE = age_view_share
     DRAWS_PER_PASS, SUBSET_SEED = draws, subset_seed
 
 
@@ -2798,6 +2815,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=ft.workflow_finetune("active_view_share_fit"),
     )
+    # Shares of systems of places by ages laid out by age, and cut by age
+    # over the limit (`finetune.chronos.whole_system`, `system_views`).
+    parser.add_argument(
+        "--age-grouped-share",
+        type=float,
+        default=ft.workflow_finetune("age_grouped_share"),
+    )
+    parser.add_argument(
+        "--age-view-share",
+        type=float,
+        default=ft.workflow_finetune("age_view_share"),
+    )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
     # Training precision (`runtime.training_precision`): fp32, fp16,
     # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
@@ -3111,6 +3140,8 @@ def _main(root: Path | None = None) -> None:
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
+    ft.AGE_GROUPED_SHARE = args.age_grouped_share
+    ft.AGE_VIEW_SHARE = args.age_view_share
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
         ft.read_release_layer(args.release_layer)
@@ -3181,6 +3212,8 @@ def _main(root: Path | None = None) -> None:
             ft.CUTS,
             ft.ACTIVE_VIEW_SHARE,
             ft.ACTIVE_VIEW_SHARE_FIT,
+            ft.AGE_GROUPED_SHARE,
+            ft.AGE_VIEW_SHARE,
         ),
     )
 
@@ -3214,6 +3247,7 @@ def _main(root: Path | None = None) -> None:
         "block_limit": ft.BLOCK_LIMIT,
         "active_view_share": ft.ACTIVE_VIEW_SHARE,
         "active_view_share_fit": ft.ACTIVE_VIEW_SHARE_FIT,
+        **age_settings(ft.AGE_GROUPED_SHARE, ft.AGE_VIEW_SHARE),
         "truth": ft.TRUTH_RULE,
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
@@ -3323,6 +3357,7 @@ def _main(root: Path | None = None) -> None:
         **view_settings(
             ft.BLOCK_LIMIT, ft.ACTIVE_VIEW_SHARE, ft.ACTIVE_VIEW_SHARE_FIT
         ),
+        **age_settings(ft.AGE_GROUPED_SHARE, ft.AGE_VIEW_SHARE),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
         "seed": args.seed,

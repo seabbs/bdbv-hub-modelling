@@ -61,6 +61,8 @@ $defs:
       block_limit_cap: {$ref: "#/$defs/positive"}
       active_view_share: {type: number, minimum: 0, maximum: 1}
       active_view_share_fit: {type: number, minimum: 0, maximum: 1}
+      age_grouped_share: {type: number, minimum: 0, maximum: 1}
+      age_view_share: {type: number, minimum: 0, maximum: 1}
       sources:
         oneOf: [{type: "null"}, {$ref: "#/$defs/sources"}]
       univariate_share: {type: number, minimum: 0, maximum: 1}
@@ -190,6 +192,8 @@ properties:
           - block_limit_cap
           - active_view_share
           - active_view_share_fit
+          - age_grouped_share
+          - age_view_share
           - sources
           - univariate_share
           - loss_horizon_days

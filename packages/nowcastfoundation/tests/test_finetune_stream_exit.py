@@ -80,7 +80,8 @@ def _worker_state():
     names = (
         "MAX_SERIES", "SOURCES", "UNIVARIATE_SHARE", "LOSS_HORIZON_DAYS",
         "QUIET_MIN_CASES", "BLOCK_LIMIT", "LAYOUT", "RELEASE_LAYER", "CUTS",
-        "ACTIVE_VIEW_SHARE", "ACTIVE_VIEW_SHARE_FIT", "GRID_FILE",
+        "ACTIVE_VIEW_SHARE", "ACTIVE_VIEW_SHARE_FIT", "AGE_GROUPED_SHARE",
+        "AGE_VIEW_SHARE", "GRID_FILE",
     )  # fmt: skip
     return (
         tuple(repr(getattr(ft, n, None)) for n in names),
