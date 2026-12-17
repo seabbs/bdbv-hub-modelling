@@ -24,6 +24,7 @@ settings hash, so none of it is in the settings:
 
 from __future__ import annotations
 
+import gc
 import json
 import os
 import time
@@ -120,7 +121,7 @@ class StepProfile:
         if self.cuda:
             activities.append(ProfilerActivity.CUDA)
         self.done = False
-        self.profiler = profile(
+        self.profiler: Any = profile(
             activities=activities,
             schedule=schedule(wait=warmup, warmup=1, active=steps, repeat=1),
             on_trace_ready=self._write,
@@ -154,7 +155,7 @@ class StepProfile:
         self.profiler.step()
         # The profiler's step writes the trace and sets `done` (`_write`).
         if self.finished():
-            self.profiler.stop()
+            self.release()
 
     def finished(self) -> bool:
         """Return whether the profiled steps are written."""
@@ -167,8 +168,20 @@ class StepProfile:
         """
         if self.done:
             return
-        self.profiler.stop()
         self.done = True
+        self.release()
+
+    def release(self) -> None:
+        """Stop the profiler and let its events go.
+
+        Kept, the recorded events are millions of objects that every later
+        step's garbage collection walks.
+        """
+        if self.profiler is None:
+            return
+        self.profiler.stop()
+        self.profiler = None
+        gc.collect()
 
     def recorded(self) -> int:
         """Return the steps recorded so far, after the wait and warm-up."""
