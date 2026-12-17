@@ -101,6 +101,18 @@ def test_a_run_s_ebola_forecast_shard_asks_above_its_killed_request():
     assert memory.cluster_mb("ebola_run_forecast_shard") >= 2 * 16_384
 
 
+def test_the_german_gathers_ask_above_their_killed_request():
+    # On the LSHTM cluster (a smoke run) a run's German gather was killed
+    # at its 2 GB request and its retry finished at 4 GB. The reference's
+    # gather runs the same code.
+    rules = (Path(__file__).parents[1] / "rules" / "score.smk").read_text()
+    for rule in ("score_germany", "score_run_germany"):
+        assert memory.cluster_mb(rule) >= 2 * 2048, rule
+        block = rules.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
+        assert "benchmark:" in block, rule
+        assert f'cluster=cluster_rule("{rule}")' in block, rule
+
+
 def test_the_rules_killed_at_their_request_ask_twice_it():
     # On the LSHTM cluster (a smoke run) each ran out of memory at its
     # request, its true peak unknown: a BDBV check shard at 7.5 and
