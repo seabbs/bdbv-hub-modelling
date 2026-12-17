@@ -49,7 +49,7 @@ def test_latest_loads_the_set_size_s_run(monkeypatch, tmp_path):
 def test_a_cuda_forecast_loads_in_the_device_s_precision(monkeypatch):
     # Upstream loads the checkpoint's fp16 on CUDA; the forecast runs in
     # the precision the device's provenance records.
-    import torch
+    torch = pytest.importorskip("torch")
 
     from nowcastfoundation.backends import runtime
 

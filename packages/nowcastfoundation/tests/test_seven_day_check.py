@@ -46,6 +46,7 @@ def totals(row: np.ndarray, width: float = 0.1) -> np.ndarray:
 
 
 def test_the_windows_are_every_7_days_in_the_horizon():
+    pytest.importorskip("torch")
     got = fe.seven_day_windows(2, 10).numpy()
     assert got.shape == (2, 4, 10)
     assert (got.sum(axis=-1) == 7).all()
