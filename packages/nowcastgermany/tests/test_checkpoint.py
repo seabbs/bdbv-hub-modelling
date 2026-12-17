@@ -1252,7 +1252,10 @@ def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
     assert ck.tag(rows, "reference-tiny")["checkpoint"].tolist() == [
         "zero-shot"
     ]
-    monkeypatch.delenv("CHRONOS_SIZE", raising=False)
+    # Recorded before `_pin` writes them, so both are restored after.
+    monkeypatch.setenv("CHRONOS_SIZE", "base")
+    monkeypatch.setenv("BDBV_CHRONOS_FT", "")
+    monkeypatch.delenv("CHRONOS_SIZE")
     ck._pin("reference-tiny")
     assert os.environ["CHRONOS_SIZE"] == "tiny"
     assert os.environ["BDBV_CHRONOS_FT"] == ck.REFERENCE_PIN
