@@ -24,12 +24,17 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
         "finetuned",
         "realdata",
         "nobiases",
-        "tiny",
-        "mini",
+        "tiny-finetuned",
+        "mini-finetuned",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
     # The real-data run trains through a target of its own.
-    assert runs.trained(cfg, found) == ["finetuned", "nobiases", "tiny", "mini"]
+    assert runs.trained(cfg, found) == [
+        "finetuned",
+        "nobiases",
+        "tiny-finetuned",
+        "mini-finetuned",
+    ]
 
 
 def test_every_run_trains_with_the_release_layer():
@@ -61,7 +66,7 @@ def test_runs_scale_by_place_unless_one_asks_for_row():
     assert cfg["finetune"]["scale"] == "place"
     cfg["runs"] = {**cfg["runs"], "rowscale": {"scale": "row"}}
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    for name in ("finetuned", "nobiases", "tiny", "realdata"):
+    for name in ("finetuned", "nobiases", "tiny-finetuned", "realdata"):
         assert found[name].ft["scale"] == "place"
         assert "--scale" not in runs.trainer_options(found[name])
     assert "--scale" not in runs.real_trainer_options(found["realdata"])

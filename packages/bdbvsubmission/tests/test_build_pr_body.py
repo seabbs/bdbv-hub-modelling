@@ -450,14 +450,14 @@ def test_names_the_size_and_hash_of_the_checkpoint(tmp_path: Path) -> None:
     prov["run"].update(
         kind="direct",
         checkpoint={
-            "tag": "checkpoint-tiny",
+            "tag": "checkpoint-tiny-finetuned",
             "hash": "slots-abc123",
             "size": "tiny",
             "sha256": {"adapter_model.safetensors": "3459d83a8855" + "0" * 52},
         },
     )
     assert (
-        "Checkpoint: Chronos-3 tiny, release `checkpoint-tiny` of "
+        "Checkpoint: Chronos-3 tiny, release `checkpoint-tiny-finetuned` of "
         "seabbs/bdbv-hub-modelling, settings hash `slots-abc123`, adapter "
         "SHA-256 `3459d83a8855`."
     ) in visible(body(g, provenance=prov))

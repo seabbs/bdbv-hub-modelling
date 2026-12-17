@@ -43,7 +43,7 @@ def test_latest_loads_the_set_size_s_run(monkeypatch, tmp_path):
     monkeypatch.delenv(backend3.SIZE_ENV, raising=False)
     assert fc.main_run(conf) == "finetuned"
     monkeypatch.setenv(backend3.SIZE_ENV, "tiny")
-    assert fc.main_run(conf) == "tiny"
+    assert fc.main_run(conf) == "tiny-finetuned"
 
 
 def test_a_cuda_forecast_loads_in_the_device_s_precision(monkeypatch):

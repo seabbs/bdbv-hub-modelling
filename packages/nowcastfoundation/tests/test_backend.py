@@ -186,8 +186,8 @@ def test_the_compared_checkpoints_are_registered(monkeypatch):
     monkeypatch.setattr(forecaster, "resolve_checkpoint", resolve)
     pinned = forecaster.compared_checkpoints()
     assert pinned == {
-        "foundation_mini": "checkpoint-mini",
-        "foundation_tiny": "checkpoint-tiny",
+        "foundation_mini": "checkpoint-mini-finetuned",
+        "foundation_tiny": "checkpoint-tiny-finetuned",
     }
     for name, spec in pinned.items():
         assert get_model(name).checkpoint.hash == spec
