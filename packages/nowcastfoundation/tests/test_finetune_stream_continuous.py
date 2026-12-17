@@ -178,3 +178,35 @@ def test_the_trainer_starts_with_a_memory_rule(tmp_path, toy, monkeypatch):
     toy(out, "--until", "2")
     assert made
     assert (out / "n2" / "settings.json").exists()
+
+
+@pytest.mark.slow
+def test_an_offloaded_run_backfills_with_the_start_loss_it_scores(
+    tmp_path, toy
+):
+    # The smoke variant's settings (workflow/variants/smoke.yaml): the
+    # final prefix is the run's last outbreak, so the trainer backfills
+    # its checkpoints with no evaluator's step 0 yet scored.
+    import json
+
+    out = tmp_path / "run" / "train"
+    toy(
+        out,
+        "--train-seeds", "1", "10",
+        "--validation-seeds", "90", "92",
+        "--outbreaks", "20",
+        "--prefixes", "10", "20",
+        "--holdout", "5",
+        "--cuts", "4",
+        "--chunk", "10",
+        "--eval-every", "10",
+        "--by-source-every", "10",
+        "--until", "20",
+        "--keep-states",
+    )  # fmt: skip
+    step0 = json.loads((out / "evals" / "step-0000000.json").read_text())
+    assert step0["kinds"] == ["start"]
+    for n in (10, 20):
+        got = json.loads((out / f"n{n}" / fs.sidecar.SIDECAR).read_text())
+        assert got["held_out_loss_start"] == step0["held_out_loss"]
+        assert np.isfinite(got["held_out_loss"])

@@ -2507,7 +2507,9 @@ def backfill(
     """Write each pending checkpoint's validation-loss sidecar, newest first.
 
     Each is scored on a copy of the base model with its adapter
-    (`evaluate.write_checkpoint_sidecar`), freed before the next.
+    (`evaluate.write_checkpoint_sidecar`), freed before the next. Each
+    sidecar holds the start loss: step 0's, scored here first
+    (`backfill_start`) if no evaluator has scored it yet.
     """
     from nowcastfoundation.finetune import evaluate as fe
 
@@ -2515,6 +2517,7 @@ def backfill(
     if not todo:
         return
     base = adapter.load_base("cpu", SIZE)
+    backfill_start(train, base, blocks, device, report)
     for where in todo:
         report(stage=f"backfilling validation losses of {where.name}")
         got = fe.write_checkpoint_sidecar(
@@ -2525,6 +2528,37 @@ def backfill(
             f"{got['held_out_loss']:.4f} in {got['seconds']:.0f} s"
         )
         free_memory()
+
+
+def backfill_start(
+    train: Path,
+    base: Any,
+    blocks: list[dict[str, Any]],
+    device: str,
+    report: Callable[..., None],
+) -> None:
+    """Score step 0's snapshot, if the run has no start loss yet.
+
+    An offloaded run's start loss is the evaluator's result for step 0
+    (`evals/step-0000000.json`), scored beside training on its own
+    schedule. A run that reaches its final checkpoint first scores the
+    snapshot itself, as the evaluator would (`evaluate.snapshot_result`),
+    and writes the same result. A run evaluated in the trainer has its
+    start loss in its checkpoints' settings and no snapshot.
+    """
+    from nowcastfoundation.finetune import evaluate as fe
+
+    snap = train / "evals" / "step-0000000"
+    if sidecar.start_loss(train) is not None or not snap.is_dir():
+        return
+    report(stage="backfilling the validation loss at the start")
+    got = fe.snapshot_result(base, snap, blocks, device)
+    fe.write_json(snap.with_name(snap.name + ".json"), got)
+    log(
+        f"step 0: backfilled validation loss {got['held_out_loss']:.4f} "
+        f"in {got['seconds']:.0f} s"
+    )
+    free_memory()
 
 
 def pending_checkpoints(train: Path, prefixes: Sequence[int]) -> list[Path]:
