@@ -330,3 +330,21 @@ def test_a_profile_names_the_trainer_s_phases(tmp_path):
     trace = json.loads(next(tmp_path.glob("profile/*-trace.json")).read_text())
     names = {e.get("name") for e in trace["traceEvents"]}
     assert "bdbv.records" in names
+
+
+def test_a_written_profile_leaves_no_events_for_each_step_s_gc(tmp_path):
+    # Kept, a base Chronos-3 profile's events made every later step's
+    # garbage collection seconds long.
+    import gc
+
+    x = torch.randn(8, 8)
+    gc.collect()
+    before = len(gc.get_objects())
+    profile = speed.StepProfile(tmp_path, "cpu", steps=3, warmup=0)
+    for _ in range(5):
+        for _ in range(2000):
+            x.mul(2).add(1)
+        profile.step()
+    assert profile.finished()
+    gc.collect()
+    assert len(gc.get_objects()) < before + 100_000
