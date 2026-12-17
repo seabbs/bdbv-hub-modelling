@@ -9,8 +9,8 @@ and CPUs and the sum of their runtimes, and a lock runs the shards one
 at a time on its GPU (`compute.turn_shell`). A retry of a failed group
 job puts back the shards that had finished (`claims.kept`). Each shard
 plans the same command as with `SLURM_SCORING=gpu-shards`, where each is
-a GPU job of its own. Simulation batches are held to `SLURM_SIM_JOBS`
-jobs' worth at once by `sim_slots`.
+a GPU job of its own. Simulation batches are one job each, held to
+`SLURM_SIM_JOBS` at once by `sim_slots`.
 """
 
 import os
@@ -184,8 +184,18 @@ def test_the_profile_merges_every_gpu_score_group():
     merged = dict(g.split("=") for g in _profile()["group-components"])
     for template in compute.GPU_SCORE_GROUPS.values():
         assert int(merged[template]) == compute.GROUP_COMPONENTS, template
-    assert merged["sims"] == str(compute.SIM_BATCHES)
     assert merged["score"] == "4"
+
+
+def test_each_simulation_batch_is_a_one_core_job_of_its_own():
+    # A Slurm group job runs its jobs one at a time (the executor's
+    # `--jobs 1`), so a group of batches would hold its cores idle.
+    profile = _profile()
+    assert "simulate_batch" not in {
+        g.split("=")[0] for g in profile.get("groups", [])
+    }
+    merged = dict(g.split("=") for g in profile["group-components"])
+    assert "sims" not in merged
 
 
 def test_a_shard_s_runtime_fits_its_group_in_the_gpu_limit(tmp_path):
@@ -213,10 +223,11 @@ def test_a_shard_s_runtime_fits_its_group_in_the_gpu_limit(tmp_path):
 
 
 def test_simulations_run_at_most_slurm_sim_jobs_jobs_at_once():
-    assert compute.SIM_BATCHES == 16
-    assert compute.slurm_sim_jobs({"COMPUTE": "slurm"}) == 8
-    assert _caps({})["sim_slots"] == str(8 * 16)
-    assert _caps({"SLURM_SIM_JOBS": "32"})["sim_slots"] == str(32 * 16)
+    # One batch a job, most of the profile's 32 jobs, the rest left for
+    # the trainer and the scoring.
+    assert compute.slurm_sim_jobs({"COMPUTE": "slurm"}) == 24
+    assert _caps({})["sim_slots"] == "24"
+    assert _caps({"SLURM_SIM_JOBS": "8"})["sim_slots"] == "8"
     for bad in ("0", "-1", "many"):
         with pytest.raises(ValueError, match="SLURM_SIM_JOBS"):
             compute.slurm_sim_jobs({"COMPUTE": "slurm", "SLURM_SIM_JOBS": bad})

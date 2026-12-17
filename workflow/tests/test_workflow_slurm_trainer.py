@@ -150,8 +150,7 @@ def test_the_trainer_holds_its_gpu_close_to_the_partition_limit():
 
 
 def test_scoring_shards_are_not_grouped_in_the_profile():
-    groups = dict(g.split("=") for g in _profile()["groups"])
-    assert groups == {"simulate_batch": "sims"}
+    assert not _profile().get("groups")
 
 
 def test_the_doctor_knows_the_trainers():
