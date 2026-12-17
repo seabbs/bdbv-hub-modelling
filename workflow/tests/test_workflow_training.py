@@ -124,7 +124,8 @@ def test_a_trainer_starts_on_its_first_segment_s_batches(
     got = t.await_inputs(_wc(n="200"))
     assert got["sims"] == t.segment_inputs(_wc(n="200"))["sims"]
     assert set(trainer["sims"]) <= set(got["sims"])
-    assert "prev" not in got and "before" not in got
+    assert "prev" not in got
+    assert "before" not in got
     done = Path(t.train_dir("x")) / "n100" / "settings.json"
     done.parent.mkdir(parents=True)
     done.write_text("{}")

@@ -430,7 +430,7 @@ rule validation_synthetic_base_shard:
     wildcard_constraints:
         key=r"[0-9a-f]{12}",
         shard=r"\d+",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
@@ -491,7 +491,7 @@ rule validation_synthetic_base:
         f"{ZERO_SHOT_DIR}/logs/zero-shot-{{key}}.log",
     wildcard_constraints:
         key=r"[0-9a-f]{12}",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
     threads: 1
@@ -528,7 +528,7 @@ rule validation_synthetic_reference_shard:
         prefix="|".join(REFERENCE_MODELS),
         key=r"[0-9a-f]{12}",
         shard=r"\d+",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
@@ -590,7 +590,7 @@ rule validation_synthetic_reference:
     wildcard_constraints:
         prefix="|".join(REFERENCE_MODELS),
         key=r"[0-9a-f]{12}",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
     threads: 1

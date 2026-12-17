@@ -690,6 +690,13 @@ def ebola_references():
     return list(dict.fromkeys(scoring.sized("reference", s) for s in sizes))
 
 
+def ebola_references_in_turn():
+    """The Ebola reference labels whose size's turn has come
+    (`Training.held_sizes`)."""
+    held = TRAINING.held_sizes()
+    return [r for r in ebola_references() if ebola_reference_size(r) not in held]
+
+
 def ebola_model(segment):
     """The fine-tuned model of a segment's layout (as the German units')."""
     settings = json.loads(Path(segment, "settings.json").read_text())
@@ -699,14 +706,15 @@ def ebola_model(segment):
 
 def ebola_dev_outputs(wc=None):
     """Every Ebola unit and skill table `finetune` asks for: the
-    reference's and each checkpoint's in reach of each trained run."""
+    references' and each checkpoint's in reach of each trained run, in
+    their turns (`Training.turn_runs`, `ebola_references_in_turn`)."""
     out = []
-    for ref in ebola_references():
+    for ref in ebola_references_in_turn():
         out += [
             f"{CACHE}/{EBOLA_UNIT}/{ref}.done",
             f"{CACHE}/ebola-skill/{ref}.csv",
         ]
-    for run in TRAINING.trained_runs():
+    for run in TRAINING.turn_runs():
         if TRAINING.runs[run].real:
             continue
         scores = run_scores_dir(run)

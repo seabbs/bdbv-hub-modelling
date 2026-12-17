@@ -767,7 +767,9 @@ A tick may run `simulate`, `push`, `finetune`, `score`, `land` and `publish`.
 - A tick (`task workflow:tick`, `workflow/scripts/tick.py`) runs the pool targets (`simulate`, `push`, `finetune`, `score`) as one Snakemake run at nice 19 on the machine's budget.
 - Before it, the release and batch lists are refreshed in a run of their own. A failed refresh keeps the last lists.
 - The outward targets (`land`, `publish`) follow in their configured order. A failed pool run skips `land`.
-- Priorities, highest first (`workflow/flowlib/compute.py`): the trainer, quick hand-offs, references, checkpoint scoring and evaluation (newest first), then simulation batches.
+- Priorities, highest first (`workflow/flowlib/compute.py`): the trainer, quick hand-offs, checkpoint scoring and evaluation (newest first), the references (zero-shot comparisons), then simulation batches.
+  Under `SLURM_TRAINER=run` a run's checkpoints and scoring are asked for in its turn, as its trainer is, and a Chronos-3 size's zero-shots (validation, German, Ebola and BDBV check) in the turn of its first run (`Training.turn_runs`, `held_sizes`).
+  A run's German report waits for its references' sizes too: a smaller size's reads base's randomwalknowcast rows.
 - Work that appears during a run waits for the next tick.
 - Snakemake locks the worktree it runs in, so each machine has one driver worktree.
 - A tick is skipped while another runs (a lock in `output/`) or when less than `MIN_FREE_GB` of memory or `MIN_DISK_GB` of disk is free. Its log is `output/workflow-tick.log`.

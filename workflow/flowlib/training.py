@@ -520,6 +520,32 @@ class Training:
         last = max(self.runs[before].ft["prefixes"])
         return Path(f"{self.train_dir(before)}/n{last}/settings.json").exists()
 
+    def turn_runs(self) -> list[str]:
+        """Return the trained runs whose turn has come (`turn_come`).
+
+        Where each run's trainer is one job (`compute.trains_by_run`), a
+        run's checkpoints and their scoring are asked for in its turn, as
+        its trainer is; elsewhere every trained run's, each segment
+        waiting on the run before it.
+        """
+        runs_ = self.trained_runs()
+        if not compute.trains_by_run(self.local):
+            return runs_
+        return [r for r in runs_ if self.turn_come(r)]
+
+    def held_sizes(self) -> set[str]:
+        """Return the Chronos-3 sizes whose zero-shots wait their turn.
+
+        Those of trained runs on simulations whose turn has not come, but
+        no run in its turn trains at: a size's zero-shots run in its first
+        run's turn (`turn_runs`).
+        """
+        now = self.turn_runs()
+        sims = [r for r in self.trained_runs() if not self.runs[r].real]
+        return {self.runs[r].size for r in sims if r not in now} - {
+            self.runs[r].size for r in sims if r in now
+        }
+
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
         """Return a batch's files in local rounds, if the run reads them."""
         if self.runs[wc.run].ft["sims_from"] != "local":
@@ -582,7 +608,7 @@ class Training:
     def finetune_inputs(self, wc: Any) -> list[str]:  # noqa: ARG002
         """Return each trained run's checkpoints, validation losses, checks."""
         out = []
-        for run in self.trained_runs():
+        for run in self.turn_runs():
             there, train, ns = (
                 self.runs[run],
                 self.train_dir(run),

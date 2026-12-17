@@ -168,6 +168,13 @@ VALIDATION_GATHER_RULES = ("validation_synthetic", "validation_synthetic_base")
 """Each one's shards joined, in the whole run's order."""
 
 
+ZERO_SHOT_RULES = (
+    "validation_synthetic_base_shard",
+    "validation_synthetic_base",
+)
+"""Zero-shot's validation forecasts: a reference, at its priority."""
+
+
 def test_the_validation_forecasts_run_in_shards_then_a_gather():
     for name in VALIDATION_SHARD_RULES:
         text = _rule_text(name)
@@ -179,7 +186,12 @@ def test_the_validation_forecasts_run_in_shards_then_a_gather():
         text = _rule_text(name)
         assert "scripts/gather_synthetic.py" in text, name
         assert "{output} {input.shards}" in text, name
-        assert "priority: evaluation_priority" in text, name
+        priority = (
+            "REFERENCE_PRIORITY"
+            if name in ZERO_SHOT_RULES
+            else "evaluation_priority"
+        )
+        assert f"priority: {priority}" in text, name
         assert "threads: 1" in text, name
         assert "gpu=" not in text, name
         assert "--group chronos" not in text, name
@@ -190,7 +202,12 @@ def test_evaluation_never_pauses_training():
         text = _rule_text(name)
         assert "gpu=CHECKPOINT_FORECAST.gpu" in text, name
         assert "env=checkpoint_env" in text, name
-        assert "priority: evaluation_priority" in text, name
+        priority = (
+            "REFERENCE_PRIORITY"
+            if name in ZERO_SHOT_RULES
+            else "evaluation_priority"
+        )
+        assert f"priority: {priority}" in text, name
         assert "threads: EVALUATION_THREADS" in text, name
         assert "BOUNDARY" not in text, name
 

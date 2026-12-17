@@ -744,6 +744,16 @@ class Scoring:
         unit = f"{self.cache}/{GERMANY_UNIT}"
         return [f"{unit}/{label}.done" for label in self.reference_labels()]
 
+    def label_held(self, label: str) -> bool:
+        """Return whether a reference label's zero-shots wait their turn.
+
+        Those of a size whose turn has not come (`Training.held_sizes`).
+        """
+        held = self.training.held_sizes()
+        return any(
+            label == sized(lb, s) for s in held for lb in self.sc["reference"]
+        )
+
     def run_references(self, run: str) -> list[str]:
         """Return the German units of run `run`'s references, at its size.
 
@@ -769,21 +779,33 @@ class Scoring:
         """Return what fine-tuning scores: its checkpoints' German units.
 
         Each trained run's German unit of every checkpoint `finetune`
-        asks for, and the reference labels' units they are compared
-        with; Snakemake keeps those that are up to date.
+        asks for, in its turn (`Training.turn_runs`), and the reference
+        labels' units they are compared with, at the sizes whose turn has
+        come (`label_held`); Snakemake keeps those that are up to date.
         """
         units = [
             f"{self.run_scores_dir(run)}/{GERMANY_UNIT}/n{n}.done"
-            for run in self.training.trained_runs()
+            for run in self.training.turn_runs()
             for n in self.training.trainable(run)
         ]
-        return units + self.references()
+        unit = f"{self.cache}/{GERMANY_UNIT}"
+        return units + [
+            f"{unit}/{label}.done"
+            for label in self.reference_labels()
+            if not self.label_held(label)
+        ]
 
     def run_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return each trained run's German report."""
+        """Return each trained run's German report, in its turn.
+
+        Once its references' sizes' turns have come too (`label_held`).
+        """
         return [
             f"{self.training.dir}/{run}/reports/german/index.html"
-            for run in self.training.trained_runs()
+            for run in self.training.turn_runs()
+            if not any(
+                self.label_held(Path(u).stem) for u in self.run_references(run)
+            )
         ]
 
     def table_inputs(self, wc: Any) -> dict[str, list[str]]:  # noqa: ARG002

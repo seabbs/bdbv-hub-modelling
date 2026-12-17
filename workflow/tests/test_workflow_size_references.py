@@ -300,6 +300,9 @@ def _sizes(out):
     got = set()
     for rule in ZERO_SHOTS:
         for job in _blocks(out, rule):
+            # A model other than Chronos-3 forecasts at no size.
+            if re.search(r"fmodel=(?!foundation)", job["wildcards"]):
+                continue
             size = re.search(r"CHRONOS_SIZE=(\w+)", job["shell"])
             label = re.search(r"reference-(tiny|mini)\b", job["shell"])
             got.add(size[1] if size else label[1] if label else "base")
@@ -315,7 +318,9 @@ def test_a_size_s_zero_shots_run_in_its_run_s_turn(tmp_path):
     assert [
         re.search(r"run=([^,\s]+)", j["wildcards"])[1] for j in trainers
     ] == ["tiny-finetuned"]
-    assert "runs/mini-finetuned/" not in out.stdout
+    waits = _blocks(out, "await_segment")
+    assert waits
+    assert all("run=tiny-finetuned" in j["wildcards"] for j in waits)
     # Tiny's last checkpoint saved: mini's turn, and its zero-shots.
     last = tmp_path / "runs" / "tiny-finetuned" / "train" / "n500"
     last.mkdir(parents=True)

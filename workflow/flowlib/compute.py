@@ -51,12 +51,13 @@ Freed cores go to the waiting job of highest priority, in one order:
    checkpoint's validation losses, 7-day check and validation forecasts,
    newest checkpoint first, so the dashboard's validation loss never
    waits behind the scoring;
-4. the references every checkpoint is compared with
-   (`REFERENCE_PRIORITY`): the German reference unit and the BDBV
-   check's zero-shot and randomwalknowcast forecasts;
-5. each checkpoint's scoring (`CHECKPOINT_PRIORITY`): its German unit
+4. each checkpoint's scoring (`CHECKPOINT_PRIORITY`): its German unit
    and its BDBV check forecast, newest checkpoint first (`newest_first`,
    `releases.priority`);
+5. the references every checkpoint is compared with
+   (`REFERENCE_PRIORITY`): the zero-shots on the validation simulations,
+   the German reference units and the Ebola and BDBV check's zero-shot
+   and randomwalknowcast forecasts, each size's in its run's turn;
 6. the other simulation batches (`BATCH_PRIORITY`), earliest seed first
    (`segments.batch_priority`).
 
@@ -190,9 +191,10 @@ the references, scoring and other batches, so the dashboard's validation
 loss comes first among the CPU jobs. No release or check waits for it;
 it joins the checkpoint's staged folder when done."""
 
-REFERENCE_PRIORITY = 30
-"""The references' job priority: below the trainer, above every
-checkpoint's scoring, which they are compared with."""
+REFERENCE_PRIORITY = 17
+"""The zero-shot comparisons' job priority (the references): below the
+trainer and every checkpoint's scoring, above the other batches. Each
+size's run only in its run's turn (`Training.held_sizes`)."""
 
 CHECKPOINT_PRIORITY = 20
 """A checkpoint's scoring: below the references, above simulation
