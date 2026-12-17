@@ -298,10 +298,11 @@ def _seven_day(check: Mapping[str, Any]) -> list[str]:
         return [*lines, NOT_EVALUATED]
     return [
         *lines,
-        "On validation blocks with 7-day rows: the median of the 7-day row "
-        f"over the sum of the daily medians is {_number(check['ratio'])}, "
+        "On validation blocks: the median of the aggregation head's 7-day "
+        "total over the sum of the daily medians is "
+        f"{_number(check['ratio'])}, "
         f"{float(check['inside90']):.0%} of the daily sums fall in the "
-        "7-day row's 90% interval, and the 7-day median is "
+        "head's 90% interval, and the 7-day median is "
         f"{_number(check['rough_ratio'])} times as rough as the truth "
         f"({_count(check.get('n'))} steps).",
     ]

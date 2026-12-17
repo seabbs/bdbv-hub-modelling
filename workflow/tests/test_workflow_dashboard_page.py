@@ -544,7 +544,7 @@ def test_the_trainer_status_is_folded_and_the_loss_open(tmp_path):
 
 
 def test_checkpoint_tables_show_the_7_day_check(tmp_path):
-    # The 7-day row against its daily rows' sums (median
+    # The head's 7-day total against its daily rows' sums (median
     # ratio, sums inside its 90% interval) and its roughness over the
     # truth's (1 is as smooth as the truth), from the checkpoint's
     # seven-day.json (rule seven_day_check).
