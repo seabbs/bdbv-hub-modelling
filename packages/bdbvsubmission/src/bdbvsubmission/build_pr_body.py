@@ -350,9 +350,13 @@ def checkpoint_line(provenance: Mapping[str, Any]) -> str:
     if not checkpoint:
         return ""
     sha = checkpoint["sha256"].get("adapter_model.safetensors", "")
+    size = checkpoint.get("size")
+    head = f"Chronos-3 {size}, release" if size else "release"
+    settings = checkpoint.get("hash")
+    hashed = f", settings hash `{settings}`" if settings else ""
     return (
-        f"Checkpoint: release `{checkpoint['tag']}` of "
-        f"seabbs/bdbv-hub-modelling, adapter SHA-256 `{sha[:12]}`."
+        f"Checkpoint: {head} `{checkpoint['tag']}` of "
+        f"seabbs/bdbv-hub-modelling{hashed}, adapter SHA-256 `{sha[:12]}`."
     )
 
 

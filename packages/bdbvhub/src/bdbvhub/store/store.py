@@ -179,7 +179,14 @@ ROUND_ENV: Final = "BDBV_CHRONOS_ROUND"
 """Environment variable `<origin>=<release>`: the open round's origin and
 the round's own checkpoint release, which `ROUND_MODELS` load at that
 origin in place of the run's checkpoint (`round_pin`). Unset or empty,
-every origin loads the run's."""
+every origin loads the run's. The round's release is the HPC's base
+checkpoint, so a smaller size (`CHRONOS_SIZE`) never loads it."""
+
+FALLBACK_SIZE: Final = "tiny"
+"""The size of the fine-tuned checkpoint a hub round is submitted with
+when the store lacks the HPC's base forecast of the round's own release
+(`round_size`): the SI's small run, which CI's fit store forecasts with
+(`CHRONOS_SIZE` in fit-store.yml)."""
 
 CHECKPOINT_FILE: Final = "checkpoint.json"
 """The checkpoint a stored forecast loaded, in its fit directory: the
@@ -745,10 +752,76 @@ def current_keys(
 
 def _round_release(model: str, origin: str) -> str:
     """Return the release `model` loads at `origin` (`ROUND_ENV`), or ""."""
+    from nowcastfoundation.backends import chronos3 as backend3
+
     at, _, release = os.environ.get(ROUND_ENV, "").partition("=")
     if model not in ROUND_MODELS or at != origin:
         return ""
+    if backend3.size_setting() != backend3.SIZE:
+        return ""
     return release
+
+
+@contextmanager
+def _base_size() -> Iterator[None]:
+    """Set the Chronos-3 size to base inside the block."""
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    old = os.environ.get(backend3.SIZE_ENV)
+    os.environ[backend3.SIZE_ENV] = backend3.SIZE
+    try:
+        yield
+    finally:
+        if old is None:
+            os.environ.pop(backend3.SIZE_ENV, None)
+        else:
+            os.environ[backend3.SIZE_ENV] = old
+
+
+def round_size(
+    store: Path | str,
+    tasks: Mapping[str, ForecastTask],
+    origin: str,
+    sampler: Mapping[str, Any],
+    code: str | Mapping[str, str],
+) -> str:
+    """Return the size a hub round's fine-tuned forecast is submitted at.
+
+    Base when the store holds the forecast of the round's own checkpoint
+    release (`ROUND_ENV`) at base at `origin`, made without error: the
+    HPC's. Otherwise `FALLBACK_SIZE`, whose forecast CI's fit store
+    makes with its run's checkpoint. Whatever size is set, the base key
+    is the one looked up.
+
+    Parameters
+    ----------
+    store : pathlib.Path or str
+        The store root.
+    tasks : mapping
+        `origin_tasks`.
+    origin : str
+        The round's origin.
+    sampler : mapping
+        `samplers`.
+    code : str or mapping
+        `code_digest`, or each model's by name.
+
+    Returns
+    -------
+    str
+        `"base"` or `FALLBACK_SIZE`.
+    """
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    model = ROUND_MODELS[0]
+    with _base_size():
+        if not _round_release(model, origin):
+            return FALLBACK_SIZE
+        keys = current_keys({origin: tasks[origin]}, [model], sampler, code)
+    path = store_path(store, model, origin, keys[(model, origin)])
+    if path.exists() and read_fit(path).meta["status"] == "ok":
+        return backend3.SIZE
+    return FALLBACK_SIZE
 
 
 @contextmanager
@@ -1259,6 +1332,7 @@ def forecast_files(model: ForecastModel) -> dict[str, str]:
         records[CHECKPOINT_FILE] = {
             "tag": checkpoint.tag,
             "hash": checkpoint.hash,
+            "size": getattr(model, "size", None),
             "sha256": dict(checkpoint.sha256),
         }
     copula = getattr(model, "copula_fit", None)
@@ -1914,6 +1988,8 @@ def command(args: argparse.Namespace) -> int:
     `--current-only`, only the current keys' fits.
     `unpack` writes the stored fit of `--model` at `--origin` into the
     fit directory `--out`, for the submission.
+    `round-size` prints the size the round at `--origin` submits its
+    fine-tuned forecast at (`round_size`).
 
     Parameters
     ----------
@@ -1954,6 +2030,17 @@ def command(args: argparse.Namespace) -> int:
         load_daily(args.data),
         load_zone_data(args.data),
     )
+    if args.action == "round-size":
+        if args.origin not in tasks:
+            print(
+                f"ERROR: round-size needs --origin in {list(tasks)}.",
+                file=sys.stderr,
+            )
+            return 1
+        model = ROUND_MODELS[0]
+        code = {model: code_digest(model)}
+        print(round_size(args.store, tasks, args.origin, sampler, code))
+        return 0
     models = args.models or stored_models()
     one = args.action in ("fit", "shard", "gather", "unpack")
     names = [args.model] if one else models
