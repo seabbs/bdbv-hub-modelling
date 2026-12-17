@@ -506,6 +506,7 @@ def test_a_machine_s_trainer_speed_settings_reach_the_trainer(tmp_path):
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\n"
         "TRAIN_EMPTY_CACHE_EVERY=50\nTRAIN_PROFILE_STEPS=20\n"
+        "TRAIN_PREFETCH=1\n"
     )
     out = dry_run(tmp_path, "finetune", config=SMALL, quiet=False)
     assert out.returncode == 0, out.stderr + out.stdout
@@ -514,6 +515,7 @@ def test_a_machine_s_trainer_speed_settings_reach_the_trainer(tmp_path):
     ]
     assert trains
     assert "TRAIN_EMPTY_CACHE_EVERY=50 TRAIN_PROFILE_STEPS=20" in out.stdout
+    assert "TRAIN_PREFETCH=1" in out.stdout
 
 
 def test_the_trainer_has_no_speed_settings_unless_set(tmp_path):
@@ -521,6 +523,7 @@ def test_the_trainer_has_no_speed_settings_unless_set(tmp_path):
     assert out.returncode == 0, out.stderr + out.stdout
     assert "TRAIN_EMPTY_CACHE_EVERY" not in out.stdout
     assert "TRAIN_PROFILE_STEPS" not in out.stdout
+    assert "TRAIN_PREFETCH" not in out.stdout
 
 
 def test_a_machine_s_checkpoint_threshold_overrides_the_config(tmp_path):
