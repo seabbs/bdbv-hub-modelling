@@ -448,7 +448,7 @@ The block limit also changes what is trained on.
 `auto` takes more series a block on a card with more memory, so the blocks and the settings hash differ between cards.
 Set `BLOCK_LIMIT` in `config/local.env` to compare or resume a run trained on another card.
 
-Each segment logs its device: the card, its memory, compute capability and bf16 support, and the torch and CUDA versions.
+Each segment logs its device: the card, its memory, compute capability and bf16 support, the CPU cores it may run on, torch's CPU threads, and the torch and CUDA versions.
 Two settings in `config/local.env` change only how fast the trainer steps, and neither enters the settings hash:
 
 - `TRAIN_EMPTY_CACHE_EVERY`: the steps between returning the GPU memory PyTorch caches but does not use to the driver (0, never, unless set). A step that runs out of memory empties the cache before it runs again.
@@ -457,6 +457,7 @@ Two settings in `config/local.env` change only how fast the trainer steps, and n
 - `TRAIN_PROFILE_STEPS`: profiles that many steps after the first five of each trainer process.
   It writes the operations that took the most time on the device and on the CPU to `train/profile/n<N>-step<S>-steps.txt`, and a trace that Perfetto opens to `train/profile/n<N>-step<S>-trace.json`, where `n<N>` is the segment and `S` the step the process started at.
   A segment that ends before the profile does writes the steps it recorded.
+  The trace names the trainer's host work between steps `bdbv.build`, `bdbv.update`, `bdbv.free_memory`, `bdbv.records` and `bdbv.every_10_steps`.
 
 To compare settings or cards, take a segment's `train_s` over its steps (`train/timings/n<N>.json`) at the same block limit.
 

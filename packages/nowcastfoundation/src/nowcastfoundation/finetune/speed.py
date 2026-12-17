@@ -10,12 +10,13 @@ settings hash, so none of it is in the settings:
   again from the driver, and a step that runs out of memory empties the
   cache before it runs again.
 - `StepProfile`: PyTorch's profiler over `PROFILE_ENV` steps after a
-  warm-up, its tables and trace written to the run's `PROFILE_DIR`.
+  warm-up, its tables and trace written to the run's `PROFILE_DIR`;
+  `phase` names the trainer's host work between steps in its trace.
 - `StepBench`: times `BENCH_ENV` steps after a warm-up, writes their
   rate and every step's loss (`BENCH_FILE`) and stops the trainer, so
   two settings are compared on the same steps.
 - `describe_device`: the device line the trainer logs, so a run's speed
-  is read beside the card it ran on.
+  is read beside the card and CPU cores it ran on.
 """
 
 from __future__ import annotations
@@ -218,11 +219,12 @@ class StepBench:
     """Times training steps, then stops the trainer.
 
     It waits `warmup` steps, times the next `steps`, then writes their
-    rate in steps a minute and series a second, and every step's loss
-    and series, warm-up included (`BENCH_FILE`). `step` is called after
-    each training step with its loss (a float or a tensor, read only
-    once written) and series, and returns True once written. `sync`,
-    called before each reading of the clock, waits for the device.
+    rate in steps a minute and series a second, and every step's loss,
+    series and seconds, warm-up included (`BENCH_FILE`). `step` is
+    called after each training step with its loss (a float or a tensor,
+    read only once written) and series, and returns True once written.
+    `sync`, called before each reading of the clock, waits for the
+    device.
     """
 
     def __init__(
@@ -238,7 +240,9 @@ class StepBench:
         self.sync = sync or (lambda: None)
         self.losses: list[Any] = []
         self.series: list[int] = []
+        self.seconds: list[float] = []
         self.start = time.perf_counter()
+        self.last = self.start
 
     @classmethod
     def from_env(
@@ -257,6 +261,9 @@ class StepBench:
 
     def step(self, loss: Any, series: int) -> bool:
         """Mark a training step's end; return whether the bench is done."""
+        now = time.perf_counter()
+        self.seconds.append(now - self.last)
+        self.last = now
         self.losses.append(loss)
         self.series.append(int(series))
         n = len(self.losses)
@@ -279,6 +286,7 @@ class StepBench:
                     "series_per_s": timed / seconds,
                     "losses": [float(v) for v in self.losses],
                     "series": self.series,
+                    "step_seconds": self.seconds,
                 },
                 indent=1,
             )
@@ -290,13 +298,16 @@ def describe_device(device: str) -> str:
     """Return a line naming `device`, its memory and what it computes in.
 
     On CUDA the card's name, memory, compute capability and whether it
-    has bf16; elsewhere the kind and the CPU threads torch uses. Both
-    with torch's version.
+    has bf16; elsewhere the kind. Both with the CPU cores the process
+    may run on, the threads torch uses and torch's version.
     """
     import torch
 
     kind = device.split(":")[0]
-    version = f"torch {torch.__version__}"
+    version = (
+        f"{cpu_cores()} CPU cores, {torch.get_num_threads()} torch threads; "
+        f"torch {torch.__version__}"
+    )
     if kind == "cuda":
         props = torch.cuda.get_device_properties(device)
         major, minor = torch.cuda.get_device_capability(device)
@@ -306,4 +317,18 @@ def describe_device(device: str) -> str:
             f"{props.total_memory / 2**30:.0f} GB, compute capability "
             f"{major}.{minor}, {bf16}; {version}, CUDA {torch.version.cuda}"
         )
-    return f"{kind}, {torch.get_num_threads()} threads; {version}"
+    return f"{kind}; {version}"
+
+
+def phase(name: str) -> Any:
+    """Return a context naming its host work `bdbv.<name>` in a profile."""
+    import torch
+
+    return torch.profiler.record_function(f"bdbv.{name}")
+
+
+def cpu_cores() -> int:
+    """Return the CPU cores this process may run on (its affinity)."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
