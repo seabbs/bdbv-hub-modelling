@@ -9,8 +9,8 @@ and CPUs and the sum of their runtimes, and a lock runs the shards one
 at a time on its GPU (`compute.turn_shell`). A retry of a failed group
 job puts back the shards that had finished (`claims.kept`). Each shard
 plans the same command as with `SLURM_SCORING=gpu-shards`, where each is
-a GPU job of its own. Simulation batches are one job each, held to
-`SLURM_SIM_JOBS` at once by `sim_slots`.
+a GPU job of its own. Simulation batches go 10 consecutive to a job on 5
+cores, held to `SLURM_SIM_CORES` cores at once by `sim_slots`.
 """
 
 import os
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import claims, compute
+from flowlib import claims, compute, doctor, memory
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -222,15 +222,29 @@ def test_a_shard_s_runtime_fits_its_group_in_the_gpu_limit(tmp_path):
 # The simulations' share.
 
 
-def test_simulations_run_at_most_slurm_sim_jobs_jobs_at_once():
-    # One batch a job, most of the profile's 32 jobs, the rest left for
-    # the trainer and the scoring.
-    assert compute.slurm_sim_jobs({"COMPUTE": "slurm"}) == 24
-    assert _caps({})["sim_slots"] == "24"
-    assert _caps({"SLURM_SIM_JOBS": "8"})["sim_slots"] == "8"
-    for bad in ("0", "-1", "many"):
-        with pytest.raises(ValueError, match="SLURM_SIM_JOBS"):
-            compute.slurm_sim_jobs({"COMPUTE": "slurm", "SLURM_SIM_JOBS": bad})
+def test_the_simulation_cores_set_the_chunk_jobs_at_once():
+    # A job is 10 consecutive batches on 5 cores, two even rounds; the
+    # cores budget gives the jobs at once.
+    assert (compute.CHUNK_SEEDS, compute.CHUNK_CORES) == (10, 5)
+    assert compute.CHUNK_SEEDS % compute.CHUNK_CORES == 0
+    assert compute.slurm_sim_cores({"COMPUTE": "slurm"}) == 40
+    assert compute.sim_jobs({"COMPUTE": "slurm"}) == 8
+    assert _caps({})["sim_slots"] == "40"
+    assert _caps({"SLURM_SIM_CORES": "20"})["sim_slots"] == "20"
+    for bad in ("0", "-1", "many", "7"):
+        with pytest.raises(ValueError, match="SLURM_SIM_CORES"):
+            compute.slurm_sim_cores(
+                {"COMPUTE": "slurm", "SLURM_SIM_CORES": bad}
+            )
+
+
+def test_the_doctor_reports_the_simulation_shape():
+    got = doctor.check_simulations({"COMPUTE": "slurm"})
+    assert got.status == doctor.OK
+    assert "8 jobs at once" in got.detail
+    assert "10 batches on 5 cores" in got.detail
+    per_job = 5 * memory.cluster_mb("simulate_batch")
+    assert f"{8 * per_job // 1024} GB" in got.detail
 
 
 def test_the_share_s_cores_leave_the_simulations_to_their_cap():
