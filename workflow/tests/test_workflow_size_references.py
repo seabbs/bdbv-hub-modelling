@@ -11,6 +11,7 @@ import itertools
 import json
 import re
 
+import pytest
 import yaml
 from test_workflow_dryrun import (
     CONFIG,
@@ -228,3 +229,110 @@ def test_the_runs_train_in_order_each_after_the_one_before(tmp_path):
     for before, run in itertools.pairwise(order):
         last = f"runs/{before}/train/n500/settings.json"
         assert last in first[run]["shell"], run
+
+
+THREE = {
+    **FT,
+    "runs": {
+        "tiny-finetuned": {"size": "tiny"},
+        "mini-finetuned": {"size": "mini"},
+        "finetuned": {},
+    },
+    "train_runs": ["tiny-finetuned", "mini-finetuned", "finetuned"],
+    "score": {"validation": {"shards": 2}},
+}
+"""Tiny, then mini, then base, each training after the one before."""
+
+
+def _slurm(tmp_path):
+    """Return the job blocks of a Slurm dry run of `finetune` (THREE)."""
+    pytest.importorskip("snakemake_executor_plugin_slurm")
+    from flowlib import compute
+
+    text = "COMPUTE=slurm\nDEVICE=cuda"
+    cfg = dict(line.split("=", 1) for line in text.split())
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\n{text}\n"
+    )
+    _hub(tmp_path)
+    out = dry_run(
+        tmp_path,
+        "finetune",
+        config=THREE,
+        quiet=False,
+        extra=["-p", *compute.args(cfg), "--cores", "1"],
+    )
+    assert out.returncode == 0, out.stderr + out.stdout
+    return out
+
+
+ZERO_SHOTS = (
+    "validation_synthetic_base_shard",
+    "validation_synthetic_reference_shard",
+    "score_germany_shard",
+    "ebola_reference",
+    "ft_check_forecast_shard",
+)
+"""The zero-shot comparisons' jobs, at a size."""
+
+
+def _blocks(out, rule):
+    """Each job of `rule` in a dry run, grouped jobs' too, with its
+    priority."""
+    blocks = re.split(
+        r"\n(?=\s*(?:local)?(?:rule|checkpoint) \w+:)", out.stdout
+    )
+    return [
+        {
+            "shell": b,
+            "wildcards": (re.search(r"wildcards: (.*)", b) or [""])[0],
+            "priority": float(
+                (re.search(r"priority: ([\d.]+)", b) or [0, 0])[1]
+            ),
+        }
+        for b in blocks
+        if re.match(rf"\s*(?:local)?(?:rule|checkpoint) {rule}:", b)
+    ]
+
+
+def _sizes(out):
+    """The Chronos-3 sizes the zero-shot jobs forecast at."""
+    got = set()
+    for rule in ZERO_SHOTS:
+        for job in _blocks(out, rule):
+            size = re.search(r"CHRONOS_SIZE=(\w+)", job["shell"])
+            label = re.search(r"reference-(tiny|mini)\b", job["shell"])
+            got.add(size[1] if size else label[1] if label else "base")
+    return got
+
+
+def test_a_size_s_zero_shots_run_in_its_run_s_turn(tmp_path):
+    # Tiny trains first: its zero-shots run while it trains, mini's and
+    # base's wait for their runs' turns, as their trainers do.
+    out = _slurm(tmp_path)
+    assert _sizes(out) == {"tiny"}
+    trainers = _blocks(out, "train_run")
+    assert [
+        re.search(r"run=([^,\s]+)", j["wildcards"])[1] for j in trainers
+    ] == ["tiny-finetuned"]
+    assert "runs/mini-finetuned/" not in out.stdout
+    # Tiny's last checkpoint saved: mini's turn, and its zero-shots.
+    last = tmp_path / "runs" / "tiny-finetuned" / "train" / "n500"
+    last.mkdir(parents=True)
+    (last / "settings.json").write_text("{}")
+    assert "mini" in _sizes(_slurm(tmp_path))
+
+
+def test_zero_shots_rank_below_the_trainer_and_checkpoint_scoring(tmp_path):
+    out = _slurm(tmp_path)
+    trainer = min(j["priority"] for j in _blocks(out, "train_run"))
+    scoring = min(
+        j["priority"]
+        for rule in ("score_run_germany_shard", "ebola_run_forecast_shard")
+        for j in _blocks(out, rule)
+    )
+    for rule in ZERO_SHOTS:
+        for job in _blocks(out, rule):
+            if "ft-slots-" in job["shell"]:
+                continue
+            assert job["priority"] < min(trainer, scoring), rule
