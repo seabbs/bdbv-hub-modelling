@@ -195,7 +195,7 @@ def test_progress_lines_carry_the_time() -> None:
 
 def test_chronos_reads_the_stored_forecast_and_never_forecasts() -> None:
     # The fit store's forecast of the round's own checkpoint, fitted with
-    # its copula there: the job installs no Chronos-2 and loads no
+    # its copula there: the job installs no Chronos-3 and loads no
     # checkpoint.
     workflow = ROOT / ".github" / "workflows" / "submit.yml"
     jobs = yaml.safe_load(workflow.read_text())["jobs"]

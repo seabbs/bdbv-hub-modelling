@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check and submit a hub model of its own, under its own id, with health
 # zones required: random walk on a nowcast (baseline) or fine-tuned
-# Chronos-2 (chronos). Run after `prepare`, apart from the renewal chain.
+# Chronos-3 (chronos). Run after `prepare`, apart from the renewal chain.
 #
 # There is no fallback. When the model cannot run, or a check or the hub
 # validation rules it out, the round is skipped for this id and says so.

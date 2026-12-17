@@ -8,8 +8,19 @@ Install the package, then call `chronos_ft.load("latest")` and `chronos_ft.forec
 
 Each fine-tuning run's selected checkpoint is a GitHub release of this repository, `checkpoint-<run>`.
 A release holds a LoRA adapter for Chronos-3 with its attention biases, the settings that made it (`settings.json`) and the SHA-256 of each file (`sha256sums.txt`).
-Our fine-tuned Chronos-2 checkpoints are the releases `checkpoint-finetuned-chronos2` and `checkpoint-finetuned-dev-chronos2`.
+The main run's release is `checkpoint-finetuned`, and `checkpoint-finetuned-dev` holds a development checkpoint of the same run.
 How the checkpoints are made is in the paper's [supporting information](../paper/si.html#fine-tuning).
+
+## The fine-tuned model
+
+- Chronos-3 `base` (`amazon/chronos-3-base`) with a LoRA adapter of rank 8 and alpha 16, fine-tuned on simulated outbreaks whose reporting follows epinowcast's observation model.
+- Three learned attention biases, each one value per layer shared by the heads: `delays` between a place's count series and its own lag series, `up` for a child's series reading its parent's, and `down` for a parent's series reading its child's.
+- Each training block is one simulated system at one cut-off, laid out daily, weekly or every 3 days, with every place as its own series. Small blocks are packed into one step and do not attend to each other.
+- A place's count and lag series share one location and scale, the mean and standard deviation of the place's observed values to its cut-off.
+- Totals over several steps, such as a week of days, come from Chronos-3's aggregation head, frozen as released.
+- Each run reports the checkpoint with the lowest validation loss.
+
+The details are under [Fine-tuning](foundation.md#fine-tuning).
 
 ## Install
 
