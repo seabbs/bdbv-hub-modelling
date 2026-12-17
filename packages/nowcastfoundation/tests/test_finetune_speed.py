@@ -183,3 +183,21 @@ def test_a_bench_times_its_steps_after_the_warm_up_and_then_stops(tmp_path):
     assert got["seconds"] > 0
     assert got["steps_per_min"] == pytest.approx(3 * 60 / got["seconds"])
     assert got["series_per_s"] == pytest.approx(120 / got["seconds"])
+
+
+def test_a_written_profile_leaves_no_events_for_each_step_s_gc(tmp_path):
+    # Kept, a base Chronos-3 profile's events made every later step's
+    # garbage collection seconds long.
+    import gc
+
+    x = torch.randn(8, 8)
+    gc.collect()
+    before = len(gc.get_objects())
+    profile = speed.StepProfile(tmp_path, "cpu", steps=3, warmup=0)
+    for _ in range(5):
+        for _ in range(2000):
+            x.mul(2).add(1)
+        profile.step()
+    assert profile.finished()
+    gc.collect()
+    assert len(gc.get_objects()) < before + 100_000
