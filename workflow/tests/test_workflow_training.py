@@ -108,21 +108,28 @@ def test_a_saved_checkpoint_is_final(tmp_path: Path) -> None:
     ]
 
 
-def test_a_checkpoint_s_wait_starts_once_its_trainer_s_inputs_exist(
+def test_a_trainer_starts_on_its_first_segment_s_batches(
     tmp_path: Path,
 ) -> None:
-    # A checkpoint not saved waits on its run's trainer's inputs, so its
-    # wait's clock starts only once the trainer can be queued; a saved
-    # one waits on nothing.
+    # The trainer streams its batches as they land, so its job waits on
+    # its first segment's alone; each checkpoint's wait waits on its own
+    # segment's, so they are simulated meanwhile, and on the trainer's,
+    # so its clock starts only once the trainer can be queued. A saved
+    # checkpoint waits on nothing.
     t = _training(tmp_path)
-    got = t.await_inputs(_wc(n="100"))
-    assert got == t.run_inputs(_wc())
-    assert got["sims"]
+    first = t.segment_inputs(_wc(n="100"))
+    trainer = t.run_inputs(_wc())
+    assert trainer["sims"] == first["sims"]
+    assert len(trainer["sims"]) < len(t.segment_inputs(_wc(n="200"))["sims"])
+    got = t.await_inputs(_wc(n="200"))
+    assert got["sims"] == t.segment_inputs(_wc(n="200"))["sims"]
+    assert set(trainer["sims"]) <= set(got["sims"])
+    assert "prev" not in got and "before" not in got
     done = Path(t.train_dir("x")) / "n100" / "settings.json"
     done.parent.mkdir(parents=True)
     done.write_text("{}")
     assert t.await_inputs(_wc(n="100")) == {}
-    assert t.await_inputs(_wc(n="200")) == t.run_inputs(_wc())
+    assert t.run_inputs(_wc())["sims"] == t.await_inputs(_wc(n="200"))["sims"]
 
 
 def test_released_batches_are_listed_once_per_run(
