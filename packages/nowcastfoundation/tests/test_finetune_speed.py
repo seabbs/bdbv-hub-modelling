@@ -183,3 +183,136 @@ def test_a_bench_times_its_steps_after_the_warm_up_and_then_stops(tmp_path):
     assert got["seconds"] > 0
     assert got["steps_per_min"] == pytest.approx(3 * 60 / got["seconds"])
     assert got["series_per_s"] == pytest.approx(120 / got["seconds"])
+
+
+def test_the_device_line_names_the_cpu_threads_beside_a_cuda_card(monkeypatch):
+    class Props:
+        total_memory = 48 * 2**30
+        multi_processor_count = 84
+
+    monkeypatch.setattr(torch.cuda, "get_device_name", lambda _d: "NVIDIA A40")
+    monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _d: Props)
+    monkeypatch.setattr(torch.cuda, "get_device_capability", lambda _d: (8, 6))
+    monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda: True)
+    line = speed.describe_device("cuda")
+    assert f"{speed.cpu_cores()} CPU cores" in line
+    assert f"{torch.get_num_threads()} torch threads" in line
+
+
+def test_a_bench_records_each_step_and_its_batch_building(tmp_path):
+    import json
+
+    bench = speed.StepBench(tmp_path, steps=2, warmup=1)
+    for s in range(3):
+        bench.step(0.5, 10, build=0.25 * s)
+    got = json.loads((tmp_path / speed.BENCH_FILE).read_text())
+    assert len(got["step_seconds"]) == 3
+    assert all(s >= 0 for s in got["step_seconds"])
+    assert got["build_seconds"] == [0.0, 0.25, 0.5]
+
+
+class Draws:
+    """A dataset whose batches draw from NumPy's global generator, as
+    upstream's training batches do, and which records each build."""
+
+    def __init__(self) -> None:
+        import threading
+
+        self.threads: list[int] = []
+        self.built: list[tuple[int, ...]] = []
+        self.lock = threading.Lock()
+
+    def _build_batch(self, part: list[int]) -> dict:
+        import threading
+
+        import numpy as np
+
+        with self.lock:
+            self.threads.append(threading.get_ident())
+            self.built.append(tuple(part))
+        return {
+            "part": list(part),
+            "draws": np.random.randint(0, 2**31, size=len(part)).tolist(),  # noqa: NPY002
+        }
+
+
+def _state_equal(a, b) -> bool:
+    import numpy as np
+
+    return a[0] == b[0] and np.array_equal(a[1], b[1]) and a[2:] == b[2:]
+
+
+def _run(batches, calls):
+    """Build `calls`: each step's parts, the first the step's own."""
+    got = []
+    steps = [c[0] for c in calls]
+    for i, parts in enumerate(calls):
+        batches.follow(steps[i + 1] if i + 1 < len(steps) else None)
+        got += [batches._build_batch(list(p)) for p in parts]
+    batches.close()
+    return got
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [[(0, 1)], [(2,)], [(3, 4, 5)], [(6,)]],
+        # A step run again in parts (`RunAgainError`) builds them again.
+        [[(0, 1)], [(2, 3), (2,), (3,)], [(4,)], [(5, 6)]],
+        [[(0,)], [(1,)], [(2, 3), (2, 3)]],
+    ],
+)
+def test_batches_built_ahead_are_those_built_in_turn(calls):
+    import numpy as np
+
+    np.random.seed(7)  # noqa: NPY002
+    inner = Draws()
+    want = [inner._build_batch(list(p)) for parts in calls for p in parts]
+    state = np.random.get_state()  # noqa: NPY002
+    np.random.seed(7)  # noqa: NPY002
+    got = _run(speed.Batches(Draws(), ahead=True), calls)
+    assert got == want
+    assert _state_equal(np.random.get_state(), state)  # noqa: NPY002
+
+
+def test_the_next_steps_batch_is_built_on_a_thread_of_its_own():
+    import threading
+
+    inner = Draws()
+    batches = speed.Batches(inner, ahead=True)
+    batches.follow([1])
+    batches._build_batch([0])
+    for _ in range(200):
+        if (1,) in inner.built:
+            break
+        threading.Event().wait(0.01)
+    assert inner.built == [(0,), (1,)]
+    batches.follow(None)
+    batches._build_batch([1])
+    batches.close()
+    assert inner.threads[0] == threading.get_ident()
+    assert inner.threads[1] != threading.get_ident()
+    assert inner.built == [(0,), (1,)]
+
+
+def test_without_ahead_every_batch_is_built_in_turn():
+    import threading
+
+    inner = Draws()
+    got = _run(speed.Batches(inner), [[(0,)], [(1, 2)], [(3,)]])
+    assert [b["part"] for b in got] == [[0], [1, 2], [3]]
+    assert set(inner.threads) == {threading.get_ident()}
+
+
+def test_the_seconds_a_step_waits_for_its_batches_are_counted_once():
+    batches = speed.Batches(Draws())
+    batches._build_batch([0])
+    first = batches.seconds()
+    assert first >= 0
+    assert batches.seconds() == 0
+
+
+def test_batches_are_built_ahead_only_when_asked():
+    assert speed.prefetches({}) is False
+    assert speed.prefetches({speed.PREFETCH_ENV: "0"}) is False
+    assert speed.prefetches({speed.PREFETCH_ENV: "1"}) is True
