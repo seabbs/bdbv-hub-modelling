@@ -1217,6 +1217,9 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     checked against the settings hash and the SHA-256 again on each use,
     as a run's release (`checkpoint-<run>`) is replaced in place. A run's own
     checkpoint (`local_checkpoint`) is its folder, checked the same way.
+    Every fine-tuned adapter a forecast loads is found here, and it must
+    be a Chronos-3 adapter (`backends.chronos3.check_adapter_base`),
+    checked before any weight loads.
 
     Parameters
     ----------
@@ -1236,8 +1239,21 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
         If GitHub refuses the request or the connection fails.
     ValueError
         If the release's settings hash or an adapter file's SHA-256 is not
-        the checkpoint's.
+        the checkpoint's, or the adapter is not a Chronos-3 adapter.
     """
+    adapter = _adapter_folder(checkpoint)
+    if checkpoint.hub is not None:
+        where = "{}@{}".format(*checkpoint.hub)
+    elif checkpoint.path is not None:
+        where = str(checkpoint.path)
+    else:
+        where = f"the release {checkpoint.tag}"
+    backend3.check_adapter_base(adapter, where)
+    return adapter
+
+
+def _adapter_folder(checkpoint: Checkpoint) -> Path:
+    """Return the adapter folder of `finetuned_adapter`, unchecked."""
     if checkpoint.hub is not None:
         return _hub_adapter(checkpoint)
     if checkpoint.path is not None:

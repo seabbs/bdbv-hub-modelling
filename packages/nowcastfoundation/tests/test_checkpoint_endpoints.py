@@ -21,7 +21,16 @@ from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import stream as fs
 from nowcastutils import endpoints
 
-ADAPTER = {"adapter_config.json": b"{}", "adapter_model.safetensors": b"w"}
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
+
+ADAPTER = {
+    "adapter_config.json": CHRONOS3_CONFIG,
+    "adapter_model.safetensors": b"w",
+}
 SETTINGS = {"hash": "main4800", "series_bias": {"lr": 1}, "n_outbreaks": 4800}
 
 

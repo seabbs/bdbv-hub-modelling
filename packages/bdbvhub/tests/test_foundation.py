@@ -7,6 +7,7 @@ import datetime as dt
 import functools
 import hashlib
 import importlib.util
+import json
 import tomllib
 from pathlib import Path
 
@@ -633,8 +634,14 @@ def test_sampler_loads_the_model_of_the_checkpoint(
     assert loaded == [None, ckpt]
 
 
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
+
 _ADAPTER = {
-    "adapter_config.json": b"{}",
+    "adapter_config.json": CHRONOS3_CONFIG,
     "adapter_model.safetensors": b"weights",
 }
 

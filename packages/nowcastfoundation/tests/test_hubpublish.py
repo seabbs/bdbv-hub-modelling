@@ -25,6 +25,11 @@ SETTINGS = {
     "n_outbreaks": 100,
 }
 
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
 
 @pytest.fixture
 def checkpoint(tmp_path: Path) -> Path:
@@ -32,7 +37,7 @@ def checkpoint(tmp_path: Path) -> Path:
     folder = tmp_path / "train" / "n100"
     adapter = folder / "finetuned-ckpt"
     adapter.mkdir(parents=True)
-    (adapter / "adapter_config.json").write_text("{}")
+    (adapter / "adapter_config.json").write_bytes(CHRONOS3_CONFIG)
     (adapter / "adapter_model.safetensors").write_bytes(b"weights")
     (folder / "settings.json").write_text(json.dumps(SETTINGS))
     (folder / "held-out.json").write_text(

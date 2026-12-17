@@ -34,6 +34,7 @@ __all__ = [
     "InferenceOptions",
     "Weights",
     "adapter_settings",
+    "check_adapter_base",
     "code_digest",
     "frame_features_on_cpu",
     "head_windows_per_call",
@@ -505,3 +506,48 @@ def adapter_settings(adapter: str | Path) -> dict[str, Any]:
         if isinstance(found, dict):
             return found
     return {}
+
+
+def check_adapter_base(adapter: str | Path, where: str) -> None:
+    """Raise unless the adapter in `adapter` was trained on Chronos-3.
+
+    Its adapter_config.json's `base_model_name_or_path`, which PEFT
+    writes from the model it trained on, must be one of `MODELS`.
+
+    Parameters
+    ----------
+    adapter : str or pathlib.Path
+        The adapter's directory.
+    where : str
+        Where the adapter was read from, for the error: a release, a Hub
+        revision or a folder.
+
+    Raises
+    ------
+    ValueError
+        If the adapter names another base model, such as Chronos-2, or
+        none.
+    """
+    try:
+        config = json.loads((Path(adapter) / "adapter_config.json").read_text())
+    except (OSError, ValueError):
+        config = {}
+    found = (
+        config.get("base_model_name_or_path")
+        if isinstance(config, dict)
+        else None
+    )
+    if found in MODELS.values():
+        return
+    known = ", ".join(MODELS.values())
+    if found is None:
+        raise ValueError(
+            f"The adapter of {where} names no base model in its "
+            f"adapter_config.json, so it is not a Chronos-3 adapter "
+            f"({known})."
+        )
+    raise ValueError(
+        f"The adapter of {where} was trained on {found}: it is not a "
+        f"Chronos-3 adapter ({known}). Release a Chronos-3 checkpoint "
+        "there; no other is loaded."
+    )

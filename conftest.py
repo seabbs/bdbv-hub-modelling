@@ -43,6 +43,12 @@ tidy._DEFAULT_DATA_DIR = DATA
 FAKE_CHECKPOINT = "fakefake0001"
 """Settings hash of the fake latest fine-tuned checkpoint release."""
 
+CHRONOS3_ADAPTER_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A fake adapter's adapter_config.json: a Chronos-3 adapter's base model
+(`nowcastfoundation.backends.chronos3.check_adapter_base`)."""
+
 
 def _write_checkpoint_release(
     root: Path,
@@ -120,7 +126,8 @@ def _fake_checkpoint_releases(
     if not root.exists():
         _write_checkpoint_release(
             root, FAKE_CHECKPOINT, {"adapter_model.safetensors": b"w",
-                                    "adapter_config.json": b"{}"},
+                                    "adapter_config.json":
+                                    CHRONOS3_ADAPTER_CONFIG},
             FAKE_CHECKPOINT,
         )  # fmt: skip
         for name in ("adapter_model.safetensors", "adapter_config.json"):
