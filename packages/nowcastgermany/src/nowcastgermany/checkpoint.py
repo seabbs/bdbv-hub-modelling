@@ -756,9 +756,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     root = cache / GERMANY_UNIT / label
     root.mkdir(parents=True, exist_ok=True)
-    # The gather, a CPU job, keeps the precision its shards recorded.
-    if shard != CHECK:
-        record_precision(root)
+    record_precision(root)
     dates = de.nowcast_dates(config, held_out=False)
     if isinstance(shard, tuple):
         dates = sorted(dates)[shard[0] :: shard[1]]
@@ -1236,6 +1234,11 @@ def main(argv: Sequence[str]) -> None:
     study, cache = argv[0], Path(argv[1])
     if study == "germany" and 3 <= len(argv) <= 4:
         segment = Path(argv[3]) if len(argv) == 4 else None
+        if score_shard() == CHECK:
+            # The gather, a CPU job, keeps the precision its shards
+            # recorded, so it asks no device for one.
+            root = cache / GERMANY_UNIT / argv[2]
+            os.environ["PRECISION"] = unit_precision(root)
         germany_unit(cache, argv[2], segment)
     elif study == "nowcasts" and len(argv) == 2:
         germany_nowcast_unit(cache)

@@ -20,16 +20,18 @@ pytestmark = pytest.mark.skipif(
 def test_the_gather_asks_no_device_for_its_precision(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from nowcastfoundation.backends import runtime
+    import torch
+
     from nowcastgermany import checkpoint
     from nowcastgermany import evaluation as de
 
     def no_driver(*_args, **_kw):
         raise RuntimeError("Found no NVIDIA driver on your system.")
 
-    # A CPU node with the shards' cuda setting.
-    monkeypatch.setattr(runtime, "inference_precision", no_driver)
+    # A CPU node with the shards' cuda setting and no CUDA driver.
+    monkeypatch.setattr(torch.cuda, "get_device_capability", no_driver)
     monkeypatch.setenv("DEVICE", "cuda")
+    monkeypatch.setenv("PRECISION", "auto")
     monkeypatch.setenv(checkpoint.SHARD_ENV, checkpoint.CHECK)
     monkeypatch.setattr(checkpoint, "_pin", lambda *_: None)
     monkeypatch.setattr(checkpoint, "german_tasks_dir", lambda *_: tmp_path)
@@ -38,4 +40,4 @@ def test_the_gather_asks_no_device_for_its_precision(
     monkeypatch.setattr(de, "truth_context", lambda *_: pd.DataFrame())
     # No shard has run, so the gather fails on that, not on the device.
     with pytest.raises(RuntimeError, match="not done by its shards"):
-        checkpoint.germany_unit(tmp_path, checkpoint.REFERENCE)
+        checkpoint.main(["germany", str(tmp_path), checkpoint.REFERENCE])
