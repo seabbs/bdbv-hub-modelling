@@ -54,8 +54,10 @@ rerun-triggers: [mtime]
 printshellcmds: true
 keep-going: true
 # A job that runs out of memory runs again with twice its memory
-# (flowlib.memory: each rule's mem_mb doubles with the attempt).
-# This doesn't hold for the simulations
+# (flowlib.memory: each rule's mem_mb doubles with the attempt, up to the
+# largest node's; compute.SLURM_DEFAULTS for a rule naming none), so its
+# last attempt asks for four times its first. A simulation batch is
+# retried once (its rule's `retries`).
 retries: 2
 # A shared filesystem shows a node's outputs late.
 latency-wait: 120

@@ -185,10 +185,12 @@ Precision `auto` picks bf16 on an A40.
 
 - **No Slurm association, or an invalid account**: set `SLURM_ACCOUNT` to an account you may charge, from `sacctmgr -n -p show assoc where user=$USER format=account,partition,qos`, or ask the site to add you.
 - **A partition refused, or a job pending with `PartitionTimeLimit` or `ReqNodeNotAvail`**: the partitions file must name only partitions your account may use, with each `max_runtime`, `max_mem_mb`, `max_threads` and `max_gpu` at or below what `sinfo` shows.
-- **Out of memory**: a job ended `OUT_OF_MEMORY` runs again with twice its memory, twice at most (`retries` in the profile), simulations aside.
+- **Out of memory**: a job ended `OUT_OF_MEMORY` runs again with twice its memory, twice at most (`retries` in the profile), a simulation batch once.
   A checkpoint's scoring job then runs only the shards that had not finished.
   Snakemake removes the outputs of a failed group job, the finished shards' too, so each shard keeps hard links to its outputs once it ends well, under `<ROOT>/.score-here/kept/`, and the retry puts them back (`flowlib.claims.kept`).
   A kept shard serves only a retry in the same run, with the same command and inputs, and only if its files are unchanged.
+  No retry asks for more than the largest `max_mem_mb` in the partitions file.
+  A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards 32 GB, their join 8 GB and the Ebola reference unit 16 GB, twice what each ran out at.
   If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
 - **A stopped controller with the trainer still running**: `hpc-submit` refuses while the trainer runs.
   Wait for it, or cancel it on the login node, and the next part resumes from its last save:

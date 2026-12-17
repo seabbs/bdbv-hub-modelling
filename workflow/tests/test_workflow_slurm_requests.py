@@ -84,6 +84,28 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
 
 
+def test_the_rules_killed_at_their_request_ask_twice_it():
+    # On the LSHTM cluster (a smoke run) each ran out of memory at its
+    # request, its true peak unknown: a BDBV check shard at 7.5 and
+    # 15 GB, its join at 4 GB, ebola_reference at 8 GB.
+    assert memory.cluster_mb("ft_check_forecast_shard") >= 2 * 15 * 1024
+    assert memory.cluster_mb("ft_check_forecast") >= 2 * 4 * 1024
+    assert memory.cluster_mb("ebola_reference") >= 2 * 8 * 1024
+    # The doctor holds the partitions to them.
+    got = doctor.cluster_requests(_profile())
+    for rule in ("ft_check_forecast_shard", "ft_check_forecast"):
+        assert got[rule]["mem_mb"] == str(memory.cluster_mb(rule)), rule
+
+
+def test_a_retry_after_running_out_asks_for_more():
+    # Each request doubles at each attempt (flowlib.memory), and the
+    # retries take it to at least four times the first.
+    retries = int(_profile()["retries"])
+    assert retries >= 2
+    mem = memory.per_attempt(1024)
+    assert mem(None, 1 + retries) >= 4 * mem(None, 1)
+
+
 def test_the_profile_leaves_memory_to_the_measured_table():
     # One place for the numbers: the profile would override them.
     sized = _set("set-resources")
@@ -166,12 +188,14 @@ def test_the_footprint_names_the_largest_memory_a_job_asks_for():
     assert "25.8 GB" in doctor.footprint_check(got).detail
 
 
-def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
+def _slurm_asked(tmp_path: Path, *extra: str) -> dict[str, set[int]]:
+    """Each rule's `mem_mb` in a Slurm dry run of `finetune`."""
     pytest.importorskip("snakemake")
     pytest.importorskip("snakemake_executor_plugin_slurm")
     sys.path.insert(0, str(Path(__file__).parent))
     from test_workflow_dryrun import FT, SNAKEMAKE
 
+    tmp_path.mkdir(parents=True, exist_ok=True)
     local = tmp_path / "local.env"
     local.write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\nDEVICE=cuda\n"
@@ -194,6 +218,7 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
             str(max(threads.values())),
             "--configfile",
             str(overlay),
+            *extra,
         ],
         cwd=ROOT,
         env={
@@ -212,6 +237,12 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None
         if mem:
             asked.setdefault(rule, set()).add(int(mem[1]))
+    return asked
+
+
+def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
+    asked = _slurm_asked(tmp_path)
+    threads = _threads()
     assert asked["train_run"] == {
         memory.cluster_mb("train_run", threads["train_run"])
     }
@@ -220,6 +251,14 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
+
+
+def test_every_slurm_job_asks_for_twice_its_memory_on_a_retry(tmp_path):
+    first = _slurm_asked(tmp_path / "first")
+    retry = _slurm_asked(tmp_path / "retry", "--attempt", "2")
+    assert first.keys() == retry.keys()
+    for rule, got in first.items():
+        assert retry[rule] == {2 * m for m in got}, rule
 
 
 def test_one_machine_keeps_its_own_trainer_minimum(tmp_path):

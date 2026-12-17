@@ -40,10 +40,26 @@ def test_compute_slurm_runs_the_slurm_profile_with_its_defaults():
     args = compute.args({"COMPUTE": "slurm"})
     assert args[:2] == ["--workflow-profile", "workflow/profiles/slurm"]
     defaults = dict(r.split("=") for r in _option(args, "--default-resources"))
-    assert int(defaults["mem_mb"]) > 0
+    # A rule that names no memory doubles it at each attempt.
+    mem = [eval(defaults["mem_mb"], {"attempt": a}) for a in (1, 2, 3)]
+    assert mem[0] > 0
+    assert mem == [mem[0], 2 * mem[0], 4 * mem[0]]
     assert int(defaults["runtime"]) > 0
     assert "slurm_account" not in defaults
     assert "--slurm-partition-config" not in args
+
+
+def test_a_node_s_memory_is_the_largest_partition_s(tmp_path):
+    parts = tmp_path / "partitions.yaml"
+    parts.write_text(
+        "partitions:\n"
+        "  normal:\n    max_mem_mb: 320000\n"
+        "  amd:\n    max_mem_mb: 750000\n"
+        "  gpu:\n    max_mem_mb: 500000\n    max_gpu: 2\n"
+    )
+    assert compute.node_mem_mb(parts) == 750_000
+    assert compute.node_mem_mb(tmp_path / "missing.yaml") is None
+    assert compute.node_mem_mb(None) is None
 
 
 def test_the_site_s_account_and_partitions_come_from_the_local_config():

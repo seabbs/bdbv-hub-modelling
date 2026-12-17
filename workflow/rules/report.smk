@@ -530,8 +530,12 @@ rule ft_check_forecast:
     conda:
         TOOLS_ENV
     threads: 1
+    # On a cluster at least its estimated floor
+    # (flowlib.memory.CLUSTER_FLOOR_MB), doubled at each retry.
     resources:
-        mem_mb=lambda wc, attempt: FORECAST_JOIN_MEMORY * attempt,
+        mem_mb=memory.per_attempt(
+            FORECAST_JOIN_MEMORY, cluster=cluster_rule("ft_check_forecast")
+        ),
     params:
         env=unit_env,
         data=lambda wc, input: Path(input.data[0]).parent,

@@ -43,6 +43,11 @@ ROOT_DIR = LOCAL["ROOT"]
 # A cluster holds each job to its request: there a measured rule asks for
 # at least its peak (flowlib.memory.cluster_mb).
 ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
+# There no retry asks for more than the site's largest node
+# (flowlib.compute.node_mem_mb), where its partitions file says.
+memory.NODE_MB = (
+    compute.node_mem_mb(LOCAL.get("SLURM_PARTITIONS")) if ON_CLUSTER else None
+)
 
 
 def cluster_rule(rule):
@@ -92,8 +97,16 @@ def gpu_partition(gpu):
 
 
 def cluster_mb(rule):
-    """The memory `rule`'s jobs ask for on a cluster, else 0."""
-    return memory.cluster_mb(rule) if ON_CLUSTER else 0
+    """The memory `rule`'s jobs ask for on a cluster, doubled at each
+    attempt (flowlib.memory.per_attempt), else 0."""
+    return memory.per_attempt(memory.cluster_mb(rule)) if ON_CLUSTER else 0
+
+
+def slurm_grows(mb):
+    """`mb` (MB) on one machine; on a cluster, doubled at each attempt
+    (flowlib.memory.per_attempt), so a retry after running out asks for
+    more."""
+    return memory.per_attempt(mb) if ON_CLUSTER else mb
 
 
 # A variant's overlay and its runs' names, and the runs to train, from
@@ -320,7 +333,7 @@ UNIT_MEMORY = SCORING.unit_memory_floor()
 GERMANY_SHARDS = SCORING.germany_shard_count
 germany_shards = SCORING.germany_shards
 # A unit run after its shards finds every date done: one process, small.
-JOIN_MEMORY = 2048
+JOIN_MEMORY = slurm_grows(2048)
 EVALUATION_THREADS = SCORING.evaluation_threads
 EVALUATION_MEMORY = SCORING.evaluation_memory_floor()
 EVAL_SHARDS = SCORING.eval_shards
@@ -397,7 +410,7 @@ def run_validation_sims(run):
 VALIDATION_SHARDS = SCORING.validation_shards
 VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
-VALIDATION_GATHER_MEMORY = 1024
+VALIDATION_GATHER_MEMORY = slurm_grows(1024)
 # Zero-shot Chronos-3 on the validation simulations is the same for
 # every run scored on them, so it is made once for them all, outside the
 # runs' folders, keyed by what it forecasts (`zero_shot_key`).

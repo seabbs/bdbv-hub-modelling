@@ -121,9 +121,10 @@ if __package__ in (None, ""):
 
 from flowlib import claims, forecast, localconfig, machine, monitor
 
-SLURM_DEFAULTS = ("mem_mb=2048", "runtime=60")
-"""A Slurm job's memory (MB) and runtime (minutes) unless its rule's
-`set-resources` in the profile says."""
+SLURM_DEFAULTS = ("mem_mb=2048<<(attempt-1)", "runtime=60")
+"""A Slurm job's memory (MB), doubled at each attempt, and runtime
+(minutes) unless its rule or the profile's `set-resources` says. With
+no `*` or space, so the Taskfile's unquoted substitution keeps it."""
 
 MODES = ("single", "ssh")
 """The modes this module sets the pool of; any other `COMPUTE` names a
@@ -1037,6 +1038,20 @@ def node_cores(partitions: str | Path | None) -> int:
         if int(limits.get("max_gpu") or 0) == 0 and limits.get("max_threads"):
             return int(limits["max_threads"])
     return NODE_CORES
+
+
+def node_mem_mb(partitions: str | Path | None) -> int | None:
+    """Return the largest `max_mem_mb` of the partitions file, or None.
+
+    No job may ask for more on any partition, so no retry asks past it
+    (`memory.NODE_MB`).
+    """
+    sizes = [
+        int(limits["max_mem_mb"])
+        for limits in read_partitions(partitions).values()
+        if limits.get("max_mem_mb")
+    ]
+    return max(sizes) if sizes else None
 
 
 def gpu_partitions(cfg: Mapping[str, str]) -> str:

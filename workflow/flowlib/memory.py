@@ -9,9 +9,12 @@ Each retry after a job runs out of memory doubles it (the profiles'
 to what it needs, and no machine's figures are written in the config.
 
 A cluster holds a job to its request, so there a rule's measured peak
-(`CLUSTER_PEAK_MB`, with `MARGIN`) is the least it asks for
-(`cluster_mb`): the Slurm requests and the doctor's checks of the
-partitions both read it.
+(`CLUSTER_PEAK_MB`, with `MARGIN`), or its estimated floor
+(`CLUSTER_FLOOR_MB`), is the least it asks for (`cluster_mb`): the Slurm
+requests and the doctor's checks of the partitions both read it. There a
+rule with no benchmark doubles its memory at each attempt too
+(`per_attempt`), and no attempt asks for more than the largest node
+(`NODE_MB`).
 """
 
 from __future__ import annotations
@@ -59,7 +62,6 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
-    "ebola_reference": 6_500,
     "ebola_reference_skill": 13_100,
 }
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts), or the
@@ -69,9 +71,25 @@ real-data trainer is taken as one. A simulation batch of the simulator's
 version 2 peaked at 7.7 GB, one of version 1 at up to 10 GB: 8 GB with
 the margin holds both. The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
-peaked near 6 GB each. The Ebola reference unit ran in 8 GB, its peak
-taken as 6.5 GB so it asks for those 8 GB; its skill table was killed in
+peaked near 6 GB each. The Ebola reference skill table was killed in
 8 GB, so it asks for twice that, as a retry would."""
+
+CLUSTER_FLOOR_MB = {
+    "ft_check_forecast_shard": 32_768,
+    "ft_check_forecast": 8_192,
+    "ebola_reference": 16_384,
+}
+"""The least (MB) a rule asks for on a cluster, where its peak is not
+measured: estimates, twice the largest request each ran out of memory at
+on the LSHTM cluster (a smoke run), where each peaked at its request. A
+BDBV check shard ran out at 7.5 GB (a zero-shot model) and at 15 GB, its
+join at 4 GB and the Ebola reference unit at 8 GB. A measured peak, with
+`MARGIN`, replaces an estimate once it is larger."""
+
+NODE_MB: int | None = None
+"""The memory (MB) of the cluster's largest node, which no attempt asks
+past (`compute.node_mem_mb`, set by the workflow on a cluster); None
+elsewhere, or where the site's partitions are not known."""
 
 PEAK_CUT_WORKERS = 3
 """The cutting workers beside the trainer when it was measured."""
@@ -89,14 +107,48 @@ def cluster_mb(rule: str, threads: int = 1) -> int:
 
     Its measured peak (`CLUSTER_PEAK_MB`) with `MARGIN`; a trainer's
     with `CUT_WORKER_MB` for each cutting worker (its `threads` less
-    one) past `PEAK_CUT_WORKERS`. 0 for a rule not measured.
+    one) past `PEAK_CUT_WORKERS`; at least its `CLUSTER_FLOOR_MB`. 0 for
+    a rule in neither.
     """
+    floor = CLUSTER_FLOOR_MB.get(rule, 0)
     peak = CLUSTER_PEAK_MB.get(rule)
     if peak is None:
-        return 0
+        return floor
     if rule in TRAINERS:
         peak += max(0, threads - 1 - PEAK_CUT_WORKERS) * CUT_WORKER_MB
-    return padded(peak)
+    return max(floor, padded(peak))
+
+
+def cluster_rules() -> list[str]:
+    """Return the rules with a least request on a cluster (`cluster_mb`)."""
+    return list(dict.fromkeys([*CLUSTER_PEAK_MB, *CLUSTER_FLOOR_MB]))
+
+
+def grown(base: int, attempt: int) -> int:
+    """Return `base` (MB) doubled at each attempt after the first.
+
+    At most `NODE_MB` where it is known, though never below `base`, so a
+    request past the node's memory is the doctor's to flag.
+    """
+    need = base * 2 ** (max(1, attempt) - 1)
+    if NODE_MB is not None:
+        need = min(need, max(base, NODE_MB))
+    return need
+
+
+def per_attempt(minimum: int, cluster: str | None = None) -> Callable[..., int]:
+    """Return the `mem_mb` of a rule with no benchmark.
+
+    `minimum`, on a cluster at least the `cluster` rule's `cluster_mb`,
+    doubled at each attempt (`grown`).
+    """
+
+    # Snakemake passes the job's wildcards first, unused here.
+    def mem_mb(wildcards: Any, attempt: int = 1, threads: int = 1) -> int:  # noqa: ARG001
+        floor = cluster_mb(cluster, threads) if cluster else 0
+        return grown(max(minimum, floor), attempt)
+
+    return mem_mb
 
 
 def peak_mb(path: Path | str) -> float | None:
@@ -151,7 +203,8 @@ def from_benchmark(
     Returns
     -------
     callable
-        `mem_mb(wildcards, attempt, threads)`, doubling at each attempt.
+        `mem_mb(wildcards, attempt, threads)`, doubling at each attempt
+        (`grown`).
     """
     given = list(like)
     sets = (
@@ -175,7 +228,7 @@ def from_benchmark(
             peaks = [p for p in found if p is not None]
         floor = cluster_mb(cluster, threads) if cluster else 0
         base = max([minimum, floor, *(padded(p) for p in peaks)])
-        return base * 2 ** (max(1, attempt) - 1)
+        return grown(base, attempt)
 
     return mem_mb
 

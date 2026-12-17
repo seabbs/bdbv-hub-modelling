@@ -678,9 +678,9 @@ def cluster_requests(
 ) -> dict[str, dict[str, str]]:
     """Return each rule's runtime and memory requests on the cluster.
 
-    The slurm profile's `set-resources` by rule, with each measured
-    rule's memory (`memory.cluster_mb`, at its `set-threads`) where the
-    profile sets none: what its jobs ask for at least.
+    The slurm profile's `set-resources` by rule, with each measured or
+    estimated rule's memory (`memory.cluster_mb`, at its `set-threads`)
+    where the profile sets none: what its jobs ask for at least.
     """
     out: dict[str, dict[str, str]] = {}
     for line in profile.get("set-resources", []):
@@ -688,7 +688,7 @@ def cluster_requests(
         key, got = value.split("=", 1)
         out.setdefault(rule, {})[key] = got
     threads = dict(t.split("=", 1) for t in profile.get("set-threads", []))
-    for rule in memory.CLUSTER_PEAK_MB:
+    for rule in memory.cluster_rules():
         need = memory.cluster_mb(rule, int(threads.get(rule, 1)))
         out.setdefault(rule, {}).setdefault("mem_mb", str(need))
     return out

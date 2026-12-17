@@ -95,7 +95,7 @@ rule evaluate_base:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=EVALUATION_MEMORY,
+        mem_mb=slurm_grows(EVALUATION_MEMORY),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         device=CHECKPOINT_FORECAST.device,
@@ -184,7 +184,7 @@ rule evaluate_checkpoint:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=EVALUATION_MEMORY,
+        mem_mb=slurm_grows(EVALUATION_MEMORY),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         device=CHECKPOINT_FORECAST.device,
