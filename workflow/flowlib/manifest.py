@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import os
 import re
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
+
+from flowlib import codestate
 
 HEADER = (
     "round,seed,kind,grid,grid_commit,draws,batch,counts_sha256,"
@@ -113,7 +116,16 @@ def stamp() -> str:
 
 
 def commit() -> str:
-    """Return the commit the workflow runs at."""
+    """Return the commit the workflow runs at.
+
+    The commit the run that plans the jobs read with git and passed on
+    for this checkout (`codestate.from_env`), so a batch's record runs on
+    a node without git (the controller as a Slurm job); else `git
+    rev-parse HEAD`.
+    """
+    passed = codestate.from_env(os.environ, codestate.ROOT)
+    if passed is not None:
+        return passed.commit
     return subprocess.run(
         ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
     ).stdout.strip()
