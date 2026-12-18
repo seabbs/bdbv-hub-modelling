@@ -171,3 +171,35 @@ def test_ready_writes_the_seeds_then_the_time(tmp_path):
     assert re.fullmatch(
         r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\n", (tmp_path / "READY").read_text()
     )
+
+
+def _no_git(*_args, **_kwargs):
+    raise FileNotFoundError("[Errno 2] No such file or directory: 'git'")
+
+
+def test_a_record_on_a_node_without_git_takes_the_passed_commit(
+    tmp_path, monkeypatch
+):
+    # The controller as a Slurm job runs the record rule on a node with no
+    # git; the submit passed the commit it read (flowlib.codestate).
+    from flowlib import codestate
+
+    monkeypatch.setenv(codestate.COMMIT, "f" * 40)
+    monkeypatch.setenv(codestate.CHECKOUT, str(codestate.ROOT.resolve()))
+    monkeypatch.setattr(manifest.subprocess, "run", _no_git)
+    sims = _batch(tmp_path)
+    out = tmp_path / "record.csv"
+    manifest.record(
+        out, tmp_path / "none.csv", sims, round_=9, seed=30421, mine=True,
+        **FIELDS,
+    )  # fmt: skip
+    assert out.read_text().split(",")[4] == "f" * 40
+
+
+def test_a_commit_passed_for_another_checkout_is_not_taken(monkeypatch):
+    from flowlib import codestate
+
+    monkeypatch.setenv(codestate.COMMIT, "f" * 40)
+    monkeypatch.setenv(codestate.CHECKOUT, "/elsewhere")
+    assert re.fullmatch(r"[0-9a-f]{40}", manifest.commit())
+    assert manifest.commit() != "f" * 40
