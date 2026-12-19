@@ -84,7 +84,8 @@ def torch_memory() -> dict[str, float]:
         import torch
     except ImportError:
         return {}
-    if not torch.cuda.is_available() or not torch.cuda.is_initialized():
+    initialized = torch.cuda.is_initialized()  # type: ignore[no-untyped-call]
+    if not torch.cuda.is_available() or not initialized:
         return {}
     mb = 2**20
     out = {
