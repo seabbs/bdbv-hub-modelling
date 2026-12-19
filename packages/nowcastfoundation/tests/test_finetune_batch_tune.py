@@ -176,7 +176,7 @@ def test_a_batch_that_fails_has_no_rate():
 
 
 def test_timing_leaves_the_random_state_as_it_found_it():
-    import torch
+    torch = pytest.importorskip("torch")
 
     torch.manual_seed(3)
     np.random.seed(3)  # noqa: NPY002
