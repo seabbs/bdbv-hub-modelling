@@ -274,7 +274,7 @@ def test_a_run_on_local_rounds_takes_no_job_a_batch(tmp_path):
         if "counts-30201.csv.gz" in j["shell"]
     ]
     assert f"for to in {sims}; do" in job["shell"]
-    assert "ln -sfr" in job["shell"]
+    assert "workflow/flowlib/links.py" in job["shell"]
 
 
 def test_finetune_asks_for_its_scores(tmp_path):

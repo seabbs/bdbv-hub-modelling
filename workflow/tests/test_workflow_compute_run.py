@@ -31,7 +31,7 @@ rule a:
     localrule: True
     shell:
         "mkdir -p {ROOT}/store; echo from-coordinator > {ROOT}/store/a; "
-        "ln -sr {ROOT}/store/a {output}; "
+        "ln -s store/a {output}; "
         "mkdir -p {ROOT}/side; echo side > {ROOT}/side/s.txt"
 
 rule b:

@@ -303,8 +303,8 @@ def chunk_seed_shell(seed, wc, params):
             {params.grid} {params.batch} {seed} {sims} >{log} 2>&1
         gzip -t {sims}/counts-{seed}.csv.gz
         for to in {links}; do
-            mkdir -p "$to"
-            ln -sfr {sims}/counts-{seed}.csv.gz {sims}/settings-{seed}.csv "$to"/
+            "$uv" run --frozen python workflow/flowlib/links.py \
+                {sims}/counts-{seed}.csv.gz {sims}/settings-{seed}.csv "$to"/
         done
         if [ -n "{summary}" ]; then
             "$uv" run --frozen python workflow/scripts/summarise_batch.py \
