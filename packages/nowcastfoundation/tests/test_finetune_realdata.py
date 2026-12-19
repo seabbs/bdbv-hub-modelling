@@ -198,7 +198,7 @@ def test_the_real_trainer_stops_on_a_block_its_card_cannot_hold():
 
     fr.check_fits(np.array([100, 2950]), 2950)
     fr.check_fits(np.array([100, 9000]), None)
-    with pytest.raises(SystemExit, match="5600 series.*2950.*GPU_CARD_MB"):
+    with pytest.raises(SystemExit, match=r"5600 series.*2950.*GPU_CARD_MB"):
         fr.check_fits(np.array([100, 5600]), 2950)
 
 

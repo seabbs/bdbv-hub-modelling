@@ -47,7 +47,12 @@ rule realdata_blocks_germany:
         TOOLS_ENV
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m nowcastgermany.finetune_blocks {input} {output} "
         "--realdata --block-limit {params.block_limit} > {log} 2>&1"
 
@@ -70,7 +75,12 @@ rule realdata_blocks_bdbv:
     params:
         data=lambda wc, input: Path(input[0]).parent,
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m bdbvhub.finetune_blocks {params.data} {output} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 
@@ -91,7 +101,12 @@ rule realdata_blocks_sierra_leone:
         TOOLS_ENV
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m bdbvhub.sierra_leone_blocks blocks {input} {output} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 

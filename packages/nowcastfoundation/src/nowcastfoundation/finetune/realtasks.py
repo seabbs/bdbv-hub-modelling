@@ -18,6 +18,7 @@ after the truth date.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
@@ -62,15 +63,26 @@ block into views. The workflow passes its `finetune.block_limit`."""
 
 
 def block_limit(text: str) -> int:
-    """Read a `--block-limit` and resolve it as the trainer does.
+    """Read a `--block-limit` and resolve it for the trainer's card.
 
-    A number of series, or `auto`: what this machine's GPU fits
-    (`chronos.resolve_block_limit`), so real-data blocks cut beside the
-    trainer have its limit.
+    A number of series, or `auto`: what the card the real-data trainer
+    uses fits for its size (`REAL_TRAIN_SIZE`, by default base), by memory
+    alone (`chronos.auto_block_limit`). The card is this machine's GPU, or
+    else the one of `REAL_TRAIN_CARD_MB` MB (the workflow's
+    `GPU_CARD_MB`), so blocks cut on a CPU node fit the trainer; with
+    neither, `finetune.block_limit_no_gpu`.
     """
-    limit = ft.resolve_block_limit(ft.block_limit_arg(text), "cuda")
-    assert limit is not None
-    return limit
+    value = ft.block_limit_arg(text)
+    if value != "auto":
+        return int(value)
+    size = os.environ.get("REAL_TRAIN_SIZE") or "base"
+    total = ft.gpu_memory("cuda")
+    card = os.environ.get("REAL_TRAIN_CARD_MB")
+    if total is None and card:
+        total = int(card) * 2**20
+    if total is None:
+        return int(ft.workflow_finetune("block_limit_no_gpu"))
+    return ft.auto_block_limit(total, size=size)
 
 
 def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:

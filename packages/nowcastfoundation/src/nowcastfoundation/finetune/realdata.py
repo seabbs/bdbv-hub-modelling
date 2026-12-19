@@ -176,6 +176,26 @@ def pass_plans(
     ]
 
 
+def check_fits(sizes: np.ndarray, limit: int | None) -> None:
+    """Stop if a block holds more series than this card fits, `limit`.
+
+    The blocks were cut for the trainer's card (`realtasks.block_limit`):
+    one over what this card fits would run out of memory even recomputed.
+
+    Raises
+    ------
+    SystemExit
+        If the largest block is over `limit`.
+    """
+    largest = int(sizes.max()) if len(sizes) else 0
+    if limit is not None and largest > limit:
+        raise SystemExit(
+            f"a real-data block holds {largest} series, over the {limit} "
+            "this card fits: cut the blocks for this card (GPU_CARD_MB in "
+            "config/local.env) and run again"
+        )
+
+
 def prev_batch(prev: Path | None) -> int | None:
     """Return the batch the checkpoint before trained at, None for none.
 
@@ -381,6 +401,12 @@ def main() -> None:
     )
     sizes = np.array([int(b["context"].shape[0]) for b in train])
     lengths = np.array([b["prediction_length"] for b in train])
+    # Every block, validation too, fits this card whole.
+    card = (
+        ft.gpu_memory(str(device)) if str(device).startswith("cuda") else None
+    )
+    fits = None if card is None else ft.auto_block_limit(card, size=args.size)
+    check_fits(np.array([int(b["context"].shape[0]) for b in every]), fits)
     one = pass_plans(lengths, sizes, args.batch_size, args.seed, 1)[0]
     target = target_series(args.series_from, args.target_series)
     passes = choose_passes(int(sizes.sum()), target, args.max_passes)
