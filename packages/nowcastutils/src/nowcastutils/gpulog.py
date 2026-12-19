@@ -84,8 +84,9 @@ def torch_memory() -> dict[str, float]:
         import torch
     except ImportError:
         return {}
-    initialized = torch.cuda.is_initialized()  # type: ignore[no-untyped-call]
-    if not torch.cuda.is_available() or not initialized:
+    # Typed in some torch releases, not in others.
+    cuda: Any = torch.cuda
+    if not cuda.is_available() or not cuda.is_initialized():
         return {}
     mb = 2**20
     out = {
@@ -168,3 +169,43 @@ def append(path: Path, row: Mapping[str, Any]) -> None:
         if new:
             out.writeheader()
         out.writerow({k: row.get(k) for k in COLUMNS})
+
+
+def wrap(out: Path, label: str, command: list[str]) -> int:
+    """Run `command`, sampling the card, and append a row to `out`.
+
+    The row is the job's whole run (`label`, its seconds and the card's
+    samples); the command's exit code is returned. Leading `NAME=VALUE`
+    words of `command` set its environment, as `env` takes them. Its own
+    torch memory is not seen from here.
+    """
+    import re
+    import time
+
+    env = dict(os.environ)
+    while command and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", command[0]):
+        name, _, value = command.pop(0).partition("=")
+        env[name] = value
+    start = time.monotonic()
+    with GpuLog() as log:
+        code = subprocess.run(command, env=env, check=False).returncode
+    row = log.row(label=label, seconds=round(time.monotonic() - start, 1))
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        append(out, row)
+    except OSError:
+        pass
+    return code
+
+
+def main(argv: list[str]) -> int:
+    """`gpulog.py wrap OUT LABEL -- COMMAND...` (`wrap`)."""
+    if len(argv) < 4 or argv[0] != "wrap" or argv[3] != "--":
+        raise SystemExit("usage: gpulog.py wrap OUT LABEL -- COMMAND...")
+    return wrap(Path(argv[1]), argv[2], argv[4:])
+
+
+if __name__ == "__main__":
+    import sys
+
+    raise SystemExit(main(sys.argv[1:]))

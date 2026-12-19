@@ -874,7 +874,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     )
     # On CUDA the card is sampled while the unit runs, a row a chunk.
     card = gpulog.GpuLog() if os.environ.get("DEVICE") == "cuda" else None
-    last = time.monotonic()
+    since = time.monotonic()
     with card or contextlib.nullcontext():
         # This process alone records the dates and their timings.
         for (need, chunk), got in results:
@@ -892,11 +892,11 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
                     row = card.row(
                         label=label,
                         dates=len(chunk),
-                        seconds=round(now - last, 1),
+                        seconds=round(now - since, 1),
                         **(memory[0] if memory else {}),
                     )
                     gpulog.append(root / GPU_LOG, row)
-                    last = now
+                    since = now
             done += len(chunk)
             print(
                 f"germany {label} {len(chunk)} dates to {chunk[-1]} "

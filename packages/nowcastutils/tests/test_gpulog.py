@@ -60,3 +60,29 @@ def test_a_card_is_read_from_nvidia_smi_s_line(monkeypatch):
     assert got == (37.0, 21504.0)
     assert gpulog.parse_smi("") is None
     assert gpulog.parse_smi("[N/A], 3\n") is None
+
+
+def test_a_job_wrapped_logs_a_row_and_keeps_its_exit_code(tmp_path):
+    import subprocess
+    import sys
+
+    out = tmp_path / "gpu.csv"
+    got = subprocess.run(
+        [
+            sys.executable,
+            gpulog.__file__,
+            "wrap",
+            str(out),
+            "rule=x,n=1",
+            "--",
+            "CODE=3",
+            sys.executable,
+            "-c",
+            "import os; raise SystemExit(int(os.environ['CODE']))",
+        ],
+        check=False,
+    )
+    assert got.returncode == 3
+    row = pd.read_csv(out).iloc[0]
+    assert row["label"] == "rule=x,n=1"
+    assert row["seconds"] >= 0
