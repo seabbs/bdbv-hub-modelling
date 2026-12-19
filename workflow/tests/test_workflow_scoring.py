@@ -462,3 +462,22 @@ def test_a_key_is_first_for_its_own_name_alone(tmp_path):
     scoring.key_file(tmp_path, "reference-tiny", "abc")
     path = scoring.key_file(tmp_path, "reference", "abc")
     assert Path(path).stat().st_mtime == 0
+
+
+def test_a_whole_unit_waits_on_the_nowcasts_whatever_shard_ran_before(
+    tmp_path,
+):
+    # A whole unit's one shard holds every date, so an older run's
+    # shard 0 of several is no reason to skip the nowcasts it reads; only
+    # the unit's own done file is.
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path, labels=[])
+    s.germany_shard_count, s.nowcast_shard_count = 1, 8
+    unit = Path(s.cache) / scoring.GERMANY_UNIT
+    (unit / "shards").mkdir(parents=True)
+    (unit / "shards" / "reference-tiny-0.done").touch()
+    wc = SimpleNamespace(label="reference-tiny", shard="0")
+    assert len(s.nowcast_shard(wc)) == 8
+    (unit / "reference-tiny.done").touch()
+    assert s.nowcast_shard(wc) == []
