@@ -415,10 +415,17 @@ def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
     ]
     assert german
     workers = compute.GPU_UNIT_WORKERS
+    # Its rules take that many threads (`Scoring.score_workers`), which
+    # the dry run caps at its one core.
+    rules = (ROOT / "workflow" / "rules" / "score.smk").read_text()
+    for rule in ("score_germany_shard", "score_run_germany_shard"):
+        block = rules.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
+        assert "threads: SCORE_WORKERS" in block, rule
     for job in german:
-        # Its workers each prepare dates and call the model on the card.
-        assert f"CUDA_SCORE_WORKERS={workers} " in job["shell"], job["rule"]
-        assert f"SCORE_WORKERS={workers} " in job["shell"], job["rule"]
+        # Its workers, one a thread, each prepare dates and call the model
+        # on the card.
+        threads = re.search(r" SCORE_WORKERS=(\d+) ", job["shell"])[1]
+        assert f"CUDA_SCORE_WORKERS={threads} " in job["shell"], job["rule"]
         assert int(_res(job)["mem_mb"]) >= workers * memory.cluster_mb(
             job["rule"]
         )

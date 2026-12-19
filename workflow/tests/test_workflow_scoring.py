@@ -223,14 +223,20 @@ def test_german_unit_workers_come_from_the_config_or_machine(tmp_path):
     )
 
 
-def test_a_german_unit_on_a_gpu_is_one_worker_s_memory(tmp_path):
-    # On CUDA the unit forecasts in its own process (one GPU, one
-    # process), so its floor is one worker's.
+def test_a_german_unit_on_a_gpu_of_its_own_holds_each_worker_s_memory(
+    tmp_path,
+):
+    # On a GPU of its own the unit's workers each feed the card, each
+    # holding what one process scoring a unit does.
     import dataclasses
+
+    from flowlib import memory
 
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     s.germany_forecast = dataclasses.replace(s.germany_forecast, device="cuda")
-    assert s.unit_memory_floor() == scoring.WORKER_MB + scoring.COORDINATOR_MB
+    assert s.whole(s.germany_forecast.gpu)
+    each = max(scoring.WORKER_MB, memory.cluster_mb("score_germany_shard"))
+    assert s.unit_memory_floor() == 3 * each + scoring.COORDINATOR_MB
 
 
 def test_german_units_follow_the_scoring_device_by_default(

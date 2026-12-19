@@ -22,6 +22,7 @@ from flowlib import (
     forecast,
     gpushare,
     machine,
+    memory,
     notify,
     releases,
     runs,
@@ -426,6 +427,8 @@ class Scoring:
         self.nowcast_shard_count = self.germany_shard_count
         if self.whole(self.germany_forecast.gpu):
             self.germany_shard_count = 1
+            # Its workers feed its card (`compute.GPU_UNIT_WORKERS`).
+            self.score_workers = compute.GPU_UNIT_WORKERS
         if self.whole(self.checkpoint_forecast.gpu):
             self.eval_shards = 1
             self.validation_shards = 1
@@ -501,7 +504,12 @@ class Scoring:
         where the unit forecasts in its own process
         (`nowcastgermany.checkpoint.score_workers`).
         """
-        workers = 1 if self.germany_forecast.gpu else self.score_workers
+        gpu = self.germany_forecast.gpu
+        if gpu and self.whole(gpu):
+            # Each worker holds what one process scoring a unit does.
+            each = max(WORKER_MB, memory.cluster_mb("score_germany_shard"))
+            return each * self.score_workers + COORDINATOR_MB
+        workers = 1 if gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
 
     def nowcast_memory_floor(self) -> int:
@@ -630,8 +638,16 @@ class Scoring:
         threads: int,
         resources: Any,
     ) -> str:
-        """Return `unit_env` for a German unit (`score.device`)."""
-        return self._env(self.germany_forecast, threads, resources)
+        """Return `unit_env` for a German unit (`score.device`).
+
+        On a GPU of its own, its workers each feed the card
+        (`nowcastgermany.checkpoint.CUDA_WORKERS_ENV`).
+        """
+        fc = self.germany_forecast
+        env = self._env(fc, threads, resources)
+        if fc.gpu and self.whole(fc.gpu):
+            env += f" CUDA_SCORE_WORKERS={threads}"
+        return env
 
     def join_env(
         self,
@@ -671,6 +687,10 @@ class Scoring:
         env["JAX_PLATFORMS"] = forecast.JAX_PLATFORM[fc.device]
         if fc.shared:
             env[forecast.SHARE_ENV] = str(fc.gpu_mem_mb)
+        if fc.device == "cuda":
+            # Card memory grown in segments, so passes of other sizes
+            # reuse it rather than leave it in fragments.
+            env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
         env["BASELINENOWCAST_CACHE"] = f"{self.cache}/{NOWCAST_CACHE}"
         env["CHRONOS_QUANTILE_CACHE"] = f"{self.cache}/{QUANTILE_CACHE}"
         claim = ""

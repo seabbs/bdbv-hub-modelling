@@ -64,7 +64,7 @@ import pandas as pd
 
 from nowcasteval.labels import FINETUNED, base_model
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
-from nowcastutils import endpoints, stages, workers
+from nowcastutils import endpoints, gpulog, stages, workers
 
 RULE: Final = "own-quantile-wis_crps-1000-common"
 """The scoring rule: WIS and CRPS on each model's own quantiles, from
@@ -365,15 +365,24 @@ START_METHOD: Final = workers.START_METHOD
 """How a unit starts its workers (`nowcastutils.workers.START_METHOD`)."""
 
 
+CUDA_WORKERS_ENV: Final = "CUDA_SCORE_WORKERS"
+"""The worker processes of a German unit on a GPU of its own: each
+prepares its dates and calls the model on the card, so the card is fed
+while the others prepare theirs."""
+
+GPU_LOG: Final = "gpu.csv"
+"""A unit's card use, a row a chunk (`nowcastutils.gpulog`), on CUDA."""
+
+
 def score_workers() -> int:
     """Return the worker processes a German unit splits its dates over.
 
     `SCORE_WORKERS` (`WORKERS_ENV`), else one: the unit forecasts in its
-    own process. One on CUDA (`DEVICE`), where the rule claims one GPU
-    and each worker would claim its memory.
+    own process. On CUDA (`DEVICE`) `CUDA_WORKERS_ENV`, else one, as on a
+    card shared with a trainer the unit holds one share.
     """
     if os.environ.get("DEVICE") == "cuda":
-        return 1
+        return max(1, int(os.environ.get(CUDA_WORKERS_ENV) or 1))
     return max(1, int(os.environ.get(WORKERS_ENV) or 1))
 
 
@@ -731,8 +740,14 @@ def _forecast_chunk(
             mine = pd.concat([old.loc[kept], mine], ignore_index=True)
         _write(mine, out)
     _free()
+    if os.environ.get("DEVICE") == "cuda":
+        # This process's card memory, which the coordinator logs.
+        timings.append({GPU_KEY: gpulog.torch_memory()})
     return timings
 
+
+GPU_KEY: Final = "_gpu"
+"""A chunk's timings entry holding its process's card memory."""
 
 Chunk = tuple[tuple[str, ...], list[str]]
 """The models a chunk of dates needs, and the dates."""
@@ -857,21 +872,37 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     results = _chunk_results(
         unit, triangle, chunks, score_workers(), (label, segment, path)
     )
-    # This process alone records the dates and their timings.
-    for (need, chunk), timings in results:
-        with _locked(root):
-            # Seconds by model and date, for the `benchmarks` target.
-            pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
-                times, mode="a", header=not times.exists(), index=False
+    # On CUDA the card is sampled while the unit runs, a row a chunk.
+    card = gpulog.GpuLog() if os.environ.get("DEVICE") == "cuda" else None
+    last = time.monotonic()
+    with card or contextlib.nullcontext():
+        # This process alone records the dates and their timings.
+        for (need, chunk), got in results:
+            timings = [t for t in got if GPU_KEY not in t]
+            with _locked(root):
+                # Seconds by model and date, for the `benchmarks` target.
+                pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
+                    times, mode="a", header=not times.exists(), index=False
+                )
+                for date in chunk:
+                    _record(root, date, {m: want[m] for m in need})
+                if card is not None:
+                    now = time.monotonic()
+                    memory = [t[GPU_KEY] for t in got if GPU_KEY in t]
+                    row = card.row(
+                        label=label,
+                        dates=len(chunk),
+                        seconds=round(now - last, 1),
+                        **(memory[0] if memory else {}),
+                    )
+                    gpulog.append(root / GPU_LOG, row)
+                    last = now
+            done += len(chunk)
+            print(
+                f"germany {label} {len(chunk)} dates to {chunk[-1]} "
+                f"({done}/{len(dates)}): {time.monotonic() - start:.0f} s",
+                flush=True,
             )
-            for date in chunk:
-                _record(root, date, {m: want[m] for m in need})
-        done += len(chunk)
-        print(
-            f"germany {label} {len(chunk)} dates to {chunk[-1]} "
-            f"({done}/{len(dates)}): {time.monotonic() - start:.0f} s",
-            flush=True,
-        )
     print(f"germany {label} done", flush=True)
 
 

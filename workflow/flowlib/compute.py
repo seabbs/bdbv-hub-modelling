@@ -840,6 +840,13 @@ the synthetic references, the German reference and the zero-shot check
 and Ebola models."""
 
 
+GPU_UNIT_WORKERS = 8
+"""The worker processes, a core each, of a German unit on a GPU of its
+own (`whole_units`): each prepares its dates and calls the model on the
+card, so the card is fed while the others prepare
+(`nowcastgermany.checkpoint.score_workers`)."""
+
+
 def whole_units(cfg: Mapping[str, str], gpu: bool) -> bool:
     """Whether a scoring unit on a GPU (`gpu`) runs whole, in one process.
 
