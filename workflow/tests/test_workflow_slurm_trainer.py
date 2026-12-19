@@ -91,6 +91,7 @@ def test_gpu_scoring_jobs_queue_within_half_the_job_limit():
         "gpu": str(doctor.profile_jobs() // 2),
         "train_gpus": "1",
         "sim_slots": "40",
+        "awaiting": "1",
         "gpu_turn": "1",
     }
     assert _caps({**normal, "SLURM_JOBS": "20"})["gpu"] == "10"
