@@ -58,28 +58,16 @@ def test_the_batch_and_checkpoint_defaults_are_the_workflow_config_s():
     assert args.checkpoint_above == config["finetune"]["checkpoint_above"]
 
 
-MIB = 2**20
-
-
-def test_auto_takes_the_card_s_measured_batch():
-    # The benches' best batch for each card, 256 on any other.
-    assert fs.ft.MEASURED_BATCHES == {"A40": 256, "A100 80 GB": 1024}
-    auto = fs.ft.card_batch
-    assert auto("NVIDIA A40", 46_068 * MIB) == 256
-    assert auto("NVIDIA A100-SXM4-80GB", 81_920 * MIB) == 1024
-    assert auto("NVIDIA A100 80GB PCIe", 81_920 * MIB) == 1024
-    assert auto("NVIDIA A100-SXM4-40GB", 40_960 * MIB) == 256
-    assert auto("NVIDIA GeForce RTX 2070", 8_192 * MIB) == 256
-    assert auto(None, None) == fs.ft.REFERENCE_BATCH == 256
-
-
-def test_a_number_fixes_the_batch_and_auto_reads_the_card():
+def test_a_number_fixes_the_batch_and_auto_is_measured():
     argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args([*argv, "--batch-size", "1024"])
     assert args.batch_size == 1024
-    assert fs.ft.resolve_batch_size(512, "cuda") == 512
-    # No GPU here: the reference batch.
-    assert fs.ft.resolve_batch_size("auto", "cpu") == 256
+    # No table of cards: auto is timed on the card (`batchtune`).
+    assert not hasattr(fs.ft, "MEASURED_BATCHES")
+    assert not hasattr(fs.ft, "card_batch")
+    path = fs.build_parser().parse_args([*argv, "--batch-cache", "b.json"])
+    assert str(path.batch_cache) == "b.json"
+    assert fs.build_parser().parse_args(argv).batch_cache is None
 
 
 def test_the_rates_grow_with_the_square_root_of_the_batch():
@@ -90,17 +78,19 @@ def test_the_rates_grow_with_the_square_root_of_the_batch():
 
 
 def test_at_256_the_recipe_is_as_given_and_at_1024_both_rates_double():
+    from nowcastfoundation.finetune import batchtune
+
     argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args([*argv, "--batch-size", "256"])
     lr, bias = args.learning_rate, args.bias_lr
-    fs.realise_recipe(args, "cpu")
+    batchtune.realise(args, 256)
     assert (args.batch_size, args.learning_rate, args.bias_lr) == (
         256,
         lr,
         bias,
     )
     args = fs.build_parser().parse_args([*argv, "--batch-size", "1024"])
-    fs.realise_recipe(args, "cpu")
+    batchtune.realise(args, 1024)
     assert args.batch_size == 1024
     assert args.learning_rate == pytest.approx(2 * lr)
     assert args.bias_lr == pytest.approx(2 * bias)
