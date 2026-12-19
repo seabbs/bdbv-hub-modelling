@@ -1,0 +1,6 @@
+# The fine-tuned models the paper compares with the main one, each read
+# from its run's release (`nowcastfoundation.forecaster.compared_checkpoints`):
+# the smaller sizes, each trained with the main run's recipe
+# (workflow/config.yaml `runs`).
+foundation_mini = "checkpoint-mini-finetuned"
+foundation_tiny = "checkpoint-tiny-finetuned"

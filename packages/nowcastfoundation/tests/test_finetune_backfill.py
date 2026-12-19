@@ -47,7 +47,7 @@ def test_a_checkpoint_s_sidecar_holds_its_losses_and_the_start(
     monkeypatch.setattr(
         fe, "score", lambda *_a, **_k: ({"held_out_loss": 0.5}, 12.0)
     )
-    with pytest.raises(ValueError, match="base Chronos-2"):
+    with pytest.raises(ValueError, match="no base model loss"):
         fe.write_checkpoint_sidecar(tmp_path / "n400", None, [], "cuda")
     _saved(tmp_path, 100, held_out_loss_start=0.9)
     got = fe.write_checkpoint_sidecar(tmp_path / "n400", None, [], "cuda")
@@ -59,3 +59,34 @@ def test_a_checkpoint_s_sidecar_holds_its_losses_and_the_start(
         "device": "cuda",
         "seconds": 12.0,
     }
+
+
+def test_step_zero_is_scored_only_when_the_run_has_no_start_loss(
+    tmp_path, monkeypatch
+):
+    scored = []
+
+    def result(_base, snap, *_args, **_kwargs):
+        scored.append(snap)
+        return {"held_out_loss": 0.7, "kinds": ["start"], "seconds": 1.0}
+
+    monkeypatch.setattr(fe, "snapshot_result", result)
+    monkeypatch.setattr(fs, "free_memory", lambda: None)
+
+    def start(train):
+        fs.backfill_start(train, None, [], "cpu", lambda **_: None)
+
+    # Evaluated in the trainer: no snapshot, nothing to score.
+    start(tmp_path)
+    assert not scored
+    snap = tmp_path / "evals" / "step-0000000"
+    snap.mkdir(parents=True)
+    _saved(tmp_path, 100, held_out_loss_start=0.9)
+    start(tmp_path)
+    assert not scored
+    # Offloaded and not yet scored by the evaluator: scored here.
+    other = tmp_path / "offloaded"
+    (other / "evals" / "step-0000000").mkdir(parents=True)
+    start(other)
+    assert scored == [other / "evals" / "step-0000000"]
+    assert sidecar.start_loss(other) == 0.7

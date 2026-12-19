@@ -6,7 +6,7 @@ import sys
 import pytest
 
 pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from nowcastfoundation.finetune import stream as fs
 
@@ -28,7 +28,6 @@ def test_the_validation_cut_is_its_own_stage(tmp_path, monkeypatch):
     monkeypatch.setattr(fs, "ready_outbreaks", lambda *_: ["3-0001", "3-0002"])
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
-    monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
@@ -72,7 +71,6 @@ def test_a_resumed_run_s_status_carries_its_step_and_segment(
     monkeypatch.setattr(fs, "ready_outbreaks", lambda *_: ["3-0001", "3-0002"])
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
-    monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "submit_cut", cut)
     monkeypatch.setattr(
@@ -117,8 +115,6 @@ def test_the_status_names_the_model_load_after_saved_validation_blocks(
     # A run that loads its saved validation blocks and goes on to the
     # model says it trains, not that it waits for validation
     # simulations.
-    import chronos
-
     out = tmp_path / "train"
     seen = {}
 
@@ -129,10 +125,9 @@ def test_the_status_names_the_model_load_after_saved_validation_blocks(
     monkeypatch.setattr(fs, "ready_outbreaks", lambda *_: ["3-0001", "3-0002"])
     monkeypatch.setattr(fs, "sims_sha256", lambda *_: {})
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
-    monkeypatch.setattr(fs, "checkpoint_large_batches", lambda *_: None)
     monkeypatch.setattr(fs, "cut_pool", lambda *_, **__: None)
     monkeypatch.setattr(fs, "validation_blocks", lambda *_: [])
-    monkeypatch.setattr(chronos.Chronos2Pipeline, "from_pretrained", load)
+    monkeypatch.setattr(fs.adapter, "load_base", load)
     monkeypatch.setattr(
         sys,
         "argv",

@@ -12,22 +12,21 @@ The panels are:
 - A, the five layers of the simulations (`nowcastfoundation.simulator`),
   one icon each;
 - B, the model inputs (`nowcastfoundation.forecaster.layout_block`):
-  each place's target, lag series and 7-day rolling-sum row in one
-  block, the lag series reported so far entering as known-future inputs,
-  a key to the aggregate row's two kinds, and a map of the places, each
-  in its own colour as in C;
+  each place's target and lag series in one block, the lag series
+  reported so far entering as known-future inputs, a key to the 7-day
+  totals from the aggregation head, and a map of the places, each in its
+  own colour as in C;
 - C, the attention biases (`nowcastfoundation.series_bias`) on a map of
-  the places and in the group-attention grid (each place's target, lags
-  and 7-day sum; the target and lags read each other with the delays
-  bias, and the 7-day row reads them with the aggregate-of bias), each
+  the places and in the group-attention grid (each place's target and
+  lags, which read each other with the delays bias), each
   place's rows marked by the relations they are in, and each relation's
   bias added to the query by key scores before the softmax;
 - D, a training block cut from a simulated release history
-  (`nowcastfoundation.finetune.training_block`), Chronos-2's layers
+  (`nowcastfoundation.finetune.training_block`), Chronos-3's layers
   with the LoRA adapters (`finetune.stream.lora_config`), and one
   adapted weight, h = W x + (alpha / r) B A x;
 - E, forecasting with the fine-tuned model
-  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-2's
+  (`nowcastfoundation.forecaster.chronos_sampler`): Chronos-3's
   quantiles for each place and step, the Gaussian copula that joins the
   cells (`nowcastutils.trajectories.couple`), and sampled trajectories
   through the nowcast and forecast.
@@ -63,10 +62,9 @@ COV_SOFT = "#f5e5c8"
 HATCH = "#a3aabb"
 TRUTH = "#1b7f5f"
 TRUTH_SOFT = "#d4eee3"
-# The attention-bias colours: a place's daily series (delays), its
-# aggregate row reading them (aggregate-of), and a place and its parent
-# (up) or its children (down).
-SLOTS = ("#6f42c1", "#c0397a")
+# The attention-bias colours: a place's daily series (delays), and a
+# place and its parent (up) or its children (down).
+SLOTS = ("#6f42c1",)
 PARENT_SLOT = "#2f7d4f"
 CHILD_SLOT = COV
 # One colour per place, the same in panels B, C and E, apart from the
@@ -226,7 +224,6 @@ class Svg:
                 ("aha", ACCENT),
                 ("ahup", PARENT_SLOT),
                 ("ahdown", CHILD_SLOT),
-                ("ahagg", SLOTS[1]),
             )
         )
         defs = (
@@ -479,8 +476,8 @@ def panel_b(g: Svg, oy: float) -> float:
     last = latest - lags
     bw, rh = 21.0, 7.0
     bx, by = 66.0, oy + 30
-    names = ["target", *(f"lag {d}" for d in range(lags)), "7-day sum"]
-    colours = [ACCENT, *([COV] * lags), MUTED]
+    names = ["target", *(f"lag {d}" for d in range(lags))]
+    colours = [ACCENT, *([COV] * lags)]
     tops: list[float] = []
     y = by
     for p, place in enumerate(("C", "A", "B")):
@@ -488,13 +485,7 @@ def panel_b(g: Svg, oy: float) -> float:
         bottom = _block(
             g, bx, y, cols, bw, rh, lag_rows(cols, latest, last, lags)
         )
-        # The aggregate row, 7-day rolling sums with a value every day
-        # (`forecaster.PERIODS`): complete to the last complete day and
-        # to forecast after it, as the target.
-        wy = bottom + 3
-        for c in range(cols):
-            cell(g, bx + c * bw, wy, bw, rh, "final" if c < last else "future")
-        place_bottom = wy + rh
+        place_bottom = bottom
         g.rect(16, y, 2.5, place_bottom - y, fill=PLACE[place], rx=1)
         g.text(
             6,
@@ -507,7 +498,6 @@ def panel_b(g: Svg, oy: float) -> float:
         )
         if p == 0:
             ys = [y + k * (rh + 1) + (2 if k else 0) for k in range(lags + 1)]
-            ys.append(wy)
             for yy, name, colour in zip(ys, names, colours, strict=True):
                 g.text(
                     bx - 4,
@@ -576,21 +566,16 @@ def panel_b(g: Svg, oy: float) -> float:
         ly_ = tops[2] + 10 + 13 * k
         cell(g, lx, ly_ - 6.5, 9, 7.5, kind)
         g.text(lx + 13, ly_, name, size=SMALL)
-    # The aggregate row's two kinds, one for every place of a block:
-    # rolling sums with a value every day (`finetune.ROLLING`), or period
-    # totals on each period's last day only, with gaps between
-    # (`finetune.MIXED`).
+    # A 7-day or weekly total: its days in the context plus the
+    # aggregation head's total of its forecast days, one per window.
     ax = lx + 92
-    g.text(ax, tops[2] + 10, "aggregate row", size=SMALL, fill=MUTED)
+    g.text(ax, tops[2] + 17, "aggregation head", size=SMALL, fill=MUTED)
     aw = 4.5
-    for k, (name, days) in enumerate(
-        [("7-day sum", range(7)), ("weekly total", (6,))]
-    ):
-        ay = tops[2] + 23 + 13 * k
-        for d in days:
-            cell(g, ax + d * aw, ay - 6.5, aw, 7.5, "final")
-        g.line(ax, ay + 1.5, ax + 7 * aw, ay + 1.5, stroke=LINE, sw=0.5)
-        g.text(ax + 7 * aw + 4, ay, name, size=SMALL)
+    ay = tops[2] + 30
+    for d in range(7):
+        cell(g, ax + d * aw, ay - 6.5, aw, 7.5, "final" if d < 3 else "future")
+    g.line(ax, ay + 1.5, ax + 7 * aw, ay + 1.5, stroke=LINE, sw=0.5)
+    g.text(ax + 7 * aw + 4, ay, "7-day total", size=SMALL)
     # The places, on the right.
     _places(g, WIDTH - 76, tops[1] - 4, 22.0, 30.0, 8.0)
     return bottom + 14
@@ -599,18 +584,15 @@ def panel_b(g: Svg, oy: float) -> float:
 # The attention-bias relations (panel C), each with its colour.
 RELATIONS = (
     ("delays", "delays", SLOTS[0]),
-    ("agg_of", "aggregate-of", SLOTS[1]),
     ("up", "up (child \u2192 parent)", PARENT_SLOT),
     ("down", "down (parent \u2192 child)", CHILD_SLOT),
     ("none", "no bias", CELL),
 )
 
 
-SERIES = ("target", "lag 0", "lag 1", "7-day")
-"""Each place's rows in panel C's grid, in panel B's order: its target,
-two lag series and its 7-day sum (the aggregate row)."""
-
-AGGREGATE = SERIES.index("7-day")
+SERIES = ("target", "lag 0", "lag 1")
+"""Each place's rows in panel C's grid, in panel B's order: its target
+and two lag series."""
 
 
 def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
@@ -618,14 +600,11 @@ def _relation(row: tuple[str, int], col: tuple[str, int]) -> str:
 
     Places A and B are children of the country C. A series has no bias
     to itself, as `series_bias.pair_masks` has it. A place's target and
-    lags read each other (delays); its aggregate row reads them
-    (aggregate-of), and they do not read it.
+    lags read each other (delays).
     """
     (p, i), (q, j) = row, col
     if p == q:
-        if i == j or j == AGGREGATE:
-            return "none"
-        return "agg_of" if i == AGGREGATE else "delays"
+        return "none" if i == j else "delays"
     if q == "C":
         return "up"
     if p == "C":
@@ -665,36 +644,12 @@ def _toward(
 def _roles(g: Svg, x: float, y: float, cs: float) -> None:
     """Mark one place's rows of the grid by the relations they are in.
 
-    The lag rows are in the delays colour. The target is in the delays
-    colour and the aggregate-of colour, split diagonally, as the series
-    its aggregate row sums. The aggregate row is unmarked, with an arrow
-    in the aggregate-of colour to the rows it reads.
+    The target and lag rows are in the delays colour.
     """
     s = cs - 2.0
     for i in range(len(SERIES)):
         y0 = y + i * cs + 1.0
-        if i == AGGREGATE:
-            g.rect(x, y0, s, s, fill=CELL, rx=0.6)
-            continue
         g.rect(x, y0, s, s, fill=SLOTS[0], rx=0.6)
-        if i == 0:
-            g.add(
-                f'<path d="M{x:.2f},{y0 + s:.2f} L{x + s:.2f},{y0 + s:.2f} '
-                f'L{x + s:.2f},{y0:.2f} z" fill="{SLOTS[1]}"/>'
-            )
-    # The aggregate row reads its target and lags: a bracket over them
-    # and an arrow to it from the aggregate row.
-    bx = x - 2.0
-    top, bottom = y + 1.0, y + AGGREGATE * cs - 1.0
-    g.line(bx, top, bx, bottom, stroke=SLOTS[1], sw=0.8)
-    mid = (top + bottom) / 2
-    a = (x - 0.5, y + (AGGREGATE + 0.5) * cs)
-    g.add(
-        f'<path d="M{a[0]:.2f},{a[1]:.2f} C{bx - 7:.2f},{a[1]:.2f} '
-        f'{bx - 7:.2f},{mid:.2f} {bx - 0.6:.2f},{mid:.2f}" '
-        f'stroke="{SLOTS[1]}" stroke-width="0.8" fill="none" '
-        'marker-end="url(#ahagg)"/>'
-    )
 
 
 def _scores(g: Svg, x: float, y: float, rows: list, cs: float) -> None:
@@ -737,7 +692,7 @@ def panel_c(g: Svg, oy: float) -> float:
     A map of the places, the grid of relations between series at one
     step, and what the biases change: each relation's learned bias is
     added to the query by key scores before the softmax
-    (`nowcastfoundation.series_bias`). Chronos-2's attention scores are
+    (`nowcastfoundation.series_bias`). Chronos-3's attention scores are
     not scaled by the head size, so there is no square root in the
     formula.
     """
@@ -867,7 +822,7 @@ def panel_c(g: Svg, oy: float) -> float:
     g.text(
         xc,
         fy + 24,
-        ["one bias per relation,", "layer and head"],
+        ["one bias per relation", "and layer"],
         size=SMALL - 1,
         anchor="middle",
         fill=MUTED,
@@ -876,7 +831,7 @@ def panel_c(g: Svg, oy: float) -> float:
 
 
 def _stack(g: Svg, x: float, y: float, w: float) -> float:
-    """Draw Chronos-2's layers, marking those with adapters; return bottom.
+    """Draw Chronos-3's layers, marking those with adapters; return bottom.
 
     Each of the 12 encoder layers has time attention, group attention
     and a feed-forward block (`Chronos2EncoderBlock`). LoRA adapts the
@@ -908,7 +863,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
             g.text(
                 x + w + 6,
                 y + 1.5 * h + gap - 2.0,
-                ["\u00d7 12", "layers"],
+                ["\u00d7 24", "layers"],
                 size=SMALL,
                 fill=MUTED,
             )
@@ -929,7 +884,7 @@ def _stack(g: Svg, x: float, y: float, w: float) -> float:
                 rx=1.5,
             )
         if biased:
-            keys = ("delays", "agg_of", "up", "down")
+            keys = ("delays", "up", "down")
             for k, key in enumerate(keys):
                 c_ = {r_[0]: r_[2] for r_ in RELATIONS}[key]
                 g.rect(
@@ -1073,7 +1028,7 @@ def panel_d(g: Svg, oy: float) -> float:
     g.text(cutx + 2, bottom + 12, "cut-off", size=SMALL, anchor="start")
     left_bottom = bottom + 14
 
-    # LoRA: Chronos-2's layers, frozen in grey with the trained adapters
+    # LoRA: Chronos-3's layers, frozen in grey with the trained adapters
     # in blue, and one adapted weight as matrices.
     sx, sw_ = 226.0, 68.0
     sy = top + 2
@@ -1144,7 +1099,7 @@ def _grid(
 def panel_e(g: Svg, oy: float) -> float:
     """Draw panel E, forecasting with the fine-tuned model.
 
-    Chronos-2 gives each place and step its quantiles; the Gaussian
+    Chronos-3 gives each place and step its quantiles; the Gaussian
     copula (`nowcastutils.trajectories.couple`) draws levels that join
     the cells; each trajectory reads every cell's quantiles at its
     level.
@@ -1158,7 +1113,7 @@ def panel_e(g: Svg, oy: float) -> float:
     xs = [0.0]
     for w in widths[:-1]:
         xs.append(xs[-1] + w + gap)
-    labels = ["Chronos-2", "quantiles", "copula", "trajectories"]
+    labels = ["Chronos-3", "quantiles", "copula", "trajectories"]
     for k, (x, w, lab) in enumerate(zip(xs, widths, labels, strict=True)):
         g.rect(
             x,

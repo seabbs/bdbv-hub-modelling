@@ -181,6 +181,7 @@ def _lags_seen(model, task: ForecastTask) -> set[str]:
     return {name.rsplit("_lag_", 1)[1] for name in names}
 
 
+@pytest.mark.usefixtures("zero_head")
 @pytest.mark.parametrize("source", ["daily", "weekly"])
 def test_a_fixed_lag_count_is_used_as_given(source, task: ForecastTask):
     # The SI compares the estimate with the fixed cap of 28 days or 4 weeks.
@@ -190,6 +191,7 @@ def test_a_fixed_lag_count_is_used_as_given(source, task: ForecastTask):
     assert len(_lags_seen(model, task)) == MAX_LAG[source]
 
 
+@pytest.mark.usefixtures("zero_head")
 def test_the_ragged_block_takes_the_estimated_lag_count(task: ForecastTask):
     model = get_model("foundation_zeroshot")
     assert model.lags is None

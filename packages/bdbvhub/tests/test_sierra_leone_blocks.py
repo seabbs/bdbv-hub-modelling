@@ -252,9 +252,8 @@ def test_the_blocks_cover_the_cadences_layouts_and_systems():
     assert blocks
     assert {b["cadence"] for b in blocks} == {"daily", "weekly"}
     assert {b["role"] for b in blocks} == {"train", "validation"}
-    sources = {b["source"] for b in blocks}
-    assert sources <= set(sl.LAYOUTS)
-    assert len(sources) > 2
+    # Every layout the line list takes, daily and weekly steps.
+    assert {b["source"] for b in blocks} == set(sl.LAYOUTS)
     places = {p for b in blocks for p in b["places"]}
     assert {"Bo-01", "Bo-A0", "S0"} & places
     assert {"Bo", "A0"} & places

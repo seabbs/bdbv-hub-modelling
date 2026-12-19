@@ -26,7 +26,7 @@ To try it locally, run `task submission:dry`.
 | `await-fits` | Waits for the fit store to hold `bvd`, `renewalsp` and `main` at the round's origin, and with the foundation model opted in its forecast of the round's checkpoint, starting the Fit store workflow if it does not. |
 | `fit` | The renewal hub model: forecasts from the stored fits of `bvd`, `renewalsp` and `main` in parallel. |
 | `gate`, `submit` | Walks the chain, validates, and opens or updates the pull request. |
-| `chronos` | The foundation hub model: reads the fit store's forecast of the round's fine-tuned checkpoint, checks and submits it, or skips the round. |
+| `chronos` | The foundation hub model: reads the fit store's forecast of the round's fine-tuned checkpoint (the HPC's base forecast, else the small checkpoint's from CI), checks and submits it, or skips the round. |
 | `record` | Live runs only: writes the round, and each hub model's submission under its id, to the `submission-ledger` branch. |
 | `outcome` | Fails the run if a round was skipped or a job broke. |
 
@@ -61,6 +61,7 @@ Each round's $\rho_p$, the pairs behind it and any fall-back to the prior are re
 ## Fine-tuned checkpoint
 
 Each round's `seabbs-foundation` submission loads the checkpoint in the release `foundation-hub-submission-<reference date>`, such as `foundation-hub-submission-2026-12-05`.
+The releases of the rounds from 2026-12-05 to 2026-12-19 hold fine-tuned Chronos-2 adapters.
 
 - Sam releases it by hand each week, before the window closes:
 
@@ -71,13 +72,14 @@ Each round's `seabbs-foundation` submission loads the checkpoint in the release 
 - By default it holds the main fine-tuning run's newest saved checkpoint. `CK=n<N>` or a settings hash chooses another, and `RUN=` another run.
 - The release holds the adapter, its `settings.json`, `manifest.json` (run, checkpoint, settings hash, adapter SHA-256 and code commit) and `sha256sums.txt`.
 - A round's release is never replaced unless `REPLACE=1`. `DRY_RUN=1` previews it. Nothing releases it automatically.
-- The `foundation-release` job checks the release before `chronos` runs (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too.
-- The fit store fits `foundation` at the open round's origin with the round's release, once the release and the round's data are in (`BDBV_CHRONOS_ROUND`). Every other origin uses the main run's checkpoint, so the backtests compare one checkpoint.
-- That one fit forecasts the round and fits its copula from the checkpoint's forecasts at the earlier releases. The store keeps the forecast with the checkpoint and the copula fit.
-- The `chronos` job pins the round's release (`bdbvhub finetuned-checkpoint --round`) and reads only the stored forecast of that checkpoint, code and data (`fit-store unpack --current-only`, `nowcast --stored`). It never forecasts.
-- If the release is missing the job fails. If the store has no such forecast the round is skipped, and the log says to run Fit store. No other checkpoint is submitted.
+- The `foundation-release` job checks the release (`submission-preflight --foundation-release`), and names the command to run if it is missing. `task submission:preflight` checks the open round's release too. `chronos` does not wait for it.
+- The release is Chronos-3 base, which the HPC forecasts with at the open round's origin (`BDBV_CHRONOS_ROUND`). That one fit forecasts the round and fits its copula from the checkpoint's forecasts at the earlier releases. The store keeps the forecast with the checkpoint and the copula fit.
+- CI's fit store forecasts at the small size `CHRONOS_SIZE` (`tiny`), with that size's run's checkpoint at every origin. A small size never loads the round's release.
+- `await-fits` picks the forecast to submit (`steps/pin_finetuned.sh`, `fit-store round-size`): the HPC's base forecast of the round's release when the store holds it, else the small checkpoint's, which it waits for. The hub model id is the same either way.
+- The `chronos` job pins that checkpoint and reads only its stored forecast for this code and data (`fit-store unpack --current-only`, `nowcast --stored`). It never forecasts.
+- If the store has no such forecast the round is skipped, and the log says to run Fit store. No other model is submitted under the id.
 - The PR body and the round's `run.json` in the ledger name the stored forecast and its copula (`copula-source.json`).
-- The PR body and the ledger record the release and the adapter's SHA-256.
+- The PR body and the ledger record the release, the size (base or the small one), the settings hash and the adapter's SHA-256.
 - A round's record names the release it loaded, `foundation-hub-submission-<date>` or `checkpoint-<run>`, which resolves again (`nowcastfoundation.forecaster.recorded_checkpoint`).
 
 ## Checks

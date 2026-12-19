@@ -45,7 +45,7 @@ __all__ = [
 ]
 
 REAL_MODEL: Final = "foundation_real"
-"""Chronos-2 fine-tuned on real data alone, from the real-data run."""
+"""Chronos-3 fine-tuned on real data alone, from the real-data run."""
 
 HELD_OUT_INCLUDES: Final = (
     ("main", "scores"),
@@ -380,7 +380,7 @@ class PaperFlow:
 
         randomwalknowcast's pairing scores, summarised, and its rolling
         rho_p on the Ebola release backtest (rule pairing_ebola), and
-        Chronos-2's trajectories under each coupling (rule
+        Chronos-3's trajectories under each coupling (rule
         coupling_ebola), and the
         renewal variants compared on the rounds as submitted (rule
         renewal_variants), which needs the round releases' ledger
@@ -550,7 +550,7 @@ class PaperFlow:
         """Return a run's progress tables: made, stored or none.
 
         With `runs_dir`, the run's own reports from the workflow's rules
-        run_progress (losses, the rolling-sum check and the BDBV check) and
+        run_progress (losses, the 7-day check and the BDBV check) and
         horizon_table (German relative scores by horizon), of the
         checkpoints it has saved. Without it, the copies the hosts
         published (`paperpipe.stored`), those that exist, which leave out
@@ -755,7 +755,7 @@ class PaperFlow:
     def germany_units(self) -> list[str]:
         """Return the German units our development table stacks.
 
-        The reference unit (randomwalknowcast and zero-shot Chronos-2,
+        The reference unit (randomwalknowcast and zero-shot Chronos-3,
         rule score_germany) and the final run's reported checkpoint's
         unit (rule score_run_germany), the checkpoint the `_ft` models
         load; the reference alone until that checkpoint is selected.
@@ -837,13 +837,14 @@ class PaperFlow:
         """Return the models the site's release backtest file is made with.
 
         The walks only: the paper's own backtest (`ebola_draws_models`)
-        replaces every model it runs, so the Chronos-2 ones run there
-        alone.
+        replaces every model it runs, so the Chronos-3 ones, every
+        `foundation` model, run there alone.
         """
-        from nowcasteval.labels import FINETUNED
-
-        chronos = {*FINETUNED, *FINETUNED.values(), REAL_MODEL}
-        return [m for m in self.ebola["backtest_models"] if m not in chronos]
+        return [
+            m
+            for m in self.ebola["backtest_models"]
+            if not m.startswith("foundation")
+        ]
 
     def synthetic_models_arg(self) -> str:
         """Return the synthetic runner's models option."""

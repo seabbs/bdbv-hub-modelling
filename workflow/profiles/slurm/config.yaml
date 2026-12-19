@@ -16,16 +16,27 @@ seconds-between-status-checks: 60
 max-status-checks-per-second: 1
 # The controller runs one local rule (bookkeeping, a release) at a time.
 local-cores: 1
-# The small CPU jobs go together, fewer and longer: 16 simulation
-# batches in one job. Each scoring shard is a GPU job of its own; with
-# SLURM_SCORING=cpu they run on the CPU nodes, 4 to a job (the rules'
-# `score` group, SCORE_GROUP in rules/common.smk). The run's share of
-# the cluster (MAX_CORES, MAX_GPUS) caps how many run at once.
-groups:
-  - simulate_batch=sims
+# The simulation batches go 10 consecutive to a job on 5 cores (rule
+# simulate_chunk), at most SLURM_SIM_CORES cores at once (40 by default;
+# flowlib.compute.slurm_sim_cores); never a group, whose job runs its jobs
+# one at a time. With SLURM_SCORING=gpu, the default,
+# a checkpoint's scoring units are one GPU job, each unit whole, run in
+# turn, as are every zero-shot unit of a Chronos-3 size (the rules' gpu-*
+# groups, flowlib.compute.GPU_SCORE_GROUPS); the baselines run on CPUs;
+# with gpu-shards each shard is a GPU job of
+# its own; with cpu the German and Ebola shards run on the CPU nodes, 4
+# to a job (the `score` group). The run's share of the cluster
+# (MAX_CORES, MAX_GPUS) caps how many other jobs run at once.
 group-components:
-  - sims=16
   - score=4
+  - gpu-{run}-n{n}=64
+  - gpu-zero-shot-tiny=64
+  - gpu-zero-shot-mini=64
+  - gpu-zero-shot-small=64
+  - gpu-zero-shot-base=64
+  - gpu-zero-shot-large=64
+  - gpu-germany-{label}=64
+  - gpu-check-{fmodel}-{key}=64
 # Each job makes a temporary folder of its own under SCRATCH (the local
 # config's, else the site's; else the node's TMPDIR), its TMPDIR, and
 # removes it when it ends, failed or not. The command goes to sbatch as a
@@ -44,8 +55,10 @@ rerun-triggers: [mtime]
 printshellcmds: true
 keep-going: true
 # A job that runs out of memory runs again with twice its memory
-# (flowlib.memory: each rule's mem_mb doubles with the attempt).
-# This doesn't hold for the simulations
+# (flowlib.memory: each rule's mem_mb doubles with the attempt, up to the
+# largest node's; compute.SLURM_DEFAULTS for a rule naming none), so its
+# last attempt asks for four times its first. A simulation batch is
+# retried once (its rule's `retries`).
 retries: 2
 # A shared filesystem shows a node's outputs late.
 latency-wait: 120
@@ -58,7 +71,16 @@ set-resources:
   # cluster at least its measured peak (flowlib.memory.cluster_mb).
   # Runtimes (minutes) are limits, a few times what each job was seen
   # to take, so a job that hangs is ended and frees its node or GPU.
+  # The scoring shards' are in their rules (SHARD_LIMIT in
+  # rules/common.smk): a GPU job of a checkpoint's shards in turn asks
+  # for their sum, which must end within the GPU partitions' limit.
   - simulate_batch:runtime=120
+  # A chunk's batches, two rounds of about 3 minutes.
+  - simulate_chunk:runtime=60
+  # A simulation batch counts against SLURM_SIM_CORES (sim_slots), not
+  # the run's share of cores.
+  - simulate_batch:cluster_cores=0
+  - simulate_chunk:cluster_cores=0
   - simulator_benchmark:runtime=60
   - sim_qc:runtime=30
   # A segment trained in 73 minutes on archie (n100).
@@ -72,29 +94,18 @@ set-resources:
   - realdata_blocks_germany:runtime=120
   - realdata_blocks_bdbv:runtime=120
   - realdata_blocks_sierra_leone:runtime=120
-  # The forecasting units load Chronos-2 and score a block of tasks.
-  - evaluate_base_shard:runtime=240
-  - evaluate_checkpoint_shard:runtime=240
+  # The joins after the forecasting units.
   - evaluate_base:runtime=30
   - evaluate_checkpoint:runtime=30
-  - seven_day_check:runtime=240
-  - validation_forecasts:runtime=240
-  - validation_forecasts_base:runtime=240
-  - validation_synthetic_shard:runtime=240
-  - validation_synthetic_base_shard:runtime=240
-  - validation_synthetic_reference_shard:runtime=240
   - validation_synthetic:runtime=30
   - validation_synthetic_base:runtime=30
   - validation_synthetic_reference:runtime=30
   - validation_scores:runtime=30
-  - score_germany_shard:runtime=240
-  - score_run_germany_shard:runtime=240
+  - germany_nowcasts_shard:runtime=240
   - score_germany:runtime=240
   - score_run_germany:runtime=240
   - coupling_germany:runtime=120
-  - ft_check_forecast_shard:runtime=240
   - ft_check_forecast:runtime=240
-  - ebola_run_forecast_shard:runtime=240
   - ebola_run_forecast:runtime=30
   - ebola_run_unit:runtime=30
   - ebola_run_skill:runtime=30

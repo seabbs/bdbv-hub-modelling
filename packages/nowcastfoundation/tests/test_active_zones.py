@@ -96,7 +96,7 @@ def test_the_most_active_zones_are_kept_when_capped():
 
 
 def test_the_model_splits_by_activity_with_or_without_a_limit():
-    # A place is a count row, a 7-day row and 3 lag series: 5 series.
+    # A place is a count row and 3 lag series: 4 series.
     model = FoundationModel(
         name="m",
         source="daily",
@@ -106,6 +106,8 @@ def test_the_model_splits_by_activity_with_or_without_a_limit():
         active_zone_recent_weeks=4,
     )
     tri = _tri([1.0, 1.0, 0.0], [0.5, 0.0, 0.5])
+    per = 1 + tri.partial.shape[2]
+    assert per == 4
     with pytest.MonkeyPatch.context() as mp:
         mp.delenv(BLOCK_LIMIT_ENV, raising=False)
         # No limit: the joint block of the tops and every active zone, and
@@ -117,10 +119,10 @@ def test_the_model_splits_by_activity_with_or_without_a_limit():
         off = dataclasses.replace(model, active_zone_cases=None)
         assert off._views(PLACES, tri) == [(PLACES, PLACES)]
     # A limit with room for the tops and one zone.
-    over = dataclasses.replace(model, block_limit=5 * 4)
+    over = dataclasses.replace(model, block_limit=per * 4)
     assert over._views(PLACES, tri) == active_views(PLACES, {"CD-AA-01"}, 4)
     # Room for the tops alone: no active zone joins them.
-    tight = dataclasses.replace(model, block_limit=5 * 3)
+    tight = dataclasses.replace(model, block_limit=per * 3)
     assert tight._views(PLACES, tri) == active_views(PLACES, set(), 3)
     # With no rule, training's views over the limit.
     off = dataclasses.replace(over, active_zone_cases=None)

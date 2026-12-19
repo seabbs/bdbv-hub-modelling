@@ -28,8 +28,14 @@ def _by_spec(seen: list[str] | None = None):
     return resolve
 
 
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
+
 ADAPTER = {
-    "adapter_config.json": b"{}",
+    "adapter_config.json": CHRONOS3_CONFIG,
     "adapter_model.safetensors": b"weights",
 }
 

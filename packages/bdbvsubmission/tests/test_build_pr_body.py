@@ -443,6 +443,26 @@ def test_names_the_checkpoint_a_model_loaded(tmp_path: Path) -> None:
     ) in lines
 
 
+def test_names_the_size_and_hash_of_the_checkpoint(tmp_path: Path) -> None:
+    # Base from the HPC, or the small checkpoint CI falls back to.
+    g = gate(tmp_path)
+    prov = read_json(g / "provenance.json")
+    prov["run"].update(
+        kind="direct",
+        checkpoint={
+            "tag": "checkpoint-tiny-finetuned",
+            "hash": "slots-abc123",
+            "size": "tiny",
+            "sha256": {"adapter_model.safetensors": "3459d83a8855" + "0" * 52},
+        },
+    )
+    assert (
+        "Checkpoint: Chronos-3 tiny, release `checkpoint-tiny-finetuned` of "
+        "seabbs/bdbv-hub-modelling, settings hash `slots-abc123`, adapter "
+        "SHA-256 `3459d83a8855`."
+    ) in visible(body(g, provenance=prov))
+
+
 def test_names_the_fine_tuned_copula_fit_drawn_by(tmp_path: Path) -> None:
     g = gate(tmp_path)
     prov = read_json(g / "provenance.json")

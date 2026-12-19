@@ -22,15 +22,27 @@ def test_the_committed_runs_are_the_fine_tuned_model_and_its_ablations():
     cfg = runs.load_config()
     assert list(cfg["runs"]) == [
         "finetuned",
-        "nobiases",
-        "withinplace",
-        "parentchild",
-        "nodelays",
         "realdata",
+        "nobiases",
+        "tiny-finetuned",
+        "mini-finetuned",
     ]
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    # The real-data run trains through a target of its own.
-    assert runs.trained(cfg, found) == list(cfg["runs"])[:-1]
+    # The sizes by speed, then the other fine-tunes.
+    assert runs.trained(cfg, found) == [
+        "tiny-finetuned",
+        "mini-finetuned",
+        "finetuned",
+        "nobiases",
+        "realdata",
+    ]
+
+
+def test_a_run_s_size_is_its_own_else_base():
+    cfg = runs.load_config()
+    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
+    assert found["finetuned"].size == runs.SIZE == "base"
+    assert found["tiny-finetuned"].size == "tiny"
 
 
 def test_every_run_trains_with_the_release_layer():
@@ -57,26 +69,25 @@ def test_the_no_biases_run_is_the_recipe_without_the_attention_biases():
     assert "--series-bias" not in runs.trainer_options(found["nobiases"])
 
 
-@pytest.mark.parametrize(
-    ("name", "pairs"),
-    [("withinplace", "delays agg_of"), ("parentchild", "up down")],
-)
-def test_the_bias_subset_runs_are_the_recipe_with_some_biases(name, pairs):
+def test_runs_scale_by_place_unless_one_asks_for_row():
     cfg = runs.load_config()
+    assert cfg["finetune"]["scale"] == "place"
+    cfg["runs"] = {**cfg["runs"], "rowscale": {"scale": "row"}}
     found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    a, b = found["finetuned"].ft, found[name].ft
-    assert b["series_bias"]
-    assert {k: v for k, v in a.items() if k != "bias_pairs"} == {
-        k: v for k, v in b.items() if k != "bias_pairs"
-    }
-    got = runs.trainer_options(found[name])
-    assert f"--series-bias --bias-lr {b['bias_lr']} --bias-pairs {pairs}" in got
-    assert "--bias-pairs" not in runs.trainer_options(found["finetuned"])
+    for name in ("finetuned", "nobiases", "tiny-finetuned", "realdata"):
+        assert found[name].ft["scale"] == "place"
+        assert "--scale" not in runs.trainer_options(found[name])
+    assert "--scale" not in runs.real_trainer_options(found["realdata"])
+    got = runs.trainer_options(found["rowscale"])
+    assert "--scale row" in got
+    assert got.replace(" --scale row", "") == runs.trainer_options(
+        found["finetuned"]
+    )
 
 
 def test_bias_pairs_without_the_bias_are_refused():
     cfg = runs.load_config()
-    cfg["runs"] = {"x": {"series_bias": False, "bias_pairs": ["same"]}}
+    cfg["runs"] = {"x": {"series_bias": False, "bias_pairs": ["up"]}}
     with pytest.raises(ValueError, match="bias_pairs"):
         runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
 
@@ -135,6 +146,8 @@ def _run(**ft):
         "series_bias": False,
         "bias_lr": 0.001,
         "layout": "ragged",
+        "scale": "place",
+        "size": "base",
         "real_training": None,
     }
     return runs.Run("r", base | ft, "/x/r")
@@ -152,12 +165,16 @@ def test_a_segment_resumes_from_the_previous_prefix_s_state():
 
 
 def test_trainer_options_name_only_the_settings_given():
-    assert runs.trainer_options(_run()) == ""
-    assert runs.trainer_options(_run(precision="fp16")) == "--precision fp16"
+    # The size always: a machine's MODEL_SIZE may change it.
+    assert runs.trainer_options(_run()) == "--size base"
+    got = runs.trainer_options(_run(precision="fp16"))
+    assert got == "--precision fp16 --size base"
     got = runs.trainer_options(
         _run(series_bias=True, loss_horizon_days=7, quiet_min_cases=None)
     )
-    assert got == "--loss-horizon-days 7 --series-bias --bias-lr 0.001"
+    assert got == (
+        "--loss-horizon-days 7 --series-bias --bias-lr 0.001 --size base"
+    )
 
 
 def test_the_release_layer_is_passed_only_when_a_run_names_one():
@@ -165,19 +182,7 @@ def test_the_release_layer_is_passed_only_when_a_run_names_one():
     # a run set to null trains without them.
     assert "--release-layer" not in runs.trainer_options(_run())
     got = runs.trainer_options(_run(release_layer=LAYER))
-    assert got == f"--release-layer {LAYER}"
-
-
-def test_the_no_lags_run_is_the_recipe_on_complete_counts():
-    cfg = runs.load_config()
-    found = runs.resolve(cfg, {"ROOT": "/data", "SIMS_FROM": ""})
-    a, b = found["finetuned"].ft, found["nodelays"].ft
-    assert (a["layout"], b["layout"]) == ("ragged", "complete")
-    assert {k: v for k, v in a.items() if k != "layout"} == {
-        k: v for k, v in b.items() if k != "layout"
-    }
-    assert "--layout complete" in runs.trainer_options(found["nodelays"])
-    assert "--layout" not in runs.trainer_options(found["finetuned"])
+    assert got == f"--release-layer {LAYER} --size base"
 
 
 def test_a_run_trains_without_waiting_on_any_other(tmp_path):

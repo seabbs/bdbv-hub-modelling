@@ -9,7 +9,7 @@ CONFIG = {
     "finetune": {"learning_rate": 1e-5, "outbreaks": 100},
     "runs": {
         "finetuned": {},
-        "realonly": {"data": "real", "steps_from": "finetuned"},
+        "realonly": {"data": "real", "series_from": "finetuned"},
         "nobiases": {"series_bias": False},
     },
     "train_runs": ["finetuned", "nobiases"],
@@ -37,7 +37,7 @@ def test_a_variant_s_runs_live_under_its_name(tmp_path):
         "lowlr-realonly",
         "lowlr-nobiases",
     ]
-    assert got["runs"]["lowlr-realonly"]["steps_from"] == "lowlr-finetuned"
+    assert got["runs"]["lowlr-realonly"]["series_from"] == "lowlr-finetuned"
     assert got["train_runs"] == ["lowlr-finetuned", "lowlr-nobiases"]
     assert got["live_run"] == "lowlr-finetuned"
 

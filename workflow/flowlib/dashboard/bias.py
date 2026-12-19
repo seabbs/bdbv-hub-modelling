@@ -1,8 +1,8 @@
 """Attention bias by relation, for the dashboard's bias row.
 
 A run with series attention bias holds one [layers, heads] tensor per
-relation: `same` (a place's counts, lags and totals), `up` (a place to
-its country) and `down` (a country to its places). Each run shows the
+relation: `delays` (a place's count and lag rows), `up` (a place to
+its parent) and `down` (a parent to its places). Each run shows the
 relations it holds. The values come from the run's history
 (`train/history.json` entries with `bias`), its logged steps' means and
 ranges, its checkpoints' adapters
@@ -31,21 +31,15 @@ from .logs import CACHE, _size, checkpoints
 from .runs import Run
 
 PAIRS = (
-    ("delays", "delays (a place's daily rows)"),
-    ("agg_of", "agg_of (aggregate reads its daily rows)"),
-    ("same", "same (read as delays)"),
+    ("delays", "delays (a place's count and lag rows)"),
     ("up", "up (child to parent)"),
     ("down", "down (parent to child)"),
 )
-"""The relations and their labels, in the trainer's order, with `same`,
-which runs trained before `delays` hold and which is read as `delays`. A
-run shows the relations it logged or saved, these first."""
+"""The relations and their labels, in the trainer's order. A run shows
+the relations it logged or saved, these first."""
 
-COLOURS = {
-    **labels.RELATION_COLOURS,
-    "same": labels.RELATION_COLOURS["delays"],
-}
-"""Each relation's colour, from the shared map; `same` takes `delays`'s."""
+COLOURS = labels.RELATION_COLOURS
+"""Each relation's colour, from the shared map."""
 
 OTHER = labels.NEUTRAL
 """The colour of a relation a run holds with no colour in the map."""

@@ -4,6 +4,8 @@
         [--dry-run] [--checkpoint DIR]
     python workflow/scripts/release_endpoint.py sims ROUND... [--force]
         [--dry-run]
+    python workflow/scripts/release_endpoint.py auto RUN --mode MODE
+        --out FILE
 
 `checkpoint` uploads run RUN's reported checkpoint (`reported_checkpoint`:
 its lowest validation loss, the workflow's `select_checkpoint`; staged
@@ -18,14 +20,25 @@ release`); a retired grid's round is refused (`flowlib.grids`). An asset a
 release already holds is replaced only with `--force` (FORCE=1);
 `--dry-run` (DRY_RUN=1) prints what would be done and uploads nothing
 (`nowcastutils.endpoints`).
-No workflow step calls this.
+`auto` is rule auto_release's, where a machine opts in with AUTO_RELEASE:
+it uploads RUN's reported checkpoint to `checkpoint-<run>-dev` (MODE
+`dev`) or `checkpoint-<run>` (`release`), replacing what the release
+holds, only when the release does not already hold the checkpoint's
+settings hash, and records what it did in FILE; MODE empty or `off`
+uploads and writes nothing (`auto_release`). No other workflow step
+calls this.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import subprocess
 import sys
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
@@ -80,6 +93,58 @@ def named_checkpoint(where: Path) -> Path:
             "publish_checkpoint.py on it first."
         )
     return where
+
+
+def held_hash(tag: str, repo: str, run: Any = subprocess.run) -> str | None:
+    """Return the settings hash release `tag` holds, None if it holds none."""
+    try:
+        if "settings.json" not in endpoints.gh_assets(run, repo, tag):
+            return None
+        with tempfile.TemporaryDirectory() as tmp:
+            got = endpoints.gh_download(
+                run, repo, tag, "settings.json", Path(tmp)
+            )
+            return json.loads(got.read_text()).get("hash")
+    except FileNotFoundError:
+        return None
+
+
+def auto_release(
+    where: Path,
+    run_name: str,
+    mode: str,
+    *,
+    repo: str = fs.REPO,
+    run: Any = subprocess.run,
+    upload: Callable[..., str] = fs.release_run,
+) -> dict[str, Any] | None:
+    """Upload staged checkpoint `where` as AUTO_RELEASE `mode` asks.
+
+    None for `off` (or empty), uploading nothing. Else its release, the
+    run's development one for `dev` and its pinned one for `release`,
+    takes it (`stream.release_run`, replacing what the release holds)
+    unless the release already holds its settings hash. Returns the tag,
+    the checkpoint's hash, the hash the release held and whether it
+    uploaded.
+    """
+    if mode in ("", "off"):
+        return None
+    dev = mode == "dev"
+    tag = fs.run_release(run_name) + (fs.DEV_SUFFIX if dev else "")
+    want = json.loads((where / "settings.json").read_text())["hash"]
+    held = held_hash(tag, repo, run)
+    uploaded = held != want
+    if uploaded:
+        upload(
+            where,
+            run_name,
+            repo=repo,
+            force=True,
+            dev=dev,
+            reported=dev,
+            run=run,
+        )
+    return {"tag": tag, "hash": want, "held": held, "uploaded": uploaded}
 
 
 def _rounds_dir() -> Path:
@@ -143,7 +208,7 @@ def release_sims(rounds: list[int], *, force: bool, dry_run: bool) -> None:
 def main(argv: list[str]) -> int:
     """Release one endpoint; return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("endpoint", choices=["checkpoint", "sims"])
+    parser.add_argument("endpoint", choices=["checkpoint", "sims", "auto"])
     parser.add_argument("names", nargs="*", help="RUN, or the ROUNDs")
     parser.add_argument(
         "--checkpoint",
@@ -154,7 +219,12 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument("--force", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    # `auto`: the AUTO_RELEASE mode, and the record it writes.
+    parser.add_argument("--mode", default="off")
+    parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
+    if args.endpoint == "auto":
+        return _auto(args)
     try:
         if args.endpoint == "checkpoint":
             known = _runs()
@@ -186,6 +256,25 @@ def main(argv: list[str]) -> int:
     except endpoints.ReleaseExistsError:
         return 1
     print(f"{'dry run: ' if args.dry_run else ''}{tag} released")
+    return 0
+
+
+def _auto(args: argparse.Namespace) -> int:
+    """Run the `auto` endpoint: rule auto_release's upload; exit code."""
+    if args.mode in ("", "off"):
+        return 0
+    known = _runs()
+    run = args.names[0] if len(args.names) == 1 else ""
+    if run not in known:
+        raise SystemExit(f"RUN must be one of {', '.join(known)}, not {run!r}")
+    where = reported_checkpoint(known[run])
+    got = auto_release(where, run, args.mode)
+    if got is None:
+        return 0
+    if args.out is not None:
+        args.out.write_text(json.dumps({**got, "checkpoint": where.name}))
+    state = "uploaded to" if got["uploaded"] else "already held by"
+    print(f"{where.name} ({got['hash']}) {state} {got['tag']}")
     return 0
 
 

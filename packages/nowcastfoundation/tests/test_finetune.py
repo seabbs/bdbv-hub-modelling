@@ -1,4 +1,4 @@
-"""Training blocks for fine-tuning Chronos-2 on simulated outbreaks."""
+"""Training blocks for fine-tuning the model on simulated outbreaks."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nowcastfoundation import series_bias
 from nowcastfoundation.finetune import (
     delay_quantile,
     final_counts,
@@ -187,7 +186,7 @@ def test_block_of_places_with_no_release_rows_is_none() -> None:
     assert training_block(counts, "daily", ("B",), cutoffs, max_lag=3) is None
 
 
-@pytest.mark.parametrize("source", ["daily", "weekly", "daily+rolling7"])
+@pytest.mark.parametrize("source", ["daily", "weekly"])
 def test_the_one_place_with_cases_is_its_country(source: str) -> None:
     # A system of places A and B where only A had cases: A is the country
     # and B is zero, in the context and the truth ahead.
@@ -389,132 +388,6 @@ def test_a_late_country_keeps_its_late_reports_in_its_truth() -> None:
     )
     truth = final_counts(counts, "daily", (NATIONAL,), days, False, country)
     assert truth.sum() == counts["count"].sum()
-
-
-@pytest.mark.parametrize(
-    ("source", "width"), [("daily+weekly", 7), ("daily+3day", 3)]
-)
-def test_a_mixed_block_adds_each_places_period_totals_on_daily_steps(
-    source, width
-) -> None:
-    counts = _two_places()
-    cutoffs = ["2026-09-23", "2026-09-30"]
-    places = (NATIONAL, "A", "B")
-    block = training_block(counts, source, places, cutoffs, max_lag=3)
-    daily = training_block(counts, "daily", places, cutoffs, max_lag=3)
-    n = len(places)
-    # Daily counts, then one aggregate row per place, then daily lags.
-    assert block["n_targets"] == 2 * n
-    assert list(block["target_places"]) == [*range(n), *range(n)]
-    # The series bias reads each place's later target row, its sums, as
-    # its aggregate row (`agg_of`).
-    roles = series_bias.row_roles(block["target_places"], 0)
-    assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
-    assert block["places"] == places
-    assert block["n_covariates"] == daily["n_covariates"]
-    x, d = block["context"], daily["context"]
-    assert np.array_equal(x[:n], d[:n], equal_nan=True)
-    assert np.array_equal(x[2 * n :], d[n:], equal_nan=True)
-    agg = x[n : 2 * n]
-    ends = np.flatnonzero(~np.isnan(agg[0]))
-    # A value on each period's last day only, the period's total.
-    assert len(ends) > 1
-    assert set(np.diff(ends)) == {width}
-    assert np.isnan(agg[:, ends[0] + 1 : ends[1]]).all()
-    for e in ends:
-        assert np.allclose(agg[:, e], d[:n, e - width + 1 : e + 1].sum(1))
-
-
-def test_a_mixed_blocks_periods_can_end_on_any_day() -> None:
-    from nowcastfoundation.finetune import period_totals
-
-    times = [
-        d.date().isoformat() for d in pd.date_range("2026-09-01", periods=30)
-    ]
-    days = np.ones((1, 30))
-    for weekday in range(7):
-        out = period_totals(days, times, "weekly", end=weekday)
-        ends = [
-            pd.Timestamp(times[e]).weekday()
-            for e in np.flatnonzero(~np.isnan(out[0]))
-        ]
-        assert set(ends) == {weekday}
-        assert np.nansum(out) == 7 * len(ends)
-    offsets = set()
-    for k in range(3):
-        out = period_totals(days, times, "3day", end=k)
-        ends = np.flatnonzero(~np.isnan(out[0]))
-        assert set(np.diff(ends)) == {3}
-        offsets.add(int(ends[0] % 3))
-    assert offsets == {0, 1, 2}
-
-
-def test_a_mixed_blocks_totals_in_the_context_are_the_releases_counts() -> None:
-    # Late reports (20 days on) are past the release for recent onsets, so
-    # the daily row's context is short of the truth there. The total row
-    # must sum the same counts the daily row shows, not the truth.
-    counts = _two_places()
-    late = counts.assign(
-        report_date=counts["report_date"] + pd.Timedelta(days=20)
-    )
-    counts = pd.concat([counts, late], ignore_index=True)
-    cutoffs = ["2026-09-23", "2026-09-30"]
-    places = (NATIONAL, "A", "B")
-    block = training_block(counts, "daily+weekly", places, cutoffs, max_lag=3)
-    n, start = len(places), block["start"]
-    x = block["context"]
-    daily, agg = x[:n], x[n : 2 * n]
-    ends = [e for e in np.flatnonzero(~np.isnan(agg[0])) if e < start]
-    assert ends
-    for e in ends:
-        assert np.allclose(agg[:, e], daily[:, e - 6 : e + 1].sum(1))
-    # A cut past the last report has no step ahead reported $T$ days on.
-    late = training_block(counts, "daily", places, ["2026-12-31"], max_lag=3)
-    assert late is None
-
-
-@pytest.mark.parametrize(
-    ("source", "width"), [("daily+rolling7", 7), ("daily+rolling3", 3)]
-)
-def test_a_rolling_block_adds_each_places_rolling_sums_every_day(
-    source, width
-) -> None:
-    counts = _two_places()
-    cutoffs = ["2026-09-23", "2026-09-30"]
-    places = (NATIONAL, "A", "B")
-    block = training_block(counts, source, places, cutoffs, max_lag=3)
-    daily = training_block(counts, "daily", places, cutoffs, max_lag=3)
-    n = len(places)
-    assert block["n_targets"] == 2 * n
-    assert list(block["target_places"]) == [*range(n), *range(n)]
-    # The series bias reads each place's later target row, its sums, as
-    # its aggregate row (`agg_of`).
-    roles = series_bias.row_roles(block["target_places"], 0)
-    assert list(roles) == [series_bias.COUNT] * n + [series_bias.AGGREGATE] * n
-    x, d = block["context"], daily["context"]
-    assert np.array_equal(x[:n], d[:n], equal_nan=True)
-    assert np.array_equal(x[2 * n :], d[n:], equal_nan=True)
-    agg = x[n : 2 * n]
-    # Every day from the first whole window has its window's sum, up to
-    # the last day reported $T$ days on; later days are masked as the
-    # daily rows are.
-    assert np.isnan(agg[:, : width - 1]).all()
-    known = np.isfinite(d[:n]).all(axis=0)
-    assert np.array_equal(
-        np.isfinite(agg).all(axis=0)[width - 1 :], known[width - 1 :]
-    )
-    assert known[block["start"] :].any()
-    for e in np.flatnonzero(known)[np.flatnonzero(known) >= width - 1]:
-        assert np.allclose(agg[:, e], d[:n, e - width + 1 : e + 1].sum(1))
-
-
-def test_rolling_totals_sum_each_window_ending_on_each_day() -> None:
-    from nowcastfoundation.forecaster import rolling_totals
-
-    days = np.arange(10, dtype=float)[None, :]
-    out = rolling_totals(days, 3)
-    assert np.isnan(out[0, :2]).all()
-    assert np.allclose(out[0, 2:], [3, 6, 9, 12, 15, 18, 21, 24])
 
 
 def test_daily_releases_are_every_day_to_the_cut() -> None:

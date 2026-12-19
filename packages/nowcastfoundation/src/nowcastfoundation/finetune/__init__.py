@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Training blocks for fine-tuning Chronos-2 on simulated outbreaks.
+"""Training blocks for fine-tuning Chronos-3 on simulated outbreaks.
 
 The simulator (nowcastfoundation.simulator) simulates the outbreaks'
 reporting triangles with the joint PyRenew model. See the Foundation
@@ -23,7 +23,6 @@ from nowcastfoundation.forecaster import (
     HubTriangle,
     hub_triangle,
     layout_block,
-    rolling_totals,
 )
 from nowcastutils.base import NATIONAL
 from nowcastutils.dates import as_date, epiweek_end
@@ -33,7 +32,6 @@ __all__ = [
     "AHEAD_WEEKS",
     "CADENCE_DAYS",
     "GAP_SHARE",
-    "ROLLING",
     "final_counts",
     "longest_delay_weeks",
     "release_days",
@@ -495,65 +493,6 @@ def aggregate_triangle(tri: HubTriangle, k: int, lags: int) -> HubTriangle:
     )
 
 
-MIXED: Final = {"daily+weekly": "weekly", "daily+3day": "3day"}
-"""Training-only sources on daily steps with each place's period totals:
-the period of each, weekly or 3-day."""
-
-
-def period_totals(
-    days: np.ndarray,
-    times: Sequence[str],
-    period: str,
-    end: int | None = None,
-) -> np.ndarray:
-    """Return each place's period totals on its periods' last days.
-
-    `days` is `[L, T]` daily counts on the days `times`. A weekly period
-    ends on weekday `end` (Monday 0), by default a Saturday (an epiweek's
-    end), and a 3-day one on the days whose index is `end` modulo 3, by
-    default every third day back from the last (`bin_ends`'s anchor).
-    Only whole periods count; every other day is missing.
-
-    Parameters
-    ----------
-    days : numpy.ndarray
-        Daily counts, `[L, T]`.
-    times : sequence of str
-        The days, ISO format.
-    period : str
-        `"weekly"` or `"3day"`.
-    end : int, optional
-        The weekday or day offset periods end on.
-
-    Returns
-    -------
-    numpy.ndarray
-        `[L, T]`, the period totals on period-end days, NaN elsewhere.
-    """
-    k = 7 if period == "weekly" else BINNED[period]
-    n = len(times)
-    if period == "weekly":
-        weekday = 5 if end is None else end
-        ends = [
-            e
-            for e, t in enumerate(times)
-            if dt.date.fromisoformat(t).weekday() == weekday
-        ]
-    else:
-        ends = list(range((n - 1) % k if end is None else end % k, n, k))
-    out = np.full(days.shape, np.nan)
-    for e in ends:
-        if e - k + 1 >= 0:
-            out[:, e] = days[:, e - k + 1 : e + 1].sum(axis=1)
-    return out
-
-
-ROLLING: Final = {"daily+rolling7": 7, "daily+rolling3": 3}
-"""Training-only sources on daily steps with each place's rolling sums:
-the days each sums, a value on every day, as the German target's 7-day
-sums are."""
-
-
 CADENCE_DAYS: Final = {"daily": 1, "3day": 3, "weekly": 7}
 """Days between releases of each regular cadence."""
 
@@ -725,7 +664,6 @@ def training_block(
     totals: bool = False,
     parent: str = "exact",
     rng: np.random.Generator | None = None,
-    period_end: int | None = None,
     parent_draws: dict[str, dict[str, Any]] | None = None,
     lag_scale: float = 1.0,
     truth_delay: int | None = None,
@@ -737,8 +675,8 @@ def training_block(
     `hub_triangle` and the layout's block, with the target extended over
     the horizon by the rolling truth (`rolling_counts`): each step's
     count as reported $T$ days after it ends, as the evaluations score
-    it. A step summing several days (a 3-day bin, a period total or a
-    rolling sum) is its days as reported $T$ days after its last.
+    it. A step summing several days (a 3-day bin) is its days as reported
+    $T$ days after its last.
 
     Parameters
     ----------
@@ -772,10 +710,6 @@ def training_block(
     lag_scale : float
         Multiplies the rule's lag count (default 1), before the history
         caps it: the release layer's lag-count jitter.
-    period_end : int, optional
-        For a source with period totals (`MIXED`), the day its periods
-        end on (`period_totals`). Sources with rolling sums (`ROLLING`)
-        have a sum on every day instead.
     truth_delay : int, optional
         $T$ in days. By default the validation-loss scoring's rule on `counts`
         (`truth_delay_days`); a real-data block takes its study's.
@@ -788,7 +722,7 @@ def training_block(
     Returns
     -------
     dict
-        Chronos-2's prepared input: `context` `[V, S + H]`, the targets
+        The model's prepared input: `context` `[V, S + H]`, the targets
         first and then the lag series, `future_covariates` `[V, H]`,
         `n_targets`, `n_covariates` and `n_future_covariates`, the
         `start` $S$ and `horizon` $H$, `nowcast`, the steps of the
@@ -824,11 +758,8 @@ def training_block(
     counts, country = country_counts(
         counts, parent, rng or np.random.default_rng(0), parent_draws
     )
-    period = MIXED.get(source)
-    window = ROLLING.get(source)
-    # Daily-based sources lay out the daily releases, so only those are
-    # summed.
-    on_days = period is not None or window is not None or source in BINNED
+    # Binned sources lay out the daily releases, so only those are summed.
+    on_days = source in BINNED
     rows = releases(
         counts, "daily" if on_days else source, cutoffs, totals, country
     )
@@ -865,12 +796,7 @@ def training_block(
         # `lag_count` caps it in days: two bins of context.
         bins_last = (full.last + 1) // k - 1
         max_lag = max(1, min(-(-lag_steps // k), bins_last - 1))
-    if period is not None or window is not None:
-        tri = view(
-            hub_triangle(rows, "daily", laid, end.isoformat(), max_lag=max_lag)
-        )
-        ahead = truth("daily", tri.times[tri.n_context :])
-    elif source in BINNED:
+    if source in BINNED:
         k = BINNED[source]
         daily = view(
             hub_triangle(
@@ -900,22 +826,6 @@ def training_block(
     )
     target = np.concatenate([group["target"], ahead], axis=1)
     target_places = list(range(len(places)))
-    if window is not None or period is not None:
-        # One row a place of its rolling sums (`ROLLING`) or its period
-        # totals (`MIXED`), after the daily counts; Chronos-2 scores a
-        # period row only where it has a value. In the context they sum
-        # the release's counts, as inference does. Ahead, each is its days
-        # as reported $T$ days after its last, as a 7-day sum's truth is.
-        if window is not None:
-            sums, k = rolling_totals(target, window), window
-        else:
-            assert period is not None
-            sums = period_totals(target, tri.times, period, period_end)
-            k = 7 if period == "weekly" else BINNED[period]
-        late = truth("daily", tri.times[start:], k)
-        sums[:, start:] = np.where(np.isfinite(sums[:, start:]), late, np.nan)
-        target = np.concatenate([target, sums])
-        target_places += target_places
     if not np.isfinite(target[:, start:]).any():
         # Every step ahead is due after the simulation's last report.
         return None

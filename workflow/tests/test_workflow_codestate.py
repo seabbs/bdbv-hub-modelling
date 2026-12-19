@@ -178,3 +178,42 @@ def test_the_trainer_reads_the_commit_the_workflow_passes():
     source = STREAM.read_text()
     assert f'"{codestate.COMMIT}"' in source
     assert f'"{codestate.CHECKOUT}"' in source
+
+
+def test_a_standalone_job_takes_the_state_passed_for_its_checkout(repo):
+    env = codestate.of(repo, "grid.yaml", engine=("sim",)).env()
+    got = codestate.job_env(repo, "grid.yaml", env, run=_no_git)
+    assert got == env
+
+
+def test_a_standalone_job_reads_the_state_with_git_where_none_was_passed(
+    repo,
+):
+    got = codestate.job_env(repo, "grid.yaml", {}, engine=("sim",))
+    assert got[codestate.COMMIT] == _git(repo, "rev-parse", "HEAD")
+    assert got[codestate.CHECKOUT] == str(repo.resolve())
+
+
+def test_a_standalone_job_without_git_or_a_passed_state_fails_clearly(repo):
+    def no_git(*args, **kwargs):  # noqa: ARG001
+        raise FileNotFoundError("git")
+
+    with pytest.raises(SystemExit, match="BDBV_CODE_COMMIT"):
+        codestate.job_env(repo, "grid.yaml", {}, engine=("sim",), run=no_git)
+
+
+def test_the_env_command_prints_the_state_as_shell_exports(repo, capsys):
+    env = codestate.of(repo, "grid.yaml", engine=("sim",)).env()
+    assert codestate.main(["env"], environ=env, checkout=repo) == 0
+    out = capsys.readouterr().out
+    assert f"export {codestate.COMMIT}={env[codestate.COMMIT]}" in out
+    assert out.count("export ") == len(codestate.NAMES)
+
+
+def test_the_trainer_bench_takes_the_code_state_before_it_trains():
+    script = (ROOT / "workflow/scripts/bench_trainer.sh").read_text()
+    state = script.index('codestate.py" env')
+    assert state < script.index("finetune-stream")
+    # Under sbatch the script runs from Slurm's copy: the checkout is
+    # where it was submitted from.
+    assert "SLURM_SUBMIT_DIR" in script

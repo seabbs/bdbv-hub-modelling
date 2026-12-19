@@ -50,9 +50,9 @@ MARGIN = 0.15
 (`finetune.stream.MEMORY_MARGIN`): CUDA contexts, the display, the
 allocator's fragmentation."""
 
-FOOTPRINT_MB = 500
+FOOTPRINT_MB = 1900
 """The trainer's weights, adapter and optimiser state
-(`nowcastfoundation.memory.WEIGHTS_BYTES`), held whatever the step."""
+(`nowcastfoundation.memory.WEIGHTS`), held whatever the step."""
 
 RECOMPUTE_COST = 0.33
 """A recomputed step's extra time: a second forward pass, about a third

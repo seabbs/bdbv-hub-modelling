@@ -1,4 +1,4 @@
-"""German tasks carry the truth's delay, so Chronos-2 has fixed lags."""
+"""German tasks carry the truth's delay, so Chronos-3 has fixed lags."""
 
 from __future__ import annotations
 

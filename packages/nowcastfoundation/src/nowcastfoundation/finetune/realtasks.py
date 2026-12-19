@@ -4,7 +4,7 @@
 A real-data block is a forecast task (`ForecastTask`, built by the study's
 own task builder) laid out by `FoundationModel` exactly as its forecast
 is: the source the task gives (`for_task`), the ragged triangle with each
-place's lag series and 7-day rows, and the model's views
+place's lag series, and the model's views
 (`active_views`, or `block_views` over the block limit). Its lags are
 those of the study's maximum delay, as its forecasts fix them, or as
 many as the history holds when it is shorter; in a share of blocks the
@@ -18,8 +18,7 @@ after the truth date.
 
 from __future__ import annotations
 
-import datetime as dt
-import re
+import os
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import cache
@@ -64,15 +63,26 @@ block into views. The workflow passes its `finetune.block_limit`."""
 
 
 def block_limit(text: str) -> int:
-    """Read a `--block-limit` and resolve it as the trainer does.
+    """Read a `--block-limit` and resolve it for the trainer's card.
 
-    A number of series, or `auto`: what this machine's GPU fits
-    (`chronos.resolve_block_limit`), so real-data blocks cut beside the
-    trainer have its limit.
+    A number of series, or `auto`: what the card the real-data trainer
+    uses fits for its size (`REAL_TRAIN_SIZE`, by default base), by memory
+    alone (`chronos.auto_block_limit`). The card is this machine's GPU, or
+    else the one of `REAL_TRAIN_CARD_MB` MB (the workflow's
+    `GPU_CARD_MB`), so blocks cut on a CPU node fit the trainer; with
+    neither, `finetune.block_limit_no_gpu`.
     """
-    limit = ft.resolve_block_limit(ft.block_limit_arg(text), "cuda")
-    assert limit is not None
-    return limit
+    value = ft.block_limit_arg(text)
+    if value != "auto":
+        return int(value)
+    size = os.environ.get("REAL_TRAIN_SIZE") or "base"
+    total = ft.gpu_memory("cuda")
+    card = os.environ.get("REAL_TRAIN_CARD_MB")
+    if total is None and card:
+        total = int(card) * 2**20
+    if total is None:
+        return int(ft.workflow_finetune("block_limit_no_gpu"))
+    return ft.auto_block_limit(total, size=size)
 
 
 def real_model(block_limit: int = BLOCK_LIMIT) -> FoundationModel:
@@ -223,12 +233,8 @@ def task_blocks(
     out = []
     for view, mine in run._views(places, tri):
         sub = _sub(tri, places, view)
-        period = run._period(sub)
-        group = layout_block(sub, run.layout, view, start, period)
+        group = layout_block(sub, run.layout, view, start)
         counts = truth.rows(tuple(view), list(tri.times))
-        if period is not None:
-            sums = truth.rows(tuple(view), list(tri.times), sums=True)
-            counts = np.concatenate([counts, sums])
         ahead = counts[:, start:].copy()
         ahead[:, late[start:]] = np.nan
         if np.isnan(ahead).all():
@@ -266,7 +272,7 @@ def task_blocks(
             "target_places": list(group["target_places"]),
             "levels": tuple(levels[k] for k in group["target_places"]),
             "parent": "exact",
-            "source": f"{run.source}+rolling7" if period else run.source,
+            "source": run.source,
             "view": "joint" if NATIONAL in view else "province",
             "forecasts": tuple(mine),
             "lag": lags,
@@ -306,27 +312,22 @@ def split_cuts(
 
 
 def target_days(block: dict[str, Any]) -> tuple[str, str]:
-    """Return the first day a block's targets depend on and its last target.
+    """Return the first and last day of a block's targets.
 
     The targets are the padded block's days from the context on
-    (`times`). A rolling sum's target also depends on the days before
-    it in its window (a `+rolling<k>` source).
+    (`times`), one target row per place.
     """
     days = [d for d in block["times"][ft.CONTEXT :] if d]
-    window = re.search(r"rolling(\d+)", block["source"])
-    back = int(window.group(1)) - 1 if window else 0
-    first = dt.date.fromisoformat(min(days)) - dt.timedelta(days=back)
-    return first.isoformat(), max(days)
+    return min(days), max(days)
 
 
 def validation_span(
     validation: Sequence[dict[str, Any]],
 ) -> tuple[str, str] | None:
-    """Return the first and last day the validation targets depend on.
+    """Return the first and last day of the validation targets.
 
-    From the first day a validation target's window reaches back to, to
-    the last validation target (`target_days`). None without validation
-    blocks.
+    From the first validation target's day to the last (`target_days`).
+    None without validation blocks.
     """
     if not validation:
         return None
@@ -334,50 +335,33 @@ def validation_span(
     return min(d[0] for d in days), max(d[1] for d in days)
 
 
-def _window_back(block: dict[str, Any]) -> int:
-    """Return the days before a target its window adds: 6 for 7-day sums."""
-    window = re.search(r"rolling(\d+)", block["source"])
-    return int(window.group(1)) - 1 if window else 0
-
-
-def _row_backs(block: dict[str, Any]) -> list[int]:
-    """Return each target row's window, in days before its day.
-
-    The count rows, then with a `+rolling<k>` source as many rows of
-    k-day sums (`forecaster.layout_block`).
-    """
-    n = int(block["n_targets"])
-    back = _window_back(block)
-    if not back:
-        return [0] * n
-    return [0] * (n // 2) + [back] * (n - n // 2)
+def _span_columns(block: dict[str, Any], span: tuple[str, str]) -> list[int]:
+    """Return the padded columns of a block's targets on `span`'s days."""
+    lo, hi = span
+    return [
+        j
+        for j, day in enumerate(block["times"])
+        if j >= ft.CONTEXT and day and lo <= day <= hi
+    ]
 
 
 def mask_targets(
     block: dict[str, Any], span: tuple[str, str] | None
 ) -> dict[str, Any]:
-    """Return a training block with its targets reaching `span` masked.
+    """Return a training block with its targets on `span` masked.
 
     A target cell, a target row on a day from the context on, is set
-    missing when any day its value depends on, its day and for a k-day
-    sum the k - 1 days before, is in `span`: the days the validation
-    targets depend on (`validation_span`). Missing, not zero: the loss
-    leaves it out. Inputs, the context and the covariate rows, are kept.
-    The block given is unchanged; the copy's `masked_targets` counts the
-    cells newly masked.
+    missing when its day is in `span`, the days of the validation
+    targets (`validation_span`). Missing, not zero: the loss leaves it
+    out. Inputs, the context and the covariate rows, are kept. The block
+    given is unchanged; the copy's `masked_targets` counts the cells
+    newly masked.
     """
     context = block["context"].copy()
     before = int(np.isnan(context).sum())
     if span is not None:
-        lo, hi = (dt.date.fromisoformat(d) for d in span)
-        backs = _row_backs(block)
-        for j, day in enumerate(block["times"]):
-            if j < ft.CONTEXT or not day:
-                continue
-            d = dt.date.fromisoformat(day)
-            for row, back in enumerate(backs):
-                if d >= lo and d - dt.timedelta(days=back) <= hi:
-                    context[row, j] = np.nan
+        rows = int(block["n_targets"])
+        context[:rows, _span_columns(block, span)] = np.nan
     return block | {
         "context": context,
         "future_covariates": context[:, ft.CONTEXT :],
@@ -390,9 +374,8 @@ def check_masked(
 ) -> None:
     """Check that no training target left in the loss is a validation one.
 
-    Every training target cell still observed depends on no day a
-    validation target depends on (`validation_span`): neither its day
-    nor, for a k-day sum, the k - 1 days before it.
+    No training target cell on a day of the validation targets
+    (`validation_span`) is still observed.
 
     Raises
     ------
@@ -402,22 +385,16 @@ def check_masked(
     span = validation_span(validation)
     if not train or span is None:
         return
-    late = set()
-    for b in train:
-        rows = int(b["n_targets"])
-        n_daily = rows // 2 if _window_back(b) else rows
-        days = b["times"]
-        for row in range(rows):
-            back = 0 if row < n_daily else _window_back(b)
-            for j in np.flatnonzero(~np.isnan(b["context"][row])):
-                if j < ft.CONTEXT or not days[j]:
-                    continue
-                first = dt.date.fromisoformat(days[j]) - dt.timedelta(days=back)
-                if first.isoformat() <= span[1] and days[j] >= span[0]:
-                    late.add(b["cut"])
+    late = {
+        b["cut"]
+        for b in train
+        if not np.isnan(
+            b["context"][: int(b["n_targets"]), _span_columns(b, span)]
+        ).all()
+    }
     if late:
         raise ValueError(
-            f"training cuts {sorted(late)} have unmasked targets that depend "
-            f"on {span[0]} to {span[1]}, the days validation targets "
-            "depend on: mask them (`mask_targets`)"
+            f"training cuts {sorted(late)} have unmasked targets on "
+            f"{span[0]} to {span[1]}, the days of the validation targets: "
+            "mask them (`mask_targets`)"
         )

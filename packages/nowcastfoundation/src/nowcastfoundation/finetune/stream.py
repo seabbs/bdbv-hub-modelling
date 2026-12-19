@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Fine-tune Chronos-2 in one pass while the outbreaks are simulated.
+"""Fine-tune Chronos-3 in one pass while the outbreaks are simulated.
 
 The training outbreaks are taken in order of seed and index, in chunks of
 `CHUNK` outbreaks. A chunk is trained on as soon as every simulation
@@ -9,7 +9,7 @@ trainer waits for it otherwise. Within a chunk the blocks
 and packed by size (`finetune.chronos.plan_batches`). The learning rate
 falls linearly to zero over the run's `--outbreaks` simulations
 (`sims_done`), so the checkpoint after the first N outbreaks is
-Chronos-2 fine-tuned on those N in one pass of that schedule. Each is
+the model fine-tuned on those N in one pass of that schedule. Each is
 saved in `OUT/n<N>` with its consumed order and settings hash; the
 workflow's `publish_checkpoint` stages it locally (`stage`), and
 `task workflow:release-checkpoint` releases the one a run reports
@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import gc
-import inspect
 import json
 import multiprocessing
 import os
@@ -46,28 +45,32 @@ import zlib
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Executor, Future, ProcessPoolExecutor, wait
 from contextlib import AbstractContextManager, contextmanager, nullcontext
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final, cast
 
 import numpy as np
 import pandas as pd
 
-from nowcastfoundation import series_bias, sidecar
-from nowcastfoundation.backends import chronos2
-from nowcastfoundation.backends.chronos2 import check_cuda, torch_device
+from nowcastfoundation import (
+    group_attention,
+    place_scale,
+    series_bias,
+    sidecar,
+)
+from nowcastfoundation.backends import chronos3 as backend3
+from nowcastfoundation.backends import runtime
+from nowcastfoundation.backends.runtime import check_cuda, torch_device
 from nowcastfoundation.finetune import (
+    adapter,
+    batchtune,
     blockstore,
     combinations,
-    shapes,
     simulations,
     speed,
     verify,
 )
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.forecaster import (
-    CHRONOS_MODEL,
-    CHRONOS_REVISION,
     LAYOUTS,
     RUN_RELEASE_PREFIX,
     SUMS_FILE,
@@ -163,14 +166,13 @@ def read_seed_list(path: Path) -> list[int]:
     return [int(x) for x in path.read_text().split()]
 
 
-LORA_TARGETS = (
-    "self_attention.q",
-    "self_attention.v",
-    "self_attention.k",
-    "self_attention.o",
-    "output_patch_embedding.output_layer",
-)
-"""Modules the LoRA adapter trains."""
+SIZE: str = backend3.SIZE
+"""The size the trainer fine-tunes (`--size`)."""
+
+HEAD_LOSS: bool = False
+"""Whether a training step adds its aggregation head's loss over the
+forecast's weeks (`forward`, `adapter.head_windows`); off, the head stays
+frozen."""
 
 
 def code_variant(bias: bool, grid_file: Path | str) -> str:
@@ -194,26 +196,18 @@ def code_value(bias: bool, grid_file: Path | str) -> Any:
     return stages.stage_value("trainer", ft.ROOT, code_variant(bias, grid_file))
 
 
-def lora_config(bias: bool) -> Any:
-    """Return the LoRA config, saving the series bias if `bias`.
+def shared_code(grid_file: Path | str) -> Any:
+    """Return the trainer's code key as a run without biases takes it.
 
-    The bias (`nowcastfoundation.series_bias`) trains beside the
-    adapter as one of PEFT's `modules_to_save`, so it is saved in the
-    adapter's files and published and loaded with it.
+    Every run of a chain records it (`trainer_code`, outside the hash), so
+    runs with and without biases compare on the code they share
+    (`workflow/flowlib/chain.py`).
     """
-    from peft import LoraConfig
-
-    return LoraConfig(
-        r=8,
-        lora_alpha=16,
-        target_modules=list(LORA_TARGETS),
-        modules_to_save=[series_bias.BIAS_MODULE] if bias else None,
-    )
+    return code_value(False, grid_file)
 
 
 PAIR_TEXT = {
-    "delays": "a place's daily count and lag series, either way round",
-    "agg_of": "a place's aggregate row reading its daily count and lag series",
+    "delays": "a place's count and lag series, either way round",
     "up": "child to parent",
     "down": "parent to child",
 }
@@ -227,15 +221,17 @@ def bias_settings(
 ) -> dict[str, Any]:
     """Return the series bias's entry of a checkpoint's settings.
 
-    It states the kinds of pair (`pairs`) by `PAIR_TEXT`.
+    It states the kinds of pair (`pairs`) by `PAIR_TEXT`, each one
+    value per encoder layer, shared by the heads, added to the group mask
+    (`group_attention`).
     """
     if not bias:
         return {}
+    per = "encoder layer, shared by the heads, added to the group mask"
     return {
         "series_bias": {
             "pairs": "; ".join(PAIR_TEXT[p] for p in pairs),
-            "per": "encoder layer and head, added to the group attention "
-            "scores",
+            "per": per,
             "relations": list(pairs),
             "init": "zero",
             "learning_rate": lr,
@@ -280,6 +276,19 @@ def view_settings(
         "block_views": ft.VIEW_RULE,
         **({"active_view_share": active} if active else {}),
         **({"active_view_share_fit": active_fit} if active_fit else {}),
+    }
+
+
+def age_settings(grouped: float = 0.0, views: float = 0.0) -> dict[str, Any]:
+    """Return the age layouts' entry of a checkpoint's settings.
+
+    The share of whole blocks of places by ages laid out by age
+    (`finetune.chronos.whole_system`) and of those over the block limit
+    cut by age (`finetune.chronos.system_views`), each only when set.
+    """
+    return {
+        **({"age_grouped_share": grouped} if grouped else {}),
+        **({"age_view_share": views} if views else {}),
     }
 
 
@@ -401,7 +410,7 @@ def layout_settings(layout: str) -> dict[str, Any]:
 def precision_settings(precision: str) -> dict[str, Any]:
     """Return the training precision's entry of a checkpoint's settings.
 
-    `precision` is the resolved one (`chronos2.training_precision`), so a
+    `precision` is the resolved one (`runtime.training_precision`), so a
     run resumed on another GPU cannot mix fp16 and bf16 segments. fp32,
     as every run before the setting, adds no entry.
     """
@@ -409,6 +418,15 @@ def precision_settings(precision: str) -> dict[str, Any]:
         return {}
     scaler = ", gradient scaler" if precision == "fp16" else ""
     return {"training_precision": f"{precision} autocast{scaler}, fp32 weights"}
+
+
+def source_settings(sources: tuple[str, ...]) -> dict[str, Any]:
+    """Return the sources' entry of a checkpoint's settings.
+
+    Every run names its sources, so the settings hash and the model
+    card's expected input (`modelcard`) follow them.
+    """
+    return {"sources": list(sources)}
 
 
 def quiet_settings(min_cases: int | None) -> dict[str, Any]:
@@ -451,8 +469,8 @@ def param_groups(
 def make_optimiser(model: Any, lr: float, bias_lr: float = 0.0) -> Any:
     """Return AdamW over `param_groups`, with no weight decay in any group.
 
-    As Chronos-2's own fit (the HF Trainer's default weight decay of 0,
-    a linear schedule and no warmup).
+    As upstream Chronos fine-tuning (the HF Trainer's default weight
+    decay of 0, a linear schedule and no warmup).
     """
     import torch
 
@@ -490,11 +508,55 @@ def check_pairs(model: Any, pairs: tuple[str, ...], source: Any) -> None:
         )
 
 
-def lora_model(base: Any, config: Any) -> Any:
-    """Return `base` with a fresh LoRA adapter from `config` to train."""
-    from peft import get_peft_model
+def start_from(model: Any, adapter: Path) -> None:
+    """Load a saved adapter's LoRA and series bias weights into `model`.
 
-    return get_peft_model(base, config)
+    `model` is the PEFT model with a fresh adapter
+    (`adapter.lora_model`), its
+    series bias attached with the saved adapter's pairs. Every weight in
+    the saved adapter's file must reach the model.
+
+    Raises
+    ------
+    ValueError
+        If the saved adapter's series bias pairs are not the model's, or
+        a weight does not load.
+    """
+    from peft import set_peft_model_state_dict
+    from safetensors.torch import load_file
+
+    saved = series_bias.adapter_pairs(adapter)
+    if saved != series_bias.model_pairs(model):
+        raise ValueError(
+            f"{adapter} holds series bias pairs {saved}, the model "
+            f"{series_bias.model_pairs(model)}"
+        )
+    weights = load_file(str(Path(adapter) / "adapter_model.safetensors"))
+    set_peft_model_state_dict(model, weights)
+    series_bias._check_loaded(model, adapter)
+
+
+def init_settings(adapter: Path | None) -> dict[str, Any]:
+    """Return the starting adapter's entry of a checkpoint's settings.
+
+    Its weights' SHA-256 and, where its settings are beside it or in the
+    folder above, its settings hash. None without one.
+    """
+    if adapter is None:
+        return {}
+    adapter = Path(adapter)
+    entry: dict[str, Any] = {
+        "adapter_sha256": ft._sha256(adapter / "adapter_model.safetensors")
+    }
+    for where in (adapter, adapter.parent):
+        try:
+            found = json.loads((where / "settings.json").read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(found, dict) and found.get("hash"):
+            entry["settings_hash"] = found["hash"]
+            break
+    return {"init_adapter": entry}
 
 
 def learning_rate(sims: float, base: float, outbreaks: int) -> float:
@@ -515,6 +577,82 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
     smoothly.
     """
     return done + size * position / steps
+
+
+def saved_batch(state_dir: Path) -> int | None:
+    """Return the batch a saved state was trained at, None without one."""
+    path = state_dir / "state.json"
+    if not path.exists():
+        return None
+    recipe = json.loads(path.read_text()).get("recipe") or {}
+    batch = recipe.get("batch_size")
+    return int(batch) if batch is not None else None
+
+
+def tune_batch(
+    args: Any,
+    model: Any,
+    blocks: list[dict[str, Any]],
+    device: Any,
+    precision: str,
+    scaler: Any,
+    state_dir: Path,
+    size: str,
+    saved: int | None = None,
+) -> dict[str, Any]:
+    """Return the run's batch and how it was chosen (`batchtune`).
+
+    A number is kept, and without CUDA `auto` is the reference batch.
+    On a CUDA card `auto` is the resumed state's batch (`saved`, else
+    the one `state_dir` records), the cache's
+    (`args.batch_cache`, by default beside the state) or timed on
+    `blocks` at each candidate. Timing accumulates gradients and clears
+    them, never stepping the optimiser, with the random state kept, so
+    training runs as it would at that batch without the timing.
+    """
+    from chronos.chronos2.dataset import DatasetMode
+
+    planned = batchtune.planned_batch(args.batch_size, str(device))
+    if planned is not None:
+        source = "fixed" if args.batch_size != "auto" else "no CUDA"
+        return {"batch": planned, "source": source}
+    card = str(device)
+    key = batchtune.cache_key(
+        ft.gpu_name(card), ft.gpu_memory(card), size, ft.BLOCK_LIMIT, precision
+    )
+    cache = args.batch_cache or state_dir.parent / "batches.json"
+    sizes = np.array([int(b["context"].shape[0]) for b in blocks])
+    lengths = np.array([b["prediction_length"] for b in blocks])
+    accepted = adapter.accepted_inputs()
+    rule = memory_rule(model, device, None)
+
+    def zero() -> None:
+        model.zero_grad(set_to_none=True)
+        free_memory()
+
+    def measure(batch: int) -> float | None:
+        data = ByLength(
+            blocks, batch, DatasetMode.TRAIN, series_bias.needs_rows(model)
+        )
+        backward = batch_backward(
+            data, model, accepted, device, rule, precision, scaler
+        )
+
+        def step(indices: list[int]) -> None:
+            accumulate(indices, backward, zero)
+            model.zero_grad(set_to_none=True)
+
+        with batchtune.kept_rng():
+            rate = batchtune.time_batch(
+                sizes, lengths, batch, step, seed=args.seed
+            )
+        zero()
+        log(f"batch {batch}: {rate or 0:.0f} series a second")
+        return rate
+
+    if saved is None:
+        saved = saved_batch(state_dir)
+    return batchtune.tuned_batch(cache, key, measure, saved)
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
@@ -888,6 +1026,8 @@ def init_worker(
     cuts: int = ft.CUTS,
     active_view_share: float = 0.0,
     active_view_share_fit: float = 0.0,
+    age_grouped_share: float = 0.0,
+    age_view_share: float = 0.0,
 ) -> None:
     """Give a cutting worker the trainer's block settings."""
     global DRAWS_PER_PASS, SUBSET_SEED
@@ -902,6 +1042,8 @@ def init_worker(
     ft.CUTS = cuts
     ft.ACTIVE_VIEW_SHARE = active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = active_view_share_fit
+    ft.AGE_GROUPED_SHARE = age_grouped_share
+    ft.AGE_VIEW_SHARE = age_view_share
     DRAWS_PER_PASS, SUBSET_SEED = draws, subset_seed
 
 
@@ -1027,13 +1169,8 @@ def forward(
     batch: dict[str, Any],
     accepted: Any,
     device: Any = None,
-    checkpoint: bool = True,
 ) -> Any:
-    """Run the model on a batch, its rows given their places if any.
-
-    With `checkpoint`, the series bias's group attention is recomputed in
-    backward rather than held (`series_bias.assigned`).
-    """
+    """Run the model on a batch, its rows given their places if any."""
     import torch
 
     inputs = {
@@ -1041,7 +1178,13 @@ def forward(
         for k, v in batch.items()
         if k in accepted
     }
-    with series_bias.assigned(model, batch.get("series_rows"), checkpoint):
+    target = inputs.get("future_target")
+    if HEAD_LOSS and target is not None and "aggregation_mask" in accepted:
+        # The head's loss over the forecast's weeks (`HEAD_LOSS`).
+        inputs["aggregation_mask"] = adapter.head_windows(*target.shape).to(
+            target.device
+        )
+    with series_bias.assigned(model, batch.get("series_rows")):
         return model(**inputs)
 
 
@@ -1065,65 +1208,51 @@ def train_step(
 ) -> float:
     """Accumulate a batch's gradients, scaled by `share`; return its loss.
 
-    The forward pass runs at `precision` (`chronos2.training_autocast`):
+    The forward pass runs at `precision` (`runtime.training_autocast`):
     the weights, their gradients and the loss stay fp32. With a `scaler`
-    (`chronos2.grad_scaler`), the loss is scaled before backward, and
+    (`runtime.grad_scaler`), the loss is scaled before backward, and
     `finite_step` unscales the gradients.
 
     Forward and backward both run with the rows' places assigned, so a
-    block recomputed in backward (`checkpoint_large_batches`) gets the
-    same series bias. With a `rule`, a batch predicted not to fit is
-    recomputed from the start, one predicted to fit holding the series
-    bias's group attention holds it rather than recomputing it
-    (`MemoryRule.keeps_bias`), and the peak `meter` measures (by default
+    block recomputed in backward (`group_attention.RECOMPUTING`) gets the
+    same group mask. With a `rule`, a batch predicted not to fit is
+    recomputed from the start, and the peak `meter` measures (by default
     `CudaPeak`) is recorded in it. Either way the gradients are the same.
     A batch that runs out of memory having held more than the rule now
-    allows for its size raises `RunAgainError`; one already recomputed raises
-    the error on to `accumulate`.
+    allows for its size raises `RunAgainError`; one already recomputed
+    raises the error on to `accumulate`.
     """
     series, tokens = int(batch["context"].shape[0]), batch_tokens(batch)
     large = rule is not None and rule.needs_recompute(series, tokens)
-    keep = (
-        rule is not None
-        and not large
-        and not _RECOMPUTING["all"]
-        and "series_rows" in batch
-        and rule.keeps_bias(series, tokens)
-    )
-    held = rule.kept_bytes(series, tokens) if keep and rule else 0
     if rule is not None:
         meter = meter or CudaPeak()
         meter.start()
     try:
         with (
             recompute_every_block() if large else nullcontext(),
-            series_bias.assigned(
-                model, batch.get("series_rows"), checkpoint=not keep
-            ),
+            series_bias.assigned(model, batch.get("series_rows")),
         ):
-            with chronos2.training_autocast(str(device), precision):
-                loss = forward(model, batch, accepted, device, not keep).loss
-            # Kept fp32 whatever the autocast; a no-op on an fp32 loss. A
-            # padded batch's mean loss is scaled back to its own series
-            # (`shapes.pad_batch`).
-            loss = loss.float() * batch.get("loss_scale", 1.0)
+            with runtime.training_autocast(str(device), precision):
+                loss = forward(model, batch, accepted, device).loss
+            # Kept fp32 whatever the autocast; a no-op on an fp32 loss.
+            loss = loss.float()
             scaled = loss * share
             if scaler is not None:
                 scaled = scaler.scale(scaled)
             scaled.backward()
     except RuntimeError as error:
-        recomputed = large or _RECOMPUTING["all"]
+        recomputed = large or group_attention.RECOMPUTING["all"]
         if (
             rule is not None
             and "out of memory" in str(error)
             and not recomputed
         ):
-            rule.ran_out(series, tokens, kept_bias=keep)
+            rule.ran_out(series, tokens)
             raise RunAgainError(str(error)) from error
         raise
     if rule is not None:
-        recomputed = large or _RECOMPUTING["all"]
-        rule.record(series, tokens, recomputed, meter.peak(), held, keep)
+        recomputed = large or group_attention.RECOMPUTING["all"]
+        rule.record(series, tokens, recomputed, meter.peak())
     return float(loss.detach())
 
 
@@ -1144,7 +1273,8 @@ def batch_backward(
     """
 
     def backward(part: list[int], share: float) -> float:
-        batch = data._build_batch(part)
+        with speed.phase("build"):
+            batch = data._build_batch(part)
         value = train_step(
             model,
             batch,
@@ -1225,7 +1355,7 @@ def block_parents(block: dict[str, Any]) -> list[int]:
 
 
 def tensors(block: dict[str, Any]) -> dict[str, Any]:
-    """Return a block with its arrays as the tensors Chronos-2 reads."""
+    """Return a block with its arrays as the tensors the model reads."""
     import torch
 
     context = torch.from_numpy(block["context"])
@@ -1236,80 +1366,21 @@ def tensors(block: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def checkpoint_large_batches(above: int | None) -> None:
-    """Recompute encoder activations in backward for large batches.
-
-    A step's activations grow with its series and tokens. Above `above`
-    series, if given, each
-    encoder block is checkpointed (`torch.utils.checkpoint`), and every
-    encoder block is while `recompute_every_block` is open.
-    """
-    import functools
-
-    import torch
-    from chronos.chronos2.model import Chronos2EncoderBlock
-    from torch.utils.checkpoint import checkpoint
-
-    forward = Chronos2EncoderBlock.forward
-
-    def checkpointed(self: Any, hidden_states: Any, **kwargs: Any) -> Any:
-        large = _RECOMPUTING["all"] or (
-            above is not None and hidden_states.shape[0] > above
-        )
-        if large and self.training and torch.is_grad_enabled():
-            mask: Any = kwargs.get("group_time_mask")
-            if mask is not None and hasattr(mask, "blocks_recomputed"):
-                # The block's group attention is recomputed with it, not
-                # again on its own.
-                mask.blocks_recomputed = True
-            return checkpoint(
-                functools.partial(forward, self, **kwargs),
-                hidden_states,
-                use_reentrant=False,
-            )
-        return forward(self, hidden_states, **kwargs)
-
-    Chronos2EncoderBlock.forward = checkpointed
-
-
-_RECOMPUTING = {"all": False}
-"""Whether `checkpoint_large_batches` checkpoints every batch."""
-
-
 def attach_attention(
     model: Any,
     bias: bool,
     pairs: Sequence[str] = series_bias.PAIRS,
-    settings: Any = None,
+    recompute_above: int | None = None,
 ) -> None:
-    """Run the group attention from per-series tables, with the bias if on.
+    """Run the group attention over each block, with the pair biases if on.
 
-    `group_attention.install` with `settings` (by default the
-    environment's), then the series bias if `bias`. Either way the
-    outputs and gradients are those of the dense group mask.
+    `series_bias.attach` with `pairs` if `bias`, then
+    `group_attention.install`; above `recompute_above` series a training
+    step recomputes each encoder block in backward.
     """
-    from nowcastfoundation import group_attention
-
-    group_attention.install(model, settings)
     if bias:
         series_bias.attach(model, pairs)
-
-
-def attention_settings(args: Any) -> Any:
-    """Return the trainer's group attention settings from its arguments.
-
-    The kernel, chunk and margin (`--attention`, `--attention-chunk`,
-    `--attention-margin`), and above `--checkpoint-above` series the
-    group attention layers recompute in backward.
-    """
-    from nowcastfoundation import group_attention
-
-    return group_attention.Settings(
-        kernel=args.attention,
-        chunk=args.attention_chunk,
-        margin=args.attention_margin,
-        recompute_above=args.checkpoint_above,
-    )
+    group_attention.install(model, recompute_above)
 
 
 OFF_GPU_CHECKPOINT_ABOVE: Final = 733
@@ -1338,37 +1409,7 @@ def resolve_checkpoint_above(
     total = ft.gpu_memory(device) if str(device).startswith("cuda") else None
     if total is None:
         return OFF_GPU_CHECKPOINT_ABOVE
-    return memory.held_capacity(total, precision=precision)
-
-
-def attention_options(parser: argparse.ArgumentParser) -> None:
-    """Add the group attention options (`group_attention.Settings`).
-
-    Each defaults to its environment variable, else the workflow's
-    `finetune.attention`, `finetune.attention_chunk` and
-    `finetune.attention_margin`. Memory and speed only: the outputs are
-    the same.
-    """
-    from nowcastfoundation import group_attention
-
-    def default(env: str, key: str) -> Any:
-        return os.environ.get(env) or ft.workflow_finetune(key)
-
-    parser.add_argument(
-        "--attention",
-        choices=group_attention.KERNELS,
-        default=default(group_attention.KERNEL_ENV, "attention"),
-    )
-    parser.add_argument(
-        "--attention-chunk",
-        type=int,
-        default=default(group_attention.CHUNK_ENV, "attention_chunk"),
-    )
-    parser.add_argument(
-        "--attention-margin",
-        type=float,
-        default=default(group_attention.MARGIN_ENV, "attention_margin"),
-    )
+    return memory.held_capacity(total, precision=precision, size=SIZE)
 
 
 @contextmanager
@@ -1379,16 +1420,16 @@ def recompute_every_block() -> Iterator[None]:
     threshold with a long context can run out of memory alone, and
     recomputing its activations gives the same gradients in less memory.
     """
-    before = _RECOMPUTING["all"]
-    _RECOMPUTING["all"] = True
+    before = group_attention.RECOMPUTING["all"]
+    group_attention.RECOMPUTING["all"] = True
     try:
         yield
     finally:
-        _RECOMPUTING["all"] = before
+        group_attention.RECOMPUTING["all"] = before
 
 
 ACTIVATION_BYTES: Final = 750_000
-"""GPU memory a Chronos-2 training step is taken to hold for backward per
+"""GPU memory a training step is taken to hold for backward per
 series and token, without recomputation, until the trainer has measured
 its own (`MemoryRule`). Conservative: on an RTX 2070 (8 GB) blocks of 600
 to 730 series ran out of memory from about 9,900 series x tokens."""
@@ -1396,6 +1437,13 @@ to 730 series ran out of memory from about 9,900 series x tokens."""
 MEMORY_MARGIN: Final = 0.15
 """Share of the device's memory a step leaves unused (`MemoryRule`): the
 CUDA context, the display and the allocator's fragmentation."""
+
+PAIR_BYTES: Final = 1_000
+"""GPU memory a training step holds per pair of a block's series and
+token, over all layers: each layer's dense group mask and its bias
+gradient (`MemoryRule`). Estimated from base Chronos-3 on an A40, where a
+held step of 1,260 series and 8 tokens peaked about 10.6 GB above its
+series x tokens cost (about 835 bytes per pair and token), rounded up."""
 
 FIT_FROM: Final = 2_000
 """Fewest series x tokens of a step whose measured peak fits the cost, so
@@ -1405,38 +1453,9 @@ FIT_AFTER: Final = 50
 """Measured steps the fitted cost needs before it replaces
 `ACTIVATION_BYTES`."""
 
-KEPT_STATES: Final = 8
-"""Tensors of `d_model` values per series and token that a layer's group
-attention keeps for backward when its series bias chunks are held rather
-than recomputed (`MemoryRule.kept_bytes`): its queries, keys and values,
-their output and the copies the attention and the adapter take, counted
-generously so that a held step's measured peak does not raise the cost
-fitted for every step."""
-
-
-@dataclass(frozen=True)
-class BiasShape:
-    """The sizes of a model with the series bias.
-
-    They set what holding its group attention costs
-    (`MemoryRule.kept_bytes`).
-    """
-
-    layers: int
-    heads: int
-    d_model: int
-
-
-def bias_shape(model: Any) -> BiasShape | None:
-    """Return the model's `BiasShape`, or None without the series bias."""
-    if not series_bias.has_bias(model):
-        return None
-    config = model.config
-    return BiasShape(config.num_layers, config.num_heads, config.d_model)
-
 
 def batch_tokens(batch: dict[str, Any]) -> int:
-    """Return the tokens Chronos-2 runs a batch's series over.
+    """Return the tokens the model runs a batch's series over.
 
     Its context patches (after `trim_context`), the reg token and its
     output patches.
@@ -1467,24 +1486,19 @@ class MemoryRule:
     """Decide which training steps recompute their activations.
 
     A step's peak is predicted as its series x tokens (`batch_tokens`)
-    times the activation cost per series and token. A step predicted over
+    times the activation cost per series and token, plus its series x
+    series x tokens times `PAIR_BYTES`. A step predicted over
     the budget, the device's total memory less the trainer's fixed
     footprint (`fixed_footprint`) and `MEMORY_MARGIN` of the total, is
     recomputed from the start, which gives the same gradients in less
     memory. The cost starts at `ACTIVATION_BYTES`. Each step run without
     recomputation of at least `FIT_FROM` series x tokens has its measured
-    peak recorded, and once `FIT_AFTER` are, the cost is the most any of
-    them used per series and token. A step that runs out of memory raises
-    the cost so that one its size is recomputed. The cost depends only on
-    the steps run, so the same run history on the same card makes the
-    same decisions, and it is kept in the trainer's state (`state`).
-
-    With the series bias (`bias`), a step that is not recomputed holds
-    its group attention for backward when it fits beside the step's
-    activations (`keeps_bias`), rather than recomputing it, for the same
-    gradients. What that holds (`kept_bytes`) grows with the square of
-    the series; a held step that runs out of memory scales it up so that
-    a step its size is recomputed.
+    peak, less its pairs' part, recorded, and once `FIT_AFTER` are, the
+    cost is the most any of them used per series and token. A step that
+    runs out of memory raises the cost so that one its size is recomputed.
+    The cost depends only on the steps run, so the same run history on the
+    same card makes the same decisions, and it is kept in the trainer's
+    state (`state`).
     """
 
     def __init__(
@@ -1492,17 +1506,14 @@ class MemoryRule:
         total: int,
         footprint: int,
         state: dict[str, Any] | None = None,
-        bias: BiasShape | None = None,
     ) -> None:
         self.total = total
         self.footprint = footprint
         self.budget = total - footprint - int(MEMORY_MARGIN * total)
-        self.bias = bias
         state = state or {}
         self.measured = int(state.get("measured", 0))
         self.most = int(state.get("most", 0))
         self.floor = int(state.get("floor", 0))
-        self.bias_scale = float(state.get("bias_scale", 1.0))
         self.rows: list[dict[str, Any]] = []
 
     @property
@@ -1513,33 +1524,16 @@ class MemoryRule:
 
     def predict(self, series: int, tokens: int) -> int:
         """Return a step's predicted peak without recomputation."""
-        return series * tokens * self.cost
+        return series * tokens * self.cost + self.pairs(series, tokens)
+
+    @staticmethod
+    def pairs(series: int, tokens: int) -> int:
+        """Return a step's bytes for its pairs of series (`PAIR_BYTES`)."""
+        return series * series * tokens * PAIR_BYTES
 
     def needs_recompute(self, series: int, tokens: int) -> bool:
         """Return whether a step must recompute its activations to fit."""
         return self.predict(series, tokens) > self.budget
-
-    def kept_bytes(self, series: int, tokens: int) -> int:
-        """Return what a step holds for backward to keep the series bias.
-
-        Each layer's mask plus bias, `(tokens, heads, series, series)` in
-        fp32, and its group attention's `KEPT_STATES` per series and
-        token, scaled up by any held step that ran out (`ran_out`). Zero
-        without the bias.
-        """
-        if self.bias is None:
-            return 0
-        b = self.bias
-        pairs = b.layers * b.heads * tokens * series**2 * 4
-        states = series * tokens * b.layers * KEPT_STATES * b.d_model * 4
-        return int(self.bias_scale * (pairs + states))
-
-    def keeps_bias(self, series: int, tokens: int) -> bool:
-        """Return whether a step holds its series bias for backward."""
-        if self.bias is None:
-            return False
-        held = self.kept_bytes(series, tokens)
-        return self.predict(series, tokens) + held <= self.budget
 
     def record(
         self,
@@ -1547,21 +1541,14 @@ class MemoryRule:
         tokens: int,
         recomputed: bool,
         peak: int,
-        held: int = 0,
-        kept_bias: bool = False,
     ) -> None:
-        """Record a step's measured peak, fitting the cost from it.
-
-        `held` is what the step held to keep the series bias
-        (`kept_bytes`), which the cost is fitted without.
-        """
+        """Record a step's measured peak, fitting the cost from it."""
         self.rows.append(
             {
                 "series": series,
                 "tokens": tokens,
                 "recomputed": recomputed,
-                "kept_bias": kept_bias,
-                "predicted": self.predict(series, tokens) + held,
+                "predicted": self.predict(series, tokens),
                 "measured": peak,
                 "cost": self.cost,
             }
@@ -1569,22 +1556,13 @@ class MemoryRule:
         if recomputed or series * tokens < FIT_FROM:
             return
         self.measured += 1
-        self.most = max(self.most, -(-(peak - held) // (series * tokens)))
+        own = peak - self.pairs(series, tokens)
+        self.most = max(self.most, -(-own // (series * tokens)))
 
-    def ran_out(
-        self, series: int, tokens: int, kept_bias: bool = False
-    ) -> None:
-        """Change the rule so that a step this size uses less memory.
-
-        One that held its series bias has it recomputed; one that did not
-        is recomputed whole, by raising the cost.
-        """
-        if kept_bias:
-            room = max(1, self.budget - self.predict(series, tokens))
-            unscaled = self.kept_bytes(series, tokens) / self.bias_scale
-            self.bias_scale = max(self.bias_scale, 1.01 * room / unscaled)
-            return
-        self.floor = max(self.floor, self.budget // (series * tokens) + 1)
+    def ran_out(self, series: int, tokens: int) -> None:
+        """Change the rule so that a step this size is recomputed whole."""
+        left = max(self.budget - self.pairs(series, tokens), 0)
+        self.floor = max(self.floor, left // (series * tokens) + 1)
 
     def state(self) -> dict[str, Any]:
         """Return what a resumed run needs to make the same decisions."""
@@ -1592,7 +1570,6 @@ class MemoryRule:
             "measured": self.measured,
             "most": self.most,
             "floor": self.floor,
-            "bias_scale": self.bias_scale,
         }
 
 
@@ -1650,7 +1627,7 @@ def memory_rule(
         torch.cuda.get_device_properties(device).total_memory,
         os.environ.get(TRAINER_GPU_ENV),
     )
-    return MemoryRule(total, fixed_footprint(model), state, bias_shape(model))
+    return MemoryRule(total, fixed_footprint(model), state)
 
 
 def series_threshold(above: int, rule: MemoryRule | None) -> int | None:
@@ -1713,14 +1690,14 @@ def report_batch(k: int, n: int) -> None:
 
 
 INPUT_PATCH = 16
-"""Steps in one of Chronos-2's input patches."""
+"""Steps in one of the model's input patches."""
 
 
 def trim_context(batch: dict[str, Any]) -> dict[str, Any]:
     """Return a batch without its leading context patches that no row observes.
 
     Blocks are left-padded to `ft.CONTEXT` with missing values, and early in
-    an outbreak most of the context is missing in every row. Chronos-2 masks
+    an outbreak most of the context is missing in every row. Chronos-3 masks
     a patch with no observation out of time and group attention, its time
     encoding counts back from the context's end, and its rotary positions
     are relative, so cutting whole such patches from the left leaves the
@@ -1740,7 +1717,9 @@ def trim_context(batch: dict[str, Any]) -> dict[str, Any]:
 
 
 class ByLength:
-    """Chronos-2 datasets of blocks, one for each prediction length.
+    """Upstream datasets of blocks, one for each prediction length.
+
+    Upstream's `Chronos2Dataset`, which Chronos-3's pipeline uses too.
 
     `_build_batch` takes indices of blocks that share a length
     (`finetune.chronos.plan_by_length`), as `Chronos2Dataset` does.
@@ -1752,15 +1731,12 @@ class ByLength:
         batch_size: int,
         mode: Any,
         bias: bool = False,
-        pad: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
     ) -> None:
         from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
 
         # With the series bias, each batch carries its rows' places and
-        # parents (`block_rows`). With `pad`, each batch is padded to a
-        # fixed shape (`shapes.pad_batch`).
+        # parents (`block_rows`).
         self.bias = bias
-        self.pad = pad
         self.batch_size = batch_size
         self.inputs = [tensors(b) for b in blocks]
         self.lengths = [b["prediction_length"] for b in blocks]
@@ -1789,8 +1765,7 @@ class ByLength:
         batch = self.data[length]._build_batch([self.local[i] for i in indices])
         if self.bias:
             batch["series_rows"] = block_rows([self.inputs[i] for i in indices])
-        batch = trim_context(batch)
-        return batch if self.pad is None else self.pad(batch)
+        return trim_context(batch)
 
     def indices(self) -> Any:
         """Yield every block's index once, in batches of one length.
@@ -1805,8 +1780,8 @@ class ByLength:
     def plan(self) -> list[list[int]]:
         """Return every block's index once, in batches of one length.
 
-        Batches are those Chronos-2's sequential batches make: blocks in
-        order until a batch holds `batch_size` series.
+        Batches are those the upstream dataset's sequential batches make:
+        blocks in order until a batch holds `batch_size` series.
         """
         planned = []
         for length in self.data:
@@ -1842,49 +1817,6 @@ def nowcast_steps(block: dict[str, Any]) -> int:
     return int(block["n_covariates"]) // places
 
 
-class _LossSplit:
-    """Chronos-2's loss, then its parts over the nowcast and forecast steps.
-
-    While open, each loss Chronos-2 computes is computed twice more, with
-    the targets masked to the steps before `steps[row]` and then from
-    them. The loss is a mean over every prediction step, so the parts sum
-    to it, and the loss itself is computed as before.
-    """
-
-    def __init__(self) -> None:
-        self.steps: Any = None
-        self.parts: dict[str, float] = {}
-
-    def __enter__(self) -> Any:
-        import torch
-        from chronos.chronos2.model import Chronos2Model
-
-        self.original = original = Chronos2Model._compute_loss
-
-        def compute(model: Any, **kwargs: Any) -> Any:
-            loss = original(model, **kwargs)
-            if self.steps is None:
-                return loss
-            target = kwargs["future_target"]
-            mask = kwargs["future_target_mask"]
-            mask = ~torch.isnan(target) if mask is None else mask > 0
-            at = torch.arange(target.shape[-1], device=mask.device)
-            steps = torch.as_tensor(self.steps, device=mask.device)
-            now = at[None, :] < steps[:, None]
-            for part, keep in (("nowcast", now), ("forecast", ~now)):
-                kwargs["future_target_mask"] = (mask & keep).float()
-                self.parts[part] = float(original(model, **kwargs))
-            return loss
-
-        Chronos2Model._compute_loss = compute
-        return self
-
-    def __exit__(self, *exc: Any) -> None:
-        from chronos.chronos2.model import Chronos2Model
-
-        Chronos2Model._compute_loss = self.original
-
-
 def validation_parts(
     model: Any, blocks: list[dict[str, Any]], batch_size: int
 ) -> dict[str, float]:
@@ -1896,17 +1828,19 @@ def validation_parts(
     """
     import torch
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     data = ByLength(
-        blocks, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
+        blocks,
+        batch_size,
+        DatasetMode.VALIDATION,
+        series_bias.needs_rows(model),
     )
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     training = model.training
     model.eval()
     losses: dict[str, list[float]] = {"loss": [], "nowcast": [], "forecast": []}
     weights = []
-    with torch.no_grad(), _LossSplit() as split:
+    with torch.no_grad(), adapter.LossSplit() as split:
         for indices in data.indices():
             batch = data._build_batch(indices)
             split.steps = np.concatenate(
@@ -1948,15 +1882,17 @@ def _described(parts: dict[str, float]) -> str:
 def validation_loss(
     model: Any, blocks: list[dict[str, Any]], batch_size: int
 ) -> float:
-    """Return the mean quantile loss of a Chronos-2 model on blocks."""
+    """Return the mean quantile loss of a model on blocks."""
     import torch
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     data = ByLength(
-        blocks, batch_size, DatasetMode.VALIDATION, series_bias.has_bias(model)
+        blocks,
+        batch_size,
+        DatasetMode.VALIDATION,
+        series_bias.needs_rows(model),
     )
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     training = model.training
     model.eval()
     losses, weights = [], []
@@ -2081,10 +2017,10 @@ def release_title(where: Path, run_name: str, *, dev: bool = False) -> str:
     """Return the title of the release of checkpoint `where` of a run."""
     if dev:
         return (
-            f"Chronos-2 fine-tuned, run {run_name}: development checkpoint "
+            f"Chronos-3 fine-tuned, run {run_name}: development checkpoint "
             f"{where.name}, replaced as training continues"
         )
-    return f"Chronos-2 fine-tuned, run {run_name}"
+    return f"Chronos-3 fine-tuned, run {run_name}"
 
 
 def release_run(
@@ -2095,6 +2031,7 @@ def release_run(
     force: bool = False,
     dry_run: bool = False,
     dev: bool = False,
+    reported: bool = False,
     run: Any = subprocess.run,
 ) -> str:
     """Release checkpoint `where` as run `run_name`'s one release.
@@ -2108,7 +2045,8 @@ def release_run(
     `SUMS_FILE` is not rewritten (`nowcastutils.endpoints.release`).
     With `dev`, `where` is a named checkpoint, not the reported one, and
     goes to its own release `checkpoint-<run>-dev` (`DEV_SUFFIX`) for
-    development builds, never the run's.
+    development builds, never the run's; with `reported` too, it is the
+    run's reported checkpoint (AUTO_RELEASE=dev) and its notes say so.
 
     Returns
     -------
@@ -2128,6 +2066,9 @@ def release_run(
         f"Development checkpoint {where.name} of fine-tuning run "
         f"{run_name}, named by hand before the run's selection (not its "
         "lowest validation loss)"
+        if dev and not reported
+        else f"Development release of the reported checkpoint {where.name} "
+        f"of fine-tuning run {run_name}, its lowest validation loss"
         if dev
         else f"The reported checkpoint of fine-tuning run {run_name}, its "
         "lowest validation loss"
@@ -2139,7 +2080,7 @@ def release_run(
         title=release_title(where, run_name, dev=dev),
         notes=(
             f"{chosen}: the LoRA "
-            f"adapter of Chronos-2 with settings hash {settings['hash']}. "
+            f"adapter of Chronos-3 with settings hash {settings['hash']}. "
             "Replaced in place when the run is released again. Check the "
             f"files with {SUMS_FILE}.\n\nThis was opened by a bot. Please "
             "ping @seabbs for any questions."
@@ -2403,10 +2344,9 @@ def validation_by_level(
     """
     import torch
     from chronos.chronos2.dataset import Chronos2Dataset, DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    bias = series_bias.has_bias(model)
+    accepted = adapter.accepted_inputs()
+    bias = series_bias.needs_rows(model)
     training = model.training
     model.eval()
     losses: dict[str, list[float]] = {}
@@ -2502,6 +2442,11 @@ the state."""
 SPLIT_KEYS = ("wait_s", "cut_s", "train_s", "eval_s")
 """The parts of a chunk's time: waiting for outbreaks, cutting blocks,
 training and evaluating, in seconds."""
+
+
+def profile_name(stop: int, step: int) -> str:
+    """Return the name of a profile of segment `n<stop>` from step `step`."""
+    return f"n{stop}-step{step}"
 
 
 def segment_timings(
@@ -2609,7 +2554,7 @@ def write_timings(out: Path, timings: dict[str, Any]) -> Path:
 def save_rng(where: Path) -> None:
     """Save torch's random state (CPU and any GPU) to `where/rng.pt`.
 
-    Chronos-2 trains with dropout, so a resumed run matches the run that
+    Chronos-3 trains with dropout, so a resumed run matches the run that
     did not stop only with the random state it stopped at.
     """
     import torch
@@ -2680,15 +2625,18 @@ def backfill(
 ) -> None:
     """Write each pending checkpoint's validation-loss sidecar, newest first.
 
-    Each is scored on a copy of base Chronos-2 with its adapter
-    (`evaluate.write_checkpoint_sidecar`), freed before the next.
+    Each is scored on a copy of the base model with its adapter
+    (`evaluate.write_checkpoint_sidecar`), freed before the next. Each
+    sidecar holds the start loss: step 0's, scored here first
+    (`backfill_start`) if no evaluator has scored it yet.
     """
     from nowcastfoundation.finetune import evaluate as fe
 
     todo = pending_checkpoints(train, prefixes)
     if not todo:
         return
-    base = fe.load_base("cpu")
+    base = adapter.load_base("cpu", SIZE)
+    backfill_start(train, base, blocks, device, report)
     for where in todo:
         report(stage=f"backfilling validation losses of {where.name}")
         got = fe.write_checkpoint_sidecar(
@@ -2699,6 +2647,37 @@ def backfill(
             f"{got['held_out_loss']:.4f} in {got['seconds']:.0f} s"
         )
         free_memory()
+
+
+def backfill_start(
+    train: Path,
+    base: Any,
+    blocks: list[dict[str, Any]],
+    device: str,
+    report: Callable[..., None],
+) -> None:
+    """Score step 0's snapshot, if the run has no start loss yet.
+
+    An offloaded run's start loss is the evaluator's result for step 0
+    (`evals/step-0000000.json`), scored beside training on its own
+    schedule. A run that reaches its final checkpoint first scores the
+    snapshot itself, as the evaluator would (`evaluate.snapshot_result`),
+    and writes the same result. A run evaluated in the trainer has its
+    start loss in its checkpoints' settings and no snapshot.
+    """
+    from nowcastfoundation.finetune import evaluate as fe
+
+    snap = train / "evals" / "step-0000000"
+    if sidecar.start_loss(train) is not None or not snap.is_dir():
+        return
+    report(stage="backfilling the validation loss at the start")
+    got = fe.snapshot_result(base, snap, blocks, device)
+    fe.write_json(snap.with_name(snap.name + ".json"), got)
+    log(
+        f"step 0: backfilled validation loss {got['held_out_loss']:.4f} "
+        f"in {got['seconds']:.0f} s"
+    )
+    free_memory()
 
 
 def pending_checkpoints(train: Path, prefixes: Sequence[int]) -> list[Path]:
@@ -2773,68 +2752,6 @@ def load_state(
     return state
 
 
-COMPILE_RECOMPILES: Final = 1024
-"""Programs `torch.compile` keeps for the step, one a padded shape and
-path (recomputed or not), before it stops compiling new ones."""
-
-
-def compile_step(model: Any, device: Any) -> Any:
-    """Return `model` compiled for training steps of padded batches.
-
-    Dynamic shapes, so each padded shape compiles quickly from the
-    first; the group attention's chunk is fixed at the device's size for
-    a step now (`group_attention.chunk_elements`), so a step's free memory
-    does not change what is compiled. The parameters are `model`'s.
-    """
-    import torch
-    import torch._dynamo
-
-    from nowcastfoundation import group_attention
-
-    for name in ("recompile_limit", "cache_size_limit"):
-        if hasattr(torch._dynamo.config, name):
-            setattr(torch._dynamo.config, name, COMPILE_RECOMPILES)
-    settings = group_attention.installed(model)
-    if settings is not None and settings.chunk is None:
-        group_attention.configure(
-            model,
-            chunk=group_attention.chunk_elements(device, settings, grad=True),
-        )
-    return torch.compile(model, dynamic=True)
-
-
-def fixed_shape(
-    buckets: tuple[int, ...],
-) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Return a batch's padding to its series bucket (`shapes.pad_batch`).
-
-    A batch above every bucket is padded in its context alone.
-    """
-
-    def pad(batch: dict[str, Any]) -> dict[str, Any]:
-        n = int(batch["context"].shape[0])
-        series = shapes.bucket(n, buckets) or n
-        return shapes.pad_batch(batch, series, shapes.WIDTH_STEP)
-
-    return pad
-
-
-def compile_settings(buckets: tuple[int, ...]) -> dict[str, Any]:
-    """Return the settings of a compiled step, none without one.
-
-    Compiled, a step draws other attention dropout masks than an
-    uncompiled one, so the settings and the hash record it.
-    """
-    if not buckets:
-        return {}
-    return {
-        "compiled_step": {
-            "series_buckets": list(buckets),
-            "width_step": shapes.WIDTH_STEP,
-        }
-    }
-
-
 RECIPE_FIX: Final = (
     "finetune.batch_size, and finetune.block_limit or BLOCK_LIMIT in "
     "config/local.env"
@@ -2897,7 +2814,7 @@ def code_commit() -> str:
 
 
 LEARNING_RATE = 1e-5
-"""The LoRA adapter's starting learning rate, as Chronos-2's fine-tuning
+"""The LoRA adapter's starting learning rate, as the model's fine-tuning
 (the workflow's `finetune.learning_rate`)."""
 
 BIAS_LR = 1e-3
@@ -2931,6 +2848,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed-list", type=Path)
     # Outbreaks per chunk: training starts once this many have landed.
     parser.add_argument("--chunk", type=int, default=CHUNK)
+    # The size fine-tuned (`finetune.size`, `MODEL_SIZE` on a machine;
+    # flowlib.runs.trainer_options).
+    parser.add_argument("--size", choices=backend3.SIZES, default=backend3.SIZE)
     # Real-data training blocks (for example the German data's first 40%,
     # cut with `finetune.chronos` functions), spread over the chunks.
     parser.add_argument("--real-training", type=Path)
@@ -2962,13 +2882,18 @@ def build_parser() -> argparse.ArgumentParser:
     # Cases a block needs reported in the 28 days up to its cut-off to be
     # trained on (or scored for validation); none: every block.
     parser.add_argument("--quiet-min-cases", type=int)
-    # Series a training step packs blocks up to (`plan_batches`).
-    # `auto` is what the GPU's memory holds (`ft.resolve_batch_size`);
-    # the learning rates scale with it (`ft.scaled_rate`).
+    # Most series of a step of several blocks (`plan_batches`).
     parser.add_argument(
         "--batch-size",
         type=ft.batch_size_arg,
         default=ft.workflow_finetune("batch_size"),
+    )
+    # Where `auto`'s timed batch is cached for each card, size, block
+    # limit and precision (`batchtune`); by default beside the run.
+    parser.add_argument(
+        "--batch-cache",
+        type=Path,
+        default=None,
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -2992,13 +2917,25 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=ft.workflow_finetune("active_view_share_fit"),
     )
+    # Shares of systems of places by ages laid out by age, and cut by age
+    # over the limit (`finetune.chronos.whole_system`, `system_views`).
+    parser.add_argument(
+        "--age-grouped-share",
+        type=float,
+        default=ft.workflow_finetune("age_grouped_share"),
+    )
+    parser.add_argument(
+        "--age-view-share",
+        type=float,
+        default=ft.workflow_finetune("age_view_share"),
+    )
     parser.add_argument("--device", default=os.environ.get("DEVICE", "auto"))
-    # Training precision (`chronos2.training_precision`): fp32, fp16,
+    # Training precision (`runtime.training_precision`): fp32, fp16,
     # bf16, or auto, the device's mixed precision on a CUDA GPU. fp32
     # unless given: the workflow passes it only when it is not
     # (`finetune.precision`; flowlib.runs.trainer_options).
     parser.add_argument(
-        "--precision", choices=chronos2.PRECISIONS, default="fp32"
+        "--precision", choices=runtime.PRECISIONS, default="fp32"
     )
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--note", default="")
@@ -3018,17 +2955,6 @@ def build_parser() -> argparse.ArgumentParser:
         type=checkpoint_above_arg,
         default=ft.workflow_finetune("checkpoint_above"),
     )
-    # How the group attention runs (`group_attention.Settings`).
-    attention_options(parser)
-    # Compile the training step, its batches padded to fixed shapes
-    # (`shapes.resolve_compile`): auto on CUDA alone. TRAIN_COMPILE in the
-    # environment overrides the workflow's `finetune.compile`.
-    parser.add_argument(
-        "--compile",
-        choices=shapes.COMPILE_CHOICES,
-        default=os.environ.get("TRAIN_COMPILE")
-        or ft.workflow_finetune("compile"),
-    )
     # Processes cutting blocks a chunk ahead; they do not change the blocks.
     parser.add_argument("--cut-workers", type=int, default=3)
     parser.add_argument(
@@ -3041,9 +2967,9 @@ def build_parser() -> argparse.ArgumentParser:
             "the same; without it the run keeps its own in OUT"
         ),
     )
-    # The series bias (nowcastfoundation.series_bias): learned
-    # group attention bias for a place's daily count and lag series, its
-    # aggregate row reading them, and parent-child pairs.
+    # The pair biases (nowcastfoundation.series_bias): one learned value
+    # per layer, added to the group mask, for two rows of one place, a
+    # child's row reading its parent's, and the other way.
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=BIAS_LR)
     # Only some of its kinds of pair (series_bias.PAIRS), saved with the
@@ -3055,6 +2981,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=series_bias.PAIRS,
         metavar="PAIR",
     )
+    # Each row scaled on its own context, or a place's rows on one loc
+    # and scale (nowcastfoundation.place_scale). In the settings hash only
+    # as `place`.
+    parser.add_argument("--scale", choices=place_scale.MODES, default="place")
+    # Whether the checkpoint forecasts through upstream's context
+    # upsampling (`adapter.model_settings`); training never upsamples.
+    parser.add_argument("--context-upsampling", action="store_true")
+    # Whether the run trains its aggregation head through the
+    # head's own loss over the forecast's weeks (`HEAD_LOSS`); off, the
+    # head stays frozen, as released.
+    parser.add_argument("--head-loss", action="store_true")
+    # Start from a saved adapter's LoRA and series bias weights rather
+    # than a fresh adapter (`start_from`), with a fresh optimiser and the
+    # run's own learning rate schedule.
+    parser.add_argument("--init-adapter", type=Path)
     # One segment of a continuous run: stop once prefix N is saved, with
     # the trainer's state beside it (`n<N>/state`), which the next
     # segment resumes from (workflow/rules/finetune.smk).
@@ -3091,6 +3032,11 @@ def save_snapshot(model: Any, where: Path, request: dict[str, Any]) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
     model.save_pretrained(tmp / "adapter")
     (tmp / "request.json").write_text(json.dumps(request))
+    if place_scale.installed(model):
+        # The evaluator scales as the trainer does (`adapter_mode`).
+        (tmp / "settings.json").write_text(
+            json.dumps(place_scale.settings("place"))
+        )
     shutil.rmtree(where, ignore_errors=True)
     tmp.rename(where)
 
@@ -3268,16 +3214,16 @@ def _main(root: Path | None = None) -> None:
     (`scripts/finetune_stream.py`'s), which must hold the imported
     package (`check_package`); None for the package's own.
     """
-    global CHUNK, DRAWS_PER_PASS, SUBSET_SEED
+    global CHUNK, DRAWS_PER_PASS, HEAD_LOSS, SIZE, SUBSET_SEED
     import torch
-    from chronos import Chronos2Pipeline
     from chronos.chronos2.dataset import DatasetMode
-    from chronos.chronos2.model import Chronos2Model
 
     parser = build_parser()
     args = parser.parse_args()
     check_cuda(torch_device(args.device), torch.cuda.is_available)
     CHUNK = args.chunk
+    SIZE = args.size
+    HEAD_LOSS = args.head_loss
     ft.use_grid(args.grid_file)
     ft.SOURCES = tuple(args.sources or ft.SOURCE_SHARES)
     ft.check_sources(ft.SOURCES)
@@ -3286,22 +3232,14 @@ def _main(root: Path | None = None) -> None:
     ft.LOSS_HORIZON_DAYS = args.loss_horizon_days
     ft.QUIET_MIN_CASES = args.quiet_min_cases
     ft.BLOCK_LIMIT = ft.resolve_block_limit(
-        args.block_limit, torch_device(args.device)
+        args.block_limit, torch_device(args.device), size=args.size
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
-    # The batch and the rates it scales (`ft.scaled_rate`), as realised on
-    # this device; the settings and the state record them.
-    asked = args.batch_size
-    args.batch_size = ft.resolve_batch_size(asked, torch_device(args.device))
-    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
-    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
-    log(
-        f"batch {args.batch_size} series ({asked}), learning rate "
-        f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
-    )
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
+    ft.AGE_GROUPED_SHARE = args.age_grouped_share
+    ft.AGE_VIEW_SHARE = args.age_view_share
     ft.LAYOUT = args.layout
     ft.RELEASE_LAYER = (
         ft.read_release_layer(args.release_layer)
@@ -3372,6 +3310,8 @@ def _main(root: Path | None = None) -> None:
             ft.CUTS,
             ft.ACTIVE_VIEW_SHARE,
             ft.ACTIVE_VIEW_SHARE_FIT,
+            ft.AGE_GROUPED_SHARE,
+            ft.AGE_VIEW_SHARE,
         ),
     )
 
@@ -3405,6 +3345,7 @@ def _main(root: Path | None = None) -> None:
         "block_limit": ft.BLOCK_LIMIT,
         "active_view_share": ft.ACTIVE_VIEW_SHARE,
         "active_view_share_fit": ft.ACTIVE_VIEW_SHARE_FIT,
+        **age_settings(ft.AGE_GROUPED_SHARE, ft.AGE_VIEW_SHARE),
         "truth": ft.TRUTH_RULE,
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
@@ -3426,55 +3367,47 @@ def _main(root: Path | None = None) -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)  # noqa: NPY002
     device = torch_device(args.device)
-    precision = chronos2.training_precision(device, args.precision)
-    scaler = chronos2.grad_scaler(device, precision)
+    precision = runtime.training_precision(device, args.precision)
+    scaler = runtime.grad_scaler(device, precision)
     log(f"training precision {precision} ({args.precision})")
     log(f"device {speed.describe_device(str(device))}")
     cache_every = speed.cache_every()
-    if cache_every != 1:
-        log(
-            "GPU memory cache emptied "
-            + (f"every {cache_every} steps" if cache_every else "never")
-        )
+    if cache_every:
+        log(f"GPU memory cache emptied every {cache_every} steps")
     args.checkpoint_above = resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
     log(f"group attention recomputed above {args.checkpoint_above} series")
     # Saved validation blocks load in seconds: say so, not still waiting.
     report(stage="loading the model")
-    pipeline = Chronos2Pipeline.from_pretrained(
-        CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
-    )
+    from peft import get_peft_model
+
+    pretrained = adapter.load_base(device, SIZE)
     attach_attention(
-        pipeline.model,
-        args.series_bias,
-        args.bias_pairs,
-        attention_settings(args),
+        pretrained, args.series_bias, args.bias_pairs, args.checkpoint_above
     )
-    lora = lora_config(args.series_bias)
-    model = lora_model(pipeline.model, lora)
+    place_scale.apply(pretrained, args.scale)
+    model = get_peft_model(
+        pretrained, adapter.lora_config(args.series_bias, head=args.head_loss)
+    )
+    if args.init_adapter is not None:
+        start_from(model, args.init_adapter)
     model.train()
-    # The training step compiled, its batches padded to fixed shapes
-    # (`shapes`), where `--compile` asks.
-    buckets = (
-        shapes.series_buckets(
-            (ft.BLOCK_LIMIT or ft.MAX_SERIES) + args.batch_size
-        )
-        if shapes.resolve_compile(args.compile, str(device))
-        else ()
-    )
-    step_model = compile_step(model, device) if buckets else model
-    if buckets:
-        log(
-            f"training step compiled, batches padded to {len(buckets)} "
-            f"series counts up to {buckets[-1]} and context in "
-            f"{shapes.WIDTH_STEP} steps"
-        )
     params = [p for p in model.parameters() if p.requires_grad]
+    # The batch, timed on this card where auto, and the rates for it.
+    asked = args.batch_size
+    tuning = tune_batch(
+        args, model, val, device, precision, scaler, out / "state", SIZE
+    )
+    batchtune.realise(args, tuning["batch"])
+    log(
+        f"batch {args.batch_size} series ({asked}, {tuning['source']}), "
+        f"learning rate {args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
+    )
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     base = {
-        "chronos_revision": CHRONOS_REVISION,
+        **adapter.model_settings(SIZE, args.context_upsampling, args.head_loss),
         "code_sha256": code_value(args.series_bias, args.grid_file),
         "lags": ft.LAG_RULE,
         "truth": ft.TRUTH_RULE,
@@ -3487,7 +3420,6 @@ def _main(root: Path | None = None) -> None:
         "parent_mix": list(ft.PARENT_MIX),
         "source_shares": ft.SOURCE_SHARES,
         "release_cadences": ft.CADENCES,
-        "aggregate_end": ft.AGGREGATE_END,
         **(
             {
                 "draws_per_simulation": DRAWS_PER_PASS,
@@ -3510,6 +3442,8 @@ def _main(root: Path | None = None) -> None:
             ),
         },
         **bias_settings(args.series_bias, args.bias_lr, args.bias_pairs),
+        **place_scale.settings(args.scale),
+        **init_settings(args.init_adapter),
         "learning_rate": args.learning_rate,
         **precision_settings(precision),
         **(
@@ -3523,11 +3457,7 @@ def _main(root: Path | None = None) -> None:
             else {}
         ),
         "lr_decay": f"linear to zero over {args.outbreaks} outbreaks",
-        **(
-            {"sources": list(ft.SOURCES)}
-            if ft.SOURCES != ("weekly", "daily")
-            else {}
-        ),
+        **source_settings(ft.SOURCES),
         "batch_size": args.batch_size,
         "context": ft.CONTEXT,
         **horizon_settings(ft.LOSS_HORIZON_DAYS),
@@ -3535,9 +3465,9 @@ def _main(root: Path | None = None) -> None:
         **view_settings(
             ft.BLOCK_LIMIT, ft.ACTIVE_VIEW_SHARE, ft.ACTIVE_VIEW_SHARE_FIT
         ),
+        **age_settings(ft.AGE_GROUPED_SHARE, ft.AGE_VIEW_SHARE),
         **layout_settings(ft.LAYOUT),
         **release_settings(ft.RELEASE_LAYER),
-        **compile_settings(buckets),
         "seed": args.seed,
         "note": args.note,
     }
@@ -3550,7 +3480,6 @@ def _main(root: Path | None = None) -> None:
         "bias_lr": args.bias_lr,
         "block_limit": ft.BLOCK_LIMIT,
         "training_precision": precision,
-        "compiled_step": bool(buckets),
     }
     check_recipe(state, recipe, state_dir)
     # The rates are this run's, as hashed, not the saved state's.
@@ -3564,13 +3493,12 @@ def _main(root: Path | None = None) -> None:
     # Checkpointing follows from the memory budget; the blocks and steps
     # do not, so every machine trains on the same ones.
     above = series_threshold(args.checkpoint_above, rule)
-    checkpoint_large_batches(above)
+    group_attention.recompute_above(model, above)
     if rule is not None:
         log(
             f"memory: {rule.total / 1e9:.2f} GB on the device, "
             f"{rule.footprint / 1e9:.2f} GB held, {rule.budget / 1e9:.2f} GB "
             f"for a step's activations at {rule.cost} bytes a series token"
-            + (", the series bias held where it fits" if rule.bias else "")
         )
     step, done, position = 0, 0, 0
     # The outbreaks trained on, in order, and those of the current chunk.
@@ -3598,7 +3526,7 @@ def _main(root: Path | None = None) -> None:
         log("validation loss at the start left to the evaluator")
     elif state is None:
         consumed.write_text("")
-        report(stage="validation at the start (base Chronos-2)")
+        report(stage="validation at the start (the base model)")
         start_parts = validation_parts(model, val, args.batch_size)
         start_loss = start_parts["loss"]
         by_level = validation_by_level(model, val, LEVEL_BLOCKS)
@@ -3668,7 +3596,7 @@ def _main(root: Path | None = None) -> None:
     def backward(part: list[int], share: float) -> float:
         """Accumulate the gradients of part of the open chunk's batch."""
         step = batch_backward(
-            data, step_model, accepted, device, rule, precision, scaler
+            data, model, accepted, device, rule, precision, scaler
         )
         return step(part, share)
 
@@ -3745,7 +3673,11 @@ def _main(root: Path | None = None) -> None:
     eval_from = 0.0
     split: dict[str, float] = dict.fromkeys(SPLIT_KEYS, 0.0)
     # A few steps profiled where asked (`speed.StepProfile`); speed only.
-    profile = speed.StepProfile.from_env(out, str(device))
+    # Named by the segment and the step it starts at, so neither another
+    # segment nor a restart of this one overwrites it.
+    profile = speed.StepProfile.from_env(
+        out, str(device), name=profile_name(stop, step)
+    )
     # Steps timed where asked, then the trainer stops (`speed.StepBench`).
     bench = speed.StepBench.from_env(
         out,
@@ -3833,15 +3765,12 @@ def _main(root: Path | None = None) -> None:
         sizes = np.array([int(b["context"].shape[0]) for b in blocks])
         rng = np.random.default_rng([args.seed, done])
         lengths = np.array([b["prediction_length"] for b in blocks])
-        plan = ft.plan_by_length(
-            lengths, sizes, args.batch_size, rng, ft.MAX_SERIES
-        )
+        plan = ft.plan_by_length(lengths, sizes, args.batch_size, rng)
         data = ByLength(
             blocks,
             args.batch_size,
             DatasetMode.TRAIN,
-            args.series_bias,
-            fixed_shape(buckets) if buckets else None,
+            series_bias.needs_rows(model),
         )
         settle_heap()
         log(
@@ -3863,7 +3792,9 @@ def _main(root: Path | None = None) -> None:
             optimiser.zero_grad()
             cost = rule.cost if rule is not None else 0
             value = accumulate(list(indices), backward, zero)
-            if not finite_step(params, optimiser, value, scaler):
+            with speed.phase("update"):
+                updated = finite_step(params, optimiser, value, scaler)
+            if not updated:
                 # The step still counts, so the schedule, the evaluation
                 # steps and consumed.txt keep their step numbers.
                 skipped = record_skipped(
@@ -3882,9 +3813,10 @@ def _main(root: Path | None = None) -> None:
                     + (" (WARNING: above 1%)" if share > SKIPPED_WARN else "")
                 )
                 report(skipped_steps=skipped, skipped_share=round(share, 4))
-            # Batches differ in shape, so cached buffers pile up unless they
-            # are freed: every step unless `speed.cache_every` says otherwise.
-            free_memory(cache=speed.frees_cache(step + 1, cache_every))
+            # Garbage is collected every step; the GPU memory cache is kept
+            # for the next step unless `speed.cache_every` says otherwise.
+            with speed.phase("free_memory"):
+                free_memory(cache=speed.frees_cache(step + 1, cache_every))
             if profile is not None:
                 profile.step()
             step += 1
@@ -3893,32 +3825,40 @@ def _main(root: Path | None = None) -> None:
                 value, int(sizes[list(indices)].sum())
             ):
                 log(f"step {step}: timed steps written to {bench.path}")
+                if profile is not None:
+                    profile.close()
                 stop_pools()
                 return
-            if rule is not None:
-                record_memory(out, step, rule)
-                if rule.cost != cost:
-                    log(
-                        f"step {step}: activation cost now {rule.cost} "
-                        "bytes a series token"
+            with speed.phase("records"):
+                if rule is not None:
+                    record_memory(out, step, rule)
+                    if rule.cost != cost:
+                        log(
+                            f"step {step}: activation cost now {rule.cost} "
+                            "bytes a series token"
+                        )
+                with consumed.open("a") as f:
+                    f.write(
+                        f"{step}\t"
+                        + ",".join(
+                            f"{pairs[i][0]}:{'+'.join(sorted(set(blocks[i]['levels'])))}"
+                            for i in indices
+                        )
+                        + "\n"
                     )
-            with consumed.open("a") as f:
-                f.write(
-                    f"{step}\t"
-                    + ",".join(
-                        f"{pairs[i][0]}:{'+'.join(sorted(set(blocks[i]['levels'])))}"
-                        for i in indices
-                    )
-                    + "\n"
-                )
             if step % 10 == 0:
-                cut_ahead(trained + chunk)
-                # Save the next chunk once its cut is done, for a restart.
-                save_done_ahead()
-                history.append({"step": step, "loss": value})
-                report(
-                    stage="training", step=step, outbreaks=done, gpu=memory()
-                )
+                with speed.phase("every_10_steps"):
+                    cut_ahead(trained + chunk)
+                    # Save the next chunk once its cut is done, for a
+                    # restart.
+                    save_done_ahead()
+                    history.append({"step": step, "loss": value})
+                    report(
+                        stage="training",
+                        step=step,
+                        outbreaks=done,
+                        gpu=memory(),
+                    )
             if step % args.eval_every == 0 and offload:
                 history.append(offloaded_step(model, optimiser, step))
                 log(
@@ -4020,6 +3960,11 @@ def _main(root: Path | None = None) -> None:
             settings["code_variant"] = code_variant(
                 args.series_bias, args.grid_file
             )
+            # The code every run of a chain shares, also outside the hash.
+            settings["trainer_code"] = shared_code(args.grid_file)
+            # How the batch was chosen, and its timings, outside the hash:
+            # the realised batch and rates are in it.
+            settings["batch_tuning"] = tuning
             settings["device"] = device
             entry = {"step": step, "n_outbreaks": done}
             if offload:
@@ -4074,6 +4019,9 @@ def _main(root: Path | None = None) -> None:
         if done < stop and stops_before(args.stop_by, time.time(), slowest):
             stopped = True
             break
+    # A segment that ended before its profile did writes what it recorded.
+    if profile is not None:
+        profile.close()
     # The next chunk, cut ahead past this segment's end, is finished and
     # kept in the store, so the next segment loads it rather than cutting
     # it again with the GPU idle. A run stopped for `--stop-by` keeps only

@@ -2,7 +2,7 @@
 """The model registry, with every built-in model registered.
 
 The models live in their own packages: the random walks in
-`nowcastbaselines.randomwalk`, Chronos-2 in
+`nowcastbaselines.randomwalk`, Chronos-3 in
 `nowcastfoundation.forecaster`,
 and the renewal variants in `nowcastrenewal.forecaster` and
 `nowcastrenewal.zones`. The registry itself is `nowcastutils.base`.

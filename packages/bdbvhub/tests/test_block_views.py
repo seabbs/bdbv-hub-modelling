@@ -159,6 +159,7 @@ def _own_sampler(seen):
     return sample
 
 
+@pytest.mark.usefixtures("zero_head")
 def test_cutting_a_block_changes_nothing_a_series_forecasts_alone():
     from bdbvhub.models import get_model
     from nowcastgermany.data import nowcast_tasks

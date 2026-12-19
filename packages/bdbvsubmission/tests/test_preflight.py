@@ -424,8 +424,16 @@ HUB_TOML = (
 )
 
 
-def release(runner: FakeRunner, assets: tuple[str, ...] | None) -> None:
-    """Answer `gh release view` with `assets`, or as a missing release."""
+DOWNLOAD = ["gh", "release", "download", TAG]
+
+
+def release(
+    runner: FakeRunner,
+    assets: tuple[str, ...] | None,
+    base: str = "amazon/chronos-3-base",
+) -> None:
+    """Answer `gh release view` with `assets`, or as a missing release,
+    and its adapter config's download with `base` as the base model."""
     if assets is None:
         runner.on(
             RELEASE, lambda _a: CommandResult(1, "", "release not found\n")
@@ -433,6 +441,7 @@ def release(runner: FakeRunner, assets: tuple[str, ...] | None) -> None:
     else:
         out = json.dumps({"assets": [{"name": a} for a in assets]})
         runner.on(RELEASE, out)
+        runner.on(DOWNLOAD, json.dumps({"base_model_name_or_path": base}))
 
 
 def test_foundation_release_with_every_asset_is_ok() -> None:
@@ -596,3 +605,37 @@ def test_foundation_release_mode_skips_without_foundation(
     assert main(foundation_args(tmp_path, on=False)) == 0
     assert runner.calls == []
     assert "not opted in" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_foundation_release_not_on_chronos_3_is_refused(
+    dry_run: bool,
+) -> None:
+    runner = FakeRunner(real_git=False)
+    release(runner, ASSETS, base="amazon/chronos-2")
+    check = check_foundation_release(runner, REPO, ROUND, dry_run=dry_run)
+    assert check.status == ("warn" if dry_run else "missing")
+    assert "amazon/chronos-2" in check.detail
+    assert "not a Chronos-3 adapter" in check.detail
+    download = [c for c in runner.gh_calls() if c[:4] == DOWNLOAD]
+    assert download and "adapter_config.json" in download[0]
+
+
+def test_the_release_check_takes_the_forecaster_s_chronos_3_sizes() -> None:
+    """The base models `nowcastfoundation.backends.chronos3.MODELS` names,
+    read from its source: this package cannot import it."""
+    import ast
+
+    from bdbvsubmission.preflight import BASE_MODELS
+
+    root = Path(__file__).parents[3] / "packages" / "nowcastfoundation"
+    source = root / "src" / "nowcastfoundation" / "backends" / "chronos3.py"
+    sizes = next(
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "SIZES"
+        and node.value is not None
+    )
+    assert set(BASE_MODELS) == {f"amazon/chronos-3-{s}" for s in sizes}

@@ -21,7 +21,16 @@ from nowcastfoundation import forecaster as fc
 from nowcastfoundation import hub_release as hr
 from nowcastutils import endpoints
 
-ADAPTER = {"adapter_config.json": b"{}", "adapter_model.safetensors": b"w"}
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
+
+ADAPTER = {
+    "adapter_config.json": CHRONOS3_CONFIG,
+    "adapter_model.safetensors": b"w",
+}
 ROUND = "2026-12-05"
 TAG = "foundation-hub-submission-2026-12-05"
 
@@ -30,8 +39,12 @@ def _segment(train: Path, n: int, key: str, bias: bool = True) -> Path:
     """Write saved checkpoint n of a run, as its trainer leaves it."""
     where = train / f"n{n}"
     (where / "finetuned-ckpt").mkdir(parents=True)
-    for name, data in ADAPTER.items():
-        (where / "finetuned-ckpt" / name).write_bytes(data + key.encode())
+    (where / "finetuned-ckpt" / "adapter_config.json").write_bytes(
+        CHRONOS3_CONFIG
+    )
+    (where / "finetuned-ckpt" / "adapter_model.safetensors").write_bytes(
+        b"w" + key.encode()
+    )
     settings = {"hash": key, "n_outbreaks": n}
     if bias:
         settings["series_bias"] = {"lr": 1}

@@ -8,6 +8,7 @@ import json
 import shlex
 import time
 import tomllib
+from types import SimpleNamespace
 
 from flowlib import (
     claims,
@@ -43,6 +44,11 @@ ROOT_DIR = LOCAL["ROOT"]
 # A cluster holds each job to its request: there a measured rule asks for
 # at least its peak (flowlib.memory.cluster_mb).
 ON_CLUSTER = (LOCAL.get("COMPUTE") or "single") not in compute.MODES
+# There no retry asks for more than the site's largest node
+# (flowlib.compute.node_mem_mb), where its partitions file says.
+memory.NODE_MB = (
+    compute.node_mem_mb(LOCAL.get("SLURM_PARTITIONS")) if ON_CLUSTER else None
+)
 
 
 def cluster_rule(rule):
@@ -60,9 +66,46 @@ TRAINS_BY_RUN = compute.trains_by_run(LOCAL)
 GPU_PARTITIONS = compute.gpu_partitions(LOCAL)
 
 
-# The scoring shards' group where Slurm scores on the CPU, 4 shards a job
+# Each scoring shard rule's group (flowlib.compute.score_group): on Slurm
+# with SLURM_SCORING=gpu, one GPU job a checkpoint or reference, its
+# shards in turn (turn_shell); with cpu, 4 German or Ebola shards a job
 # (the profile's group-components); else none, one shard a job.
-SCORE_GROUP = "score" if compute.slurm_scoring(LOCAL) == "cpu" else None
+
+
+def score_group(key, cpu=False):
+    """A scoring shard rule's `group:` (flowlib.compute.score_group)."""
+    return compute.score_group(LOCAL, key, cpu=cpu)
+
+
+def germany_group():
+    """score_germany_shard's group: a reference label in its size's
+    zero-shot job, a released checkpoint's in its own; on CPUs, 4 shards
+    to a job (flowlib.compute.score_group)."""
+    got = zero_shot_group(lambda wc: scoring.reference_size(wc.label))
+    if not callable(got):
+        return score_group("germany", cpu=True)
+    return lambda wc: got(wc) or compute.GPU_SCORE_GROUPS["germany"].format(
+        label=wc.label
+    )
+
+
+def zero_shot_group(size_of):
+    """A zero-shot unit's `group:`: its size's GPU job, the size from
+    `size_of` a job's wildcards (flowlib.compute.score_group)."""
+    return compute.score_group(LOCAL, "zero_shot", size=size_of)
+
+
+def turn_shell(command):
+    """A scoring shard rule's `shell:`, its turn on its group job's GPU
+    and kept for a retry of the job where grouped
+    (flowlib.compute.turn_shell)."""
+    return compute.turn_shell(LOCAL, command, ROOT_DIR)
+
+
+def gpu_turn():
+    """A scoring shard's turn on its group job's GPU where grouped
+    (flowlib.compute.GPU_TURN). Spread into a rule's resources."""
+    return {compute.GPU_TURN: 1} if compute.grouped_gpu(LOCAL) else {}
 
 
 def gpu_partition(gpu):
@@ -73,8 +116,16 @@ def gpu_partition(gpu):
 
 
 def cluster_mb(rule):
-    """The memory `rule`'s jobs ask for on a cluster, else 0."""
-    return memory.cluster_mb(rule) if ON_CLUSTER else 0
+    """The memory `rule`'s jobs ask for on a cluster, doubled at each
+    attempt (flowlib.memory.per_attempt), else 0."""
+    return memory.per_attempt(memory.cluster_mb(rule)) if ON_CLUSTER else 0
+
+
+def slurm_grows(mb):
+    """`mb` (MB) on one machine; on a cluster, doubled at each attempt
+    (flowlib.memory.per_attempt), so a retry after running out asks for
+    more."""
+    return memory.per_attempt(mb) if ON_CLUSTER else mb
 
 
 # A variant's overlay and its runs' names, and the runs to train, from
@@ -100,6 +151,8 @@ FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 # The training blocks every run cuts, kept once for all runs that cut the
 # same (nowcastfoundation.finetune.blockstore).
 BLOCK_STORE = f"{LOCAL['ROOT']}/blocks"
+# The batch `finetune.batch_size: auto` timed on each card, for every run.
+BATCH_CACHE = f"{LOCAL['ROOT']}/batches.json"
 
 
 def ft_check_page(ckpt):
@@ -204,6 +257,100 @@ def batch_summary(wc, output):
     return f"{Path(output.counts).parent} {wc.seed} {cache} {GRID_FILE}"
 
 
+def sim_chunk_rounds():
+    """The rounds whose batches may go a chunk to a job: those to make,
+    and those of the trained runs on this machine's rounds."""
+    out = set(config["rounds"] or [])
+    for run in TRAINING.trained_runs():
+        there = TRAINING.runs[run]
+        if there.real or there.ft["sims_from"] != "local":
+            continue
+        seeds = [
+            *TRAINING.training_seeds(run),
+            *TRAINING.held_seeds(run),
+            *TRAINING.validation_seeds(run),
+        ]
+        out |= {ROUNDS.round_of(s) for s in seeds}
+    return out
+
+
+def chunk_seed_shell(seed, wc, params):
+    """One batch of a simulate_chunk job, as simulate_batch
+    runs it, in the job's own TMPDIR, checked, linked into the runs that
+    read it and summarised as it lands."""
+    q = shlex.quote
+    sims = str(params.sims)
+    log = f"{sims}/logs/{seed}.log"
+    tmp = f'"${{TMPDIR:-/tmp}}/bdbv-sim-r{wc.round}-{seed}"'
+    links = " ".join(q(x) for x in TRAINING.batch_links(seed))
+    test = (config.get("grid_rounds") or {}).get("test_round")
+    summary = (
+        ""
+        if str(test) == str(wc.round)
+        else f"{sims} {seed} {LOCAL['DASHBOARD_ROOT']}/dashboard/sims {GRID_FILE}"
+    )
+    return f"""
+        set -e
+        uv=$(command -v uv)
+        [ -s {log} ] && mv {log} {sims}/logs/{seed}.first.log
+        tmp={tmp}
+        rm -rf "$tmp" && mkdir -p "$tmp"
+        trap 'rm -rf "$tmp"' EXIT
+        TMPDIR="$tmp" ENW_DRAWS={params.draws} JAX_PLATFORMS=cpu {params.jax_env} \
+            XLA_FLAGS=--xla_cpu_multi_thread_eigen=false \
+            workflow/scripts/timed.sh \
+            "$uv" run --frozen python -m nowcastfoundation.simulator \
+            {params.grid} {params.batch} {seed} {sims} >{log} 2>&1
+        gzip -t {sims}/counts-{seed}.csv.gz
+        for to in {links}; do
+            mkdir -p "$to"
+            ln -sfr {sims}/counts-{seed}.csv.gz {sims}/settings-{seed}.csv "$to"/
+        done
+        if [ -n "{summary}" ]; then
+            "$uv" run --frozen python workflow/scripts/summarise_batch.py \
+                {summary} >>{log} 2>&1
+        fi
+    """
+
+
+def simulate_chunk_run(params, wildcards, threads, log):
+    """Rule simulate_chunk's job: the simulator checked once
+    (flowlib.codestate), then its batches `threads` at once, each landing
+    as it finishes; it fails if any failed, once all have ended."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    check = subprocess.run(
+        [
+            "uv", "run", "--frozen", "python", "workflow/flowlib/codestate.py",
+            "simulator", params.grid,
+        ],
+        capture_output=True, text=True,
+    )  # fmt: skip
+    if check.returncode:
+        for path in log:
+            Path(path).write_text(check.stdout + check.stderr)
+        raise RuntimeError("the simulator differs from the planned commit")
+    subprocess.run(
+        [
+            "workflow/scripts/trim_jax_cache.sh",
+            str(params.jax_cache),
+            str(params.jax_cache_gb),
+        ],
+        check=True,
+    )
+
+    def one(seed):
+        return subprocess.run(
+            ["bash", "-c", chunk_seed_shell(seed, wildcards, params)]
+        ).returncode
+
+    with ThreadPoolExecutor(threads) as pool:
+        codes = dict(zip(params.seeds, pool.map(one, params.seeds)))
+    failed = [s for s, c in codes.items() if c]
+    if failed:
+        raise RuntimeError(f"simulation batches {failed} failed")
+
+
 # The code every job runs: read with git here, where the run plans the
 # jobs (the login node on a cluster), once per invocation, and passed to
 # each job in its environment, so a node needs no git (flowlib.codestate).
@@ -213,6 +360,12 @@ CODE = codestate.resolve(
 if CODE is not None:
     os.environ.update(CODE.env())
     workflow.register_envvars(*codestate.NAMES)
+# The run, named once by the Snakemake that plans the jobs and passed to
+# each: a grouped GPU job's retry puts back only shards kept in this run
+# (flowlib.claims.kept).
+if workflow.is_main_process:
+    os.environ[claims.RUN] = f"{time.time_ns()}-{os.getpid()}"
+workflow.register_envvars(claims.RUN)
 # A Slurm job's own temporary folder goes under SCRATCH (the profile's
 # `precommand`), the local config's or the site's.
 if LOCAL["SCRATCH"]:
@@ -243,6 +396,7 @@ TRAIN = f"{RUN}/train"
 EVALUATE_PY = "uv run --group chronos python workflow/scripts/evaluate_offloaded.py"
 CHECKPOINT_PRIORITY = compute.CHECKPOINT_PRIORITY
 EVALUATION_PRIORITY = compute.EVALUATION_PRIORITY
+NOWCAST_PRIORITY = compute.NOWCAST_PRIORITY
 REFERENCE_PRIORITY = compute.REFERENCE_PRIORITY
 TRAIN_PRIORITY = compute.TRAIN_PRIORITY
 HANDOFF_PRIORITY = compute.HANDOFF_PRIORITY
@@ -266,6 +420,7 @@ held_range = TRAINING.held_range
 listed_batches = TRAINING.listed_batches
 segment_inputs = TRAINING.segment_inputs
 run_inputs = TRAINING.run_inputs
+await_inputs = TRAINING.await_inputs
 fetch_source = TRAINING.fetch_source
 finetune_inputs = TRAINING.finetune_inputs
 published_checkpoints = TRAINING.published_checkpoints
@@ -292,7 +447,15 @@ UNIT_THREADS = SCORING.unit_threads
 SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
 GERMANY_SHARDS = SCORING.germany_shard_count
+NOWCAST_SHARD_COUNT = SCORING.nowcast_shard_count
+german_nowcasts = SCORING.german_nowcasts
+# Written as the workflow is read, before the DAG lists the keys folder.
+NOWCAST_KEY = SCORING.nowcast_key_input()
 germany_shards = SCORING.germany_shards
+NOWCAST_WORKERS = SCORING.nowcast_workers
+NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
+nowcast_shard = SCORING.nowcast_shard
+nowcast_env = SCORING.nowcast_env
 # A unit run after its shards finds every date done: one process, small.
 JOIN_MEMORY = 2048
 EVALUATION_THREADS = SCORING.evaluation_threads
@@ -313,6 +476,7 @@ TRAINER_GPU_ENV = f"TRAINER_GPU_MB={TRAINER_GPU_MB} " if TRAINER_GPU_MB else ""
 # beside it in the trainer's environment.
 TRAINER_SPEED_ENV = machine.trainer_speed_env(LOCAL)
 GERMANY_UNIT = scoring.GERMANY_UNIT
+NOWCAST_SHARDS = scoring.NOWCAST_SHARDS
 EVALUATE = scoring.EVALUATE
 newest_first = compute.newest_first
 checkpoint_labels = SCORING.checkpoint_labels
@@ -330,6 +494,7 @@ run_scores_dir = SCORING.run_scores_dir
 run_prefixes = SCORING.run_prefixes
 run_units = SCORING.run_units
 references = SCORING.references
+run_references = SCORING.run_references
 report_names = SCORING.report_names
 run_scores = SCORING.run_scores
 finetune_scores = SCORING.finetune_scores
@@ -365,14 +530,14 @@ def run_validation_sims(run):
 
 # The jobs each validation forecast (a checkpoint's, zero-shot's) is
 # made in (`score.validation.shards`, VALIDATION_SHARDS), and a shard's
-# least memory: one runner process with Chronos-2 and every scored
+# least memory: one runner process with Chronos-3 and every scored
 # seed's counts, however few its outbreaks, as a validation forecasts
 # job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
 VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
-VALIDATION_GATHER_MEMORY = 1024
-# Zero-shot Chronos-2 on the validation simulations is the same for
+VALIDATION_GATHER_MEMORY = slurm_grows(1024)
+# Zero-shot Chronos-3 on the validation simulations is the same for
 # every run scored on them, so it is made once for them all, outside the
 # runs' folders, keyed by what it forecasts (`zero_shot_key`).
 ZERO_SHOT_DIR = f"{Path(RUNS_DIR).parent}/validation-synthetic"
@@ -382,13 +547,16 @@ ZERO_SHOT_MODEL = "foundation_zeroshot"
 
 def zero_shot_key(run, model=ZERO_SHOT_MODEL):
     """The key of a zero-shot model's forecasts of run `run`'s validation
-    simulations: its scored seeds, outbreaks, draws and model."""
+    simulations: its scored seeds, outbreaks, draws and model, and the
+    run's Chronos-3 size where it is not the default."""
     what = {
         "seeds": validation_scored_seeds(run),
         "outbreaks": VALIDATION["outbreaks"],
         "samples": VALIDATION["samples"],
         "model": model,
     }
+    if RUNS[run].size != runs.SIZE:
+        what["size"] = RUNS[run].size
     text = json.dumps(what, sort_keys=True).encode()
     return hashlib.sha256(text).hexdigest()[:12]
 
@@ -514,7 +682,45 @@ def hf_args():
 # The BDBV foundation-model check (report.smk's ft_check rules).
 FTC = config["ft_check"]
 FTC_SHARDS = FTC["shards"]
-"""The jobs a check model's forecasts are split over, by release."""
+"""The jobs a check model's forecasts are split over, by release, on
+CPUs; on a GPU of its own one (`ftc_shards`)."""
+
+
+def check_on_gpu(fmodel):
+    """Whether check model `fmodel` takes a GPU: Chronos-3 does, the
+    baselines run on CPUs."""
+    return CHECK_FORECAST.gpu and check_model(fmodel)[0].startswith("foundation")
+
+
+def ftc_shards(fmodel):
+    """The jobs check model `fmodel`'s forecasts are made in: one, whole,
+    on a GPU of its own (`compute.whole_units`), else `FTC_SHARDS`."""
+    return 1 if SCORING.whole(check_on_gpu(fmodel)) else FTC_SHARDS
+
+
+def check_size(fmodel):
+    """The size of a zero-shot check model on a GPU, whose forecasts join
+    its size's zero-shot job; None for a fine-tuned or CPU one."""
+    if fmodel.startswith("ft-") or not check_on_gpu(fmodel):
+        return None
+    return check_model(fmodel)[1]
+
+
+def check_group():
+    """ft_check_forecast_shard's group: a zero-shot model in its size's
+    zero-shot job, a fine-tuned one in its own, a baseline in none."""
+    got = zero_shot_group(lambda wc: check_size(wc.fmodel))
+    if not callable(got):
+        return got
+
+    def group(wc):
+        if not check_on_gpu(wc.fmodel):
+            return None
+        return got(wc) or compute.GPU_SCORE_GROUPS["check"].format(
+            fmodel=wc.fmodel, key=wc.key
+        )
+
+    return group
 
 
 def ft_check_checkpoint():
@@ -532,13 +738,54 @@ def ft_check_key():
     return scoring.ft_check_key()
 
 
+def sized_model(model, size):
+    """A check model's folder name at Chronos-3 size `size`: a Chronos-3
+    model's `<model>-<size>` at a size other than the default, which
+    forecasts at that size (`check_model`), else `model`."""
+    if size == runs.SIZE or not model.startswith("foundation"):
+        return model
+    return f"{model}-{size}"
+
+
+def check_model(fmodel):
+    """The model and Chronos-3 size of a check forecast folder's name
+    (`sized_model`); a fine-tuned checkpoint's (`ft-<ckpt>`) loads at the
+    size its settings record."""
+    if fmodel.startswith("ft-"):
+        return FTC["finetuned"], runs.SIZE
+    model, _, size = fmodel.rpartition("-")
+    if model and size in runs.SIZES:
+        return model, size
+    return fmodel, runs.SIZE
+
+
+def checkpoint_size(ckpt):
+    """The size of a run's saved checkpoint `slots-<hash>` (its run's),
+    the default for any other."""
+    import glob
+
+    key = ckpt.removeprefix("slots-")
+    for run in TRAINING.runs:
+        if TRAINING.runs[run].real:
+            continue
+        train = train_dir(run)
+        for settings in [
+            *glob.glob(f"{train}/n*/settings.json"),
+            *glob.glob(f"{train}/interim/*/settings.json"),
+        ]:
+            if json.loads(Path(settings).read_text()).get("hash") == key:
+                return RUNS[run].size
+    return runs.SIZE
+
+
 def ft_check_folders(ckpt):
-    """The forecast folders of the check's models and the checkpoint's,
-    each `<model>@<code key>`."""
+    """The forecast folders of the check's models, at the checkpoint's
+    size (`sized_model`), and the checkpoint's, each `<model>@<code key>`."""
     key = ft_check_key()
-    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in FTC["models"]] + [
-        f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"
-    ]
+    size = checkpoint_size(ckpt)
+    return [
+        f"{FTC_DIR}/forecasts/{sized_model(m, size)}@{key}" for m in FTC["models"]
+    ] + [f"{FTC_DIR}/forecasts/ft-{ckpt}@{key}"]
 
 
 # The Ebola hub rounds (rules/ebola.smk).
@@ -548,18 +795,65 @@ EBOLA_UNIT = EBOLA["unit"]
 EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
 """Below every German unit and the references."""
 EBOLA_MEMORY = 16384
-"""A Chronos-2 forecast of every release peaks near 16 GB on the CPU."""
-EBOLA_SHARDS = EBOLA["shards"]
+"""A Chronos-3 forecast of every release peaks near 16 GB on the CPU."""
+EBOLA_SHARDS = 1 if SCORING.whole(GERMANY_FORECAST.gpu) else EBOLA["shards"]
 """The jobs a forecast's releases are split over, then joined by the
 forecast itself."""
+
+# A scoring shard's runtime limit on Slurm (flowlib.compute.shard_runtime):
+# its own as a job of its own; where one GPU job runs a checkpoint's
+# shards in turn, the most a group holds (a checkpoint's validation loss,
+# 7-day check, validation forecasts, synthetic validation, German and
+# Ebola shards, or a BDBV check model's) share the GPU limit. Spread
+# into a rule's resources; none off Slurm.
+SHARD_LIMIT = (
+    {
+        "runtime": compute.shard_runtime(
+            LOCAL,
+            max(
+                EVAL_SHARDS + 2 + VALIDATION_SHARDS + GERMANY_SHARDS + EBOLA_SHARDS,
+                FTC_SHARDS,
+                compute.ZERO_SHOT_UNITS,
+            ),
+        )
+    }
+    if compute.slurm_scoring(LOCAL)
+    else {}
+)
 FORECAST_JOIN_MEMORY = 4096
 """A forecast run after its shards only reads their releases."""
 
 
-def ebola_reference_folders():
-    """The reference models' BDBV check forecast folders."""
+def ebola_reference_folders(size=runs.SIZE):
+    """The reference models' BDBV check forecast folders at Chronos-3
+    size `size` (`sized_model`)."""
     key = ft_check_key()
-    return [f"{FTC_DIR}/forecasts/{m}@{key}" for m in EBOLA["models"]]
+    return [
+        f"{FTC_DIR}/forecasts/{sized_model(m, size)}@{key}" for m in EBOLA["models"]
+    ]
+
+
+def ebola_reference_size(ref):
+    """The size of an Ebola reference label, `reference` or
+    `reference-<size>` (`scoring.sized`)."""
+    size = ref.removeprefix("reference-")
+    return size if size != ref else runs.SIZE
+
+
+def ebola_references():
+    """The Ebola reference labels: at the default size and at each size a
+    trained run on simulations fine-tunes."""
+    sizes = [runs.SIZE] + [
+        RUNS[r].size for r in TRAINING.trained_runs() if not RUNS[r].real
+    ]
+    return list(dict.fromkeys(scoring.sized("reference", s) for s in sizes))
+
+
+def ebola_references_in_turn():
+    """The Ebola reference labels whose size's turn has come
+    (`Training.held_sizes`)."""
+    held = TRAINING.held_sizes()
+    return [r for r in ebola_references() if ebola_reference_size(r) not in held]
 
 
 def ebola_model(segment):
@@ -571,12 +865,15 @@ def ebola_model(segment):
 
 def ebola_dev_outputs(wc=None):
     """Every Ebola unit and skill table `finetune` asks for: the
-    reference's and each checkpoint's in reach of each trained run."""
-    out = [
-        f"{CACHE}/{EBOLA_UNIT}/reference.done",
-        f"{CACHE}/ebola-skill/reference.csv",
-    ]
-    for run in TRAINING.trained_runs():
+    references' and each checkpoint's in reach of each trained run, in
+    their turns (`Training.turn_runs`, `ebola_references_in_turn`)."""
+    out = []
+    for ref in ebola_references_in_turn():
+        out += [
+            f"{CACHE}/{EBOLA_UNIT}/{ref}.done",
+            f"{CACHE}/ebola-skill/{ref}.csv",
+        ]
+    for run in TRAINING.turn_runs():
         if TRAINING.runs[run].real:
             continue
         scores = run_scores_dir(run)
@@ -621,7 +918,9 @@ def trainer_parts(wc=None):
         return []
     out = []
     for run in TRAINING.trained_runs():
-        if RUNS[run].real:
+        # A run's parts wait their turn: the run before it trained to
+        # its end (`Training.turn_come`).
+        if RUNS[run].real or not TRAINING.turn_come(run):
             continue
         saved = [TRAINING.saved(run, n) for n in TRAINING.trainable(run)]
         part = trainrun.next_part(train_dir(run), saved)
@@ -657,3 +956,13 @@ def train_run_part(input, output, params, wildcards, resources, log):
     trainrun.record(output[0], int(wildcards.part), trained, stopped)
     with open(log[0], "a") as f:
         f.write(f"trained {trained}; stopped: {stopped}\n")
+
+
+def auto_release_input(wc):
+    """Return the staged record of the checkpoint the run reports.
+
+    Read once rule select_checkpoint (a checkpoint) has chosen it.
+    """
+    checkpoints.select_checkpoint.get(run=wc.run)
+    n = TRAINING.selected(wc.run)
+    return f"{train_dir(wc.run)}/n{n}/published.json"

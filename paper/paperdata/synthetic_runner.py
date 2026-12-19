@@ -113,10 +113,10 @@ MODELS: Final = (
     "foundation_zeroshot_baselinenowcast",
     "foundation_baselinenowcast",
 )
-"""The baseline, the random walk, zero-shot Chronos-2 on complete data and
+"""The baseline, the random walk, zero-shot Chronos-3 on complete data and
 on the ragged releases, the fine-tuned ragged model, and the
-baselinenowcast sensitivity: zero-shot and fine-tuned Chronos-2 on the
-baseline's point nowcast. The same Chronos-2 models as the German and
+baselinenowcast sensitivity: zero-shot and fine-tuned Chronos-3 on the
+baseline's point nowcast. The same Chronos-3 models as the German and
 Ebola studies."""
 
 MIN_RELEASES: Final = 6
@@ -159,10 +159,6 @@ class Aggregation:
     days : int
         Days each target sums: 7 for weekly totals and 7-day sums, 3 for
         3-day ones, 1 for daily counts.
-    row : str or None
-        The aggregate row each place has in the foundation models' daily
-        blocks (`nowcastfoundation.forecaster.PERIODS`), their default if
-        None.
     """
 
     releases: str
@@ -170,7 +166,6 @@ class Aggregation:
     ends: str
     quantiles: bool = False
     days: int = 7
-    row: str | None = None
 
 
 AGGREGATIONS: Final[dict[str, Aggregation]] = {
@@ -180,19 +175,16 @@ AGGREGATIONS: Final[dict[str, Aggregation]] = {
     "7day": Aggregation("daily", "daily", "daily"),
     "daily": Aggregation("daily", "daily", "daily", quantiles=True, days=1),
     "3day_steps": Aggregation("daily", "3day", "3day", days=3),
-    "3day_totals": Aggregation("daily", "daily", "3day", days=3, row="3day"),
-    "3day_rolling": Aggregation(
-        "daily", "daily", "daily", days=3, row="rolling3"
-    ),
+    "3day_totals": Aggregation("daily", "daily", "3day", days=3),
+    "3day_rolling": Aggregation("daily", "daily", "daily", days=3),
 }
 """The aggregations the deployed forecaster takes, by the `target` their
 rows carry: weekly totals from daily counts released weekly (the Ebola
 hub's data, the default), from weekly counts released weekly and from
 daily counts released daily; from daily releases, 7-day rolling sums
 ending each day and daily counts (the German hub's targets); and from
-daily releases, 3-day totals from 3-day steps and from daily counts with
-3-day totals, and 3-day rolling sums ending each day (the training's
-3-day blocks)."""
+daily releases, 3-day totals from 3-day steps and from daily counts, and
+3-day rolling sums ending each day (the training's 3-day blocks)."""
 
 DEFAULT_AGGREGATION: Final = "weekly"
 """The aggregation every outbreak is scored on."""
@@ -780,17 +772,19 @@ def aggregation_model(model: ForecastModel, aggregation: str) -> ForecastModel:
     """Return the model as it takes an aggregation's data.
 
     With weekly counts or 3-day steps, a foundation model takes them as
-    its source (`weekly` or `3day`), and its daily blocks have the
-    aggregation's aggregate row (`Aggregation.row`); the walks keep the
-    daily releases as their snapshots, which they need. The random walk
-    nowcast sums the aggregation's days (`sum_days`).
+    its source (`weekly` or `3day`); the walks keep the daily releases as
+    their snapshots, which they need. With daily counts, its aggregation
+    head totals windows of the aggregation's days ending on each target
+    (`window_days`); daily counts are its own daily quantiles. The random
+    walk nowcast sums the aggregation's days (`sum_days`).
     """
     agg = AGGREGATIONS[aggregation]
     if isinstance(model, FoundationModel):
-        source = model.source if agg.data == "daily" else agg.data
-        return dataclasses.replace(
-            model, source=source, aggregate=agg.row or model.aggregate
-        )
+        if agg.data != "daily":
+            return dataclasses.replace(model, source=agg.data)
+        if agg.quantiles or agg.days == model.window_days:
+            return model
+        return dataclasses.replace(model, window_days=agg.days)
     if isinstance(model, RandomWalkNowcast) and agg.days > 1:
         return dataclasses.replace(model, sum_days=agg.days)
     return model

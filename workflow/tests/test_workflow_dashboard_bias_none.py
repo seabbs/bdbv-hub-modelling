@@ -20,7 +20,7 @@ from test_workflow_dashboard_bias import NAMES, _safetensors
 
 PAGE = Path(__file__).parents[2] / "workflow" / "flowlib" / "dashboard"
 PAGE = PAGE / "page"
-BIAS = {"series_bias": {"relations": ["same", "up", "down"]}}
+BIAS = {"series_bias": {"relations": ["delays", "up", "down"]}}
 
 
 def _run(folder, settings, history=True):
@@ -28,19 +28,19 @@ def _run(folder, settings, history=True):
     d = folder / "train" / "n100"
     _safetensors(
         d / "finetuned-ckpt" / "adapter_model.safetensors",
-        {NAMES["same"]: [[1.0, 1.0], [1.0, 1.0]]},
+        {NAMES["delays"]: [[1.0, 1.0], [1.0, 1.0]]},
     )
     (d / "settings.json").write_text(
         json.dumps({"steps": 100, "n_outbreaks": 100, **settings})
     )
     _safetensors(
         folder / "train" / "state" / "adapter_model.safetensors",
-        {NAMES["same"]: [[2.0, 2.0], [2.0, 2.0]]},
+        {NAMES["delays"]: [[2.0, 2.0], [2.0, 2.0]]},
     )
     if history:
         (folder / "train" / "history.json").write_text(
             json.dumps(
-                [{"step": 50, "bias": {"same": {"values": [[0.5, 0.5]]}}}]
+                [{"step": 50, "bias": {"delays": {"values": [[0.5, 0.5]]}}}]
             )
         )
 
@@ -145,7 +145,7 @@ def test_a_hidden_learning_rate_leaves_its_cell_empty():
     script = (
         "const {biasLayout}=require(process.argv[1]);"
         "console.log(JSON.stringify(biasLayout(["
-        "{key:'same'},{key:'up'}],false)))"
+        "{key:'delays'},{key:'up'}],false)))"
     )
     out = subprocess.run(
         ["node", "-e", script, str(PAGE / "bias.js")],
@@ -156,10 +156,10 @@ def test_a_hidden_learning_rate_leaves_its_cell_empty():
     got = json.loads(out.stdout)
     assert got["cols"] == 3
     assert got["panels"] == [
-        ["line", "same"],
+        ["line", "delays"],
         ["line", "up"],
         ["gap", None],
-        ["heat", "same"],
+        ["heat", "delays"],
         ["heat", "up"],
         ["layers", None],
     ]

@@ -46,7 +46,7 @@ def _read(path: Path) -> Any:
 
 
 def start_loss(train: Path | str) -> float | None:
-    """Return base Chronos-2's validation loss, step 0's or a checkpoint's."""
+    """Return base Chronos-3's validation loss, step 0's or a checkpoint's."""
     train = Path(train)
     got = _read(train / "evals" / "step-0000000.json")
     if isinstance(got, dict) and "held_out_loss" in got:

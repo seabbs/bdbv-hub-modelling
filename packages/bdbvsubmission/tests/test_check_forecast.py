@@ -193,7 +193,7 @@ def test_national_unassigned_component_adds_up(tmp_path: Path) -> None:
 
 
 def test_a_models_own_national_skips_the_sum(tmp_path: Path) -> None:
-    # A model that forecasts the country itself (Chronos-2) writes its own
+    # A model that forecasts the country itself (Chronos-3) writes its own
     # national rows; the hub does not require them to sum (hub-spec.md).
     path = sub(tmp_path, mutate=_bump_national(weeks()[0], 7, 5.0))
     side = _sidecar(national_source="own")

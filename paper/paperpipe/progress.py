@@ -8,17 +8,15 @@ horizon_table, `flowlib.progress`), so no run waits on another:
   source at each evaluated step and by level at the start and at each
   checkpoint, with the checkpoints marked and the reported one (the
   lowest validation loss, `nowcastfoundation.selection`) solid;
-- the rolling-sum check by checkpoint, a panel each for the 7-day and
-  the 3-day sums: the rolling row's median over
-  the rolling sums of the daily medians, the share of those sums in
-  the row's 90% interval, and the roughness of its median over the
-  truth's;
+- the 7-day check by checkpoint: the 7-day row's median over the 7-day
+  sums of the daily medians, the share of those sums in the row's 90%
+  interval, and the roughness of its median over the truth's;
 - the BDBV check by checkpoint, relative CRPS against
   `randomwalknowcast`, in a paper run only, as the Ebola study is held
   out of development runs;
 - German relative WIS by checkpoint and level, on every horizon, the
   nowcasts and the forecasts, as `paperpipe.evidence.checkpoint_figure`
-  draws them, with zero-shot Chronos-2 on the reporting-triangle layout
+  draws them, with zero-shot Chronos-3 on the reporting-triangle layout
   and on complete data as reference lines;
 - with validation scores, each checkpoint's WIS on the run's validation
   simulations relative to zero-shot, by part of the horizons and level
@@ -54,15 +52,12 @@ HORIZON_TITLES: Final = {
 SMOOTH: Final = 50
 """Training loss is shown as a rolling mean over this many logged steps."""
 
-ROLLING_WINDOWS: Final = (7, 3)
-"""The rolling-sum check's windows, in days, a panel each."""
-
-ROLLING_CHECK: Final = {
-    "ratio": ("Rolling / summed daily medians", 1.0),
-    "inside90": ("Summed daily in rolling 90% interval", 0.9),
+SEVEN_DAY: Final = {
+    "ratio": ("7-day / summed daily medians", 1.0),
+    "inside90": ("Summed daily in 7-day 90% interval", 0.9),
     "rough_ratio": ("Roughness / truth's", 1.0),
 }
-"""The rolling-sum check's measures, with each one's target value."""
+"""The 7-day check's measures, with each one's target value."""
 
 BDBV_TUNED: Final = "foundation"
 """The BDBV check's fine-tuned model; the others are references."""
@@ -152,15 +147,13 @@ def _loss_panel(ax: Axes, loss: pd.DataFrame, reported: int | None) -> None:
     ax.legend(frameon=False, fontsize=6, ncol=2)
 
 
-def _rolling_panel(ax: Axes, rows: pd.DataFrame, window: int) -> None:
-    ax.set_title(f"{window}-day sum check", fontsize=9)
-    # A table from before the windows were split pools them, so is not drawn.
-    rows = rows.loc[rows["window"] == window] if "window" in rows else rows[:0]
+def _seven_day_panel(ax: Axes, rows: pd.DataFrame) -> None:
+    ax.set_title("7-day check", fontsize=9)
     if rows.empty:
         _waiting(ax, "No checkpoint checked yet")
         return
     rows = rows.sort_values("outbreaks")
-    for i, (name, (label, target)) in enumerate(ROLLING_CHECK.items()):
+    for i, (name, (label, target)) in enumerate(SEVEN_DAY.items()):
         ax.plot(
             rows["outbreaks"],
             rows[name],
@@ -264,7 +257,7 @@ def _by_share(horizons: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
 def progress_figure(
     loss: pd.DataFrame,
     horizons: pd.DataFrame,
-    rolling: pd.DataFrame,
+    seven_day: pd.DataFrame,
     bdbv: pd.DataFrame | None = None,
     run: str = "",
     reported: int | None = None,
@@ -281,8 +274,8 @@ def progress_figure(
         `nowcastgermany.checkpoint.horizon_table`: the run's checkpoints
         and zero-shot by `horizons`, level and model, with `outbreaks`,
         `n` and `rel_wis`.
-    rolling : pandas.DataFrame
-        `flowlib.progress.rolling_rows`, by `outbreaks` and `window`.
+    seven_day : pandas.DataFrame
+        `flowlib.progress.seven_day_rows`, by `outbreaks`.
     bdbv : pandas.DataFrame, optional
         `flowlib.progress.bdbv_rows`; None while the Ebola study is held
         out.
@@ -318,18 +311,10 @@ def progress_figure(
     if extra:
         assert validation is not None
         _validation_row(rows[-1].subplots(1, 3), validation)
-    top = rows[0].subplots(1, 4, width_ratios=[1.6, 1, 1, 1])
+    top = rows[0].subplots(1, 3, width_ratios=[1.6, 1, 1])
     _loss_panel(top[0], loss, reported)
-    for ax, window in zip(top[1:3], ROLLING_WINDOWS, strict=True):
-        _rolling_panel(ax, rolling, window)
-    if top[1].lines and top[2].lines:
-        # The same measures on the same scale: one axis label and legend.
-        top[2].sharey(top[1])
-        top[1].autoscale(axis="y")
-        top[2].autoscale(axis="y")
-        top[2].set_ylabel("")
-        top[2].get_legend().remove()
-    _bdbv_panel(top[3], bdbv)
+    _seven_day_panel(top[1], seven_day)
+    _bdbv_panel(top[2], bdbv)
     if not parts:
         ax = rows[1].subplots()
         _waiting(ax, "No German checkpoint scores yet")

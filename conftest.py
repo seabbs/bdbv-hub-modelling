@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
@@ -14,7 +15,7 @@ from nowcastbdbv.data.tidy import load_daily, load_delays, load_target
 from nowcasteval.backtest import BacktestConfig
 from nowcastutils.base import ForecastTask
 
-# Chronos-2 never detects a device (`chronos2.torch_device`): the tests
+# Chronos-3 never detects a device (`runtime.torch_device`): the tests
 # run on the CPU unless the environment names one, as CI does.
 os.environ.setdefault("DEVICE", "cpu")
 
@@ -41,6 +42,12 @@ tidy._DEFAULT_DATA_DIR = DATA
 
 FAKE_CHECKPOINT = "fakefake0001"
 """Settings hash of the fake latest fine-tuned checkpoint release."""
+
+CHRONOS3_ADAPTER_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A fake adapter's adapter_config.json: a Chronos-3 adapter's base model
+(`nowcastfoundation.backends.chronos3.check_adapter_base`)."""
 
 
 def _write_checkpoint_release(
@@ -119,7 +126,8 @@ def _fake_checkpoint_releases(
     if not root.exists():
         _write_checkpoint_release(
             root, FAKE_CHECKPOINT, {"adapter_model.safetensors": b"w",
-                                    "adapter_config.json": b"{}"},
+                                    "adapter_config.json":
+                                    CHRONOS3_ADAPTER_CONFIG},
             FAKE_CHECKPOINT,
         )  # fmt: skip
         for name in ("adapter_model.safetensors", "adapter_config.json"):
@@ -279,6 +287,53 @@ def _one_province_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
     Tests that check the worker processes set the variable themselves.
     """
     monkeypatch.setenv("BDBV_PROVINCE_WORKERS", "1")
+
+
+class _HeadPipeline:
+    """A stand-in for the model the aggregation head's totals come from."""
+
+    quantiles = (0.1, 0.5, 0.9)
+
+
+def stub_head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Put every aggregation head window's total at zero; record each call.
+
+    For tests whose sampler stands in for Chronos-3: the weekly totals
+    past the context then need neither torch nor a checkpoint.
+    """
+    from nowcastfoundation import forecaster
+    from nowcastfoundation.backends import chronos3
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):  # type: ignore[no-untyped-def]
+        seen.append((groups, horizon, np.asarray(windows)))
+        return [
+            np.zeros(
+                (np.atleast_2d(g["target"]).shape[0], len(windows), len(levels))
+            )
+            for g in groups
+        ]
+
+    monkeypatch.setattr(chronos3, "window_quantiles", totals)
+    monkeypatch.setattr(forecaster, "_chronos", lambda *_: _HeadPipeline())
+    return seen
+
+
+@pytest.fixture
+def zero_head(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Put the aggregation head at zero for one test (`stub_head`)."""
+    return stub_head(monkeypatch)
+
+
+@pytest.fixture(scope="module")
+def module_zero_head() -> Iterator[list]:
+    """Put the aggregation head at zero for a module (`stub_head`)."""
+    patch = pytest.MonkeyPatch()
+    try:
+        yield stub_head(patch)
+    finally:
+        patch.undo()
 
 
 @pytest.fixture(scope="session")

@@ -242,9 +242,9 @@ def test_the_machine_may_point_the_dashboard_at_another_root(tmp_path):
 
 RUN_NAMES = {
     "nobiases": {"variant": "no attention biases"},
-    "withinplace": {"variant": "within place only"},
-    "parentchild": {"variant": "parent and child only"},
-    "nodelays": {"paper_model": "foundation_complete"},
+    "tiny": {"variant": "tiny"},
+    "mini": {"variant": "mini"},
+    "realdata": {"paper_model": "foundation_real"},
 }
 
 
@@ -291,11 +291,11 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
 
     got = context.named_runs(
         [
-            runs.make_run(k, None, live=k == "withinplace")
+            runs.make_run(k, None, live=k == "tiny")
             for k in (
-                "withinplace",
-                "parentchild",
-                "nodelays",
+                "tiny",
+                "mini",
+                "realdata",
                 "nobiases",
                 "finetuned",
             )
@@ -306,11 +306,9 @@ def test_comparison_runs_are_named_from_the_dashboard_config():
     assert {r.key: r.label for r in got} == {
         "finetuned": "Fine-tuned (reporting triangle)",
         "nobiases": "Fine-tuned (reporting triangle), no attention biases",
-        "nodelays": "Fine-tuned (complete data)",
-        "withinplace": "Fine-tuned (reporting triangle), within place only",
-        "parentchild": (
-            "Fine-tuned (reporting triangle), parent and child only"
-        ),
+        "realdata": "Fine-tuned on real data (reporting triangle)",
+        "tiny": "Fine-tuned (reporting triangle), tiny",
+        "mini": "Fine-tuned (reporting triangle), mini",
     }
 
 

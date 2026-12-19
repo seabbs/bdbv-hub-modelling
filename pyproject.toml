@@ -69,11 +69,11 @@ dev = [
   "ruff>=0.6",
   "types-PyYAML",
 ]
-# Chronos-2 for the foundation models (`nowcastfoundation.forecaster`).
+# Chronos-3 for the foundation models (`nowcastfoundation.forecaster`).
 # Brings torch, built for CUDA 12.6 on Linux. A group, not an extra, so the
 # fit store's dependency hash of the other models does not change.
 chronos = [
-    "chronos-forecasting==2.3.2",
+    "chronos-forecasting==3.0.0",
     "peft>=0.17",
     "torch>=2.7",
 ]
@@ -169,7 +169,6 @@ convention = "numpy"
 # Test functions are named for what they check; docstrings would repeat it.
 "tests/**" = ["D", "PD101"]
 "workflow/tests/**" = ["D", "PD101"]
-"experiments/*/tests/**" = ["D", "PD101"]
 "packages/*/tests/**" = ["D", "PD101"]
 # Ported from the hub validation bundle, whose checks are named after
 # hubValidations' and are documented in docs/submission/hub-spec.md.
@@ -200,7 +199,6 @@ testpaths = [
   "packages/nowcastbdbv/tests",
   "packages/bdbvhub/tests",
   "workflow/tests",
-  "experiments/ebola-ablation/tests",
   "tests",
 ]
 pythonpath = ["tests"]
@@ -218,7 +216,7 @@ filterwarnings = [
 ]
 markers = [
   "network: tests that download from GitHub (deselect with '-m \"not network\"')",
-  "slow: model fits, Chronos-2 inference, backtests and other long tests; CI runs them nightly, on dispatch and on PRs labelled full-tests",
+  "slow: model fits, Chronos-3 inference, backtests and other long tests; CI runs them nightly, on dispatch and on PRs labelled full-tests",
 ]
 
 [tool.coverage.run]

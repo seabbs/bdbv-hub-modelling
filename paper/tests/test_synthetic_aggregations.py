@@ -236,7 +236,7 @@ def test_observations_give_three_day_sums_as_reported():
     )
     assert set(obs["target"]) == set(THREE_DAY)
     end = str(counts["report_date"].max())
-    truth = synthetic.truth_table(counts, "3day_rolling")
+    truth = synthetic.truth_table(counts, "3day_steps")
     label = synthetic.series_label("9-0001", "P01")
     want = truth.loc[truth["location"] == "P01"].set_index("target_end_date")
     for target in THREE_DAY:
@@ -252,19 +252,19 @@ def test_observations_give_three_day_sums_as_reported():
         )
 
 
-def test_each_three_day_aggregation_gives_the_forecaster_its_layout():
+def test_each_three_day_aggregation_gives_the_forecaster_its_windows():
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
 
     chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
     steps = synthetic.aggregation_model(chronos, "3day_steps")
-    assert (steps.source, steps.period) == ("3day", None)
-    totals = synthetic.aggregation_model(chronos, "3day_totals")
-    assert totals.source == FROM_DATA
-    assert totals.aggregate == "3day"
-    rolling = synthetic.aggregation_model(chronos, "3day_rolling")
-    assert rolling.aggregate == "rolling3"
-    # The other aggregations keep the 7-day rows.
-    assert synthetic.aggregation_model(chronos, "7day").aggregate is None
+    assert (steps.source, steps.window_days) == ("3day", 7)
+    # Daily counts: the head totals 3-day windows of the daily steps.
+    for aggregation in ("3day_totals", "3day_rolling"):
+        model = synthetic.aggregation_model(chronos, aggregation)
+        assert (model.source, model.window_days) == (FROM_DATA, 3)
+    # The other daily aggregations keep the model as it is.
+    for aggregation in ("weekly_daily_releases", "7day", "daily"):
+        assert synthetic.aggregation_model(chronos, aggregation) is chronos
 
 
 def test_each_three_day_aggregation_gives_the_walk_three_day_sums():
@@ -292,8 +292,33 @@ class _Steps:
         return out
 
 
+@pytest.fixture
+def head(monkeypatch):
+    """The head's window totals: each window's days at the last step."""
+    from nowcastfoundation import forecaster
+
+    seen: list = []
+
+    def totals(_pipeline, groups, horizon, windows, levels):
+        masks = np.asarray(windows, dtype=bool)
+        seen.append((horizon, masks))
+        out = []
+        for g in groups:
+            last = np.nan_to_num(np.atleast_2d(g["target"])[:, -1])
+            total = last[:, None] * masks.sum(axis=1)[None, :]
+            out.append(np.repeat(total[:, :, None], len(levels), axis=2))
+        return out
+
+    class _Head:
+        quantiles = (0.1, 0.5, 0.9)
+
+    monkeypatch.setattr(forecaster.backend3, "window_quantiles", totals)
+    monkeypatch.setattr(forecaster, "_chronos", lambda *_: _Head())
+    return seen
+
+
 @pytest.mark.parametrize("aggregation", THREE_DAY)
-def test_the_forecaster_forecasts_every_three_day_target(aggregation):
+def test_the_forecaster_forecasts_every_three_day_target(aggregation, head):
     from nowcastfoundation.forecaster import FROM_DATA, FoundationModel
 
     counts = _counts(("P01", "P02"))
@@ -311,6 +336,31 @@ def test_the_forecaster_forecasts_every_three_day_target(aggregation):
     # A 3-day count of 6 onsets a day is near 18, well short of a week's.
     place = out.loc[out["location"] == synthetic.series_label("9-0001", "P01")]
     assert place["value"].median() == pytest.approx(18, rel=0.5)
+    if aggregation == "3day_steps":
+        # 3-day steps are the source's own: no head windows.
+        assert head == []
+        return
+    # Daily counts: every target past the context is a head window of
+    # its days past the context, at most 3 of them in a row.
+    assert head
+    for horizon, masks in head:
+        assert masks.shape[1] == horizon
+        assert (masks.sum(axis=1) >= 1).all()
+        assert (masks.sum(axis=1) <= 3).all()
+        for row in masks:
+            days = np.flatnonzero(row)
+            assert (np.diff(days) == 1).all()
+            # A window wholly past the context has all 3 days.
+            if days[0] > 0:
+                assert len(days) == 3
+        if aggregation == "3day_totals":
+            # Non-overlapping windows.
+            assert masks.sum(axis=0).max() == 1
+        else:
+            # A window ending on each day past the context.
+            assert len(masks) == horizon
+            ends = [np.flatnonzero(row)[-1] for row in masks]
+            assert ends == list(range(horizon))
 
 
 def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
@@ -322,8 +372,9 @@ def test_the_walks_three_day_sums_are_sums_of_its_daily_draws():
     days = counts["reference_date"].unique()
     scale = dict(zip(days, rng.integers(1, 6, len(days)), strict=True))
     counts["count"] = counts["count"] * counts["reference_date"].map(scale)
+    # Targets ending every day, so each 3-day sum has its days' draws.
     task = synthetic.outbreak_tasks(
-        counts, "9-0001", 1, 20, aggregation="3day_rolling"
+        counts, "9-0001", 1, 20, aggregation="daily"
     )[0]
     three = RandomWalkNowcast(sum_days=3).forecast(task)
     one = RandomWalkNowcast(sum_days=1).forecast(task)
@@ -355,14 +406,13 @@ def test_the_copula_fit_has_earlier_three_day_blocks(aggregation):
         model.forecast(task)
     # The task's block, then the blocks at earlier releases.
     assert len(collected) > 1
-    # A count row per place, and a 3-day row each with daily counts.
-    per = 1 if aggregation == "3day_steps" else 2
+    # A count row per place.
     for g, _ in collected:
-        assert g["target"].shape[0] == per * len(g["places"])
+        assert g["target"].shape[0] == len(g["places"])
 
 
 class _Pipeline:
-    """Chronos-2's quantiles from each group's own values; counts rows."""
+    """Chronos-3's quantiles from each group's own values; counts rows."""
 
     quantiles = (0.1, 0.25, 0.5, 0.75, 0.9)
 
@@ -393,6 +443,20 @@ class _Pipeline:
         return out, None
 
 
+def _window_quantiles(pipeline, groups, horizon, windows, levels):
+    """The aggregation head's window totals: each step's median, summed."""
+    del pipeline, horizon
+    masks = np.asarray(windows, dtype=float)
+    z = np.asarray(levels) - 0.5
+    out = []
+    for g in groups:
+        target = np.atleast_2d(g["target"])
+        own = np.nan_to_num(target[:, -7:]).mean(axis=1) + 1.0
+        total = own[:, None] * masks.sum(axis=1)[None, :]
+        out.append(total[:, :, None] * (1 + z)[None, None])
+    return out
+
+
 def test_the_kept_quantiles_give_one_outbreak_s_forecasts_and_couplings(
     monkeypatch, tmp_path
 ):
@@ -411,6 +475,9 @@ def test_the_kept_quantiles_give_one_outbreak_s_forecasts_and_couplings(
 
     def run(pipe):
         monkeypatch.setattr(forecaster, "_chronos", lambda *_: pipe)
+        monkeypatch.setattr(
+            forecaster.backend3, "window_quantiles", _window_quantiles
+        )
         chronos = FoundationModel("foundation_zeroshot", FROM_DATA, "ragged")
         model = synthetic.aggregation_model(chronos, aggregation)
         fits = []

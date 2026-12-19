@@ -1,0 +1,22 @@
+# A variant of workflow/config.yaml (flowlib.variants): the end-to-end
+# smoke run of the launch path, HPC test 3: two checkpoints of the mini
+# run on the first 20 simulations, a few steps each, and every
+# checkpoint scored as the full run scores it, on fewer shards.
+# `VARIANT=smoke RUNS=mini-finetuned`, under a ROOT of its own.
+finetune:
+  prefixes: [10, 20]
+  outbreaks: 20
+  holdout: 5
+  cuts: 4
+  chunk: 10
+  eval_every: 10
+  by_source_every: 10
+  check_at: 10
+  note: smoke run, 20 simulations, 4 cuts
+score:
+  germany_shards: 2
+  eval_shards: 2
+  validation:
+    outbreaks: 5
+    samples: 20
+    shards: 1

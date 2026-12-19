@@ -73,7 +73,7 @@ def test_no_rule_picks_a_device_itself():
 
 
 def test_cuda_lets_jax_fall_back_to_the_cpu():
-    # Chronos-2 (torch) uses CUDA; JAX picks CUDA where jaxlib has it and
+    # Chronos-3 (torch) uses CUDA; JAX picks CUDA where jaxlib has it and
     # the CPU where it has not (archie's jaxlib): `cuda,cpu` fails there.
     fc = forecast.Forecast("cuda", 2)
     assert fc.variables()["DEVICE"] == "cuda"
@@ -118,9 +118,10 @@ def test_german_units_run_on_their_own_device():
         assert "env=germany_env" in text, name
         assert "CHECKPOINT_FORECAST" not in text, name
     # The BDBV check stays on the forecasting device, its blocks too large
-    # for an 8 GB GPU (`check_forecast`), but on Slurm's A40s.
+    # for an 8 GB GPU (`check_forecast`), but on Slurm's A40s; its
+    # baselines on CPUs (`check_on_gpu`).
     text = _rule_text("ft_check_forecast_shard")
-    assert "gpu=CHECK_FORECAST.gpu" in text
+    assert "gpu=lambda wc: int(check_on_gpu(wc.fmodel))" in text
     assert "env=check_env" in text
 
 
@@ -168,6 +169,13 @@ VALIDATION_GATHER_RULES = ("validation_synthetic", "validation_synthetic_base")
 """Each one's shards joined, in the whole run's order."""
 
 
+ZERO_SHOT_RULES = (
+    "validation_synthetic_base_shard",
+    "validation_synthetic_base",
+)
+"""Zero-shot's validation forecasts: a reference, at its priority."""
+
+
 def test_the_validation_forecasts_run_in_shards_then_a_gather():
     for name in VALIDATION_SHARD_RULES:
         text = _rule_text(name)
@@ -179,7 +187,12 @@ def test_the_validation_forecasts_run_in_shards_then_a_gather():
         text = _rule_text(name)
         assert "scripts/gather_synthetic.py" in text, name
         assert "{output} {input.shards}" in text, name
-        assert "priority: evaluation_priority" in text, name
+        priority = (
+            "REFERENCE_PRIORITY"
+            if name in ZERO_SHOT_RULES
+            else "evaluation_priority"
+        )
+        assert f"priority: {priority}" in text, name
         assert "threads: 1" in text, name
         assert "gpu=" not in text, name
         assert "--group chronos" not in text, name
@@ -190,7 +203,12 @@ def test_evaluation_never_pauses_training():
         text = _rule_text(name)
         assert "gpu=CHECKPOINT_FORECAST.gpu" in text, name
         assert "env=checkpoint_env" in text, name
-        assert "priority: evaluation_priority" in text, name
+        priority = (
+            "REFERENCE_PRIORITY"
+            if name in ZERO_SHOT_RULES
+            else "evaluation_priority"
+        )
+        assert f"priority: {priority}" in text, name
         assert "threads: EVALUATION_THREADS" in text, name
         assert "BOUNDARY" not in text, name
 

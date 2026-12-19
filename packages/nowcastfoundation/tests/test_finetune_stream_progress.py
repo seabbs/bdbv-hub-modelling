@@ -3,7 +3,7 @@
 import pytest
 
 pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import toy_block
 

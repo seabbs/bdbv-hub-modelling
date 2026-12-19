@@ -1,7 +1,7 @@
 """The baselinenowcast models' nowcast is made once per task and stream.
 
 Its nowcast to the cut-off (`baselinenowcast_draws`, `seven_day_nowcast`)
-does not depend on Chronos-2's weights, so the prefetch and the forecasts
+does not depend on Chronos-3's weights, so the prefetch and the forecasts
 of a task share one, and an on-disk cache shares it across processes and
 checkpoints. Either way the rows are those made with none.
 """
@@ -39,7 +39,7 @@ N_SAMPLES = 30
 
 
 class _Pipeline:
-    """Quantiles set by each group's own values, as Chronos-2's stand-in."""
+    """Quantiles set by each group's own values, as Chronos-3's stand-in."""
 
     def predict_quantiles(
         self, inputs, prediction_length, quantile_levels, **_kw
@@ -63,7 +63,7 @@ def triangle() -> pd.DataFrame:
 
 @pytest.fixture
 def counted(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """Count each nowcast made, with a stand-in Chronos-2 and no cache."""
+    """Count each nowcast made, with a stand-in Chronos-3 and no cache."""
     monkeypatch.setattr(foundation, "_chronos", lambda *_: _Pipeline())
     monkeypatch.delenv(foundation.BASELINENOWCAST_CACHE_ENV, raising=False)
     foundation.clear_nowcasts()

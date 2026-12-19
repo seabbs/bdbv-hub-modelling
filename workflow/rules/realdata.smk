@@ -1,13 +1,13 @@
 # Fine-tuning on real data alone (`foundation_real`).
 #
 # A run with `data: real` (workflow/config.yaml `runs.realdata`) trains
-# Chronos-2 from base on the German development half, the public BDBV
+# Chronos-3 from base on the German development half, the public BDBV
 # releases and the Sierra Leone Ebola line list, with the main run's
 # recipe. Its blocks are the studies'
 # forecast tasks laid out as the fine-tuned model forecasts them
 # (nowcastfoundation.finetune.realtasks): the reporting triangle with its
-# lag series at the data rule's lag count, every level in its blocks with
-# their 7-day rows. It trains with the attention biases, in passes. Its
+# lag series at the data rule's lag count, every level in its blocks. It
+# trains with the series bias, in passes. Its
 # blocks are cut once (`realdata_blocks_germany`,
 # `realdata_blocks_bdbv`, `realdata_blocks_sierra_leone`; the cut is
 # packages/nowcastfoundation/config/finetune.toml `[realdata_germany]`,
@@ -47,7 +47,12 @@ rule realdata_blocks_germany:
         TOOLS_ENV
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m nowcastgermany.finetune_blocks {input} {output} "
         "--realdata --block-limit {params.block_limit} > {log} 2>&1"
 
@@ -70,7 +75,12 @@ rule realdata_blocks_bdbv:
     params:
         data=lambda wc, input: Path(input[0]).parent,
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m bdbvhub.finetune_blocks {params.data} {output} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 
@@ -91,7 +101,12 @@ rule realdata_blocks_sierra_leone:
         TOOLS_ENV
     params:
         block_limit=local_or_ft("BLOCK_LIMIT", "block_limit"),
+        # `auto` is what the trainer's card fits for its size
+        # (realtasks.block_limit): this machine's GPU, else GPU_CARD_MB.
+        card_mb=lambda wc: machine.gpu_card_mb(LOCAL) or "",
+        size=ft("size"),
     shell:
+        "REAL_TRAIN_CARD_MB={params.card_mb} REAL_TRAIN_SIZE={params.size} "
         "uv run python -m bdbvhub.sierra_leone_blocks blocks {input} {output} "
         "--block-limit {params.block_limit} > {log} 2>&1"
 
@@ -133,12 +148,13 @@ rule train_real:
             if input.get("prev")
             else ""
         ),
-        # Its passes aim at the steps of the checkpoint `steps_from`
-        # names, read once it is trained (an input), else `target_steps`.
+        # Its passes aim at the series of the checkpoint `series_from`
+        # names (an input), which the trainer reads.
         options=lambda wc, input: runs.real_trainer_options(
-            run_of(wc), input.get("steps")
+            run_of(wc), input.get("series")
         ),
         checkpoint=local_or_ft("CHECKPOINT_ABOVE", "checkpoint_above"),
+        batch_cache=BATCH_CACHE,
         note=ft("note"),
         device=machine.device(LOCAL),
         claim=machine.CLAIM,
@@ -151,6 +167,7 @@ rule train_real:
         "{params.options} "
         "--until {wildcards.n} {params.prev} "
         "--checkpoint-above {params.checkpoint} "
+        "--batch-cache {params.batch_cache} "
         '--note "{params.note}" > {log} 2>&1'
 
 

@@ -6,7 +6,7 @@
 CHECKPOINT is a verified checkpoint folder, a run's `n<N>/` or
 `interim/s<step>/`: its `settings.json`, its adapter in
 `finetuned-ckpt/` and, when there, its validation losses
-(`sidecar.SIDECAR`) and rolling-sum check (`seven-day.json`). `build_folder`
+(`sidecar.SIDECAR`) and 7-day check (`seven-day.json`). `build_folder`
 writes what the Hub repository holds, the files a release holds
 (`forecaster.ADAPTER_FILES`, `settings.json`, `forecaster.SUMS_FILE`) and
 the model card (`modelcard.model_card`), so `forecaster.hub_checkpoint`
@@ -46,8 +46,7 @@ HF_TOKEN_ENV: Final = "HF_TOKEN"
 """The environment variable holding the Hub token `upload` uses."""
 
 SEVEN_DAY_FILE: Final = "seven-day.json"
-"""A checkpoint's rolling-sum check, beside its settings
-(rules/evaluate.smk)."""
+"""A checkpoint's 7-day check, beside its settings (rules/evaluate.smk)."""
 
 CITATION_FILE: Final = Path("CITATION.cff")
 """The repository's citation, which the card cites."""
@@ -102,10 +101,10 @@ def build_folder(
         "".join(f"{sha}  {name}\n" for name, sha in sums)
     )
     settings = json.loads((out / "settings.json").read_text())
-    # The workflow writes the check under `rolling`, beside the device
+    # The workflow writes the check under `seven_day`, beside the device
     # and the time it took (workflow/scripts/evaluate_offloaded.py).
-    rolling = _json(checkpoint / SEVEN_DAY_FILE).get("rolling") or {}
-    evaluation = CardEvaluation(_json(checkpoint / SIDECAR), rolling, scores)
+    seven_day = _json(checkpoint / SEVEN_DAY_FILE).get("seven_day") or {}
+    evaluation = CardEvaluation(_json(checkpoint / SIDECAR), seven_day, scores)
     card = model_card(
         settings,
         tuple(s for s in sums if s[0] in ADAPTER_FILES),

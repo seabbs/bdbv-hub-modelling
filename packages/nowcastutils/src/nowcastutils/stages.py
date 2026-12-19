@@ -85,7 +85,7 @@ STAGES: dict[str, Stage] = {
             "nowcastfoundation.forecaster:_chronos",
             "nowcastfoundation.forecaster:_whole_patches",
             "nowcastfoundation.forecaster:_widened",
-            "nowcastfoundation.backends.chronos2:_predict",
+            "nowcastfoundation.backends.runtime:_predict",
         ),
         registries=False,
     ),
@@ -98,14 +98,14 @@ STAGES: dict[str, Stage] = {
   block store).
 - trainer, realdata-trainer: a checkpoint's code (`code_sha256`); a
   variant per series-bias setting.
-- evaluator: validation-loss evaluation, its rolling-sum check and the base
-  model's forecasts (workflow/scripts/evaluate_offloaded.py).
+- evaluator: validation-loss evaluation, its 7-day check and the base model's
+  forecasts (workflow/scripts/evaluate_offloaded.py).
 - german-model: one German model's rows; a variant per model.
 - bdbv-check: the BDBV check and the runs' Ebola forecasts (`bdbvhub
   ft-check`).
 - validation: the synthetic validation (paper/scripts/run_synthetic.py).
 - dashboard-sims: the dashboard's batch summaries.
-- chronos-quantiles: Chronos-2's quantiles of a group, kept for every
+- chronos-quantiles: Chronos-3's quantiles of a group, kept for every
   forecast (`nowcastfoundation.forecaster.cached_quantiles`).
 """
 

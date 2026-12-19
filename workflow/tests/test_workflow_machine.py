@@ -148,7 +148,7 @@ def test_the_inference_precision_comes_from_local_config_auto_by_default():
 
 
 def test_every_torch_job_finds_chronos_where_the_trainer_does():
-    # Scoring runs Chronos-2 too: with HF_HUB_OFFLINE=1 on a cluster it
+    # Scoring runs Chronos-3 too: with HF_HUB_OFFLINE=1 on a cluster it
     # must look in the cache the trainer and evaluation use.
     assert machine.hf_home({}) == "output/finetune/hf"
     assert machine.hf_home({"HF_HOME": "/srv/hf"}) == "/srv/hf"

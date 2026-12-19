@@ -10,6 +10,7 @@ one and binds its methods.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import SimpleNamespace
@@ -43,6 +44,35 @@ SEGMENT_COPY_BACK: tuple[str, ...] = (
 them from a worker elsewhere (flowlib.compute)."""
 
 
+def batch_name(kind: str, seed: int | str) -> str:
+    """Return a batch's file name: its `counts` or `settings`."""
+    return f"{kind}-{seed}.{'csv.gz' if kind == 'counts' else 'csv'}"
+
+
+AUTO_RELEASE_MODES = ("off", "dev", "release")
+"""What AUTO_RELEASE in config/local.env takes (empty is off)."""
+
+
+def auto_release_mode(local: Mapping[str, Any]) -> str | None:
+    """Return the release a run's reported checkpoint goes to, None if off.
+
+    `dev` (checkpoint-<run>-dev) or `release` (checkpoint-<run>), from
+    AUTO_RELEASE; empty or `off` uploads nothing.
+
+    Raises
+    ------
+    ValueError
+        If AUTO_RELEASE is none of `AUTO_RELEASE_MODES`.
+    """
+    value = str(local.get("AUTO_RELEASE") or "off").strip()
+    if value not in AUTO_RELEASE_MODES:
+        raise ValueError(
+            f"AUTO_RELEASE must be empty or one of "
+            f"{', '.join(AUTO_RELEASE_MODES)}, not {value!r}"
+        )
+    return None if value == "off" else value
+
+
 class Training:
     """The fine-tuning runs of a workflow config on this machine.
 
@@ -68,6 +98,7 @@ class Training:
         self.runs: dict[str, runs.Run] = runs.resolve(config, local)
         self.dir = f"{local['ROOT']}/runs"
         self._listed: dict[str, set[int]] = {}
+        self._wanted: dict[str, set[int]] | None = None
         self._next: frozenset[int] | None = None
 
     # Runs and their settings.
@@ -201,6 +232,16 @@ class Training:
         if self.runs[run].real or not simulated or run == simulated[0]:
             return ""
         return self.final_settings(simulated[0])
+
+    def auto_release(self, run: str) -> list[str]:
+        """Return the run's upload record where AUTO_RELEASE is on, else [].
+
+        Rule auto_release uploads its reported checkpoint, once staged,
+        to the release `auto_release_mode` names.
+        """
+        if auto_release_mode(self.local) is None:
+            return []
+        return [f"{self.train_dir(run)}/auto-release.json"]
 
     def selected(self, run: str) -> int | None:
         """Return the run's reported checkpoint, None before it is chosen.
@@ -377,6 +418,59 @@ class Training:
             int(wc.seed), base, self.rounds.sim["seed_base"]
         )
 
+    def batch_inputs(
+        self, run: str, seeds: Any, kinds: tuple[str, ...] = ("settings",)
+    ) -> list[str]:
+        """Return the files of `run`'s batches `seeds` a job waits on.
+
+        A run reading this machine's rounds (`sims_from: local`) waits on
+        the rounds' files, with no job a batch, as each would take a slot
+        of the cluster profile's rate limit: its links to a round's batch
+        are made here, as it plans, if the batch is in, else by the batch's
+        job as it lands (`batch_links`). Otherwise the run's own copies
+        (rule fetch_batch).
+        """
+        there = self.runs[run]
+        sims = Path(f"{there.dir}/sims")
+        if there.ft["sims_from"] != "local":
+            return [str(sims / batch_name(k, s)) for s in seeds for k in kinds]
+        out = []
+        for seed in seeds:
+            rnd = Path(f"{self.rounds.dir}/r{self.rounds.round_of(seed)}/sims")
+            names = [batch_name(k, seed) for k in ("counts", "settings")]
+            if all((rnd / n).exists() for n in names):
+                sims.mkdir(parents=True, exist_ok=True)
+                for name in names:
+                    link = sims / name
+                    if not link.exists():
+                        link.unlink(missing_ok=True)
+                        link.symlink_to(os.path.relpath(rnd / name, sims))
+            out += [str(rnd / batch_name(k, seed)) for k in kinds]
+        return out
+
+    def batch_links(self, seed: int | str) -> list[str]:
+        """Return the sims folders a batch is linked into as it lands.
+
+        Those of the trained runs reading this machine's rounds whose
+        seeds hold it (`batch_inputs`).
+        """
+        if self._wanted is None:
+            self._wanted = {
+                run: {
+                    *self.training_seeds(run),
+                    *self.held_seeds(run),
+                    *self.validation_seeds(run),
+                }
+                for run in self.trained_runs()
+                if not self.runs[run].real
+                and self.runs[run].ft["sims_from"] == "local"
+            }
+        return [
+            f"{self.runs[run].dir}/sims"
+            for run, seeds in self._wanted.items()
+            if int(seed) in seeds
+        ]
+
     def segment_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a segment's batches, seed list and previous checkpoint.
 
@@ -389,10 +483,7 @@ class Training:
         if Path(f"{train}/n{n}/settings.json").exists():
             return {}
         out: dict[str, Any] = {
-            "sims": [
-                f"{there.dir}/sims/settings-{seed}.csv"
-                for seed in self.segment_seeds(run, n)
-            ],
+            "sims": self.batch_inputs(run, self.segment_seeds(run, n)),
             "seeds": f"{there.dir}/seeds.txt",
         }
         if there.ft["real_training"]:
@@ -407,32 +498,87 @@ class Training:
     def run_inputs(self, wc: Any) -> dict[str, Any]:
         """Return a trainer part's batches and seed list (rule train_run).
 
-        Those of its last segment left to train, which hold every earlier
-        segment's (`segment_seeds` are nested); its earlier segments are
-        its own, or saved.
+        Those of its first segment left to train: the trainer streams the
+        later segments' batches as they land (their waits ask for them,
+        `await_inputs`). Its earlier segments are saved.
         """
         run = wc.run
         todo = [n for n in self.trainable(run) if not self.saved(run, n)]
         if not todo:
             return {}
-        last = self.segment_inputs(SimpleNamespace(run=run, n=max(todo)))
-        return {k: v for k, v in last.items() if k not in ("prev", "before")}
+        first = self.segment_inputs(SimpleNamespace(run=run, n=min(todo)))
+        return {k: v for k, v in first.items() if k not in ("prev", "before")}
+
+    def await_inputs(self, wc: Any) -> dict[str, Any]:
+        """Return a checkpoint's wait's inputs (rule await_segment).
+
+        Its segment's batches, so they are simulated while the trainer
+        runs, and its run's trainer's (`run_inputs`), so the wait, and
+        its clock, start only once the trainer can be queued. Segments'
+        batches are nested, so its own hold the trainer's. None once the
+        checkpoint is saved, which is final.
+        """
+        if self.saved(wc.run, int(wc.n)):
+            return {}
+        own = self.segment_inputs(wc)
+        return {k: v for k, v in own.items() if k not in ("prev", "before")}
 
     def run_before(self, run: str) -> str | None:
         """Return the run whose last checkpoint a run's segments wait on.
 
-        The one `compute.trainer_gpus` places before it in
-        `trained_runs`, so each GPU trains one run to its end. None under
-        a cluster profile, which gives each trainer its own GPU, and for
-        runs on real data alone, which `real_inputs` orders.
+        The one `compute.parallel_runs` places before it in
+        `trained_runs`, so each of the runs that train at once trains to
+        its end before the next takes its GPU, on Slurm too, where a
+        run's GPU frees between its parts. A run on real data alone takes
+        its turn as the others do (`real_inputs`). None under another
+        cluster profile, which gives each trainer its own GPU.
         """
-        if (self.local.get("COMPUTE") or "single") not in compute.MODES:
+        mode = self.local.get("COMPUTE") or "single"
+        if mode not in (*compute.MODES, "slurm"):
             return None
-        order = [r for r in self.trained_runs() if not self.runs[r].real]
+        order = self.trained_runs()
         if run not in order:
             return None
-        rank = order.index(run) - compute.trainer_gpus(self.local)
+        rank = order.index(run) - compute.parallel_runs(self.local)
         return order[rank] if rank >= 0 else None
+
+    def turn_come(self, run: str) -> bool:
+        """Return whether a run's trainer parts may be queued.
+
+        Whether the run before it (`run_before`) has saved its last
+        checkpoint, or there is none (`SLURM_TRAINER=run`).
+        """
+        before = self.run_before(run)
+        if before is None:
+            return True
+        last = max(self.runs[before].ft["prefixes"])
+        return Path(f"{self.train_dir(before)}/n{last}/settings.json").exists()
+
+    def turn_runs(self) -> list[str]:
+        """Return the trained runs whose turn has come (`turn_come`).
+
+        Where each run's trainer is one job (`compute.trains_by_run`), a
+        run's checkpoints and their scoring are asked for in its turn, as
+        its trainer is; elsewhere every trained run's, each segment
+        waiting on the run before it.
+        """
+        runs_ = self.trained_runs()
+        if not compute.trains_by_run(self.local):
+            return runs_
+        return [r for r in runs_ if self.turn_come(r)]
+
+    def held_sizes(self) -> set[str]:
+        """Return the Chronos-3 sizes whose zero-shots wait their turn.
+
+        Those of trained runs on simulations whose turn has not come, but
+        no run in its turn trains at: a size's zero-shots run in its first
+        run's turn (`turn_runs`).
+        """
+        now = self.turn_runs()
+        sims = [r for r in self.trained_runs() if not self.runs[r].real]
+        return {self.runs[r].size for r in sims if r not in now} - {
+            self.runs[r].size for r in sims if r in now
+        }
 
     def fetch_source(self, wc: Any) -> dict[str, str] | list[str]:
         """Return a batch's files in local rounds, if the run reads them."""
@@ -448,16 +594,20 @@ class Training:
         """Return a real run's checkpoint's blocks and the one before.
 
         Its own run's block files (`runs.real_blocks`), the final
-        checkpoint whose steps it aims at (`runs.steps_source`), so it
-        trains after that run, and, after the first, the previous
-        checkpoint, whose state it resumes from.
+        checkpoint whose series it aims at (`runs.series_source`), so it
+        trains after that run, after the first the previous checkpoint,
+        whose state it resumes from, and the last checkpoint of the run
+        it waits its turn on (`run_before`).
         """
         run, n = self.runs[wc.run], int(wc.n)
         out: dict[str, Any] = dict(runs.real_blocks(run))
-        if steps := runs.steps_source(run, self.runs):
-            out["steps"] = steps
+        if series := runs.series_source(run, self.runs):
+            out["series"] = series
         if run.prev[n] is not None:
             out["prev"] = f"{run.train}/n{run.prev[n]}/settings.json"
+        if before := self.run_before(wc.run):
+            last = max(self.runs[before].ft["prefixes"])
+            out["before"] = f"{self.train_dir(before)}/n{last}/settings.json"
         return out
 
     def real_runs(self) -> list[str]:
@@ -492,16 +642,18 @@ class Training:
     def finetune_inputs(self, wc: Any) -> list[str]:  # noqa: ARG002
         """Return each trained run's checkpoints, validation losses, checks."""
         out = []
-        for run in self.trained_runs():
+        for run in self.turn_runs():
             there, train, ns = (
                 self.runs[run],
                 self.train_dir(run),
                 self.trainable(run),
             )
             out += [f"{train}/n{n}/settings.json" for n in ns]
-            # The reported checkpoint, once the last one is in reach.
+            # The reported checkpoint, once the last one is in reach, and
+            # its upload where the machine opts in (AUTO_RELEASE).
             if there.ft["prefixes"][-1] in ns:
                 out.append(self.selection(run))
+                out += self.auto_release(run)
             if there.real:
                 # Its validation loss is the trainer's, on real data: no
                 # simulated validation checks, and no BDBV check (BDBV is
@@ -511,9 +663,9 @@ class Training:
                 continue
             # An offloaded run's validation losses, scored after each segment.
             out += [f for n in ns for f in self.offloaded(run, n)]
-            # Each checkpoint's rolling-sum check (rule seven_day_check).
+            # Each checkpoint's 7-day check (rule seven_day_check).
             out += [f"{train}/n{n}/seven-day.json" for n in ns]
-            # Its validation forecasts and base Chronos-2's, for the
+            # Its validation forecasts and base Chronos-3's, for the
             # dashboard (rules validation_forecasts, _base).
             out += [f"{train}/n{n}/{evaluations.VALIDATION_FILE}" for n in ns]
             out += [f"{train}/{evaluations.VALIDATION_BASE}"] if ns else []

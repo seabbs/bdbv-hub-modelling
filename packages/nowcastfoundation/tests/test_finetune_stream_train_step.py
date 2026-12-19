@@ -1,7 +1,6 @@
 """A training step keeps the bias's rows until backward is done, and is
 recomputed when its activations would not fit the device's memory."""
 
-import inspect
 import unittest.mock as mock
 
 import numpy as np
@@ -9,7 +8,7 @@ import pandas as pd
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import batch_of, tiny_model, toy_block  # noqa: E402
@@ -17,12 +16,12 @@ from test_series_bias import toy_rows  # noqa: E402
 
 from nowcastfoundation import group_attention as ga  # noqa: E402
 from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 
-def step_grads(monkeypatch, checkpointed: bool):
-    from chronos.chronos2.model import Chronos2EncoderBlock, Chronos2Model
-
+def bias_model():
+    """The tiny model with non-zero biases, in training."""
     model = tiny_model()
     series_bias.attach(model)
     model.train()
@@ -30,29 +29,31 @@ def step_grads(monkeypatch, checkpointed: bool):
     with torch.no_grad():
         for i, p in enumerate(module.parameters()):
             p.fill_(0.1 * (i + 1))
-    if checkpointed:
-        monkeypatch.setattr(
-            Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
-        )
-        fs.checkpoint_large_batches(0)
-    batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    fs.train_step(model, batch, accepted, "cpu", 1.0)
+    return model
+
+
+def bias_batch():
+    return {**batch_of(toy_block()), "series_rows": toy_rows()}
+
+
+def step_grads(recompute_above: int | None):
+    model = bias_model()
+    ga.recompute_above(model, recompute_above)
+    fs.train_step(model, bias_batch(), adapter.accepted_inputs(), "cpu", 1.0)
+    module = getattr(model, series_bias.BIAS_MODULE)
     return [p.grad.clone() for p in module.parameters()]
 
 
-def test_a_checkpointed_step_trains_the_bias_as_a_plain_one(monkeypatch):
-    plain = step_grads(monkeypatch, False)
-    checked = step_grads(monkeypatch, True)
+def test_a_recomputed_step_trains_the_bias_as_a_plain_one():
+    plain = step_grads(None)
+    checked = step_grads(0)
     for a, b in zip(plain, checked, strict=True):
         assert torch.allclose(a, b, atol=1e-6)
 
 
-def test_a_block_under_the_threshold_is_recomputed_when_asked(monkeypatch):
-    # A block too large for memory alone is run again with every encoder
-    # block checkpointed (`recompute_every_block`), whatever its series.
+def spy_checkpoints(monkeypatch) -> list[int]:
+    """Count the encoder blocks recomputed in backward."""
     import torch.utils.checkpoint as tc
-    from chronos.chronos2.model import Chronos2EncoderBlock, Chronos2Model
 
     calls: list[int] = []
     real = tc.checkpoint
@@ -62,15 +63,17 @@ def test_a_block_under_the_threshold_is_recomputed_when_asked(monkeypatch):
         return real(*args, **kwargs)
 
     monkeypatch.setattr(tc, "checkpoint", spy)
-    monkeypatch.setattr(
-        Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
-    )
-    fs.checkpoint_large_batches(10**9)
-    # No series bias, whose time chunks are checkpointed too.
-    model = tiny_model()
-    model.train()
-    batch = batch_of(toy_block())
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    return calls
+
+
+def test_a_block_under_the_threshold_is_recomputed_when_asked(monkeypatch):
+    # A block too large for memory alone is run again with every encoder
+    # block checkpointed (`recompute_every_block`), whatever its series.
+    calls = spy_checkpoints(monkeypatch)
+    model = bias_model()
+    ga.recompute_above(model, 10**9)
+    batch = bias_batch()
+    accepted = adapter.accepted_inputs()
     fs.train_step(model, batch, accepted, "cpu", 1.0)
     assert not calls
     with fs.recompute_every_block():
@@ -93,26 +96,6 @@ def test_assigned_restores_the_rows_it_replaced():
     assert state["rows"] is None
 
 
-def spy_checkpoints(monkeypatch, above: int | None = 10**9) -> list[int]:
-    """Count checkpoints, encoder blocks checkpointed above `above`."""
-    import torch.utils.checkpoint as tc
-    from chronos.chronos2.model import Chronos2EncoderBlock
-
-    calls: list[int] = []
-    real = tc.checkpoint
-
-    def spy(*args, **kwargs):
-        calls.append(1)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(tc, "checkpoint", spy)
-    monkeypatch.setattr(
-        Chronos2EncoderBlock, "forward", Chronos2EncoderBlock.forward
-    )
-    fs.checkpoint_large_batches(above)
-    return calls
-
-
 class FakePeak:
     """A meter that reports a set peak, as `CudaPeak` does on a GPU."""
 
@@ -130,15 +113,15 @@ class FakePeak:
 def test_a_batch_over_the_budget_is_recomputed_up_front(monkeypatch):
     # A step predicted over the device's total less the trainer's footprint
     # and the margin is recomputed from the start, not after it runs out.
-    from chronos.chronos2.model import Chronos2Model
 
     calls = spy_checkpoints(monkeypatch)
-    model = tiny_model()
-    model.train()
-    batch = batch_of(toy_block())
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    model = bias_model()
+    batch = bias_batch()
+    accepted = adapter.accepted_inputs()
     series, tokens = batch["context"].shape[0], fs.batch_tokens(batch)
-    need = series * tokens * fs.ACTIVATION_BYTES
+    need = series * tokens * fs.ACTIVATION_BYTES + fs.MemoryRule.pairs(
+        series, tokens
+    )
     total = 8 * 10**9
     margin = int(fs.MEMORY_MARGIN * total)
     roomy = fs.MemoryRule(total, total - margin - need)
@@ -150,7 +133,6 @@ def test_a_batch_over_the_budget_is_recomputed_up_front(monkeypatch):
         "series": series,
         "tokens": tokens,
         "recomputed": False,
-        "kept_bias": False,
         "predicted": need,
         "measured": 1234,
         "cost": fs.ACTIVATION_BYTES,
@@ -166,7 +148,7 @@ def test_a_batch_over_the_budget_is_recomputed_up_front(monkeypatch):
     # The rule does not close a recompute opened around it.
     with fs.recompute_every_block():
         fs.train_step(model, batch, accepted, "cpu", 1.0, roomy, meter)
-        assert fs._RECOMPUTING["all"]
+        assert ga.RECOMPUTING["all"]
     assert roomy.rows[-1]["recomputed"]
 
 
@@ -195,10 +177,11 @@ def test_the_cost_is_fitted_from_measured_peaks_and_kept_in_the_state():
     rule.record(10, 10, False, 10**9)
     rule.record(1000, 10, True, 10**12)
     assert rule.measured == 0
+    pairs = fs.MemoryRule.pairs(1000, 10)
     for i in range(fs.FIT_AFTER - 1):
-        rule.record(1000, 10, False, 1000 * 10 * (200_000 + i))
+        rule.record(1000, 10, False, 1000 * 10 * (200_000 + i) + pairs)
     assert rule.cost == fs.ACTIVATION_BYTES
-    rule.record(1000, 10, False, 1000 * 10 * 300_000)
+    rule.record(1000, 10, False, 1000 * 10 * 300_000 + pairs)
     # The most a measured step used per series and token.
     assert rule.cost == 300_000
     again = fs.MemoryRule(8 * 10**9, 10**9, rule.state())
@@ -254,115 +237,18 @@ def test_the_footprint_counts_weights_and_the_trained_parameters_thrice():
     ],
 )
 def test_archie_blocks_that_ran_out_are_recomputed(series, tokens, ran_out):
-    # Chronos-2 with its LoRA adapter holds about 0.48 GB.
+    # The model with its LoRA adapter held about 0.48 GB.
     rule = fs.MemoryRule(8_161_329_152, 480_000_000)
     assert rule.needs_recompute(series, tokens) is ran_out
 
 
-def bias_step(monkeypatch, rule, meter=None):
-    """Run a bias model's step under `rule`: its grads and checkpoints."""
-    from chronos.chronos2.model import Chronos2Model
-
-    calls = spy_checkpoints(monkeypatch)
-    model = tiny_model()
-    series_bias.attach(model)
-    model.train()
-    module = getattr(model, series_bias.BIAS_MODULE)
-    with torch.no_grad():
-        for i, p in enumerate(module.parameters()):
-            p.fill_(0.1 * (i + 1))
-    batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    fs.train_step(
-        model, batch, accepted, "cpu", 1.0, rule, meter or FakePeak(1)
-    )
-    grads = {
-        n: p.grad.clone()
-        for n, p in model.named_parameters()
-        if p.grad is not None
-    }
-    return grads, len(calls), batch
-
-
-def toy_rule(free: int) -> fs.MemoryRule:
-    """A rule for the tiny model with the bias, its budget `free` bytes."""
-    total = 8 * 10**9
-    margin = int(fs.MEMORY_MARGIN * total)
-    shape = fs.BiasShape(layers=2, heads=4, d_model=32)
-    return fs.MemoryRule(total, total - margin - free, bias=shape)
-
-
-def test_a_step_keeps_the_bias_when_it_fits_with_the_same_gradients(
-    monkeypatch,
-):
-    # The series bias's group attention is recomputed in backward only
-    # when the step would not fit holding it; the gradients are the same.
-    batch = batch_of(toy_block())
-    series, tokens = batch["context"].shape[0], fs.batch_tokens(batch)
-    roomy = toy_rule(10**9)
-    assert roomy.keeps_bias(series, tokens)
-    kept, kept_calls, _ = bias_step(monkeypatch, roomy)
-    assert kept_calls == 0
-    assert roomy.rows[-1]["kept_bias"]
-    need = roomy.predict(series, tokens)
-    tight = toy_rule(need + roomy.kept_bytes(series, tokens) - 1)
-    assert not tight.needs_recompute(series, tokens)
-    assert not tight.keeps_bias(series, tokens)
-    checked, checked_calls, _ = bias_step(monkeypatch, tight)
-    # Only the bias's time chunks are checkpointed, not whole blocks.
-    assert checked_calls > 0
-    assert not tight.rows[-1]["recomputed"]
-    assert not tight.rows[-1]["kept_bias"]
-    assert kept.keys() == checked.keys()
-    for name in kept:
-        torch.testing.assert_close(kept[name], checked[name], rtol=0, atol=0)
-
-
-def test_a_model_without_the_bias_keeps_nothing_extra():
-    rule = fs.MemoryRule(8 * 10**9, 0)
-    assert rule.kept_bytes(100, 10) == 0
-    assert not rule.keeps_bias(100, 10)
-
-
-def test_the_bias_held_counts_its_saved_mask_and_group_attention():
-    shape = fs.BiasShape(layers=12, heads=12, d_model=768)
-    rule = fs.MemoryRule(8 * 10**9, 0, bias=shape)
-    series, tokens = 400, 9
-    pairs = 12 * 12 * tokens * series**2 * 4
-    states = series * tokens * 12 * fs.KEPT_STATES * 768 * 4
-    assert rule.kept_bytes(series, tokens) == pairs + states
-
-
-def test_a_kept_step_fits_the_cost_without_what_the_bias_held():
-    rule = toy_rule(10**9)
-    held = rule.kept_bytes(1000, 10)
-    for _ in range(fs.FIT_AFTER):
-        rule.record(1000, 10, False, 1000 * 10 * 300_000 + held, held)
-    assert rule.cost == 300_000
-    row = rule.rows[-1]
-    assert row["predicted"] == row["cost"] * 1000 * 10 + held
-
-
-def test_a_kept_step_that_runs_out_checkpoints_the_bias_at_its_size():
-    rule = toy_rule(10**9)
-    series, tokens = 30, 10
-    assert rule.keeps_bias(series, tokens)
-    rule.ran_out(series, tokens, kept_bias=True)
-    assert not rule.keeps_bias(series, tokens)
-    # The step itself still runs without recomputing its blocks.
-    assert not rule.needs_recompute(series, tokens)
-    again = fs.MemoryRule(rule.total, rule.footprint, rule.state(), rule.bias)
-    assert not again.keeps_bias(series, tokens)
-
-
-def test_a_step_that_runs_out_before_the_rule_changes_is_run_again():
+def test_a_step_that_runs_out_is_run_again_recomputed():
     # Out of memory with a cheaper choice than the rule now makes: the
     # same batch is run again whole, so its gradient is unchanged.
-    model = tiny_model()
-    series_bias.attach(model)
-    batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
+    model = bias_model()
+    batch = bias_batch()
     series, tokens = batch["context"].shape[0], fs.batch_tokens(batch)
-    rule = toy_rule(10**9)
+    rule = fs.MemoryRule(8 * 10**9, 0)
 
     def oom(*_args, **_kwargs):
         raise RuntimeError("CUDA out of memory")
@@ -370,13 +256,6 @@ def test_a_step_that_runs_out_before_the_rule_changes_is_run_again():
     with (
         mock.patch.object(fs, "forward", oom),
         pytest.raises(fs.RunAgainError, match="out of memory"),
-    ):
-        fs.train_step(model, batch, {}, "cpu", 1.0, rule, FakePeak(0))
-    assert not rule.keeps_bias(series, tokens)
-    assert not rule.needs_recompute(series, tokens)
-    with (
-        mock.patch.object(fs, "forward", oom),
-        pytest.raises(fs.RunAgainError),
     ):
         fs.train_step(model, batch, {}, "cpu", 1.0, rule, FakePeak(0))
     assert rule.needs_recompute(series, tokens)
@@ -390,18 +269,15 @@ def test_a_step_that_runs_out_before_the_rule_changes_is_run_again():
 
 
 def test_with_no_series_threshold_only_a_recompute_checkpoints(monkeypatch):
-    from chronos.chronos2.model import Chronos2Model
-
-    calls = spy_checkpoints(monkeypatch, None)
-    model = tiny_model()
-    model.train()
-    batch = batch_of(toy_block())
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    calls = spy_checkpoints(monkeypatch)
+    model = bias_model()
+    batch = bias_batch()
+    accepted = adapter.accepted_inputs()
     fs.train_step(model, batch, accepted, "cpu", 1.0)
     assert not calls
     with fs.recompute_every_block():
         fs.train_step(model, batch, accepted, "cpu", 1.0)
-    assert calls
+    assert len(calls) == model.config.num_layers
 
 
 def test_the_series_threshold_applies_only_without_a_rule():
@@ -409,72 +285,18 @@ def test_the_series_threshold_applies_only_without_a_rule():
     assert fs.series_threshold(733, fs.MemoryRule(8 * 10**9, 0)) is None
 
 
-def plain_grads(monkeypatch, chunked: bool):
-    """A no-bias step's loss and gradients, its group attention chunked."""
-    from chronos.chronos2.model import Chronos2Model
-
-    calls = spy_checkpoints(monkeypatch, None)
-    model = tiny_model()
-    if chunked:
-        # 9 rows x 9 rows: chunks of three query rows.
-        fs.attach_attention(model, False, settings=ga.Settings(chunk=3 * 9))
-    model.train()
-    batch = batch_of(toy_block())
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    loss = fs.train_step(model, batch, accepted, "cpu", 1.0)
-    grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
-    return loss, grads, len(calls)
-
-
-def test_a_model_without_the_bias_runs_group_attention_in_chunks(
-    monkeypatch,
-):
-    # Group attention is independent across time steps, so the chunks
-    # give the same loss and gradients.
-    loss, grads, _ = plain_grads(monkeypatch, False)
-    chunked_loss, chunked, calls = plain_grads(monkeypatch, True)
-    assert chunked_loss == pytest.approx(loss, rel=1e-6)
-    for a, b in zip(grads, chunked, strict=True):
-        assert torch.allclose(a, b, atol=1e-6)
-    # Each of the three query chunks of each of the two layers is recomputed.
-    assert calls == 2 * 3
-
-
-def test_a_block_whose_time_steps_fit_one_chunk_runs_as_before(monkeypatch):
-    calls = spy_checkpoints(monkeypatch, None)
-    model = tiny_model()
-    fs.attach_attention(model, bias=False)
-    model.train()
-    from chronos.chronos2.model import Chronos2Model
-
-    batch = batch_of(toy_block())
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    fs.train_step(model, batch, accepted, "cpu", 1.0)
-    assert not calls
-
-
-def bias_grads(elements: int):
-    """A bias step's loss and gradients with chunks of `elements`."""
-    from chronos.chronos2.model import Chronos2Model
-
-    model = tiny_model()
-    fs.attach_attention(model, True, settings=ga.Settings(chunk=elements))
-    model.train()
-    batch = {**batch_of(toy_block()), "series_rows": toy_rows()}
-    accepted = inspect.signature(Chronos2Model.forward).parameters
-    loss = fs.train_step(model, batch, accepted, "cpu", 1.0)
-    grads = [p.grad.clone() for p in model.parameters() if p.grad is not None]
-    return loss, grads
-
-
-def test_a_model_with_the_bias_runs_its_own_chunks(monkeypatch):
-    calls = spy_checkpoints(monkeypatch, None)
-    loss, grads = bias_grads(2**24)
-    one = len(calls)
-    chunked_loss, chunked = bias_grads(3 * 4 * 9)
-    # Three query chunks a layer, not one, each recomputed in backward.
-    assert len(calls) - one == 2 * 3
-    assert one == 2
-    assert chunked_loss == pytest.approx(loss, rel=1e-6)
-    for a, b in zip(grads, chunked, strict=True):
-        assert torch.allclose(a, b, atol=1e-6)
+def test_a_step_s_peak_grows_with_its_series_squared():
+    # Each layer holds a dense mask over a block's series pairs, and its
+    # bias gradient, so a step's peak has a series x series x tokens part
+    # that a cost learnt from small blocks leaves out.
+    rule = fs.MemoryRule(48 * 10**9, 0)
+    small, large = rule.predict(100, 8), rule.predict(1000, 8)
+    assert large - 10 * small == 8 * fs.PAIR_BYTES * (1000**2 - 10 * 100**2)
+    # The cost is learnt from what a step used beyond its pairs.
+    pairs = 1000 * 1000 * 10 * fs.PAIR_BYTES
+    for _ in range(fs.FIT_AFTER):
+        rule.record(1000, 10, False, 1000 * 10 * 300_000 + pairs)
+    assert rule.cost == 300_000
+    # A step that ran out still has its size recomputed.
+    rule.ran_out(2000, 9)
+    assert rule.needs_recompute(2000, 9)

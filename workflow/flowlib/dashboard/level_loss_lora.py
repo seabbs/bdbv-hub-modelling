@@ -33,7 +33,7 @@ BLOCK = re.compile(r"encoder\.block\.(\d+)\.layer\.(\d+)\..*?\.(\w+)$")
 """An encoder block's sublayer and projection: 0 time, 1 group attention."""
 
 KINDS = {"0": "time attention", "1": "group attention"}
-"""Encoder sublayers by index (`Chronos2EncoderBlock.layer`)."""
+"""Encoder sublayers by index (`Chronos3EncoderBlock.layer`)."""
 
 OUTPUT = "output layer"
 PROJECTIONS = ("q", "k", "v", "o")

@@ -138,7 +138,15 @@ def write_settings(where: Path, train: Path, step: int, done: int) -> None:
     settings = json.loads((last / "settings.json").read_text())
     kept = {
         k: settings.pop(k)
-        for k in ("hash", "code_commit", "code_paths", "code_variant", "device")
+        for k in (
+            "hash",
+            "code_commit",
+            "code_paths",
+            "code_variant",
+            "trainer_code",
+            "batch_tuning",
+            "device",
+        )
         if k in settings
     }
     for key in NOT_ITS_OWN:
@@ -153,7 +161,14 @@ def write_settings(where: Path, train: Path, step: int, done: int) -> None:
         "from_checkpoint": last.name,
     }
     settings["hash"] = verify.settings_hash(settings)
-    for key in ("code_commit", "code_paths", "code_variant", "device"):
+    for key in (
+        "code_commit",
+        "code_paths",
+        "code_variant",
+        "trainer_code",
+        "batch_tuning",
+        "device",
+    ):
         if key in kept:
             settings[key] = kept[key]
     (where / "settings.json").write_text(json.dumps(settings, indent=1))

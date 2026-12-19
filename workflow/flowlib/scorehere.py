@@ -711,15 +711,13 @@ def guarded(link: Link) -> bool:
 # Provenance.
 
 
-def provenance(
-    device: str, threads: int, precision: str = "fp32"
-) -> dict[str, Any]:
+def provenance(device: str, threads: int) -> dict[str, Any]:
     """Return what records the machine and device a shard was made on.
 
-    The machine's name, platform and processor, the device, the
-    precision the jobs forecast in and, on CUDA, the GPU's name (from
-    `nowcastfoundation.backends.chronos2.device_provenance`, where this
-    checkout has it).
+    The machine's name, platform and processor, the device and, from
+    `nowcastfoundation.backends.runtime.device_provenance` where this
+    checkout has it, the precision the jobs forecast in and, on CUDA,
+    the GPU's name.
     """
     out: dict[str, Any] = {
         "machine": socket.gethostname().split(".")[0],
@@ -727,27 +725,30 @@ def provenance(
         "processor": platform.machine(),
         "python": platform.python_version(),
         "device": device,
-        "precision": precision,
         "threads": threads,
         "made": time.time(),
     }
     with contextlib.suppress(Exception):
-        from nowcastfoundation.backends import chronos2
+        from nowcastfoundation.backends import runtime
 
-        gpu = chronos2.device_provenance(device).get("gpu")  # type: ignore[attr-defined]
-        if gpu:
-            out["gpu"] = gpu
+        found = runtime.device_provenance(device)  # type: ignore[attr-defined]
+        out["precision"] = found["precision"]
+        if found.get("gpu"):
+            out["gpu"] = found["gpu"]
     return out
 
 
 # Running a shard here.
 
 
-def summary_pending(text: str, root: Path, rule: str) -> list[str]:
+def summary_pending(
+    text: str, root: Path, rule: str, here: Path | None = None
+) -> list[str]:
     """Return the files a Snakemake `--summary` would make but `rule`'s.
 
     Relative to `root` (the job's stand-in ROOT): what must come from
-    the host. A file outside it raises `ValueError`.
+    the host. A file outside it raises `ValueError`, but for those under
+    `here`, which this machine makes itself.
     """
     out = []
     for line in text.splitlines():
@@ -758,6 +759,8 @@ def summary_pending(text: str, root: Path, rule: str) -> list[str]:
         if made_by == rule or "update pending" not in plan_:
             continue
         p = Path(path)
+        if here is not None and p.is_relative_to(here):
+            continue
         if not p.is_relative_to(root):
             raise ValueError(
                 f"{path} is outside ROOT: it cannot come from the host"
@@ -831,9 +834,6 @@ class Settings:
     counts: Counts
     variant: str = ""
     device: str = "cpu"
-    precision: str = "fp32"
-    """What the jobs forecast in (`PRECISION`), on any device: the
-    host's (`host_precision`), so shards made here share its keys."""
     threads: int = 2
     nice: int = 10
     snakemake: Sequence[str] = ("uv", "run", "--group", "paper", "snakemake")
@@ -849,24 +849,13 @@ class Settings:
         return self.root / "scores"
 
 
-def host_precision(host: Mapping[str, str]) -> str:
-    """Return the precision the host scores in, for the jobs here.
-
-    The host's `PRECISION` where it names one, else fp32: what `auto`
-    gives on the host's scoring device, the CPU. Score keys hold the
-    precision, never the device (`chronos2.precision_key`), so shards
-    made here on any device at that precision count on the host.
-    """
-    precision = host.get("PRECISION") or "auto"
-    return "fp32" if precision == "auto" else precision
-
-
 def job_env(s: Settings, root: Path, run: str) -> dict[str, str]:
     """Return the environment a shard's Snakemake runs with here.
 
     This machine's settings, with ROOT the job's own folder, the host's
-    shard counts and variant, scoring on `device` at the host's
-    `precision` with `threads`, and no training, monitor or dashboard.
+    shard counts and variant, scoring on `device` with `threads`, and
+    no training, monitor or dashboard. Score keys hold neither the
+    device nor the precision, so shards made here count on the host.
     """
     env = dict(os.environ)
     env.update(
@@ -881,7 +870,6 @@ def job_env(s: Settings, root: Path, run: str) -> dict[str, str]:
             "GERMANY_SHARDS": str(s.counts.germany),
             "VALIDATION_SHARDS": str(s.counts.validation),
             "FORECAST_DEVICE": s.device,
-            "PRECISION": s.precision,
             "FORECAST_THREADS": str(s.threads),
             "VARIANT": s.variant,
             "RUNS": run,
@@ -1046,12 +1034,18 @@ class Session:
         shard = job.shard
         self.link.pull(self.s.host_root, shard.extras, self.s.cache)
         job.linked |= link_tree(self.s.cache, root, shard.extras)
+        # The German nowcasts the host fits on its CPUs are not copied: a
+        # German shard here fits any its score cache lacks, and logs it.
+        stamps = self.s.score_cache / scoring.NOWCAST_SHARDS
+        stamps.mkdir(parents=True, exist_ok=True)
+        for k in range(self.s.counts.germany):
+            (stamps / f"{k}.done").touch()
         pulled: set[str] = set()
         for _ in range(6):
             got = self._snakemake(job, root, "--summary")
             if got.returncode:
                 raise RuntimeError(f"summary failed: {got.stdout[-800:]}")
-            need = summary_pending(got.stdout, root, shard.rule)
+            need = summary_pending(got.stdout, root, shard.rule, stamps)
             if not need:
                 return
             fresh = [r for r in need if r not in pulled]
@@ -1089,7 +1083,7 @@ class Session:
             missing = [o for o in shard.outputs if o not in files]
             if missing:
                 raise RuntimeError(f"its job made no {missing[0]}")
-            record = provenance(self.s.device, self.s.threads, self.s.precision)
+            record = provenance(self.s.device, self.s.threads)
             record.update(
                 {
                     "rule": shard.rule,
@@ -1409,7 +1403,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         counts=counts,
         variant=a.variant,
         device=cfg.get("SCORE_HERE_DEVICE") or "cpu",
-        precision=host_precision(hv),
         threads=threads,
         nice=int(cfg.get("SCORE_HERE_NICE") or 10),
     )
@@ -1443,7 +1436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     say(format_status(first, me))
     say(
         f"{len(first.left())} shards left for {host.name}; {jobs} at once on "
-        f"{settings.device} at {settings.precision} with {threads} threads "
+        f"{settings.device} with {threads} threads "
         "each" + (f", until {until:%a %H:%M}" if until else "")
     )
     try:

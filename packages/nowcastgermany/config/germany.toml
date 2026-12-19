@@ -43,7 +43,7 @@ forecast_days = 28
 # data: the hub's 7-day rolling sums (`7day`) and each day's count
 # (`daily`), each scored on its truth as reported 40 days after it ends.
 # Daily counts come from the models with their own quantiles of them (the
-# ragged and complete Chronos-2 models and randomwalknowcast).
+# ragged and complete Chronos-3 models and randomwalknowcast).
 targets = ["7day", "daily"]
 # Germany is scored and shown on daily data only: every model takes the
 # daily releases with real dates (no weekly source or steps) and forecasts
@@ -57,11 +57,11 @@ models = [
   "foundation_zeroshot",
   "foundation",
   # The baselinenowcast sensitivity analysis: baselinenowcast's point
-  # nowcast, then Chronos-2's complete layout, zero-shot and fine-tuned.
+  # nowcast, then Chronos-3's complete layout, zero-shot and fine-tuned.
   "foundation_zeroshot_baselinenowcast",
   "foundation_baselinenowcast",
 ]
-# Chronos-2 fine-tuned on real data alone (the German development half and
+# Chronos-3 fine-tuned on real data alone (the German development half and
 # BDBV to date), run on the held-out half only, for the SI's comparison
 # with the models fine-tuned on simulations. Its checkpoint is released as
 # checkpoint-realdata and pinned by `realdata` in packages/nowcastfoundation/config/finetune.toml,
@@ -73,7 +73,7 @@ held_out_models = [
 ]
 # Draws per forecast and their seed, the same for every model. A model's own
 # quantiles at the hub's seven levels are scored where it gives them (the
-# ragged Chronos-2 models); every other forecast is scored from the
+# ragged Chronos-3 models); every other forecast is scored from the
 # quantiles of its draws.
 n_samples = 1000
 seed = 20261027
@@ -85,7 +85,7 @@ baseline = "randomwalknowcast"
 # target. The hub's own baseline is scored as any other model.
 paper_baseline = "randomwalknowcast"
 # The checkpoint comparisons' relative scores on daily counts divide by
-# zero-shot Chronos-2 (ragged). The paper's daily scores do not use it.
+# zero-shot Chronos-3 (ragged). The paper's daily scores do not use it.
 daily_baseline = "foundation_zeroshot"
 
 [page]

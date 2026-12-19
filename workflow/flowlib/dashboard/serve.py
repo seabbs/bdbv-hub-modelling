@@ -9,7 +9,7 @@ Snakemake run. The workflow calls it from its `onstart` when
 `dashboard.serve` is true (the default); with no runs named it shows
 every run under ROOT, and their simulations under /sims/. The same hook
 keeps one long-lived monitor serving (`ensure_monitor`), which serves
-the dashboard under /finetune/ and /sims/. `task workflow:dashboard`
+the dashboard under /finetune/ and /sims/. `task workflow:dashboard LOCAL=1`
 runs the dashboard in the foreground.
 """
 
@@ -204,7 +204,7 @@ def command(
     On a cluster (`on_cluster`) it serves nothing: at the lowest priority
     (`nice -n 19`) it writes both dashboards as files every
     `CLUSTER_EVERY` seconds (`snapshot_dir`), which a laptop copies and
-    serves (`task workflow:dashboard-remote`).
+    serves (`task workflow:dashboard`).
     """
     argv = [
         sys.executable,

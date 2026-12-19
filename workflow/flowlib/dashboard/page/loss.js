@@ -66,7 +66,7 @@ function cards(list){var box=$("lossplots");
 function draw(){
  var mode=window.ftMode||"start",rng=window.ftRng||"full",on=ftSel.get(),rel=mode!="raw";
  var xmax=rng=="zoom"?D.xlim:null,runs=D.runs.filter(function(r){return on.indexOf(r.key)>=0});
- var suf={raw:"",start:", relative to start",base:", relative to base Chronos-2"}[mode],hl=rel;
+ var suf={raw:"",start:", relative to start",base:", relative to base Chronos-3"}[mode],hl=rel;
  var tr=[],held=[],byRuns=[];
  runs.forEach(function(r){var i=D.runs.indexOf(r);
   var p=r.train;if(rel&&r.tr0)p=p.map(function(q){return [q[0],q[1]/r.tr0]});

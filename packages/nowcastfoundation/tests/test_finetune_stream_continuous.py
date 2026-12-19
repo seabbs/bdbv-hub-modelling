@@ -9,17 +9,16 @@ import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-chronos = pytest.importorskip("chronos")
+chronos = pytest.importorskip("chronos.chronos3")
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from chronos_toy import T, tiny_model, toy_block  # noqa: E402
+from chronos_toy import N_PLACES, T, tiny_model, toy_block  # noqa: E402
 
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -47,21 +46,21 @@ def _cut(_sim_dir, ids, _seed, _per_simulation):
                 "cadence": "daily",
                 "cut": j,
                 "mix": "toy",
-                "levels": ["place"],
+                "levels": ["national"] + ["place"] * (N_PLACES - 1),
             }
             pairs.append((f"{simulation}-1", block))
     return pairs, []
 
 
 def _base(*_args, **_kwargs):
-    # Chronos-2 trains with dropout: a resumed run must carry on the
+    # The model trains with dropout: a resumed run must carry on the
     # random state the run had.
     model = tiny_model()
     dropout = [m for m in model.modules() if isinstance(m, torch.nn.Dropout)]
     assert dropout
     for module in dropout:
         module.p = 0.1
-    return SimpleNamespace(model=model)
+    return model
 
 
 @pytest.fixture
@@ -73,8 +72,8 @@ def toy(monkeypatch):
     monkeypatch.setattr(fs, "code_commit", lambda: "c")
     monkeypatch.setattr(fs, "_cut_part", _cut)
     monkeypatch.setattr(fs, "cut_pool", lambda *_a, **_k: ThreadPoolExecutor(1))
-    monkeypatch.setattr(chronos.Chronos2Pipeline, "from_pretrained", _base)
-    # The toy blocks' context is shorter than Chronos-2's.
+    monkeypatch.setattr(fs.adapter, "load_base", _base)
+    # The toy blocks' context is shorter than the trainer's.
     monkeypatch.setattr(fs.ft, "CONTEXT", T)
 
     def train(out: Path, *extra: str) -> None:
@@ -155,3 +154,59 @@ def test_a_run_stops_once_the_next_chunk_would_pass_its_time():
     assert not fs.stops_before(now + 125, now, 100)
     assert fs.stops_before(now + 124, now, 100)
     assert np.isclose(fs.STOP_MARGIN, 1.25)
+
+
+def test_the_trainer_starts_with_a_memory_rule(tmp_path, toy, monkeypatch):
+    # On CUDA the trainer plans memory by its rule (`memory_rule`); here
+    # one stands in on the CPU, so the start-up that reads it runs.
+    made = []
+
+    def rule(model, _device, state):
+        made.append(fs.MemoryRule(16 * 2**30, fs.fixed_footprint(model), state))
+        return made[-1]
+
+    class Peak:  # the CPU has no CUDA peak to read
+        def start(self):
+            pass
+
+        def peak(self):
+            return 2**20
+
+    monkeypatch.setattr(fs, "memory_rule", rule)
+    monkeypatch.setattr(fs, "CudaPeak", Peak)
+    out = tmp_path / "run"
+    toy(out, "--until", "2")
+    assert made
+    assert (out / "n2" / "settings.json").exists()
+
+
+@pytest.mark.slow
+def test_an_offloaded_run_backfills_with_the_start_loss_it_scores(
+    tmp_path, toy
+):
+    # The smoke variant's settings (workflow/variants/smoke.yaml): the
+    # final prefix is the run's last outbreak, so the trainer backfills
+    # its checkpoints with no evaluator's step 0 yet scored.
+    import json
+
+    out = tmp_path / "run" / "train"
+    toy(
+        out,
+        "--train-seeds", "1", "10",
+        "--validation-seeds", "90", "92",
+        "--outbreaks", "20",
+        "--prefixes", "10", "20",
+        "--holdout", "5",
+        "--cuts", "4",
+        "--chunk", "10",
+        "--eval-every", "10",
+        "--by-source-every", "10",
+        "--until", "20",
+        "--keep-states",
+    )  # fmt: skip
+    step0 = json.loads((out / "evals" / "step-0000000.json").read_text())
+    assert step0["kinds"] == ["start"]
+    for n in (10, 20):
+        got = json.loads((out / f"n{n}" / fs.sidecar.SIDECAR).read_text())
+        assert got["held_out_loss_start"] == step0["held_out_loss"]
+        assert np.isfinite(got["held_out_loss"])

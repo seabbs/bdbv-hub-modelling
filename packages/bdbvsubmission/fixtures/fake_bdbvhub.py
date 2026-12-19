@@ -386,7 +386,7 @@ def cmd_hub_id(args: argparse.Namespace) -> int:
 
 
 CHRONOS_FT = ("foundation",)
-"""The fine-tuned Chronos-2 model of seabbs-foundation."""
+"""The fine-tuned Chronos-3 model of seabbs-foundation."""
 
 
 def cmd_nowcast(args: argparse.Namespace) -> int:
@@ -422,7 +422,7 @@ def cmd_nowcast(args: argparse.Namespace) -> int:
                 rows.append([loc, s, w, v])
     for (s, w), v in totals.items():
         rows.append(["CD", s, w, v])
-    # Health zones, as the baselines and the fine-tuned Chronos-2 models
+    # Health zones, as the baselines and the fine-tuned Chronos-3 models
     # write them: each province split evenly over two zones. `nozones` (or
     # FAKE_ZONES=none) leaves them out.
     if (

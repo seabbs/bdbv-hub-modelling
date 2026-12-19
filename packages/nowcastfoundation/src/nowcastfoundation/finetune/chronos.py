@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""Blocks and batches for fine-tuning Chronos-2.
+"""Blocks and batches for fine-tuning Chronos-3.
 
 Cuts outbreaks from the simulator (nowcastfoundation.simulator) into
 training blocks
@@ -27,8 +27,6 @@ import pandas as pd
 from nowcastfoundation import forecaster as foundation
 from nowcastfoundation.finetune import (
     BINNED,
-    MIXED,
-    ROLLING,
     draw_named,
     release_days,
     training_block,
@@ -62,10 +60,6 @@ DAYS_PER_STEP = {
     "weekly": 7,
     "daily": 1,
     "3day": 3,
-    "daily+weekly": 1,
-    "daily+rolling7": 1,
-    "daily+3day": 1,
-    "daily+rolling3": 1,
 }
 """Days in a step of each source."""
 
@@ -79,10 +73,6 @@ BLOCK_DESIGN: dict[str, Any] = {
         "daily": 0.25,
         "weekly": 0.25,
         "3day": 0.15,
-        "daily+weekly": 0.125,
-        "daily+rolling7": 0.125,
-        "daily+3day": 0.05,
-        "daily+rolling3": 0.05,
     },
     "cadences": {
         "daily": {
@@ -103,12 +93,9 @@ release cadences of each step width with their shares (`cadences`,
 Releases follow the layout's steps, daily, every 3 days or weekly.
 Daily layouts also get weekly releases (the BDBV hub's daily data), daily
 releases on weekdays only, and missed releases (`_gaps`); 3-day and weekly
-layouts get missed releases. Daily blocks with weekly or 3-day totals have
-them either on period-end days only (`finetune.MIXED`) or as rolling sums
-on every day (`finetune.ROLLING`). Overall, 36% of blocks have daily
-releases, 32% weekly (12% daily blocks, 20% weekly blocks), 12% 3-day,
-6% daily with gaps, 6% weekdays only, 5% weekly with gaps and 3% 3-day
-with gaps. Each block is a whole simulated system (`whole_system`), its
+layouts get missed releases. The shares are of the sources a run takes
+(`SOURCES`), scaled to sum to one. Each block is a whole simulated
+system (`whole_system`), its
 country alone or, for places by ages, its margins (`MARGINS_SHARE`).
 """
 
@@ -282,12 +269,7 @@ def check_sources(sources: tuple[str, ...]) -> None:
     bad = [
         s
         for s in sources
-        if (
-            s not in foundation.SOURCES
-            and s not in BINNED
-            and s not in MIXED
-            and s not in ROLLING
-        )
+        if (s not in foundation.SOURCES and s not in BINNED)
         or s not in DAYS_PER_STEP
     ]
     if bad:
@@ -344,7 +326,7 @@ EVAL_EVERY = 100
 """Steps between logged validation losses."""
 
 OUTPUT_PATCH = 16
-"""Chronos-2's output patch length."""
+"""The model's output patch length."""
 
 LOSS_HORIZON_DAYS: int | None = None
 """Days after the cut-off that a training block's horizon, and so its
@@ -454,7 +436,7 @@ def _pad(
 ) -> dict[str, Any]:
     """Pad a block to `context` steps and its horizon in whole patches.
 
-    Chronos-2 predicts in patches of `OUTPUT_PATCH` steps, so a block's
+    The model predicts in patches of `OUTPUT_PATCH` steps, so a block's
     prediction length is its horizon, its nowcast and forecast steps,
     rounded up to whole patches; the steps past the horizon are missing.
     With `loss_days`, the horizon stops at the nowcast steps and the
@@ -500,6 +482,7 @@ LEVEL_MIX = (
     "national",
     "single",
     "margins",
+    "age_grouped",
 )
 """A block's levels: the country, intermediate totals and leaves (as the
 deployed block: national, provinces, zones), leaves and the country,
@@ -507,7 +490,9 @@ leaves only, the country only, one leaf only, or the margins. The
 country only and one leaf only are univariate series from the same
 outbreaks. All levels need nested strata (regions of places, or places
 by ages). The margins are the country with each place's and each age
-group's total and no place-by-age leaves (`MARGINS_SHARE`)."""
+group's total and no place-by-age leaves (`MARGINS_SHARE`). Grouped by
+age is the country, each age group's total and the place-by-age leaves,
+with no place totals (`AGE_GROUPED_SHARE`)."""
 
 MARGINS_SHARE = 0.2
 """Share of the multivariate blocks of places by ages that hold their
@@ -614,7 +599,9 @@ def target_levels(places: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def whole_system(
-    provinces: list[str], rng: np.random.Generator
+    provinces: list[str],
+    rng: np.random.Generator,
+    age_rng: np.random.Generator | None = None,
 ) -> tuple[tuple[str, ...], str]:
     """Return a block of a whole simulated system and its level mix.
 
@@ -624,8 +611,10 @@ def whole_system(
     places are the country and its places. At `UNIVARIATE_SHARE`, and for
     a system of one stratum, the country alone. Places by ages hold their
     margins instead at `MARGINS_SHARE`: the country, the place totals and
-    the age totals. Strata are never cut out of the system they were
-    simulated with.
+    the age totals. Of the rest, at `AGE_GROUPED_SHARE` drawn from
+    `age_rng`, they are laid out by age: the country, the age totals and
+    the leaves, with no place totals. Strata are never cut out of the
+    system they were simulated with.
     """
     if len(provinces) < 2 or rng.random() < UNIVARIATE_SHARE:
         return (NATIONAL,), "national"
@@ -639,8 +628,13 @@ def whole_system(
             if len(parts) > 1 and re.fullmatch(r"A\d+", parts[1])
         }
     )
-    if ages and rng.random() < MARGINS_SHARE:
+    if not ages:
+        return (NATIONAL, *groups, *sorted(provinces)), "all_levels"
+    by_age = age_rng is not None and age_rng.random() < AGE_GROUPED_SHARE
+    if rng.random() < MARGINS_SHARE:
         return (NATIONAL, *groups, *ages), "margins"
+    if by_age:
+        return (NATIONAL, *ages, *sorted(provinces)), "age_grouped"
     return (NATIONAL, *groups, *ages, *sorted(provinces)), "all_levels"
 
 
@@ -653,75 +647,56 @@ LIMIT_STEP: Final = 50
 """The block limit is a whole number of these series."""
 
 
-def auto_block_limit(total: int, cap: int, tokens: int | None = None) -> int:
+def auto_block_limit(
+    total: int,
+    tokens: int | None = None,
+    size: str = "base",
+) -> int:
     """Return the most series a GPU with `total` bytes trains in a block.
 
-    The most series a training step with every encoder block recomputed
-    fits (`memory.training_capacity`, at `tokens` tokens, by default
-    `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP`, at least
-    `LIMIT_STEP` and at most `cap`.
+    The most series a training step of `size` with every encoder block
+    recomputed fits (`memory.training_capacity`, at `tokens` tokens, by
+    default `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP` and at
+    least `LIMIT_STEP`. Memory alone sets it, never speed, so a system
+    trains whole wherever it fits at all.
     """
     from nowcastfoundation import memory
 
     tokens = memory.TRAIN_TOKENS if tokens is None else tokens
-    fits = memory.training_capacity(total, tokens) // LIMIT_STEP * LIMIT_STEP
-    return int(min(cap, max(LIMIT_STEP, fits)))
+    fits = memory.training_capacity(total, tokens, size=size)
+    fits = fits // LIMIT_STEP * LIMIT_STEP
+    return int(max(LIMIT_STEP, fits))
 
 
 def resolve_block_limit(
-    value: int | str | None, device: str, cap: int | None = None
+    value: int | str | None,
+    device: str,
+    no_gpu: int | None = None,
+    size: str = "base",
 ) -> int | None:
     """Return the block limit `value` gives on `device`.
 
     A number is kept and None is no limit. `auto` is `auto_block_limit`
-    of the GPU's memory (`gpu_memory`), so the real-data blocks cut beside
-    the trainer get its limit. Without a GPU it is `cap`. `cap` defaults
-    to the workflow's `finetune.block_limit_cap`.
+    of the GPU's memory (`gpu_memory`) for `size`, so the real-data
+    blocks cut beside the trainer get its limit. Without a GPU to measure
+    it is `no_gpu`, by default the workflow's
+    `finetune.block_limit_no_gpu`.
     """
     if value is None:
         return None
     if value != "auto":
         return int(value)
-    cap = int(workflow_finetune("block_limit_cap")) if cap is None else cap
     total = gpu_memory(device)
-    return cap if total is None else auto_block_limit(total, cap)
+    if total is None:
+        if no_gpu is None:
+            return int(workflow_finetune("block_limit_no_gpu"))
+        return no_gpu
+    return auto_block_limit(total, size=size)
 
 
 REFERENCE_BATCH: Final = 256
-"""Series a step packs blocks up to on the smallest training GPU (8 GB):
-the batch the base learning rates are set for (`scaled_rate`)."""
-
-BATCH_STEP: Final = 256
-"""An `auto` batch is a whole number of these series."""
-
-MAX_BATCH: Final = 4096
-"""The largest `auto` batch, whatever the card: a chunk of 100
-simulations still takes several hundred steps, and the learning rate at
-most four times its reference (`scaled_rate`)."""
-
-
-def auto_batch_size(total: int | None) -> int:
-    """Return the series a step packs blocks up to on a GPU of `total` bytes.
-
-    The most series a training step holds with nothing recomputed
-    (`memory.held_capacity`), rounded down to `BATCH_STEP`, at least
-    `REFERENCE_BATCH` and at most `MAX_BATCH`: 256 on an 8 GB RTX 2070,
-    1,536 on a 40 GB A100, 1,792 on an A40 and 3,328 on an 80 GB A100.
-    Without a GPU (None), `REFERENCE_BATCH`.
-    """
-    from nowcastfoundation import memory
-
-    if total is None:
-        return REFERENCE_BATCH
-    fits = memory.held_capacity(total) // BATCH_STEP * BATCH_STEP
-    return int(min(MAX_BATCH, max(REFERENCE_BATCH, fits)))
-
-
-def resolve_batch_size(value: int | str, device: str) -> int:
-    """Return the batch `value` gives on `device`: a number, or `auto`."""
-    if value != "auto":
-        return int(value)
-    return auto_batch_size(gpu_memory(device))
+"""The batch the base learning rates are set for (`scaled_rate`), and
+`auto`'s without CUDA (`batchtune`)."""
 
 
 def batch_size_arg(text: str) -> int | str:
@@ -732,16 +707,47 @@ def batch_size_arg(text: str) -> int | str:
 def scaled_rate(base: float, batch: int) -> float:
     """Return the peak learning rate of a batch of `batch` series.
 
-    `base` is the rate at `REFERENCE_BATCH`; it grows with the square
-    root of the batch, the rule for adaptive optimisers such as AdamW
-    (Malladi et al., 2022), so a batch four times the reference trains
-    at twice the rate.
+    `base` is the rate at `REFERENCE_BATCH`, kept exactly there; it grows
+    with the square root of the batch, the rule for adaptive optimisers
+    such as AdamW (Malladi et al., 2022), so a batch four times the
+    reference trains at twice the rate.
     """
-    return (
-        base
-        if batch == REFERENCE_BATCH
-        else base * (batch / REFERENCE_BATCH) ** 0.5
-    )
+    if batch == REFERENCE_BATCH:
+        return base
+    return float(base * (batch / REFERENCE_BATCH) ** 0.5)
+
+
+def gpu_name(device: str) -> str | None:
+    """Return the name of the CUDA GPU `device` names, None without one.
+
+    Read as `gpu_memory` reads its memory.
+    """
+    import subprocess
+
+    text = str(device)
+    if not text.startswith("cuda"):
+        return None
+    index = text.split(":", 1)[1] if text.startswith("cuda:") else "0"
+    query = ["nvidia-smi", "-i", index, "--query-gpu=name"]
+    try:
+        out = subprocess.run(
+            [*query, "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+        if out:
+            return out.splitlines()[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        import torch
+    except ImportError:
+        return None
+    if not torch.cuda.is_available():
+        return None
+    return str(torch.cuda.get_device_name(int(index)))
 
 
 def gpu_memory(device: str) -> int | None:
@@ -794,8 +800,31 @@ VIEW_RULE: Final = (
 """The rule `system_views` follows, recorded in the settings."""
 
 
+View = tuple[str, tuple[str, ...], list[str]]
+"""A view of a system: its kind, its places and the levels collapsed."""
+
+
+def held_views(views: list[View], places: tuple[str, ...]) -> list[View]:
+    """Return `views` with only the places the system holds.
+
+    A system laid out by age (`whole_system`) has no place totals, so a
+    view asking for one keeps the rest of its places: a subtree its
+    leaves, and the top view the country, its places then collapsed too.
+    """
+    held = set(places)
+    out: list[View] = []
+    for kind, view, collapsed in views:
+        kept = tuple(p for p in view if p in held)
+        if not kept:
+            continue
+        if kind == "top" and kept != view and "places" not in collapsed:
+            collapsed = [*collapsed, "places"]
+        out.append((kind, kept, collapsed))
+    return out
+
+
 def system_views(
-    places: tuple[str, ...], cap: int
+    places: tuple[str, ...], cap: int, by_age: bool = False
 ) -> list[tuple[str, tuple[str, ...], list[str]]]:
     """Return the views of a whole system that hold at most `cap` places.
 
@@ -805,16 +834,33 @@ def system_views(
     the country alone if those do not fit; and each `subtree` is a place
     or region with its leaves and its own total (the country, for flat
     places), as many leaves as fit with it, so every leaf is in one.
-    Totals are sums of what the system simulated, never estimates.
+    With `by_age`, a system of places by ages is cut by age instead:
+    `top` is the country with the age totals, and each `subtree` an age
+    total with its place leaves. Totals are sums of what the system
+    simulated, never estimates. A view keeps only the places the system
+    holds (`held_views`).
     """
     places = tuple(places)
     if len(places) <= cap:
         return [("whole", places, [])]
     nested = any("-" in p for p in places)
-    if nested:
-        leaves = [p for p in places if "-" in p]
+    leaves = [p for p in places if "-" in p]
+    ages = sorted(
+        {
+            p.split("-")[1]
+            for p in leaves
+            if len(p.split("-")) > 1 and AGE.fullmatch(p.split("-")[1])
+        }
+    )
+    if by_age and ages:
+        top: tuple[str, ...] = (NATIONAL, *ages)
+        collapsed = ["strata"]
+        if len(top) > cap:
+            top, collapsed = (NATIONAL,), ["strata", "ages"]
+        trees = [(a, [p for p in leaves if p.split("-")[1] == a]) for a in ages]
+    elif nested:
         groups = sorted({p.split("-")[0] for p in leaves})
-        top: tuple[str, ...] = (NATIONAL, *groups)
+        top = (NATIONAL, *groups)
         collapsed = ["strata"]
         if len(top) > cap:
             top, collapsed = (NATIONAL,), ["strata", "places"]
@@ -834,7 +880,7 @@ def system_views(
             ("subtree", (total, *members[i : i + step]), [])
             for i in range(0, len(members), step)
         ]
-    return out
+    return held_views(out, places)
 
 
 ACTIVE_VIEW_SHARE: float = 0.0
@@ -847,6 +893,18 @@ ACTIVE_VIEW_SHARE_FIT: float = 0.0
 """Share of whole blocks of multi-tier systems within the block limit laid
 out as the Ebola forecast lays them out (`active_split`), rather than
 whole (`finetune.active_view_share_fit`)."""
+
+
+AGE_GROUPED_SHARE: float = 0.0
+"""Share of whole blocks of places by ages laid out by age: the country,
+the age totals and the leaves, with no place totals (`whole_system`,
+`finetune.age_grouped_share`)."""
+
+
+AGE_VIEW_SHARE: float = 0.0
+"""Share of systems of places by ages over the block limit cut by age:
+the country with the age totals, and each age total with its place
+leaves (`system_views`, `finetune.age_view_share`)."""
 
 
 def active_rule() -> tuple[int | None, int, int]:
@@ -890,7 +948,8 @@ def active_split(
     """Return a multi-tier system laid out as the Ebola forecast lays it out.
 
     One joint view of the country, every top-level place and the `active`
-    leaves, then each top-level place with all its leaves.
+    leaves, then each top-level place with all its leaves, each keeping
+    only the places the system holds (`held_views`).
     """
     leaves = [p for p in places if "-" in p]
     groups = sorted({p.split("-")[0] for p in leaves})
@@ -899,7 +958,7 @@ def active_split(
     for g in groups:
         members = tuple(p for p in leaves if p.split("-")[0] == g)
         out.append(("subtree", (g, *members), []))
-    return out
+    return held_views(out, places)
 
 
 def recent_cases(
@@ -929,7 +988,8 @@ def active_views(
     the leaves with the most `recent` cases as fit `cap`, then each
     top-level place with its leaves, as many as fit, so every leaf is in
     a view of its own place. Flat places, or more top-level places than
-    fit with the country, are cut by `system_views`.
+    fit with the country, are cut by `system_views`. Each view keeps only
+    the places the system holds (`held_views`).
     """
     places = tuple(places)
     leaves = [p for p in places if "-" in p]
@@ -947,7 +1007,7 @@ def active_views(
             ("subtree", (g, *members[i : i + step]), [])
             for i in range(0, len(members), step)
         ]
-    return out
+    return held_views(out, places)
 
 
 def choose_places(
@@ -1013,21 +1073,6 @@ def choose_places(
         room = budget - len(chosen) - len(leaves)
         totals += ages[: max(room, 0)]
     return (NATIONAL, *totals, *sorted(leaves)), mix
-
-
-AGGREGATE_END = "a random weekday, or 3-day offset, per block"
-"""The day a block's period totals end on (`finetune.period_totals`):
-any, as the German target is a 7-day sum ending on every day."""
-
-
-def block_options(source: str, rng: np.random.Generator) -> dict[str, Any]:
-    """Return a block's period end, drawn from `rng`.
-
-    For a source with period totals, a random end day. Reports come in
-    weekly batches only from the grid's weekday reporting.
-    """
-    end = int(rng.integers(7 if MIXED.get(source) == "weekly" else 3))
-    return {"period_end": end if source in MIXED else None}
 
 
 def cut_days(
@@ -1124,6 +1169,10 @@ def outbreak_blocks(
     # Whether a multi-tier system within the limit is laid out as the
     # Ebola forecast lays it out, from a child generator of its own.
     fit_rng = rng.spawn(1)[0]
+    # Whether a system of places by ages is laid out, or cut over the
+    # limit, by age: children of `fit_rng`, so every other generator's
+    # draws are as without them.
+    age_rng, age_view_rng = fit_rng.spawn(2)
     cutoffs = {
         source: cut_days(
             first, last.isoformat(), DAYS_PER_STEP[source], cuts, cut_rng
@@ -1154,13 +1203,12 @@ def outbreak_blocks(
             ).days // width
             places: tuple[str, ...] = (NATIONAL,)
             mix = "national"
-            # A place's rows at most: its counts, its lags and, with period
-            # totals, one more.
-            rows = history - 2 + 1 + (source in MIXED or source in ROLLING)
+            # A place's rows at most: its counts and its lags.
+            rows = history - 2 + 1
             if WHOLE_SYSTEM:
                 # The whole system, however many series: a block is never
                 # skipped for its size.
-                places, mix = whole_system(provinces, rng)
+                places, mix = whole_system(provinces, rng, age_rng)
             elif len(provinces) > 1:
                 size = np.exp(rng.uniform(0, np.log(MAX_SERIES)))
                 fits = MAX_SERIES // rows - 1
@@ -1178,7 +1226,8 @@ def outbreak_blocks(
                     kinds = list(parents["shares"])
                     shares = list(parents["shares"].values())
                     parent = str(parent_rng.choice(kinds, p=shares))
-            options = block_options(source, option_rng)
+            # A draw the cadence and release days follow in the stream.
+            option_rng.integers(3)
             # The releases follow the source's cadence (`CADENCES`), up to
             # the slot's cut.
             cadence = draw_cadence(source, option_rng)
@@ -1215,7 +1264,6 @@ def outbreak_blocks(
                 parent_draws=parents,
                 lag_scale=lag_scale,
                 truth_delay=truth_delay,
-                **options,
             )
             if block is None:
                 if empty is not None:
@@ -1253,12 +1301,13 @@ def outbreak_blocks(
                     if over and view_rng.random() < ACTIVE_VIEW_SHARE
                     else None
                 )
+                by_age = over and age_view_rng.random() < AGE_VIEW_SHARE
                 while True:
                     views = []
                     split = (
                         fit_split
                         if fit_split is not None
-                        else system_views(places, cap)
+                        else system_views(places, cap, by_age)
                         if recent is None
                         else active_views(places, cap, recent)
                     )
@@ -1277,7 +1326,6 @@ def outbreak_blocks(
                             lag_scale=lag_scale,
                             truth_delay=truth_delay,
                             system=places,
-                            **options,
                         )
                         if part is None or part["start"] < 2:
                             if empty is not None:
@@ -1331,7 +1379,6 @@ def outbreak_blocks(
                 padded["places"] = tuple(view)
                 padded["target_places"] = list(part["target_places"])
                 padded["parent"] = how
-                padded |= options
                 padded["mix"] = view_mix
                 padded["source"] = source
                 padded["cadence"] = cadence
@@ -1357,26 +1404,22 @@ def plan_batches(
     sizes: np.ndarray,
     batch_size: int,
     rng: np.random.Generator,
-    most: int | None = None,
 ) -> list[list[int]]:
     """Return batches of block indices that use every block once.
 
     Blocks are shuffled and packed in that order into batches of one size
-    class until a batch holds `batch_size` series, so batches of small
-    blocks pack tightly and a large block is a batch on its own. No batch
-    of several blocks holds more than `most` series (the trainer passes
-    `MAX_SERIES`). The batches are then shuffled.
+    class while together they hold at most `batch_size` series, so a
+    block of `batch_size` series or more is a batch on its own. A step's
+    group attention runs over all its series, so blocks packed together
+    cost the work between them, which the mask discards: only small
+    blocks share a step. The batches are then shuffled.
     """
     filling: dict[int, list[int]] = {}
     held: dict[int, int] = {}
     batches = []
     for i in rng.permutation(len(sizes)):
         c = size_class(int(sizes[i]))
-        if (
-            most is not None
-            and filling.get(c)
-            and (held[c] + int(sizes[i]) > most)
-        ):
+        if filling.get(c) and held[c] + int(sizes[i]) > batch_size:
             batches.append(filling.pop(c))
             held[c] = 0
         filling.setdefault(c, []).append(int(i))
@@ -1393,7 +1436,6 @@ def plan_by_length(
     sizes: np.ndarray,
     batch_size: int,
     rng: np.random.Generator,
-    most: int | None = None,
 ) -> list[tuple[int, list[int]]]:
     """Return batches of blocks that share a prediction length.
 
@@ -1404,7 +1446,7 @@ def plan_by_length(
     plan = []
     for length in sorted(set(lengths.tolist())):
         idx = np.flatnonzero(lengths == length)
-        for batch in plan_batches(sizes[idx], batch_size, rng, most):
+        for batch in plan_batches(sizes[idx], batch_size, rng):
             plan.append((int(length), [int(idx[i]) for i in batch]))
     return [plan[j] for j in rng.permutation(len(plan))]
 

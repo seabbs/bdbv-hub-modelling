@@ -10,10 +10,10 @@ zone run once per origin (`bdbvhub.store.store.walk_zones`), and every
 user reads it from there.
 
 The renewal models fit the zones themselves and sum them to the
-provinces, and Chronos-2 forecasts the zones as series of its joint
+provinces, and Chronos-3 forecasts the zones as series of its joint
 block beside the provinces and the country.
 Both models' zone samples are used as they are (`zones_for_model`).
-Chronos-2's need not sum to its province samples
+Chronos-3's need not sum to its province samples
 (`submission.hub.zones_need_not_sum`).
 """
 
@@ -222,7 +222,7 @@ def zones_for_model(samples: pd.DataFrame) -> pd.DataFrame:
     """Return the health-zone samples in a model's forecast.
 
     A model's own zone rows in `samples` are used as they are: the
-    renewal models fit them and Chronos-2 forecasts them. Other samples
+    renewal models fit them and Chronos-3 forecasts them. Other samples
     have none: a walk's zones are its stored zone run
     (`bdbvhub.store.store.walk_zones`), which its callers pass instead.
 

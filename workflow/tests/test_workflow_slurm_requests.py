@@ -56,8 +56,6 @@ def test_the_trainer_asks_for_its_measured_peak_with_a_margin():
 def test_the_cpu_jobs_ask_for_their_measured_peaks():
     # About 6 GB each on archie.
     for rule in (
-        "score_germany_shard",
-        "score_run_germany_shard",
         "evaluate_base_shard",
         "evaluate_checkpoint_shard",
         "validation_synthetic_shard",
@@ -67,6 +65,10 @@ def test_the_cpu_jobs_ask_for_their_measured_peaks():
         assert 5_000 <= peak <= 7_000, rule
         assert memory.cluster_mb(rule) == memory.padded(peak), rule
     assert memory.cluster_mb("no_such_rule") == 0
+    # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run).
+    for rule in ("score_germany_shard", "score_run_germany_shard"):
+        assert memory.CLUSTER_PEAK_MB[rule] == 10_100
+        assert memory.cluster_mb(rule) >= memory.padded(10_100)
 
 
 def test_a_simulation_batch_asks_for_what_either_simulator_used():
@@ -82,6 +84,55 @@ def test_the_ebola_references_ask_for_more_than_they_were_killed_at():
     # ebola_reference_skill was killed in 8 GB.
     assert memory.cluster_mb("ebola_reference") >= 8_192
     assert memory.cluster_mb("ebola_reference_skill") >= 2 * 8_192
+
+
+def test_a_run_s_ebola_skill_asks_for_what_the_reference_s_does():
+    # On the LSHTM cluster (a smoke run) a run's ebola_run_skill ran out
+    # of memory at 4 GB and at 8 GB, as the reference's skill did at 8 GB.
+    assert memory.cluster_mb("ebola_run_skill") >= 16_384
+    rules = (Path(__file__).parents[1] / "rules" / "ebola.smk").read_text()
+    block = rules.split("rule ebola_run_skill:", 1)[1].split("\nrule ", 1)[0]
+    assert 'cluster=cluster_rule("ebola_run_skill")' in block
+
+
+def test_a_run_s_ebola_forecast_shard_asks_above_its_killed_request():
+    # On the LSHTM cluster (a smoke run) an ebola_run_forecast_shard was
+    # killed at 16.2 GB, its 16 GB request.
+    assert memory.cluster_mb("ebola_run_forecast_shard") >= 2 * 16_384
+
+
+def test_the_german_gathers_ask_above_their_killed_request():
+    # On the LSHTM cluster (a smoke run) a run's German gather was killed
+    # at its 2 GB request and its retry finished at 4 GB. The reference's
+    # gather runs the same code.
+    rules = (Path(__file__).parents[1] / "rules" / "score.smk").read_text()
+    for rule in ("score_germany", "score_run_germany"):
+        assert memory.cluster_mb(rule) >= 2 * 2048, rule
+        block = rules.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
+        assert "benchmark:" in block, rule
+        assert f'cluster=cluster_rule("{rule}")' in block, rule
+
+
+def test_the_rules_killed_at_their_request_ask_twice_it():
+    # On the LSHTM cluster (a smoke run) each ran out of memory at its
+    # request, its true peak unknown: a BDBV check shard at 7.5 and
+    # 15 GB, its join at 4 GB, ebola_reference at 8 GB.
+    assert memory.cluster_mb("ft_check_forecast_shard") >= 2 * 15 * 1024
+    assert memory.cluster_mb("ft_check_forecast") >= 2 * 4 * 1024
+    assert memory.cluster_mb("ebola_reference") >= 2 * 8 * 1024
+    # The doctor holds the partitions to them.
+    got = doctor.cluster_requests(_profile())
+    for rule in ("ft_check_forecast_shard", "ft_check_forecast"):
+        assert got[rule]["mem_mb"] == str(memory.cluster_mb(rule)), rule
+
+
+def test_a_retry_after_running_out_asks_for_more():
+    # Each request doubles at each attempt (flowlib.memory), and the
+    # retries take it to at least four times the first.
+    retries = int(_profile()["retries"])
+    assert retries >= 2
+    mem = memory.per_attempt(1024)
+    assert mem(None, 1 + retries) >= 4 * mem(None, 1)
 
 
 def test_the_validation_score_table_asks_for_more_than_it_was_killed_at():
@@ -106,13 +157,16 @@ def test_the_profile_leaves_memory_to_the_measured_table():
     assert not any("mem_mb" in v for v in sized.values())
 
 
-def _job_rules() -> set[str]:
-    """The rules that run a command as a job of their own."""
+def _job_rules(limited: bool = False) -> set[str]:
+    """The rules that run a command as a job of their own; with
+    `limited`, those that set their own runtime limit (`SHARD_LIMIT`)."""
     out = set()
     for f in RULES.glob("*.smk"):
         for block in re.split(r"\n(?=(?:rule|checkpoint) )", f.read_text()):
             m = re.match(r"(?:rule|checkpoint) (\w+):", block)
             if not m or "localrule: True" in block:
+                continue
+            if limited and "**SHARD_LIMIT" not in block:
                 continue
             if re.search(r"\n    (shell|run|script|notebook):", block):
                 out.add(m[1])
@@ -120,11 +174,16 @@ def _job_rules() -> set[str]:
 
 
 def test_every_job_has_a_runtime_limit_so_a_hung_one_is_ended():
+    # In the profile, or for a scoring shard in its rule, where a GPU job
+    # of a checkpoint's shards asks for their sum.
     sized = _set("set-resources")
+    own = _job_rules(limited=True)
     missing = sorted(
-        r for r in _job_rules() if "runtime" not in sized.get(r, {})
+        r for r in _job_rules() - own if "runtime" not in sized.get(r, {})
     )
     assert missing == []
+    assert len(own) == 12
+    assert not any("runtime" in sized.get(r, {}) for r in own)
 
 
 def test_the_trainer_s_limit_is_a_few_times_its_measured_runtime():
@@ -174,12 +233,14 @@ def test_the_footprint_names_the_largest_memory_a_job_asks_for():
     assert "25.8 GB" in doctor.footprint_check(got).detail
 
 
-def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
+def _slurm_asked(tmp_path: Path, *extra: str) -> dict[str, set[int]]:
+    """Each rule's `mem_mb` in a Slurm dry run of `finetune`."""
     pytest.importorskip("snakemake")
     pytest.importorskip("snakemake_executor_plugin_slurm")
     sys.path.insert(0, str(Path(__file__).parent))
     from test_workflow_dryrun import FT, SNAKEMAKE
 
+    tmp_path.mkdir(parents=True, exist_ok=True)
     local = tmp_path / "local.env"
     local.write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\nDEVICE=cuda\n"
@@ -202,6 +263,7 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
             str(max(threads.values())),
             "--configfile",
             str(overlay),
+            *extra,
         ],
         cwd=ROOT,
         env={
@@ -220,10 +282,18 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         mem = re.search(r"\bmem_mb=(\d+)", res[1]) if res else None
         if mem:
             asked.setdefault(rule, set()).add(int(mem[1]))
+    return asked
+
+
+def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
+    asked = _slurm_asked(tmp_path)
+    threads = _threads()
     assert asked["train_run"] == {
         memory.cluster_mb("train_run", threads["train_run"])
     }
-    assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
+    assert asked["simulate_chunk"] == {
+        compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")
+    }
     for rule in (
         "ebola_reference",
         "ebola_reference_skill",
@@ -232,6 +302,14 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
     for rule, got in asked.items():
         assert min(got) >= memory.cluster_mb(rule), rule
+
+
+def test_every_slurm_job_asks_for_twice_its_memory_on_a_retry(tmp_path):
+    first = _slurm_asked(tmp_path / "first")
+    retry = _slurm_asked(tmp_path / "retry", "--attempt", "2")
+    assert first.keys() == retry.keys()
+    for rule, got in first.items():
+        assert retry[rule] == {2 * m for m in got}, rule
 
 
 def test_one_machine_keeps_its_own_trainer_minimum(tmp_path):

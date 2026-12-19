@@ -48,15 +48,57 @@ checkpoint release_list:
         "> {output} 2>{log}"
 
 
+rule germany_nowcasts_shard:
+    # Shard `shard` of the German development dates' baselinenowcast
+    # nowcasts, fitted once on the CPU into the score cache's nowcast
+    # folder, which every German unit's shard `shard` then reads.
+    input:
+        germany=GERMANY_TRIANGLE,
+        # Fitted again when the nowcast's code moves (a key file).
+        code=NOWCAST_KEY,
+    output:
+        f"{CACHE}/{NOWCAST_SHARDS}/{{shard}}.done",
+    log:
+        f"{CACHE}/log/germany-nowcasts-{{shard}}.log",
+    benchmark:
+        f"{CACHE}/benchmarks/germany_nowcasts_shard/{{shard}}.tsv"
+    wildcard_constraints:
+        shard=r"\d+",
+    priority: NOWCAST_PRIORITY
+    conda:
+        TOOLS_ENV
+    # Each thread is a worker process of one thread.
+    threads: NOWCAST_WORKERS
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/germany_nowcasts_shard/{{shard}}.tsv",
+            NOWCAST_MEMORY,
+            like=("shard",),
+            cluster=cluster_rule("germany_nowcasts_shard"),
+        ),
+    params:
+        env=nowcast_env,
+        cache=lambda wc, output: Path(output[0]).parents[1],
+        shards=NOWCAST_SHARD_COUNT,
+    shell:
+        "env {params.env} SCORE_WORKERS={threads} "
+        "GERMANY_TRIANGLE={input.germany} "
+        "SCORE_SHARD={wildcards.shard}/{params.shards} "
+        f"{EVALUATE} nowcasts {{params.cache}} > {{log}} 2>&1 "
+        "&& touch {output}"
+
+
 rule score_germany_shard:
     # Shard `shard` of a German unit's dates, into the unit's per-date
     # cache (`score.germany_shards`).
     input:
         germany=GERMANY_TRIANGLE,
-        # The reference reruns when its models' code changes (a key file,
-        # as reruns follow file times); it redoes only the rows of the
-        # models whose key moved.
-        code=lambda wc: SCORING.reference_key_input(wc.label),
+        # A unit's shards rerun when its models' code changes (a key file,
+        # as reruns follow file times); each redoes only the rows of the
+        # models whose key moved, so its gather finds every row current.
+        code=SCORING.germany_key_input,
+        # Its dates' baselinenowcast nowcasts, fitted on the CPU first.
+        nowcasts=nowcast_shard,
     output:
         f"{CACHE}/{GERMANY_UNIT}/shards/{{label}}-{{shard}}.done",
     log:
@@ -66,15 +108,19 @@ rule score_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
     group:
-        SCORE_GROUP
+        germany_group()
     conda:
         TOOLS_ENV
     # Each thread is a worker process of one thread (flowlib.scoring).
     threads: SCORE_WORKERS
     resources:
         **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{CACHE}/benchmarks/score_germany_shard/{{label}}-{{shard}}.tsv",
             UNIT_MEMORY,
@@ -91,7 +137,7 @@ rule score_germany_shard:
         label=lambda wc: wc.label,
         shards=GERMANY_SHARDS,
     shell:
-        unit_shell("germany", shard="each")
+        turn_shell(unit_shell("germany", shard="each"))
 
 
 rule score_germany:
@@ -99,18 +145,27 @@ rule score_germany:
     # none, and stamps the unit done.
     input:
         germany=GERMANY_TRIANGLE,
-        code=lambda wc: SCORING.reference_key_input(wc.label),
+        code=SCORING.germany_key_input,
         shards=germany_shards,
     output:
         f"{CACHE}/{GERMANY_UNIT}/{{label}}.done",
     log:
         f"{CACHE}/log/{GERMANY_UNIT}-{{label}}.log",
+    benchmark:
+        f"{CACHE}/benchmarks/score_germany/{{label}}.tsv"
     priority: unit_priority(CHECKPOINT_PRIORITY, REFERENCE_PRIORITY)
     conda:
         TOOLS_ENV
     threads: 1
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
-        mem_mb=JOIN_MEMORY,
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/score_germany/{{label}}.tsv",
+            JOIN_MEMORY,
+            like=("label",),
+            cluster=cluster_rule("score_germany"),
+        ),
     params:
         env=join_env,
         copy_back=unit_rows(GERMANY_UNIT),
@@ -127,6 +182,9 @@ rule score_run_germany_shard:
         settings=f"{TRAIN}/n{{n}}/settings.json",
         adapter=f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors",
         germany=GERMANY_TRIANGLE,
+        # Its unit's code key: done on other code, it runs again.
+        code=SCORING.germany_key_input,
+        nowcasts=nowcast_shard,
     output:
         f"{RUN}/scores/{GERMANY_UNIT}/shards/n{{n}}-{{shard}}.done",
     log:
@@ -136,14 +194,18 @@ rule score_run_germany_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: newest_first(CHECKPOINT_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
     group:
-        SCORE_GROUP
+        score_group("checkpoint", cpu=True)
     conda:
         TOOLS_ENV
     threads: SCORE_WORKERS
     resources:
         **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{RUN}/scores/benchmarks/score_run_germany_shard/n{{n}}-{{shard}}.tsv",
             UNIT_MEMORY,
@@ -161,9 +223,11 @@ rule score_run_germany_shard:
         segment=lambda wc, input: Path(input.settings).parent,
         shards=GERMANY_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            unit_shell("germany", "{params.segment} ", shard="each"),
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                unit_shell("germany", "{params.segment} ", shard="each"),
+            )
         )
 
 
@@ -178,12 +242,21 @@ rule score_run_germany:
         f"{RUN}/scores/{GERMANY_UNIT}/n{{n}}.done",
     log:
         f"{RUN}/scores/log/{GERMANY_UNIT}-n{{n}}.log",
+    benchmark:
+        f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv"
     priority: newest_first(CHECKPOINT_PRIORITY)
     conda:
         TOOLS_ENV
     threads: 1
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
-        mem_mb=JOIN_MEMORY,
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/scores/benchmarks/score_run_germany/n{{n}}.tsv",
+            JOIN_MEMORY,
+            like=("n",),
+            cluster=cluster_rule("score_run_germany"),
+        ),
     params:
         env=join_env,
         copy_back=lambda wc: f"{run_scores_dir(wc.run)}/{GERMANY_UNIT}/n{wc.n}/",
@@ -204,7 +277,7 @@ rule run_table:
     # A run's saved checkpoints in the tables' rows (German relative
     # scores and validation losses), under the run's name.
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
         offloaded=lambda wc: [
             f for n in run_prefixes(wc.run) for f in offloaded(wc.run, n)
@@ -230,7 +303,7 @@ rule daily_table:
     # A run's saved checkpoints on both German views, daily counts and
     # 7-day sums, relative to the German config's references.
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
     output:
         f"{RUN}/reports/compare-daily.csv",
@@ -254,7 +327,7 @@ rule horizon_table:
     # the forecasts, relative to the German config's references, for its
     # SI progress figure (nowcastgermany.checkpoint.horizon_table).
     input:
-        references=references(),
+        references=lambda wc: run_references(wc.run),
         units=lambda wc: run_units(wc.run),
     output:
         f"{RUN}/reports/horizon-scores.csv",

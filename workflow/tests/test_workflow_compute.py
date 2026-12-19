@@ -489,7 +489,7 @@ def test_the_options_survive_the_task_s_unquoted_substitution():
     # Snakemake with its quotes and every `task workflow:<target>` failed.
     opts = [
         "--default-resources",
-        "mem_mb=2048",
+        *compute.SLURM_DEFAULTS,
         "side_cores=min(threads,8)",
         "--resources",
         "side_cores=8",

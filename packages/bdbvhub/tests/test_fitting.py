@@ -414,7 +414,7 @@ def test_chronos_track_metadata_is_the_committed_file(
 
 
 @pytest.mark.slow
-@pytest.mark.usefixtures("in_root")
+@pytest.mark.usefixtures("in_root", "zero_head")
 def test_nowcast_records_the_checkpoint_it_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_checkpoint: str
 ) -> None:
@@ -429,7 +429,7 @@ def test_nowcast_records_the_checkpoint_it_loaded(
 
     monkeypatch.setattr(foundation, "chronos_sampler", zeros)
 
-    # The copula's fit runs Chronos-2 on earlier releases; independence
+    # The copula's fit runs Chronos-3 on earlier releases; independence
     # keeps the test off the model and its adapter.
     def independent(self, *_):  # type: ignore[no-untyped-def]
         self.copula_fit = {"rho": 0.0, "s": 0.0, "n_origins": 0}

@@ -39,6 +39,9 @@ permissions:
 
 env:
   DEVICE: cpu
+  # The one size setting, as the fit store sets it: the fits are keyed
+  # by the small run's fine-tuned checkpoint.
+  CHRONOS_SIZE: tiny
   STORE: output/fit-store
   FIT_STORE: ${{ inputs.store || 'fit-store' }}
   # Days the site results are kept: a scratch store's only for its test.

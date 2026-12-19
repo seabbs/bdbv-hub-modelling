@@ -1,4 +1,4 @@
-"""The baselinenowcast variants: its nowcast, then Chronos-2."""
+"""The baselinenowcast variants: its nowcast, then Chronos-3."""
 
 import dataclasses
 import datetime as dt
@@ -63,6 +63,7 @@ def _triangle(
 
 
 pytest.importorskip("jax")
+pytestmark = pytest.mark.usefixtures("zero_head")
 
 
 def _capture(store):
@@ -98,9 +99,8 @@ def test_both_baselinenowcast_variants_are_registered():
 
 
 def test_the_context_is_the_median_nowcast_to_the_cut_off(task):
-    # Chronos-2 sees each place's counts corrected by the median of
-    # baselinenowcast's nowcast draws, up to and with the cut-off day, as
-    # the 7-day rows see the median of the walk's 7-day draws, and
+    # Chronos-3 sees each place's counts corrected by the median of
+    # baselinenowcast's nowcast draws, up to and with the cut-off day, and
     # forecasts from the day after it.
     from bdbvhub.models import get_model
     from nowcastfoundation.forecaster import baselinenowcast_draws
@@ -139,38 +139,45 @@ def many():
     return nowcast_tasks(_triangle(), NOWCAST, 300, 7, horizons=HORIZONS)[0]
 
 
-def test_the_nowcast_days_carry_baselinenowcast_draws(many):
-    # Each sample's days to the cut-off are baselinenowcast's draws, so
-    # they spread as its draws do.
-    import jax
-
+def test_the_nowcast_days_carry_the_walk_s_daily_draws(many):
+    # Each sample's days to the cut-off are randomwalknowcast's draws of
+    # blocks of one day, the one nowcast the 7-day sums come from too;
+    # the country, not a task place, is its provinces' sum by sample.
     from bdbvhub.models import get_model
-    from nowcastbaselines.baselinenowcast import baselinenowcast
-    from nowcastbaselines.baselinenowcast.triangle import daily_triangle
-    from nowcastutils.dates import as_date
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+    from nowcastfoundation.forecaster import baselinenowcast_draws
+    from nowcastutils.base import NATIONAL
 
-    model = dataclasses.replace(
-        get_model("foundation_zeroshot_baselinenowcast"), sample=_capture([])
-    )
-    _, daily = model.forecast_both(many)
+    model = get_model("foundation_zeroshot_baselinenowcast")
+    run = model.for_task(many)
+    rows, places, weeks = run._rows(many)
+    tri = run._triangle(rows, places, weeks[-1])
+    _, draws = baselinenowcast_draws(tri, places, many, run.stream or run.name)
+    days, walk = RandomWalkNowcast().daily_nowcast(many)
     cutoff = str(many.cutoff)[:10]
-    place = next(iter(many.locations))
-    tri, mask = daily_triangle(
-        many.daily_history, place, as_date(cutoff), 120, 40
+    assert days[-1] == cutoff
+    at = tri.times.index(cutoff)
+    for j, place in enumerate(many.locations):
+        i = list(places).index(place)
+        np.testing.assert_array_equal(
+            draws[:, i, at], walk[:, j, days.index(cutoff)]
+        )
+    assert draws[:, list(places).index(place), at].std() > 0
+    kids = [list(places).index(p) for p in many.locations]
+    np.testing.assert_allclose(
+        draws[:, list(places).index(NATIONAL), at],
+        draws[:, kids, at].sum(axis=1),
     )
-    ref = np.asarray(
-        baselinenowcast(tri, mask, key=jax.random.key(0), draws=4000)
-    )[:, -1]
-    day = daily.loc[
-        (daily["location"] == place) & (daily["date"] == cutoff), "value"
-    ].to_numpy()
-    assert len(day) == many.n_samples
-    assert day.std() > 0
-    assert day.mean() == pytest.approx(ref.mean(), rel=0.15)
-    assert day.std() == pytest.approx(ref.std(), rel=0.25)
-    # Reproducible from the task.
-    _, again = model.forecast_both(many)
-    pd.testing.assert_frame_equal(daily, again)
+    # Reproducible from the task, and the same for either variant.
+    _, again = baselinenowcast_draws(tri, places, many, "other")
+    np.testing.assert_array_equal(draws, again)
+
+
+def test_zones_keep_the_daily_port_behind_one_switch():
+    from nowcastfoundation import forecaster
+
+    assert forecaster.ZONE_NOWCAST == "baselinenowcast"
+    assert forecaster.ZONE_NOWCASTS == ("baselinenowcast",)
 
 
 def _sums_to_cut_off(model, task, labels, draws):
@@ -205,7 +212,7 @@ def _sums_to_cut_off(model, task, labels, draws):
 
 def test_the_7_day_sums_to_the_cut_off_are_the_walk_nowcast(many):
     # The 7-day sums to the cut-off are randomwalknowcast's 7-day nowcast
-    # draws, and Chronos-2's context of them is their median.
+    # draws, and Chronos-3's context holds one count series a place.
     from bdbvhub.models import get_model
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -218,13 +225,7 @@ def test_the_7_day_sums_to_the_cut_off_are_the_walk_nowcast(many):
     _sums_to_cut_off(model, many, days, draws)
     assert days[-1] == str(many.cutoff)[:10]
     target = np.atleast_2d(store[-1]["target"])
-    n = 1 + len(many.locations)
-    for j in range(len(many.locations)):
-        median = np.median(draws[:, j, -1])
-        assert target[n + 1 + j, -1] == pytest.approx(median, rel=1e-5)
-        assert target[n + 1 + j, -8] == pytest.approx(
-            np.median(draws[:, j, -8]), rel=1e-5
-        )
+    assert target.shape[0] == 1 + len(many.locations)
 
 
 def test_hub_week_targets_take_the_walk_weekly_nowcast():
@@ -248,7 +249,7 @@ SEEN: list = []
 
 
 def _fake_native(levels, *_args, **_kwargs):
-    # Chronos-2's native quantiles without Chronos-2: path k is level k
+    # Chronos-3's native quantiles without Chronos-3: path k is level k
     # everywhere, so they are monotone in the level.
     def sample(groups, horizon, _n, _seed):
         SEEN.extend(groups)
@@ -270,8 +271,8 @@ def _monotone(table, key):
 
 
 @pytest.fixture(scope="module")
-def own_quantiles(many):
-    # The model's own quantiles, 7-day and daily, with a fake Chronos-2.
+def own_quantiles(many, module_zero_head):  # noqa: ARG001
+    # The model's own quantiles, 7-day and daily, with a fake Chronos-3.
     from bdbvhub.models import get_model
     from nowcastfoundation import forecaster
 
@@ -351,7 +352,7 @@ def test_own_daily_nowcast_quantiles_are_baselinenowcast_quantiles(
 
 
 def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
-    # Chronos-2's context in the quantile pass is the one the draws see,
+    # Chronos-3's context in the quantile pass is the one the draws see,
     # the median of all the task's nowcast draws, not of one per level, so
     # prefetched quantiles (`prefetch`, keyed by the context) are reused.
     from nowcastfoundation.forecaster import group_key
@@ -369,9 +370,9 @@ def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
 
 
 def test_a_triangle_of_zeros_leaves_baselinenowcast_unavailable():
-    # With only zeros reported recently, baselinenowcast cannot fill the
-    # chain ladder: the model is unavailable for that task, so a backtest
-    # skips it, rather than failing the run (a sparse simulation).
+    # With only zeros reported recently, randomwalknowcast's walk has no
+    # spread: the model is unavailable for that task, so a backtest skips
+    # it, rather than failing the run (a sparse simulation).
     from bdbvhub.models import get_model
     from nowcastgermany.data import nowcast_tasks
     from nowcastutils.base import ModelUnavailableError
@@ -383,5 +384,5 @@ def test_a_triangle_of_zeros_leaves_baselinenowcast_unavailable():
     model = dataclasses.replace(
         get_model("foundation_zeroshot_baselinenowcast"), sample=_capture([])
     )
-    with pytest.raises(ModelUnavailableError, match="0s"):
+    with pytest.raises(ModelUnavailableError, match="walk spread"):
         model.forecast_both(task)

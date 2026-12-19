@@ -1,5 +1,5 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-r"""The Chronos-2 foundation model on the hub target's releases.
+r"""The Chronos-3 foundation model on the hub target's releases.
 
 See the Foundation models methods page for the model.
 One registered model per method the paper compares, each reading its
@@ -7,9 +7,9 @@ cadence from the task (`FROM_DATA`: the daily releases when there are any,
 so one pass gives the daily counts and the 7-day hub target):
 `foundation` (fine-tuned on simulated outbreaks, ragged layout, the hub's
 model; `finetuned_checkpoint`), `foundation_zeroshot` (pretrained
-weights), `foundation_complete` and `foundation_zeroshot_complete`
-(complete layout), and `foundation_baselinenowcast` and
-`foundation_zeroshot_baselinenowcast` (complete layout on the median of
+weights), `foundation_zeroshot_complete` (complete layout), and
+`foundation_baselinenowcast` and `foundation_zeroshot_baselinenowcast`
+(complete layout on the median of
 baselinenowcast's nowcast draws, with `randomwalknowcast`'s 7-day nowcast to
 the cut-off).
 For the SI,
@@ -19,9 +19,10 @@ data alone (the German development half and the public BDBV data to date,
 `packages/nowcastfoundation/config/finetune.toml` and
 released as `checkpoint-realdata`, which the latest lookup never takes.
 `hub_triangle` lays out the hub target by place, time and release lag,
-`FoundationModel` gives it to Chronos-2 as one group of series, and
-`chronos_sampler` draws trajectories from Chronos-2's quantiles.
-Chronos-2 is an optional dependency group (`uv sync --group chronos`).
+`FoundationModel` gives it to Chronos-3 as one group of series, its
+aggregation head giving the 7-day totals past the context, and
+`chronos_sampler` draws trajectories from the model's quantiles.
+Chronos-3 is an optional dependency group (`uv sync --group chronos`).
 Without it, or without the fine-tuned checkpoint's release, a fit raises
 and the fit store stores it as failed.
 """
@@ -53,16 +54,12 @@ import pandas as pd
 
 from nowcastbaselines.baselinenowcast.nowcast import start_weeks
 from nowcastbaselines.randomwalk import HUB_WEEKDAY, RandomWalk
-from nowcastfoundation import series_bias
 from nowcastfoundation.backends import Series
-from nowcastfoundation.backends.chronos2 import (
+from nowcastfoundation.backends import chronos3 as backend3
+from nowcastfoundation.backends.runtime import (
     CHRONOS_KEYS,
-    CHRONOS_MODEL,
-    CHRONOS_REVISION,
     OUTPUT_PATCH,
     _predict,
-    apply_threads,
-    torch_device,
 )
 from nowcastutils import endpoints
 from nowcastutils.base import (
@@ -84,8 +81,6 @@ from nowcastutils.trajectories import (
 __all__ = [
     "ADAPTER_FILES",
     "BASELINENOWCAST_CACHE_ENV",
-    "CHRONOS_MODEL",
-    "CHRONOS_REVISION",
     "FINETUNED_CACHE",
     "FINETUNED_CONFIG",
     "FINETUNED_ENV",
@@ -95,10 +90,10 @@ __all__ = [
     "LAG_QUANTILE",
     "LAYOUTS",
     "MAX_LAG",
-    "PERIODS",
     "QUANTILE_CACHE_ENV",
     "REALDATA_ENV",
     "RUN_RELEASE_PREFIX",
+    "SIZE_RUN_SUFFIX",
     "SLOTS_PREFIX",
     "SOURCES",
     "STAGED_PREFIX",
@@ -109,7 +104,6 @@ __all__ = [
     "KeptQuantiles",
     "Known",
     "Sampler",
-    "aggregates",
     "cached_nowcast",
     "cached_quantiles",
     "checkpoint_block_limit",
@@ -158,7 +152,7 @@ FROM_DATA: Final = "data"
 else the weekly ones. Every registered model reads it so."""
 
 LAYOUTS: Final = ("complete", "ragged")
-"""The ways the releases are given to Chronos-2."""
+"""The ways the releases are given to Chronos-3."""
 
 MAX_LAG: Final = {"weekly": 4, "daily": 28}
 """A fixed release lag $D$ in the source's steps, 4 weeks or 28 days: the
@@ -173,20 +167,15 @@ LAG_GUARD: Final = 1.5
 """`lag_count` reads a step once the releases have seen it for at least
 this many times $D$ lags (right truncation)."""
 
-PERIODS: Final = {"daily": ("rolling7", "rolling3", "3day")}
-"""The aggregate rows each place can have in a block, ragged or complete,
-by source, the first by default (`FoundationModel.period`): the daily
-source's 7-day rolling sums, from which the hub's 7-day target is read,
-its 3-day rolling sums, or its 3-day totals ending on the cut-off and
-every third day either side. Each is the training source
-`<source>+<row>` and built as its blocks are (`finetune.ROLLING`,
-`finetune.MIXED`)."""
-
 FINETUNED_CONFIG: Final = Path(
     "packages/nowcastfoundation/config/finetune.toml"
 )
 """Which fine-tuned checkpoint the fine-tuned models load: `hash`, `"latest"`
 or a settings hash."""
+
+COMPARED_CONFIG: Final = Path("packages/nowcastfoundation/config/compared.toml")
+"""The fine-tuned models the paper compares with the main one, by the
+release each loads (`compared_checkpoints`)."""
 
 FINETUNED_URL: Final = (
     "https://github.com/seabbs/bdbv-hub-modelling/releases/download"
@@ -234,6 +223,10 @@ run is released again (`finetune.stream.release_run`). `"latest"` is the
 main run's (`latest_release`), and a spec may name one
 (`resolve_checkpoint`)."""
 
+SIZE_RUN_SUFFIX: Final = "-finetuned"
+"""Suffix of the run of a size other than base, `<size>-finetuned`
+(`main_run`), released as `checkpoint-<size>-finetuned`."""
+
 HUB_RELEASE_PREFIX: Final = "foundation-hub-submission-"
 """Tag prefix of each hub round's release of the checkpoint its
 foundation submission loads, `foundation-hub-submission-<reference
@@ -259,13 +252,18 @@ def staged_name(spec: str) -> str:
 def main_run(path: Path | str = FINETUNED_CONFIG) -> str:
     """Return the main fine-tuning run, whose release `"latest"` loads.
 
-    `run` in `path`, the workflow's run name (the paper's `live_run`).
+    `run` in `path`, the workflow's run name (the paper's `live_run`),
+    or, with a size set other than base (`backends.chronos3.size_setting`,
+    as CI sets `tiny`), the run of that size, `<size>-finetuned`.
 
     Raises
     ------
     ValueError
         If `path` names no run.
     """
+    size = backend3.size_setting()
+    if size != backend3.SIZE:
+        return f"{size}{SIZE_RUN_SUFFIX}"
     run = str(tomllib.loads(Path(path).read_text()).get("run", ""))
     if not run:
         raise ValueError(f"No main fine-tuning run (`run`) in {path}.")
@@ -310,7 +308,7 @@ def hub_release_tag(round_date: str | dt.date) -> str:
 
 @dataclass(frozen=True)
 class Checkpoint:
-    """A fine-tuned checkpoint of Chronos-2, from its release.
+    """A fine-tuned checkpoint of Chronos-3, from its release.
 
     Attributes
     ----------
@@ -1045,69 +1043,6 @@ def step_days(source: str) -> int:
     return 7 if source == "weekly" else BINNED.get(source, 1)
 
 
-def aggregates(source: str) -> tuple[str, ...]:
-    """Return the aggregate rows a source can have (`PERIODS`).
-
-    The first is its default. A source read from each task (`FROM_DATA`)
-    can have any.
-    """
-    if source == FROM_DATA:
-        return tuple(dict.fromkeys(p for ps in PERIODS.values() for p in ps))
-    return PERIODS.get(source, ())
-
-
-@dataclass(frozen=True)
-class PeriodRows:
-    """Each place's period totals on a daily grid, for its total row.
-
-    Attributes
-    ----------
-    ends : numpy.ndarray
-        Whether each day of the grid ends a whole period, `[T]`.
-    totals : numpy.ndarray
-        Each place's total over the period ending on each such day, NaN on
-        every other day, `[L, T]`.
-    """
-
-    ends: np.ndarray
-    totals: np.ndarray
-
-
-def rolling_totals(days: np.ndarray, k: int) -> np.ndarray:
-    """Return each place's `k`-day sums ending on each day.
-
-    Parameters
-    ----------
-    days : numpy.ndarray
-        Daily counts, `[L, T]`.
-    k : int
-        Days in each sum.
-
-    Returns
-    -------
-    numpy.ndarray
-        `[L, T]`, the sum of days `t - k + 1` to `t` on day `t`, NaN on
-        the first `k - 1` days.
-    """
-    out = np.full(days.shape, np.nan)
-    if days.shape[1] >= k:
-        sums = np.cumsum(np.pad(days, ((0, 0), (1, 0))), axis=1)
-        out[:, k - 1 :] = sums[:, k:] - sums[:, :-k]
-    return out
-
-
-def rolling_rows(tri: HubTriangle, k: int = 7) -> PeriodRows:
-    """Return each place's `k`-day sums of a daily triangle's counts.
-
-    Every day from the grid's `k`-th holds the sum of its `k` days at the
-    latest release (`rolling_totals`), so a Saturday holds its week's
-    total and every other day its own 7-day sum, as the `daily+rolling7`
-    training blocks have.
-    """
-    ends = np.arange(len(tri.times)) >= k - 1
-    return PeriodRows(ends, rolling_totals(tri.final, k))
-
-
 def hub_triangle(
     rows: pd.DataFrame,
     source: str,
@@ -1287,6 +1222,9 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
     checked against the settings hash and the SHA-256 again on each use,
     as a run's release (`checkpoint-<run>`) is replaced in place. A run's own
     checkpoint (`local_checkpoint`) is its folder, checked the same way.
+    Every fine-tuned adapter a forecast loads is found here, and it must
+    be a Chronos-3 adapter (`backends.chronos3.check_adapter_base`),
+    checked before any weight loads.
 
     Parameters
     ----------
@@ -1306,8 +1244,21 @@ def finetuned_adapter(checkpoint: Checkpoint) -> Path:
         If GitHub refuses the request or the connection fails.
     ValueError
         If the release's settings hash or an adapter file's SHA-256 is not
-        the checkpoint's.
+        the checkpoint's, or the adapter is not a Chronos-3 adapter.
     """
+    adapter = _adapter_folder(checkpoint)
+    if checkpoint.hub is not None:
+        where = "{}@{}".format(*checkpoint.hub)
+    elif checkpoint.path is not None:
+        where = str(checkpoint.path)
+    else:
+        where = f"the release {checkpoint.tag}"
+    backend3.check_adapter_base(adapter, where)
+    return adapter
+
+
+def _adapter_folder(checkpoint: Checkpoint) -> Path:
+    """Return the adapter folder of `finetuned_adapter`, unchecked."""
     if checkpoint.hub is not None:
         return _hub_adapter(checkpoint)
     if checkpoint.path is not None:
@@ -1443,44 +1394,33 @@ def _hub_adapter(checkpoint: Checkpoint) -> Path:
 
 @cache
 def _chronos(checkpoint: Checkpoint | None = None) -> Any:
-    start = time.monotonic()
+    """Return the pipeline of `checkpoint`, or of the pretrained model.
+
+    A fine-tuned checkpoint's adapter loads at the size and options its
+    training settings record (`backends.chronos3.weights_of`); without
+    one, the pretrained model forecasts with upstream's options.
+    """
     adapter = None if checkpoint is None else finetuned_adapter(checkpoint)
-    from chronos import Chronos2Pipeline
-
-    apply_threads()
-    device = torch_device()
-    pipeline = Chronos2Pipeline.from_pretrained(
-        CHRONOS_MODEL, revision=CHRONOS_REVISION, device_map=device
+    pipeline = backend3.load(
+        backend3.weights_of(None if adapter is None else str(adapter))
     )
-    if adapter is not None:
-        # Slots, if the adapter holds them, load with it.
-        pipeline = Chronos2Pipeline(
-            model=series_bias.load_adapter(pipeline.model, adapter)
+    if checkpoint is not None:
+        # The checkpoint, not where its adapter was read from.
+        pipeline.cache_identity = (
+            f"{checkpoint!r}#{backend3.code_digest()[:16]}"
         )
-    # The group mask computed as it is used, not held whole.
-    from nowcastfoundation import group_attention
-
-    group_attention.install(pipeline.model)
-    # The weights, which key the quantiles kept (`_native`).
-    pipeline.cache_identity = repr(checkpoint)
-    log.info(
-        "Chronos-2 loaded on %s%s in %.1f s",
-        device,
-        "" if checkpoint is None else f" with {checkpoint.tag}",
-        time.monotonic() - start,
-    )
     return pipeline
 
 
 Known = Mapping[str, np.ndarray]
-"""Chronos-2's native quantiles of groups, `[V, horizon, Q]`, by
+"""the model's native quantiles of groups, `[V, horizon, Q]`, by
 `group_key`, predicted ahead (`prefetch`)."""
 
 BlockViews = tuple[
-    Sequence[tuple[tuple[str, ...], tuple[str, ...]]], Sequence[str], bool
+    Sequence[tuple[tuple[str, ...], tuple[str, ...]]], Sequence[str]
 ]
-"""A block cut into views: the views (`block_views`), the block's places,
-and whether its places have aggregate rows (`_owned`)."""
+"""A block cut into views: the views (`block_views`) and the block's
+places (`_owned`)."""
 
 
 def group_key(
@@ -1488,11 +1428,11 @@ def group_key(
     horizon: int,
     levels: Sequence[float] | np.ndarray | None = None,
 ) -> str:
-    """Return a key of what Chronos-2 sees of a group, and the horizon.
+    """Return a key of what Chronos-3 sees of a group, and the horizon.
 
     The rows' places are in it too: with the series bias, the same numbers
     at other places forecast differently. Quantiles at `levels` other than
-    Chronos-2's own are keyed apart.
+    the model's own are keyed apart.
     """
     h = hashlib.sha256(str(horizon).encode())
     if levels is not None:
@@ -1514,7 +1454,7 @@ def group_key(
 
 
 QUANTILE_CACHE_ENV: Final = "CHRONOS_QUANTILE_CACHE"
-"""The environment variable naming the folder Chronos-2's quantiles of
+"""The environment variable naming the folder the model's quantiles of
 groups are kept in (`cached_quantiles`), shared by processes, shards and
 reruns; unset, they are kept in memory only."""
 
@@ -1536,7 +1476,7 @@ def clear_quantiles() -> None:
 def _quantile_code() -> str:
     """Return what a group's quantiles depend on past the group, weights.
 
-    The code that loads Chronos-2 and predicts (the `chronos-quantiles`
+    The code that loads Chronos-3 and predicts (the `chronos-quantiles`
     stage's key, `nowcastutils.stages`), the torch, Chronos, transformers
     and peft versions, the device, its precision and the machine type.
     Not the batch or the threads: a group's quantiles are the same, bit
@@ -1545,7 +1485,10 @@ def _quantile_code() -> str:
     import importlib.metadata
     import platform
 
-    from nowcastfoundation.backends.chronos2 import inference_precision
+    from nowcastfoundation.backends.runtime import (
+        inference_precision,
+        torch_device,
+    )
     from nowcastutils import stages
 
     device = torch_device()
@@ -1597,14 +1540,14 @@ def _write_quantiles(path: Path, q: np.ndarray) -> None:
             np.save(f, q, allow_pickle=False)
         tmp.replace(path)
     except OSError as err:
-        log.warning("Chronos-2: quantiles not kept in %s: %s", path.parent, err)
+        log.warning("Chronos-3: quantiles not kept in %s: %s", path.parent, err)
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
 
 
 @dataclass(frozen=True)
 class KeptQuantiles:
-    """Chronos-2's quantiles of groups predicted with one set of weights.
+    """the model's quantiles of groups predicted with one set of weights.
 
     Held in memory for the process (`QUANTILE_MEMORY`) and, with a
     folder, kept there for every process: one file a group, named by its
@@ -1640,7 +1583,7 @@ class KeptQuantiles:
 
 
 def cached_quantiles(identity: str) -> KeptQuantiles:
-    """Return the quantiles kept of Chronos-2 with weights `identity`.
+    """Return the quantiles kept of Chronos-3 with weights `identity`.
 
     In the folder `QUANTILE_CACHE_ENV` names, if set, else in memory
     only. Every forecast reads them (`_native`): a release's own block
@@ -1657,7 +1600,7 @@ def cached_quantiles(identity: str) -> KeptQuantiles:
 
 
 def _whole_patches(pipeline: Any, horizon: int) -> int:
-    """Return the steps of the output patches Chronos-2 predicts `horizon` in.
+    """Return the steps of the output patches Chronos-3 predicts `horizon` in.
 
     The model predicts whole patches of `output_patch_size` steps and
     keeps the first `horizon`, so a group's quantiles at any horizon in
@@ -1672,7 +1615,7 @@ def _whole_patches(pipeline: Any, horizon: int) -> int:
 def _widened(group: Series, steps: int) -> Series:
     """Return the group with its known-future covariates to `steps` steps.
 
-    Padded with NaN, as Chronos-2 pads them to its output patches itself.
+    Padded with NaN, as Chronos-3 pads them to its output patches itself.
     """
     future = group.get("future_covariates")
     if not future:
@@ -1699,7 +1642,7 @@ def _native(
 ) -> list[np.ndarray]:
     """Return each group's quantiles, `[V, horizon, Q]`.
 
-    At Chronos-2's own levels by default, or at `levels`, which the
+    At the model's own levels by default, or at `levels`, which the
     pipeline interpolates between its own (`predict_quantiles`). Groups in
     `known` are read from it. The rest are predicted to the end of their
     output patches (`_whole_patches`) and cut to `horizon`, which gives
@@ -1742,7 +1685,7 @@ def _native(
                 out[i] = value
     if len(todo) < len(groups):
         log.info(
-            "Chronos-2: %d of %d groups predicted, the rest kept or repeated",
+            "Chronos-3: %d of %d groups predicted, the rest kept or repeated",
             len(todo),
             len(groups),
         )
@@ -1779,7 +1722,7 @@ def chronos_sampler(
     coupling: Mapping[str, Any] | None = None,
     views: BlockViews | None = None,
 ) -> list[np.ndarray]:
-    """Draw trajectories from Chronos-2's quantiles.
+    """Draw trajectories from the model's quantiles.
 
     Each cell follows its quantiles, and the Gaussian copula of
     `coupling` (a `nowcastutils.trajectories.fit_coupling` record) joins
@@ -1801,15 +1744,15 @@ def chronos_sampler(
         Seed for the uniform draws.
     checkpoint : Checkpoint, optional
         The fine-tuned checkpoint (`finetuned_adapter`) to load into
-        Chronos-2. The pretrained model by default.
+        Chronos-3. The pretrained model by default.
     known : mapping, optional
         Quantiles predicted ahead (`prefetch`), used where they hold a
         group.
     coupling : mapping, optional
         The copula's fit, `rho` and `s`; none (independence) by default.
     views : BlockViews, optional
-        The block's views, its places and whether it has aggregate rows,
-        when `groups` are the views of one block.
+        The block's views and its places, when `groups` are the views of
+        one block.
 
     Returns
     -------
@@ -1820,7 +1763,7 @@ def chronos_sampler(
     Raises
     ------
     ImportError
-        If Chronos-2 is not installed (`uv sync --group chronos`).
+        If Chronos-3 is not installed (`uv sync --group chronos`).
     FileNotFoundError
         If the checkpoint's release has no such asset.
     ConnectionError
@@ -1834,7 +1777,7 @@ def chronos_sampler(
     fit = dict(coupling) if coupling else fit_coupling(np.empty((0, 0, 2)))
     rng = np.random.default_rng(seed)
     native = _native(
-        pipeline, groups, horizon, known, report=_passes_logged("Chronos-2")
+        pipeline, groups, horizon, known, report=_passes_logged("Chronos-3")
     )  # [V, horizon, Q]
     if views is not None:
         parts = [np.moveaxis(q, -1, 0) for q in native]  # [Q, V, horizon]
@@ -1844,7 +1787,7 @@ def chronos_sampler(
         own = int(rng.integers(0, 2**31 - 1))
         out.append(couple(q, levels, fit, n_samples, own))
     log.info(
-        "Chronos-2: %d views, draws done in %.1f s",
+        "Chronos-3: %d views, draws done in %.1f s",
         len(groups),
         time.monotonic() - start,
     )
@@ -1856,7 +1799,6 @@ def layout_block(
     layout: str,
     places: Sequence[str],
     start: int,
-    period: PeriodRows | None = None,
 ) -> Series:
     """Return the one block of every place's series, split at `start`.
 
@@ -1870,10 +1812,6 @@ def layout_block(
         Places, in the order of `tri`.
     start : int
         Steps of context, the first `start` steps of `tri`.
-    period : PeriodRows, optional
-        Each place's period totals on `tri`'s grid. With them each place
-        has a second target row, of its totals, after the count rows; it
-        has no lags.
 
     Returns
     -------
@@ -1884,9 +1822,6 @@ def layout_block(
     """
     target = tri.final[:, :start]
     target_places = list(range(len(places)))
-    if period is not None:
-        target = np.concatenate([target, period.totals[:, :start]])
-        target_places += target_places
     if layout == "complete":
         return {
             "target": target,
@@ -1996,22 +1931,16 @@ def _owned(
     parts: Sequence[np.ndarray],
     views: Sequence[tuple[tuple[str, ...], tuple[str, ...]]],
     places: Sequence[str],
-    period: bool,
 ) -> np.ndarray:
     """Return each place's draws from the view that forecasts it.
 
-    Rows as one block of `places`: the count rows, then (with `period`)
-    the aggregate rows.
+    Rows as one block of `places`, its count rows.
     """
     n, _, h = parts[0].shape
-    k = len(places)
-    out = np.zeros((n, k * (1 + period), h))
+    out = np.zeros((n, len(places), h))
     for (view, mine), draws in zip(views, parts, strict=True):
         for p in mine:
-            i, j = list(places).index(p), view.index(p)
-            out[:, i] = draws[:, j]
-            if period:
-                out[:, k + i] = draws[:, len(view) + j]
+            out[:, list(places).index(p)] = draws[:, view.index(p)]
     return out
 
 
@@ -2082,33 +2011,75 @@ def active_views(
 
 
 BASELINENOWCAST_DELAY: Final = 40
-"""The baselinenowcast models' longest delay $D$ in days, capped by the
-history."""
+"""The daily port's longest delay $D$ in days, capped by the history,
+where a zone is nowcast by it (`ZONE_NOWCAST`)."""
+
+ZONE_NOWCASTS: Final = ("baselinenowcast",)
+"""The ways a zone's days to the cut-off may be nowcast for the
+baselinenowcast models (`ZONE_NOWCAST`)."""
+
+ZONE_NOWCAST: Final = "baselinenowcast"
+"""How a zone's days to the cut-off are nowcast for the baselinenowcast
+models (`baselinenowcast_draws`): `baselinenowcast`, the daily port of
+baselinenowcast on the zone's own releases. `randomwalknowcast` walks
+the task's places, which holds no zone."""
 
 
-def baselinenowcast_draws(
-    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
-) -> tuple[HubTriangle, np.ndarray]:
-    """Return `tri` with each place's days to the cut-off nowcast, and draws.
+def _walked(task: ForecastTask, places: Sequence[str]) -> ForecastTask:
+    """Return the task `randomwalknowcast` nowcasts for `places`.
 
-    Each place's daily triangle at the cut-off (`round(3 * D)` days,
-    $D$ = `BASELINENOWCAST_DELAY` capped by the history) is nowcast by
-    `task.n_samples` of baselinenowcast's draws, keyed from the task's
-    `stream`. The draws, `[S, L, T]`, are the counts with those days
-    replaced by the draws, and `tri`'s counts on those days are their
-    median, the context Chronos-2 forecasts on, as the 7-day rows' context
-    is the median of the walk's 7-day draws (`seven_day_nowcast`).
+    The country, where not a task place, is the sum of its provinces by
+    sample (`_by_place`), unless the provinces are more than one
+    breakdown of it (`_breakdowns`): then it is walked as its own series.
+    """
+    own = NATIONAL in places and NATIONAL not in task.locations
+    if own and _breakdowns(task):
+        return replace(task, locations=(NATIONAL, *task.locations))
+    return task
+
+
+def _by_place(
+    x: np.ndarray, task: ForecastTask, places: Sequence[str]
+) -> np.ndarray:
+    """Return the walk's draws `[S, L, D]` of `task` by `places`.
+
+    The country, not walked, is the sum of its provinces by sample; any
+    other place not walked, a zone, has none (NaN).
+    """
+    out = np.full((x.shape[0], len(places), x.shape[2]), np.nan)
+    for j, loc in enumerate(task.locations):
+        if loc in places:
+            out[:, list(places).index(loc)] = x[:, j]
+    kids = [
+        j for j, loc in enumerate(task.locations) if parent(loc) == NATIONAL
+    ]
+    if NATIONAL in places and NATIONAL not in task.locations and kids:
+        out[:, list(places).index(NATIONAL)] = x[:, kids].sum(axis=1)
+    return out
+
+
+def _zone_draws(
+    tri: HubTriangle,
+    zones: Sequence[tuple[int, str]],
+    task: ForecastTask,
+    stream: str,
+    draws: np.ndarray,
+    final: np.ndarray,
+) -> None:
+    """Nowcast each zone's days to the cut-off with the daily port.
+
+    Each zone's daily triangle at the cut-off (`round(3 * D)` days,
+    $D$ = `BASELINENOWCAST_DELAY` capped by the history) is nowcast from
+    its own releases by `task.n_samples` of baselinenowcast's draws,
+    keyed from the task's `stream`, into `draws` and their median into
+    `final`. A zone too sparse to fill the chain ladder keeps its
+    reported counts.
     """
     import jax
 
     from nowcastbaselines.baselinenowcast import baselinenowcast
     from nowcastbaselines.baselinenowcast.triangle import daily_triangle
 
-    if task.daily_history is None or task.daily_history.empty:
-        raise ModelUnavailableError(
-            "the baselinenowcast model needs daily releases"
-        )
-    # A zone is nowcast from its own releases.
     history = _rows(task.daily_history, task.zone_daily_history)
     assert history is not None
     cutoff = as_date(str(task.cutoff)[:10])
@@ -2118,12 +2089,10 @@ def baselinenowcast_draws(
     if delay < 3:
         raise ModelUnavailableError(f"{have} days of releases are too few")
     rows = min(3 * delay, at + 1)
-    final = tri.final.copy()
-    draws = np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
     key = jax.random.key(
         int(task.rng(stream, "baselinenowcast").integers(0, 2**31 - 1))
     )
-    for i, place in enumerate(places):
+    for i, place in zones:
         cells, mask = daily_triangle(history, place, cutoff, rows, delay)
         try:
             nowcast = baselinenowcast(
@@ -2132,16 +2101,61 @@ def baselinenowcast_draws(
                 key=jax.random.fold_in(key, i),
                 draws=task.n_samples,
             )
-        except ValueError as err:
+        except ValueError:
             # Too sparse to fill the chain ladder (only 0s reported
-            # recently): a zone keeps its reported counts; otherwise
-            # unavailable for this task, as a backtest skips.
-            if is_zone(place):
-                continue
-            raise ModelUnavailableError(f"baselinenowcast: {err}") from err
+            # recently): the zone keeps its reported counts.
+            continue
         drawn = np.asarray(nowcast, np.float64)
         draws[:, i, at - rows + 1 : at + 1] = drawn
         final[i, at - rows + 1 : at + 1] = np.median(drawn, axis=0)
+
+
+def baselinenowcast_draws(
+    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+) -> tuple[HubTriangle, np.ndarray]:
+    """Return `tri` with each place's days to the cut-off nowcast, and draws.
+
+    Each place's days to the cut-off are `task.n_samples` of
+    `randomwalknowcast`'s draws of blocks of one day
+    (`RandomWalkNowcast.daily_nowcast`), from the first day a draw
+    differs from the reported count; the country, where not a task
+    place, is the sum of its provinces by sample (`_walked`). A zone is
+    nowcast as `ZONE_NOWCAST` says, from the task's `stream`
+    (`_zone_draws`). The draws, `[S, L, T]`, are the counts with those
+    days replaced by the draws, and `tri`'s counts on those days are
+    their median, the context Chronos-3 forecasts on; the 7-day targets
+    to the cut-off are the walk's 7-day draws (`seven_day_nowcast`).
+    """
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+
+    if task.daily_history is None or task.daily_history.empty:
+        raise ModelUnavailableError(
+            "the baselinenowcast model needs daily releases"
+        )
+    final = tri.final.copy()
+    draws = np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
+    walked = _walked(task, places)
+    days, got = RandomWalkNowcast().daily_nowcast(walked)
+    x = _by_place(got, walked, places)
+    have = [k for k, d in enumerate(days) if d in tri.times]
+    at = np.array([tri.times.index(days[k]) for k in have], dtype=int)
+    x = x[:, :, have]
+    for i, place in enumerate(places):
+        if is_zone(place) or np.isnan(x[:, i]).all():
+            continue
+        # The days nowcast: from the first a draw differs from the
+        # count reported.
+        moved = (x[:, i] != tri.final[i, at][None, :]).any(axis=0)
+        if not moved.any():
+            continue
+        t = at[int(np.argmax(moved)) :]
+        drawn = x[:, i, int(np.argmax(moved)) :]
+        draws[:, i, t] = drawn
+        final[i, t] = np.median(drawn, axis=0)
+    zones = [(i, p) for i, p in enumerate(places) if is_zone(p)]
+    if zones:
+        assert ZONE_NOWCAST in ZONE_NOWCASTS
+        _zone_draws(tri, zones, task, stream, draws, final)
     return replace(tri, final=final), draws
 
 
@@ -2197,25 +2211,16 @@ def seven_day_nowcast(
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
-    if NATIONAL in places and _breakdowns(task):
-        task = replace(task, locations=(NATIONAL, *task.locations))
+    task = _walked(task, places)
     walk = RandomWalkNowcast()
     days, draws = walk.rolling_nowcast(task)
     ends = pd.to_datetime(list(task.target_end_dates))
     labels, values = days, draws
     if (ends.day_of_week == HUB_WEEKDAY).all():
         labels, values = walk.weekly_nowcast(task)
-    kids = [
-        j for j, loc in enumerate(task.locations) if parent(loc) == NATIONAL
-    ]
 
     def own(x: np.ndarray) -> np.ndarray:
-        out = np.full((x.shape[0], len(places), x.shape[2]), np.nan)
-        for j, loc in enumerate(task.locations):
-            out[:, list(places).index(loc)] = x[:, j]
-        if NATIONAL in places and NATIONAL not in task.locations and kids:
-            out[:, list(places).index(NATIONAL)] = x[:, kids].sum(axis=1)
-        return out
+        return _by_place(x, task, places)
 
     context = np.full(tri.final.shape, np.nan)
     median = np.median(own(draws), axis=0)
@@ -2295,7 +2300,15 @@ def _nowcast_code() -> str:
         ]
     )
     h = hashlib.sha256(codekey.digest(files).encode())
-    for f in (baselinenowcast_draws, seven_day_nowcast, _pack, _unpack):
+    for f in (
+        baselinenowcast_draws,
+        _zone_draws,
+        _walked,
+        _by_place,
+        seven_day_nowcast,
+        _pack,
+        _unpack,
+    ):
         h.update(inspect.getsource(f).encode())
     flags = [
         getattr(jax.config, k, None)
@@ -2326,9 +2339,9 @@ def nowcast_key(
 
     A digest of all it depends on: the triangle, the places in order,
     every field of the task (its releases, cut-off, draws and seed among
-    them), the stream and the seed drawn from it, the longest delay
-    (`BASELINENOWCAST_DELAY`), `randomwalknowcast`'s settings, and the
-    code (`_nowcast_code`).
+    them), the stream and the seed drawn from it, how and over what
+    delay zones are nowcast (`ZONE_NOWCAST`, `BASELINENOWCAST_DELAY`),
+    `randomwalknowcast`'s settings, and the code (`_nowcast_code`).
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -2340,7 +2353,14 @@ def nowcast_key(
         _hash_value(h, getattr(task, f.name))
     seed = int(task.rng(stream, "baselinenowcast").integers(0, 2**31 - 1))
     _hash_value(
-        h, (stream, seed, BASELINENOWCAST_DELAY, repr(RandomWalkNowcast()))
+        h,
+        (
+            stream,
+            seed,
+            ZONE_NOWCAST,
+            BASELINENOWCAST_DELAY,
+            repr(RandomWalkNowcast()),
+        ),
     )
     return h.hexdigest()[:32]
 
@@ -2424,16 +2444,22 @@ def _write_nowcast(path: Path, packed: Mapping[str, Any]) -> None:
 
 
 def cached_nowcast(
-    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+    tri: HubTriangle,
+    places: Sequence[str],
+    task: ForecastTask,
+    stream: str,
+    prime: bool = False,
 ) -> tuple[HubTriangle, np.ndarray, tuple[np.ndarray, dict[str, np.ndarray]]]:
     """Return `baselinenowcast_draws` and `seven_day_nowcast` of a task.
 
-    Neither depends on Chronos-2's weights, so each task and stream is
+    Neither depends on the model's weights, so each task and stream is
     nowcast once (`nowcast_key`): held in memory for the process's
     later calls (`NOWCAST_MEMORY`), and kept in the folder
     `BASELINENOWCAST_CACHE_ENV` names, if set, for other processes and
     checkpoints. Every call gets new arrays, the same, bit for bit, as
-    nowcasting again.
+    nowcasting again. A nowcast the folder lacks is logged as a warning,
+    as the workflow fits them before forecasting (`prime_nowcast`),
+    unless `prime` says this call is that fit.
 
     Returns
     -------
@@ -2449,6 +2475,12 @@ def cached_nowcast(
     if packed is None and path is not None:
         packed = _read_nowcast(path)
     if packed is None:
+        if path is not None and not prime:
+            log.warning(
+                "baselinenowcast: %s of %s not in the cache, fitted here",
+                stream,
+                str(task.cutoff)[:10],
+            )
         nowcast_tri, draws = baselinenowcast_draws(tri, places, task, stream)
         seven = seven_day_nowcast(task, places, nowcast_tri)
         packed = _pack(nowcast_tri.final, draws, seven)
@@ -2457,24 +2489,6 @@ def cached_nowcast(
     _remember(key, packed)
     final, draws, seven = _unpack(packed)
     return replace(tri, final=final), draws, seven
-
-
-def _with_context(
-    period: PeriodRows | None,
-    seven: tuple[np.ndarray, dict[str, np.ndarray]] | None,
-    places: Sequence[str],
-    view: Sequence[str],
-) -> PeriodRows | None:
-    """Return `period` of `view`'s places with the 7-day nowcast's medians.
-
-    Each 7-day sum the nowcast has (`seven_day_nowcast`) replaces the
-    reported one.
-    """
-    if period is None or seven is None:
-        return period
-    context = seven[0][[list(places).index(p) for p in view]]
-    have = ~np.isnan(context) & period.ends
-    return replace(period, totals=np.where(have, context, period.totals))
 
 
 def _walk_start(task: ForecastTask) -> str:
@@ -2492,31 +2506,6 @@ def _walk_start(task: ForecastTask) -> str:
             f"randomwalk has no week to start from for {task.vintage}"
         )
     return str(snap.week_ends[int(starts.min())])
-
-
-def _weekly_from_totals(
-    drawn: np.ndarray,
-    period: PeriodRows,
-    tri: HubTriangle,
-    start: int,
-    weeks: Sequence[str],
-) -> np.ndarray:
-    """Return weekly draws `[S, L, W]` read from the total rows.
-
-    A week whose end is past the context takes its total row's draw
-    there; an earlier week takes its total summed from the daily counts.
-    `drawn` is `[S, 2L, horizon]`, the count rows then the total rows.
-    """
-    n_places = period.totals.shape[0]
-    out = []
-    for week in weeks:
-        t = tri.times.index(week)
-        if t >= start:
-            out.append(drawn[:, n_places:, t - start])
-        else:
-            total = np.nan_to_num(period.totals[:, t])
-            out.append(np.broadcast_to(total, (drawn.shape[0], n_places)))
-    return np.stack(out, axis=2)
 
 
 DAILY_COLUMNS: Final = ("location", "date", "sample", "value")
@@ -2568,7 +2557,7 @@ def _rows(*tables: pd.DataFrame | None) -> pd.DataFrame | None:
 
 @dataclass
 class FoundationModel:
-    """Chronos-2 on one source and layout of the hub target's releases.
+    """Chronos-3 on one source and layout of the hub target's releases.
 
     Attributes
     ----------
@@ -2580,22 +2569,22 @@ class FoundationModel:
     layout : str
         One of `LAYOUTS`.
     checkpoint : Checkpoint or None
-        The fine-tuned checkpoint Chronos-2 loads, or None for the
+        The fine-tuned checkpoint Chronos-3 loads, or None for the
         pretrained model.
     sample : Sampler or None
-        Draws the trajectories, Chronos-2 with `checkpoint` by default.
+        Draws the trajectories, Chronos-3 with `checkpoint` by default.
     stream : str or None
         The task's random stream the draws are seeded from, the model's
         name by default. Models given one stream draw the same random
         numbers (`nowcasteval.marginals.forecast_quantiles`).
     known : mapping or None
-        Chronos-2's quantiles of tasks predicted ahead in few batched
+        the model's quantiles of tasks predicted ahead in few batched
         passes (`prefetch`); others are predicted when forecast.
     lags : int or None
         A fixed lag count $D$; None estimates it from each task's data
         (`lag_count`).
     coupling : bool
-        Whether Chronos-2's cells are joined into trajectories by the
+        Whether the model's cells are joined into trajectories by the
         Gaussian copula fitted per task from the model's own forecasts of
         the same block at the task's earlier releases (`_coupling_fit`),
         the default. False draws every cell on its own and forecasts no
@@ -2616,16 +2605,16 @@ class FoundationModel:
         The baselinenowcast model (a sensitivity analysis): each place's
         daily counts to the cut-off are first replaced by the median of
         baselinenowcast's nowcast draws (`baselinenowcast_draws`), and
-        Chronos-2 forecasts from the day after the cut-off on those corrected
+        Chronos-3 forecasts from the day after the cut-off on those corrected
         counts. Each sample's
         nowcast days are a baselinenowcast draw. The 7-day sums to the
         cut-off are `randomwalknowcast`'s 7-day nowcast
         (`seven_day_nowcast`): its draws are the targets to the cut-off,
-        and their median is Chronos-2's context of the 7-day sums, which
+        and their median is the model's context of the 7-day sums, which
         it forecasts after the cut-off. Complete layout, daily source
         only.
     block_limit : int or None
-        Most series in one block Chronos-2 predicts. None (the default)
+        Most series in one block Chronos-3 predicts. None (the default)
         takes `forecast_block_limit`, by default none: every block is
         whole, whatever training's block limit. With a limit, a block
         over it is cut into training's views (`block_views`).
@@ -2642,9 +2631,13 @@ class FoundationModel:
         The weeks to the cut-off `active_zone_cases` counts over.
     active_zone_recent_weeks : int
         The weeks to the cut-off an active zone has a case in.
-    aggregate : str or None
-        The aggregate row each place has, one of the source's `PERIODS`;
-        None (the default) takes the source's first.
+    window_days : int
+        Days each target of the daily source sums: the days ending on its
+        target end date, those past the context totalled by the
+        aggregation head (`_head_windows`). 7 (the default) gives weekly
+        totals and 7-day rolling sums, 3 gives 3-day totals or 3-day
+        rolling sums, as the task's target end dates fall. Other lengths
+        need the daily source and are not taken by baselinenowcast.
     """
 
     name: str
@@ -2671,7 +2664,8 @@ class FoundationModel:
     active_zone_cases: int | None = None
     active_zone_weeks: int = 8
     active_zone_recent_weeks: int = 4
-    aggregate: str | None = None
+    window_days: int = 7
+    size: str = field(default_factory=backend3.size_setting)
     reads_zones: ClassVar[bool] = True
 
     def __post_init__(self) -> None:
@@ -2680,17 +2674,15 @@ class FoundationModel:
             self.layout != "complete" or self.source not in ("daily", FROM_DATA)
         ):
             raise ValueError("baselinenowcast needs the complete layout, daily")
-        if self.aggregate is not None:
-            if self.aggregate not in aggregates(self.source):
-                raise ValueError(
-                    f"the {self.source} source has no aggregate row "
-                    f"{self.aggregate!r}"
-                )
-            if (
-                self.baselinenowcast
-                and self.aggregate != aggregates("daily")[0]
-            ):
-                raise ValueError("baselinenowcast needs the 7-day rows")
+        if self.window_days < 1:
+            raise ValueError(f"window_days of {self.window_days}, not >= 1")
+        if self.window_days != 7 and (
+            self.baselinenowcast or self.source not in ("daily", FROM_DATA)
+        ):
+            raise ValueError(
+                f"window_days of {self.window_days} needs the daily source, "
+                "without baselinenowcast"
+            )
 
     def series_limit(self) -> int | None:
         """Return the most series in one block this model predicts.
@@ -2700,42 +2692,104 @@ class FoundationModel:
         """
         return self.resolved_block_limit()
 
-    @property
-    def period(self) -> str | None:
-        """The aggregate row each place has, by source (`PERIODS`).
+    def _head_windows(
+        self,
+        values: np.ndarray,
+        steps: np.ndarray,
+        times: Sequence[str],
+        ends: Sequence[str],
+        start: int,
+        block: tuple[Any, Any, Sequence[str], bool],
+        levels: np.ndarray | None,
+        seed: int,
+    ) -> None:
+        """Put each target's total in `values` (`[S, L, W]`), in place.
 
-        By default the daily source's 7-day rolling sums (`rolling_rows`,
-        as the daily+rolling7 training blocks), from which the hub's 7-day
-        sums are read, else `aggregate`; None for the weekly and 3-day
-        sources.
+        A target is the `window_days` days ending on its date in `ends`.
+        Its total is its days to the context, as `steps` holds them
+        (`[S, L, T]` on the days `times`), plus the aggregation head's
+        total of its days past the context, every target a window of one
+        pass (`backends.chronos3.window_quantiles`). The totals are drawn
+        as the per-step forecasts are, by the copula (`couple`, the
+        task's fit, `copula_fit`), or with `levels`, path `k` is the
+        total's quantile at `levels[k]`.
         """
-        if self.source not in PERIODS:
-            return None
-        return self.aggregate or aggregates(self.source)[0]
+        groups, views, places, whole = block
+        horizon = steps.shape[2] - start
+        day = np.array([as_date(t).toordinal() for t in times])
+        end = np.array([as_date(w).toordinal() for w in ends])
+        within = (day[None, :] <= end[:, None]) & (
+            day[None, :] > end[:, None] - self.window_days
+        )  # [W, T]
+        for w in range(len(ends)):
+            values[:, :, w] = steps[:, :, :start][:, :, within[w, :start]].sum(
+                axis=2
+            )
+        masks = within[:, start:]
+        ahead = np.flatnonzero(masks.any(1))
+        if not len(ahead):
+            return
+        pipeline = _chronos(self.checkpoint)
+        at = np.asarray(
+            pipeline.quantiles if levels is None else levels, dtype=float
+        )
+        parts = [
+            np.moveaxis(np.asarray(q, dtype=float), -1, 0)  # [Q, V, K]
+            for q in backend3.window_quantiles(
+                pipeline, groups, horizon, masks[ahead], at
+            )
+        ]
+        q = parts[0] if whole else _owned(parts, views, places)
+        q = np.sort(np.maximum(q[:, : len(places)], 0.0), axis=0)
+        if levels is None:
+            fit = self.copula_fit or fit_coupling(np.empty((0, 0, 2)))
+            n = values.shape[0]
+            totals = couple(np.moveaxis(q, 0, -1), at, fit, n, seed)
+        else:
+            totals = q  # [K, L, W]: one path per level
+        for j, w in enumerate(ahead.tolist()):
+            values[:, :, w] += totals[:, :, j]
 
     def for_task(self, task: ForecastTask) -> FoundationModel:
         """Return the model with its source and lags for `task`.
 
         With `FROM_DATA`, the daily releases when the task has them, so one
         pass gives the daily counts and the 7-day target from its 7-day
-        rows, else the weekly releases. A fixed source is kept. A task
-        with a study `max_delay` $D$ (days) gives lags 0 to $D$, in the
-        source's steps (weeks rounded up), unless the model fixes `lags`.
+        rows, else the weekly releases; a model with other than 7-day
+        windows (`window_days`) needs the daily ones. A fixed source is
+        kept. A task with a study `max_delay` $D$ (days) gives lags 0 to
+        $D$, in the source's steps (weeks rounded up), unless the model
+        fixes `lags`.
         """
         run = self
         if self.source == FROM_DATA:
             daily = (
                 task.daily_history is not None and not task.daily_history.empty
             )
-            run = replace(
-                self,
-                source="daily" if daily else "weekly",
-                aggregate=self.aggregate if daily else None,
-            )
+            if not daily and self.window_days != 7:
+                raise ModelUnavailableError(
+                    f"{self.name} sums {self.window_days}-day windows of "
+                    f"daily releases, and the task for {task.vintage} has "
+                    "none."
+                )
+            run = replace(self, source="daily" if daily else "weekly")
         if task.max_delay is not None and not run.lags:
             steps = -(-int(task.max_delay) // step_days(run.source))
             run = replace(run, lags=steps + 1)
         return run
+
+    def prime_nowcast(self, task: ForecastTask) -> None:
+        """Fit `task`'s baselinenowcast nowcast into the cache, if not kept.
+
+        The nowcast `forecast_both` reads (`cached_nowcast`), made without
+        Chronos-3's weights. Nothing for a model without baselinenowcast.
+        """
+        run = self.for_task(task)
+        if not run.baselinenowcast:
+            return
+        rows, places, weeks = run._rows(task)
+        tri = run._triangle(rows, places, weeks[-1])
+        cached_nowcast(tri, places, task, run.stream or run.name, prime=True)
 
     @property
     def needs_snapshots(self) -> bool:
@@ -2775,7 +2829,7 @@ class FoundationModel:
             steps of context, or, for `complete`, no week `randomwalk`
             can start from.
         ImportError
-            If Chronos-2 is not installed.
+            If Chronos-3 is not installed.
         FileNotFoundError
             If the fine-tuned checkpoint's release has no such asset.
         ConnectionError
@@ -2791,10 +2845,10 @@ class FoundationModel:
         """Return `forecast_both`'s trajectories, or one path per level.
 
         With `levels`, path `k` is each target's quantile at `levels[k]`
-        (`quantiles`): the sampler must give Chronos-2's native quantiles
+        (`quantiles`): the sampler must give the model's native quantiles
         (`native_sampler`), and a baselinenowcast model's targets to the
         cut-off are the sample quantiles of all `task.n_samples` of its
-        nowcast draws, whose median is also Chronos-2's context.
+        nowcast draws, whose median is also the model's context.
         """
         run = self.for_task(task)
         if run is not self:
@@ -2807,7 +2861,7 @@ class FoundationModel:
         nowcast = None
         seven = None
         if self.baselinenowcast:
-            # Chronos-2 forecasts from the day after the cut-off, on the
+            # Chronos-3 forecasts from the day after the cut-off, on the
             # median of baselinenowcast's nowcast draws; the samples'
             # nowcast days are the draws themselves.
             # Neither depends on the weights: made once a task and stream.
@@ -2846,31 +2900,20 @@ class FoundationModel:
             task = replace(task, n_samples=len(levels))
         horizon = len(tri.times) - start
         seed = int(task.rng(self.stream or self.name).integers(0, 2**31 - 1))
-        period = _with_context(self._period(tri), seven, places, places)
         if horizon <= 0:
             # Every step of the target weeks is complete at the latest
             # release (the target ends at least the lag count before the
             # cut-off): the counts reported, with no forecast.
             start = len(tri.times)
             drawn = np.zeros((task.n_samples, len(places), 0))
+            groups, views, whole = [], [], True
         else:
             # Zero-shot and fine-tuned models build the same block, the
             # zero-case places' lag rows included; only the weights differ.
             # A block over the block limit is cut into views.
             views = self._views(places, tri)
             groups = [
-                layout_block(
-                    _sub(tri, places, view),
-                    self.layout,
-                    view,
-                    start,
-                    _with_context(
-                        self._period(_sub(tri, places, view)),
-                        seven,
-                        places,
-                        view,
-                    ),
-                )
+                layout_block(_sub(tri, places, view), self.layout, view, start)
                 for view, _ in views
             ]
             whole = len(views) == 1
@@ -2901,7 +2944,7 @@ class FoundationModel:
                     )
                     raise _CollectedError
                 coupling = self._coupling_fit(
-                    past, horizon, seed, (views, places, period is not None)
+                    past, horizon, seed, (views, places)
                 )
                 if self.fit_only:
                     raise _CollectedError
@@ -2909,49 +2952,52 @@ class FoundationModel:
                     chronos_sampler,
                     checkpoint=self.checkpoint,
                     known=self.known,
-                    views=None
-                    if whole
-                    else (views, places, period is not None),
+                    views=None if whole else (views, places),
                     coupling=coupling,
                 )
             parts = sample(groups, horizon, task.n_samples, seed)
-            # Chronos-2's sampler puts the views back together itself, so
+            # the model's sampler puts the views back together itself, so
             # it returns one part; any sampler that returns one part per
             # view has them put together here.
             draws = (
-                parts[0]
-                if len(parts) == 1
-                else _owned(parts, views, places, period is not None)
+                parts[0] if len(parts) == 1 else _owned(parts, views, places)
             )
-            # Counts are not negative; Chronos-2's output is otherwise kept
+            # Counts are not negative; the model's output is otherwise kept
             # as it is, not rounded.
             drawn = np.maximum(draws, 0.0)
-        if period is not None:
-            values = _weekly_from_totals(drawn, period, tri, start, weeks)
-            if seven is not None:
-                # A target to the cut-off is the 7-day nowcast's draw.
-                for w, week in enumerate(weeks):
-                    got = seven[1].get(week)
-                    if got is not None:
-                        have = ~np.isnan(got[0])
-                        values[:, have, w] = got[:, have]
-        else:
-            final = tri.final
-            steps = (
-                np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
-                if nowcast is None
-                else nowcast.copy()
+        final = tri.final
+        steps = (
+            np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
+            if nowcast is None
+            else nowcast.copy()
+        )
+        steps[:, :, start:] = drawn[:, : len(places)]
+        week_of = np.array(
+            tri.times
+            if step_days(self.source) == 3
+            else [_step("weekly", t).isoformat() for t in tri.times]
+        )
+        values = np.stack(
+            [steps[:, :, week_of == w].sum(axis=2) for w in weeks], axis=2
+        )
+        if step_days(self.source) == 1:
+            self._head_windows(
+                values,
+                steps,
+                tri.times,
+                weeks,
+                start,
+                (groups, views, places, whole),
+                levels,
+                seed,
             )
-            steps[:, :, start:] = drawn[:, : len(places)]
-            week_of = np.array(
-                tri.times
-                if step_days(self.source) == 3
-                else [_step("weekly", t).isoformat() for t in tri.times]
-            )
-            values = np.stack(
-                [steps[:, :, week_of == w].sum(axis=2) for w in weeks],
-                axis=2,
-            )
+        if seven is not None:
+            # A target to the cut-off is the 7-day nowcast's draw.
+            for w, week in enumerate(weeks):
+                got = seven[1].get(week)
+                if got is not None:
+                    have = ~np.isnan(got[0])
+                    values[:, have, w] = got[:, have]
         n, n_loc = task.n_samples, len(places)
         weekly_out = pd.DataFrame(
             {
@@ -3062,10 +3108,10 @@ class FoundationModel:
         (`active_views`); else one block. With a block limit
         (`resolved_block_limit`), a block over it is cut into training's
         views and the joint block holds the most active zones that fit.
-        A place's series are its count row, its aggregate row (`period`)
-        and, for `ragged`, its lag series.
+        A place's series are its count row and, for `ragged`, its lag
+        series.
         """
-        per = 1 + (self.period is not None)
+        per = 1
         if self.layout == "ragged":
             per += int(tri.partial.shape[2])
         limit = self.resolved_block_limit()
@@ -3116,16 +3162,16 @@ class FoundationModel:
         pandas.DataFrame
             One row per view: `view` (its index), `part` (`joint` for the
             views forecasting the country or a province, else `zones`),
-            `places`,
-            `forecasts` (the places it forecasts), `target_rows` (count and
-            aggregate rows), `lag_series` (for `ragged`) and `series`.
+            `places`, `forecasts` (the places it forecasts),
+            `target_rows` (count rows), `lag_series` (for `ragged`) and
+            `series`.
         """
         if (run := self.for_task(task)) is not self:
             return run.block_sizes(task)
         rows, places, weeks = self._rows(task)
         tri = self._triangle(rows, places, weeks[-1])
         lags = int(tri.partial.shape[2]) if self.layout == "ragged" else 0
-        per = 1 + (self.period is not None)
+        per = 1
         joint = {p for p in places if p.count("-") < 2}
         out = []
         for i, (view, mine) in enumerate(self._views(places, tri)):
@@ -3142,23 +3188,6 @@ class FoundationModel:
                 }
             )
         return pd.DataFrame(out)
-
-    def _period(self, tri: HubTriangle) -> PeriodRows | None:
-        """Return the block's aggregate rows on `tri`, or None.
-
-        The rows of the training source `<source>+<period>`: rolling sums
-        on every day (`finetune.ROLLING`), or totals ending on the cut-off
-        and every period either side (`finetune.MIXED`).
-        """
-        from nowcastfoundation.finetune import MIXED, ROLLING, period_totals
-
-        if self.period is None:
-            return None
-        source = f"{self.source}+{self.period}"
-        if source in ROLLING:
-            return rolling_rows(tri, ROLLING[source])
-        totals = period_totals(tri.final, tri.times, MIXED[source], tri.last)
-        return PeriodRows(np.isfinite(totals).any(axis=0), totals)
 
     def _past_blocks(
         self,
@@ -3178,7 +3207,7 @@ class FoundationModel:
         """
         offset = tri.last - start
         lags = int(tri.partial.shape[2])
-        now = self._values(tri)
+        now = tri.final
         index = {t: i for i, t in enumerate(tri.times)}
         width = step_days(self.source)
         ahead = start + horizon - 1 - tri.last
@@ -3210,27 +3239,12 @@ class FoundationModel:
             seen[:, ok] = now[:, steps[ok]]
             blocks = [
                 layout_block(
-                    _sub(earlier, places, view),
-                    self.layout,
-                    view,
-                    first,
-                    self._period(_sub(earlier, places, view)),
+                    _sub(earlier, places, view), self.layout, view, first
                 )
                 for view, _ in views
             ]
             out.append((blocks, seen))
         return out
-
-    def _values(self, tri: HubTriangle) -> np.ndarray:
-        """Return the block's target rows' values at the task's release.
-
-        The count rows (`final`) and then the aggregate rows, `[rows,
-        steps]`; steps from `n_context` on are not final.
-        """
-        period = self._period(tri)
-        if period is None:
-            return tri.final
-        return np.concatenate([tri.final, period.totals])
 
     def _coupling_fit(
         self,
@@ -3242,7 +3256,7 @@ class FoundationModel:
         """Return the copula's fit for one task, and keep its record.
 
         `fit_coupling` fits the Gaussian copula from normal scores
-        (`pit_scores`) of Chronos-2's quantiles of the earlier blocks
+        (`pit_scores`) of the model's quantiles of the earlier blocks
         (`past`), each put back together from its `views` as the task's
         draws are (`_owned`), against what matured of them, with the
         scores' uniforms seeded from the task's own seed. Without
@@ -3322,20 +3336,20 @@ class FoundationModel:
     def quantiles(
         self, task: ForecastTask, levels: Sequence[float]
     ) -> pd.DataFrame:
-        """Return Chronos-2's own quantiles where each target is one step.
+        """Return the model's own quantiles where each target is one step.
 
-        Each week of the weekly source is one of Chronos-2's steps, so its
-        quantiles are Chronos-2's own at `levels`, which its pipeline
+        Each week of the weekly source is one of the model's steps, so its
+        quantiles are the model's own at `levels`, which its pipeline
         interpolates between its training levels (`native_sampler`).
         They pass through `forecast` as one trajectory per level; the only
         step after the draws, the floor at zero, is monotone, so
         trajectory `k` is the quantile at level `k`.
-        A week of the daily source read from each place's aggregate row is
-        one step of that row, so it has a native quantile too. A
-        baselinenowcast model's weeks to the cut-off are no Chronos-2
+        A week of the daily source past the context is one window of the
+        aggregation head, so it has a native quantile too. A
+        baselinenowcast model's weeks to the cut-off are no model
         step: they are the sample quantiles of all `task.n_samples` of
         the walk's 7-day draws, as `randomwalknowcast`'s are, and
-        Chronos-2's context is the median of those draws.
+        the model's context is the median of those draws.
 
         Parameters
         ----------
@@ -3360,12 +3374,11 @@ class FoundationModel:
     def daily_quantiles(
         self, task: ForecastTask, levels: Sequence[float]
     ) -> pd.DataFrame | None:
-        """Return Chronos-2's own quantiles of each day's count.
+        """Return the model's own quantiles of each day's count.
 
         The daily source's count rows: each day is one step, so it has a
         native quantile, from the same prediction (`known`) as the 7-day
-        sums (the aggregate rows where the block has them, else the summed
-        draws). A baselinenowcast model's days to the cut-off are the
+        sums. A baselinenowcast model's days to the cut-off are the
         sample quantiles of all `task.n_samples` of baselinenowcast's
         draws.
 
@@ -3398,7 +3411,7 @@ def native_sampler(
     checkpoint: Checkpoint | None = None,
     known: Known | None = None,
 ) -> Sampler:
-    """Return a sampler giving Chronos-2's quantiles at `levels` as paths.
+    """Return a sampler giving the model's quantiles at `levels` as paths.
 
     Parameters
     ----------
@@ -3413,7 +3426,7 @@ def native_sampler(
     -------
     Sampler
         Gives `[K, V, horizon]` per group: path `k` is each series and
-        step's quantile at `levels[k]`, as Chronos-2's pipeline gives it
+        step's quantile at `levels[k]`, as the model's pipeline gives it
         (interpolated between its own levels). It draws no random numbers.
     """
 
@@ -3441,7 +3454,7 @@ def fit_copula(model: FoundationModel, task: ForecastTask) -> dict[str, Any]:
     """Return the copula `model` fits for `task`, drawing nothing.
 
     The fit a forecast of the task draws by (`_coupling_fit`), from
-    Chronos-2's forecasts of the task's block at its earlier releases,
+    the model's forecasts of the task's block at its earlier releases,
     read from the quantiles kept (`cached_quantiles`) where they are.
     Given back as `copula`, a forecast of the task draws as fitting it
     does. The task's own block is not forecast.
@@ -3473,7 +3486,7 @@ def prefetch(
     tasks: Sequence[ForecastTask],
     levels: Sequence[float] | None = None,
 ) -> FoundationModel:
-    """Return the model with Chronos-2's quantiles of `tasks` predicted.
+    """Return the model with the model's quantiles of `tasks` predicted.
 
     Each task's groups are built as `forecast_both` builds them, then all
     groups of one horizon are predicted together, in passes of up to
@@ -3490,7 +3503,7 @@ def prefetch(
         The tasks it will forecast, with their `n_samples` and seeds.
     levels : sequence of float, optional
         Quantile levels its own quantiles will be read at
-        (`FoundationModel.quantiles`); Chronos-2's own, for draws, by
+        (`FoundationModel.quantiles`); the model's own, for draws, by
         default.
 
     Returns
@@ -3528,7 +3541,7 @@ def prefetch(
 register_model(
     "foundation_zeroshot",
     partial(_zeroshot, "foundation_zeroshot", "ragged"),
-    "Chronos-2 zero-shot on the hub target's releases, ragged layout, in "
+    "Chronos-3 zero-shot on the hub target's releases, ragged layout, in "
     "the fine-tuned model's blocks.",
     fitted=True,
     paper_only=True,
@@ -3536,28 +3549,19 @@ register_model(
 register_model(
     "foundation",
     partial(_finetuned, "foundation", "ragged"),
-    "Chronos-2 fine-tuned on simulated outbreaks, on the hub target's "
+    "Chronos-3 fine-tuned on simulated outbreaks, on the hub target's "
     "releases, ragged layout.",
     fitted=True,
 )
 register_model(
     "foundation_zeroshot_complete",
     partial(_zeroshot, "foundation_zeroshot_complete", "complete"),
-    "Chronos-2 zero-shot on the hub target's releases, complete layout.",
-    fitted=True,
-    paper_only=True,
-)
-# For checkpoints trained on complete counts (the no-delays run).
-register_model(
-    "foundation_complete",
-    partial(_finetuned, "foundation_complete", "complete"),
-    "Chronos-2 fine-tuned on complete counts, on the hub target's "
-    "releases, complete layout.",
+    "Chronos-3 zero-shot on the hub target's releases, complete layout.",
     fitted=True,
     paper_only=True,
 )
 # The baselinenowcast sensitivity analysis: baselinenowcast's nowcast and
-# randomwalknowcast's 7-day nowcast, then Chronos-2's complete layout,
+# randomwalknowcast's 7-day nowcast, then the model's complete layout,
 # zero-shot and fine-tuned.
 register_model(
     "foundation_zeroshot_baselinenowcast",
@@ -3567,7 +3571,7 @@ register_model(
         "complete",
         baselinenowcast=True,
     ),
-    "baselinenowcast's nowcast, then Chronos-2 on the corrected "
+    "baselinenowcast's nowcast, then Chronos-3 on the corrected "
     "daily counts, complete layout.",
     fitted=True,
     paper_only=True,
@@ -3580,11 +3584,68 @@ register_model(
         "complete",
         baselinenowcast=True,
     ),
-    "baselinenowcast's nowcast, then the fine-tuned Chronos-2 on the "
+    "baselinenowcast's nowcast, then the fine-tuned Chronos-3 on the "
     "corrected daily counts, complete layout.",
     fitted=True,
     paper_only=True,
 )
+
+BASELINENOWCAST_MODELS: Final = (
+    "foundation_zeroshot_baselinenowcast",
+    "foundation_baselinenowcast",
+)
+"""The models forecasting on baselinenowcast's nowcast."""
+
+
+def nowcast_model(name: str) -> FoundationModel:
+    """Return the baselinenowcast model `name` with no Chronos-3 weights.
+
+    Its nowcasts (`FoundationModel.prime_nowcast`) are the registered
+    model's, zero-shot or fine-tuned alike: neither depends on weights.
+    """
+    if name not in BASELINENOWCAST_MODELS:
+        raise KeyError(f"{name} is not a baselinenowcast model")
+    return _zeroshot(name, "complete", baselinenowcast=True)
+
+
+def compared_checkpoints(
+    path: Path | str = COMPARED_CONFIG,
+) -> dict[str, str]:
+    """Return the fine-tuned models the paper compares, by their release.
+
+    Each model's name in `path` and the release of the run it loads
+    (`resolve_checkpoint`), such as `checkpoint-mini-finetuned` for the
+    mini size beside the main model.
+
+    Parameters
+    ----------
+    path : pathlib.Path or str
+        A TOML file, `packages/nowcastfoundation/config/compared.toml`.
+
+    Returns
+    -------
+    dict
+        The release spec by model name.
+    """
+    conf = tomllib.loads(Path(path).read_text())
+    return {str(k): str(v) for k, v in conf.items()}
+
+
+def _compared(name: str, spec: str) -> FoundationModel:
+    """Build a compared fine-tuned model with the checkpoint `spec`."""
+    return _zeroshot(name, "ragged", checkpoint=resolve_checkpoint(spec))
+
+
+if Path(COMPARED_CONFIG).exists():
+    for _name, _spec in compared_checkpoints().items():
+        register_model(
+            _name,
+            partial(_compared, _name, _spec),
+            f"Fine-tuned on simulated outbreaks, read from {_spec}, on the "
+            "hub target's releases, ragged layout (SI only).",
+            fitted=True,
+            paper_only=True,
+        )
 
 
 def realdata_pinned(path: Path | str = FINETUNED_CONFIG) -> bool:
@@ -3626,7 +3687,7 @@ def register_realdata_models() -> None:
     register_model(
         "foundation_real",
         partial(_real_data, "foundation_real"),
-        "Chronos-2 fine-tuned on real data (German and BDBV), on the hub "
+        "Chronos-3 fine-tuned on real data (German and BDBV), on the hub "
         "target's releases, ragged layout (SI only).",
         fitted=True,
         paper_only=True,

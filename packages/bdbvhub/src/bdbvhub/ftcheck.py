@@ -1,9 +1,9 @@
-"""The BDBV foundation-model check: Chronos-2 on every hub release, scored.
+"""The BDBV foundation-model check: Chronos-3 on every hub release, scored.
 
 Each model forecasts every real release of the hub data that has a later
 one (`nowcasteval.nowcast.forecast_releases`), alone, into its own folder,
 so the reference models are made once and a new fine-tuned checkpoint
-reruns only itself. The Chronos-2 models, zero-shot and fine-tuned alike,
+reruns only itself. The Chronos-3 models, zero-shot and fine-tuned alike,
 build the fine-tuned models' layout: one joint block of the country,
 every province and the active zones, and one block per province of the
 province and all its zones (`nowcastfoundation.forecaster.active_views`,
@@ -109,7 +109,7 @@ def check_model(name: str, checkpoint: str | None = None) -> ForecastModel:
     Returns
     -------
     ForecastModel
-        The model; a Chronos-2 model with the active-zone rule.
+        The model; a Chronos-3 model with the active-zone rule.
     """
     if checkpoint:
         os.environ[FINETUNED_ENV] = checkpoint
@@ -139,7 +139,7 @@ def forecast(
 
     Each release's forecasts go to their own folder as they are made
     (`RELEASES`), and a run resumes from those there; `read` stacks them.
-    Also writes `blocks.csv`, the block sizes of a Chronos-2 model at
+    Also writes `blocks.csv`, the block sizes of a Chronos-3 model at
     each release (`FoundationModel.block_sizes`).
 
     Parameters

@@ -1,9 +1,9 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-r"""Score each published Chronos-2 checkpoint.
+r"""Score each published Chronos-3 checkpoint.
 
 Each checkpoint (its spec, `slots-<hash>` or a settings hash, staged as
 `checkpoint-<spec>`) is a label, run beside `reference`
-(randomwalknowcast and zero-shot Chronos-2, ragged and complete). A
+(randomwalknowcast and zero-shot Chronos-3, ragged and complete). A
 label's units forecast and cache; `table` scores the caches into rows
 of `evidence/checkpoint-scores.csv` with `rule` = `RULE`:
 
@@ -16,6 +16,10 @@ of `evidence/checkpoint-scores.csv` with `rule` = `RULE`:
 
 No BDBV rows are scored here: the workflow's BDBV check (`bdbvhub.ftcheck`)
 scores each released checkpoint on the BDBV releases.
+
+`nowcasts` fits the baselinenowcast models' nowcasts of the development
+half into the nowcast cache (`nowcastgermany.evaluation.germany_nowcasts`)
+before any unit forecasts, so no unit fits them on its GPU.
 
 A German unit splits its chunks of dates over `SCORE_WORKERS` worker
 processes (`score_workers`), its rule's threads; each chunk is forecast
@@ -31,6 +35,7 @@ grid.
 
 Usage:
   python -m nowcastgermany.checkpoint germany CACHE LABEL [SEGMENT]
+  python -m nowcastgermany.checkpoint nowcasts CACHE
   python -m nowcastgermany.checkpoint release CACHE HASH
   python -m nowcastgermany.checkpoint table CACHE EVIDENCE \\
     CHECKPOINTS HASH...
@@ -57,9 +62,9 @@ from typing import Any, Final
 import numpy as np
 import pandas as pd
 
-from nowcasteval.labels import FINETUNED, FINETUNED_OF, base_model
+from nowcasteval.labels import FINETUNED, base_model
 from nowcastfoundation.sidecar import SIDECAR, with_sidecar
-from nowcastutils import endpoints, stages, workers
+from nowcastutils import endpoints, gpulog, stages, workers
 
 RULE: Final = "own-quantile-wis_crps-1000-common"
 """The scoring rule: WIS and CRPS on each model's own quantiles, from
@@ -68,6 +73,35 @@ BASELINE: Final = "randomwalknowcast"
 REFERENCE: Final = "reference"
 REFERENCE_PIN: Final = "e8a1f5ae338b"
 """The checkpoint the reference pins, which its models never load."""
+
+
+def reference_label(size: str) -> str:
+    """Return the reference's label at Chronos-3 size `size`.
+
+    `REFERENCE` at the default size, else `reference-<size>`, whose
+    zero-shot models forecast at that size (`_pin`).
+    """
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    return REFERENCE if size == backend3.SIZE else f"{REFERENCE}-{size}"
+
+
+def reference_size(label: str) -> str | None:
+    """Return the size a reference label sets, None for none.
+
+    `reference-<size>` sets `size`; `REFERENCE` and checkpoints set none.
+    """
+    from nowcastfoundation.backends import chronos3 as backend3
+
+    size = label.removeprefix(f"{REFERENCE}-")
+    return size if size != label and size in backend3.SIZES else None
+
+
+def is_reference(label: str) -> bool:
+    """Return whether `label` is a reference, at any size."""
+    return label == REFERENCE or reference_size(label) is not None
+
+
 GERMANY_CONFIG: Final = Path("packages/nowcastgermany/config/germany.toml")
 """The German evaluation's config, whose `nowcast.models` the units run."""
 GERMANY_UNIT: Final = "germany-days"
@@ -77,13 +111,6 @@ GERMANY_CHUNK: Final = 5
 """German dates forecast together (`germany_unit`) unless `SCORE_DATES`
 in the environment (local config) says otherwise. Each date has two
 tasks (states, ages): small enough for `score.mem_mb`."""
-FINAL_OUTBREAKS: Final = 8400
-"""The old `one-model` run's reported model: its final checkpoint, at
-8,400 outbreaks of grid r5 (`chosen`). Runs since report the checkpoint
-with the lowest validation loss (`nowcastfoundation.selection`)."""
-FINAL_GRID: Final = "r5"
-CURRENT_RUNS: Final = frozenset({"one-model"})
-"""Runs whose adapters this code loads (series bias, mixed layouts)."""
 VALIDATION_LOSS_LEVELS: Final = ("leaf", "national", "intermediate")
 GERMANY_CELL: Final = ["origin", "location", "target_end_date"]
 HORIZON_PARTS: Final = {
@@ -124,7 +151,6 @@ COLUMNS: Final = [
     "loss",
     "loss_zero_shot",
     "run",
-    "chosen",
     "target",
     "daily_rule",
     "layout",
@@ -154,19 +180,28 @@ def german_models(config: Path = GERMANY_CONFIG) -> tuple[str, ...]:
     return tuple(tomllib.loads(Path(config).read_text())["nowcast"]["models"])
 
 
+ZERO_SHOT: Final = "foundation_zeroshot"
+"""The prefix of the zero-shot Chronos-3 models the reference runs."""
+
+
 def label_models(
     label: str, config: Path = GERMANY_CONFIG, layout: str = "ragged"
 ) -> tuple[str, ...]:
     """Return the models a label runs, of those the German config lists.
 
-    The reference runs the baseline and the zero-shot Chronos-2 models
-    (ragged and complete); a checkpoint runs the ones fine-tuned on
+    The reference runs the baseline and the zero-shot Chronos-3 models
+    (ragged and complete); a reference at another size
+    (`reference_size`) only the zero-shot ones, which the size changes,
+    its baseline rows base's (`unit_cached`); a checkpoint runs the ones
+    fine-tuned on
     simulations (`labels.FINETUNED`), `foundation` in the `layout` it was
     trained on (`segment_layout`).
     """
     models = german_models(config)
-    if label == REFERENCE:
-        zero = [m for m in models if m in FINETUNED_OF]
+    if is_reference(label):
+        zero = [m for m in models if m.startswith(ZERO_SHOT)]
+        if reference_size(label) is not None:
+            return tuple(zero)
         return (BASELINE, *zero)
     return tuple(
         (
@@ -194,13 +229,11 @@ def segment_layout(segment: Path | None) -> str:
 def run_of(settings: Mapping[str, Any]) -> str:
     """Return a checkpoint's run from its settings.
 
-    `one-model`: the series bias with mixed-frequency layouts (a source
-    such as `daily+weekly`); `attn-bias`: earlier series-bias trials;
-    `slots-zeroinit` and `slots`: the slots runs; `no-slots`.
+    `one-model`: the series bias; `slots-zeroinit` and `slots`: the
+    slots runs; `no-slots`.
     """
     if settings.get("series_bias"):
-        mixed = any("+" in str(s) for s in settings.get("sources", []))
-        return "one-model" if mixed else "attn-bias"
+        return "one-model"
     slots = settings.get("series_slots")
     if not slots:
         return "no-slots"
@@ -215,19 +248,6 @@ def outbreaks_and_grid(settings: Mapping[str, Any]) -> tuple[int, str]:
     return (
         int(settings.get("n_outbreaks") or 0),
         str(settings.get("grid") or "unknown"),
-    )
-
-
-def chosen(rows: pd.DataFrame) -> pd.Series:
-    """Mark the old `one-model` run's reported model's rows.
-
-    Its final checkpoint (`FINAL_OUTBREAKS`, `FINAL_GRID`); runs since
-    report their lowest validation loss (`nowcastfoundation.selection`).
-    """
-    return (
-        rows["run"].astype(str).isin(CURRENT_RUNS)
-        & (rows["grid"].astype(str) == FINAL_GRID)
-        & (rows["outbreaks"] == FINAL_OUTBREAKS)
     )
 
 
@@ -267,7 +287,7 @@ def validation_loss_rows(
 def tag(rows: pd.DataFrame, label: str) -> pd.DataFrame:
     """Name a label's rows by checkpoint and zero-shot model (`base_model`)."""
     return rows.assign(
-        checkpoint="zero-shot" if label == REFERENCE else label,
+        checkpoint="zero-shot" if is_reference(label) else label,
         model=rows["model"].map(base_model),
     )
 
@@ -345,15 +365,24 @@ START_METHOD: Final = workers.START_METHOD
 """How a unit starts its workers (`nowcastutils.workers.START_METHOD`)."""
 
 
+CUDA_WORKERS_ENV: Final = "CUDA_SCORE_WORKERS"
+"""The worker processes of a German unit on a GPU of its own: each
+prepares its dates and calls the model on the card, so the card is fed
+while the others prepare theirs."""
+
+GPU_LOG: Final = "gpu.csv"
+"""A unit's card use, a row a chunk (`nowcastutils.gpulog`), on CUDA."""
+
+
 def score_workers() -> int:
     """Return the worker processes a German unit splits its dates over.
 
     `SCORE_WORKERS` (`WORKERS_ENV`), else one: the unit forecasts in its
-    own process. One on CUDA (`DEVICE`), where the rule claims one GPU
-    and each worker would claim its memory.
+    own process. On CUDA (`DEVICE`) `CUDA_WORKERS_ENV`, else one, as on a
+    card shared with a trainer the unit holds one share.
     """
     if os.environ.get("DEVICE") == "cuda":
-        return 1
+        return max(1, int(os.environ.get(CUDA_WORKERS_ENV) or 1))
     return max(1, int(os.environ.get(WORKERS_ENV) or 1))
 
 
@@ -416,7 +445,7 @@ PRECISION_FILE: Final = "precision.txt"
 
 def record_precision(root: Path) -> None:
     """Write the precision a unit forecasts in to its folder."""
-    from nowcastfoundation.backends.chronos2 import (
+    from nowcastfoundation.backends.runtime import (
         inference_precision,
         torch_device,
     )
@@ -430,20 +459,6 @@ def record_precision(root: Path) -> None:
     tmp.rename(out)
 
 
-def unit_precision_key() -> str:
-    """Return the precision part of a unit's row keys (`unit_keys`).
-
-    `chronos2.precision_key` on the unit's device (`DEVICE`): "" at fp32
-    on any device, so rows forecast on a GPU at fp32 are the CPU's rows.
-    """
-    from nowcastfoundation.backends.chronos2 import (
-        precision_key,
-        torch_device,
-    )
-
-    return precision_key(torch_device())
-
-
 def unit_precision(root: Path) -> str:
     """Return the precision a unit forecast in, fp32 if it records none."""
     path = Path(root) / PRECISION_FILE
@@ -454,14 +469,21 @@ def _pin(label: str, segment: Path | None = None) -> None:
     """Pin the checkpoint, so no process resolves `latest` mid-run.
 
     A run's own `segment` folder, when given, is the checkpoint
-    (`forecaster.local_checkpoint`), else the release `label` names.
+    (`forecaster.local_checkpoint`), else the release `label` names. A
+    reference at a size (`reference_size`) sets the size its zero-shot
+    models forecast at.
     """
     if segment is not None:
         os.environ["BDBV_CHRONOS_FT"] = str(segment)
         return
     os.environ["BDBV_CHRONOS_FT"] = (
-        REFERENCE_PIN if label == REFERENCE else label
+        REFERENCE_PIN if is_reference(label) else label
     )
+    size = reference_size(label)
+    if size is not None:
+        from nowcastfoundation.backends import chronos3 as backend3
+
+        os.environ[backend3.SIZE_ENV] = size
 
 
 def _free() -> None:
@@ -572,7 +594,7 @@ def unit_code_value(label: str, layout: str = "ragged") -> str:
     redone (`unit_keys`).
     """
     models = label_models(label, layout=layout)
-    kind = REFERENCE if label == REFERENCE else "checkpoint"
+    kind = REFERENCE if is_reference(label) else "checkpoint"
     keys = {m: model_key(m) for m in models}
     return str(stages.combined_value("german-unit", keys, variant=kind))
 
@@ -588,15 +610,13 @@ cut-off are the sample quantiles of all nowcast draws, not one draw per
 level."""
 
 
-def unit_keys(
-    models: Sequence[str], tasks: str, precision: str = ""
-) -> dict[str, str]:
+def unit_keys(models: Sequence[str], tasks: str) -> dict[str, str]:
     """Return the key each model's rows of a unit are written with.
 
     The task store's name (`german_tasks_dir`), the model's code key
     (`model_key`) where it has one, the model's revision, if it has
-    one (`MODEL_REVISIONS`), and the precision the unit forecasts in
-    (`chronos2.precision_key`), "" at fp32, which adds nothing.
+    one (`MODEL_REVISIONS`). The device and precision are not in it:
+    forecasts on a GPU differ from the CPU's only at float rounding.
     """
     out = {}
     for m in models:
@@ -604,8 +624,6 @@ def unit_keys(
         key = f"{tasks}-{code}" if code else tasks
         if m in MODEL_REVISIONS:
             key = f"{key}-r{MODEL_REVISIONS[m]}"
-        if precision:
-            key = f"{key}-{precision}"
         out[m] = key
     return out
 
@@ -722,8 +740,14 @@ def _forecast_chunk(
             mine = pd.concat([old.loc[kept], mine], ignore_index=True)
         _write(mine, out)
     _free()
+    if os.environ.get("DEVICE") == "cuda":
+        # This process's card memory, which the coordinator logs.
+        timings.append({GPU_KEY: gpulog.torch_memory()})
     return timings
 
+
+GPU_KEY: Final = "_gpu"
+"""A chunk's timings entry holding its process's card memory."""
 
 Chunk = tuple[tuple[str, ...], list[str]]
 """The models a chunk of dates needs, and the dates."""
@@ -804,7 +828,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     # reference's do not depend on a checkpoint, so each model's are also
     # keyed on its own code and the German config (`model_key`), and a
     # change redoes that model's rows alone.
-    want = unit_keys(models, tasks_dir.name, unit_precision_key())
+    want = unit_keys(models, tasks_dir.name)
     have = written(root)
     groups: dict[tuple[str, ...], list[str]] = {}
     for d in dates:
@@ -831,7 +855,7 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
         if out.exists():
             old = pd.read_csv(out)
             _write(old.loc[old["model"].isin(models)], out)
-    # Dates are forecast `score_dates()` at a time, Chronos-2 predicted for
+    # Dates are forecast `score_dates()` at a time, Chronos-3 predicted for
     # all of them in a few batched passes, and written one file a date so
     # a stopped run resumes. The chunks are the same however many workers
     # forecast them, so their rows are too.
@@ -848,22 +872,122 @@ def germany_unit(cache: Path, label: str, segment: Path | None = None) -> None:
     results = _chunk_results(
         unit, triangle, chunks, score_workers(), (label, segment, path)
     )
-    # This process alone records the dates and their timings.
-    for (need, chunk), timings in results:
-        with _locked(root):
-            # Seconds by model and date, for the `benchmarks` target.
-            pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
-                times, mode="a", header=not times.exists(), index=False
+    # On CUDA the card is sampled while the unit runs, a row a chunk.
+    card = gpulog.GpuLog() if os.environ.get("DEVICE") == "cuda" else None
+    since = time.monotonic()
+    with card or contextlib.nullcontext():
+        # This process alone records the dates and their timings.
+        for (need, chunk), got in results:
+            timings = [t for t in got if GPU_KEY not in t]
+            with _locked(root):
+                # Seconds by model and date, for the `benchmarks` target.
+                pd.DataFrame(timings).assign(dates=len(chunk)).to_csv(
+                    times, mode="a", header=not times.exists(), index=False
+                )
+                for date in chunk:
+                    _record(root, date, {m: want[m] for m in need})
+                if card is not None:
+                    now = time.monotonic()
+                    memory = [t[GPU_KEY] for t in got if GPU_KEY in t]
+                    row = card.row(
+                        label=label,
+                        dates=len(chunk),
+                        seconds=round(now - since, 1),
+                        **(memory[0] if memory else {}),
+                    )
+                    gpulog.append(root / GPU_LOG, row)
+                    since = now
+            done += len(chunk)
+            print(
+                f"germany {label} {len(chunk)} dates to {chunk[-1]} "
+                f"({done}/{len(dates)}): {time.monotonic() - start:.0f} s",
+                flush=True,
             )
-            for date in chunk:
-                _record(root, date, {m: want[m] for m in need})
-        done += len(chunk)
+    print(f"germany {label} done", flush=True)
+
+
+def _start_nowcast_worker(
+    path: Path, counter: Any, n_workers: int, parent: int
+) -> None:
+    """Set up a nowcast worker: its own cores and the triangle."""
+    from nowcastgermany.data import hub_triangle
+
+    workers.watch_parent(parent)
+    workers.pin_worker(counter, n_workers)
+    _TRIANGLE[:] = [hub_triangle(path)]
+
+
+def _nowcast_chunk(tasks_dir: Path, chunk: list[str]) -> list[str]:
+    """Fit a chunk of dates' nowcasts with this process's triangle.
+
+    Returns the chunk.
+    """
+    from nowcastgermany import evaluation as de
+
+    config = de.load_germany_config(GERMANY_CONFIG)
+    de.germany_nowcasts(
+        german_models(),
+        _TRIANGLE[0],
+        chunk,
+        config.n_samples,
+        config.seed,
+        tasks_dir,
+        horizons=config.horizons,
+        max_delay=config.truth_delay,
+    )
+    return chunk
+
+
+def germany_nowcast_unit(cache: Path) -> None:
+    """Fit the baselinenowcast nowcasts of the German development dates.
+
+    Into the nowcast cache (`BASELINENOWCAST_CACHE`), each date as its
+    units forecast it, so they only read them. Its chunks of dates
+    (`score_dates`) are split over `score_workers()` processes; with a
+    shard (`score_shard`), only its share of the dates.
+    """
+    from nowcastgermany import evaluation as de
+    from nowcastgermany.data import hub_triangle
+
+    shard = score_shard()
+    config = de.load_germany_config(GERMANY_CONFIG)
+    path = triangle_path(config)
+    tasks_dir = german_tasks_dir(
+        cache, path, config.n_samples, config.seed, config.truth_delay
+    )
+    dates = sorted(de.nowcast_dates(config, held_out=False))
+    if isinstance(shard, tuple):
+        dates = dates[shard[0] :: shard[1]]
+    step = score_dates()
+    chunks = [dates[i : i + step] for i in range(0, len(dates), step)]
+    n_workers = score_workers()
+    start = time.monotonic()
+    if n_workers <= 1 or len(chunks) <= 1:
+        _TRIANGLE[:] = [hub_triangle(path)]
+        done: Iterator[list[str]] = (
+            _nowcast_chunk(tasks_dir, c) for c in chunks
+        )
+    else:
+        done = (
+            got
+            for _, got in workers.pooled(
+                _nowcast_chunk,
+                [(tasks_dir, c) for c in chunks],
+                n_workers,
+                _start_nowcast_worker,
+                (path,),
+                START_METHOD,
+            )
+        )
+    count = 0
+    for chunk in done:
+        count += len(chunk)
         print(
-            f"germany {label} {len(chunk)} dates to {chunk[-1]} "
-            f"({done}/{len(dates)}): {time.monotonic() - start:.0f} s",
+            f"nowcasts {len(chunk)} dates to {chunk[-1]} "
+            f"({count}/{len(dates)}): {time.monotonic() - start:.0f} s",
             flush=True,
         )
-    print(f"germany {label} done", flush=True)
+    print("nowcasts done", flush=True)
 
 
 def release_unit(cache: Path, label: str) -> None:
@@ -926,12 +1050,30 @@ def _cached(root: Path, target: str = "7day") -> pd.DataFrame | None:
     return rows.loc[keep].drop(columns="target")
 
 
+def unit_cached(
+    label: str, folder: Path, target: str = "7day"
+) -> pd.DataFrame | None:
+    """Return a label's cached rows of view `target` (`_cached`).
+
+    A reference at another size (`reference_size`) runs no baseline: its
+    baseline rows are those of base's `REFERENCE` unit beside it.
+    """
+    rows = _cached(Path(folder), target)
+    if reference_size(label) is None:
+        return rows
+    base = _cached(Path(folder).parent / REFERENCE, target)
+    if base is None:
+        return rows
+    base = base.loc[base["model"] == BASELINE]
+    return base if rows is None else pd.concat([rows, base], ignore_index=True)
+
+
 def _with_precision(
     rows: pd.DataFrame, folders: Mapping[str, Path]
 ) -> pd.DataFrame:
     """Give each checkpoint's rows the precision its unit forecast in."""
     at = {
-        ("zero-shot" if lb == REFERENCE else lb): unit_precision(folder)
+        ("zero-shot" if is_reference(lb) else lb): unit_precision(folder)
         for lb, folder in folders.items()
     }
     return rows.assign(precision=rows["checkpoint"].map(at))
@@ -957,7 +1099,7 @@ def germany_rows(
     )
     parts = []
     for label, folder in folders.items():
-        fc = _cached(folder, target)
+        fc = unit_cached(label, folder, target)
         if fc is None or fc.empty:
             continue
         keep = HORIZON_PARTS[horizons](fc["horizon"])
@@ -1018,7 +1160,6 @@ def table(
     new["grid"] = new["checkpoint"].map({h: m[2] for h, m in meta.items()})
     runs = {h: run_of(m[0]) for h, m in meta.items()}
     new["run"] = new["checkpoint"].map(runs).fillna("zero-shot")
-    new["chosen"] = chosen(new)
     merged = merge_evidence(_existing(evidence, COLUMNS), new)
     merged.round(4).to_csv(evidence, index=False)
     ck = _existing(checkpoints, ["checkpoint", "outbreaks", "grid"])
@@ -1046,6 +1187,15 @@ def _segments(train: Path) -> list[Path]:
     )
 
 
+def _reference_of(reference: Path | str) -> str:
+    """Return the label of a reference unit's folder.
+
+    Its name at a size (`reference_size`), else `REFERENCE`.
+    """
+    name = Path(reference).name
+    return name if reference_size(name) is not None else REFERENCE
+
+
 VIEWS: Final = {"7day": "7-day sums", "daily": "daily counts"}
 """The German views' names in the daily comparison's sets."""
 
@@ -1065,7 +1215,7 @@ def daily_table(
     config = de.load_germany_config(
         "packages/nowcastgermany/config/germany.toml"
     )
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in _segments(train)
         if (Path(scores) / d.name).is_dir()
@@ -1105,7 +1255,7 @@ def horizon_table(
     its checkpoint's outbreaks (0 for zero-shot) and the run's name.
     """
     segments = _segments(train)
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in segments
         if (Path(scores) / d.name).is_dir()
@@ -1144,7 +1294,7 @@ def run_table(
             json.loads((d / "settings.json").read_text()),
             json.loads(sidecar.read_text()) if sidecar.is_file() else None,
         )
-    folders = {REFERENCE: Path(reference)} | {
+    folders = {_reference_of(reference): Path(reference)} | {
         d.name: Path(scores) / d.name
         for d in segments
         if (Path(scores) / d.name).is_dir()
@@ -1163,7 +1313,6 @@ def run_table(
     new["outbreaks"] = new["outbreaks"].fillna(0).astype(int)
     new["grid"] = new["checkpoint"].map({lb: m[1] for lb, m in meta.items()})
     new["run"] = np.where(new["checkpoint"] == "zero-shot", "zero-shot", run)
-    new["chosen"] = False
     return new.reindex(columns=COLUMNS)
 
 
@@ -1179,13 +1328,20 @@ def comparison(tables: Sequence[pd.DataFrame]) -> pd.DataFrame:
 
 def main(argv: Sequence[str]) -> None:
     """Run one unit, or rebuild the tables."""
-    if len(argv) < 3:
+    if len(argv) < 2:
         raise SystemExit(__doc__)
     study, cache = argv[0], Path(argv[1])
-    if study == "germany" and len(argv) <= 4:
+    if study == "germany" and 3 <= len(argv) <= 4:
         segment = Path(argv[3]) if len(argv) == 4 else None
+        if score_shard() == CHECK:
+            # The gather, a CPU job, keeps the precision its shards
+            # recorded, so it asks no device for one.
+            root = cache / GERMANY_UNIT / argv[2]
+            os.environ["PRECISION"] = unit_precision(root)
         germany_unit(cache, argv[2], segment)
-    elif study == "release":
+    elif study == "nowcasts" and len(argv) == 2:
+        germany_nowcast_unit(cache)
+    elif study == "release" and len(argv) == 3:
         release_unit(cache, argv[2])
     elif study == "run" and len(argv) == 6:
         out = run_table(cache, Path(argv[2]), Path(argv[3]), argv[4])

@@ -14,7 +14,7 @@ held out for the paper (`nowcast_dates`).
 
 `germany_forecasts` runs our models on the tasks of each nowcast date,
 for the sums ending on every day from 0 to 28 days back (`HORIZONS`, so
-one forecast with one context end gives every sum): Chronos-2 on the
+one forecast with one context end gives every sum): Chronos-3 on the
 date's one joint task (`nowcastgermany.data.joint_task`), the other
 models on its states and age groups tasks
 (`nowcastgermany.data.nowcast_tasks`). It keeps their
@@ -52,7 +52,12 @@ from scipy.stats import norm
 from nowcasteval.marginals import forecast_quantiles
 from nowcasteval.nowcast import rolling_truth
 from nowcasteval.scoring import pairwise_skill, score_quantiles
-from nowcastfoundation.forecaster import FoundationModel, prefetch
+from nowcastfoundation.forecaster import (
+    BASELINENOWCAST_MODELS,
+    FoundationModel,
+    nowcast_model,
+    prefetch,
+)
 from nowcastgermany.data import (
     ALL_AGES,
     GERMANY,
@@ -70,6 +75,7 @@ from nowcastgermany.data import (
 from nowcastutils.base import (
     ForecastModel,
     ForecastTask,
+    ModelUnavailableError,
     get_model,
     list_models,
 )
@@ -487,7 +493,7 @@ def _tasks(
 def _german(model: ForecastModel) -> ForecastModel:
     """Return `model` as the German study runs it.
 
-    A Chronos-2 model cuts the German joint block by training's views
+    A Chronos-3 model cuts the German joint block by training's views
     alone (`block_views`), never by the Ebola active-zone rule.
     """
     if (
@@ -517,6 +523,49 @@ def _timed_prefetch(
             }
         )
     return out
+
+
+def germany_nowcasts(
+    models: Sequence[str],
+    triangle: pd.DataFrame,
+    dates: Sequence[str],
+    n_samples: int,
+    seed: int,
+    tasks_dir: Path | None = None,
+    horizons: Sequence[int] = HORIZONS,
+    max_delay: int | None = None,
+) -> None:
+    """Fit the baselinenowcast models' nowcasts of `dates` into the cache.
+
+    Of `models`, those forecasting on baselinenowcast's nowcast
+    (`BASELINENOWCAST_MODELS`), each as `germany_forecasts` runs it but
+    with no Chronos-3 weights (`nowcast_model`), so the forecasts of any
+    checkpoint read them (`FoundationModel.prime_nowcast`). The arguments
+    are `germany_forecasts`'.
+    """
+    if max_delay is not None:
+        triangle = within_delay(triangle, max_delay)
+    # As the German study runs them (`_german`).
+    built = [
+        replace(nowcast_model(m), active_zone_cases=None)
+        for m in models
+        if m in BASELINENOWCAST_MODELS
+    ]
+    if not built:
+        return
+    for date in dates:
+        tasks = _tasks(
+            triangle, date, n_samples, seed, tasks_dir, horizons, max_delay
+        )
+        for task in tasks:
+            for model in built:
+                if not _takes(model, task):
+                    continue
+                try:
+                    model.prime_nowcast(task)
+                except ModelUnavailableError:
+                    # The forecast skips it too.
+                    continue
 
 
 def germany_forecasts(
@@ -558,13 +607,13 @@ def germany_forecasts(
         The truth's delay (`GermanyConfig.truth_delay`): the models see
         only the counts reported within it (`nowcastgermany.data.within_delay`),
         so they forecast the count the truth holds, not the eventual one.
-        It is also each task's `max_delay`, so Chronos-2 has lags 0 to it
+        It is also each task's `max_delay`, so Chronos-3 has lags 0 to it
         (`FoundationModel.for_task`). A `tasks_dir` keeps such tasks in
         a folder named by it.
     timings : list, optional
         Given, a row is appended for each model and date: `model`,
         `origin`, `stage` (`forecast`) and `seconds`; and one for each
-        Chronos-2 model's batched pass over every date (`stage`
+        Chronos-3 model's batched pass over every date (`stage`
         `prefetch`, `origin` empty).
     targets : sequence of str
         Views of `TARGETS` to forecast. `daily` rows are each day's count,
@@ -584,7 +633,7 @@ def germany_forecasts(
     if max_delay is not None:
         triangle = within_delay(triangle, max_delay)
     built = [_german(get_model(m)) for m in models]
-    # Chronos-2 is predicted for every date's tasks in a few batched passes,
+    # Chronos-3 is predicted for every date's tasks in a few batched passes,
     # so it needs them all at once. Each task holds its own copy of the
     # release history, so other models build one date's tasks at a time.
     tasks: dict[str, list[ForecastTask]] = {}
@@ -659,7 +708,7 @@ def germany_forecasts(
 def _takes(model: Any, task: ForecastTask) -> bool:
     """Return whether `model` forecasts `task` of a date's tasks.
 
-    Chronos-2 takes the joint task, every other model the states and age
+    Chronos-3 takes the joint task, every other model the states and age
     groups tasks, so each hub place has one forecast of each model.
     """
     return isinstance(model, FoundationModel) == is_joint(task)

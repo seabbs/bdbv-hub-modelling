@@ -1,4 +1,4 @@
-"""Chronos-2's Ebola trajectories scored under each coupling."""
+"""Chronos-3's Ebola trajectories scored under each coupling."""
 
 import numpy as np
 import pandas as pd

@@ -1370,7 +1370,7 @@ def _fit_settings() -> dict[str, dict[str, Any]]:
 
     The renewal variants use their table in
     `packages/bdbvsubmission/policy.toml`; a model with
-    none uses its own. A model with no sampler, such as the Chronos-2
+    none uses its own. A model with no sampler, such as the Chronos-3
     models, has none.
     """
     settings = samplers()

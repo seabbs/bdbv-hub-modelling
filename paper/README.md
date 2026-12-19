@@ -1,9 +1,9 @@
 # Paper
 
-The manuscript and supporting information for the paper on fine-tuning Chronos-2 on simulated outbreaks for nowcasting.
+The manuscript and supporting information for the paper on fine-tuning Chronos-3 on simulated outbreaks for nowcasting.
 One Snakemake workflow runs its evaluation, from each study's data to the figures, tables and numbers the paper quotes, and then renders the paper.
 
-In this project the paper reports the fine-tuned Chronos-2 model (`nowcastfoundation`) against the baselines (`nowcastbaselines`) on held-out simulations, the German benchmark (`nowcastgermany`) and the BDBV outbreak (`nowcastbdbv`).
+In this project the paper reports the fine-tuned Chronos-3 base model (`nowcastfoundation`), with Chronos-3 tiny and mini and the ablation without attention biases in the supporting information, against the baselines (`nowcastbaselines`) on held-out simulations, the German benchmark (`nowcastgermany`) and the BDBV outbreak (`nowcastbdbv`).
 Its rules are a module of the [workflow](../workflow/README.md), and the Site workflow renders it into the docs site at `/paper/`.
 Its code layout is the last section below.
 
@@ -93,7 +93,7 @@ Settings, data paths and the held-out sets are in [`workflow/config.yaml`](workf
 - The German held-out benchmark rule runs only for the `paper` target.
 - The `table` rule fails if a development forecast table holds a held-out seed or a German held-out date.
 - The paper hides a study's results when the run has none, which needs Quarto 1.4 or later (`when-meta`).
-- The text quotes workflow numbers (`{{< meta ... >}}`) only for development and validation results: the synthetic study, the German development period, the checkpoint curves and the ablations.
+- The text quotes workflow numbers (`{{< meta ... >}}`) only for development and validation results: the synthetic study, the German development period, the checkpoint curves and the ablation.
   Held-out numbers outside the hidden sections stay `[X]` until the paper run.
   A quoted number a development run cannot fill yet reads `pending` (`paperpipe.summary.PENDING`) or `(not yet available)` (`paperpipe.evidence.NOT_YET`).
   A key no run writes renders as `?meta:<key>` with a Quarto warning; `tests/test_paper_outputs.py` checks every key the text shows is written.
@@ -151,7 +151,7 @@ Cite it with [CITATION.cff](CITATION.cff); the repository as a whole has [its ow
 ```bibtex
 @software{abbott_paper,
   author = {Abbott, Sam and Holt, Charlotte},
-  title = {{The bdbv-hub-modelling paper: fine-tuned Chronos-2 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub}},
+  title = {{The bdbv-hub-modelling paper: fine-tuned Chronos-3 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub}},
   year = {2026},
   url = {https://github.com/seabbs/bdbv-hub-modelling/tree/main/paper}
 }

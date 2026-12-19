@@ -328,3 +328,149 @@ def test_every_shard_rule_runs_behind_the_claim_guard(tmp_path):
         assert out.returncode == 0, out.stderr + out.stdout
         block = out.stdout.split(f"rule {rule}:", 1)[1]
         assert f"claims.py take {tmp_path} {target}" in block, rule
+
+
+# A group job's finished shards, kept for its retry (`keep`, `reuse`).
+
+
+def _shard(tmp_path, text="made\n"):
+    """Make a shard's input and output; return the root and both paths."""
+    root = tmp_path / "root"
+    inp = root / "in.txt"
+    out = root / "runs" / "r" / "0.pkl"
+    out.parent.mkdir(parents=True)
+    inp.write_text("input\n")
+    out.write_text(text)
+    return root, inp, out
+
+
+def _key(inp, out, run="run-1", template="t"):
+    return claims.kept_key(run, template, [str(inp)], [str(out)])
+
+
+def test_a_kept_shard_is_put_back_for_its_retry(tmp_path):
+    root, inp, out = _shard(tmp_path)
+    key = _key(inp, out)
+    claims.keep(str(root), key, [str(out)])
+    out.unlink()
+    assert claims.reuse(str(root), key, [str(out)])
+    assert out.read_text() == "made\n"
+
+
+def test_a_shard_never_kept_is_not_reused(tmp_path):
+    # Only a shard whose command ended well is kept, so one that died
+    # half-written has nothing to put back.
+    root, inp, out = _shard(tmp_path)
+    out.unlink()
+    assert not claims.reuse(str(root), _key(inp, out), [str(out)])
+    assert not out.exists()
+
+
+def test_a_half_kept_shard_is_not_reused(tmp_path):
+    # A keep stopped part way leaves only its temporary folder.
+    root, inp, out = _shard(tmp_path)
+    key = _key(inp, out)
+    claims.keep(str(root), key, [str(out)])
+    kept = root / claims.FOLDER / "kept" / key
+    kept.rename(kept.with_name(f".{key}.tmp"))
+    out.unlink()
+    assert not claims.reuse(str(root), key, [str(out)])
+
+
+def test_a_kept_shard_changed_since_is_not_reused(tmp_path):
+    root, inp, out = _shard(tmp_path)
+    key = _key(inp, out)
+    claims.keep(str(root), key, [str(out)])
+    with out.open("a") as fh:
+        fh.write("more\n")
+    out.unlink()
+    assert not claims.reuse(str(root), key, [str(out)])
+    assert not out.exists()
+
+
+def test_a_shard_is_kept_under_its_run_inputs_and_command(tmp_path):
+    _root, inp, out = _shard(tmp_path)
+    key = _key(inp, out)
+    assert _key(inp, out) == key
+    assert _key(inp, out, run="run-2") != key
+    assert _key(inp, out, template="u") != key
+    inp.write_text("changed input\n")
+    assert _key(inp, out) != key
+    # With no run to scope it to, nothing is kept or reused.
+    assert claims.kept_key("", "t", [str(inp)], [str(out)]) is None
+
+
+def test_the_kept_shell_reuses_a_kept_shard_and_keeps_a_made_one(tmp_path):
+    root, inp, out = _shard(tmp_path)
+    out.unlink()
+    trace = tmp_path / "trace.txt"
+    shell = claims.kept(
+        str(root), f"echo ran >> {trace}; echo made > {out}"
+    ).format(input=str(inp), output=str(out))
+    repo = CLAIMS_PY.parents[2]
+    env = {**os.environ, claims.RUN: "run-1"}
+
+    def run():
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", shell], cwd=repo, env=env
+        )
+
+    assert run().returncode == 0
+    out.unlink()
+    assert run().returncode == 0
+    assert out.read_text() == "made\n"
+    assert trace.read_text() == "ran\n"
+
+
+def test_the_kept_shell_keeps_nothing_when_its_command_fails(tmp_path):
+    root, inp, out = _shard(tmp_path)
+    out.unlink()
+    shell = claims.kept(str(root), f"echo half > {out}; false").format(
+        input=str(inp), output=str(out)
+    )
+    repo = CLAIMS_PY.parents[2]
+    env = {**os.environ, claims.RUN: "run-1"}
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell], cwd=repo, env=env
+    )
+    assert done.returncode != 0
+    assert not list((root / claims.FOLDER).glob("kept/*"))
+
+
+def _killed(out: Path) -> str:
+    """A unit's shell whose scorer is killed (as by an OOM kill)."""
+    log = out.parent / "unit.log"
+    kill = "sh -c 'kill -9 $$'"
+    return f"mkdir -p {out.parent} && {kill} > {log} 2>&1 && touch {out}"
+
+
+def test_a_killed_scorer_fails_the_guarded_shell(tmp_path):
+    root = tmp_path / "root"
+    out = root / REL
+    out.parent.mkdir(parents=True)
+    shell = claims.guard(str(root), _killed(out), output=str(out))
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell], cwd=CLAIMS_PY.parents[2]
+    )
+    assert done.returncode == 128 + 9
+    # It drops its claim all the same.
+    assert not list((root / claims.FOLDER / "claims").glob("*.json"))
+
+
+def test_a_killed_scorer_fails_a_grouped_shard_with_its_code(tmp_path):
+    # The group job's shell: its turn on the GPU, the keep store, then
+    # the claim guard, around the unit.
+    root, inp, out = _shard(tmp_path)
+    out.unlink()
+    inner = claims.guard(str(root), _killed(out), output="{output}")
+    shell = f'( flock 9; {claims.kept(str(root), inner)} ) 9>"{tmp_path}/lock"'
+    shell = shell.format(input=str(inp), output=str(out))
+    env = {**os.environ, claims.RUN: "run-1"}
+    done = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", shell],
+        cwd=CLAIMS_PY.parents[2],
+        env=env,
+    )
+    assert done.returncode == 128 + 9
+    assert not out.exists()
+    assert not list((root / claims.FOLDER).glob("kept/*"))

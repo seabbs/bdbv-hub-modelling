@@ -1,10 +1,10 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""The Hugging Face model card of a fine-tuned Chronos-2 checkpoint.
+"""The Hugging Face model card of a fine-tuned Chronos-3 checkpoint.
 
 `model_card` writes the card, `README.md` in a Hub repository, from the
 checkpoint's `settings.json`, the SHA-256 of its adapter files and its
 evaluation (`CardEvaluation`): the validation losses (`sidecar.SIDECAR`),
-the rolling-sum check (`finetune.evaluate.rolling_check`) and its scores
+the 7-day check (`finetune.evaluate.summarise_seven_day`) and its scores
 against the reference models. The card opens with the Hub's metadata
 (base model, licence, library, pipeline tag and tags).
 """
@@ -19,7 +19,7 @@ from typing import Any, Final
 import pandas as pd
 import yaml
 
-from .backends.chronos2 import CHRONOS_MODEL
+from .backends.chronos3 import MODELS, SIZE
 
 __all__ = [
     "CARD_FILE",
@@ -35,11 +35,11 @@ CARD_FILE: Final = "README.md"
 """The model card's file name in a Hub repository."""
 
 LICENSE: Final = "apache-2.0"
-"""The adapter's licence on the Hub: Chronos-2's own, as the adapter
+"""The adapter's licence on the Hub: Chronos-3's own, as the adapter
 is applied to its weights."""
 
 BASE_LICENSE: Final = "Apache-2.0"
-"""Chronos-2's licence, as its model card states it."""
+"""Chronos-3's licence, as its model card states it."""
 
 LIBRARY: Final = "peft"
 """The library that loads the adapter, in the Hub's metadata."""
@@ -48,7 +48,7 @@ PIPELINE_TAG: Final = "time-series-forecasting"
 """The Hub's task of the model."""
 
 TAGS: Final = (
-    "chronos-2",
+    "chronos-3",
     "lora",
     "nowcasting",
     "epidemiology",
@@ -83,17 +83,16 @@ class CardEvaluation:
     ----------
     validation_loss : mapping
         The validation losses (`sidecar.SIDECAR`): `held_out_loss`,
-        `held_out_loss_start` (base Chronos-2's) and
+        `held_out_loss_start` (base Chronos-3's) and
         `held_out_loss_by_level`, each optional.
-    rolling : mapping
-        The rolling-sum check by window in days
-        (`finetune.evaluate.rolling_check`).
+    seven_day : mapping
+        The 7-day check (`finetune.evaluate.summarise_seven_day`).
     scores : pandas.DataFrame or None
         Scores relative to a reference model, `SCORE_COLUMNS`.
     """
 
     validation_loss: Mapping[str, Any] = field(default_factory=dict)
-    rolling: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    seven_day: Mapping[str, Any] = field(default_factory=dict)
     scores: pd.DataFrame | None = None
 
     def __post_init__(self) -> None:
@@ -142,10 +141,17 @@ def citation_bibtex(path: Path | str) -> str:
     return f"@software{{abbott_bdbv_hub_modelling,\n{body}\n}}"
 
 
-def _front_matter() -> str:
+def _base_model(settings: Mapping[str, Any]) -> str:
+    """Return the Hugging Face model the adapter is of, from its settings."""
+    return str(
+        settings.get("chronos_model") or MODELS[str(settings.get("size", SIZE))]
+    )
+
+
+def _front_matter(settings: Mapping[str, Any]) -> str:
     """Return the Hub's metadata block of the card."""
     meta = {
-        "base_model": CHRONOS_MODEL,
+        "base_model": _base_model(settings),
         "base_model_relation": "adapter",
         "library_name": LIBRARY,
         "pipeline_tag": PIPELINE_TAG,
@@ -158,11 +164,12 @@ def _front_matter() -> str:
 def _adapter(settings: Mapping[str, Any]) -> list[str]:
     """Return the lines on the base model and the adapter."""
     lora = settings.get("lora", {})
+    model = _base_model(settings)
     lines = [
         "## Base model and adapter",
         "",
-        f"- Base model: [{CHRONOS_MODEL}](https://huggingface.co/"
-        f"{CHRONOS_MODEL}) at revision `{settings.get('chronos_revision')}`"
+        f"- Base model: [{model}](https://huggingface.co/{model}) "
+        f"at revision `{settings.get('chronos_revision')}`"
         f", licence {BASE_LICENSE}.",
         f"- LoRA adapter: rank {lora.get('r')}, alpha {lora.get('alpha')}"
         + (
@@ -175,7 +182,7 @@ def _adapter(settings: Mapping[str, Any]) -> list[str]:
     if bias:
         parts = "; ".join(f"{k}: {v}" for k, v in bias.items())
         lines.append(
-            "- A learnt series bias on Chronos-2's group attention between "
+            "- Learnt biases on Chronos-3's group attention between "
             f"related series ({parts})."
         )
     lines.append(
@@ -248,12 +255,12 @@ def _layout(settings: Mapping[str, Any]) -> list[str]:
         "the block:",
         "",
         "- a target row per place of its counts by reference date "
-        "(daily, or one step per period);",
-        "- for the sources with period totals, a second target row per "
-        "place of its 7-day (or 3-day) totals;",
+        "(daily, or one step per 3 days or week);",
         "- each place's lag series (the counts reported by each delay) as "
         "past and future covariates.",
         "",
+        "Totals over several steps, such as 7-day sums, come from "
+        "Chronos-3's aggregation head, not from target rows.",
         f"Sources trained on: {sources}.",
         "The `nowcastfoundation` package builds the block "
         "(`forecaster.layout_block`) and loads the adapter "
@@ -275,7 +282,7 @@ def _validation_loss(losses: Mapping[str, Any]) -> list[str]:
     start = losses.get("held_out_loss_start")
     lines.append(
         f"Weighted quantile loss on validation blocks of simulations: {loss}"
-        + (f" (base Chronos-2: {_number(start)})." if start else ".")
+        + (f" (base Chronos-3: {_number(start)})." if start else ".")
     )
     by_level = losses.get("held_out_loss_by_level") or {}
     if by_level:
@@ -284,23 +291,20 @@ def _validation_loss(losses: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _rolling(checks: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    """Return the rolling-sum check section, a line per window."""
-    lines = ["### Rolling-sum check", ""]
-    if not checks:
+def _seven_day(check: Mapping[str, Any]) -> list[str]:
+    """Return the 7-day check section."""
+    lines = ["### 7-day check", ""]
+    if not check:
         return [*lines, NOT_EVALUATED]
     return [
         *lines,
-        *(
-            f"- On validation blocks with {window}-day rows: the median of "
-            f"the {window}-day row over the sum of the daily medians is "
-            f"{_number(check['ratio'])}, {float(check['inside90']):.0%} of "
-            f"the daily sums fall in the {window}-day row's 90% interval, "
-            f"and the {window}-day median is "
-            f"{_number(check['rough_ratio'])} times as rough as the truth "
-            f"({_count(check.get('n'))} steps)."
-            for window, check in checks.items()
-        ),
+        "On validation blocks: the median of the aggregation head's 7-day "
+        "total over the sum of the daily medians is "
+        f"{_number(check['ratio'])}, "
+        f"{float(check['inside90']):.0%} of the daily sums fall in the "
+        "head's 90% interval, and the 7-day median is "
+        f"{_number(check['rough_ratio'])} times as rough as the truth "
+        f"({_count(check.get('n'))} steps).",
     ]
 
 
@@ -396,9 +400,9 @@ def model_card(
         The card, Markdown with the Hub's YAML metadata first.
     """
     lines = [
-        f"# Chronos-2 fine-tuned for nowcasting (`{settings.get('hash')}`)",
+        f"# Chronos-3 fine-tuned for nowcasting (`{settings.get('hash')}`)",
         "",
-        f"A LoRA adapter of {CHRONOS_MODEL} fine-tuned on simulated "
+        f"A LoRA adapter of {_base_model(settings)} fine-tuned on simulated "
         "outbreaks to nowcast and forecast counts from reporting "
         "triangles.",
         "",
@@ -412,7 +416,7 @@ def model_card(
         "",
         *_validation_loss(evaluation.validation_loss),
         "",
-        *_rolling(evaluation.rolling),
+        *_seven_day(evaluation.seven_day),
         "",
         *_scores(evaluation.scores),
         "",
@@ -431,4 +435,4 @@ def model_card(
         ]
     if citation:
         lines += ["", "## Citation", "", "```bibtex", citation, "```"]
-    return _front_matter() + "\n" + "\n".join(lines) + "\n"
+    return _front_matter(settings) + "\n" + "\n".join(lines) + "\n"

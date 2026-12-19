@@ -22,7 +22,7 @@ SETTINGS = {
     "lags": "one lag count a block: the largest 99% delay",
     "lora": {"r": 8, "alpha": 16, "modules_to_save": ["series_bias"]},
     "series_bias": {"pairs": "same place", "per": "encoder layer and head"},
-    "sources": ["daily", "weekly", "daily+rolling7"],
+    "sources": ["daily", "weekly", "3day"],
     "context": 364,
     "loss_horizon_days": 7,
     "learning_rate": 1e-05,
@@ -41,10 +41,7 @@ VALIDATION_LOSS = {
     "held_out_loss": 0.27,
     "held_out_loss_by_level": {"national": 0.15, "leaf": 0.30},
 }
-ROLLING = {
-    "7": {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.1, "n": 500},
-    "3": {"ratio": 1.04, "inside90": 0.87, "rough_ratio": 1.2, "n": 200},
-}
+SEVEN_DAY = {"ratio": 1.02, "inside90": 0.91, "rough_ratio": 1.1, "n": 500}
 SCORES = pd.DataFrame(
     {
         "study": ["Germany", "Germany", "BDBV"],
@@ -64,7 +61,7 @@ def _front(card: str) -> dict:
 
 
 def _card(**kw: object) -> str:
-    evaluation = mc.CardEvaluation(VALIDATION_LOSS, ROLLING, SCORES)
+    evaluation = mc.CardEvaluation(VALIDATION_LOSS, SEVEN_DAY, SCORES)
     args = {
         "settings": SETTINGS,
         "sha256": SUMS,
@@ -77,32 +74,39 @@ def _card(**kw: object) -> str:
 
 def test_the_card_carries_the_hub_metadata() -> None:
     front = _front(_card())
-    assert front["base_model"] == "amazon/chronos-2"
+    assert front["base_model"] == "amazon/chronos-3-base"
     assert front["library_name"] == "peft"
     assert front["pipeline_tag"] == "time-series-forecasting"
     assert front["license"] == mc.LICENSE
-    assert {"nowcasting", "chronos-2", "lora"} <= set(front["tags"])
+    assert {"nowcasting", "lora"} <= set(front["tags"])
 
 
 def test_the_card_describes_the_checkpoint() -> None:
     card = _card()
     for text in (
-        "amazon/chronos-2",
+        "amazon/chronos-3-base",
         "29ec3766d36d6f73f0696f85560a422f50e8498c",
         "Apache-2.0",
         "rank 8",
         "alpha 16",
-        "series bias",
+        "biases on Chronos-3's group attention",
         "3,100 simulated outbreaks",
         "d907d9e5bb58",
         "one lag count a block",
         "late_start",
-        "daily+rolling7",
+        "`daily`, `weekly`, `3day`",
         "08f3982239a3",
         "a" * 64,
         "014a2bac52a0",
     ):
         assert text in card, text
+
+
+def test_the_card_has_one_target_row_a_place() -> None:
+    card = _card()
+    assert "a target row per place" in card
+    assert "second target row" not in card
+    assert "aggregation head, not from target rows" in card
 
 
 def test_the_card_states_the_loss_horizon() -> None:
@@ -121,8 +125,6 @@ def test_the_card_reports_the_evaluation() -> None:
     assert "national" in card
     assert "1.02" in card
     assert "91%" in card
-    assert "with 3-day rows" in card
-    assert "87%" in card
     # One row per model and study, relative to the reference.
     assert (
         "| Germany | 7-day | fine-tuned | randomwalknowcast | WIS | 0.82 |"

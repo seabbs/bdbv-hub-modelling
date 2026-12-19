@@ -28,7 +28,7 @@ DEVICES = ("cpu", "cuda", "mps")
 JAX_PLATFORM = {"cpu": "cpu", "cuda": "", "mps": "cpu"}
 """JAX's platforms for each device. With cuda it is empty, so JAX takes
 CUDA where jaxlib has it and the CPU where it has not (archie's jaxlib),
-while torch (Chronos-2) takes CUDA: `cuda,cpu` would fail on a jaxlib
+while torch (Chronos-3) takes CUDA: `cuda,cpu` would fail on a jaxlib
 without CUDA, as JAX starts every platform listed. JAX has no MPS backend.
 """
 
@@ -98,7 +98,7 @@ class Forecast:
     def variables(self) -> dict[str, str]:
         """Return the environment a forecasting job runs with.
 
-        `DEVICE` for torch (Chronos-2), `JAX_PLATFORMS` for JAX (the
+        `DEVICE` for torch (Chronos-3), `JAX_PLATFORMS` for JAX (the
         renewal and walk models; for cuda, JAX's own choice), the share
         of a trainer's card (`SHARE_ENV`) where it has one, the thread
         counts torch and BLAS read, and a single-threaded XLA Eigen pool,

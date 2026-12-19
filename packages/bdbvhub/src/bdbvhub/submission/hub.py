@@ -172,7 +172,7 @@ def to_hub_table(
     week, the same weeks for every location, whole non-negative counts
     and, by default, the national value as the sum of the provinces for
     each sample, replacing any national rows in `samples`. A model that
-    forecasts the country itself (`own_national`, the Chronos-2 models)
+    forecasts the country itself (`own_national`, the Chronos-3 models)
     keeps its own national rows with `national="own"`. The hub does not
     require the sum (`docs/submission/hub-spec.md`).
 
@@ -326,7 +326,7 @@ def _hub_rows(
 def own_national(name: str | None) -> bool:
     """Return whether model `name` forecasts the country itself.
 
-    The Chronos-2 models forecast the country as one series of their
+    The Chronos-3 models forecast the country as one series of their
     joint block, so their national draws are written as they are
     (`to_hub_table(..., national="own")`). Every other model's national
     value is the per-sample sum of its provinces.

@@ -5,7 +5,7 @@ import datetime as dt
 import numpy as np
 import pytest
 
-from nowcastfoundation.backends.chronos2 import PRECISIONS
+from nowcastfoundation.backends.runtime import PRECISIONS
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import realtasks as rt
@@ -95,12 +95,36 @@ def test_a_checkpoint_hash_is_the_verified_settings_hash():
     assert not fr.is_real({"hash": "abc"})
 
 
-def test_passes_match_the_main_run_s_steps_within_a_cap():
-    # As many passes over the slices as give the main run's steps, at
-    # least one and at most the cap.
+def test_passes_match_the_main_run_s_series_within_a_cap():
+    # As many passes over the slices as give the series the main run
+    # trained on, at least one and at most the cap.
     assert fr.choose_passes(1000, 82040, 20) == 20
     assert fr.choose_passes(10000, 82040, 20) == 8
     assert fr.choose_passes(200000, 82040, 20) == 1
+
+
+def test_the_target_is_the_series_of_the_checkpoint_given(tmp_path):
+    import json
+
+    import pytest
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"series": 5_400_000, "steps": 91234}))
+    assert fr.target_series(settings, None) == 5_400_000
+    assert fr.target_series(None, 1_000) == 1_000
+    with pytest.raises(SystemExit, match="--series-from or --target-series"):
+        fr.target_series(None, None)
+    assert not hasattr(fr, "TARGET_STEPS")
+
+
+def test_a_resumed_segment_keeps_the_batch_it_was_trained_at(tmp_path):
+    import json
+
+    prev = tmp_path / "n125" / "state"
+    prev.mkdir(parents=True)
+    (prev.parent / "settings.json").write_text(json.dumps({"batch_size": 512}))
+    assert fr.prev_batch(prev) == 512
+    assert fr.prev_batch(None) is None
 
 
 def test_checkpoints_are_fractions_of_the_passes():
@@ -139,3 +163,53 @@ def test_the_real_trainer_takes_a_training_precision():
         assert args.precision == precision
     with pytest.raises(SystemExit):
         fr.build_parser().parse_args([*base, "--precision", "fp8"])
+
+
+def test_the_real_blocks_take_the_limit_of_the_trainer_s_card_and_size(
+    monkeypatch,
+):
+    from nowcastfoundation.finetune import chronos as ft
+    from nowcastfoundation.finetune import realtasks as rt
+
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: None)
+    monkeypatch.setenv("REAL_TRAIN_CARD_MB", "46068")
+    monkeypatch.setenv("REAL_TRAIN_SIZE", "base")
+    a40 = 46068 * 2**20
+    assert rt.block_limit("auto") == ft.auto_block_limit(a40, size="base")
+    monkeypatch.setenv("REAL_TRAIN_SIZE", "tiny")
+    assert rt.block_limit("auto") == ft.auto_block_limit(a40, size="tiny")
+    # On the card itself, its own memory.
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: 80 * 2**30)
+    assert rt.block_limit("auto") == ft.auto_block_limit(
+        80 * 2**30, size="tiny"
+    )
+    # No card known: the no-GPU limit; a number is kept.
+    monkeypatch.setattr(ft, "gpu_memory", lambda _: None)
+    monkeypatch.delenv("REAL_TRAIN_CARD_MB")
+    assert rt.block_limit("auto") == int(
+        ft.workflow_finetune("block_limit_no_gpu")
+    )
+    assert rt.block_limit("900") == 900
+
+
+def test_the_real_trainer_stops_on_a_block_its_card_cannot_hold():
+    import numpy as np
+    import pytest
+
+    fr.check_fits(np.array([100, 2950]), 2950)
+    fr.check_fits(np.array([100, 9000]), None)
+    with pytest.raises(SystemExit, match=r"5600 series.*2950.*GPU_CARD_MB"):
+        fr.check_fits(np.array([100, 5600]), 2950)
+
+
+def test_the_real_block_rules_name_the_trainer_s_card_and_size():
+    from pathlib import Path
+
+    rules = (
+        Path(__file__).parents[3] / "workflow/rules/realdata.smk"
+    ).read_text()
+    for name in ("germany", "bdbv", "sierra_leone"):
+        block = rules.split(f"rule realdata_blocks_{name}:", 1)[1]
+        block = block.split("\nrule ", 1)[0]
+        assert "REAL_TRAIN_CARD_MB={params.card_mb}" in block, name
+        assert "REAL_TRAIN_SIZE={params.size}" in block, name

@@ -49,10 +49,6 @@ def test_each_label_runs_the_german_config_s_models(tmp_path):
         "foundation_zeroshot",
     )
     assert ck.label_models("abc123", config) == ("foundation",)
-    # A checkpoint trained on complete counts runs the complete `_ft` model.
-    assert ck.label_models("abc123", config, "complete") == (
-        "foundation_complete",
-    )
 
 
 def test_a_segment_s_layout_is_read_from_its_settings(tmp_path):
@@ -74,8 +70,11 @@ def test_the_german_config_has_no_weekly_models():
 @pytest.mark.parametrize(
     ("settings", "run"),
     [
-        ({"series_bias": True, "sources": ["daily+weekly"]}, "one-model"),
-        ({"series_bias": True, "sources": ["daily"]}, "attn-bias"),
+        (
+            {"series_bias": True, "sources": ["daily", "weekly", "3day"]},
+            "one-model",
+        ),
+        ({"series_bias": True, "sources": ["daily"]}, "one-model"),
         ({"series_slots": {"init": "zero"}}, "slots-zeroinit"),
         ({"series_slots": {"init": "x"}}, "slots"),
         ({}, "no-slots"),
@@ -192,17 +191,6 @@ def test_validation_loss_rows_from_settings():
     assert list(got["level"]) == ["all", "leaf"]
     assert got["loss"].tolist() == [1.5, 1.2]
     assert list(got.columns) == ck.COLUMNS
-
-
-def test_the_reported_model_is_the_live_runs_final_checkpoint():
-    rows = pd.DataFrame(
-        {
-            "run": ["one-model", "one-model", "no-slots"],
-            "grid": ["r5", "r5", "r5"],
-            "outbreaks": [8400, 500, 8400],
-        }
-    )
-    assert ck.chosen(rows).tolist() == [True, False, False]
 
 
 def test_the_cli_names_its_units():
@@ -940,7 +928,7 @@ def test_a_unit_split_over_workers_writes_what_one_process_does(
 
     def forecasts(models, *args, **kwargs):
         out = real(models, *args, **kwargs)
-        # Rows that depend on the chunk, as Chronos-2's batched passes
+        # Rows that depend on the chunk, as Chronos-3's batched passes
         # may: a split that changed the chunks would change them.
         return out.assign(
             model=models[0], value=len(args[1]) * 10 + out["horizon"]
@@ -998,14 +986,17 @@ def test_a_worker_pins_itself_to_its_share_of_the_unit_s_cores(
     assert os.environ["BDBV_CHRONOS_FT"] == "abc"
 
 
-def test_a_unit_on_cuda_forecasts_in_one_process(
+def test_a_unit_on_cuda_forecasts_in_one_process_unless_its_gpu_is_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The rule claims one GPU, which one process holds: workers would
-    # each preallocate it.
+    # On a shared card one process holds the unit's share; on a GPU of
+    # its own (`CUDA_WORKERS_ENV`) its workers each feed the card.
     monkeypatch.setenv(ck.WORKERS_ENV, "4")
+    monkeypatch.delenv(ck.CUDA_WORKERS_ENV, raising=False)
     monkeypatch.setenv("DEVICE", "cuda")
     assert ck.score_workers() == 1
+    monkeypatch.setenv(ck.CUDA_WORKERS_ENV, "8")
+    assert ck.score_workers() == 8
     monkeypatch.setenv("DEVICE", "cpu")
     assert ck.score_workers() == 4
 
@@ -1239,3 +1230,54 @@ def test_a_shard_cleans_dropped_models_from_its_own_dates_alone(
     # Its own date is cleaned; the other shard's is left to that shard.
     assert pd.read_csv(root / f"{dates[0]}.csv.gz").empty
     assert set(pd.read_csv(root / f"{dates[1]}.csv.gz")["model"]) == {"dropped"}
+
+
+def test_a_size_s_reference_runs_the_reference_s_models_at_its_size(
+    tmp_path, monkeypatch
+):
+    # `reference-<size>` is zero-shot at a smaller size: the reference's
+    # models, its rows zero-shot's, forecast at that size; `reference`
+    # leaves the size to the environment.
+    config = tmp_path / "germany.toml"
+    config.write_text(
+        '[nowcast]\nmodels = ["randomwalknowcast", "foundation_zeroshot",'
+        ' "foundation"]\n'
+    )
+    assert ck.reference_label("base") == "reference"
+    assert ck.reference_label("tiny") == "reference-tiny"
+    assert ck.is_reference("reference-tiny")
+    assert not ck.is_reference("reference-nope")
+    assert not ck.is_reference("abc123")
+    # Only the models a size changes: randomwalknowcast is base's.
+    assert ck.label_models("reference-tiny", config) == ("foundation_zeroshot",)
+    rows = pd.DataFrame({"model": ["foundation_zeroshot"]})
+    assert ck.tag(rows, "reference-tiny")["checkpoint"].tolist() == [
+        "zero-shot"
+    ]
+    # Recorded before `_pin` writes them, so both are restored after.
+    monkeypatch.setenv("CHRONOS_SIZE", "base")
+    monkeypatch.setenv("BDBV_CHRONOS_FT", "")
+    monkeypatch.delenv("CHRONOS_SIZE")
+    ck._pin("reference-tiny")
+    assert os.environ["CHRONOS_SIZE"] == "tiny"
+    assert os.environ["BDBV_CHRONOS_FT"] == ck.REFERENCE_PIN
+    monkeypatch.delenv("CHRONOS_SIZE", raising=False)
+    ck._pin("reference")
+    assert "CHRONOS_SIZE" not in os.environ
+
+
+def test_a_size_s_reference_takes_the_baseline_from_base_s_unit(tmp_path):
+    # `reference-<size>` forecasts no randomwalknowcast: its rows come
+    # from base's `reference` unit beside it; base's own are as cached.
+    def write(folder, models):
+        folder.mkdir(parents=True)
+        pd.DataFrame(
+            {"model": models, "origin": ["2022-01-01"] * len(models)}
+        ).to_csv(folder / "2022-01-01.csv.gz", index=False)
+
+    write(tmp_path / "reference", ["randomwalknowcast", "foundation_zeroshot"])
+    write(tmp_path / "reference-tiny", ["foundation_zeroshot"])
+    got = ck.unit_cached("reference-tiny", tmp_path / "reference-tiny")
+    assert sorted(got["model"]) == ["foundation_zeroshot", "randomwalknowcast"]
+    base = ck.unit_cached("reference", tmp_path / "reference")
+    assert sorted(base["model"]) == ["foundation_zeroshot", "randomwalknowcast"]

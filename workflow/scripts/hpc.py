@@ -5,17 +5,22 @@ On the laptop, `CLUSTER` in config/local.env names the cluster as
 cluster over ssh with it, and reads the cluster's ROOT from that
 checkout's own config/local.env, so none needs a path typed.
 
-On the laptop (`task workflow:hpc-<command>`):
+On the laptop (`task workflow:<command>`; each with `--local`, the
+task's LOCAL=1, does the same for a run on this machine instead):
 
     hpc.py setup     clone or update the cluster's checkout to this commit,
-                     uv sync, fetch the data and Chronos-2, run the doctor
-    hpc.py submit [--target T] [--ref R] [--variant V] [--runs "A B"]
-                     [--share S]  update the checkout (REF: a worktree of its
-                     own), then submit (below), with the same options the
-                     local tasks take (flowlib.variants)
-    hpc.py dashboard copy the dashboards every 5 minutes and serve them here
+                     uv sync, fetch the data and Chronos-3, run the doctor
+    hpc.py train [--run R | --runs "A B"] [--target T] [--ref R]
+                     [--variant V] [--share S] [--parallel-runs N]
+                     update the checkout (REF: a worktree of its own),
+                     then submit (below), with the same options the local
+                     tasks take (flowlib.variants)
     hpc.py status    the controllers by variant, the jobs, and each run's
-                     variant, commit and newest checkpoint
+                     variant, commit, newest checkpoint, trainer step and
+                     speed, and its checkpoints scored
+    hpc.py dashboard copy the dashboards every 5 minutes and serve them here
+    hpc.py logs [--run R] [--lines N]  the newest controller log and the
+                     run's newest trainer log
     hpc.py stop [--variant V]  stop the controller (of one variant); work
                      jobs already running finish
     hpc.py results   copy back what a run keeps (not simulations or caches)
@@ -26,6 +31,11 @@ On the cluster's login node:
                      controller (1 core, 4 GB, 7 days), with the code
                      checked by git here passed to it (flowlib.codestate)
     hpc.py clean [--yes]  remove what can be remade, once results are back
+
+In the controller job:
+
+    hpc.py controller [TARGET]  run the target, again while work is
+                     left, so every run of train_runs trains in turn
 
 The login node runs only these steps and the fetches, which need the
 internet the nodes lack. Snakemake runs in the controller job and submits
@@ -40,12 +50,13 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -73,13 +84,28 @@ REMADE = (
 simulations, trainer state, cut blocks, compile caches and simulation
 summaries, all remade from the code and seeds."""
 
+CONFIG = CHECKOUT / "workflow" / "config.yaml"
+"""The workflow config, whose `runs` name the runs a task starts."""
+
+SCORED = "germany-days"
+"""The scoring unit a run's checkpoint is scored by once its German unit
+is done (`flowlib.scoring.GERMANY_UNIT`; this script runs under the login
+node's own Python, without the workflow's packages)."""
+
+LINES = 40
+"""The lines `logs` shows of each log."""
+
 OFFLINE = {"UV_NO_SYNC": "1", "UV_OFFLINE": "1", "HF_HUB_OFFLINE": "1"}
 """The controller's jobs run with no internet and no environment sync."""
+
+SIZES = ("base", "mini", "tiny")
+"""The Chronos-3 sizes the runs of `train_runs` fine-tune."""
 
 CHRONOS = (
     "uv run --group chronos python -c "
     '"from huggingface_hub import snapshot_download; '
-    "snapshot_download('amazon/chronos-2')\""
+    + "; ".join(f"snapshot_download('amazon/chronos-3-{s}')" for s in SIZES)
+    + '"'
 )
 
 
@@ -150,20 +176,28 @@ def worktree_command(path: str, commit: str) -> str:
     )
 
 
+def busy_command() -> str:
+    """Return the shell refusing while a workflow controller is queued.
+
+    A queued or running controller refuses, so two never move one
+    checkout. Other workflow jobs left queued or running do not refuse: the new
+    controller starts once they end (`old_jobs`).
+    """
+    return (
+        f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}-controller"; '
+        'then echo "a workflow controller is queued or running: '
+        'task workflow:stop, and let it end, first" >&2; exit 1; fi'
+    )
+
+
 def update_command(path: str, url: str, commit: str) -> str:
     """Return the shell bringing the cluster's checkout to `commit`.
 
-    It refuses while any of the workflow's jobs is queued or running, so
-    no job's code changes under it.
+    It refuses while a controller is queued or running (`busy_command`).
     """
     q = shlex.quote
-    busy = (
-        f'if squeue -u "$USER" -h -o %j | grep -q "^{JOB_PREFIX}"; then '
-        'echo "the workflow has jobs queued or running: '
-        'task workflow:hpc-stop, and let them end, first" >&2; exit 1; fi'
-    )
     return (
-        f"{busy}; "
+        f"{busy_command()}; "
         f"if [ ! -d {q(path)}/.git ]; then git clone -q {q(url)} {q(path)}; fi"
         f" && cd {q(path)} && git fetch -q origin"
         f" && git checkout -q --detach {q(commit)}"
@@ -197,12 +231,14 @@ def submit(
     ref: str = "",
     variant: str = "",
     runs: str = "",
+    parallel_runs: str = "",
 ) -> int:
     """Bring the cluster to a commit and submit the run (laptop).
 
     This checkout's HEAD in the cluster's checkout, or `ref` in a worktree
     of its own (`worktree_command`). `share` names the run's share of the
-    cluster (`HPC_SHARE`), and `variant` and `runs` are the local tasks'
+    cluster (`HPC_SHARE`), `parallel_runs` the most runs that train at
+    once (`PARALLEL_RUNS`), and `variant` and `runs` are the local tasks'
     VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
     """
     host, path = cluster(localconfig.read())
@@ -212,11 +248,13 @@ def submit(
         if ref
         else update_command(path, url, commit)
     )
-    env = "".join(
-        f"{k}={shlex.quote(v)} "
-        for k, v in (("HPC_SHARE", share), ("VARIANT", variant), ("RUNS", runs))
-        if v
+    given = (
+        ("HPC_SHARE", share),
+        ("PARALLEL_RUNS", parallel_runs),
+        ("VARIANT", variant),
+        ("RUNS", runs),
     )
+    env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
     command = (
         f"{ready} && {env}"
         f"python3 workflow/scripts/hpc.py login-submit {shlex.quote(target)}"
@@ -232,11 +270,52 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
+KEEP_RULES = ("simulate_batch", "simulate_chunk", "train_segment", "train_real")
+"""The rules whose old jobs a new controller waits on: they write files it
+plans on (batches, checkpoints). Every other workflow job, its scoring,
+is planned again, the dates it finished kept (its done-store), so it is
+cancelled (`stale_jobs`, `stop_command`)."""
+
+KEEP = re.compile(rf"^rule_({'|'.join(KEEP_RULES)})(_wildcards|$)")
+"""A kept job's Slurm comment, which the executor sets to `rule_<rule>`
+and its wildcards."""
+
+
+def _workflow_jobs() -> list[tuple[str, str]]:
+    """Return the workflow's jobs queued or running here, with comments.
+
+    Its controllers are left out: these are the jobs a stopped run left.
+    """
+    listing = subprocess.run(
+        ["squeue", "-u", os.environ.get("USER", ""), "-h", "-o", "%i %j %k"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    out = []
+    for line in listing.splitlines():
+        job, name, comment = ([*line.split(maxsplit=2), "", ""])[:3]
+        if name.startswith(JOB_PREFIX) and not name.startswith(
+            f"{JOB_PREFIX}-controller"
+        ):
+            out.append((job, comment))
+    return out
+
+
+def old_jobs() -> list[str]:
+    """Return the ids of the old sims and trainers a controller waits on."""
+    return [job for job, c in _workflow_jobs() if KEEP.match(c)]
+
+
+def stale_jobs() -> list[str]:
+    """Return the ids of the old scoring jobs, cancelled at a restart."""
+    return [job for job, c in _workflow_jobs() if not KEEP.match(c)]
+
+
 def sbatch_command(
     cfg: Mapping[str, str],
     target: str,
     variant: str = "",
     commit: str = "",
+    after: Sequence[str] = (),
 ) -> list[str]:
     """Return the sbatch line of the controller job running `target`.
 
@@ -244,21 +323,71 @@ def sbatch_command(
     ROOT): two Snakemake runs from different checkouts each lock only
     their own, so on one ROOT they could write the same shared file (a
     round, the hub data, a score cache) at once. A second waits for the
-    first. Its comment names its variant and commit, for status and stop.
+    first. It starts once the jobs `after` end (`afterany`). Its comment
+    names its variant and commit, for status and stop.
     """
     logs = Path(cfg["ROOT"]).expanduser() / "logs"
     account = cfg.get("SLURM_ACCOUNT")
+    wait = f",afterany:{':'.join(after)}" if after else ""
     return [
         "sbatch",
         f"--job-name={controller_name(cfg['ROOT'])}",
-        "--dependency=singleton",
+        f"--dependency=singleton{wait}",
         f"--comment=variant={variant or '-'};commit={commit[:12] or '-'}",
         *CONTROLLER,
         *([f"--account={account}"] if account else []),
         f"--output={logs}/controller-%j.log",
         "--export=ALL",
-        f"--wrap=task workflow:{target}",
+        f"--wrap=python3 workflow/scripts/hpc.py controller {target}",
     ]
+
+
+PASSES = 20
+"""The most passes of its target a controller runs (`controller`)."""
+
+
+def planned_jobs(text: str) -> dict[str, int]:
+    """Return the jobs per rule of a dry run's job stats (none if done)."""
+    rows = re.findall(r"^(\w+)\s+(\d+)$", text, re.M)
+    return {rule: int(n) for rule, n in rows if rule != "total"}
+
+
+def controller(target: str, run: Any = subprocess.run) -> int:
+    """Run `target` again while it has work left (the controller job).
+
+    A run's turn comes once the run before it ends, so its work is
+    planned only by a pass after (flowlib.training `turn_come`): one
+    controller trains every run of `train_runs` in turn. It stops when a
+    pass fails, when a dry run plans nothing, or when a pass leaves the
+    same jobs planned as before it.
+    """
+    task = ["task", f"workflow:{target}"]
+    before: dict[str, int] | None = None
+    for _ in range(PASSES):
+        code = run(task, cwd=CHECKOUT).returncode
+        if code:
+            return int(code)
+        plan = run(
+            [*task, "--", "-n", "--quiet", "rules"],
+            cwd=CHECKOUT,
+            capture_output=True,
+            text=True,
+        )
+        if plan.returncode:
+            print(plan.stdout + plan.stderr, file=sys.stderr)
+            return int(plan.returncode)
+        jobs = planned_jobs(plan.stdout)
+        if not jobs:
+            return 0
+        if jobs == before:
+            print(
+                f"no progress: the same jobs are planned again: {jobs}",
+                file=sys.stderr,
+            )
+            return 1
+        before = jobs
+        print(f"more work planned, another pass: {jobs}")
+    return 0
 
 
 def jobs_can_submit(cfg: Mapping[str, str]) -> bool:
@@ -333,7 +462,22 @@ def login_submit(target: str) -> int:
     logs.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **state.env()}
     if jobs_can_submit(cfg):
-        line = sbatch_command(cfg, target, cfg.get("VARIANT", ""), state.commit)
+        stale = stale_jobs()
+        if stale:
+            print(
+                "Cancelling the old scoring jobs, planned again with their "
+                "finished dates kept: " + " ".join(stale)
+            )
+            subprocess.run(["scancel", *stale], check=False)
+        after = old_jobs()
+        if after:
+            print(
+                "The controller starts once these workflow jobs end: "
+                + " ".join(after)
+            )
+        line = sbatch_command(
+            cfg, target, cfg.get("VARIANT", ""), state.commit, after
+        )
         return subprocess.run(line, env=env).returncode
     log = logs / f"controller-login-{int(time.time())}.log"
     print(
@@ -342,7 +486,10 @@ def login_submit(target: str) -> int:
     )
     with log.open("w") as out:
         subprocess.Popen(
-            ["nice", "-n", "19", "task", f"workflow:{target}"],
+            [
+                "nice", "-n", "19",
+                "python3", "workflow/scripts/hpc.py", "controller", target,
+            ],
             cwd=CHECKOUT, env=env, stdout=out, stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL, start_new_session=True,
         )  # fmt: skip
@@ -403,8 +550,53 @@ def status_command() -> str:
     )
 
 
+def _read_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def trainer_state(train: Path) -> str:
+    """Return a trainer's stage, step and simulations, from its status."""
+    status = _read_json(train / "stream-status.json")
+    if not isinstance(status, dict) or not status:
+        return ""
+    parts = [str(status.get("stage") or "-")]
+    if "step" in status:
+        parts.append(f"step {status['step']}")
+    if "outbreaks" in status:
+        parts.append(
+            f"{status['outbreaks']}/{status.get('target', '?')} simulations"
+        )
+    return ", ".join(parts)
+
+
+def trainer_speed(train: Path) -> str:
+    """Return a trainer's speed over its newest segment's finished chunks."""
+    files = sorted(
+        (train / "timings").glob("*.json"), key=lambda p: p.stat().st_mtime
+    )
+    timings = _read_json(files[-1]) if files else None
+    chunks = (timings or {}).get("chunks") or []
+    seconds = sum(float(c.get("seconds") or 0) for c in chunks)
+    if seconds <= 0:
+        return ""
+    sims = sum(int(c["last"]) - int(c["first"]) + 1 for c in chunks)
+    steps = sum(int(c.get("steps") or 0) for c in chunks)
+    return (
+        f"{sims * 3600 / seconds:.0f} simulations/h, "
+        f"{steps * 60 / seconds:.1f} steps/min"
+    )
+
+
 def runs_summary(root: Path | str) -> str:
-    """Return each run under ROOT: variant, commit, newest checkpoint."""
+    """Return each run under ROOT: variant, commit, newest checkpoint.
+
+    Then, where they are known, its trainer's stage, step and simulations
+    (`trainer_state`), its speed (`trainer_speed`) and how many of its
+    saved checkpoints are scored (`SCORED`).
+    """
     lines = []
     for run in sorted(Path(root).expanduser().glob("runs/*/")):
         found = {}
@@ -418,18 +610,42 @@ def runs_summary(root: Path | str) -> str:
         ]
         newest = f"n{max(saved)}" if saved else "none"
         commit = (found.get("commit") or "-")[:12]
-        lines.append(
-            f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
-        )
+        scored = len(list((run / "scores" / SCORED).glob("n*.done")))
+        more = [
+            trainer_state(run / "train"),
+            trainer_speed(run / "train"),
+            f"scored {scored}/{len(saved)}" if saved else "",
+        ]
+        line = f"{run.name}  {found.get('variant') or '-'}  {commit}  {newest}"
+        extra = "; ".join(m for m in more if m)
+        lines.append(f"{line}  {extra}" if extra else line)
     return "\n".join(lines)
+
+
+def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
+    """Return the shell showing the newest controller and trainer logs.
+
+    The newest of ROOT's controller logs and of the run's trainer logs
+    (`runs/<run>/train/*.log`; any run's without `run`), `lines` each.
+    """
+    where = run or "*"
+    tail = f"tail -n {int(lines)}"
+    return (
+        f"c=$(ls -t {root}/logs/controller-*.log 2>/dev/null | head -1); "
+        f"t=$(ls -t {root}/runs/{where}/train/*.log 2>/dev/null | head -1); "
+        'for f in $c $t; do echo "== $f"; '
+        f'{tail} "$f"; done; '
+        '[ -n "$c$t" ] || echo "no logs yet"'
+    )
 
 
 def stop_command(variant: str = "") -> str:
     """Return the shell stopping a controller and nothing else.
 
-    Every controller, the coordinator at its next tick too, or the one
-    whose comment names `variant`. Snakemake does not cancel its jobs
-    when killed, so work jobs already running (a trainer) finish.
+    Every controller, the coordinator at its next tick too, and the old
+    scoring jobs (`stale_jobs`), planned again by the next run; or only
+    the controller whose comment names `variant`. Sims and trainers
+    (`KEEP_RULES`) finish, and the next controller waits on them.
     """
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
@@ -439,7 +655,16 @@ def stop_command(variant: str = "") -> str:
     )
     if variant:
         return stop
-    return f"mkdir -p output && touch output/coordinator.stop && {stop}"
+    keep = "|".join(KEEP_RULES)
+    scoring = (
+        f'squeue -u "$USER" -h -o "%i %j %k" | awk '
+        f"'$2 ~ /^{JOB_PREFIX}/ && $2 !~ /^{JOB_PREFIX}-controller/ "
+        f"&& $3 !~ /^rule_({keep})(_wildcards|$)/ {{print $1}}' | "
+        "xargs -r scancel"
+    )
+    return (
+        f"mkdir -p output && touch output/coordinator.stop && {stop}; {scoring}"
+    )
 
 
 def clean_paths(root: Path) -> list[Path]:
@@ -456,7 +681,7 @@ def clean(yes: bool) -> int:
             shutil.rmtree(p)
     if not yes:
         print(
-            "Copy the results back first (task workflow:hpc-results on the "
+            "Copy the results back first (task workflow:results on the "
             "laptop), then: task workflow:hpc-clean -- --yes"
         )
     return 0
@@ -470,11 +695,99 @@ def _remote(command_of_root: str | None, command: str = "") -> int:
     return subprocess.run(on_cluster(host, path, command)).returncode
 
 
-def _options(rest: list[str]) -> argparse.Namespace:
+def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    """Return the options and the arguments past them (the dashboard's)."""
     p = argparse.ArgumentParser(prog="hpc.py")
-    for name in ("target", "ref", "variant", "runs", "share"):
+    for name in (
+        "target",
+        "ref",
+        "variant",
+        "run",
+        "runs",
+        "share",
+        "parallel-runs",
+    ):
         p.add_argument(f"--{name}", default="")
-    return p.parse_args(rest)
+    p.add_argument("--lines", type=int, default=LINES)
+    p.add_argument("--local", action="store_true")
+    return p.parse_known_args(rest)
+
+
+def config_runs(path: Path | None = None) -> list[str]:
+    """Return the run names of the workflow config's `runs`.
+
+    Read as text, as the login node's python has no YAML: the keys
+    indented two spaces under the top-level `runs:`.
+    """
+    names, inside = [], False
+    for line in (path or CONFIG).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            inside = line.rstrip() == "runs:"
+            continue
+        key = re.match(r"^  ([A-Za-z0-9_.-]+):", line)
+        if inside and key:
+            names.append(key[1])
+    return names
+
+
+def unknown_runs(given: str) -> list[str]:
+    """Return the runs of `given` (space separated) the config lacks."""
+    known = config_runs()
+    return [r for r in given.split() if r not in known]
+
+
+def local_command(
+    what: str, o: argparse.Namespace, extra: list[str]
+) -> list[str]:
+    """Return the command a laptop command runs for a run on this machine.
+
+    `train` the target's task with the runs; `dashboard` the dashboard
+    server, of the run if given, with `extra`; `logs` the logs under
+    ROOT; `stop` the coordinator's stop file; `status` and `results` run
+    nothing (`main` prints them).
+    """
+    if what == "train":
+        given = (
+            ("RUNS", o.runs or o.run),
+            ("VARIANT", o.variant),
+            ("PARALLEL_RUNS", o.parallel_runs),
+        )
+        return [
+            "task",
+            f"workflow:{o.target or 'finetune'}",
+            *(f"{k}={v}" for k, v in given if v),
+        ]
+    if what == "dashboard":
+        return [
+            "uv", "run", "--group", "paper", "python",
+            "workflow/scripts/dashboard.py",
+            *(["--run", o.run] if o.run else []), *extra,
+        ]  # fmt: skip
+    if what == "logs":
+        root = str(Path(localconfig.read()["ROOT"]).expanduser())
+        return ["bash", "-c", logs_command(root, o.run, o.lines)]
+    if what == "stop":
+        return [
+            "bash",
+            "-c",
+            "mkdir -p output && touch output/coordinator.stop",
+        ]
+    return []
+
+
+def _local(what: str, o: argparse.Namespace, extra: list[str]) -> int:
+    """Run a laptop command for a run on this machine (`local_command`)."""
+    root = Path(localconfig.read()["ROOT"]).expanduser()
+    if what == "status":
+        print(runs_summary(root))
+        return 0
+    if what == "results":
+        print(f"A run here keeps its results under {root}: nothing to copy.")
+        return 0
+    command = local_command(what, o, extra)
+    return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -484,14 +797,33 @@ def main(argv: list[str] | None = None) -> int:
     target = rest[0] if rest else "finetune"
     if what == "setup":
         return setup()
-    if what == "submit":
-        o = _options(rest)
-        return submit(o.target or "finetune", o.share, o.ref, o.variant, o.runs)
+    laptop = ("train", "status", "dashboard", "logs", "stop", "results")
+    o, extra = _options(rest) if what in laptop else (None, [])
+    if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
+        print(
+            f"No run {', '.join(bad)} in workflow/config.yaml; its runs: "
+            f"{', '.join(config_runs())}",
+            file=sys.stderr,
+        )
+        return 2
+    if o is not None and o.local:
+        return _local(what, o, extra)
+    if what == "train":
+        return submit(
+            o.target or "finetune",
+            o.share,
+            o.ref,
+            o.variant,
+            o.runs or o.run,
+            o.parallel_runs,
+        )
     if what == "runs":
         print(runs_summary(localconfig.read()["ROOT"]))
         return 0
     if what == "login-submit":
         return login_submit(target)
+    if what == "controller":
+        return controller(target)
     if what == "dashboard":
         return dashboard()
     if what == "status":
@@ -499,8 +831,10 @@ def main(argv: list[str] | None = None) -> int:
         return subprocess.run(
             on_cluster(host, path, status_command())
         ).returncode
+    if what == "logs":
+        return _remote(logs_command("{root}", o.run, o.lines))
     if what == "stop":
-        return _remote(None, stop_command(_options(rest).variant))
+        return _remote(None, stop_command(o.variant))
     if what == "results":
         host, path = cluster(localconfig.read())
         root = remote_value(host, path, "ROOT")

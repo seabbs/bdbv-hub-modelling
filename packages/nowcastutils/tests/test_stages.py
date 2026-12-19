@@ -19,7 +19,6 @@ BLOCK_SHAPING = (
     f"{FORECASTER}:lag_count",
     f"{FORECASTER}:LAG_QUANTILE",
     f"{FORECASTER}:LAG_GUARD",
-    f"{FORECASTER}:rolling_totals",
     f"{FORECASTER}:HubTriangle",
     f"{FORECASTER}:hub_triangle",
     f"{FORECASTER}:layout_block",
@@ -28,7 +27,7 @@ BLOCK_SHAPING = (
     f"{FINETUNE}.stream:cut",
     f"{FINETUNE}.stream:snapshots",
 )
-"""Parts that shape every cut block: the lag rule, the rolling totals, the
+"""Parts that shape every cut block: the lag rule, the
 truth level that sets T, the triangle and the layout."""
 
 
