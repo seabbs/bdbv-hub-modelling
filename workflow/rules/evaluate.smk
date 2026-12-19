@@ -702,8 +702,19 @@ rule validation_scores:
         f"{RUN}/reports/validation-scores.csv",
     log:
         f"{RUN}/logs/validation-scores.log",
+    benchmark:
+        f"{TRAIN}/benchmarks/validation_scores.tsv"
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its table entry
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{TRAIN}/benchmarks/validation_scores.tsv",
+            machine.DEFAULT_MB,
+            like=("run",),
+            cluster=cluster_rule("validation_scores"),
+        ),
     params:
         checkpoints=lambda wc, input: " ".join(
             f"--checkpoint {Path(f).parent.name}="

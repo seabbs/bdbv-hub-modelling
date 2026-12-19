@@ -1,8 +1,10 @@
 """The trainer's speed settings: none changes the steps or the hash."""
 
+import gc
 import subprocess
 import sys
 import textwrap
+import weakref
 
 import pytest
 
@@ -137,6 +139,22 @@ def test_a_process_ending_mid_profile_exits_cleanly(tmp_path):
 def test_a_trainer_profile_is_named_by_its_segment_and_first_step():
     assert fs.profile_name(800, 0) == "n800-step0"
     assert fs.profile_name(8000, 3391) == "n8000-step3391"
+
+
+def test_a_written_profile_keeps_none_of_its_events(tmp_path):
+    # The trainer collects garbage after every step (`stream.free_memory`),
+    # which walks every object alive: events kept would slow each later step.
+    env = {speed.PROFILE_ENV: "2"}
+    profile = speed.StepProfile.from_env(
+        tmp_path, "cpu", env, warmup=1, name="steps"
+    )
+    assert profile is not None
+    events = weakref.ref(profile.profiler)
+    for _ in range(6):
+        profile.step()
+    assert profile.done
+    gc.collect()
+    assert events() is None
 
 
 def test_the_device_line_names_the_cpu():

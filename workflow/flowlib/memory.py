@@ -62,6 +62,7 @@ CLUSTER_PEAK_MB = {
     "validation_synthetic_shard": 6_000,
     "validation_synthetic_base_shard": 6_000,
     "validation_synthetic_reference_shard": 6_000,
+    "validation_scores": 13_100,
     "ebola_reference_skill": 13_100,
 }
 """Each rule's peak RSS (MB) on archie (the v4 run, 48 cuts), or the
@@ -73,7 +74,9 @@ apiece). The scoring, validation-loss and synthetic
 validation shards (`workflow/scripts/evaluate_offloaded.py` among them)
 peaked near 6 GB each, but a German shard at 10.1 GB on the LSHTM
 cluster (a smoke run). The Ebola reference skill table was killed in
-8 GB, so it asks for twice that, as a retry would."""
+8 GB, so it asks for twice that, as a retry would. The validation score
+table was killed in 2 GB on Unicorn; its 16 GB request is an estimate,
+not a measured peak."""
 
 CLUSTER_FLOOR_MB = {
     "ft_check_forecast_shard": 32_768,

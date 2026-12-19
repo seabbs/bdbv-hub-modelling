@@ -191,6 +191,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Key references: [@hohle; @Wolffram2023].
 
 - **Series in a block.**
+  - We refer to each stratum the data that are reported by as a place. This includes geographical areas such as provinces or health zones, age groups or a place's age groups.
   - For each place, we gave Chronos-3 a count series which is the outcome we are trying to nowcast and forecast.
     This count series has values up to the last complete date and is the target.
   - We also gave Chronos-3 one lagged series per place and reporting delay, each with the counts reported by that delay and missing until then (@fig-pipeline B).
@@ -297,7 +298,7 @@ Teams without the capacity to set up specialist models could also use them direc
 
 - **Checkpoints and monitoring.**
   - We saved checkpoints at {{< meta results.training.checkpoints >}} simulations.
-  - We scored every checkpoint of every fine-tuned model, including the model without the attention biases (Sensitivity analyses), on the validation simulations and the German development period, and show these in the Supporting Information (*Checkpoint curve*).
+  - We scored every checkpoint of every model fine-tuned on simulated data, including the model without the attention biases (Sensitivity analyses), on the validation simulations, the German development period, and every Ebola hub release available at the time. These are shown in the Supporting Information (*Checkpoint curve*).
 
 - **Reported checkpoint.**
   - We report the checkpoint with the lowest loss on the validation simulations (Evaluation on held-out synthetic data).

@@ -142,7 +142,7 @@ class StepProfile:
 
     def step(self) -> None:
         """Mark a training step's end."""
-        if self.done:
+        if self.profiler is None:
             return
         self.seen += 1
         self.profiler.step()
