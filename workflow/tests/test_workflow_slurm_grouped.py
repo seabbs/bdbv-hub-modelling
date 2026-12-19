@@ -407,6 +407,30 @@ def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
         assert "<ROOT>/scores/keys/" in job["input"], job["rule"]
 
 
+def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
+    german = [
+        j
+        for j in _scoring(plans["gpu"])
+        if j["rule"] in ("score_germany_shard", "score_run_germany_shard")
+    ]
+    assert german
+    workers = compute.GPU_UNIT_WORKERS
+    for job in german:
+        # Its workers each prepare dates and call the model on the card.
+        assert f"CUDA_SCORE_WORKERS={workers} " in job["shell"], job["rule"]
+        assert f"SCORE_WORKERS={workers} " in job["shell"], job["rule"]
+        assert int(_res(job)["mem_mb"]) >= workers * memory.cluster_mb(
+            job["rule"]
+        )
+    for job in _scoring(plans["gpu"]):
+        if _res(job)["gpu"] == "1":
+            # Its card's memory in segments that grow, not fragments.
+            assert (
+                "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True"
+                in (job["shell"])
+            ), job["rule"]
+
+
 def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):
     jobs = [
         j for j in _scoring(plans["gpu"]) if j["rule"] not in CHECKPOINT_RULES

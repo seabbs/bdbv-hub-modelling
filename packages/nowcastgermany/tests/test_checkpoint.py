@@ -986,14 +986,17 @@ def test_a_worker_pins_itself_to_its_share_of_the_unit_s_cores(
     assert os.environ["BDBV_CHRONOS_FT"] == "abc"
 
 
-def test_a_unit_on_cuda_forecasts_in_one_process(
+def test_a_unit_on_cuda_forecasts_in_one_process_unless_its_gpu_is_its_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The rule claims one GPU, which one process holds: workers would
-    # each preallocate it.
+    # On a shared card one process holds the unit's share; on a GPU of
+    # its own (`CUDA_WORKERS_ENV`) its workers each feed the card.
     monkeypatch.setenv(ck.WORKERS_ENV, "4")
+    monkeypatch.delenv(ck.CUDA_WORKERS_ENV, raising=False)
     monkeypatch.setenv("DEVICE", "cuda")
     assert ck.score_workers() == 1
+    monkeypatch.setenv(ck.CUDA_WORKERS_ENV, "8")
+    assert ck.score_workers() == 8
     monkeypatch.setenv("DEVICE", "cpu")
     assert ck.score_workers() == 4
 
