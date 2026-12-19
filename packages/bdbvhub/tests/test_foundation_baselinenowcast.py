@@ -139,38 +139,45 @@ def many():
     return nowcast_tasks(_triangle(), NOWCAST, 300, 7, horizons=HORIZONS)[0]
 
 
-def test_the_nowcast_days_carry_baselinenowcast_draws(many):
-    # Each sample's days to the cut-off are baselinenowcast's draws, so
-    # they spread as its draws do.
-    import jax
-
+def test_the_nowcast_days_carry_the_walk_s_daily_draws(many):
+    # Each sample's days to the cut-off are randomwalknowcast's draws of
+    # blocks of one day, the one nowcast the 7-day sums come from too;
+    # the country, not a task place, is its provinces' sum by sample.
     from bdbvhub.models import get_model
-    from nowcastbaselines.baselinenowcast import baselinenowcast
-    from nowcastbaselines.baselinenowcast.triangle import daily_triangle
-    from nowcastutils.dates import as_date
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+    from nowcastfoundation.forecaster import baselinenowcast_draws
+    from nowcastutils.base import NATIONAL
 
-    model = dataclasses.replace(
-        get_model("foundation_zeroshot_baselinenowcast"), sample=_capture([])
-    )
-    _, daily = model.forecast_both(many)
+    model = get_model("foundation_zeroshot_baselinenowcast")
+    run = model.for_task(many)
+    rows, places, weeks = run._rows(many)
+    tri = run._triangle(rows, places, weeks[-1])
+    _, draws = baselinenowcast_draws(tri, places, many, run.stream or run.name)
+    days, walk = RandomWalkNowcast().daily_nowcast(many)
     cutoff = str(many.cutoff)[:10]
-    place = next(iter(many.locations))
-    tri, mask = daily_triangle(
-        many.daily_history, place, as_date(cutoff), 120, 40
+    assert days[-1] == cutoff
+    at = tri.times.index(cutoff)
+    for j, place in enumerate(many.locations):
+        i = list(places).index(place)
+        np.testing.assert_array_equal(
+            draws[:, i, at], walk[:, j, days.index(cutoff)]
+        )
+    assert draws[:, list(places).index(place), at].std() > 0
+    kids = [list(places).index(p) for p in many.locations]
+    np.testing.assert_allclose(
+        draws[:, list(places).index(NATIONAL), at],
+        draws[:, kids, at].sum(axis=1),
     )
-    ref = np.asarray(
-        baselinenowcast(tri, mask, key=jax.random.key(0), draws=4000)
-    )[:, -1]
-    day = daily.loc[
-        (daily["location"] == place) & (daily["date"] == cutoff), "value"
-    ].to_numpy()
-    assert len(day) == many.n_samples
-    assert day.std() > 0
-    assert day.mean() == pytest.approx(ref.mean(), rel=0.15)
-    assert day.std() == pytest.approx(ref.std(), rel=0.25)
-    # Reproducible from the task.
-    _, again = model.forecast_both(many)
-    pd.testing.assert_frame_equal(daily, again)
+    # Reproducible from the task, and the same for either variant.
+    _, again = baselinenowcast_draws(tri, places, many, "other")
+    np.testing.assert_array_equal(draws, again)
+
+
+def test_zones_keep_the_daily_port_behind_one_switch():
+    from nowcastfoundation import forecaster
+
+    assert forecaster.ZONE_NOWCAST == "baselinenowcast"
+    assert forecaster.ZONE_NOWCASTS == ("baselinenowcast",)
 
 
 def _sums_to_cut_off(model, task, labels, draws):
