@@ -745,21 +745,35 @@ LOSS_TYPES = {
 """The validation loss types the Loss panel offers."""
 
 
-def loss_section(ctx: Context, live: Run, st: Status) -> str:
-    """Return the loss controls and the client-side loss plots' data."""
-    cks = {r.key: _checkpoints(r) for r in ctx.runs}
-    out = [
-        training.loss_run(
+def loss_runs(ctx: Context) -> dict[str, dict[str, Any]]:
+    """Return each run's loss plot data (`training.loss_run`), by key."""
+    return {
+        r.key: training.loss_run(
             r,
             ctx.log(r),
-            cks[r.key],
+            _checkpoints(r),
             ctx.sims(r),
             None,
             r.colour,
             ctx.shards.get("loss"),
         )
         for r in ctx.runs
-    ]
+    }
+
+
+def loss_section(
+    ctx: Context,
+    live: Run,
+    st: Status,
+    losses: Mapping[str, dict[str, Any]] | None = None,
+) -> str:
+    """Return the loss controls and the client-side loss plots' data.
+
+    `losses` is each run's plot data (`loss_runs`), made here if None.
+    """
+    cks = {r.key: _checkpoints(r) for r in ctx.runs}
+    losses = loss_runs(ctx) if losses is None else losses
+    out = [losses[r.key] for r in ctx.runs]
     # x is simulations trained: checkpoints sit at their own sizes.
     marks = [
         (int(s.get("n_outbreaks") or _size(nm)), nm)
@@ -1542,19 +1556,8 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
         if live.folder
         else {}
     )
-    info = {
-        r.key: training.loss_run(
-            r,
-            ctx.log(r),
-            _checkpoints(r),
-            ctx.sims(r),
-            None,
-            r.colour,
-            ctx.shards.get("loss"),
-        )
-        | {"ck": _checkpoints(r)}
-        for r in ctx.runs
-    }
+    losses = loss_runs(ctx)
+    info = {r.key: losses[r.key] | {"ck": _checkpoints(r)} for r in ctx.runs}
     for r in ctx.runs:
         info[r.key]["bfull"] = info[r.key]["full0"]
     score_rows = [
@@ -1587,7 +1590,7 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
             "</details>",
             True,
         ),
-        ("loss", "Loss", loss_section(ctx, live, st), True),
+        ("loss", "Loss", loss_section(ctx, live, st, losses), True),
         ("bias", "Attention bias", bias_section(ctx, live, st), True),
         (
             "lora",
