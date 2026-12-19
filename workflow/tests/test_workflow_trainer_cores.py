@@ -95,3 +95,14 @@ def test_the_evaluate_rules_take_the_evaluation_threads():
     ):
         block = text.split(f"rule {rule}:", 1)[1].split("\nrule ", 1)[0]
         assert "threads: EVALUATION_THREADS" in block, rule
+
+
+def test_only_the_runs_that_train_at_once_keep_a_trainer_s_cores():
+    cfg = {"GPUS": "0,1", "PARALLEL_RUNS": "1"}
+    args = machine.args(cfg, cores=12, total_mb=8192, path="")
+    assert "side_cores=8" in _resources(args)
+    assert machine.worker_budget(cfg, path="")["trainer_cores"] == 4
+    # More runs than GPUs keep no more than a trainer each GPU.
+    cfg = {"GPUS": "0,1", "PARALLEL_RUNS": "3"}
+    args = machine.args(cfg, cores=12, total_mb=8192, path="")
+    assert "side_cores=4" in _resources(args)

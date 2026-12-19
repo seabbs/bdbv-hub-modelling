@@ -426,3 +426,10 @@ def test_a_segment_peaking_above_the_reserve_never_waits_for_the_scoring(
     rows = (tmp_path / "trainers.log").read_text().split("\n")
     times = {tuple(r.split()[:2]): float(r.split()[2]) for r in rows if r}
     assert times[("2", "start")] - times[("1", "end")] < 4
+
+
+def test_only_the_runs_that_train_at_once_keep_a_trainer_s_memory(tmp_path):
+    cfg = {"ROOT": str(tmp_path), "GPUS": "0,1", "PARALLEL_RUNS": "1"}
+    args = machine.args(cfg, cores=12, total_mb=32768, path="")
+    assert _side_mem(args) == 32768 - memory.TRAINER_MIN_MB
+    assert machine.side_mem(cfg, 32768, 2) == 32768 - memory.TRAINER_MIN_MB
