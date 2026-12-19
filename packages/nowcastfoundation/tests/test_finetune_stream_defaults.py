@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parents[3]
@@ -53,26 +54,71 @@ def test_the_batch_and_checkpoint_defaults_are_the_workflow_config_s():
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     argv = ["sims", "out", "--validation-seeds", "1", "2"]
     args = fs.build_parser().parse_args(argv)
-    assert args.batch_size == config["finetune"]["batch_size"] == 256
+    assert args.batch_size == config["finetune"]["batch_size"] == "auto"
     assert args.checkpoint_above == config["finetune"]["checkpoint_above"]
 
 
-def test_the_batch_is_a_number_and_the_rates_are_as_given():
-    # Packing more blocks into a step adds group attention between
-    # blocks, which the mask discards, so the batch stays fixed and the
-    # rates are those given at any batch.
-    import pytest
+MIB = 2**20
 
-    from nowcastfoundation.finetune import realdata
 
+def test_auto_takes_the_card_s_measured_batch():
+    # The benches' best batch for each card, 256 on any other.
+    assert fs.ft.MEASURED_BATCHES == {"A40": 256, "A100 80 GB": 1024}
+    auto = fs.ft.card_batch
+    assert auto("NVIDIA A40", 46_068 * MIB) == 256
+    assert auto("NVIDIA A100-SXM4-80GB", 81_920 * MIB) == 1024
+    assert auto("NVIDIA A100 80GB PCIe", 81_920 * MIB) == 1024
+    assert auto("NVIDIA A100-SXM4-40GB", 40_960 * MIB) == 256
+    assert auto("NVIDIA GeForce RTX 2070", 8_192 * MIB) == 256
+    assert auto(None, None) == fs.ft.REFERENCE_BATCH == 256
+
+
+def test_a_number_fixes_the_batch_and_auto_reads_the_card():
     argv = ["sims", "out", "--validation-seeds", "1", "2"]
-    with pytest.raises(SystemExit):
-        fs.build_parser().parse_args([*argv, "--batch-size", "auto"])
     args = fs.build_parser().parse_args([*argv, "--batch-size", "1024"])
     assert args.batch_size == 1024
+    assert fs.ft.resolve_batch_size(512, "cuda") == 512
+    # No GPU here: the reference batch.
+    assert fs.ft.resolve_batch_size("auto", "cpu") == 256
+
+
+def test_the_rates_grow_with_the_square_root_of_the_batch():
+    rate = fs.ft.scaled_rate
+    assert rate(1e-5, 256) == 1e-5
+    assert rate(1e-5, 1024) == pytest.approx(2e-5)
+    assert rate(1e-3, 64) == pytest.approx(5e-4)
+
+
+def test_at_256_the_recipe_is_as_given_and_at_1024_both_rates_double():
+    argv = ["sims", "out", "--validation-seeds", "1", "2"]
+    args = fs.build_parser().parse_args([*argv, "--batch-size", "256"])
+    lr, bias = args.learning_rate, args.bias_lr
+    fs.realise_recipe(args, "cpu")
+    assert (args.batch_size, args.learning_rate, args.bias_lr) == (
+        256,
+        lr,
+        bias,
+    )
+    args = fs.build_parser().parse_args([*argv, "--batch-size", "1024"])
+    fs.realise_recipe(args, "cpu")
+    assert args.batch_size == 1024
+    assert args.learning_rate == pytest.approx(2 * lr)
+    assert args.bias_lr == pytest.approx(2 * bias)
+    # Real data packs its blocks the same way.
+    from nowcastfoundation.finetune import realdata
+
     assert realdata.build_parser().get_default("batch_size") == 256
-    for name in ("auto_batch_size", "resolve_batch_size", "scaled_rate"):
-        assert not hasattr(fs.ft, name), name
+
+
+def test_the_rates_reach_zero_over_the_simulations_whatever_the_steps():
+    # A larger batch takes fewer steps over the same simulations, and its
+    # rates still fall to zero with the last of them.
+    for steps in (10, 40):
+        done = fs.sims_done(90, 10, steps, steps)
+        assert done == 100
+        assert fs.learning_rate(done, 2e-5, 100) == 0.0
+        half = fs.sims_done(90, 10, steps // 2, steps)
+        assert fs.learning_rate(half, 2e-5, 100) == pytest.approx(1e-6)
 
 
 def test_the_checkpoint_threshold_is_a_machine_setting_outside_the_hash():
