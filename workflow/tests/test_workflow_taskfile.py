@@ -313,11 +313,11 @@ def test_the_upload_overlay_only_turns_the_dry_run_off():
         (["workflow:release-sims", "ROUNDS=34"], "release_endpoint.py sims 34"),
         (
             ["workflow:release-checkpoint", "RUN=finetuned", "FORCE=1"],
-            "release_endpoint.py checkpoint finetuned --force",
+            'hpc.py release --run "finetuned" --force',
         ),
         (
             ["workflow:release-checkpoint", "RUN=finetuned", "CK=/s/n4800"],
-            'release_endpoint.py checkpoint finetuned --checkpoint "/s/n4800"',
+            'hpc.py release --run "finetuned" --ck "/s/n4800"',
         ),
         (
             [
