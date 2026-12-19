@@ -209,9 +209,10 @@ finetune:
   # to the settings hash.
   real_training: null
   # What a run trains on: `simulations` (the rounds, as above) or `real`
-  # (real data alone: the German development half and the public BDBV
-  # releases, packages/nowcastfoundation/config/finetune.toml
-  # `[realdata_germany]` and `[realdata_bdbv]`). A real run cuts its
+  # (real data alone: the German development half, the public BDBV
+  # releases and the Sierra Leone Ebola line list,
+  # packages/nowcastfoundation/config/finetune.toml `[realdata_germany]`,
+  # `[realdata_bdbv]` and `[realdata_sierra_leone]`). A real run cuts its
   # blocks (rules/realdata.smk): each slice's forecast task laid out as
   # the fine-tuned model forecasts it, at the data rule's lag count. It
   # trains with `finetune-real` (nowcastfoundation.finetune.realdata)
@@ -237,7 +238,9 @@ runs:
   finetuned: {}
   # Fine-tuned on real data alone (`foundation_real`, the SI's
   # "Fine-tuning on real data"): the recipe, layout and series bias on
-  # the German development half and the BDBV releases. It trains in
+  # the German development half, the BDBV releases and the Sierra Leone
+  # Ebola line list (Fang et al. 2016), whose last 8 weeks validate with
+  # the German validation dates. It trains in
   # passes to the series the fine-tuned model trained on: those of the
   # final checkpoint of the run `series_from` names, an input of each
   # checkpoint read by the trainer, so it trains after that run, whatever
@@ -258,7 +261,9 @@ runs:
     series_from: finetuned
     max_passes: 20
     eval: local
-    note: real data alone, German development half and BDBV releases
+    note: >-
+      real data alone, German development half, BDBV releases and Sierra
+      Leone line list
   # The SI's ablation: upstream's group attention over the whole block,
   # with no delay, up or down biases.
   nobiases: {series_bias: false}
