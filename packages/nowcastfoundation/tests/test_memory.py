@@ -145,7 +145,8 @@ def test_a_training_step_s_group_attention_holds_a_copy_per_head():
     rows, tokens = 5_658, 32
     one = memory.mask_bytes(rows, tokens, heads=memory.HEADS["base"])
     without = memory.mask_bytes(rows, tokens)
-    assert one - without == pytest.approx(32.8e9, rel=0.01)
+    per_copy = (one - without) / memory.HEAD_COPIES
+    assert per_copy == pytest.approx(32.8e9, rel=0.01)
 
 
 def test_the_block_charlotte_s_a100_could_not_hold_is_over_its_limit():
@@ -164,3 +165,47 @@ def test_the_heads_never_raise_a_size_s_held_capacity():
         assert held <= alone
         lower.append(held < alone)
     assert any(lower)
+
+
+A40 = 47_697_690_624
+"""An A40's memory as CUDA reports it."""
+
+
+def _step_need(rows, tokens, size, precision="bf16"):
+    """A recomputed training step's bytes above the weights, by the model."""
+    cost = memory.scaled(memory.TRAIN_RECOMPUTED, size).at(precision)
+    return cost.need(rows, tokens) + memory.mask_bytes(
+        rows, tokens, precision, memory.HEADS[size]
+    )
+
+
+def test_tiny_s_block_that_an_a40_could_not_hold_is_over_its_limit():
+    # tiny's block 1499 (7,137 series over 21 tokens, recomputed, bf16)
+    # held 34.6 GB of an A40 (13.08 GB free) and asked 17.15 GB more,
+    # each time it ran alone.
+    rows, tokens = 7_137, 21
+    held = A40 - 13_077_643_264
+    assert _step_need(rows, tokens, "tiny") >= held + 17_152_606_208
+    for at in (tokens, memory.TRAIN_TOKENS):
+        got = memory.training_capacity(A40, at, "bf16", size="tiny")
+        assert got < rows
+
+
+@pytest.mark.parametrize(
+    ("size", "rows", "tokens", "peak"),
+    [
+        # Each run's highest peaks on an A40 (train/memory.csv, bf16,
+        # recomputed), the weights included.
+        ("tiny", 7_137, 15, 30.84e9),
+        ("tiny", 7_128, 13, 27.39e9),
+        ("tiny", 5_904, 17, 24.27e9),
+        ("tiny", 6_358, 9, 16.82e9),
+        ("mini", 4_653, 10, 10.80e9),
+        ("mini", 3_538, 16, 9.88e9),
+        ("mini", 3_008, 6, 3.50e9),
+    ],
+)
+def test_the_model_is_above_the_measured_training_peaks(
+    size, rows, tokens, peak
+):
+    assert _step_need(rows, tokens, size) + memory.WEIGHTS[size] >= peak
