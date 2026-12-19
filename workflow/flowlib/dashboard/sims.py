@@ -352,8 +352,10 @@ class Index:
     A batch's summary is cached in `cache/<source>/<seed>.json` with its
     files' times and sizes, and summarised again when they change. A
     batch linked to another source's is cached under that source.
-    `refresh` brings every source up to date; `data` returns a source's
-    last one (built now if it has none yet).
+    `refresh` brings every source up to date, building again only a
+    source whose batches changed (`signature`); `data` returns a source's
+    last one (built now if it has none yet). Each index is kept once, as
+    the JSON sent (`encoded`).
     """
 
     def __init__(
@@ -369,8 +371,9 @@ class Index:
         self.hidden = frozenset(int(r) for r in hidden)
         self.cache = Path(cache)
         self.layer_of = dict(layer_of)
-        self.built: dict[str, dict[str, Any]] = {}
         self.encoded: dict[str, bytes] = {}
+        self.counts: dict[str, int] = {}
+        self.signatures: dict[str, tuple] = {}
         self.lock = threading.Lock()
 
     def reference(self) -> dict[str, Any]:
@@ -472,35 +475,46 @@ class Index:
             "time_bins": ds.TIME_BINS,
         }
 
+    def _keep(self, name: str, built: dict[str, Any], sig: tuple) -> None:
+        with self.lock:
+            self.encoded[name] = _encode(built)
+            self.counts[name] = len(built["ids"])
+            self.signatures[name] = sig
+
     def refresh(self) -> None:
-        """Bring every source's index up to date."""
+        """Bring every source's index up to date.
+
+        A source whose batches' files are unchanged since its last build
+        (`signature`) keeps that build.
+        """
         found = self.sources()
         owners = _owners(found)
         for name, folder in found.items():
-            built = self.build(name, folder, owners)
-            with self.lock:
-                self.built[name] = built
-                self.encoded[name] = _encode(built)
+            sig = signature(folder, owners)
+            if name in self.encoded and self.signatures.get(name) == sig:
+                continue
+            self._keep(name, self.build(name, folder, owners), sig)
         with self.lock:
-            for gone in set(self.built) - set(found):
-                self.built.pop(gone)
+            for gone in set(self.encoded) - set(found):
                 self.encoded.pop(gone)
+                self.counts.pop(gone, None)
+                self.signatures.pop(gone, None)
 
     def _ensure(self, name: str) -> bool:
-        if name in self.built:
+        if name in self.encoded:
             return True
-        folder = self.sources().get(name)
+        found = self.sources()
+        folder = found.get(name)
         if folder is None:
             return False
-        built = self.build(name, folder)
-        with self.lock:
-            self.built[name] = built
-            self.encoded[name] = _encode(built)
+        owners = _owners(found)
+        sig = signature(folder, owners)
+        self._keep(name, self.build(name, folder, owners), sig)
         return True
 
     def data(self, name: str) -> dict[str, Any] | None:
         """Return a source's index, None for a source with none."""
-        return self.built[name] if self._ensure(name) else None
+        return json.loads(self.encoded[name]) if self._ensure(name) else None
 
     def encoded_data(self, name: str) -> bytes | None:
         """Return a source's index as JSON, None for a source with none."""
@@ -519,14 +533,31 @@ class Index:
         return [
             {
                 "key": k,
-                "simulations": len(self.built[k]["ids"])
-                if k in self.built
-                else None,
+                "simulations": self.counts.get(k),
                 "kind": "run" if k in runs else "round",
                 "default": k == default,
             }
             for k in found
         ]
+
+
+def signature(folder: Path, owners: Mapping[Path, str]) -> tuple:
+    """Return what a source's index is built from: its batches' stamps.
+
+    Each batch's settings and counts files' times and sizes, and the
+    source that caches it (`_owners`); a batch with no counts yet, as
+    such.
+    """
+    out = []
+    for settings in sorted(folder.glob("settings-*.csv")):
+        counts = settings.with_name(f"counts-{_seed(settings)}.csv.gz")
+        try:
+            stamp = tuple(_stamp(counts, settings))
+        except OSError:
+            stamp = None
+        owner = owners.get(settings.resolve().parent)
+        out.append((settings.name, stamp, owner))
+    return tuple(out)
 
 
 def _changed(folder: Path) -> int:
