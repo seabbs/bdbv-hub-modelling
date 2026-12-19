@@ -702,8 +702,11 @@ trainer benches (workflow/scripts/bench_trainer.sh, batchN). On an A40,
 base at block limit 2,000 with no age-grouped systems, 150 steps on
 round 68's bench data (Slurm jobs 8211567 and 8211568, 19 December
 2026), trained 331 series a second at 256, 460 at 512 and 399 at
-1,024. A card is named by its model and, where given, its memory in
-GB."""
+1,024. On an 80 GB A100 (Unicorn's gn03, at commit 1074fc200), base in
+bf16 at block limit 2,000 with no age-grouped systems, 400 steps on
+the first 100 outbreaks of round 69, trained 663 series a second at
+256 (the GPU 60% busy) and 994 at 1,024 (94% busy). A card is named by
+its model and, where given, its memory in GB."""
 
 
 def card_batch(name: str | None, total: int | None) -> int:
