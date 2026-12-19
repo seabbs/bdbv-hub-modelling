@@ -58,8 +58,9 @@ rule fetch_batch:
         """
         exec >{log} 2>&1
         if [ "{params.source}" = local ]; then
-            ln -sfr {params.src} {output.counts}
-            ln -sfr {params.src_settings} {output.settings}
+            python3 workflow/flowlib/links.py {params.src} {output.counts}
+            python3 workflow/flowlib/links.py {params.src_settings} \
+                {output.settings}
         elif [ "{params.source}" = remote ]; then
             rsync -a {params.there}/counts-{wildcards.seed}.csv.gz \
                 {params.there}/settings-{wildcards.seed}.csv {params.sims}/

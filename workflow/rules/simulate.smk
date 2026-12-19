@@ -107,8 +107,8 @@ rule simulate_batch:
             {params.grid} {params.batch} {wildcards.seed} {params.sims} >{log} 2>&1
         gzip -t {output.counts}
         for to in {params.links}; do
-            mkdir -p "$to"
-            ln -sfr {output.counts} {output.settings} "$to"/
+            "$uv" run --frozen python workflow/flowlib/links.py \
+                {output.counts} {output.settings} "$to"/
         done
         if [ -n "{params.summary}" ]; then
             "$uv" run --frozen python workflow/scripts/summarise_batch.py \
