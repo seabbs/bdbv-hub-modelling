@@ -31,6 +31,18 @@ _DONE = re.compile(r"^Finished jobid: (\d+)")
 _ERROR = re.compile(r"^Error in rule (\w+):$")
 
 
+_PART = re.compile(r"^simulate_part_\d+$")
+
+
+def family(rule: str) -> str:
+    """Return the rule a job counts under.
+
+    A partly done chunk's (`simulate_part_<stem>`, one rule a chunk) is
+    `simulate_part`.
+    """
+    return "simulate_part" if _PART.match(rule) else rule
+
+
 def _time(stamp: str) -> str:
     return datetime.strptime(stamp, "%a %b %d %H:%M:%S %Y").isoformat()
 
@@ -51,7 +63,11 @@ def parse_log(text: str) -> list[dict]:
         if m := _STAMP.match(line):
             stamp, opened, current, erred = _time(m[1]), None, None, False
         elif m := _START.match(line):
-            opened = {"rule": m[1], "started": stamp, "state": "running"}
+            opened = {
+                "rule": family(m[1]),
+                "started": stamp,
+                "state": "running",
+            }
         elif m := _DONE.match(line):
             if (job := jobs.get(int(m[1]))) is not None:
                 job.update(state="done", ended=stamp)

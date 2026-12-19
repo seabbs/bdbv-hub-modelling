@@ -58,13 +58,53 @@ class Rounds:
             int(round_), self.sim["seed_base"], self.sim["batches"]
         )
 
+    BATCH_FILES = (
+        ("counts", "csv.gz"),
+        ("settings", "csv"),
+        ("latent", "csv.gz"),
+    )
+    """A batch's files in its round's sims, by kind and extension."""
+
+    def part_chunks(
+        self, rounds: Iterable[int], size: int
+    ) -> list[tuple[int, int, list[int]]]:
+        """Return the partly done chunks: each round, stem and missing seeds.
+
+        A chunk (`fresh_chunks`) some of whose batches are in, with at
+        least two of this host's batches still missing a file, so they
+        run in one job (rule `simulate_part_<stem>`), in seed order. A
+        batch with all its files is done and never made again; a chunk
+        missing one batch is that batch's own job (rule simulate_batch).
+        """
+        fresh = set(self.fresh_chunks(rounds, size))
+        out = []
+        for r in sorted(set(rounds)):
+            seeds = {s for s in self.seeds_of(r) if self.here(s)}
+            sims = Path(f"{self.dir}/r{r}/sims")
+            for stem in sorted({s // size for s in seeds}):
+                if str(stem) in fresh:
+                    continue
+                missing = [
+                    s
+                    for s in range(stem * size, (stem + 1) * size)
+                    if s in seeds
+                    and not all(
+                        (sims / f"{kind}-{s}.{ext}").exists()
+                        for kind, ext in self.BATCH_FILES
+                    )
+                ]
+                if len(missing) > 1:
+                    out.append((r, stem, missing))
+        return out
+
     def fresh_chunks(self, rounds: Iterable[int], size: int) -> list[str]:
         """Return the chunks of `size` batches none of whose files exist.
 
         A chunk is the seeds sharing all but their last digit (`size` is
         10), each in its round and simulated here, named by that stem
-        (rule simulate_chunk). A chunk with a batch in is left out, so its
-        other batches are each a job of their own and none is made twice.
+        (rule simulate_chunk). A chunk with a batch in is left out: its
+        missing batches run as one job (`part_chunks`), so none is made
+        twice.
         """
         out = []
         for r in sorted(set(rounds)):
@@ -77,11 +117,7 @@ class Rounds:
                 if any(
                     (sims / f"{kind}-{s}.{ext}").exists()
                     for s in chunk
-                    for kind, ext in (
-                        ("counts", "csv.gz"),
-                        ("settings", "csv"),
-                        ("latent", "csv.gz"),
-                    )
+                    for kind, ext in self.BATCH_FILES
                 ):
                     continue
                 out.append(str(stem))

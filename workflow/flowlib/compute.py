@@ -100,7 +100,8 @@ the CPU nodes, 4 shards a job, while a run trains, on a GPU kept for it
 with `HPC_SHARE=large` (`slurm_gpus`), and on the GPU once no run trains.
 A Slurm run's simulation batches go `CHUNK_SEEDS` consecutive to a job
 on `CHUNK_CORES` cores, at most `SLURM_SIM_CORES` cores at once
-(`slurm_sim_cores`).
+(`slurm_sim_cores`); a partly done chunk's missing ones go to one job
+(`part_cores`).
 """
 
 from __future__ import annotations
@@ -993,6 +994,15 @@ CHUNK_CORES = 5
 `CHUNK_SEEDS`, so its rounds are even and no core idles, and its setup is
 paid once for about 5 minutes of work. Its memory is that many batches'
 measured peak (`memory.cluster_mb`)."""
+
+
+def part_cores(missing: int) -> int:
+    """Return a partly done chunk's job's cores, for its `missing` batches.
+
+    One a batch, at most `CHUNK_CORES` (rules `simulate_part_<stem>`).
+    """
+    return max(1, min(CHUNK_CORES, missing))
+
 
 SIM_CORES = 40
 """The cores a Slurm run's simulations hold at once by default: 8 chunk
