@@ -164,7 +164,9 @@ def test_every_scoring_shard_rule_is_grouped_and_limited():
         for block in re.split(r"\n(?=rule )", f.read_text()):
             m = re.match(r"rule (\w+):", block)
             if m and "**SHARD_LIMIT" in block:
-                assert re.search(r"group:\s+score_group\(", block), m[1]
+                assert re.search(
+                    r"group:\s+(score|zero_shot|germany|check)_group\(", block
+                ), m[1]
                 assert "**gpu_turn()" in block, m[1]
                 assert "turn_shell(" in block, m[1]
                 found.add(m[1])
@@ -184,7 +186,14 @@ def test_the_doctor_counts_grouped_scoring_shards_as_grouped(tmp_path):
 def test_the_profile_merges_every_gpu_score_group():
     merged = dict(g.split("=") for g in _profile()["group-components"])
     for template in compute.GPU_SCORE_GROUPS.values():
-        assert int(merged[template]) == compute.GROUP_COMPONENTS, template
+        # A size's zero-shot group is named, a size each.
+        names = (
+            [template.format(size=s) for s in runs.SIZES]
+            if "{size}" in template
+            else [template]
+        )
+        for name in names:
+            assert int(merged[name]) == compute.GROUP_COMPONENTS, name
     assert merged["score"] == "4"
 
 
@@ -333,7 +342,8 @@ def _scoring(jobs: list[dict]) -> list[dict]:
 
 
 def test_a_checkpoint_scores_in_one_gpu_job(plans):
-    jobs = _scoring(plans["gpu"])
+    # The CPU baselines aside (test_a_size_s_zero_shot_work_is_one_gpu_job).
+    jobs = [j for j in _scoring(plans["gpu"]) if _res(j)["gpu"] == "1"]
     assert jobs
     # Every scoring shard is in a group: no shard is a job of its own.
     assert [j for j in jobs if j["group"] is None] == []
@@ -449,7 +459,8 @@ def test_one_gpu_job_a_shard_is_an_option(plans):
     jobs = _scoring(plans["gpu-shards"])
     assert {j["group"] for j in jobs} == {None}
     for job in jobs:
-        assert _res(job)["gpu"] == "1", job["rule"]
+        baseline = _wc(job).get("fmodel") == "randomwalknowcast"
+        assert _res(job)["gpu"] == ("0" if baseline else "1"), job["rule"]
         assert compute.GPU_TURN not in _res(job), job["rule"]
         assert "flock" not in job["shell"], job["rule"]
 

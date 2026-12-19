@@ -20,18 +20,21 @@ local-cores: 1
 # simulate_chunk), at most SLURM_SIM_CORES cores at once (40 by default;
 # flowlib.compute.slurm_sim_cores); never a group, whose job runs its jobs
 # one at a time. With SLURM_SCORING=gpu, the default,
-# a checkpoint's scoring shards are one GPU job, run in turn, as are each
-# reference's (the rules' gpu-* groups, flowlib.compute.GPU_SCORE_GROUPS,
-# every shard in one job); with gpu-shards each shard is a GPU job of
+# a checkpoint's scoring units are one GPU job, each unit whole, run in
+# turn, as are every zero-shot unit of a Chronos-3 size (the rules' gpu-*
+# groups, flowlib.compute.GPU_SCORE_GROUPS); the baselines run on CPUs;
+# with gpu-shards each shard is a GPU job of
 # its own; with cpu the German and Ebola shards run on the CPU nodes, 4
 # to a job (the `score` group). The run's share of the cluster
 # (MAX_CORES, MAX_GPUS) caps how many other jobs run at once.
 group-components:
   - score=4
   - gpu-{run}-n{n}=64
-  - gpu-{run}-zero-shot=64
-  - gpu-zero-shot-{key}=64
-  - gpu-{prefix}-{key}=64
+  - gpu-zero-shot-tiny=64
+  - gpu-zero-shot-mini=64
+  - gpu-zero-shot-small=64
+  - gpu-zero-shot-base=64
+  - gpu-zero-shot-large=64
   - gpu-germany-{label}=64
   - gpu-check-{fmodel}-{key}=64
 # Each job makes a temporary folder of its own under SCRATCH (the local

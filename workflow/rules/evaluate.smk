@@ -36,7 +36,7 @@ rule evaluate_base_shard:
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
-        score_group("zero_shot")
+        zero_shot_group(lambda wc: RUNS[wc.run].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
@@ -323,7 +323,7 @@ rule validation_forecasts_base:
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
-        score_group("zero_shot")
+        zero_shot_group(lambda wc: RUNS[wc.run].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
@@ -434,7 +434,7 @@ rule validation_synthetic_base_shard:
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
-        score_group("synthetic_zero_shot")
+        zero_shot_group(lambda wc: RUNS[zero_shot_run(wc.key)].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
@@ -532,7 +532,7 @@ rule validation_synthetic_reference_shard:
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
-        score_group("synthetic_reference")
+        zero_shot_group(lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS

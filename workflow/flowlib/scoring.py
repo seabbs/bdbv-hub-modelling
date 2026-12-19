@@ -231,6 +231,18 @@ def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     )
 
 
+def reference_size(label: str) -> str | None:
+    """Return the Chronos-3 size of reference label `label`, else None.
+
+    `reference` is at the default size, `reference-<size>` at `size`
+    (`sized`); a checkpoint's label is no reference.
+    """
+    if label == "reference":
+        return runs.SIZE
+    size = label.removeprefix("reference-")
+    return size if size != label and size in runs.SIZES else None
+
+
 def sized(label: str, size: str) -> str:
     """Return reference `label`'s label at Chronos-3 size `size`.
 
@@ -407,6 +419,23 @@ class Scoring:
             self.check_forecast = self.checkpoint_forecast
             # A join holds no GPU: on the forecasting device.
             self.join_forecast = self.forecast
+        # The German nowcasts are fitted on CPUs in `germany_shard_count`
+        # shards. A unit on a GPU of its own runs whole, in one process
+        # (`compute.whole_units`): one shard, every date, its model and
+        # data loaded once; a stopped unit resumes from its per-date cache.
+        self.nowcast_shard_count = self.germany_shard_count
+        if self.whole(self.germany_forecast.gpu):
+            self.germany_shard_count = 1
+        if self.whole(self.checkpoint_forecast.gpu):
+            self.eval_shards = 1
+            self.validation_shards = 1
+
+    def whole(self, gpu: bool) -> bool:
+        """Return whether a unit on a GPU (`gpu`) runs whole.
+
+        As `compute.whole_units` says, for this machine.
+        """
+        return compute.whole_units(self.local, gpu)
 
     def _gpus(self) -> int:
         """Return the CUDA GPUs the run's scoring may take.
@@ -495,7 +524,13 @@ class Scoring:
         done = (f"{unit}/{name}.done", f"{unit}/shards/{name}-{wc.shard}.done")
         if any(Path(p).exists() for p in done):
             return []
-        return [f"{self.cache}/{NOWCAST_SHARDS}/{wc.shard}.done"]
+        # A whole unit (one shard) reads every nowcast shard's dates.
+        shards = (
+            range(self.nowcast_shard_count)
+            if self.germany_shard_count < self.nowcast_shard_count
+            else [wc.shard]
+        )
+        return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
 
     def nowcast_env(
         self,
@@ -613,8 +648,14 @@ class Scoring:
         threads: int,
         resources: Any,
     ) -> str:
-        """Return `unit_env` for a BDBV check forecast's shard."""
-        return self._env(self.check_forecast, threads, resources)
+        """Return `unit_env` for a BDBV check forecast's shard.
+
+        On the CPU where its job asks for no GPU (a baseline).
+        """
+        fc = self.check_forecast
+        if fc.gpu and not int(getattr(resources, "gpu", 1)):
+            fc = fc.on("cpu")
+        return self._env(fc, threads, resources)
 
     def _env(self, fc: forecast.Forecast, threads: int, resources: Any) -> str:
         """Return a job's environment on `fc`'s device with `threads`.

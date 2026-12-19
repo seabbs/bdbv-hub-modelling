@@ -77,7 +77,7 @@ rule germany_nowcasts_shard:
     params:
         env=nowcast_env,
         cache=lambda wc, output: Path(output[0]).parents[1],
-        shards=GERMANY_SHARDS,
+        shards=NOWCAST_SHARD_COUNT,
     shell:
         "env {params.env} SCORE_WORKERS={threads} "
         "GERMANY_TRIANGLE={input.germany} "
@@ -110,7 +110,7 @@ rule score_germany_shard:
     # Slurm scores on GPUs; 4 to a job where it scores on the CPU
     # (score_group).
     group:
-        score_group("germany", cpu=True)
+        germany_group()
     conda:
         TOOLS_ENV
     # Each thread is a worker process of one thread (flowlib.scoring).

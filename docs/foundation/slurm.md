@@ -138,7 +138,7 @@ Each goes in the cluster's `config/local.env`.
 
 | Setting | Default | When to change it |
 |---|---|---|
-| `SLURM_SCORING` | `gpu`: one GPU job a checkpoint, its scoring shards run in turn, and one GPU job for each reference | `gpu-shards` (each scoring shard a GPU job of its own) on a cluster with many free GPUs; `cpu` (the CPU nodes, 4 shards a job) where GPUs are scarce |
+| `SLURM_SCORING` | `gpu`: one GPU job a checkpoint, its scoring units each run whole in turn, and one GPU job for each Chronos-3 size's zero-shot units; the baselines on CPUs | `gpu-shards` (each scoring shard a GPU job of its own) on a cluster with many free GPUs; `cpu` (the CPU nodes, 4 shards a job) where GPUs are scarce |
 | `SLURM_SIM_CORES` | 40 cores for simulation at once: jobs of 10 consecutive batches on 5 cores, so 8 jobs | A multiple of 5; lower when the cluster is busy. The doctor prints the jobs and their memory |
 | `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
@@ -155,7 +155,7 @@ The cap is a Snakemake resource (`sim_slots`, 16 a job), so the run never holds 
 
 Time limits are each rule's `runtime` (minutes) in `workflow/profiles/slurm/config.yaml`, a few times what it was seen to take, so a job that hangs is ended.
 The trainer asks for the GPU partitions' 3 days and ends a part at a checkpoint before them; the next part resumes.
-A scoring shard's limit is in its rule: as one GPU job a checkpoint, the job's limit is the sum of its shards', which ends an hour before the tightest GPU partition's limit.
+A scoring unit's limit is in its rule: as one GPU job a checkpoint, the job's limit is the sum of its units', which ends an hour before the tightest GPU partition's limit.
 To change limits, threads or memory, copy `workflow/profiles/slurm` outside the repository, edit its `set-resources` and `set-threads`, and set `SNAKEMAKE_PROFILE` to the copy.
 The account, partitions file, share and caps still come from `config/local.env`.
 

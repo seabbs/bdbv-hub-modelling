@@ -305,8 +305,10 @@ score:
   # local config overrides it). The scheduler starts shards only on free
   # cores, so more shards at once never take the validation-loss evaluation's.
   workers: 1
-  # The jobs each German unit's dates are forecast in, then joined by the
-  # unit itself, which finds them done (GERMANY_SHARDS overrides it).
+  # The jobs each German unit's dates are forecast in on CPUs, then joined
+  # by the unit itself, which finds them done (GERMANY_SHARDS overrides
+  # it), and the German nowcasts' jobs. A unit on a GPU of its own runs
+  # whole, in one job (flowlib.compute.whole_units).
   germany_shards: 8
   # Worker processes each shard of the German baselinenowcast fits splits
   # its dates over, on the CPU, before any German unit forecasts

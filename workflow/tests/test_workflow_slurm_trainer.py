@@ -233,6 +233,11 @@ def test_each_scoring_shard_can_be_a_gpu_job_of_its_own(tmp_path):
     for rule in SCORING_SHARDS:
         assert rule in blocks, rule
         for block in blocks[rule]:
+            # The check's baseline runs on CPUs.
+            if "fmodel=randomwalknowcast" in block:
+                assert _resources(block).get("gpu") == "0", rule
+                assert "DEVICE=cpu" in block, rule
+                continue
             assert _resources(block).get("gpu") == "1", rule
             assert "DEVICE=cuda" in block, rule
     # None grouped: one shard a job.

@@ -475,12 +475,21 @@ rule ft_check_forecast_shard:
     # One GPU job a checkpoint or reference, its shards in turn, where
     # Slurm scores on GPUs (score_group).
     group:
-        score_group("check")
+        check_group()
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
-        **gpu_partition(CHECK_FORECAST.gpu),
+        # A baseline on CPUs (`check_on_gpu`).
+        **(
+            {
+                "slurm_partition": lambda wc: (
+                    GPU_PARTITIONS if check_on_gpu(wc.fmodel) else ""
+                )
+            }
+            if gpu_partition(CHECK_FORECAST.gpu)
+            else {}
+        ),
         **gpu_turn(),
         **SHARD_LIMIT,
         # Its model's peak under this code, else under another code key,
@@ -491,7 +500,7 @@ rule ft_check_forecast_shard:
             like=(("key", "shard"), ("fmodel", "key", "shard")),
             cluster=cluster_rule("ft_check_forecast_shard"),
         ),
-        gpu=CHECK_FORECAST.gpu,
+        gpu=lambda wc: int(check_on_gpu(wc.fmodel)),
     params:
         env=check_env,
         data=lambda wc, input: Path(input.data[0]).parent,
@@ -499,7 +508,7 @@ rule ft_check_forecast_shard:
         model=lambda wc: check_model(wc.fmodel)[0],
         size=lambda wc: check_model(wc.fmodel)[1],
         checkpoint=lambda wc: wc.fmodel[3:] if wc.fmodel.startswith("ft-") else "",
-        shards=FTC_SHARDS,
+        shards=lambda wc: ftc_shards(wc.fmodel),
     shell:
         turn_shell(
             "env {params.env} BDBV_DATA_DIR={params.data} "
@@ -518,7 +527,7 @@ rule ft_check_forecast:
         released=ft_check_record,
         shards=lambda wc: [
             f"{FTC_DIR}/forecasts/shards/{wc.fmodel}@{wc.key}-{k}.done"
-            for k in range(FTC_SHARDS)
+            for k in range(ftc_shards(wc.fmodel))
         ],
     output:
         touch(f"{FTC_DIR}/forecasts/{{fmodel}}@{{key}}.done"),

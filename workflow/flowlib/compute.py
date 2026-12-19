@@ -819,19 +819,38 @@ the jobs in flight are not capped by it."""
 
 GPU_SCORE_GROUPS = {
     "checkpoint": "gpu-{run}-n{n}",
-    "zero_shot": "gpu-{run}-zero-shot",
-    "synthetic_zero_shot": "gpu-zero-shot-{key}",
-    "synthetic_reference": "gpu-{prefix}-{key}",
+    "zero_shot": "gpu-zero-shot-{size}",
     "germany": "gpu-germany-{label}",
     "check": "gpu-check-{fmodel}-{key}",
 }
 """Each GPU scoring job's group, by what it scores: a run's checkpoint
 (its validation loss, 7-day check and validation forecasts, synthetic
-validation, German and Ebola units), the run's zero-shot validation loss
-and forecasts, zero-shot Chronos-3 and each baseline reference on the
-synthetic validation set, a German reference label, and a BDBV check
-model. The profile's `group-components` merges each one's shards
-(`GROUP_COMPONENTS`)."""
+validation, German and Ebola units); every zero-shot unit at one Chronos-3
+size (a run's zero-shot validation loss and forecasts, the synthetic
+references, the German reference and the zero-shot BDBV check and Ebola
+forecasts), so a size waits once for a GPU and loads its model once; a
+released checkpoint's German unit; and a fine-tuned BDBV check model.
+The profile's `group-components` merges each one's units."""
+
+
+ZERO_SHOT_UNITS = 16
+"""The most units a size's zero-shot GPU job runs in turn, its runtime
+limits' share of the GPU limit (`shard_runtime`): two a run at that size,
+the synthetic references, the German reference and the zero-shot check
+and Ebola models."""
+
+
+def whole_units(cfg: Mapping[str, str], gpu: bool) -> bool:
+    """Whether a scoring unit on a GPU (`gpu`) runs whole, in one process.
+
+    Where its GPU is a job's own or the machine's (`SLURM_SCORING=gpu`,
+    or one machine): sharding would only load the model and its data
+    again for each shard, one after another. Its dates resume from its
+    per-date cache. With `gpu-shards` and on CPUs the shards spread a
+    unit over jobs.
+    """
+    return gpu and (grouped_gpu(cfg) or mode(cfg) == "single")
+
 
 SCORE_SHARD_RULES = frozenset(
     {
@@ -858,15 +877,28 @@ group has, so all its shards are one job."""
 
 
 def score_group(
-    cfg: Mapping[str, str], key: str, cpu: bool = False
-) -> str | None:
+    cfg: Mapping[str, str],
+    key: str,
+    cpu: bool = False,
+    size: Callable[[Any], str] | None = None,
+) -> str | Callable[[Any], str | None] | None:
     """Return a scoring shard rule's `group:`, or None for none.
 
-    With `SLURM_SCORING=gpu`, the `GPU_SCORE_GROUPS` template of `key`;
-    with `cpu`, `score` (the profile's 4 a job) for a rule grouped there
-    (`cpu`); else none, one job a shard.
+    With `SLURM_SCORING=gpu`, the `GPU_SCORE_GROUPS` template of `key`,
+    filled with `size` of a job's wildcards for `zero_shot`, where `size`
+    may give None for a job with no GPU (no group); with `cpu`, `score`
+    (the profile's 4 a job) for a rule grouped there (`cpu`); else none,
+    one job a shard.
     """
     if grouped_gpu(cfg):
+        if size is not None:
+            template = GPU_SCORE_GROUPS[key]
+
+            def group(wc: Any) -> str | None:
+                got = size(wc)
+                return template.format(size=got) if got else None
+
+            return group
         return GPU_SCORE_GROUPS[key]
     if cpu and slurm_scoring(cfg) == "cpu":
         return "score"

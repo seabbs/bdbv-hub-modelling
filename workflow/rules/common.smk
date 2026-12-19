@@ -77,6 +77,24 @@ def score_group(key, cpu=False):
     return compute.score_group(LOCAL, key, cpu=cpu)
 
 
+def germany_group():
+    """score_germany_shard's group: a reference label in its size's
+    zero-shot job, a released checkpoint's in its own; on CPUs, 4 shards
+    to a job (flowlib.compute.score_group)."""
+    got = zero_shot_group(lambda wc: scoring.reference_size(wc.label))
+    if not callable(got):
+        return score_group("germany", cpu=True)
+    return lambda wc: got(wc) or compute.GPU_SCORE_GROUPS["germany"].format(
+        label=wc.label
+    )
+
+
+def zero_shot_group(size_of):
+    """A zero-shot unit's `group:`: its size's GPU job, the size from
+    `size_of` a job's wildcards (flowlib.compute.score_group)."""
+    return compute.score_group(LOCAL, "zero_shot", size=size_of)
+
+
 def turn_shell(command):
     """A scoring shard rule's `shell:`, its turn on its group job's GPU
     and kept for a retry of the job where grouped
@@ -426,6 +444,7 @@ UNIT_THREADS = SCORING.unit_threads
 SCORE_WORKERS = SCORING.score_workers
 UNIT_MEMORY = SCORING.unit_memory_floor()
 GERMANY_SHARDS = SCORING.germany_shard_count
+NOWCAST_SHARD_COUNT = SCORING.nowcast_shard_count
 germany_shards = SCORING.germany_shards
 NOWCAST_WORKERS = SCORING.nowcast_workers
 NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
@@ -657,7 +676,45 @@ def hf_args():
 # The BDBV foundation-model check (report.smk's ft_check rules).
 FTC = config["ft_check"]
 FTC_SHARDS = FTC["shards"]
-"""The jobs a check model's forecasts are split over, by release."""
+"""The jobs a check model's forecasts are split over, by release, on
+CPUs; on a GPU of its own one (`ftc_shards`)."""
+
+
+def check_on_gpu(fmodel):
+    """Whether check model `fmodel` takes a GPU: Chronos-3 does, the
+    baselines run on CPUs."""
+    return CHECK_FORECAST.gpu and check_model(fmodel)[0].startswith("foundation")
+
+
+def ftc_shards(fmodel):
+    """The jobs check model `fmodel`'s forecasts are made in: one, whole,
+    on a GPU of its own (`compute.whole_units`), else `FTC_SHARDS`."""
+    return 1 if SCORING.whole(check_on_gpu(fmodel)) else FTC_SHARDS
+
+
+def check_size(fmodel):
+    """The size of a zero-shot check model on a GPU, whose forecasts join
+    its size's zero-shot job; None for a fine-tuned or CPU one."""
+    if fmodel.startswith("ft-") or not check_on_gpu(fmodel):
+        return None
+    return check_model(fmodel)[1]
+
+
+def check_group():
+    """ft_check_forecast_shard's group: a zero-shot model in its size's
+    zero-shot job, a fine-tuned one in its own, a baseline in none."""
+    got = zero_shot_group(lambda wc: check_size(wc.fmodel))
+    if not callable(got):
+        return got
+
+    def group(wc):
+        if not check_on_gpu(wc.fmodel):
+            return None
+        return got(wc) or compute.GPU_SCORE_GROUPS["check"].format(
+            fmodel=wc.fmodel, key=wc.key
+        )
+
+    return group
 
 
 def ft_check_checkpoint():
@@ -733,7 +790,7 @@ EBOLA_PRIORITY = CHECKPOINT_PRIORITY - 1
 """Below every German unit and the references."""
 EBOLA_MEMORY = 16384
 """A Chronos-3 forecast of every release peaks near 16 GB on the CPU."""
-EBOLA_SHARDS = EBOLA["shards"]
+EBOLA_SHARDS = 1 if SCORING.whole(GERMANY_FORECAST.gpu) else EBOLA["shards"]
 """The jobs a forecast's releases are split over, then joined by the
 forecast itself."""
 
@@ -750,6 +807,7 @@ SHARD_LIMIT = (
             max(
                 EVAL_SHARDS + 2 + VALIDATION_SHARDS + GERMANY_SHARDS + EBOLA_SHARDS,
                 FTC_SHARDS,
+                compute.ZERO_SHOT_UNITS,
             ),
         )
     }
