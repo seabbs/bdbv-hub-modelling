@@ -437,6 +437,7 @@ The layouts of the training blocks and their shares.
 - In outbreaks of places by ages, 20% of these blocks hold the margins instead: the country, each place's total and each age group's total, without the place-by-age leaves.
 - The margins are two breakdowns that each sum to the country, as Germany's states and national age groups are.
 - In outbreaks of places by ages, 25% of the other whole blocks are grouped by age instead (the country, each age group's total and the place-by-age leaves), and 25% of systems too large to fit are cut by age, each age group's total with its places.
+- A system grouped by age has no place totals, so its other views hold only its own series: each place's leaves without the place's total, the top view the country alone, and the Ebola forecast's joint view the country with its leaves.
 - Where a block holds the country and its places, half have a country equal to the sum of its places and half above it (with cases not assigned to a place).
 - Non-summing parents apply only where a block holds both the country and its places.
 - @tbl-block-combinations gives the realised share of each combination.

@@ -196,7 +196,9 @@ def test_a_system_laid_out_by_age_over_the_limit_trains_without_by_age(
     monkeypatch,
 ):
     # Charlotte's case: every system laid out by age and cut without
-    # `by_age`, by `system_views` and by the active-zone views.
+    # `by_age`, by `system_views` and by the active-zone views. No margins
+    # layout, whose place totals are its own.
+    monkeypatch.setattr(ft, "MARGINS_SHARE", 0.0)
     monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE", 0.5)
     monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE_FIT", 0.5)
     blocks = _blocks(monkeypatch, 6, grouped=1.0, views=0.0)

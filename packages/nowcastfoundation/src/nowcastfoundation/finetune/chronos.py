@@ -742,6 +742,29 @@ VIEW_RULE: Final = (
 """The rule `system_views` follows, recorded in the settings."""
 
 
+View = tuple[str, tuple[str, ...], list[str]]
+"""A view of a system: its kind, its places and the levels collapsed."""
+
+
+def held_views(views: list[View], places: tuple[str, ...]) -> list[View]:
+    """Return `views` with only the places the system holds.
+
+    A system laid out by age (`whole_system`) has no place totals, so a
+    view asking for one keeps the rest of its places: a subtree its
+    leaves, and the top view the country, its places then collapsed too.
+    """
+    held = set(places)
+    out: list[View] = []
+    for kind, view, collapsed in views:
+        kept = tuple(p for p in view if p in held)
+        if not kept:
+            continue
+        if kind == "top" and kept != view and "places" not in collapsed:
+            collapsed = [*collapsed, "places"]
+        out.append((kind, kept, collapsed))
+    return out
+
+
 def system_views(
     places: tuple[str, ...], cap: int, by_age: bool = False
 ) -> list[tuple[str, tuple[str, ...], list[str]]]:
@@ -756,7 +779,8 @@ def system_views(
     With `by_age`, a system of places by ages is cut by age instead:
     `top` is the country with the age totals, and each `subtree` an age
     total with its place leaves. Totals are sums of what the system
-    simulated, never estimates.
+    simulated, never estimates. A view keeps only the places the system
+    holds (`held_views`).
     """
     places = tuple(places)
     if len(places) <= cap:
@@ -798,7 +822,7 @@ def system_views(
             ("subtree", (total, *members[i : i + step]), [])
             for i in range(0, len(members), step)
         ]
-    return out
+    return held_views(out, places)
 
 
 ACTIVE_VIEW_SHARE: float = 0.0
@@ -866,7 +890,8 @@ def active_split(
     """Return a multi-tier system laid out as the Ebola forecast lays it out.
 
     One joint view of the country, every top-level place and the `active`
-    leaves, then each top-level place with all its leaves.
+    leaves, then each top-level place with all its leaves, each keeping
+    only the places the system holds (`held_views`).
     """
     leaves = [p for p in places if "-" in p]
     groups = sorted({p.split("-")[0] for p in leaves})
@@ -875,7 +900,7 @@ def active_split(
     for g in groups:
         members = tuple(p for p in leaves if p.split("-")[0] == g)
         out.append(("subtree", (g, *members), []))
-    return out
+    return held_views(out, places)
 
 
 def recent_cases(
@@ -905,7 +930,8 @@ def active_views(
     the leaves with the most `recent` cases as fit `cap`, then each
     top-level place with its leaves, as many as fit, so every leaf is in
     a view of its own place. Flat places, or more top-level places than
-    fit with the country, are cut by `system_views`.
+    fit with the country, are cut by `system_views`. Each view keeps only
+    the places the system holds (`held_views`).
     """
     places = tuple(places)
     leaves = [p for p in places if "-" in p]
@@ -923,7 +949,7 @@ def active_views(
             ("subtree", (g, *members[i : i + step]), [])
             for i in range(0, len(members), step)
         ]
-    return out
+    return held_views(out, places)
 
 
 def choose_places(
