@@ -476,6 +476,15 @@ def test_the_german_nowcasts_start_at_the_top_of_the_run(plans):
         assert all(s in job["input"] for s in stamps), job["wildcards"]
 
 
+def test_the_german_nowcasts_fit_again_when_their_code_moves(plans):
+    # Their stamps stand for the nowcast code too (a key file), so a
+    # change to it fits them again on CPUs before any unit waits on them.
+    fits = [j for j in plans["gpu"] if j["rule"] == "germany_nowcasts_shard"]
+    assert fits
+    for job in fits:
+        assert "<ROOT>/scores/keys/germany-nowcasts-" in job["input"], job
+
+
 def scoring_counts():
     config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
     return {"nowcasts": int(config["score"]["germany_shards"])}
