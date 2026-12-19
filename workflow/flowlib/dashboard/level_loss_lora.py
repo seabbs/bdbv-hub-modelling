@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from flowlib.dashboard import logs
+from flowlib.dashboard import logs, stamped
 from flowlib.dashboard.runs import Run
 from nowcasteval import labels
 
@@ -167,26 +167,30 @@ def _module(where, scale: float, b: np.ndarray, a: np.ndarray) -> Module:
     )
 
 
-_SEEN: dict[tuple[str, float], dict[str, Module]] = {}
-_MOVED: dict[tuple[str, float, str, float], dict[str, float]] = {}
+_SEEN: dict[str, tuple[Any, dict[str, Module]]] = {}
+"""Each checkpoint's modules, by its folder (`stamped`)."""
+_MOVED: dict[tuple[str, str], tuple[Any, dict[str, float]]] = {}
+"""Each pair of checkpoints' changes, by their folders (`stamped`)."""
 
 
-def _key(ckpt: Path) -> tuple[str, float]:
-    return str(ckpt), (ckpt / "adapter_model.safetensors").stat().st_mtime
+def _stamp(ckpt: Path) -> tuple[int, int]:
+    st = (ckpt / "adapter_model.safetensors").stat()
+    return st.st_mtime_ns, st.st_size
 
 
 def modules(ckpt: Path | str) -> dict[str, Module]:
     """Return each shown module's update at a checkpoint, by name."""
     ckpt = Path(ckpt)
-    key = _key(ckpt)
-    if key not in _SEEN:
+
+    def compute() -> dict[str, Module]:
         out = {}
         for name, (scale, b, a) in _factors(ckpt).items():
             where = _where(name)
             if where:
                 out[name] = _module(where, scale, b, a)
-        _SEEN[key] = out
-    return _SEEN[key]
+        return out
+
+    return stamped.get(_SEEN, str(ckpt), _stamp(ckpt), compute)
 
 
 def changes(old: Path | str, new: Path | str) -> dict[str, float]:
@@ -196,8 +200,8 @@ def changes(old: Path | str, new: Path | str) -> dict[str, float]:
     `<B1 A1, B0 A0> = sum((B1^T B0) * (A1 A0^T))`, all r x r.
     """
     old, new = Path(old), Path(new)
-    key = (*_key(old), *_key(new))
-    if key not in _MOVED:
+
+    def compute() -> dict[str, float]:
         before, after = _factors(old), _factors(new)
         out = {}
         for name, (s1, b1, a1) in after.items():
@@ -209,8 +213,11 @@ def changes(old: Path | str, new: Path | str) -> dict[str, float]:
             n0 = float(((b0.T @ b0) * (a0 @ a0.T)).sum())
             cross = float(((b1.T @ b0) * (a1 @ a0.T)).sum())
             out[name] = max(n1 + n0 - 2 * cross, 0.0)
-        _MOVED[key] = out
-    return _MOVED[key]
+        return out
+
+    return stamped.get(
+        _MOVED, (str(old), str(new)), (*_stamp(old), *_stamp(new)), compute
+    )
 
 
 def _adapters(run: Run) -> list[tuple[int, Path]]:

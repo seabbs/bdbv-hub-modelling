@@ -27,6 +27,7 @@ from typing import Any
 
 from nowcasteval import labels
 
+from . import stamped
 from .logs import CACHE, _size, checkpoints
 from .runs import Run
 
@@ -54,7 +55,8 @@ def relation(name: str) -> str | None:
     return found.group(1) if found else None
 
 
-_SEEN: dict[tuple[str, int], dict[str, list[list[float]]]] = {}
+_SEEN: dict[str, tuple[Any, dict[str, list[list[float]]]]] = {}
+"""Each adapter file's bias by relation, by its path (`stamped`)."""
 
 
 def _safetensors(path: Path) -> dict[str, list[list[float]]]:
@@ -136,10 +138,11 @@ def read_bias(path: Path | str) -> dict[str, list[list[float]]]:
     """
     path = Path(path)
     try:
-        key = (str(path), path.stat().st_mtime_ns)
+        st = path.stat()
     except OSError:
         return {}
-    if key not in _SEEN:
+
+    def read() -> dict[str, list[list[float]]]:
         try:
             tensors = (
                 _pt(path)
@@ -158,8 +161,9 @@ def read_bias(path: Path | str) -> dict[str, list[list[float]]]:
                 key=lambda n: ("modules_to_save" not in n, "original" in n, n)
             )
             got[rel] = tensors[names[0]]
-        _SEEN[key] = got
-    return _SEEN[key]
+        return got
+
+    return stamped.get(_SEEN, str(path), (st.st_mtime_ns, st.st_size), read)
 
 
 def summary(rows: Sequence[Sequence[float]]) -> dict[str, float]:
