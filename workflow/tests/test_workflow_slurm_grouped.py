@@ -18,11 +18,12 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import claims, compute, doctor, memory
+from flowlib import claims, compute, doctor, memory, runs
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -353,17 +354,20 @@ def test_a_checkpoint_scores_in_one_gpu_job(plans):
             if j["rule"] in CHECKPOINT_RULES
             and (_wc(j)["run"], _wc(j)["n"]) == (run, n)
         ]
-        # One group a checkpoint, holding all its shards of every kind.
+        # One group a checkpoint, holding each of its units whole: one
+        # process a unit, no shards.
         assert {j["group"] for j in mine} == {f"gpu-{run}-n{n}"}
-        assert {j["rule"] for j in mine} == CHECKPOINT_RULES
-        # Before: one GPU job a shard.
+        assert Counter(j["rule"] for j in mine) == dict.fromkeys(
+            CHECKPOINT_RULES, 1
+        )
+        # With one GPU job a shard, the units are split.
         before = [
             j
             for j in _scoring(plans["gpu-shards"])
             if j["rule"] in CHECKPOINT_RULES
             and (_wc(j)["run"], _wc(j)["n"]) == (run, n)
         ]
-        assert len(before) == len(mine) == 32
+        assert len(before) == 32
 
 
 def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
@@ -384,83 +388,49 @@ def test_the_german_nowcasts_are_fitted_on_cpus_before_german_scoring(plans):
         if j["rule"] in ("score_germany_shard", "score_run_germany_shard")
     ]
     assert german
-    # Each German shard reads the nowcasts of its own dates.
+    # A whole German unit reads every shard's nowcasts, fitted on CPUs
+    # in shards.
+    assert len(fits) > 1
     for job in german:
-        fit = done[_wc(job)["shard"]]
-        assert fit in job["input"].split(", "), job["rule"]
+        assert set(done.values()) <= set(job["input"].split(", ")), job["rule"]
         # and its unit's code key, so it reruns when that moves.
         assert "<ROOT>/scores/keys/" in job["input"], job["rule"]
 
 
-def test_each_reference_scores_in_one_gpu_job_of_its_own(plans):
+def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):
     jobs = [
         j for j in _scoring(plans["gpu"]) if j["rule"] not in CHECKPOINT_RULES
     ]
-    by_group: dict[str, set[str]] = {}
-    for job in jobs:
-        by_group.setdefault(job["group"], set()).add(job["rule"])
-    # The run's zero-shot validation loss and forecasts together; each
-    # other reference, and each BDBV check model, a job of its own.
-    assert by_group["gpu-finetuned-zero-shot"] == {
+    on_gpu = [j for j in jobs if _res(j).get("gpu", "0") == "1"]
+    # The run's zero-shot validation loss and forecasts, the synthetic
+    # zero-shot references, the German reference and the zero-shot check
+    # and Ebola forecasts, at the run's size: one group, each unit whole.
+    assert {j["group"] for j in on_gpu} == {f"gpu-zero-shot-{runs.SIZE}"}
+    assert {j["rule"] for j in on_gpu} == {
         "evaluate_base_shard",
         "validation_forecasts_base",
-    }
-    assert by_group["gpu-germany-reference"] == {"score_germany_shard"}
-    singles = {
-        rule
-        for group, rules in by_group.items()
-        if group.startswith(("gpu-zero-shot-", "gpu-check-"))
-        for rule in rules
-    }
-    assert singles == {
         "validation_synthetic_base_shard",
+        "validation_synthetic_reference_shard",
+        "score_germany_shard",
         "ft_check_forecast_shard",
     }
-    for group, rules in by_group.items():
-        assert len(rules) <= 2, group
-    before = _scoring(plans["gpu-shards"])
-    assert len(by_group) < len(before)
+    units = Counter(
+        (j["rule"], _wc(j).get("fmodel"), _wc(j).get("prefix")) for j in on_gpu
+    )
+    assert set(units.values()) == {1}
+    # The baselines need no GPU: CPU jobs, in shards.
+    cpu = [j for j in jobs if _res(j).get("gpu", "0") == "0"]
+    assert cpu
+    assert {_wc(j)["fmodel"] for j in cpu} == {"randomwalknowcast"}
+    assert {j["group"] for j in cpu} == {None}
+    assert "DEVICE=cpu" in cpu[0]["shell"]
+    assert len(cpu) > 1
 
 
-def test_grouped_and_per_shard_scoring_plan_the_same_commands(plans):
-    # Results are the same as one GPU job a shard: each shard runs the
-    # same command on the same inputs, wildcards and device; the group
-    # only adds the turn lock and the keep store around it.
-    def plan(jobs, unwrap):
-        out = set()
-        for job in _scoring(jobs):
-            shell = job["shell"]
-            if unwrap:
-                m = re.fullmatch(
-                    r"\( flock 9; rc=0; \S+ \S+ reuse .*? \|\| rc=\$\?; "
-                    r"if \[ \"\$rc\" -eq 0 \]; then set \+e; "
-                    r"\( set -e; (.*) \); rc=\$\?; set -e; "
-                    r"if \[ \"\$rc\" -ne 0 \]; then exit \"\$rc\"; fi; "
-                    r"\S+ \S+ keep .*"
-                    r" \) 9>\"\$\{TMPDIR:-/tmp\}/bdbv-gpu-turn\.lock\"",
-                    shell,
-                )
-                assert m, shell
-                shell = m[1]
-            res = _res(job)
-            out.add(
-                (
-                    job["rule"],
-                    job["wildcards"],
-                    job.get("output"),
-                    shell,
-                    res["gpu"],
-                    res["mem_mb"],
-                    res["cluster_cores"],
-                )
-            )
-        return out
-
-    grouped = plan(plans["gpu"], unwrap=True)
-    shards = plan(plans["gpu-shards"], unwrap=False)
-    assert len(grouped) == len(_scoring(plans["gpu"]))
-    assert grouped == shards
-    assert all("DEVICE=cuda" in s for _r, _w, _o, s, *_ in grouped)
+def test_every_size_s_zero_shot_group_takes_all_its_units():
+    sizes = dict(g.split("=") for g in _profile()["group-components"])
+    for size in runs.SIZES:
+        assert int(sizes[f"gpu-zero-shot-{size}"]) >= 16, size
 
 
 def test_a_group_s_summed_runtime_fits_the_gpu_partition(plans):
