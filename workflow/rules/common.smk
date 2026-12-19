@@ -151,6 +151,8 @@ FTC_DIR = f"{LOCAL['ROOT']}/hub/ft-check"
 # The training blocks every run cuts, kept once for all runs that cut the
 # same (nowcastfoundation.finetune.blockstore).
 BLOCK_STORE = f"{LOCAL['ROOT']}/blocks"
+# The batch `finetune.batch_size: auto` timed on each card, for every run.
+BATCH_CACHE = f"{LOCAL['ROOT']}/batches.json"
 
 
 def ft_check_page(ckpt):

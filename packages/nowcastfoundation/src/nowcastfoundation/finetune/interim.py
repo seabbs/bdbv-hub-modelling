@@ -144,6 +144,7 @@ def write_settings(where: Path, train: Path, step: int, done: int) -> None:
             "code_paths",
             "code_variant",
             "trainer_code",
+            "batch_tuning",
             "device",
         )
         if k in settings
@@ -165,6 +166,7 @@ def write_settings(where: Path, train: Path, step: int, done: int) -> None:
         "code_paths",
         "code_variant",
         "trainer_code",
+        "batch_tuning",
         "device",
     ):
         if key in kept:

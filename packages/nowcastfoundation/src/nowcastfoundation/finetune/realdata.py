@@ -49,7 +49,7 @@ from nowcastfoundation import group_attention, place_scale, series_bias
 from nowcastfoundation.backends import chronos3 as backend3
 from nowcastfoundation.backends import runtime
 from nowcastfoundation.backends.runtime import check_cuda, torch_device
-from nowcastfoundation.finetune import adapter, verify
+from nowcastfoundation.finetune import adapter, batchtune, verify
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realtasks as rt
 from nowcastfoundation.finetune import stream as fs
@@ -162,6 +162,21 @@ def pass_plans(
     ]
 
 
+def prev_batch(prev: Path | None) -> int | None:
+    """Return the batch the checkpoint before trained at, None for none.
+
+    `prev` is its state folder, beside its settings, so every segment of
+    a run trains at one batch whatever card it resumes on.
+    """
+    if prev is None:
+        return None
+    path = Path(prev).parent / "settings.json"
+    if not path.exists():
+        return None
+    batch = json.loads(path.read_text()).get("batch_size")
+    return None if batch is None else int(batch)
+
+
 def checkpoint_steps(total: int, prefixes: Sequence[int]) -> dict[int, int]:
     """Return each checkpoint's step: its thousandths of `total` steps."""
     return {n: round(n * total / WHOLE) for n in prefixes}
@@ -266,6 +281,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
     parser.add_argument("--batch-size", type=ft.batch_size_arg, default=256)
+    # Where `auto`'s timed batch is cached (`batchtune`).
+    parser.add_argument("--batch-cache", type=Path, default=None)
     # Series above which a step recomputes activations in backward, off
     # CUDA (memory only: not in the hash).
     parser.add_argument(
@@ -306,8 +323,6 @@ def main() -> None:
     args.checkpoint_above = fs.resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
-    # Its rates for its batch, as the simulation fine-tune's.
-    fs.realise_recipe(args, device)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_blocks(every, args.validation_dates)
     german = [b for b in train if b.get("data", "germany") == "germany"]
@@ -321,6 +336,33 @@ def main() -> None:
     )
     ids = [block_id(b) for b in train]
     (out / BLOCKS_FILE).write_text("\n".join(ids) + "\n")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)  # noqa: NPY002
+    pretrained = adapter.load_base(device, args.size)
+    fs.attach_attention(pretrained, args.series_bias)
+    place_scale.apply(pretrained, args.scale)
+    model = get_peft_model(pretrained, adapter.lora_config(args.series_bias))
+    model.train()
+    params = [p for p in model.parameters() if p.requires_grad]
+    # Its batch, timed on this card where auto as the simulation
+    # fine-tune's, a resumed segment's kept, and its rates for it.
+    asked = args.batch_size
+    tuning = fs.tune_batch(
+        args,
+        model,
+        train,
+        device,
+        precision,
+        scaler,
+        out / "state",
+        args.size,
+        saved=prev_batch(args.prev),
+    )
+    batchtune.realise(args, tuning["batch"])
+    log(
+        f"batch {args.batch_size} series ({asked}, {tuning['source']}), "
+        f"learning rate {args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
+    )
     sizes = np.array([int(b["context"].shape[0]) for b in train])
     lengths = np.array([b["prediction_length"] for b in train])
     one = pass_plans(lengths, sizes, args.batch_size, args.seed, 1)[0]
@@ -336,14 +378,6 @@ def main() -> None:
         f"{passes} passes of about {len(one)} steps, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
-    torch.manual_seed(args.seed)
-    np.random.seed(args.seed)  # noqa: NPY002
-    pretrained = adapter.load_base(device, args.size)
-    fs.attach_attention(pretrained, args.series_bias)
-    place_scale.apply(pretrained, args.scale)
-    model = get_peft_model(pretrained, adapter.lora_config(args.series_bias))
-    model.train()
-    params = [p for p in model.parameters() if p.requires_grad]
     optimiser = fs.make_optimiser(model, args.learning_rate, args.bias_lr)
     accepted = adapter.accepted_inputs()
     base = {
@@ -379,6 +413,8 @@ def main() -> None:
         "max_passes": args.max_passes,
         "steps": total,
         "batch_size": args.batch_size,
+        # How the batch was chosen, outside the hash (`batchtune`).
+        "batch_tuning": tuning,
         "context": ft.CONTEXT,
         "seed": args.seed,
         "note": args.note,

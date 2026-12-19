@@ -139,6 +139,7 @@ rule train_real:
             run_of(wc), input.get("steps")
         ),
         checkpoint=local_or_ft("CHECKPOINT_ABOVE", "checkpoint_above"),
+        batch_cache=BATCH_CACHE,
         note=ft("note"),
         device=machine.device(LOCAL),
         claim=machine.CLAIM,
@@ -151,6 +152,7 @@ rule train_real:
         "{params.options} "
         "--until {wildcards.n} {params.prev} "
         "--checkpoint-above {params.checkpoint} "
+        "--batch-cache {params.batch_cache} "
         '--note "{params.note}" > {log} 2>&1'
 
 

@@ -62,6 +62,7 @@ from nowcastfoundation.backends import runtime
 from nowcastfoundation.backends.runtime import check_cuda, torch_device
 from nowcastfoundation.finetune import (
     adapter,
+    batchtune,
     blockstore,
     combinations,
     simulations,
@@ -578,17 +579,80 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
     return done + size * position / steps
 
 
-def realise_recipe(args: Any, device: str) -> None:
-    """Set the run's batch, from `auto` on `device`, and its rates for it.
+def saved_batch(state_dir: Path) -> int | None:
+    """Return the batch a saved state was trained at, None without one."""
+    path = state_dir / "state.json"
+    if not path.exists():
+        return None
+    recipe = json.loads(path.read_text()).get("recipe") or {}
+    batch = recipe.get("batch_size")
+    return int(batch) if batch is not None else None
 
-    The batch is `ft.resolve_batch_size`'s, and the learning rates are
-    scaled to it from their values at `ft.REFERENCE_BATCH`
-    (`ft.scaled_rate`), so at 256 they are those given. The realised
-    values are what the settings and their hash record.
+
+def tune_batch(
+    args: Any,
+    model: Any,
+    blocks: list[dict[str, Any]],
+    device: Any,
+    precision: str,
+    scaler: Any,
+    state_dir: Path,
+    size: str,
+    saved: int | None = None,
+) -> dict[str, Any]:
+    """Return the run's batch and how it was chosen (`batchtune`).
+
+    A number is kept, and without CUDA `auto` is the reference batch.
+    On a CUDA card `auto` is the resumed state's batch (`saved`, else
+    the one `state_dir` records), the cache's
+    (`args.batch_cache`, by default beside the state) or timed on
+    `blocks` at each candidate. Timing accumulates gradients and clears
+    them, never stepping the optimiser, with the random state kept, so
+    training runs as it would at that batch without the timing.
     """
-    args.batch_size = ft.resolve_batch_size(args.batch_size, device)
-    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
-    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+    from chronos.chronos2.dataset import DatasetMode
+
+    planned = batchtune.planned_batch(args.batch_size, str(device))
+    if planned is not None:
+        source = "fixed" if args.batch_size != "auto" else "no CUDA"
+        return {"batch": planned, "source": source}
+    card = str(device)
+    key = batchtune.cache_key(
+        ft.gpu_name(card), ft.gpu_memory(card), size, ft.BLOCK_LIMIT, precision
+    )
+    cache = args.batch_cache or state_dir.parent / "batches.json"
+    sizes = np.array([int(b["context"].shape[0]) for b in blocks])
+    lengths = np.array([b["prediction_length"] for b in blocks])
+    accepted = adapter.accepted_inputs()
+    rule = memory_rule(model, device, None)
+
+    def zero() -> None:
+        model.zero_grad(set_to_none=True)
+        free_memory()
+
+    def measure(batch: int) -> float | None:
+        data = ByLength(
+            blocks, batch, DatasetMode.TRAIN, series_bias.needs_rows(model)
+        )
+        backward = batch_backward(
+            data, model, accepted, device, rule, precision, scaler
+        )
+
+        def step(indices: list[int]) -> None:
+            accumulate(indices, backward, zero)
+            model.zero_grad(set_to_none=True)
+
+        with batchtune.kept_rng():
+            rate = batchtune.time_batch(
+                sizes, lengths, batch, step, seed=args.seed
+            )
+        zero()
+        log(f"batch {batch}: {rate or 0:.0f} series a second")
+        return rate
+
+    if saved is None:
+        saved = saved_batch(state_dir)
+    return batchtune.tuned_batch(cache, key, measure, saved)
 
 
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
@@ -2819,6 +2883,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=ft.batch_size_arg,
         default=ft.workflow_finetune("batch_size"),
     )
+    # Where `auto`'s timed batch is cached for each card, size, block
+    # limit and precision (`batchtune`); by default beside the run.
+    parser.add_argument(
+        "--batch-cache",
+        type=Path,
+        default=None,
+    )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
     # (`finetune.chronos.resolve_block_limit`).
@@ -3159,12 +3230,6 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device), size=args.size
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
-    asked = args.batch_size
-    realise_recipe(args, torch_device(args.device))
-    log(
-        f"batch {args.batch_size} series ({asked}), learning rate "
-        f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
-    )
     ft.CUTS = args.cuts
     ft.ACTIVE_VIEW_SHARE = args.active_view_share
     ft.ACTIVE_VIEW_SHARE_FIT = args.active_view_share_fit
@@ -3324,6 +3389,16 @@ def _main(root: Path | None = None) -> None:
         start_from(model, args.init_adapter)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
+    # The batch, timed on this card where auto, and the rates for it.
+    asked = args.batch_size
+    tuning = tune_batch(
+        args, model, val, device, precision, scaler, out / "state", SIZE
+    )
+    batchtune.realise(args, tuning["batch"])
+    log(
+        f"batch {args.batch_size} series ({asked}, {tuning['source']}), "
+        f"learning rate {args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
+    )
     optimiser = make_optimiser(model, args.learning_rate, args.bias_lr)
     accepted = adapter.accepted_inputs()
     base = {
@@ -3882,6 +3957,9 @@ def _main(root: Path | None = None) -> None:
             )
             # The code every run of a chain shares, also outside the hash.
             settings["trainer_code"] = shared_code(args.grid_file)
+            # How the batch was chosen, and its timings, outside the hash:
+            # the realised batch and rates are in it.
+            settings["batch_tuning"] = tuning
             settings["device"] = device
             entry = {"step": step, "n_outbreaks": done}
             if offload:

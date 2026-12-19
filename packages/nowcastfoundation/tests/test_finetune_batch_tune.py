@@ -117,10 +117,12 @@ def test_timing_skips_the_warm_up_and_counts_series_a_second():
     sizes = np.array([100] * 40)
     lengths = np.array([7] * 40)
     ran = []
-    clock = iter(float(t) for t in range(1000))
+    now = [0.0]
 
     def step(indices):
+        # Each step takes a second.
         ran.append(list(indices))
+        now[0] += 1.0
 
     rate = batchtune.time_batch(
         sizes,
@@ -129,7 +131,7 @@ def test_timing_skips_the_warm_up_and_counts_series_a_second():
         step,
         steps=5,
         warmup=2,
-        clock=lambda: next(clock),
+        clock=lambda: now[0],
         sync=lambda: None,
     )
     # Two blocks a step; seven steps run, the last five timed over 5 s.

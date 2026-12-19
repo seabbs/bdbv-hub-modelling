@@ -122,6 +122,7 @@ SEGMENT_SHELL = """
             {params.options} \
             --checkpoint-above {params.checkpoint} \
             --batch-size {params.batch_size} \
+            --batch-cache {params.batch_cache} \
             --block-limit {params.block_limit} \
             --until @UNTIL@@EXTRA@ 2>&1 | tee -a @TRAINER_LOG@ >>@LOG@
 """
@@ -171,6 +172,7 @@ TRAINER_PARAMS = dict(
     cut_workers=lambda wc, threads: max(1, threads - 1),
     # Cut blocks shared by the runs (finetune.blockstore).
     block_store=BLOCK_STORE,
+    batch_cache=BATCH_CACHE,
     eval_every=ft("eval_every"),
     by_source_every=ft("by_source_every"),
     eval_mode=ft("eval"),
