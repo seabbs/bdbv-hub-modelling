@@ -84,6 +84,20 @@ test = "packages/nowcastfoundation/tests/test_release_names.py::test_a_checkpoin
 test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_settings_besides_the_main_run_are_as_they_were"
 parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["c3486dc75456acb9", "01aefc69dedcaf03"] }
 
+# The fine-tuning settings set the Hugging Face Hub source
+# (`[huggingface]`), which only the forecasts read; every setting the
+# real-data trainer reads is as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_main_run.py::test_the_settings_besides_the_main_run_are_as_they_were"
+parts = { "file:packages/nowcastfoundation/config/finetune.toml" = ["e44bd329e63067fa", "6ee385ec1f35df07"] }
+
+# A Hugging Face Hub source checks the settings hash it pins
+# (`[huggingface] hash`); the GitHub and local sources give the
+# checkpoint they gave: every forecast as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_checkpoint_sources.py::test_the_config_picks_the_source"
+parts = { "nowcastfoundation.forecaster:finetuned_checkpoint" = ["7f1d55f36960c0ce", "8091467102cf43ee"] }
+
 # A forecast sizes its passes and chunks to its share of a card it
 # shares with a trainer (GPU_MEM_MB); without one, to the card as
 # before: every forecast and step as it was. One entry a part, as
