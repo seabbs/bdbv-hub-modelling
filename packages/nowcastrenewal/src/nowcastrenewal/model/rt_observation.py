@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 
 import jax.numpy as jnp
+import numpy as np
 import numpyro
 import numpyro.distributions as dist
 from jax import Array
@@ -13,32 +14,38 @@ from jax.typing import ArrayLike
 from pyrenew.metaclass import RandomVariable
 
 
-def group_rt(rt: ArrayLike, weight: ArrayLike, members: ArrayLike) -> Array:
-    r"""Return the Rt of groups of places, weighted by their infections.
+def group_rt(
+    infections: ArrayLike, pressure: ArrayLike, members: ArrayLike
+) -> np.ndarray:
+    r"""Return the Rt of groups of places: of their summed infections.
 
-    $$R_G = \frac{\sum_{p \in G} w_p R_p}{\sum_{p \in G} w_p}.$$
+    $$R_G = \frac{\sum_{p \in G} I_p}{\sum_{p \in G} \Lambda_p},$$
 
-    A place with no weight adds nothing, whatever its Rt. A group with
-    no weight has no Rt (NaN).
+    with $I_p$ a place's new infections and $\Lambda_p$ its infection
+    pressure, $\sum_{s \ge 1} g_s I_p(t - s)$, each summed over the
+    same days. This is the Rt a renewal fitted to the group's summed
+    infections gives, as BVDOutbreakSize's national Rt is. It equals
+    $\sum_p \Lambda_p R_p / \sum_p \Lambda_p$ with $R_p = I_p /
+    \Lambda_p$. A group with no pressure has no Rt (NaN).
 
     Parameters
     ----------
-    rt
-        Rt of each place, `(..., P)`.
-    weight
-        Infections of each place, `(..., P)`.
+    infections
+        New infections of each place, `(..., P)`.
+    pressure
+        Infection pressure of each place, `(..., P)`.
     members
         Membership of each group, `(G, P)`.
 
     Returns
     -------
-    Array
+    numpy.ndarray
         `(..., G)` group Rt.
     """
-    weight = jnp.asarray(weight)
-    members = jnp.asarray(members, dtype=weight.dtype)
-    num = jnp.where(weight > 0, weight * jnp.asarray(rt), 0.0)
-    return (num @ members.T) / (weight @ members.T)
+    members = np.asarray(members, dtype=float).T
+    num = np.asarray(infections, dtype=float) @ members
+    den = np.asarray(pressure, dtype=float) @ members
+    return np.divide(num, den, out=np.full_like(num, np.nan), where=den > 0)
 
 
 class RtPseudoObservation(RandomVariable):
