@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 from bnc_helpers import RECON, ZEROS, ZEROS_PMF, read, read_vec
+from scipy.optimize import nnls
 
 from nowcastbaselines.baselinenowcast import (
     fill_row,
@@ -199,6 +200,90 @@ def test_the_delay_is_never_negative() -> None:
     g = log_factors(num, den, [1])
     # Age 1 fell from 5 to 4, which is no removal in the delay.
     np.testing.assert_allclose(g[0], [np.log(2), 0, 0])
+
+
+# Haut Uele, release of 15 Nov against 22 Nov (8 days apart), ages 0 to 6
+# at 15 Nov. Ages 1, 2 and 4 show 0 and gain 4, 2 and 9 cases.
+HU_DEN = np.array([3.0, 0, 0, 1, 0, 4, 4])
+HU_NUM = np.array([4.0, 4, 2, 6, 9, 7, 5])
+
+
+def test_a_day_shown_as_0_passes_its_later_cases_to_the_next_age() -> None:
+    from nowcastbaselines.baselinenowcast.delays import delay_equations
+
+    d = 15
+    den = np.zeros((1, 1, d))
+    num = np.zeros((1, 1, d))
+    den[0, 0, :7], num[0, 0, :7] = HU_DEN, HU_NUM
+    rows, later, earlier = delay_equations(num, den, [8])
+    fitted = earlier[0] > 0
+    # Every one of the 37 later cases is in an equation, the 15 the days
+    # shown as 0 gained among them, over the 12 shown at 15 Nov.
+    assert later[0, fitted].sum() == 37
+    assert earlier[0, fitted].sum() == 12
+    # Ages 1 and 2 join age 3 (12 of 1) and age 4 joins age 5 (16 of 4).
+    np.testing.assert_array_equal(later[0, fitted], [4, 12, 16, 5])
+    np.testing.assert_array_equal(earlier[0, fitted], [3, 1, 4, 4])
+    # A band's row is its ages' rows of growth over the 8 days, weighted
+    # by their later cases.
+    span = (np.arange(d)[None, :] >= np.arange(7)[:, None]) & (
+        np.arange(d)[None, :] < np.arange(7)[:, None] + 8
+    )
+    np.testing.assert_allclose(
+        rows[0, fitted][1], (4 * span[1] + 2 * span[2] + 6 * span[3]) / 12
+    )
+    np.testing.assert_allclose(rows[0, fitted][0], span[0])
+
+
+def _old_log_factors(num: np.ndarray, den: np.ndarray, gaps: list[int]):
+    """The fit that leaves out each gap and age with no denominator."""
+    gaps_ = np.asarray(gaps)
+    uniq = np.unique(gaps_)
+    member = (gaps_[:, None] == uniq[None, :]).astype(float)
+    n_sum = np.einsum("lpa,ps->lsa", num, member)
+    d_sum = np.einsum("lpa,ps->lsa", den, member)
+    d = num.shape[2]
+    j = np.arange(d)[None, None, :]
+    lo = np.arange(d)[None, :, None]
+    rows = ((j >= lo) & (j < lo + uniq[:, None, None])).reshape(-1, d)
+    g = np.zeros((num.shape[0], d))
+    for n in range(num.shape[0]):
+        w = d_sum[n].ravel()
+        seen = w > 0
+        y = np.log(np.where(seen, n_sum[n].ravel() / np.where(seen, w, 1), 1))
+        g[n] = nnls(rows * np.sqrt(w)[:, None], y * np.sqrt(w))[0]
+    return g
+
+
+def test_with_no_day_shown_as_0_the_fit_is_the_ratio_fit() -> None:
+    rng = np.random.default_rng(1)
+    den = rng.integers(1, 20, size=(3, 4, 12)).astype(float)
+    num = den + rng.integers(0, 10, size=den.shape)
+    # A day that shows 0 and gains nothing changes nothing.
+    num[0, :, 5] = den[0, :, 5] = 0.0
+    num[1, 2, 7] = den[1, 2, 7] = 0.0
+    gaps = [2, 3, 3, 5]
+    np.testing.assert_allclose(
+        log_factors(num, den, gaps),
+        _old_log_factors(num, den, gaps),
+        atol=1e-12,
+    )
+
+
+def test_a_pair_past_the_window_keeps_only_its_days_with_a_count() -> None:
+    # A gap longer than the window, the fallback pairs, measures each
+    # age's share directly, from one stale pair: its days shown as 0 give
+    # no equation, as before.
+    d = 10
+    den = np.zeros((1, 1, d))
+    num = np.zeros((1, 1, d))
+    den[0, 0, :7], num[0, 0, :7] = HU_DEN, HU_NUM
+    dropped = np.where(den > 0, num, 0.0)
+    np.testing.assert_allclose(
+        log_factors(num, den, [50]),
+        _old_log_factors(dropped, den, [50]),
+        atol=1e-12,
+    )
 
 
 def test_fill_row_matches_r_apply_delay_on_zero_rows() -> None:

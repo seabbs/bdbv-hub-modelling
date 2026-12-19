@@ -536,3 +536,58 @@ def test_every_release_s_fit_compiles_one_shape(snap24, monkeypatch) -> None:
         fit_delay(snap24, r, Settings())
     assert len(seen["rows"]) == 1
     assert len(seen["pairs"]) == 1
+
+
+HAUT_UELE = (
+    Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "haut-uele"
+)
+
+
+def test_haut_uele_s_newest_week_counts_the_days_first_shown_as_0() -> None:
+    # At 22 Nov Haut Uele's week ending 21 Nov first shows 4 cases, and
+    # its days first show few cases: in history a full week first shows
+    # about a fifth of its count. Leaving out the days shown as 0 put the
+    # nowcast at 13.4; their later cases lift it.
+    daily = pd.read_csv(HAUT_UELE / "daily.csv")
+    snap = snapshot_arrays(daily, "2026-11-22", ("CD-HU",))
+    r = len(snap.releases) - 1
+    settings = Settings()
+    fit = fit_delay(snap, r, settings)
+    assert fit is not None
+    row = snap.locations.index("CD-HU")
+    assert fit.source[row] == row
+    age = snap.cut[r] - np.arange(snap.week.size)
+    point = chain.week_nowcast(snap, r, fit.g, age, settings.max_delay)
+    week = snap.cut_week(r)
+    assert weekly_sums(snap, r)[row, week] == 4
+    assert point[row, week] > 15.0
+
+
+# Zones' partial-week nowcasts at 10-09 with the delay that leaves out
+# every day shown as 0: the one pair there is 08-18 to 10-09, past the
+# window.
+OCT_9_ZONES = {
+    "CD-HU-02": 1.9,
+    "CD-IT-07": 0.5,
+    "CD-IT-27": 9.9,
+    "CD-IT-30": 19.1,
+    "CD-IT-35": 19.5,
+    "CD-NK-03": 6.3,
+    "CD-NK-07": 3.6,
+    "CD-NK-25": 5.3,
+}
+
+
+def test_the_fallback_pair_does_not_blow_up_zones_partial_weeks(
+    daily: pd.DataFrame, daily_zones: pd.DataFrame
+) -> None:
+    both = pd.concat([daily, daily_zones])
+    zones = tuple(
+        sorted({z for z in daily_zones["location"] if z.startswith("CD-")})
+    )
+    snap = snapshot_arrays(both, "2026-10-09", zones)
+    origin = build_origin(snap, Settings(), errors=False)
+    week = snap.cut_week(origin.o)
+    for zone, before in OCT_9_ZONES.items():
+        point = origin.point[snap.locations.index(zone), week]
+        assert point == pytest.approx(before, abs=0.06), zone
