@@ -123,7 +123,11 @@ class Pages:
         """Build the page once and swap it in."""
         with LOCK:
             if self.context_of is not None:
-                self.ctx = self.context_of()
+                # The last build's logs and nowcasts are kept, so only new
+                # lines and changed files are read.
+                fresh = self.context_of()
+                fresh.keep_from(self.ctx)
+                self.ctx = fresh
             html, parts = page.render(self.ctx)
             builts = {
                 d["key"]: self.ctx.nowcasts(d["key"]) for d in self.ctx.datasets
@@ -526,12 +530,13 @@ def main() -> None:
             end_with(a.while_pid)
         index = sims_index(config, local)
         while True:
-            if a.run:
-                swap_snapshot(ctx, index, a.snapshot)
-            else:
-                # A new run under ROOT shows in the next snapshot.
+            if not a.run:
+                # A new run under ROOT shows in the next snapshot; the last
+                # one's logs and nowcasts are kept.
                 fresh = context.build(config, local, refs=a.ref, once=True)
-                swap_snapshot(fresh, index, a.snapshot)
+                fresh.keep_from(ctx)
+                ctx = fresh
+            swap_snapshot(ctx, index, a.snapshot)
             if not a.every:
                 return
             time.sleep(a.every)

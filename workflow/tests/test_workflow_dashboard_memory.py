@@ -132,21 +132,27 @@ def test_a_new_log_line_is_read_without_reading_the_log_again(tmp_path):
     pages = dashboard.Pages(ctx, _fresh(ctx))
     pages.refresh()
     run = pages.ctx.runs[0]
-    log = pages.ctx._runlog(run)
-    log._each()[0].offset = 10**9  # read again only from here on
+    log = pages.ctx._runlog(run)._each()[0]
+    read = log.offset
+    path = tmp_path / "run" / "train" / "n250.log"
+    with path.open("a") as f:
+        f.write(LINE.format(m=59, s=999, l=0.1, h=0.4) + "\n")
     pages.refresh()
-    assert pages.ctx._runlog(run)._each()[0].offset == 10**9
+    # The same log, read on from where it was.
+    assert pages.ctx._runlog(run)._each()[0] is log
+    assert log.offset == path.stat().st_size > read
 
 
 def test_memory_stays_bounded_over_repeated_rebuilds(tmp_path):
     ctx = _machine(tmp_path)
     ctx.once = False
     pages = dashboard.Pages(ctx, _fresh(ctx))
-    for _ in range(3):
-        pages.refresh()
-    gc.collect()
     tracemalloc.start()
     try:
+        # Traced from the first build: the page kept is in the baseline.
+        for _ in range(3):
+            pages.refresh()
+        gc.collect()
         start = tracemalloc.get_traced_memory()[0]
         for _ in range(20):
             pages.refresh()

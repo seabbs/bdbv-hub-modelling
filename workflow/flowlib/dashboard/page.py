@@ -100,6 +100,26 @@ class Context:
     """How many shard jobs each kind of score is made in
     (`partial.shard_counts`), for the partial scores' share done."""
 
+    def keep_from(self, old: Context) -> None:
+        """Take over `old`'s logs and nowcasts that still hold here.
+
+        So a rebuild reads only the log lines and forecast files that
+        are new or changed. A run's log is its folder's; a dataset's
+        nowcasts are kept with the same references and exclusions, and
+        rebuilt from their kept files when the runs differ.
+        """
+        folders = {str(r.folder) for r in self.runs if r.folder is not None}
+        self.logs.update({k: v for k, v in old.logs.items() if k in folders})
+        if (
+            list(self.references) != list(old.references)
+            or set(self.excluded) != set(old.excluded)
+        ):
+            return
+        same_runs = list(self.runs) == list(old.runs)
+        for key, store in old.stores.items():
+            kept = store if same_runs else {"files": store.get("files", {})}
+            self.stores.setdefault(key, kept)
+
     def _runlog(self, run: Run) -> logs.RunLog:
         key = str(run.folder)
         if key not in self.logs:
