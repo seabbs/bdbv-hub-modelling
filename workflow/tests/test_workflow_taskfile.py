@@ -232,7 +232,10 @@ def test_every_workflow_task_is_in_the_readme():
     missing = [
         n
         for n in tasks
-        if not re.search(rf"task {re.escape(n)}(?![\w-])", readme)
+        # A run's own task, `workflow:*`, is `task workflow:<run>`.
+        if not re.search(
+            rf"task {re.escape(n.replace('*', '<run>'))}(?![\w-])", readme
+        )
     ]
     assert missing == []
 
@@ -250,9 +253,9 @@ def test_every_workflow_task_is_in_the_readme():
             ["huggingface-upload.yaml"],
         ),
         (
-            ["workflow:publish-hf", "CK=n100", "RUN=nodelays", "UPLOAD=true"],
+            ["workflow:publish-hf", "CK=n100", "RUN=nobiases", "UPLOAD=true"],
             [
-                "runs/nodelays/train/n100/huggingface.json",
+                "runs/nobiases/train/n100/huggingface.json",
                 "--configfile workflow/huggingface-upload.yaml",
             ],
             [],
@@ -271,7 +274,7 @@ def test_every_workflow_task_is_in_the_readme():
 )
 def test_the_manual_release_steps_are_dry_runs_by_default(task, has, lacks):
     # Publishing to the Hugging Face Hub and the fine-tuned
-    # Chronos-2 hub track are run by hand: the Hub upload only
+    # Chronos-3 hub track are run by hand: the Hub upload only
     # with UPLOAD=true, and the track always a dry run.
     out = subprocess.run(
         ["task", "--dry", *task],
@@ -441,3 +444,90 @@ def test_the_hub_reports_build_on_demand_or_watched(task, has, lacks):
     text = out.stdout + out.stderr
     assert [h for h in has if h not in text] == []
     assert [x for x in lacks if x in text] == []
+
+
+def test_cache_folders_in_a_shared_temp_folder_are_each_users_own():
+    # On a shared login node /tmp/uvcache belongs to whoever made it first.
+    files = [
+        ROOT / "Taskfile.yml",
+        ROOT / "packages/bdbvhub/Taskfile.yml",
+        ROOT / "packages/bdbvsubmission/run_dry.sh",
+    ]
+    lines = [
+        line
+        for f in files
+        for line in f.read_text().splitlines()
+        if "/tmp" in line
+        and "cache" in line.lower()
+        and not line.lstrip().startswith("#")
+    ]
+    assert lines
+    for line in lines:
+        assert 'env "USER"' in line or "${USER" in line, line
+
+
+LAPTOP = ("train", "status", "logs", "stop", "results", "dashboard")
+"""The tasks that start and watch a run, on the HPC unless LOCAL=1."""
+
+
+@pytest.mark.parametrize("name", LAPTOP)
+def test_each_run_task_goes_to_the_hpc_unless_local(name):
+    def dry(*extra):
+        out = subprocess.run(
+            ["task", "--dry", f"workflow:{name}", *extra],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 0, out.stderr
+        return out.stdout + out.stderr
+
+    assert f"hpc.py {name}" in dry()
+    assert "--local" not in dry()
+    assert "--local" in dry("LOCAL=1")
+
+
+def test_the_run_tasks_have_one_name_each():
+    tasks = _tasks()
+    old = ("hpc-submit", "hpc-status", "hpc-stop", "hpc-results")
+    assert [n for n in old if f"workflow:{n}" in tasks] == []
+    assert "workflow:dashboard-remote" not in tasks
+
+
+def _config_runs():
+    import yaml
+
+    return list(
+        yaml.safe_load((ROOT / "workflow/config.yaml").read_text())["runs"]
+    )
+
+
+@pytest.mark.parametrize("run", _config_runs())
+def test_each_run_starts_by_its_own_name(run):
+    # `task workflow:<run>` starts that run, on the HPC unless LOCAL=1,
+    # through `hpc.py train`, with the same options as `train`.
+    def dry(*extra):
+        out = subprocess.run(
+            ["task", "--dry", f"workflow:{run}", *extra],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        assert out.returncode == 0, out.stderr
+        return " ".join((out.stdout + out.stderr).split("\n"))
+
+    assert f'hpc.py train --run "{run}"' in dry()
+    assert "--local" not in dry()
+    assert f'hpc.py train --local --run "{run}"' in dry("LOCAL=1")
+    assert '--parallel-runs "2"' in dry("PARALLEL_RUNS=2")
+
+
+def test_the_real_data_run_alone_waits_on_no_run_before_it():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:finetune-realdata"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert 'RUNS="realdata" ' in out.stdout + out.stderr

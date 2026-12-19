@@ -44,6 +44,9 @@ class Run:
     colour: str = ""
     folder: Path | None = None
     live: bool = False
+    hashes: tuple[str, ...] = ()
+    """Checkpoints the run claims beside its folder's saved ones, as a
+    report of scored checkpoint folders names them."""
 
 
 @dataclass(frozen=True)
@@ -237,7 +240,9 @@ class Classifier:
         self.runs = list(runs)
         self.references = list(references)
         self.excluded = set(excluded)
-        self._saved = {r.key: folder_hashes(r.folder) for r in self.runs}
+        self._saved = {
+            r.key: folder_hashes(r.folder) | set(r.hashes) for r in self.runs
+        }
 
     def run_of(self, name: str) -> str | None:
         """Return the run of a checkpoint name, or None if none claims it."""

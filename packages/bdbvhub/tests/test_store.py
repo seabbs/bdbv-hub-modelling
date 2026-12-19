@@ -295,7 +295,7 @@ def test_the_zone_module_keys_the_zone_fits(tmp_path: Path) -> None:
     edit("packages/nowcastbaselines/src/nowcastbaselines/zones.py")
     zoned = digests()
     assert all(zoned[m] != before[m] for m in models)
-    # Chronos-2 takes its zones straight from its block, so the zone
+    # Chronos-3 takes its zones straight from its block, so the zone
     # module is not its fit code.
     assert store.code_digest("foundation_zeroshot", root) == own
     before = zoned
@@ -1025,7 +1025,7 @@ def test_zone_data_keys_only_the_models_that_read_it(
     assert zoned[latest].zone_codes == ("CD-IT-01", "CD-NK-01")
     sampler = store.samplers()
     # Every stored model reads them: the province models split their
-    # zones in their forecast, and Chronos-2 forecasts them.
+    # zones in their forecast, and Chronos-3 forecasts them.
     reads = ["renewal", "foundation_zeroshot_complete"]
     assert store.current_keys(zoned, reads, sampler, "c") != (
         store.current_keys(tasks, reads, sampler, "c")
@@ -1040,7 +1040,7 @@ def _block_size(groups, horizon, n, _seed):
     ]
 
 
-@pytest.mark.usefixtures("in_root")
+@pytest.mark.usefixtures("in_root", "zero_head")
 def test_a_live_run_forecasts_the_provinces_as_the_stored_fit(
     target: pd.DataFrame,
     delays: pd.DataFrame,
@@ -1069,9 +1069,11 @@ def test_a_live_run_forecasts_the_provinces_as_the_stored_fit(
     )
 
     def provinces(task: ForecastTask) -> pd.Series:
-        out = model.forecast(task)
+        # The daily draws, where the block size shows: the weeks past the
+        # context are the aggregation head's.
+        _, out = model.forecast_both(task)
         out = out.loc[out["location"].isin(task.locations)]
-        return out.set_index(["location", "target_end_date", "sample"])["value"]
+        return out.set_index(["location", "date", "sample"])["value"]
 
     want = provinces(stored)
     for task in live:
@@ -1347,7 +1349,7 @@ def test_a_stored_own_national_model_keeps_its_national_rows(
     from bdbvhub.store import archive as store_archive
     from bdbvhub.submission.hub import to_hub_table
 
-    # As a Chronos-2 model, which forecasts the country in its joint
+    # As a Chronos-3 model, which forecasts the country in its joint
     # block and submits those national draws (`own_national`).
     monkeypatch.setattr(
         store_archive,

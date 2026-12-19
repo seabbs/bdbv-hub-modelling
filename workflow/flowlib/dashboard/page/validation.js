@@ -1,4 +1,4 @@
-// Validation forecasts: a run's checkpoints' (and base Chronos-2's)
+// Validation forecasts: a run's checkpoints' (and base Chronos-3's)
 // forecasts of a sample of its validation blocks against the truth, one
 // block and row at a time, as the German nowcasts are shown. The index
 // and each block come from the server (validation/<run>/index.json and
@@ -10,15 +10,11 @@ function pieces(xs,vs){var lines=[],dots=[],run=[];
  function end(){if(run.length>1)lines.push(run);else if(run.length)dots.push(run[0]);run=[]}
  vs.forEach(function(v,i){if(v==null)end();else run.push([xs[i],v])});end();
  return {lines:lines,dots:dots}}
-// drawnSteps: the forecast steps a row's quantiles are drawn on: every
-// step, or for a row of period totals (ends) only those with a target.
-function drawnSteps(truth,ends){var out=[];
- truth.forEach(function(v,i){if(!ends||v!=null)out.push(i)});return out}
 // ticks: round values from lo to hi, about n of them.
 function ticks(lo,hi,n){var st=(hi-lo)/n||1,m=Math.pow(10,Math.floor(Math.log10(st))),
  k=[1,2,2.5,5,10].find(function(x){return x*m>=st})*m,o=[];
  for(var v=Math.ceil(lo/k)*k;v<=hi+1e-9;v+=k)o.push(+v.toFixed(6));return o}
-return {pieces:pieces,drawnSteps:drawnSteps,ticks:ticks}})();
+return {pieces:pieces,ticks:ticks}})();
 if(typeof module!=="undefined")module.exports=VAL;
 if(typeof document!=="undefined")(function(){
 var D=JSON.parse(document.getElementById("vdata").textContent),$=function(i){return document.getElementById(i)};
@@ -37,9 +33,7 @@ function controls(){var runs=D.runs,b=S.idx.blocks;
 function draw(){var el=$("valplot");if(!S.data){el.innerHTML='<p class=mut>'+(S.idx&&!S.idx.blocks.length?"No validation forecasts for this run yet: they are written after each checkpoint.":"Loading…")+'</p>';return}
  var r=S.data.rows[S.row]||S.data.rows[0],hist=r.history,truth=r.truth,nh=hist.length,h=truth.length;
  var W=Math.max(320,el.clientWidth-8),H=300,L=48,R=10,T=8,B=30,keys=S.idx.models.filter(function(m){return S.on[m.key]&&S.data.q[m.key]}).map(function(m){return m.key});
- // A row of period totals has a target on period-end days only, so its
- // quantiles are drawn on those steps alone.
- var steps=VAL.drawnSteps(truth,r.period_ends);
+ var steps=truth.map(function(_,i){return i});
  var ys=[];hist.concat(truth).forEach(function(v){if(v!=null)ys.push(v)});
  keys.forEach(function(k){var q=S.data.q[k][S.row];[0,3,6].forEach(function(j){steps.forEach(function(i){if(q[j][i]!=null)ys.push(q[j][i])})})});
  if(!ys.length){el.innerHTML='<p class=mut>No values.</p>';return}

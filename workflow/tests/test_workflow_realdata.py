@@ -26,7 +26,17 @@ def test_the_real_data_run_is_the_recipe_on_real_data():
     assert real.ft["layout"] == "ragged"
     # Checkpoints at thousandths of the whole training: 1/8 to all.
     assert real.ft["prefixes"][-1] == 1000
-    assert "realdata" not in runs.trained(cfg, found)
+    # It trains last, after the other fine-tunes.
+    assert runs.trained(cfg, found)[-1] == "realdata"
+
+
+def _alone(tmp_path):
+    """Dry-run `finetune_realdata` alone, as its task does (RUNS=realdata):
+    it waits on no run before it in `train_runs`."""
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nRUNS=realdata\n"
+    )
+    return dry_run(tmp_path, "finetune_realdata", quiet=False)
 
 
 def test_the_real_data_run_trains_on_real_data_alone():
@@ -122,7 +132,7 @@ def test_one_target_cuts_trains_scores_and_publishes(tmp_path):
 
 
 def test_the_trainer_resumes_each_checkpoint_from_the_one_before(tmp_path):
-    out = dry_run(tmp_path, "finetune_realdata", quiet=False)
+    out = _alone(tmp_path)
     assert out.returncode == 0, out.stderr + out.stdout
     shells = [j["shell"] for j in _jobs_of(out, "train_real")]
     assert all("finetune-real" in s for s in shells)
@@ -170,7 +180,7 @@ def test_the_real_steps_are_the_final_checkpoint_s_when_present(tmp_path):
 def test_the_real_run_trains_after_the_fine_tuned_run(tmp_path):
     # Every real checkpoint takes the fine-tuned run's final checkpoint
     # as an input, so it trains after it, to its steps.
-    out = dry_run(tmp_path, "finetune_realdata", quiet=False)
+    out = _alone(tmp_path)
     assert out.returncode == 0, out.stderr + out.stdout
     _, found = _found()
     final = _final_settings(found["finetuned"]).replace("/data", "")

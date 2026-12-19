@@ -66,7 +66,7 @@ def render(target: str, cfg: Mapping[str, str], *, pages: bool = False) -> int:
     (`--rerun-triggers mtime` reuses the backtest forecasts CI has
     already made) and renders main.qmd and si.qmd, which are copied into
     docs/paper/ for the site. The chronos group is installed too, as the
-    German rule runs the Chronos-2 models. Needs uv, git and Quarto, and a
+    German rule runs the Chronos-3 models. Needs uv, git and Quarto, and a
     GitHub token (GITHUB_TOKEN, GH_TOKEN or a gh login). With `pages`
     the workflow also reads PAGES_CONFIG, and the host's published outputs
     are fetched first and read through STORED_CONFIG.

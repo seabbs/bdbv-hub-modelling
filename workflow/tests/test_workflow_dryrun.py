@@ -243,10 +243,38 @@ def test_finetune_trains_one_segment_per_prefix(tmp_path):
     jobs = dry(tmp_path, "finetune", config=FT)
     assert jobs["train_segment"] == 2
     # 500 outbreaks are 25 batches of 20, one spare, and the validation
-    # round's 40 batches.
-    assert jobs["fetch_batch"] == 66
-    # On one machine the batches are simulated here.
+    # round's 40 batches, simulated here.
     assert jobs["simulate_batch"] == 66
+
+
+def test_a_run_on_local_rounds_takes_no_job_a_batch(tmp_path):
+    # Each job takes a slot of the cluster profile's rate limit. A run
+    # on this machine's rounds trains on the rounds' files: a batch in is
+    # linked as the run plans, one to come by its own job as it lands.
+    # Only the scored validation batches are fetched, for the scoring.
+    landed = tmp_path / "rounds" / "r2" / "sims"
+    landed.mkdir(parents=True)
+    for name in ("counts-30200.csv.gz", "settings-30200.csv"):
+        (landed / name).write_text("x")
+    jobs = dry(tmp_path, "finetune", config=FT)
+    assert jobs["fetch_batch"] == 4
+    sims = tmp_path / "runs" / "finetuned" / "sims"
+    assert sorted(p.name for p in sims.iterdir()) == [
+        "counts-30200.csv.gz",
+        "settings-30200.csv",
+    ]
+    link = sims / "counts-30200.csv.gz"
+    assert not link.readlink().is_absolute()
+    assert link.resolve() == (landed / "counts-30200.csv.gz").resolve()
+    out = dry_run(tmp_path, "finetune", config=FT, quiet=False)
+    assert out.returncode == 0, out.stderr + out.stdout
+    (job,) = [
+        j
+        for j in _jobs_of(out, "simulate_batch")
+        if "counts-30201.csv.gz" in j["shell"]
+    ]
+    assert f"for to in {sims}; do" in job["shell"]
+    assert "ln -sfr" in job["shell"]
 
 
 def test_finetune_asks_for_its_scores(tmp_path):
@@ -344,15 +372,15 @@ def _job_priorities(stdout):
     return found
 
 
-def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
+def test_jobs_rank_trainer_evaluation_scoring_references_then_batches(
     tmp_path,
 ):
     # Freed cores must not go to batches for later segments while the
     # German reference, checkpoint scoring or the trainer's batch copies
     # wait, or the GPU idles. One order (flowlib.compute):
     # the trainer, the quick hand-offs (its batches' copies, a
-    # checkpoint's release for its BDBV check), the references, each
-    # checkpoint's scoring (newest first), then simulation batches. The
+    # checkpoint's release for its BDBV check), each checkpoint's scoring
+    # (newest first), the references, then simulation batches. The
     # validation-loss evaluation goes right after the hand-offs and the batches
     # the next segment reads, so the dashboard's validation loss never
     # waits hours behind the CPU jobs.
@@ -411,8 +439,8 @@ def test_jobs_rank_trainer_evaluation_references_scoring_then_batches(
     # Every batch a segment still to train reads goes before the side jobs.
     assert min(tiers["batch"]) > max(tiers["evaluate"])
     assert min(tiers["fetch"]) > max(tiers["batch"])
-    assert min(tiers["evaluate"]) > max(tiers["reference"])
-    assert min(tiers["reference"]) > max(tiers["checkpoint"])
+    assert min(tiers["evaluate"]) > max(tiers["checkpoint"])
+    assert min(tiers["checkpoint"]) > max(tiers["reference"])
     assert newest[500] > newest[250]
 
 
@@ -701,7 +729,7 @@ def test_a_publishing_run_checks_each_saved_checkpoint_once_released(
 
 
 def test_a_checkpoint_is_scored_only_after_step_0(tmp_path):
-    # Step 0 (base Chronos-2's loss, the sidecar's held_out_loss_start) is
+    # Step 0 (base Chronos-3's loss, the sidecar's held_out_loss_start) is
     # scored on its own, so a checkpoint's evaluation waits for no
     # segment's other steps.
     for n in (250, 500):
@@ -944,10 +972,21 @@ def test_score_computes_nothing_on_bdbv(tmp_path):
     )
 
 
+def _reference_units():
+    """The committed config's German reference units: one at base and one
+    at each other size a trained run fine-tunes (`scoring.sized`)."""
+    config = yaml.safe_load(CONFIG.read_text())
+    sizes = {"base"} | {
+        (config["runs"][r] or {}).get("size", config["finetune"]["size"])
+        for r in config["train_runs"]
+    }
+    return len(config["score"]["reference"]) * len(sizes)
+
+
 def test_score_runs_each_unit_for_a_checkpoint_and_the_reference(tmp_path):
     config = {"score": {"labels": ["slots-aaa", "bbb"]}}
     jobs = dry(tmp_path, "score", config=config)
-    assert jobs["score_germany"] == 3
+    assert jobs["score_germany"] == 2 + _reference_units()
     assert jobs["score_release"] == 2
     assert jobs["score_table"] == 1
     assert "land" not in jobs
@@ -994,7 +1033,7 @@ def test_skipped_checkpoints_are_not_scored(tmp_path):
     )
     jobs = dry(tmp_path, "score", config=config)
     assert jobs["score_release"] == 1
-    assert jobs["score_germany"] == 2
+    assert jobs["score_germany"] == 1 + _reference_units()
 
 
 def test_a_checkpoint_released_after_the_tables_is_scored(tmp_path):
@@ -1020,7 +1059,8 @@ def test_a_checkpoint_released_after_the_tables_is_scored(tmp_path):
     for name in ("checkpoint-scores.csv", "checkpoints.csv"):
         (cache / "tables" / name).write_text("x\n")
     jobs = dry(tmp_path, "score")
-    assert jobs["score_germany"] == 1
+    # Label bbb, and the references but base's, which is done.
+    assert jobs["score_germany"] == 1 + _reference_units() - 1
     assert jobs["score_release"] == 1
 
 
@@ -1049,7 +1089,8 @@ def test_finished_units_are_kept(tmp_path):
     (tmp_path / "scores" / "germany-days" / "reference.done").write_text("")
     config = {"score": {"labels": ["aaa"]}}
     jobs = dry(tmp_path, "score", config=config)
-    assert jobs["score_germany"] == 1
+    # Label aaa, and the references but base's, which is done.
+    assert jobs["score_germany"] == 1 + _reference_units() - 1
 
 
 def _local(tmp_path, *lines):
@@ -1323,7 +1364,7 @@ def test_score_units_run_torch_beside_the_trainer_on_the_cpu(tmp_path):
     config = {"score": {"labels": ["aaa", "bbb"]}}
     blocks = score_jobs(tmp_path, config)
     units = [b for b in blocks if re.match(r"rule score_germany_shard:", b)]
-    assert len(units) == 3 * config_germany_shards()
+    assert len(units) == (2 + _reference_units()) * config_germany_shards()
     for block in units:
         assert "DEVICE=cpu" in block
         assert "CUDA_VISIBLE_DEVICES" not in block
@@ -1380,8 +1421,9 @@ def test_score_workers_are_a_machine_setting(tmp_path):
         assert mem >= 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
 
 
-def test_the_reference_then_newer_checkpoints_are_scored_first(tmp_path):
-    # The reference every checkpoint is compared with comes first.
+def test_newer_checkpoints_then_the_reference_are_scored_first(tmp_path):
+    # The reference every checkpoint is compared with never goes ahead of
+    # a checkpoint's scoring.
     config = {"score": {"labels": ["aaa", "bbb"]}}
     blocks = score_jobs(tmp_path, config)
     got = {}
@@ -1390,7 +1432,7 @@ def test_the_reference_then_newer_checkpoints_are_scored_first(tmp_path):
         if rule:
             label = re.search(r"wildcards: label=(\S+)", block)[1]
             got[label] = float(re.search(r"priority: ([\d.]+)", block)[1])
-    assert got["reference"] > got["bbb"] > got["aaa"]
+    assert got["bbb"] > got["aaa"] > got["reference"]
 
 
 def test_one_unit_runs_before_the_release_list_exists(tmp_path):
@@ -1597,7 +1639,7 @@ def test_the_comparisons_ask_only_for_the_paper_s_runs(tmp_path, table, report):
     # the workflow config names.
     # The overlay merges into the paper config's comparisons, so each names
     # the same run here.
-    names = ("nobiases", "withinplace", "parentchild", "nodelays")
+    names = ("nobiases", "tiny", "mini", "realdata")
     pairs = dict.fromkeys(names, "nobiases")
     config = {**FT, "live_run": "finetuned", "comparisons": pairs}
     out = dry_run(
@@ -1606,7 +1648,7 @@ def test_the_comparisons_ask_only_for_the_paper_s_runs(tmp_path, table, report):
     assert out.returncode == 0, out.stderr + out.stdout
     for run in ("finetuned", "nobiases"):
         assert f"{tmp_path}/runs/{run}/reports/{report}" in out.stdout
-    for run in ("nodelays", "withinplace", "parentchild"):
+    for run in ("tiny", "mini", "realdata"):
         assert f"{tmp_path}/runs/{run}/reports/{report}" not in out.stdout
 
 
@@ -1652,7 +1694,7 @@ def test_rt_check_is_one_job_per_model_and_origin(tmp_path):
 
 
 def test_each_checkpoint_gets_its_7_day_check(tmp_path):
-    # The rolling-sum check is a workflow rule per checkpoint,
+    # The 7-day check is a workflow rule per checkpoint,
     # on the validation blocks, whichever way the run evaluates.
     where = tmp_path / "runs" / "finetuned" / "train" / "n250"
     (where / "finetuned-ckpt").mkdir(parents=True)
@@ -1810,7 +1852,7 @@ def test_zero_shot_is_run_once_for_every_run_on_the_same_simulations(
     tmp_path,
 ):
     # Runs scored on the same validation simulations share one zero-shot
-    # Chronos-2 run, outside any run's folder; VALIDATION_SHARDS sets its
+    # Chronos-3 run, outside any run's folder; VALIDATION_SHARDS sets its
     # shards.
     (tmp_path / "local.env").write_text(
         f"ROOT={tmp_path}\nHOST_NAME=test-host\nVALIDATION_SHARDS=2\n"
@@ -1920,3 +1962,56 @@ def test_a_finished_zero_shot_is_not_run_again(tmp_path):
     assert _jobs_of(out, "validation_synthetic_base_shard") == []
     assert _jobs_of(out, "validation_synthetic_base") == []
     assert len(_jobs_of(out, "validation_synthetic_reference_shard")) == 3
+
+
+def _two_runs(tmp_path, parallel, quiet=True):
+    """Return a dry run of two runs' first segments on two GPUs.
+
+    At most `parallel` runs train at once (`PARALLEL_RUNS`).
+    """
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nGPUS=0,1\n"
+        f"PARALLEL_RUNS={parallel}\n"
+    )
+    config = {**FT, "runs": {"a": {}, "b": {}}, "train_runs": ["a", "b"]}
+    targets = [
+        f"{tmp_path}/runs/{run}/train/n250/settings.json" for run in "ab"
+    ]
+    out = dry_run(tmp_path, *targets, config=config, quiet=quiet)
+    assert out.returncode == 0, out.stderr + out.stdout
+    return out.stdout
+
+
+def _trainers(stdout):
+    jobs = dict(re.findall(r"^(\w+)\s+(\d+)$", stdout, re.M))
+    return int(jobs["train_segment"])
+
+
+def test_two_runs_train_at_once_on_two_gpus(tmp_path):
+    # Each run's first segment alone.
+    assert _trainers(_two_runs(tmp_path, "")) == 2
+    assert _trainers(_two_runs(tmp_path / "two", "2")) == 2
+
+
+def test_parallel_runs_one_trains_the_second_run_after_the_first(tmp_path):
+    # Run b's first segment waits on run a's last.
+    assert _trainers(_two_runs(tmp_path, "1")) == 3
+
+
+def _first_segments(tmp_path, parallel):
+    """Return each run's first segment's trainer command."""
+    stdout = _two_runs(tmp_path, parallel, quiet=False)
+    return sorted(
+        line.strip().replace(str(tmp_path), "ROOT")
+        for line in stdout.splitlines()
+        if "finetune-stream" in line and "--until 250 " in line
+    )
+
+
+def test_parallel_runs_leaves_the_trainers_commands_as_they_are(tmp_path):
+    # The settings each checkpoint's hash is made from reach the trainer
+    # on its command line: how many runs train at once leaves them be.
+    one = _first_segments(tmp_path / "one", "1")
+    assert len(one) == 2
+    assert one == _first_segments(tmp_path / "two", "2")

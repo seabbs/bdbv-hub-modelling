@@ -25,7 +25,7 @@ It sits at the top of the package stack and imports every other `nowcast*` packa
 - [`store`](src/bdbvhub/store/): the fit store, its archive and the backtest digest.
 - [`pairing`](src/bdbvhub/pairing.py): the walk models' pairing sensitivity on the BDBV backtest.
 - [`compare`](src/bdbvhub/compare.py): comparison with the hub's forecasts. Health-zone forecasts are in [`nowcastbdbv.zones`](../nowcastbdbv/src/nowcastbdbv/zones.py).
-- [`ftcheck`](src/bdbvhub/ftcheck.py): the Chronos-2 models, zero-shot and fine-tuned, on every hub release, scored.
+- [`ftcheck`](src/bdbvhub/ftcheck.py): the Chronos-3 models, zero-shot and fine-tuned, on every hub release, scored.
 - [`submission`](src/bdbvhub/submission/): the hub file writer and checks, model metadata, the rounds and the CI fit configurations.
 - [`reporting`](src/bdbvhub/reporting/): the docs pages, tables and figures of the hub data.
 - [`cli`](src/bdbvhub/cli.py): the command.

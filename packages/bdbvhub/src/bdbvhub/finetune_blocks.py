@@ -5,7 +5,7 @@ on (`realdata_cut`, the table `[realdata_bdbv]` of
 packages/nowcastfoundation/config/finetune.toml) is one slice: its task,
 built as the Ebola forecasts build it (`backtest.vintage_task`, with the
 health zones), laid out as the fine-tuned model forecasts it
-(`finetune.realtasks`): the daily releases with each place's 7-day rows,
+(`finetune.realtasks`): the daily releases with each place's lag series,
 the joint block of the country, its provinces and the active zones, and a
 block per province of the province and its zones, each cut into views
 over the block limit. The truth is each step's count in the first of

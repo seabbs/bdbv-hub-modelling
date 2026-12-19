@@ -47,7 +47,7 @@ VALIDATION_FILE = "validation-forecasts.json.gz"
 (rule validation_forecasts), beside its settings."""
 
 VALIDATION_BASE = "validation-forecasts-base.json.gz"
-"""Base Chronos-2's forecasts of the same blocks, in the run's train
+"""Base Chronos-3's forecasts of the same blocks, in the run's train
 folder (rule validation_forecasts_base)."""
 
 

@@ -27,8 +27,9 @@ __all__ = [
     "drop_real_data",
 ]
 
-ABLATIONS: Final = ("nobiases", "withinplace", "parentchild", "nodelays")
-"""The ablation runs, by their name in the paper config's `comparisons`."""
+ABLATIONS: Final = ("nobiases",)
+"""The ablation runs, by their name in the paper config's `comparisons`:
+upstream grouping of the block, with no attention biases."""
 
 REAL_DATA: Final = "_real"
 """Suffix of the models fine-tuned on real data alone (the German

@@ -3,7 +3,7 @@
 # in config/local.env to the copy. The plugin
 # (snakemake-executor-plugin-slurm, `--slurm-partition-config`) sends
 # each job to the partition that fits it best: a job taking `gpu` (the
-# trainer, and each scoring shard with SLURM_SCORING=gpu) only to one
+# trainer, and the scoring with SLURM_SCORING=gpu or gpu-shards) only to one
 # with max_gpu; a CPU job prefers one without, so the GPU nodes' cores
 # stay the GPU jobs'. With two or more GPU partitions here, a GPU job is
 # submitted to all of them at once (`-p gpu,neilGPU`), and starts on

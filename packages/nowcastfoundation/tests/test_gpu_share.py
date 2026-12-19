@@ -79,15 +79,14 @@ def test_a_forecast_with_a_share_is_held_to_it(
 @pytest.mark.skipif(
     importlib.util.find_spec("torch") is None, reason="needs torch"
 )
-def test_the_pass_budget_and_chunks_read_the_shared_room(
+def test_the_mask_guard_reads_the_shared_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The forecast passes (`pass_budget`) and the group attention's
-    # chunks size themselves from `memory.cuda_room`.
+    # The forecast passes' mask guard (`check_mask`) sizes itself from
+    # `memory.cuda_room`.
     import torch
 
-    from nowcastfoundation import group_attention
-    from nowcastfoundation.backends import chronos2
+    from nowcastfoundation.backends import runtime
 
     seen = []
 
@@ -97,8 +96,5 @@ def test_the_pass_budget_and_chunks_read_the_shared_room(
 
     monkeypatch.setattr(memory, "cuda_room", room)
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    assert chronos2.device_memory() == (2 * GIB, 4 * GIB)
-    settings = group_attention.Settings()
-    group_attention.chunk_elements("cuda", settings)
-    group_attention.series_chunk("cuda", settings, 10, 27)
-    assert len(seen) == 3
+    assert runtime.device_memory() == (2 * GIB, 4 * GIB)
+    assert len(seen) == 1

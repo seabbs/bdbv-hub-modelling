@@ -10,7 +10,7 @@ Each is opted in on its own in `packages/bdbvhub/config/hub.toml`.
 | --- | --- | --- | --- |
 | `seabbs-rwnowcast` | random walk on a nowcast (`randomwalknowcast`) | nothing (round skipped) | nothing more |
 | `seabbs-randomwalk` | the random walk (`randomwalk`) | nothing | nothing more |
-| `seabbs-foundation` | fine-tuned Chronos-2, the model its table in `packages/bdbvhub/config/hub.toml` names (`foundation`) | nothing (round skipped) | nothing more |
+| `seabbs-foundation` | fine-tuned Chronos-3, the model its table in `packages/bdbvhub/config/hub.toml` names (`foundation`) | nothing (round skipped) | nothing more |
 | `seabbs-renewal` | the renewal chain | the next model in the chain in `packages/bdbvsubmission/policy.toml` | `[submission] model` in `packages/bdbvhub/config/hub.toml` |
 
 `DRY_RUN` is the global switch.

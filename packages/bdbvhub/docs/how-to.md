@@ -4,7 +4,7 @@ The examples continue from [Getting started](index.md).
 
 ## Find the registered models
 
-Importing `bdbvhub.models` registers every built-in model: the random walks, the Chronos-2 models and the renewal variants.
+Importing `bdbvhub.models` registers every built-in model: the random walks, the Chronos-3 models and the renewal variants.
 `get_model` builds one by name.
 
 ```python

@@ -219,7 +219,7 @@ def validation_loss(
 
     None once the checkpoint has its joined sidecar, or with no shard
     yet. The loss and its parts are over the blocks the finished shards
-    scored; `start` is step 0's (base Chronos-2's) over the same blocks,
+    scored; `start` is step 0's (base Chronos-3's) over the same blocks,
     from its own shards, where they have every one of them, else None.
     A pass's blocks are dealt to its shards by cost, so the blocks done
     are not a random part: a partial loss is shown against `start`.

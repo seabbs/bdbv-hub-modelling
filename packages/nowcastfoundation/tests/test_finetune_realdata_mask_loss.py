@@ -1,30 +1,28 @@
-"""Masked real-data targets leave Chronos-2's loss their cells' terms short.
+"""Masked real-data targets leave the model's loss their cells' terms short.
 
 The real-data trainer masks training targets on the validation targets'
-days (`realtasks.mask_targets`) as missing, not zero. Chronos-2's loss
+days (`realtasks.mask_targets`) as missing, not zero. The model's loss
 drops a missing target's terms and keeps its denominator, every step and
 row of the batch, as it does for the truth's masked days and the
 simulated blocks' missing targets.
 """
 
-import inspect
-
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 
 from chronos_toy import N_PLACES, T, batch_of, tiny_model, toy_block  # noqa: E402
 
+from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 
 def _loss(block: dict) -> float:
-    from chronos.chronos2.model import Chronos2Model
 
     model = tiny_model()
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     with torch.no_grad():
         return float(fs.forward(model, batch_of(block), accepted).loss)
 

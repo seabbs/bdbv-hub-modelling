@@ -70,11 +70,11 @@ def test_batches_use_every_block_once_and_pack_by_size():
     used = sorted(i for batch in plan for i in batch)
     assert used == list(range(len(sizes)))
     for batch in plan:
-        # One size class per batch, and only a block of 256 series or more
-        # makes a batch past twice the batch size.
+        # One size class per batch. Blocks share a step only while together
+        # they hold at most the batch size, so a block of 256 series or
+        # more is a step on its own.
         assert len({size_class(int(sizes[i])) for i in batch}) == 1
-        total = sizes[batch].sum()
-        assert total < 2 * 256 or len(batch) == 1
+        assert sizes[batch].sum() <= 256 or len(batch) == 1
 
 
 def test_a_mixed_batch_is_moved_aside_to_run_again(tmp_path):
@@ -128,11 +128,15 @@ def test_the_trainer_has_no_way_to_skip_a_block():
     assert not hasattr(finetune_stream, "skipped_lines")
 
 
-def test_no_batch_holds_more_series_than_the_budget_allows():
+def test_only_blocks_well_under_the_batch_share_a_step():
     rng = np.random.default_rng(3)
-    sizes = rng.integers(100, 200, 50)
-    for batch in plan_batches(sizes, 256, rng, most=300):
-        assert sizes[batch].sum() <= 300 or len(batch) == 1
+    sizes = rng.integers(130, 250, 50)
+    # No two of these fit in 256 series, so each is a step on its own.
+    assert all(len(b) == 1 for b in plan_batches(sizes, 256, rng))
+    small = rng.integers(20, 60, 50)
+    plan = plan_batches(small, 256, rng)
+    assert max(len(b) for b in plan) > 1
+    assert all(small[b].sum() <= 256 for b in plan)
 
 
 def test_flat_places_can_nest_in_regions_with_levels_recorded():
@@ -798,12 +802,12 @@ def test_batches_share_one_prediction_length():
     rng = np.random.default_rng(1)
     lengths = np.array([16] * 30 + [64] * 30 + [80] * 10)
     sizes = rng.integers(5, 300, len(lengths))
-    plan = plan_by_length(lengths, sizes, 256, rng, 2000)
+    plan = plan_by_length(lengths, sizes, 256, rng)
     used = sorted(i for length, batch in plan for i in batch)
     assert used == list(range(len(lengths)))
     for length, batch in plan:
         assert set(lengths[batch]) == {length}
-        assert sizes[batch].sum() <= 2000 or len(batch) == 1
+        assert sizes[batch].sum() <= 256 or len(batch) == 1
 
 
 def test_a_seed_list_gives_the_training_seeds_in_its_order(tmp_path):
@@ -1012,51 +1016,6 @@ def test_the_code_commit_the_workflow_passes_is_the_checkouts_head(
 
 
 @pytest.mark.slow
-def test_mixed_blocks_keep_each_target_rows_place_and_level(monkeypatch):
-    import pandas as pd
-
-    from nowcastfoundation.finetune import chronos as ft
-
-    rows = [
-        (place, onset, onset + pd.Timedelta(days=d), n)
-        for onset in pd.date_range("2026-01-03", periods=140)
-        for place, n in (("P01", 5), ("P02", 3))
-        for d in (0, 2, 6)
-    ]
-    counts = pd.DataFrame(
-        rows, columns=["location", "reference_date", "report_date", "count"]
-    )
-    counts["reference_date"] = counts["reference_date"].dt.date.astype(str)
-    counts["report_date"] = counts["report_date"].dt.date.astype(str)
-    monkeypatch.setattr(ft, "SOURCES", ("daily+weekly",))
-    monkeypatch.setattr(ft, "UNIVARIATE_SHARE", 0.0)
-    seen = 0
-    for seed in range(5):
-        rng = np.random.default_rng(seed)
-        for b in ft.outbreak_blocks(counts, ["P01", "P02"], rng, 3):
-            n = len(b["places"])
-            assert list(b["target_places"]) == [*range(n), *range(n)]
-            assert len(b["levels"]) == b["n_targets"] == 2 * n
-            seen += 1
-    assert seen
-
-
-def test_block_options_vary_the_period_end_and_never_batch_reports():
-    from nowcastfoundation.finetune import chronos as finetune_chronos
-    from nowcastfoundation.finetune.chronos import block_options
-
-    rng = np.random.default_rng(0)
-    weekly = [block_options("daily+weekly", rng) for _ in range(3000)]
-    # Weekly batches come from the grid's weekday reporting alone.
-    assert all(set(o) == {"period_end"} for o in weekly)
-    assert not hasattr(finetune_chronos, "REPORT_BATCH_SHARE")
-    assert {o["period_end"] for o in weekly} == set(range(7))
-    assert {
-        block_options("daily+3day", rng)["period_end"] for _ in range(300)
-    } == {0, 1, 2}
-    assert block_options("weekly", rng)["period_end"] is None
-
-
 def test_one_draw_of_a_simulation_gives_48_blocks_of_a_year_s_context():
     from nowcastfoundation.finetune.chronos import CONTEXT, CUTS
     from nowcastfoundation.finetune.stream import snapshots
@@ -1168,7 +1127,7 @@ def test_every_layout_has_cadences_whose_shares_sum_to_one():
     for source in ft.SOURCE_SHARES:
         mix = ft.CADENCES[ft.native_cadence(source)]
         assert sum(mix.values()) == pytest.approx(1)
-    assert ft.native_cadence("daily+rolling7") == "daily"
+    assert ft.native_cadence("daily") == "daily"
     assert ft.native_cadence("3day") == "3day"
     assert ft.native_cadence("weekly") == "weekly"
 
@@ -1247,10 +1206,6 @@ def test_the_trainer_takes_its_design_from_the_grid():
             "daily",
             "weekly",
             "3day",
-            "daily+weekly",
-            "daily+rolling7",
-            "daily+3day",
-            "daily+rolling3",
         )
     finally:
         finetune_chronos.PARENTS = None

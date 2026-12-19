@@ -43,16 +43,15 @@ __all__ = [
 
 FINETUNED: Final[dict[str, str]] = {
     "foundation": "foundation_zeroshot",
-    "foundation_complete": "foundation_zeroshot_complete",
     "foundation_baselinenowcast": "foundation_zeroshot_baselinenowcast",
 }
-"""Each Chronos-2 model fine-tuned on simulations and its zero-shot
+"""Each Chronos-3 model fine-tuned on simulations and its zero-shot
 counterpart, the same block with the pretrained weights. A checkpoint's
 scores are named by the zero-shot name (`base_model`), the checkpoint
 telling them apart."""
 
 FINETUNED_OF: Final[dict[str, str]] = {z: f for f, z in FINETUNED.items()}
-"""Each zero-shot Chronos-2 model's fine-tuned counterpart."""
+"""Each zero-shot Chronos-3 model's fine-tuned counterpart."""
 
 
 def base_model(name: str) -> str:
@@ -64,9 +63,10 @@ MODEL_LABELS: Final[dict[str, str]] = {
     "foundation_zeroshot": "Zero-shot (reporting triangle)",
     "foundation": "Fine-tuned (reporting triangle)",
     "foundation_zeroshot_complete": "Zero-shot (complete data)",
-    "foundation_complete": "Fine-tuned (complete data)",
     "foundation_zeroshot_baselinenowcast": "Zero-shot (baselinenowcast)",
     "foundation_baselinenowcast": "Fine-tuned (baselinenowcast)",
+    "foundation_mini": "Fine-tuned (mini)",
+    "foundation_tiny": "Fine-tuned (tiny)",
     "randomwalknowcast": "Random walk nowcast",
     "randomwalk": "Random walk",
     "renewalbvd": "Renewal model",
@@ -140,9 +140,10 @@ MODEL_STYLES: Final[dict[str, tuple[str, str]]] = {
     "foundation_zeroshot": (_ZERO_SHOT_GREEN, "dotted"),
     "foundation_submitted": (_SLOT_BLUE, "dotted"),
     "foundation": (_SLOT_BLUE, "solid"),
-    "foundation_complete": (_COMPLETE_PURPLE, "solid"),
     "foundation_zeroshot_baselinenowcast": (_COMPLETE_PURPLE, "dotted"),
     "foundation_baselinenowcast": (_SLOT_BLUE, "dashed"),
+    "foundation_mini": (_SLOT_YELLOW, "dashed"),
+    "foundation_tiny": (_SLOT_YELLOW, "dotted"),
     "epinowcast": (_BROWN, "solid"),
     "Epiforecasts": (_BROWN, "solid"),
     "hub_ensemble": (_SLOT_YELLOW, "solid"),
@@ -189,22 +190,16 @@ past the end without a legend."""
 
 RELATION_COLOURS: Final[dict[str, str]] = {
     "delays": _SLOT_BLUE,
-    "agg_of": _SLOT_VIOLET,
     "up": _SLOT_AQUA,
     "down": _SLOT_ORANGE,
 }
-"""Colour of each series-bias relation: a place's daily count and lag
-series (delays), its aggregate row reading them (agg_of), a place to its
-parent (up) and a parent to its places (down)."""
+"""Colour of each attention bias: a place's count and lag series
+(delays), a place to its parent (up) and a parent to its places (down)."""
 
 LAYOUT_COLOURS: Final[dict[str, str]] = {
     "daily": _SLOT_BLUE,
     "weekly": _SLOT_ORANGE,
     "3day": _SLOT_AQUA,
-    "daily+weekly": _SLOT_YELLOW,
-    "daily+rolling7": _SLOT_GREEN,
-    "daily+3day": _SLOT_VIOLET,
-    "daily+rolling3": _SLOT_RED,
 }
 """Colour of each training data layout (source), in the trainer's order."""
 

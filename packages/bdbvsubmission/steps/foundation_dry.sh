@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A local dry run of the fine-tuned Chronos-2 hub track (`foundation`),
+# A local dry run of the fine-tuned Chronos-3 hub track (`foundation`),
 # as the submit workflow's `chronos` job runs it once `[models.foundation]`
 # in packages/bdbvhub/config/hub.toml sets `submit = true`, which this
 # never changes. It finds the open round on the hub, pins its inputs

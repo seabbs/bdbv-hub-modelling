@@ -1,8 +1,9 @@
-"""The public entry point to the fine-tuned Chronos-2 (`chronos_ft`)."""
+"""The public entry point to the fine-tuned model (`chronos_ft`)."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import runpy
 from collections.abc import Iterator
 from pathlib import Path
@@ -14,8 +15,14 @@ import pytest
 from nowcastfoundation import checkpoints as chronos_ft
 from nowcastfoundation import forecaster as foundation
 
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
+
 _ADAPTER = {
-    "adapter_config.json": b"{}",
+    "adapter_config.json": CHRONOS3_CONFIG,
     "adapter_model.safetensors": b"weights",
 }
 

@@ -7,7 +7,7 @@ Two records, one table (`summarise`):
 - `model_date`: `timings.csv` beside a backtest's forecasts or in a
   German unit's folder, seconds by model and date from
   `nowcastgermany.evaluation.germany_forecasts` (stage `forecast`, and
-  `prefetch` for Chronos-2's batched pass over every date of a call).
+  `prefetch` for Chronos-3's batched pass over every date of a call).
 """
 
 from __future__ import annotations

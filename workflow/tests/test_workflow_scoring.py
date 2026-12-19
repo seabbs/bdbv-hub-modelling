@@ -24,6 +24,14 @@ def test_the_report_names_the_references_and_saved_checkpoints():
     )
 
 
+def test_a_size_s_report_takes_the_baseline_from_base_s_reference():
+    got = scoring.report_args("tiny", [100], ["reference"], "/c/g", "tiny")
+    assert got.endswith(
+        "--from reference=/c/g/reference-tiny "
+        "--from randomwalknowcast=/c/g/reference"
+    )
+
+
 def _scoring(
     tmp_path, labels=None, listing=None, local_extra=None, score_extra=None
 ):
@@ -215,45 +223,48 @@ def test_german_unit_workers_come_from_the_config_or_machine(tmp_path):
     )
 
 
-def test_a_german_unit_on_a_gpu_is_one_worker_s_memory(tmp_path):
-    # On CUDA the unit forecasts in its own process (one GPU, one
-    # process), so its floor is one worker's.
+def test_a_german_unit_on_a_gpu_of_its_own_holds_each_worker_s_memory(
+    tmp_path,
+):
+    # On a GPU of its own the unit's workers each feed the card, each
+    # holding what one process scoring a unit does.
     import dataclasses
 
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     s.germany_forecast = dataclasses.replace(s.germany_forecast, device="cuda")
-    assert s.unit_memory_floor() == scoring.WORKER_MB + scoring.COORDINATOR_MB
+    assert s.whole(s.germany_forecast.gpu)
+    assert s.unit_memory_floor() == (
+        3 * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+    )
 
 
-def test_german_units_stay_on_the_cpu_beside_a_free_gpu(tmp_path, monkeypatch):
-    # The config's `score.device: cpu`: with a GPU no run trains on, the
-    # validation-loss evaluation takes it and the German units keep their CPU
-    # workers.
+def test_german_units_follow_the_scoring_device_by_default(
+    tmp_path, monkeypatch
+):
+    # The config's `score.device: null`: with a GPU no run trains on, the
+    # German units forecast Germany's whole block on it.
     monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
-    assert s.sc["device"] == "cpu"
+    assert s.sc["device"] is None
+    assert s.germany_forecast == s.checkpoint_forecast
+    assert s.germany_forecast.device == "cuda"
+
+
+def test_german_units_stay_on_a_device_the_config_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
+    s = _scoring(
+        tmp_path,
+        labels=[],
+        local_extra={"SCORE_WORKERS": "3"},
+        score_extra={"device": "cpu"},
+    )
     assert s.checkpoint_forecast.device == "cuda"
     assert s.germany_forecast.device == "cpu"
     assert s.germany_forecast.gpu == 0
     assert (
         s.unit_memory_floor() == 3 * scoring.WORKER_MB + scoring.COORDINATOR_MB
     )
-    env = s.germany_env(None, 3, None)
-    assert "DEVICE=cpu" in env
-
-
-def test_german_units_follow_the_scoring_device_when_unset(
-    tmp_path, monkeypatch
-):
-    monkeypatch.setattr(scoring.Scoring, "_gpus", lambda _self: 2)
-    s = _scoring(
-        tmp_path,
-        labels=[],
-        local_extra={"SCORE_WORKERS": "3"},
-        score_extra={"device": None},
-    )
-    assert s.germany_forecast == s.checkpoint_forecast
-    assert s.germany_forecast.device == "cuda"
+    assert "DEVICE=cpu" in s.germany_env(None, 3, None)
 
 
 def test_each_evaluation_job_takes_a_forecasting_job_s_threads(tmp_path):
@@ -325,7 +336,7 @@ def test_scoring_jobs_share_the_baselinenowcast_nowcasts(tmp_path):
 
 def test_forecasting_jobs_share_chronos_quantiles(tmp_path):
     # The BDBV check, the runs' Ebola forecasts, the synthetic validation
-    # and the German units keep Chronos-2's quantiles in one folder.
+    # and the German units keep Chronos-3's quantiles in one folder.
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     folder = f"{s.cache}/{scoring.QUANTILE_CACHE}"
     for env in (
@@ -400,3 +411,73 @@ def test_the_evaluation_rules_are_keyed_on_the_evaluator_s_stage_value(
     (moved,) = sc.evaluator_key_input()
     assert moved != first
     assert Path(moved).stat().st_mtime > 0
+
+
+def test_the_german_nowcasts_take_the_config_s_workers_unless_the_machine_s(
+    tmp_path,
+):
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path)
+    assert s.nowcast_workers == s.sc["nowcast_workers"] > 1
+    assert s.nowcast_memory_floor() > s.nowcast_workers * 1024
+    s = _scoring(tmp_path, local_extra={"NOWCAST_WORKERS": "3"})
+    assert s.nowcast_workers == 3
+    wc = SimpleNamespace(label="aaa", shard="2")
+    stamp = f"{s.cache}/{scoring.NOWCAST_SHARDS}/2.done"
+    assert s.nowcast_shard(wc) == [stamp]
+    # A done shard or unit takes none, so it does not run again.
+    done = Path(s.cache) / scoring.GERMANY_UNIT / "aaa.done"
+    done.parent.mkdir(parents=True)
+    done.touch()
+    assert s.nowcast_shard(wc) == []
+
+
+def test_every_german_unit_reruns_when_its_code_key_moves(
+    tmp_path, monkeypatch
+):
+    # A checkpoint's or a run's German shards take the same code key as
+    # the reference's, so shards done on other code run again, and redo
+    # the rows whose keys moved, before their gather checks them.
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path)
+    ref = s.germany_key_input(SimpleNamespace(label="reference"))
+    assert ref == s.reference_key_input("reference")
+    label = s.germany_key_input(SimpleNamespace(label="slots-aaa"))
+    run = s.germany_key_input(SimpleNamespace(run="x", n="100"))
+    assert Path(label[0]).name.startswith("slots-aaa-")
+    assert Path(run[0]).name.startswith("x-n100-")
+    # The first key is dated from the epoch, so units already done stay.
+    assert Path(run[0]).stat().st_mtime == 0
+    monkeypatch.setattr(scoring, "_digest", lambda _files: "moved")
+    again = s.germany_key_input(SimpleNamespace(run="x", n="100"))
+    assert again != run
+    assert Path(again[0]).stat().st_mtime > 0
+
+
+def test_a_key_is_first_for_its_own_name_alone(tmp_path):
+    # `reference-tiny`'s key is no earlier key of `reference`: base's
+    # reference, keyed after it, is dated from the epoch and never reruns.
+    scoring.key_file(tmp_path, "reference-tiny", "abc")
+    path = scoring.key_file(tmp_path, "reference", "abc")
+    assert Path(path).stat().st_mtime == 0
+
+
+def test_a_whole_unit_waits_on_the_nowcasts_whatever_shard_ran_before(
+    tmp_path,
+):
+    # A whole unit's one shard holds every date, so an older run's
+    # shard 0 of several is no reason to skip the nowcasts it reads; only
+    # the unit's own done file is.
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path, labels=[])
+    s.germany_shard_count, s.nowcast_shard_count = 1, 8
+    unit = Path(s.cache) / scoring.GERMANY_UNIT
+    (unit / "shards").mkdir(parents=True)
+    (unit / "shards" / "reference-tiny-0.done").touch()
+    wc = SimpleNamespace(label="reference-tiny", shard="0")
+    assert len(s.nowcast_shard(wc)) == 8
+    (unit / "reference-tiny.done").touch()
+    assert s.nowcast_shard(wc) == []

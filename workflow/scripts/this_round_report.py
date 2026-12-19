@@ -57,7 +57,7 @@ CANDIDATES = (
     "foundation_zeroshot",
     "foundation",
 )
-"""The models shown, in order: the renewal chain, the walks, Chronos-2
+"""The models shown, in order: the renewal chain, the walks, Chronos-3
 zero-shot and fine-tuned."""
 
 RENEWAL = ("renewalbvd", "renewalsp", "renewal")

@@ -1,6 +1,6 @@
 INHERIT: ../mkdocs-base.yml
 site_name: nowcastfoundation
-site_description: Chronos-2 forecasts, the simulation grid and fine-tuning on simulated outbreaks.
+site_description: Chronos-3 forecasts, the simulation grid and fine-tuning on simulated outbreaks.
 site_url: https://samabbott.co.uk/bdbv-hub-modelling/nowcastfoundation/
 edit_uri: edit/main/packages/nowcastfoundation/docs/
 

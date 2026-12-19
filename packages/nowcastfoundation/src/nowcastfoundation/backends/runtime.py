@@ -1,15 +1,16 @@
 # Copyright (c) 2026 The bdbv-hub-modelling authors. MIT licence, see LICENSE.
-"""The Chronos-2 backend: device, precision and batched quantiles.
+"""Device, precision and batched quantiles for the foundation model.
 
 `_predict` gives groups of series (`nowcastfoundation.backends.Series`)
-to a Chronos-2 pipeline in forward passes packed to the device's memory
-(`pass_budget`), with the series bias's places and parents where the
-model has it.
+to the pipeline in forward passes of up to `chronos_batch()` rows
+(`_passes`), a group over it or over `PASS_ROWS` alone in its pass, with
+each row's place and parent (`series_bias.batch_rows`).
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 from collections.abc import Callable, Sequence
 from typing import Any, Final
@@ -21,30 +22,27 @@ from nowcastfoundation.backends import Series
 
 __all__ = [
     "CHRONOS_KEYS",
-    "CHRONOS_MODEL",
-    "CHRONOS_REVISION",
+    "PASS_ROWS",
     "PRECISIONS",
     "apply_threads",
     "check_cuda",
+    "check_mask",
     "chronos_batch",
+    "device_memory",
     "device_provenance",
+    "free_cuda_cache",
     "grad_scaler",
     "inference_precision",
-    "precision_key",
     "torch_device",
     "training_autocast",
     "training_precision",
 ]
 
-CHRONOS_MODEL: Final = "amazon/chronos-2"
-"""The Hugging Face checkpoint."""
-
-CHRONOS_REVISION: Final = "29ec3766d36d6f73f0696f85560a422f50e8498c"
-"""The checkpoint's commit, pinned so runs are reproducible."""
+log = logging.getLogger(__name__)
 
 
 def torch_device(device: str | None = None) -> str:
-    """Return the torch device Chronos-2 runs on, to train or predict.
+    """Return the torch device the model runs on, to train or predict.
 
     `device`, by default `DEVICE`: the workflow config names it
     (`forecast.device` for forecasting jobs, the trainer's `DEVICE`), and
@@ -96,7 +94,7 @@ PRECISIONS: Final = ("fp32", "fp16", "bf16", "auto")
 
 
 def inference_precision(device: str, precision: str | None = None) -> str:
-    """Return the precision Chronos-2 forecasts in on `device`.
+    """Return the precision the model forecasts in on `device`.
 
     `precision`, by default `PRECISION`, `auto` if unset, so every
     forecast takes its device's: fp32 on a CPU, where stored fits and
@@ -131,9 +129,9 @@ def device_provenance(device: str) -> dict[str, str]:
 
     The device's kind (cpu, cuda, mps), its precision
     (`inference_precision`), the machine type and, on CUDA, the GPU's
-    name ("" elsewhere), recorded beside scores and in logs. Forecasts
-    on two devices at one precision differ only at float rounding, so
-    score keys hold the precision alone (`precision_key`).
+    name ("" elsewhere), recorded beside scores and in logs. Score keys
+    hold neither: forecasts at another device or precision differ only at
+    float rounding.
     """
     import platform
 
@@ -151,37 +149,8 @@ def device_provenance(device: str) -> dict[str, str]:
     }
 
 
-def precision_key(device: str) -> str:
-    """Return the part of a score's key that names its precision.
-
-    "" at fp32 on any device, so a GPU's fp32 scores share the CPU's
-    keys, as an Apple CPU's share an x86 CPU's: at one precision they
-    differ only at float rounding. Else the reduced precision
-    (`inference_precision`: `fp16`, `bf16`), so those scores never stand
-    in for fp32 ones. The device is provenance (`device_provenance`),
-    never a key.
-    """
-    precision = inference_precision(device)
-    return "" if precision == "fp32" else precision
-
-
-def autocast(device: str, precision: str | None = None) -> Any:
-    """Return the context Chronos-2 forecasts in.
-
-    Autocast at half precision (`inference_precision` of `precision`), or
-    none at fp32.
-    """
-    precision = inference_precision(device, precision)
-    if precision == "fp32":
-        return contextlib.nullcontext()
-    import torch
-
-    dtype = torch.float16 if precision == "fp16" else torch.bfloat16
-    return torch.autocast(device_type=device.split(":")[0], dtype=dtype)
-
-
 def training_precision(device: str, precision: str = "auto") -> str:
-    """Return the precision Chronos-2 fine-tunes in on `device`.
+    """Return the precision the model fine-tunes in on `device`.
 
     `auto` takes each CUDA GPU's mixed precision: fp16 autocast below
     compute capability 8 (fp16 tensor cores, no bf16), with a gradient
@@ -251,31 +220,32 @@ def apply_threads() -> None:
             torch.set_num_interop_threads(int(n))
 
 
-def chronos_batch() -> int:
-    """Return the series in one Chronos-2 forward (`CHRONOS_BATCH`).
+PASS_ROWS: Final = 128
+"""Rows of a forecast pass: upstream's predict batch."""
 
-    256 by default, Chronos-2's own, which fits an 8 GB GPU.
-    """
-    return int(os.environ.get("CHRONOS_BATCH") or 256)
+
+def chronos_batch() -> int:
+    """Return the rows of a forecast pass: `CHRONOS_BATCH`, or `PASS_ROWS`."""
+    return int(os.environ.get("CHRONOS_BATCH") or PASS_ROWS)
 
 
 CHRONOS_KEYS: Final = ("target", "past_covariates", "future_covariates")
-"""The parts of a group Chronos-2 reads; the rest name its rows' places."""
+"""The parts of a group the pipeline reads; the rest name its rows' places."""
 
 
 def _chronos_input(group: Series) -> dict[str, Any]:
-    """Return the parts of a group Chronos-2 reads (`CHRONOS_KEYS`)."""
+    """Return the parts of a group the pipeline reads (`CHRONOS_KEYS`)."""
     return {k: group[k] for k in CHRONOS_KEYS if k in group}
 
 
 def _group_rows(group: Series) -> np.ndarray:
     """Return each of a group's rows' place, parent and role, `[3, rows]`.
 
-    In Chronos-2's row order: the targets, then the covariates by sorted
-    name, past-only ones before known-future ones. Places are numbered in
-    the group's `places` order; a target row's place is its
-    `target_places` entry, one row per place by default; roles are
-    `series_bias.row_roles`.
+    In the pipeline's row order: the targets, then the covariates by
+    sorted name, past-only ones before known-future ones. Places are
+    numbered in the group's `places` order; a target row's place is its
+    `target_places` entry, one row per place by default. A target row's
+    role is `series_bias.COUNT`, a covariate's `series_bias.LAG`.
 
     Raises
     ------
@@ -302,15 +272,18 @@ def _group_rows(group: Series) -> np.ndarray:
         raise ValueError(f"covariate of no target place: {err}") from err
     place = np.concatenate([target_places, owner]).astype(int)
     parent = np.asarray(series_bias.parents_of(places), dtype=int)
-    role = series_bias.row_roles(target_places, len(owner))
+    role = np.r_[
+        np.full(n_targets, series_bias.COUNT),
+        np.full(len(owner), series_bias.LAG),
+    ]
     return np.stack([place, parent[place], role])
 
 
 def _schema(group: Series) -> tuple[Any, ...]:
     """Return what groups predicted in one pass must share.
 
-    Chronos-2 takes one schema a call: the same number of targets and the
-    same covariate names.
+    The pipeline takes one schema a call: the same number of targets and
+    the same covariate names.
     """
     return (
         np.atleast_2d(group["target"]).shape[0],
@@ -320,14 +293,62 @@ def _schema(group: Series) -> tuple[Any, ...]:
 
 
 def _n_rows(group: Series) -> int:
-    """Return a group's rows in Chronos-2's batch: targets and covariates."""
+    """Return a group's rows in a pass: targets and covariates."""
     n = np.atleast_2d(group["target"]).shape[0]
     return int(n + len(group.get("past_covariates", {})))
 
 
-MEMORY_MARGIN: Final = 0.1
-"""Share of the device's memory a pass leaves free, for the allocator's
-fragmentation."""
+OUTPUT_PATCH: Final = 16
+"""Steps in one of the model's input and output patches."""
+
+
+def group_tokens(group: Series, horizon: int) -> int:
+    """Return a group's tokens.
+
+    Its context patches, the register token and its output patches.
+    """
+    width = int(np.atleast_2d(group["target"]).shape[-1])
+    return -(-width // OUTPUT_PATCH) + 1 + -(-horizon // OUTPUT_PATCH)
+
+
+def _passes(groups: Sequence[Series], rows: int) -> list[list[int]]:
+    """Return the groups of each forward pass, by index.
+
+    Groups of one schema share passes of at most `rows` rows, in order;
+    a group over it, or over `PASS_ROWS` whatever `rows` is, is a pass of
+    its own. A pass's group mask and activations grow with its rows, so
+    two large blocks, such as two dates' German blocks, never share one.
+    """
+    by: dict[tuple[Any, ...], list[int]] = {}
+    for i, g in enumerate(groups):
+        by.setdefault(_schema(g), []).append(i)
+    out: list[list[int]] = []
+    for idx in by.values():
+        chunk: list[int] = []
+        used = 0
+        large = False
+        for i in idx:
+            n = _n_rows(groups[i])
+            if chunk and (used + n > rows or large or n > PASS_ROWS):
+                out.append(chunk)
+                chunk, used = [], 0
+            chunk.append(i)
+            used += n
+            large = n > PASS_ROWS
+        out.append(chunk)
+    return out
+
+
+def free_cuda_cache() -> None:
+    """Return the CUDA memory PyTorch caches but no tensor uses to the card.
+
+    Off CUDA it does nothing. Called with no error in hand, so no
+    traceback still holds a failed pass's tensors.
+    """
+    import torch
+
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 def device_memory() -> tuple[int, int] | None:
@@ -346,79 +367,55 @@ def device_memory() -> tuple[int, int] | None:
     return gpu_memory.cuda_room(None)
 
 
-def pass_budget(device: str) -> tuple[int | None, int | None]:
-    """Return a forward pass's most rows, or most series x tokens.
+def check_mask(groups: Sequence[Series], horizon: int, device: str) -> None:
+    """Raise if a pass's group mask would not fit the CUDA card's memory.
 
-    `CHRONOS_BATCH` rows where a machine sets it; on CUDA as many series x
-    tokens as the free memory less `MEMORY_MARGIN` of the total holds at
-    a forecast's cost (`memory.forecast_budget`), so a pass fills the
-    device; elsewhere `chronos_batch()` rows, as larger passes gain
-    nothing on a CPU. Group attention costs no memory per pair of series
-    (`group_attention`), so a pass packing many groups costs what its
-    series and tokens do.
+    The mask is `(tokens, 1, rows, rows)` over every row of the pass
+    (`memory.mask_bytes`, two alive at once). A pass of
+    `chronos_batch()` rows holds a few megabytes and the largest view a
+    forecast gives under a gigabyte, so this only stops a view too large
+    for the card, with its size, rather than splitting it.
+
+    Raises
+    ------
+    MemoryError
+        If the mask would take more than the free memory.
     """
     from nowcastfoundation import memory as gpu_memory
 
-    if os.environ.get("CHRONOS_BATCH") or not device.startswith("cuda"):
-        return chronos_batch(), None
-    found = device_memory()
-    if found is None:
-        return chronos_batch(), None
-    free, total = found
-    budget = gpu_memory.forecast_budget(free, total, MEMORY_MARGIN)
-    if inference_precision(device) == "fp32":
-        budget = max(1, budget // 2)
-    return None, budget
+    found = device_memory() if device.startswith("cuda") else None
+    if found is None or not groups:
+        return
+    rows = sum(_n_rows(g) for g in groups)
+    tokens = max(group_tokens(g, horizon) for g in groups)
+    need = gpu_memory.mask_bytes(rows, tokens, inference_precision(device))
+    if need > found[0]:
+        raise MemoryError(
+            f"a pass of {rows} rows needs {need / 1e9:.1f} GB of group mask, "
+            f"over the {found[0] / 1e9:.1f} GB free"
+        )
 
 
-OUTPUT_PATCH: Final = 16
-"""Steps in one of Chronos-2's input and output patches."""
+def _log_pass(
+    k: int, n: int, part: Sequence[Series], horizon: int, dtype: Any
+) -> None:
+    """Log a pass's groups, rows, tokens a row and the model's dtype.
 
-
-def group_cost(group: Series, horizon: int) -> int:
-    """Return a group's series x tokens in a forward pass.
-
-    Its rows over its context patches, the reg token and its output
-    patches.
+    At info for a pass over `PASS_ROWS` rows, whose memory is a large
+    block's, else at debug.
     """
-    width = int(np.atleast_2d(group["target"]).shape[-1])
-    tokens = -(-width // OUTPUT_PATCH) + 1 + -(-horizon // OUTPUT_PATCH)
-    return _n_rows(group) * tokens
-
-
-def _passes(
-    groups: Sequence[Series],
-    rows: int | None,
-    tokens: int | None = None,
-    horizon: int = 0,
-) -> list[list[int]]:
-    """Return the groups of each forward pass, by index.
-
-    Groups of one schema share passes of at most `rows` rows, or, with
-    `tokens`, of at most that many series x tokens (`group_cost`), in
-    order; a group over the budget is a pass of its own.
-    """
-    by: dict[tuple[Any, ...], list[int]] = {}
-    for i, g in enumerate(groups):
-        by.setdefault(_schema(g), []).append(i)
-    out: list[list[int]] = []
-    for idx in by.values():
-        chunk: list[int] = []
-        used = 0
-        for i in idx:
-            n = (
-                group_cost(groups[i], horizon)
-                if tokens is not None
-                else _n_rows(groups[i])
-            )
-            budget = tokens if tokens is not None else rows or 1
-            if chunk and used + n > budget:
-                out.append(chunk)
-                chunk, used = [], 0
-            chunk.append(i)
-            used += n
-        out.append(chunk)
-    return out
+    rows = sum(_n_rows(g) for g in part)
+    tokens = max(group_tokens(g, horizon) for g in part)
+    log.log(
+        logging.INFO if rows > PASS_ROWS else logging.DEBUG,
+        "pass %d of %d: %d groups, %d rows, %d tokens, %s",
+        k,
+        n,
+        len(part),
+        rows,
+        tokens,
+        dtype,
+    )
 
 
 def _predict(
@@ -428,18 +425,23 @@ def _predict(
     levels: np.ndarray,
     report: Callable[[int, int], None] | None = None,
 ) -> list[Any]:
-    """Return Chronos-2's quantiles at `levels` for each group.
+    """Return the pipeline's quantiles at `levels` for each group.
 
-    Groups of one schema share forward passes packed to the device
-    (`pass_budget`, `_passes`), each pass exactly one of Chronos-2's
-    batches; a pass that runs out of memory is split in two. With the
-    series bias each pass carries its groups' rows' places and parents,
-    kept apart (`series_bias.batch_rows`), as in validation losses.
+    Groups of one schema share forward passes of up to `chronos_batch()`
+    rows (`_passes`), each pass one of the pipeline's batches; a pass of
+    several groups that runs out of memory is split between them, the
+    CUDA cache freed first. With the group attention over places each
+    pass carries its groups' rows' places and parents, kept apart
+    (`series_bias.batch_rows`). Each pass is logged (`_log_pass`), and
+    the CUDA cache is freed once every pass is done, so the next task or
+    model starts from an empty cache.
     """
     import torch
 
     model = getattr(pipeline, "model", None)
-    bias = model is not None and series_bias.has_bias(model)
+    # Each row's place, for the pair biases and the place scaling.
+    bias = model is not None and series_bias.needs_rows(model)
+    dtype = getattr(model, "dtype", None)
     device = torch_device()
     out: list[Any] = [None] * len(groups)
 
@@ -450,14 +452,12 @@ def _predict(
             if bias
             else None
         )
+        failed = False
         try:
             with (
-                (
-                    series_bias.assigned(model, rows)
-                    if bias
-                    else contextlib.nullcontext()
-                ),
-                autocast(device),
+                series_bias.assigned(model, rows)
+                if bias
+                else contextlib.nullcontext()
             ):
                 quantiles, _ = pipeline.predict_quantiles(
                     [_chronos_input(g) for g in part],
@@ -467,9 +467,19 @@ def _predict(
                 )
         except torch.OutOfMemoryError:
             if len(chunk) == 1:
+                log.error(
+                    "out of memory in a pass of 1 group, %d rows, %d "
+                    "tokens, %s",
+                    _n_rows(part[0]),
+                    group_tokens(part[0], horizon),
+                    dtype,
+                )
                 raise
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            failed = True
+        if failed:
+            # Out of the `except`, the error and the tensors its
+            # traceback held are gone, so the cache can free them.
+            free_cuda_cache()
             half = len(chunk) // 2
             run(chunk[:half])
             run(chunk[half:])
@@ -477,10 +487,13 @@ def _predict(
         for i, q in zip(chunk, quantiles, strict=True):
             out[i] = q
 
-    rows, tokens = pass_budget(device)
-    chunks = _passes(groups, rows, tokens, horizon)
+    chunks = _passes(groups, chronos_batch())
     for k, chunk in enumerate(chunks, start=1):
+        part = [groups[i] for i in chunk]
+        _log_pass(k, len(chunks), part, horizon, dtype)
+        check_mask(part, horizon, device)
         run(chunk)
         if report is not None:
             report(k, len(chunks))
+    free_cuda_cache()
     return out

@@ -23,14 +23,14 @@ def _run(tmp_path):
     d = folder / "train" / "n250"
     _safetensors(
         d / "finetuned-ckpt" / "adapter_model.safetensors",
-        {NAMES["same"]: [[1.0, 3.0], [5.0, 7.0]]},
+        {NAMES["delays"]: [[1.0, 3.0], [5.0, 7.0]]},
     )
     (d / "settings.json").write_text(
         json.dumps({"steps": 250, "n_outbreaks": 250, "series_bias": {}})
     )
     _safetensors(
         folder / "train" / "state" / "adapter_model.safetensors",
-        {NAMES["same"]: [[2.0, 2.0], [8.0, 8.0]]},
+        {NAMES["delays"]: [[2.0, 2.0], [8.0, 8.0]]},
     )
     (folder / "train" / "history.json").write_text(
         json.dumps(
@@ -38,7 +38,7 @@ def _run(tmp_path):
                 {
                     "step": 100,
                     "bias": {
-                        "same": {
+                        "delays": {
                             "mean": 0.25,
                             "min": 0.0,
                             "max": 0.5,
@@ -49,7 +49,7 @@ def _run(tmp_path):
                 # An entry with only the summary has no layers.
                 {
                     "step": 200,
-                    "bias": {"same": {"mean": 0.3, "min": 0.1, "max": 0.5}},
+                    "bias": {"delays": {"mean": 0.3, "min": 0.1, "max": 0.5}},
                 },
             ]
         )
@@ -61,7 +61,7 @@ def test_each_layer_s_mean_over_heads_from_history_checkpoints_and_state(
     tmp_path,
 ):
     got = bias.payload([_run(tmp_path)], live_step=300)
-    layers = got["runs"][0]["layers"]["same"]
+    layers = got["runs"][0]["layers"]["delays"]
     assert layers == [
         [100, [0.0, 0.5]],
         [250, [2.0, 6.0]],
@@ -71,7 +71,7 @@ def test_each_layer_s_mean_over_heads_from_history_checkpoints_and_state(
 
 def test_logged_steps_without_values_keep_the_run_s_mean(tmp_path):
     got = bias.payload([_run(tmp_path)], live_step=300)
-    pts = got["runs"][0]["pts"]["same"]
+    pts = got["runs"][0]["pts"]["delays"]
     # The summary-only entry still gives the run's mean at its step.
     assert [p[0] for p in pts] == [100, 200, 250, 300]
     assert pts[1][1] == 0.3

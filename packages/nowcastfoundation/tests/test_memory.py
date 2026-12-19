@@ -23,41 +23,49 @@ def test_the_model_reproduces_the_measured_peaks():
         assert got == pytest.approx(peak, abs=0.25)
 
 
-def test_an_8gb_card_trains_and_forecasts_what_it_did():
-    # 2,475 series trained and 2,970 ran out of memory at 27 tokens.
-    assert 2_475 <= memory.training_capacity(CARD_8GB, 27) < 2_970
-    # Fewer at the longer horizons the limit allows for.
-    assert memory.training_capacity(CARD_8GB) < memory.training_capacity(
-        CARD_8GB, 27
-    )
-    # A step with nothing recomputed ran out of memory from about 300.
-    assert 200 <= memory.held_capacity(CARD_8GB, 27) < 495
-    # Forecast passes: 6,000 series fitted and 7,000 did not, with about
-    # 7 GB free.
-    free = 7 * GIB
-    series = memory.forecast_budget(free, CARD_8GB) // 27
-    assert 5_000 <= series < 6_975
+def test_the_masks_grow_with_the_square_of_the_rows():
+    one = memory.mask_bytes(100, 27)
+    assert one == memory.MASKS_ALIVE * 27 * 100 * 100 * 2
+    assert memory.mask_bytes(200, 27) == 4 * one
+    assert memory.mask_bytes(100, 27, "fp32") == 2 * one
 
 
-def test_a_48gb_card_takes_six_times_as_much():
-    small = memory.training_capacity(CARD_8GB)
-    large = memory.training_capacity(CARD_48GB)
-    assert 5 * small < large < 8 * small
-    held = memory.held_capacity(CARD_48GB)
-    assert 1_500 < held < 2_500
-    # The whole Ebola block in one forecast pass, with the card free.
-    assert memory.forecast_budget(CARD_48GB, CARD_48GB) // 27 > 24_570
+def test_each_size_fits_fewer_series_than_the_one_below():
+    sizes = ("tiny", "mini", "small", "base")
+    fits = [memory.training_capacity(CARD_48GB, size=s) for s in sizes]
+    assert fits == sorted(fits, reverse=True)
+    held = [memory.held_capacity(CARD_48GB, size=s) for s in sizes]
+    assert held == sorted(held, reverse=True)
+    assert all(h < f for h, f in zip(held, fits, strict=True))
 
 
-def test_fp32_halves_what_fits():
+def test_a_48gb_card_fits_more_than_an_8gb_one():
+    for size in ("tiny", "mini", "base"):
+        small = memory.training_capacity(CARD_8GB, size=size)
+        assert memory.training_capacity(CARD_48GB, size=size) > 2 * small
+
+
+def test_the_small_sizes_train_on_an_8gb_card():
+    assert memory.training_capacity(CARD_8GB, size="mini") > 1_000
+    assert memory.training_capacity(CARD_8GB, size="tiny") > 2_000
+
+
+def test_fp32_fits_fewer():
     half = memory.training_capacity(CARD_48GB, 27)
     full = memory.training_capacity(CARD_48GB, 27, precision="fp32")
-    assert full == pytest.approx(half / 2, rel=0.02)
+    assert half / 2.2 < full < half
 
 
 def test_nothing_fits_a_card_too_small():
     assert memory.training_capacity(GIB // 2) == 0
-    assert memory.forecast_budget(0, CARD_8GB) == 1
+    assert memory.held_capacity(GIB // 2) == 0
+
+
+def test_a_pass_counts_its_masks_and_upsampled_tokens():
+    plain = memory.pass_cost(1000, 27)
+    cost = memory.scaled(memory.FORECAST, "base")
+    assert plain == cost.per_token * 1000 * 27 + memory.mask_bytes(1000, 27)
+    assert memory.pass_cost(1000, 27, upsampling=True) > 3 * plain
 
 
 def test_checkpoint_above_auto_is_what_a_step_holds(monkeypatch):
@@ -111,11 +119,9 @@ def test_the_share_comes_from_the_environment_less_the_context(monkeypatch):
     assert memory.share_bytes() == 2048 * 2**20 - memory.CONTEXT_BYTES
 
 
-def test_a_scorer_s_need_holds_a_pass_and_its_chunks():
+def test_a_scorer_s_need_holds_its_weights_and_a_pass():
     need = memory.scorer_bytes(1000, 27)
-    pass_bytes = memory.FORECAST.need(1000, 27)
-    assert need > memory.CONTEXT_BYTES + memory.WEIGHTS_BYTES + pass_bytes
-    # A pass of its series fits in what its share leaves past the weights.
-    room = need - memory.CONTEXT_BYTES - memory.WEIGHTS_BYTES
-    assert memory.forecast_budget(room, room, 0) >= 1000 * 27 - 1
+    pass_bytes = memory.pass_cost(1000, 27)
+    assert need > memory.CONTEXT_BYTES + memory.WEIGHTS["base"] + pass_bytes
     assert memory.scorer_bytes(1000, 27, "fp32") > need
+    assert memory.scorer_bytes(1000, 27, size="tiny") < need

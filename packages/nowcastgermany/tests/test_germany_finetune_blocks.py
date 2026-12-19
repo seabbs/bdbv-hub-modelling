@@ -196,8 +196,8 @@ def _window(**kw) -> "fg.RealdataWindow":
 @pytest.mark.slow
 def test_realdata_blocks_are_the_german_tasks_as_forecast(tmp_path):
     # Each nowcast date's tasks (Germany with its states, Germany with its
-    # age groups) laid out as the fine-tuned model forecasts them: daily
-    # with 7-day rows, at the maximum delay's lags, or what the history
+    # age groups) laid out as the fine-tuned model forecasts them: daily,
+    # a row per place, at the maximum delay's lags, or what the history
     # holds when it is shorter.
     path = tmp_path / "triangle.csv"
     _wide(200).to_csv(path, index=False)
@@ -217,13 +217,13 @@ def test_realdata_blocks_are_the_german_tasks_as_forecast(tmp_path):
     for b in blocks:
         assert set(BLOCK_KEYS) <= set(b)
         assert b["data"] == "germany"
-        assert b["source"] == "daily+rolling7"
+        assert b["source"] == "daily"
         assert b["places"][0] == "CD"
         assert len(b["places"]) > 1
         assert b["truth_end"] <= window.truth_until < window.as_of
         assert b["context"].shape[0] <= 1000
-        # Each target place has its daily row and its 7-day row.
-        assert b["n_targets"] == 2 * len(b["places"])
+        # Each target place has its daily row.
+        assert b["n_targets"] == len(b["places"])
     groups = {frozenset(p for p in b["places"] if p != "CD") for b in blocks}
     assert frozenset({"CD-BW", "CD-BY"}) in groups
     assert frozenset({"CD-A0", "CD-A1"}) in groups

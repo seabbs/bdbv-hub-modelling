@@ -9,7 +9,7 @@ checks everything but pushes nothing.
 - `baseline` (`[models.randomwalknowcast]`): random walk on a nowcast.
   It has no fallback. If it cannot run, its
   round is skipped and nothing is submitted under its id.
-- `foundation_zeroshot` (`[models.foundation]`): fine-tuned Chronos-2,
+- `foundation_zeroshot` (`[models.foundation]`): fine-tuned Chronos-3,
   run in its own job, with no fallback either.
 """
 

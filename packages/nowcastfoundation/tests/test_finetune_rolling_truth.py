@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from nowcastfoundation import finetune
 from nowcastfoundation.finetune import (
@@ -115,14 +114,6 @@ def test_targets_due_after_the_last_report_are_masked() -> None:
     assert np.isfinite(x[:3, start:][:, ~late]).all()
 
 
-def test_aggregate_targets_due_after_the_last_report_are_masked() -> None:
-    block = _block("daily+rolling7", 5)
-    start, x = block["start"], block["context"]
-    days = _days("2026-10-07", x.shape[1] - start)
-    late = np.array([d > "2026-10-18" for d in days])
-    assert np.isnan(x[3:6, start:][:, late]).all()
-
-
 def test_a_block_with_every_target_masked_is_skipped() -> None:
     # Cut on the last report with T past it: nothing ahead is known.
     block = training_block(
@@ -214,32 +205,6 @@ def test_the_default_truth_delay_is_the_simulations_own() -> None:
     assert block["truth_delay"] == truth_delay_days(_late())
 
 
-@pytest.mark.parametrize("source", ["daily+rolling7", "daily+weekly"])
-def test_aggregate_rows_ahead_are_window_sums_reported_t_days_on(
-    source,
-) -> None:
-    block = _block(source, 5)
-    start, x = block["start"], block["context"]
-    n = 3
-    sums = x[n : 2 * n, start:]
-    days = _days("2026-10-05", x.shape[1])[start:]
-    rows = releases(
-        _late(),
-        "daily",
-        sorted(
-            {
-                (pd.Timestamp(d) + pd.Timedelta(days=5)).strftime("%Y-%m-%d")
-                for d in days
-            }
-        ),
-    )
-    window = 7
-    want = rolling_counts(rows, "daily", (NATIONAL, "A", "B"), days, 5, window)
-    have = np.isfinite(sums)
-    assert have.any()
-    np.testing.assert_allclose(sums[have], want[have])
-
-
 def test_simulated_targets_go_through_the_shared_rule(monkeypatch) -> None:
     calls = []
     real = finetune.rolling_counts
@@ -249,8 +214,8 @@ def test_simulated_targets_go_through_the_shared_rule(monkeypatch) -> None:
         return real(*args, **kwargs)
 
     monkeypatch.setattr(finetune, "rolling_counts", spy)
-    _block("daily+rolling7", 5)
-    assert calls == ["daily", "daily"]
+    _block("daily", 5)
+    assert calls == ["daily"]
 
 
 class _Run:

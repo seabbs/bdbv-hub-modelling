@@ -1,4 +1,4 @@
-"""Chronos-2 forecasts each German nowcast date as one joint block."""
+"""Chronos-3 forecasts each German nowcast date as one joint block."""
 
 from __future__ import annotations
 
@@ -67,12 +67,18 @@ def test_one_task_holds_germany_states_ages_and_state_ages(
 
 
 class _Pipeline:
-    """Quantiles set by each group's own values."""
+    """Quantiles set by each group's own values.
+
+    Asked for the aggregation head's totals, each window's sum of the
+    steps' quantiles.
+    """
 
     quantiles = (0.1, 0.5, 0.9)
+    model = None
+    windows = None
 
     def predict_quantiles(
-        self, inputs, prediction_length, quantile_levels, **_kw
+        self, inputs, prediction_length, quantile_levels, **kw
     ):
         import torch
 
@@ -82,6 +88,8 @@ class _Pipeline:
             week = np.arange(prediction_length)
             q = own[:, None, None] + week[None, :, None]
             q = q + np.asarray(quantile_levels)[None, None]
+            if kw.get("aggregation") == "sum":
+                q = np.einsum("kh,vhl->vkl", self.windows, q)
             out.append(torch.tensor(q, dtype=torch.float32))
         return out, None
 
@@ -105,7 +113,7 @@ def test_chronos_forecasts_one_block_and_the_hub_rows_are_unchanged(
     out = de.germany_forecasts(
         models, triangle, [DATE], 20, 1, horizons=HORIZONS, max_delay=40
     )
-    # Chronos-2 sees one block: Germany, the states, the national age
+    # Chronos-3 sees one block: Germany, the states, the national age
     # groups and the state age groups; the walk the two tree tasks.
     (block,) = seen["foundation_zeroshot"]
     assert set(block.zone_codes) == {place_code(STATE, a) for a in AGE_GROUPS}

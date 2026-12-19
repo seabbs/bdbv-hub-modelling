@@ -58,6 +58,35 @@ class Rounds:
             int(round_), self.sim["seed_base"], self.sim["batches"]
         )
 
+    def fresh_chunks(self, rounds: Iterable[int], size: int) -> list[str]:
+        """Return the chunks of `size` batches none of whose files exist.
+
+        A chunk is the seeds sharing all but their last digit (`size` is
+        10), each in its round and simulated here, named by that stem
+        (rule simulate_chunk). A chunk with a batch in is left out, so its
+        other batches are each a job of their own and none is made twice.
+        """
+        out = []
+        for r in sorted(set(rounds)):
+            seeds = {s for s in self.seeds_of(r) if self.here(s)}
+            sims = Path(f"{self.dir}/r{r}/sims")
+            for stem in sorted({s // size for s in seeds}):
+                chunk = range(stem * size, (stem + 1) * size)
+                if not set(chunk) <= seeds:
+                    continue
+                if any(
+                    (sims / f"{kind}-{s}.{ext}").exists()
+                    for s in chunk
+                    for kind, ext in (
+                        ("counts", "csv.gz"),
+                        ("settings", "csv"),
+                        ("latent", "csv.gz"),
+                    )
+                ):
+                    continue
+                out.append(str(stem))
+        return out
+
     def round_of(self, seed: int | str) -> int:
         """Return the round of batch `seed`."""
         return (int(seed) - int(self.sim["seed_base"])) // 100

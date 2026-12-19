@@ -61,7 +61,7 @@ def test_chronos_is_found_in_the_cache_jobs_read(tmp_path):
         tmp_path
         / "hf"
         / "hub"
-        / "models--amazon--chronos-2"
+        / "models--amazon--chronos-3-base"
         / "snapshots"
         / "a"
     )

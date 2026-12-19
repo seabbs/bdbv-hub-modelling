@@ -170,11 +170,10 @@ def test_free_memory_is_read_from_the_device(monkeypatch):
     assert fs.free_on_gpu() == 123
 
 
-def test_the_real_data_trainer_chunks_group_attention():
+def test_the_real_data_trainer_runs_the_group_attention():
     import inspect
 
     from nowcastfoundation.finetune import realdata
 
     source = inspect.getsource(realdata.main)
     assert "fs.attach_attention(" in source
-    assert "settings=fs.attention_settings(args)" in source

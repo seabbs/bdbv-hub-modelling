@@ -1,6 +1,6 @@
 # Offloaded validation-loss evaluation: with `finetune.eval: offload`,
 # score step 0 and each checkpoint, in the `evaluate` group
-# (WORKER_GROUPS places it). With the rolling-sum check and the validation
+# (WORKER_GROUPS places it). With the 7-day check and the validation
 # forecasts, each runs on the checkpoint scoring device
 # (`compute.scoring_forecast`): a share of the trainer's card where it
 # has room (flowlib.gpushare), else the CPU, while a run trains; a whole
@@ -14,7 +14,7 @@
 
 
 rule evaluate_base_shard:
-    # Shard `shard` of step 0's pass (base Chronos-2 on every validation
+    # Shard `shard` of step 0's pass (base Chronos-3 on every validation
     # block): the start loss each checkpoint's sidecar needs.
     input:
         settings=lambda wc: (
@@ -33,11 +33,17 @@ rule evaluate_base_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        zero_shot_group(lambda wc: RUNS[wc.run].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/evaluate_base_shard/{{shard}}.tsv",
             EVALUATION_MEMORY,
@@ -59,12 +65,14 @@ rule evaluate_base_shard:
         cache=f"{CACHE}/held-out-base",
         shards=EVAL_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-            f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
-            "--shard {wildcards.shard} --shards {params.shards} --out {output} "
-            "--cache {params.cache} > {log} 2>&1",
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+                f"{EVALUATE_PY} base {{params.where}} --device {{params.device}} "
+                "--shard {wildcards.shard} --shards {params.shards} --out {output} "
+                "--cache {params.cache} > {log} 2>&1",
+            )
         )
 
 
@@ -87,7 +95,7 @@ rule evaluate_base:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=EVALUATION_MEMORY,
+        mem_mb=slurm_grows(EVALUATION_MEMORY),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         device=CHECKPOINT_FORECAST.device,
@@ -115,11 +123,17 @@ rule evaluate_checkpoint_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        score_group("checkpoint")
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/evaluate_checkpoint_shard/n{{n}}-{{shard}}.tsv",
             EVALUATION_MEMORY,
@@ -137,12 +151,14 @@ rule evaluate_checkpoint_shard:
         copy_in=evaluate_inputs_from,
         shards=EVAL_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-            f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
-            "--shard {wildcards.shard} --shards {params.shards} --out {output} "
-            "> {log} 2>&1",
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+                f"{EVALUATE_PY} checkpoint {{params.where}} --device {{params.device}} "
+                "--shard {wildcards.shard} --shards {params.shards} --out {output} "
+                "> {log} 2>&1",
+            )
         )
 
 
@@ -150,7 +166,7 @@ rule evaluate_checkpoint:
     # Checkpoint n<N>'s shards joined into its validation-loss sidecar.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
-        # Step 0 (base Chronos-2) only, for the start loss: not the
+        # Step 0 (base Chronos-3) only, for the start loss: not the
         # segments' step evaluations, which queue behind the trainer.
         base=f"{TRAIN}/evals/step-0000000.json",
         # Earlier checkpoints' settings: `evaluations.start_loss` reads their
@@ -168,7 +184,7 @@ rule evaluate_checkpoint:
         TOOLS_ENV
     threads: 1
     resources:
-        mem_mb=EVALUATION_MEMORY,
+        mem_mb=slurm_grows(EVALUATION_MEMORY),
     params:
         where=lambda wc, input: Path(input.settings).parent,
         device=CHECKPOINT_FORECAST.device,
@@ -178,11 +194,11 @@ rule evaluate_checkpoint:
 
 
 rule seven_day_check:
-    # Each checkpoint's 7-day and 3-day rolling rows, each window on its
-    # own, against the sums of its daily rows (median ratio,
-    # sums in its 90% interval) and the
-    # roughness of its median against the truth's, on the run's validation
-    # blocks (nowcastfoundation.finetune.evaluate.rolling_check), on the
+    # Each checkpoint's aggregation head 7-day totals against the 7-day
+    # sums of its daily medians (median ratio, sums in the head's 90%
+    # interval) and the roughness of the head's median totals against the
+    # truth's, on the run's validation
+    # blocks (nowcastfoundation.finetune.evaluate.seven_day_check), on the
     # forecasting device beside the trainer, however the run evaluates.
     input:
         settings=f"{TRAIN}/n{{n}}/settings.json",
@@ -198,11 +214,17 @@ rule seven_day_check:
     benchmark:
         f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv"
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        score_group("checkpoint")
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/seven_day_check/n{{n}}.tsv",
             3072,
@@ -219,9 +241,11 @@ rule seven_day_check:
         hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{EVALUATE_PY} seven-day {{params.where}} --device {{params.device}} "
-        "> {log} 2>&1"
+        turn_shell(
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            f"{EVALUATE_PY} seven-day {{params.where}} --device {{params.device}} "
+            "> {log} 2>&1"
+        )
 
 
 rule validation_forecasts:
@@ -244,11 +268,17 @@ rule validation_forecasts:
     benchmark:
         f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv"
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        score_group("checkpoint")
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts/n{{n}}.tsv",
             3072,
@@ -265,13 +295,15 @@ rule validation_forecasts:
         hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{EVALUATE_PY} validation {{params.where}} --device {{params.device}} "
-        "> {log} 2>&1"
+        turn_shell(
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            f"{EVALUATE_PY} validation {{params.where}} --device {{params.device}} "
+            "> {log} 2>&1"
+        )
 
 
 rule validation_forecasts_base:
-    # Base Chronos-2's forecasts of the same blocks, once a run, for the
+    # Base Chronos-3's forecasts of the same blocks, once a run, for the
     # dashboard's zero-shot line beside the checkpoints'.
     input:
         settings=lambda wc: (
@@ -288,11 +320,17 @@ rule validation_forecasts_base:
     benchmark:
         f"{TRAIN}/benchmarks/validation_forecasts_base.tsv"
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        zero_shot_group(lambda wc: RUNS[wc.run].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{TRAIN}/benchmarks/validation_forecasts_base.tsv",
             3072,
@@ -309,14 +347,16 @@ rule validation_forecasts_base:
         hf_home=machine.hf_home(LOCAL),
         copy_in=lambda wc: [f"{train_dir(wc.run)}/{VALIDATION_SET}"],
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{EVALUATE_PY} validation-base {{params.where}} "
-        "--device {params.device} > {log} 2>&1"
+        turn_shell(
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            f"{EVALUATE_PY} validation-base {{params.where}} "
+            "--device {params.device} > {log} 2>&1"
+        )
 
 
 rule run_progress:
     # A run's fine-tuning progress tables from its own files, as they
-    # stand: losses by step, the rolling-sum check and the BDBV check by
+    # stand: losses by step, the 7-day check and the BDBV check by
     # checkpoint, for its SI figure (flowlib.progress; the paper's
     # progress_<run> rule).
     input:
@@ -351,7 +391,7 @@ rule run_progress:
 # forecasts (paper/scripts/run_synthetic.py) of the first
 # `score.validation.outbreaks` simulations of the validation round, by the
 # checkpoint (`foundation`, loaded from its folder) and by zero-shot
-# Chronos-2, once for every run scored on the same simulations, scored on
+# Chronos-3, once for every run scored on the same simulations, scored on
 # every horizon, the nowcasts and the forecasts to four weeks, by level,
 # with coverage. Each is made in `VALIDATION_SHARDS` jobs, every
 # `VALIDATION_SHARDS`-th outbreak each on a forecasting job's threads,
@@ -371,7 +411,7 @@ ZERO_SHOT_SHARD_BENCHMARK = (
 
 
 rule validation_synthetic_base_shard:
-    # Shard `shard` of zero-shot Chronos-2 on the scored validation
+    # Shard `shard` of zero-shot Chronos-3 on the scored validation
     # simulations of every run keyed `key` (`zero_shot_key`), read from
     # the first of them (`zero_shot_run`), once its first checkpoint is
     # trained.
@@ -390,12 +430,19 @@ rule validation_synthetic_base_shard:
     wildcard_constraints:
         key=r"[0-9a-f]{12}",
         shard=r"\d+",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        zero_shot_group(lambda wc: RUNS[zero_shot_run(wc.key)].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
+        # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             ZERO_SHOT_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -405,7 +452,6 @@ rule validation_synthetic_base_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
         env=checkpoint_env,
@@ -418,14 +464,19 @@ rule validation_synthetic_base_shard:
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
         model=ZERO_SHOT_MODEL,
+        # At the size of the runs keyed `key` (`zero_shot_key`).
+        size=lambda wc: RUNS[zero_shot_run(wc.key)].size,
         shards=VALIDATION_SHARDS,
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
-        "--seeds {params.seeds} --models {params.model} "
-        "--outbreaks {params.outbreaks} --samples {params.samples} "
-        "--shard {wildcards.shard} --shards {params.shards} "
-        "--device {params.device} --threads {threads} > {log} 2>&1"
+        turn_shell(
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            "CHRONOS_SIZE={params.size} "
+            f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+            "--seeds {params.seeds} --models {params.model} "
+            "--outbreaks {params.outbreaks} --samples {params.samples} "
+            "--shard {wildcards.shard} --shards {params.shards} "
+            "--device {params.device} --threads {threads} > {log} 2>&1"
+        )
 
 
 rule validation_synthetic_base:
@@ -440,7 +491,7 @@ rule validation_synthetic_base:
         f"{ZERO_SHOT_DIR}/logs/zero-shot-{{key}}.log",
     wildcard_constraints:
         key=r"[0-9a-f]{12}",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
     threads: 1
@@ -477,12 +528,19 @@ rule validation_synthetic_reference_shard:
         prefix="|".join(REFERENCE_MODELS),
         key=r"[0-9a-f]{12}",
         shard=r"\d+",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        zero_shot_group(lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size)
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
+        # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             REFERENCE_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -492,7 +550,6 @@ rule validation_synthetic_reference_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
         env=checkpoint_env,
@@ -505,14 +562,18 @@ rule validation_synthetic_reference_shard:
         outbreaks=VALIDATION["outbreaks"],
         samples=VALIDATION["samples"],
         model=lambda wc: REFERENCE_MODELS[wc.prefix],
+        size=lambda wc: RUNS[reference_run(wc.prefix, wc.key)].size,
         shards=VALIDATION_SHARDS,
     shell:
-        "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-        f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
-        "--seeds {params.seeds} --models {params.model} "
-        "--outbreaks {params.outbreaks} --samples {params.samples} "
-        "--shard {wildcards.shard} --shards {params.shards} "
-        "--device {params.device} --threads {threads} > {log} 2>&1"
+        turn_shell(
+            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+            "CHRONOS_SIZE={params.size} "
+            f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+            "--seeds {params.seeds} --models {params.model} "
+            "--outbreaks {params.outbreaks} --samples {params.samples} "
+            "--shard {wildcards.shard} --shards {params.shards} "
+            "--device {params.device} --threads {threads} > {log} 2>&1"
+        )
 
 
 rule validation_synthetic_reference:
@@ -529,7 +590,7 @@ rule validation_synthetic_reference:
     wildcard_constraints:
         prefix="|".join(REFERENCE_MODELS),
         key=r"[0-9a-f]{12}",
-    priority: evaluation_priority
+    priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
     threads: 1
@@ -558,11 +619,18 @@ rule validation_synthetic_shard:
     wildcard_constraints:
         shard=r"\d+",
     priority: evaluation_priority
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs (score_group).
+    group:
+        score_group("checkpoint")
     conda:
         TOOLS_ENV
     threads: EVALUATION_THREADS
     resources:
         **gpu_partition(CHECKPOINT_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
+        # At most SYNTH_SLOTS at once: each can run for days.
         mem_mb=memory.from_benchmark(
             VALIDATION_SHARD_BENCHMARK,
             VALIDATION_MEMORY,
@@ -572,7 +640,6 @@ rule validation_synthetic_shard:
         gpu=CHECKPOINT_FORECAST.gpu,
         gpu_mem_mb=CHECKPOINT_FORECAST.gpu_mem_mb,
         gpu_scorers=CHECKPOINT_FORECAST.gpu_scorers,
-        # At most SYNTH_SLOTS at once: each can run for days.
         synth_slots=1,
     params:
         env=checkpoint_env,
@@ -585,16 +652,18 @@ rule validation_synthetic_shard:
         samples=VALIDATION["samples"],
         shards=VALIDATION_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
-            "BDBV_CHRONOS_FT={params.where} "
-            f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
-            "--seeds {params.seeds} --models foundation "
-            "--outbreaks {params.outbreaks} --samples {params.samples} "
-            "--shard {wildcards.shard} --shards {params.shards} "
-            "--device {params.device} --threads {threads} > {log} 2>&1",
-            output="{output.forecasts}",
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                "{params.env} HF_HOME={params.hf_home} HF_HUB_OFFLINE=1 "
+                "BDBV_CHRONOS_FT={params.where} "
+                f"{RUN_SYNTHETIC} {{params.sims}} {{output.forecasts}} "
+                "--seeds {params.seeds} --models foundation "
+                "--outbreaks {params.outbreaks} --samples {params.samples} "
+                "--shard {wildcards.shard} --shards {params.shards} "
+                "--device {params.device} --threads {threads} > {log} 2>&1",
+                output="{output.forecasts}",
+            )
         )
 
 

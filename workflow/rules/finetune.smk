@@ -1,14 +1,14 @@
 # Fine-tuning.
 #
 # One continuous run of `finetune-stream`
-# (nowcastfoundation.finetune.stream) from base Chronos-2,
+# (nowcastfoundation.finetune.stream) from base Chronos-3,
 # cut into one segment per checkpoint prefix: segment N resumes from the
 # state kept with the prefix before and stops once n<N> is saved
 # (`--until N`). Its inputs are the batches that hold the first N
 # outbreaks of the seed list, one spare, and the validation batches,
-# gathered in <ROOT>/runs/<run>/sims/ from this machine's rounds, the rounds
-# host's
-# (REMOTE) or the sims-r<N> releases (`fetch_batch`).
+# gathered in <ROOT>/runs/<run>/sims/: links to this machine's rounds,
+# made with no job a batch (Training.batch_inputs, batch_links), or copies
+# from the rounds host (REMOTE) or the sims-r<N> releases (`fetch_batch`).
 #
 # Targets: `finetune` (every prefix of each run in `train_runs`), or one
 # checkpoint,
@@ -215,7 +215,8 @@ rule train_segment:
     wildcard_constraints:
         run=SEGMENT_RUN,
     # The trainer, the run's critical path, goes before every other job;
-    # runs take the GPUs in turn (`Training.run_before`).
+    # runs past those that train at once wait their turn
+    # (`Training.run_before`).
     priority: TRAINING.trainer_priority
     conda:
         TOOLS_ENV
@@ -255,8 +256,14 @@ rule train_segment:
 # COMPUTE=slurm, SLURM_TRAINER=run (flowlib.trainrun): one GPU job a
 # run trains its segments in turn, a part at a time, while each
 # checkpoint is the output of a local job that waits for it, so its
-# scoring starts as it lands.
+# scoring starts as it lands. The trainer's job waits on its first
+# segment's batches alone and streams the later ones as they land. A
+# wait waits on its own segment's batches, so they are simulated
+# meanwhile, and they hold the trainer's, so its clock
+# (`trainrun.GRACE_S`) starts only once the trainer can be queued.
 rule await_segment:
+    input:
+        unpack(await_inputs),
     output:
         settings=protected(f"{TRAIN}/n{{n}}/settings.json"),
         adapter=protected(f"{TRAIN}/n{{n}}/finetuned-ckpt/adapter_model.safetensors"),
@@ -339,8 +346,7 @@ rule checkpoint_check:
 
 rule select_checkpoint:
     # The checkpoint a run reports: the saved one with the lowest
-    # validation loss, once every checkpoint has one, as Chronos-2 picks
-    # its best checkpoint given validation data
+    # validation loss, once every checkpoint has one
     # (nowcastfoundation.selection). A simulated run's loss is on its
     # validation simulations, the real-data run's on its validation
     # real dates; no other score chooses.
@@ -424,6 +430,9 @@ rule finetune:
         # German report.
         finetune_scores,
         run_scores,
+        # The German nowcasts, on CPUs from the top of the run, so no
+        # German unit waits on them.
+        german_nowcasts,
         # Each released checkpoint's BDBV check page.
         ft_check_released,
         # The Ebola hub rounds: the references' units and skill
@@ -433,7 +442,7 @@ rule finetune:
 
 rule dashboard:
     # A static render of the dashboard for the configured runs, for a
-    # finished run or the record; `task workflow:dashboard` serves it live
+    # finished run or the record; `task workflow:dashboard LOCAL=1` serves it live
     # instead.
     output:
         f"{LOCAL['ROOT']}/reports/dashboard.html",

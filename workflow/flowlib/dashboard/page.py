@@ -762,8 +762,8 @@ def loss_section(ctx: Context, live: Run, st: Status) -> str:
         "<button class=tog data-mode=raw>raw</button>"
         "<button class=tog data-mode=start title=\"divided by the run's own "
         'step-0 loss">relative to start</button>'
-        '<button class=tog data-mode=base title="divided by base Chronos-2 on '
-        "the same blocks (a run's base)\">relative to base Chronos-2</button>"
+        '<button class=tog data-mode=base title="divided by base Chronos-3 on '
+        "the same blocks (a run's base)\">relative to base Chronos-3</button>"
         "<span class=sep></span><span class=mut>x range</span>"
         "<button class=tog data-rng=zoom>live run</button>"
         "<button class=tog data-rng=full>full range</button>"
@@ -794,7 +794,7 @@ GREEN_SLOTS = (2, 4)
 def validation_card(ctx: Context) -> str:
     """Return the validation forecasts' card: forecasts against truth.
 
-    A run's checkpoints' and base Chronos-2's forecasts of a sample of
+    A run's checkpoints' and base Chronos-3's forecasts of a sample of
     its validation blocks (flowlib.dashboard.validation), fetched from the
     server a block at a time; a static page has none.
     """
@@ -861,28 +861,19 @@ def bias_section(ctx: Context, live: Run, st: Status) -> str:
     )
 
 
-ROLLING_WINDOWS = ("7", "3")
-"""The rolling-sum check's windows, in days."""
+def seven_day_check(
+    s: Mapping[str, Any],
+) -> tuple[float | None, float | None, float | None]:
+    """Return a checkpoint's 7-day check (rule seven_day_check).
 
-
-def rolling_cells(s: Mapping[str, Any]) -> list[str]:
-    """Return a checkpoint's rolling-sum check (rule seven_day_check).
-
-    For each window, the rolling row's median over the sum of the daily
-    rows' medians across the window, the share of those sums inside its
-    90% interval, and the roughness of its median over the truth's (1 is
-    as smooth as the truth); n/a where not scored.
+    The aggregation head's median 7-day total over the 7-day sums of
+    the daily medians, the share of those sums inside the head's 90%
+    interval, and the roughness of its median totals over the truth's
+    (1 is as smooth as the truth; more carries a weekday cycle). None
+    where not scored.
     """
-    out = []
-    for window in ROLLING_WINDOWS:
-        check = (s.get("rolling") or {}).get(window) or {}
-        inside = check.get("inside90")
-        out += [
-            _fmt(check.get("ratio"), 2) or "n/a",
-            f"{inside:.0%}" if inside is not None else "n/a",
-            _fmt(check.get("rough_ratio"), 2) or "n/a",
-        ]
-    return out
+    check = s.get("seven_day") or {}
+    return check.get("ratio"), check.get("inside90"), check.get("rough_ratio")
 
 
 def checkpoint_table(
@@ -904,19 +895,16 @@ def checkpoint_table(
     den = {"raw": 1, "start": info["full0"], "base": info["bfull"]}[mode]
     partial_of = {p["name"]: p for p in info.get("ck_partial") or ()}
     by_head = "".join(f"<th>{html.escape(src)}" for src in sources)
-    rolling_head = "".join(
-        f"<th>{w}-day / daily sums<th>sums in {w}-day 90%"
-        f"<th>{w}-day roughness / truth"
-        for w in ROLLING_WINDOWS
-    )
     out = [
         f"<table><tr><th>run<th>ckpt<th>hash<th>{head}<th>nowcast part"
-        f"<th>forecast part{rolling_head}"
+        f"<th>forecast part<th>7-day / daily sums<th>sums in 7-day 90%"
+        f"<th>7-day roughness / truth"
         f"<th>validation start{by_head}<th>saved</tr>"
     ]
     for name, s, mtime in rows:
         by = s.get("held_out_loss_by_source") or {}
         ho = s.get("held_out_loss")
+        ratio, inside, rough = seven_day_check(s)
         losses = [
             _fmt(ho / den if ho and den else None) or "n/a",
             # The validation loss's two parts (labels.HORIZON_PARTS), at the
@@ -936,7 +924,9 @@ def checkpoint_table(
             name,
             html.escape(str(s.get("hash", ""))),
             *losses,
-            *rolling_cells(s),
+            _fmt(ratio, 2) or "n/a",
+            f"{inside:.0%}" if inside is not None else "n/a",
+            _fmt(rough, 2) or "n/a",
             _fmt(s.get("held_out_loss_start")),
             *(_fmt(by.get(src)) or "n/a" for src in sources),
             datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")
@@ -1228,7 +1218,7 @@ def validation_table(
 ) -> str:
     """Return each run's checkpoints' WIS on its validation simulations.
 
-    Over all levels, relative to zero-shot Chronos-2, with coverage, one
+    Over all levels, relative to zero-shot Chronos-3, with coverage, one
     table per part of the horizons (`VALIDATION_PARTS`), which a switch
     shows; empty when no run has the table or a finished shard yet. A
     checkpoint not yet in the table is scored from its finished shards
@@ -1259,7 +1249,7 @@ def validation_table(
     )
     out = [
         "<h3>Validation WIS</h3><p class=mut>Each checkpoint's WIS on the "
-        "validation simulations, relative to zero-shot Chronos-2, over "
+        "validation simulations, relative to zero-shot Chronos-3, over "
         "all levels; for reporting, not to choose the checkpoint. A "
         "partial row is over its finished shards' outbreaks alone, "
         "relative to zero-shot on the same outbreaks.</p>"
@@ -1358,7 +1348,7 @@ def ebola_table(
     """Return each checkpoint's pairwise relative skill on Ebola.
 
     On the hub's development rounds, against the random walk nowcast, on
-    the forecasts each shares with it and zero-shot Chronos-2: the
+    the forecasts each shares with it and zero-shot Chronos-3: the
     reference models' rows from the scoring cache, then each run's
     checkpoints', one table per level (`EBOLA_LEVELS`), which a switch
     shows; empty when no table is written yet. A checkpoint still

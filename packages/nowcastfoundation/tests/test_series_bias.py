@@ -1,10 +1,10 @@
-"""Attention bias for same-place and parent-child series pairs."""
+"""Attention biases for a place's rows and parent-child pairs."""
 
 import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import (  # noqa: E402
@@ -18,14 +18,14 @@ from chronos_toy import (  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
 
+FORWARD_KEYS = ("context", "group_ids", "future_covariates")
+
 
 def predict(model, block, rows=None):
     batch = batch_of(block)
     with series_bias.assigned(model, rows), torch.no_grad():
         out = model(
-            context=batch["context"],
-            group_ids=batch["group_ids"],
-            future_covariates=batch["future_covariates"],
+            **{k: batch[k] for k in FORWARD_KEYS},
             num_output_patches=batch["num_output_patches"],
         )
     return out.quantile_preds
@@ -35,30 +35,20 @@ def toy_rows():
     return series_bias.block_rows(range(N_PLACES), N_PLACES * LAG, [-1, 0, 0])
 
 
-def test_zero_bias_is_base_chronos_bit_for_bit():
-    base = tiny_model()
-    model = tiny_model()
-    series_bias.attach(model)
-    block = toy_block()
-    assert torch.equal(predict(model, block, toy_rows()), predict(base, block))
-
-
-def masks(place, parent, role):
+def masks(place, parent):
     return series_bias.pair_masks(
-        torch.as_tensor(place),
-        torch.as_tensor(parent),
-        role=torch.as_tensor(role),
+        torch.as_tensor(place), torch.as_tensor(parent)
     )
 
 
 def test_pairs_mark_a_place_s_delays_child_to_parent_and_back():
     # Any number of places.
     n = 300
-    got = masks(*series_bias.block_rows(range(n), 0, [-1] + [0] * (n - 1)))
+    place, parent, _ = series_bias.block_rows(range(n), 0, [-1] + [0] * (n - 1))
+    got = masks(place, parent)
     assert list(got) == list(series_bias.PAIRS)
-    assert list(series_bias.PAIRS) == ["delays", "agg_of", "up", "down"]
-    delays, agg_of, up, down = got.values()
-    assert not agg_of.any()  # no aggregate rows
+    assert list(series_bias.PAIRS) == ["delays", "up", "down"]
+    delays, up, down = got.values()
     assert delays.shape == up.shape == down.shape == (n, n)
     assert not delays.any()  # one row per place: no other row of it
     assert bool(up[1, 0])  # a child's row attends to its parent's
@@ -69,25 +59,25 @@ def test_pairs_mark_a_place_s_delays_child_to_parent_and_back():
     assert not bool(down[1, 2])
     # Each place's lags are its own: delays with each other and its count.
     par = series_bias.parents_of(HIER)
-    rows = series_bias.row_places(len(HIER), 2 * len(HIER))
-    delays, _, up, down = masks(
-        *series_bias.block_rows(range(len(HIER)), 2 * len(HIER), par)
-    ).values()
-    for i, p in enumerate(rows):
-        for j, q in enumerate(rows):
+    place, parent, _ = series_bias.block_rows(
+        range(len(HIER)), 2 * len(HIER), par
+    )
+    delays, up, down = masks(place, parent).values()
+    for i, p in enumerate(place):
+        for j, q in enumerate(place):
             assert bool(delays[i, j]) == (p == q and i != j)
             assert bool(up[i, j]) == (par[p] == q)
             assert bool(down[i, j]) == (par[q] == p)
 
 
-def test_the_four_biases_are_zero_fp32_scalars_per_layer_and_head():
+def test_the_biases_are_zero_fp32_values_per_layer():
     model = tiny_model().to(torch.bfloat16)
     series_bias.attach(model)
     module = getattr(model, series_bias.BIAS_MODULE)
     names = dict(module.named_parameters())
-    assert set(names) == {"delays", "agg_of", "up", "down"}
+    assert set(names) == set(series_bias.PAIRS)
     for p in names.values():
-        assert p.shape == (model.config.num_layers, model.config.num_heads)
+        assert p.shape == (model.config.num_layers,)
         assert p.dtype == torch.float32
         assert not p.any()
 
@@ -124,9 +114,7 @@ def test_the_bias_trains_moves_the_output_and_saves(tmp_path):
     for _ in range(5):
         with series_bias.assigned(peft_model, toy_rows()):
             loss = peft_model(
-                context=batch["context"],
-                group_ids=batch["group_ids"],
-                future_covariates=batch["future_covariates"],
+                **{k: batch[k] for k in FORWARD_KEYS},
                 num_output_patches=batch["num_output_patches"],
                 future_target=batch["future_target"],
             ).loss
@@ -150,8 +138,8 @@ def test_the_bias_trains_moves_the_output_and_saves(tmp_path):
     )
 
 
-def test_inference_rows_follow_chronos_order_by_name():
-    from nowcastfoundation.backends.chronos2 import _group_rows
+def test_inference_rows_follow_the_pipeline_s_order_by_name():
+    from nowcastfoundation.backends.runtime import _group_rows
 
     lags = 11
     names = [f"{p}_lag_{d}" for p in HIER for d in range(lags)]

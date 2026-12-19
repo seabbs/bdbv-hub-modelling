@@ -8,13 +8,19 @@ The nowcastfoundation API.
 
 ::: nowcastfoundation.forecaster
 
-::: nowcastfoundation.backends.chronos2
+::: nowcastfoundation.backends.runtime
+
+::: nowcastfoundation.backends.chronos3
 
 ::: nowcastfoundation.checkpoints
 
 ::: nowcastfoundation.series_bias
 
 ::: nowcastfoundation.group_attention
+
+::: nowcastfoundation.place_scale
+
+::: nowcastfoundation.finetune.adapter
 
 ::: nowcastfoundation.simulator.draws
 

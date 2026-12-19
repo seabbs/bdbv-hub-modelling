@@ -38,7 +38,7 @@ def fake(monkeypatch):
         def to(self, _device):
             return self
 
-    def load_base(_device):
+    def load_base(_device, _size="base"):
         calls["loads"] += 1
         return Base()
 
@@ -50,10 +50,9 @@ def fake(monkeypatch):
             return {"held_out_loss": 0.25, "held_out_loss_by_level": {}}
         return {"eval_loss": 0.3}
 
-    monkeypatch.setattr(mod.fe, "load_base", load_base)
+    monkeypatch.setattr(mod.fa, "load_base", load_base)
     monkeypatch.setattr(mod.fe, "evaluate", evaluate)
     monkeypatch.setattr(mod.fe, "load_blocks", lambda *_a, **_k: [{}, {}])
-    monkeypatch.setattr(mod.fe.series_bias, "attach_for", lambda *_a: None)
     return mod, calls
 
 
@@ -93,7 +92,7 @@ def test_checkpoint_writes_the_sidecar_with_the_start_loss(tmp_path, fake):
 def test_a_checkpoint_with_no_base_loss_fails_clearly(tmp_path, fake):
     mod, _calls = fake
     where = checkpoint_at(tmp_path / "train", 500, 31)
-    with pytest.raises(SystemExit, match="base Chronos-2 loss"):
+    with pytest.raises(SystemExit, match="base model loss"):
         mod.main(["checkpoint", str(where), "--device", "cpu"])
 
 
@@ -138,7 +137,7 @@ def test_evaluation_logs_each_batch(tmp_path, fake, monkeypatch, capsys):
     assert "batch" not in capsys.readouterr().out
 
 
-def test_base_chronos_2_s_step_0_is_cached_by_model_and_validation_set(
+def test_base_model_s_step_0_is_cached_by_model_and_validation_set(
     tmp_path, fake
 ):
     mod, calls = fake
@@ -157,7 +156,7 @@ def test_base_chronos_2_s_step_0_is_cached_by_model_and_validation_set(
 
 
 def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
-    # End to end on a tiny Chronos-2: step 0 and a checkpoint scored in
+    # End to end on a tiny Chronos-3: step 0 and a checkpoint scored in
     # one process and over three workers write the same results, up to
     # float rounding from the workers' torch threads. The workers, fresh
     # interpreters, load the tiny model by name.
@@ -167,7 +166,7 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
 
     mod = runner()
     fs = mod.fs
-    monkeypatch.setattr(mod.fe, "load_base", toy_base)
+    monkeypatch.setattr(mod.fa, "load_base", toy_base)
     out = {}
     for n in (1, 3):
         monkeypatch.setenv(mod.fe.WORKERS_ENV, str(n))
@@ -206,7 +205,7 @@ def test_the_runner_writes_the_same_results_over_workers(tmp_path, monkeypatch):
 def test_the_runner_s_shards_gather_to_one_pass_s_results(
     tmp_path, monkeypatch
 ):
-    # End to end on a tiny Chronos-2: step 0 and a checkpoint scored in
+    # End to end on a tiny Chronos-3: step 0 and a checkpoint scored in
     # one pass, and in three shard jobs gathered, write the same results.
     monkeypatch.syspath_prepend(str(ROOT / "packages/nowcastfoundation/tests"))
     from chronos_toy import toy_base
@@ -214,7 +213,7 @@ def test_the_runner_s_shards_gather_to_one_pass_s_results(
 
     mod = runner()
     fs = mod.fs
-    monkeypatch.setattr(mod.fe, "load_base", toy_base)
+    monkeypatch.setattr(mod.fa, "load_base", toy_base)
     monkeypatch.delenv(mod.fe.WORKERS_ENV, raising=False)
     drop = ("seconds", "shards")
     out = {}
@@ -267,7 +266,7 @@ def test_a_cached_step_0_s_shards_are_empty(tmp_path, fake):
     first = checkpoint_at(train, 250, 200)
     cache = tmp_path / "cache"
     cache.mkdir()
-    key = mod.base_key(train, "cpu")
+    key = mod.base_key(train)
     (cache / f"{key}.json").write_text('{"held_out_loss": 1, "kinds": []}')
     out = tmp_path / "shard.pkl"
     shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
@@ -289,21 +288,15 @@ def test_a_pass_records_the_devices_its_shards_ran_on():
     assert mod.shard_devices([{}], "cpu") == "cpu"
 
 
-def test_step_0_s_cache_key_names_its_precision_not_its_device(
-    tmp_path, monkeypatch
-):
-    # A GPU at fp32 shares the CPU's key; a step 0 scored at a reduced
-    # precision (MPS's bf16 by default) is kept apart.
+def test_step_0_s_cache_key_names_its_model_size(tmp_path):
+    # Neither the device nor the precision: a GPU's bf16 step 0 is the
+    # CPU's fp32 one. Each size's base model has its own.
     mod = runner()
     train = tmp_path / "train"
     snapshot(train, 0, ["start"])
     (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
-    monkeypatch.delenv("PRECISION", raising=False)
-    cpu = mod.base_key(train, "cpu")
-    assert mod.base_key(train, "mps") != cpu
-    monkeypatch.setenv("PRECISION", "fp32")
-    assert mod.base_key(train, "mps") == cpu
-    assert mod.base_key(train, "cuda") == cpu
+    assert mod.base_key(train) == mod.base_key(train, "base")
+    assert mod.base_key(train, "mini") != mod.base_key(train)
 
 
 def test_step_0_s_cache_key_follows_the_evaluator_s_stage_key(
@@ -316,13 +309,13 @@ def test_step_0_s_cache_key_follows_the_evaluator_s_stage_key(
     snapshot(train, 0, ["start"])
     (train / mod.fs.VALIDATION_SET_KEY).write_text('{"outbreaks": [1]}')
     monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "a")
-    key = mod.base_key(train, "cpu")
+    key = mod.base_key(train)
     edited = tmp_path / "evaluate.py"
     edited.write_text("# a no-op edit\n")
     monkeypatch.setattr(mod.fe, "__file__", str(edited))
-    assert mod.base_key(train, "cpu") == key
+    assert mod.base_key(train) == key
     monkeypatch.setattr(mod.stages, "stage_value", lambda *_a, **_k: "b")
-    assert mod.base_key(train, "cpu") != key
+    assert mod.base_key(train) != key
 
 
 def test_a_shard_records_its_device(tmp_path, fake):
@@ -332,7 +325,7 @@ def test_a_shard_records_its_device(tmp_path, fake):
     first = checkpoint_at(train, 250, 200)
     cache = tmp_path / "cache"
     cache.mkdir()
-    key = mod.base_key(train, "cpu")
+    key = mod.base_key(train)
     (cache / f"{key}.json").write_text('{"held_out_loss": 1, "kinds": []}')
     out = tmp_path / "shard.pkl"
     shard = ["--shard", "0", "--shards", "2", "--out", str(out)]
@@ -462,10 +455,10 @@ def test_only_a_valid_cache_entry_skips_step_0_s_shards(tmp_path, sharded):
     first = checkpoint_at(train, 250, 200)
     cache = tmp_path / "cache"
     cache.mkdir()
-    kept = cache / f"{mod.base_key(train, 'cpu')}.json"
+    kept = cache / f"{mod.base_key(train)}.json"
     kept.write_text('{"held_out_loss": 0.4}')
-    assert mod.cached(train, "cpu", cache) == kept
-    assert mod.cached(train, "cpu", None) is None
+    assert mod.cached(train, cache) == kept
+    assert mod.cached(train, None) is None
     bad = (
         "",
         "{",
@@ -478,7 +471,7 @@ def test_only_a_valid_cache_entry_skips_step_0_s_shards(tmp_path, sharded):
     )
     for text in bad:
         kept.write_text(text)
-        assert mod.cached(train, "cpu", cache) is None, text
+        assert mod.cached(train, cache) is None, text
     # A shard scores past an invalid entry.
     _shards(mod, first, [tmp_path / "0.pkl"], cache)
     assert calls["shards"] == [0]

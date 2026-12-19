@@ -10,7 +10,7 @@ would fail late on a node:
 - ROOT can be written;
 - git runs here and the simulator is committed (flowlib.codestate);
 - the uv environment matches uv.lock;
-- Chronos-2 is in the Hugging Face cache every job reads
+- Chronos-3 is in the Hugging Face cache every job reads
   (`machine.hf_home`), and a cluster's shell runs jobs offline;
 - the hub's data is under ROOT, or GitHub answers here over git;
 - on Slurm: the partitions file reads, a partition takes the GPU jobs and
@@ -65,7 +65,9 @@ GPU_RULES = frozenset({"train_segment", "train_run", "train_real"})
 """The trainers, which a GPU partition must take: `compute.GPU_RULES`
 (tested), kept here so the doctor runs with the standard library."""
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
-CHRONOS = "amazon/chronos-2"
+SIZE = "base"
+"""The Chronos-3 size a machine fine-tunes unless MODEL_SIZE says
+(`finetune.size`)."""
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
@@ -202,16 +204,25 @@ def check_uv(run: Callable[..., Any] = subprocess.run) -> Check:
     return Check("uv environment", OK, "matches uv.lock, every group")
 
 
+def chronos_model(cfg: Mapping[str, str]) -> str:
+    """Return the Chronos-3 checkpoint this machine fine-tunes.
+
+    Of its `MODEL_SIZE`, else `SIZE`.
+    """
+    return f"amazon/chronos-3-{cfg.get('MODEL_SIZE') or SIZE}"
+
+
 def chronos_dir(cfg: Mapping[str, str], checkout: Path | str) -> Path:
-    """Return the folder Chronos-2 is cached in (`machine.hf_home`)."""
+    """Return the folder Chronos-3 is cached in (`machine.hf_home`)."""
     home = Path(machine.hf_home(cfg)).expanduser()
     if not home.is_absolute():
         home = Path(checkout) / home
-    return home / "hub" / ("models--" + CHRONOS.replace("/", "--"))
+    model = chronos_model(cfg)
+    return home / "hub" / ("models--" + model.replace("/", "--"))
 
 
 def check_chronos(cfg: Mapping[str, str], checkout: Path | str) -> Check:
-    """Check Chronos-2's weights are in the cache every job reads."""
+    """Check Chronos-3's weights are in the cache every job reads."""
     where = chronos_dir(cfg, checkout)
     snaps = sorted(where.glob("snapshots/*"))
     whole = [
@@ -220,16 +231,17 @@ def check_chronos(cfg: Mapping[str, str], checkout: Path | str) -> Check:
         if (s / "config.json").exists() and list(s.glob("*.safetensors"))
     ]
     if whole:
-        return Check("Chronos-2", OK, f"cached in {whole[-1]}")
+        return Check("Chronos-3", OK, f"cached in {whole[-1]}")
     home = machine.hf_home(cfg)
     return Check(
-        "Chronos-2",
+        "Chronos-3",
         FAIL,
         f"not in {where} (HF_HOME={home}); jobs run offline and would fail "
         "to load it",
         f"HF_HOME={home} uv run --group chronos python -c "
         '"from huggingface_hub import snapshot_download; '
-        f"snapshot_download('{CHRONOS}')\"  (where there is internet)",
+        f"snapshot_download('{chronos_model(cfg)}')\"  "
+        "(where there is internet)",
     )
 
 
@@ -477,6 +489,26 @@ def slurm_limits(
     return found
 
 
+def check_simulations(cfg: Mapping[str, str]) -> Check:
+    """Report the shape of a Slurm run's simulations and their memory."""
+    from flowlib import compute, memory
+
+    name = "simulations"
+    try:
+        cores = compute.slurm_sim_cores(cfg)
+    except ValueError as e:
+        return Check(name, FAIL, str(e), f"SLURM_SIM_CORES={compute.SIM_CORES}")
+    jobs = compute.sim_jobs(cfg)
+    per_job = compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")
+    return Check(
+        name,
+        OK,
+        f"{jobs} jobs at once of {compute.CHUNK_SEEDS} batches on "
+        f"{compute.CHUNK_CORES} cores ({cores} cores), {per_job // 1024} GB "
+        f"a job, {jobs * per_job // 1024} GB in all",
+    )
+
+
 def check_job_limits(
     cfg: Mapping[str, str], jobs: int, limits: Mapping[str, int] | None
 ) -> Check:
@@ -616,7 +648,7 @@ def check_dashboard(cfg: Mapping[str, str]) -> list[Check]:
                 "dashboard snapshot",
                 OK,
                 f"{snap.parent} {seen}; view it from a laptop with "
-                "task workflow:dashboard-remote",
+                "task workflow:dashboard",
             )
         )
         return out
@@ -666,9 +698,9 @@ def cluster_requests(
 ) -> dict[str, dict[str, str]]:
     """Return each rule's runtime and memory requests on the cluster.
 
-    The slurm profile's `set-resources` by rule, with each measured
-    rule's memory (`memory.cluster_mb`, at its `set-threads`) where the
-    profile sets none: what its jobs ask for at least.
+    The slurm profile's `set-resources` by rule, with each measured or
+    estimated rule's memory (`memory.cluster_mb`, at its `set-threads`)
+    where the profile sets none: what its jobs ask for at least.
     """
     out: dict[str, dict[str, str]] = {}
     for line in profile.get("set-resources", []):
@@ -676,7 +708,7 @@ def cluster_requests(
         key, got = value.split("=", 1)
         out.setdefault(rule, {})[key] = got
     threads = dict(t.split("=", 1) for t in profile.get("set-threads", []))
-    for rule in memory.CLUSTER_PEAK_MB:
+    for rule in memory.cluster_rules():
         need = memory.cluster_mb(rule, int(threads.get(rule, 1)))
         out.setdefault(rule, {}).setdefault("mem_mb", str(need))
     return out
@@ -693,6 +725,11 @@ def env_facts(cfg: Mapping[str, str]) -> dict[str, Any]:
     facts: dict[str, Any] = {"partitions": None}
     profile = yaml.safe_load(PROFILE.read_text())
     facts["grouped"] = [g.split("=")[0] for g in profile.get("groups", [])]
+    # One GPU job a checkpoint holds its scoring shards together.
+    from flowlib import compute
+
+    if compute.grouped_gpu(cfg):
+        facts["grouped"] += sorted(compute.SCORE_SHARD_RULES)
     facts["profile"] = cluster_requests(profile)
     path = cfg.get("SLURM_PARTITIONS") or ""
     if path:
@@ -784,7 +821,7 @@ def check_root_use(cfg: Mapping[str, str]) -> Check:
         "ROOT use",
         OK,
         f"{root} holds {size}; copy results back and clean when a run is "
-        "done (task workflow:hpc-results, task workflow:hpc-clean)",
+        "done (task workflow:results, task workflow:hpc-clean)",
     )
 
 
@@ -840,7 +877,7 @@ def footprint_check(
 
     cfg = cfg or {}
     cores, gpus = compute.share(cfg)
-    name = cfg.get("HPC_SHARE") or "normal"
+    name = cfg.get("HPC_SHARE") or compute.SHARE
     wall = max(found["core_hours"] / cores, found["gpu_hours"] / max(gpus, 1))
     return Check(
         "planned footprint",
@@ -852,7 +889,7 @@ def footprint_check(
         f"{found.get('mem_mb', 0) / 1024:.1f} GB of memory asked by one "
         f"job. Share of the cluster ({name}): at most {cores} cores and "
         f"{gpus} GPU(s) at once, so at least {wall:.0f} hours of "
-        "wall time (HPC_SHARE=large: two nodes' cores and two GPUs)",
+        "wall time (HPC_SHARE=normal: one node's cores and one GPU)",
     )
 
 
@@ -949,9 +986,8 @@ def memory_figures(total: int) -> dict[str, int]:
     """Return what the training's `auto` resolves to on a card of `total`.
 
     The series a step fits with every block recomputed (`fits`), the
-    block limit `auto` takes (`limit`, at most `block_limit_cap`), the
-    series above which group attention is recomputed (`held`) and the
-    series of a forecast pass at 27 tokens (`passes`). Needs
+    block limit `auto` takes (`limit`, at most `block_limit_cap`) and
+    the series above which a step recomputes its blocks (`held`). Needs
     `nowcastfoundation`, so it runs in the uv environment.
     """
     from nowcastfoundation import memory
@@ -962,7 +998,6 @@ def memory_figures(total: int) -> dict[str, int]:
         "fits": memory.training_capacity(total),
         "limit": ft.auto_block_limit(total, cap),
         "held": memory.held_capacity(total),
-        "passes": memory.forecast_budget(total, total) // 27,
     }
 
 
@@ -1032,8 +1067,7 @@ def gpu_report(
         OK,
         f"{card}; block_limit auto: {figures['limit']:,} series (about "
         f"{figures['fits']:,} series fit, up to block_limit_cap); "
-        f"checkpoint_above auto: {figures['held']:,} series; a forecast "
-        f"pass: about {figures['passes']:,} series at 27 tokens "
+        f"checkpoint_above auto: {figures['held']:,} series "
         "(nowcastfoundation.memory)",
         BLOCK_LIMIT_FIX,
     )
@@ -1143,6 +1177,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
                 cfg, facts["partitions"], facts["profile"], _sinfo()
             )
             out.append(check_short_jobs(cfg, facts.get("grouped", ())))
+        out.append(check_simulations(cfg))
         jobs = int(cfg.get("SLURM_JOBS") or profile_jobs())
         account = cfg.get("SLURM_ACCOUNT") or None
         out.append(check_job_limits(cfg, jobs, slurm_limits(account=account)))

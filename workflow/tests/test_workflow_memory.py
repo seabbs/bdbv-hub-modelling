@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from flowlib import memory
 
 
@@ -41,3 +42,43 @@ def test_a_benchmark_without_a_peak_counts_as_none(tmp_path):
     path.write_text("s\th:m:s\tmax_rss\n1\t0:00:01\tNA\n")
     assert memory.peak_mb(path) is None
     assert memory.peak_mb(tmp_path / "missing.tsv") is None
+
+
+def test_a_rule_without_a_benchmark_doubles_at_each_attempt():
+    mem = memory.per_attempt(2048)
+    wc = SimpleNamespace()
+    assert [mem(wc, a) for a in (1, 2, 3)] == [2048, 4096, 8192]
+
+
+def test_on_a_cluster_a_rule_without_a_benchmark_takes_its_floor():
+    mem = memory.per_attempt(4096, cluster="ft_check_forecast")
+    floor = memory.cluster_mb("ft_check_forecast")
+    assert floor >= 2 * 4096
+    assert mem(SimpleNamespace(), 1) == floor
+    assert mem(SimpleNamespace(), 2) == 2 * floor
+
+
+def test_the_node_s_memory_caps_the_growth_but_never_the_floor(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(memory, "NODE_MB", 10_000)
+    pattern = str(tmp_path / "{n}.tsv")
+    mem = memory.from_benchmark(pattern, 4096)
+    wc = SimpleNamespace(n="1")
+    assert [mem(wc, a) for a in (1, 2, 3)] == [4096, 8192, 10_000]
+    # A floor above the node's memory stands: the doctor flags it.
+    assert memory.per_attempt(16_384)(wc, 2) == 16_384
+
+
+def test_without_a_known_node_memory_the_growth_is_not_capped(monkeypatch):
+    monkeypatch.setattr(memory, "NODE_MB", None)
+    assert memory.per_attempt(4096)(SimpleNamespace(), 4) == 8 * 4096
+
+
+@pytest.mark.parametrize(
+    "rule", ["score_germany_shard", "score_run_germany_shard"]
+)
+def test_on_a_cluster_a_german_shard_starts_above_its_measured_peak(rule):
+    # A German shard peaked at 10.1 GB on the LSHTM cluster (a smoke run)
+    # and another ended near its 7.7 GB request.
+    assert memory.cluster_mb(rule) >= 16_384

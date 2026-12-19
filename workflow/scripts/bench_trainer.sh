@@ -4,33 +4,53 @@
 #SBATCH --mem=96G
 #SBATCH --time=06:00:00
 #SBATCH --output=bench-trainer-%j.log
-# An optional diagnostic: training needs none of it, as `batch_size: auto`
-# sets the batch from the GPU's memory. It times the fine-tuning trainer's
-# steps on this machine's GPU, one option at a time: steps a minute,
-# series a second, peak GPU memory and the GPU's use while it trains
-# (nvidia-smi dmon). One Slurm job, on one GPU:
+# An optional diagnostic: training needs none of it. It times the
+# fine-tuning trainer's steps on this machine's GPU, one option at a time:
+# steps a minute, series a second, peak GPU memory and the GPU's use,
+# clocks and power while it trains (nvidia-smi dmon). One Slurm job, on one GPU:
 #
-#   sbatch --partition=<gpu partition> --gres=gpu:a40:1 \
+#   eval "$(python3 workflow/flowlib/codestate.py env)"
+#   sbatch --partition=<gpu partition> --account=<account> --gres=gpu:1 \
 #     workflow/scripts/bench_trainer.sh <round sims dir> <out dir>
 #
-# or as a plain script on a workstation. <round sims dir> is a round's
+# from the checkout's root, where git runs: the eval sets the code state
+# and sbatch passes it on, so the GPU node needs no git. On a workstation
+# it runs as a plain script. <round sims dir> is a round's
 # simulations (<ROOT>/rounds/r<N>/sims, never the test round's): its first
 # five batches give the validation outbreaks and the rest one chunk of
 # training outbreaks. The first option cuts the chunk into <out>/store,
 # which the others load. Each option trains BENCH_STEPS steps (default
-# 150) from base Chronos-2 after a warm-up (TRAIN_BENCH_STEPS), as the
+# 150) from base Chronos-3 after a warm-up (TRAIN_BENCH_STEPS), as the
 # workflow's trainer runs them, and writes <out>/<option>/bench.json.
 # The table is <out>/summary.tsv. Training checkpoints are never written.
 #
 # OPTIONS (space separated) picks the options; each is NAME, with the
-# environment and trainer arguments of `option` below.
+# environment and trainer arguments of `option` below. `kernels` profiles
+# a few steps (TRAIN_PROFILE_STEPS), and the table counts the
+# scaled-dot-product attention kernels its trace ran with gradients.
+# SIZE is the Chronos-3 size trained (default base).
 set -euo pipefail
 
 SIMS=$(realpath "$1")
 OUT=$(realpath -m "$2")
 STEPS=${BENCH_STEPS:-150}
-OPTIONS=${OPTIONS:-auto reference nocache compiled batch1024 batch4096 limit2000}
-REPO=$(cd "$(dirname "$0")/../.." && pwd)
+OPTIONS=${OPTIONS:-reference emptycache batch1024 batch4096 limit2000}
+# Under sbatch the script runs from Slurm's copy of it, so the checkout is
+# the folder it was submitted from (the checkout's root, as above).
+if [ -n "${SLURM_SUBMIT_DIR:-}" ]; then
+  REPO=$SLURM_SUBMIT_DIR
+else
+  REPO=$(cd "$(dirname "$0")/../.." && pwd)
+fi
+if [ ! -f "$REPO/workflow/scripts/bench_trainer.sh" ]; then
+  echo "submit from the checkout's root, not $REPO" >&2
+  exit 1
+fi
+# The code state the trainer records, as workflow jobs get it: passed by
+# sbatch from where it was submitted, else read with git here, else stop
+# (flowlib.codestate), so a GPU node without git runs it.
+state=$(python3 "$REPO/workflow/flowlib/codestate.py" env)
+eval "$state"
 mkdir -p "$OUT/sims" "$OUT/store"
 
 # The round's batches, linked so nothing is written beside them.
@@ -48,10 +68,9 @@ workers=$(( ${SLURM_CPUS_PER_TASK:-$(nproc)} - 1 ))
 # option NAME: the environment and the trainer's arguments of an option.
 option() {
   case $1 in
-    auto) echo "" ;;
-    reference) echo "-- --batch-size 256" ;;
-    nocache) echo "TRAIN_EMPTY_CACHE_EVERY=0 --" ;;
-    compiled) echo "TRAIN_COMPILE=on --" ;;
+    reference) echo "" ;;
+    emptycache) echo "TRAIN_EMPTY_CACHE_EVERY=1 --" ;;
+    kernels) echo "TRAIN_PROFILE_STEPS=5 --" ;;
     batch1024) echo "-- --batch-size 1024" ;;
     batch4096) echo "-- --batch-size 4096" ;;
     limit2000) echo "-- --block-limit 2000" ;;
@@ -67,7 +86,7 @@ run() {
     else args+=("$word"); fi
   done
   mkdir -p "$OUT/$name"
-  nvidia-smi dmon -s pum -o T > "$OUT/$name/dmon.txt" &
+  nvidia-smi dmon -s pucm -o T > "$OUT/$name/dmon.txt" &
   local dmon=$!
   (
     cd "$REPO"
@@ -81,7 +100,8 @@ run() {
       --cut-workers "$workers" --block-store "$OUT/store" --eval offload \
       --quiet-min-cases 10 --series-bias --bias-lr 1e-3 \
       --learning-rate 1e-5 --precision auto --checkpoint-above auto \
-      --batch-size auto --block-limit auto --device "${DEVICE:-cuda}" \
+      --batch-size 256 --block-limit auto --device "${DEVICE:-cuda}" \
+      --size "${SIZE:-base}" \
       --release-layer packages/nowcastfoundation/config/finetune/release-layer.yaml \
       --until 100 "${args[@]}"
   ) > "$OUT/$name/run.log" 2>&1 || echo "$name failed: see $OUT/$name/run.log"
@@ -96,6 +116,7 @@ done
 uv run --project "$REPO" python - "$OUT" $OPTIONS <<'EOF'
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -113,6 +134,13 @@ for name in names:
         out / name / "dmon.txt", comment="#", sep=r"\s+", header=None
     )
     busy = dmon[dmon[5] > 0]
+    # The attention kernels the profiled steps ran (`kernels`).
+    kernels = Counter()
+    for trace in (out / name / "profile").glob("*-trace.json"):
+        for event in json.loads(trace.read_text()).get("traceEvents", []):
+            kind = str(event.get("name", ""))
+            if kind.startswith("aten::_scaled_dot_product_"):
+                kernels[kind.removeprefix("aten::_scaled_dot_product_")] += 1
     batch = next(
         (
             line.split("batch ")[1].split(" series")[0]
@@ -132,6 +160,7 @@ for name in names:
             "sm_pct": round(busy[5].mean()),
             "power_w": round(busy[2].mean()),
             "mean_loss": round(sum(b["losses"]) / len(b["losses"]), 4),
+            "sdpa_kernels": " ".join(f"{k}:{n}" for k, n in kernels.items()),
         }
     )
 table = pd.DataFrame(rows)

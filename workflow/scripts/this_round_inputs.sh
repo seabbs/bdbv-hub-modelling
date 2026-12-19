@@ -11,7 +11,7 @@
 # `baseline-gate` artefacts, the renewal gate's pick's `candidate-<id>`
 # artefact under candidates/<id>/ and run.json), OUT_DIR/store/ and
 # OUT_DIR/candidates.csv.gz. A model with no good stored fit at the
-# round's origin, such as a failed Chronos-2 fit, is left out.
+# round's origin, such as a failed Chronos-3 fit, is left out.
 set -eu
 out=$1 data=$2 run_file=$3
 repo=${REPO:-seabbs/bdbv-hub-modelling}

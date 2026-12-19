@@ -17,7 +17,15 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from flowlib import compute, forecast, gpushare, machine, notify, releases
+from flowlib import (
+    compute,
+    forecast,
+    gpushare,
+    machine,
+    notify,
+    releases,
+    runs,
+)
 from flowlib.training import Training
 from nowcastutils import codekey, stages
 
@@ -31,6 +39,9 @@ REFERENCE_NAMES = {
 """The German report's names of the reference unit's models."""
 
 REFERENCE = "reference"
+
+BASELINE = "randomwalknowcast"
+"""The reference unit's model no Chronos-3 size changes."""
 """The label of the unit of the models no checkpoint changes."""
 
 REFERENCE_ENTRY = "nowcastgermany.checkpoint"
@@ -39,6 +50,19 @@ the repository's modules it imports (`nowcastutils.codekey`)."""
 
 REFERENCE_FILES = ("packages/nowcastgermany/config/germany.toml",)
 """What else the reference's forecasts depend on: the German config."""
+
+
+NOWCAST_ENTRIES = (
+    "nowcastbaselines.randomwalk",
+    "nowcastbaselines.baselinenowcast",
+)
+"""The modules the baselinenowcast models' nowcast runs: the walk and,
+for zones, the daily port."""
+
+NOWCAST_FILES = (
+    "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py",
+)
+"""What else the nowcast depends on: the forecaster's nowcast code."""
 
 
 def _code(entries: Sequence[str], extra: Sequence[str]) -> list[str]:
@@ -106,7 +130,11 @@ def key_file(folder: Path | str, name: str, key: str) -> str:
     if path.is_file():
         return str(path)
     folder.mkdir(parents=True, exist_ok=True)
-    first = not any(folder.glob(f"{name}-*.key"))
+    # Its own name's keys alone: a key holds no `-`, so `reference-tiny`'s
+    # are not `reference`'s.
+    first = not any(
+        "-" not in p.stem[len(name) + 1 :] for p in folder.glob(f"{name}-*.key")
+    )
     fd, name_ = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.")
     os.close(fd)
     tmp = Path(name_)
@@ -216,17 +244,46 @@ def unit_shell(study: str, segment: str = "", shard: str = "") -> str:
     )
 
 
+def reference_size(label: str) -> str | None:
+    """Return the Chronos-3 size of reference label `label`, else None.
+
+    `reference` is at the default size, `reference-<size>` at `size`
+    (`sized`); a checkpoint's label is no reference.
+    """
+    if label == "reference":
+        return runs.SIZE
+    size = label.removeprefix("reference-")
+    return size if size != label and size in runs.SIZES else None
+
+
+def sized(label: str, size: str) -> str:
+    """Return reference `label`'s label at Chronos-3 size `size`.
+
+    `label` at the default size, else `<label>-<size>`, whose zero-shot
+    models forecast at `size` (`nowcastgermany.checkpoint.reference_size`).
+    """
+    return label if size == runs.SIZE else f"{label}-{size}"
+
+
 def report_args(
-    run: str, saved: Iterable[int], references: Iterable[str], unit_dir: str
+    run: str,
+    saved: Iterable[int],
+    references: Iterable[str],
+    unit_dir: str,
+    size: str = runs.SIZE,
 ) -> str:
     """Return the German report's LABEL=NAME arguments and reference folders.
 
     `saved` are the run's saved prefixes; each reference label's rows are
-    read from `unit_dir`/<label>.
+    read from `unit_dir`/<label> at the run's `size` (`sized`). At another
+    size the reference runs no randomwalknowcast, so its rows are read
+    from base's reference.
     """
     names = REFERENCE_NAMES | {f"n{n}": f"{run} n{n}" for n in saved}
     args = [shlex.quote(f"{k}={v}") for k, v in names.items()]
-    args += [f"--from {lb}={unit_dir}/{lb}" for lb in references]
+    args += [f"--from {lb}={unit_dir}/{sized(lb, size)}" for lb in references]
+    if size != runs.SIZE:
+        args += [f"--from {BASELINE}={unit_dir}/{lb}" for lb in references]
     return " ".join(args)
 
 
@@ -239,8 +296,17 @@ every scoring job reads and adds to
 (`nowcastfoundation.forecaster.cached_nowcast`): they do not depend on the
 checkpoint."""
 
+NOWCAST_SHARDS = "nowcast-shards"
+"""The score cache's folder of the stamps of `NOWCAST_CACHE`'s fits of
+the German development dates, one a shard (`nowcast_shard`)."""
+
+NOWCAST_WORKER_MB = 2048
+"""The least memory (MB) of each worker fitting German nowcasts, an
+estimate: the triangle, a chunk of dates' tasks and their nowcasts. Its
+benchmark's peak takes over once it has one."""
+
 QUANTILE_CACHE = "chronos-quantiles"
-"""The score cache's folder of Chronos-2's quantiles of each group, which
+"""The score cache's folder of Chronos-3's quantiles of each group, which
 every forecasting job reads and adds to
 (`nowcastfoundation.forecaster.cached_quantiles`): a release's block is
 predicted once for its own forecast and every later release's coupling,
@@ -255,9 +321,23 @@ their coordinator (laptop CPU, five dates a chunk)."""
 COORDINATOR_MB = 1024
 """The memory (MB) a German unit's coordinator holds beside its workers."""
 
+GPULOG = "packages/nowcastutils/src/nowcastutils/gpulog.py"
+"""The script that samples a GPU job's card while it runs."""
+
+GPU_JOBS = "gpu-jobs.csv"
+"""The score cache's log of each GPU job's card use, a row a job
+(`nowcastutils.gpulog.wrap`): its wildcards, seconds, and the card's
+mean and most utilisation and most memory in use."""
+
+GPU_WORKER_MB = 9_216
+"""The memory (MB) of each worker of a German unit on a GPU of its own
+(`compute.GPU_UNIT_WORKERS`): a reference shard, one process, peaked near
+8 GB on the LSHTM cluster (sacct), with a margin. A worker killed at it
+retries with twice (`memory.per_attempt`)."""
+
 EVALUATION_WORKER_MB = 3072
 """The least memory (MB) of a validation-loss shard's model and batches: base
-Chronos-2 with the adapter merged and one batch's activations
+Chronos-3 with the adapter merged and one batch's activations
 (`nowcastfoundation.finetune.evaluate.shard_entries`). Its benchmark's
 peak takes over once it has one."""
 
@@ -306,14 +386,19 @@ class Scoring:
         self.score_workers = int(
             local.get("SCORE_WORKERS") or self.sc["workers"]
         )
+        # The worker processes fitting the German nowcasts, on the CPU:
+        # the machine's `NOWCAST_WORKERS`, else `score.nowcast_workers`.
+        self.nowcast_workers = int(
+            local.get("NOWCAST_WORKERS") or self.sc["nowcast_workers"]
+        )
         # The shards a German unit's dates are forecast in: the machine's
         # `GERMANY_SHARDS`, else the config's `score.germany_shards`.
         self.germany_shard_count = int(
             local.get("GERMANY_SHARDS") or self.sc["germany_shards"]
         )
-        # Each validation-loss evaluation job (a pass's shard, the
-        # rolling-sum check, the validation forecasts) takes a forecasting
-        # job's threads, so it starts on the cores any one job frees.
+        # Each validation-loss evaluation job (a pass's shard, the 7-day check,
+        # the validation forecasts) takes a forecasting job's threads, so
+        # it starts on the cores any one job frees.
         self.evaluation_threads = self.unit_threads
         # The shards a validation-loss pass is scored in: the machine's
         # `EVAL_SHARDS`, else the config's `score.eval_shards`.
@@ -341,8 +426,8 @@ class Scoring:
             0 if kept else training,
             self.gpu_share.scorer_mb if self.gpu_share else 0,
         )
-        # The German units take `score.device`, the CPU, where their
-        # workers beat a small GPU; unset, the checkpoint scoring device.
+        # The German units take `score.device` where set; unset, the
+        # checkpoint scoring device.
         self.germany_forecast = compute.germany_forecast(
             self.checkpoint_forecast, self.sc["device"]
         )
@@ -350,16 +435,36 @@ class Scoring:
         # German and Ebola units' joins, which forecast nothing, on theirs.
         self.check_forecast = self.forecast
         self.join_forecast = self.germany_forecast
-        # On Slurm with SLURM_SCORING=gpu (its default) each scoring shard
-        # is a GPU job of its own, a whole GPU, which queues beside the
-        # trainer: the validation loss and forecasts, the German units, the
-        # Ebola rounds and the BDBV check alike (`compute.slurm_scoring`).
-        if compute.slurm_scoring(local) == "gpu":
+        # On Slurm with SLURM_SCORING=gpu (its default) or gpu-shards each
+        # scoring shard runs on a whole GPU, in a GPU job that queues
+        # beside the trainer: the validation loss and forecasts, the German
+        # units, the Ebola rounds and the BDBV check alike
+        # (`compute.scores_on_gpu`).
+        if compute.scores_on_gpu(local):
             self.checkpoint_forecast = self.forecast.on("cuda")
             self.germany_forecast = self.checkpoint_forecast
             self.check_forecast = self.checkpoint_forecast
             # A join holds no GPU: on the forecasting device.
             self.join_forecast = self.forecast
+        # The German nowcasts are fitted on CPUs in `germany_shard_count`
+        # shards. A unit on a GPU of its own runs whole, in one process
+        # (`compute.whole_units`): one shard, every date, its model and
+        # data loaded once; a stopped unit resumes from its per-date cache.
+        self.nowcast_shard_count = self.germany_shard_count
+        if self.whole(self.germany_forecast.gpu):
+            self.germany_shard_count = 1
+            # Its workers feed its card (`compute.GPU_UNIT_WORKERS`).
+            self.score_workers = compute.GPU_UNIT_WORKERS
+        if self.whole(self.checkpoint_forecast.gpu):
+            self.eval_shards = 1
+            self.validation_shards = 1
+
+    def whole(self, gpu: bool) -> bool:
+        """Return whether a unit on a GPU (`gpu`) runs whole.
+
+        As `compute.whole_units` says, for this machine.
+        """
+        return compute.whole_units(self.local, gpu)
 
     def _gpus(self) -> int:
         """Return the CUDA GPUs the run's scoring may take.
@@ -425,8 +530,62 @@ class Scoring:
         where the unit forecasts in its own process
         (`nowcastgermany.checkpoint.score_workers`).
         """
-        workers = 1 if self.germany_forecast.gpu else self.score_workers
+        gpu = self.germany_forecast.gpu
+        if gpu and self.whole(gpu):
+            # Each worker holds what one process scoring a unit does.
+            return GPU_WORKER_MB * self.score_workers + COORDINATOR_MB
+        workers = 1 if gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
+
+    def nowcast_memory_floor(self) -> int:
+        """Return a German nowcast shard's least memory."""
+        return NOWCAST_WORKER_MB * self.nowcast_workers + COORDINATOR_MB
+
+    def german_nowcasts(self, wc: Any = None) -> list[str]:  # noqa: ARG002
+        """Return every German nowcast shard's stamp, while a unit needs it.
+
+        The `finetune` target wants them from the top of the run, so they
+        are fitted on the CPU before any German unit waits on them. None
+        once every German unit the target wants is done.
+        """
+        units = [u for u in self.finetune_scores() if f"/{GERMANY_UNIT}/" in u]
+        if not units or all(Path(u).exists() for u in units):
+            return []
+        shards = range(self.nowcast_shard_count)
+        return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
+
+    def nowcast_shard(self, wc: Any) -> list[str]:
+        """Return the stamp of the German nowcasts of a unit's shard.
+
+        Shard k of the nowcasts fits the dates shard k of every German
+        unit forecasts, so a unit's shard reads them all from the cache.
+        None where the shard or its unit is done: making the stamp would
+        make them run again. A whole unit's one shard holds every date, so
+        only the unit's own done file counts, not an older run's shard.
+        """
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            unit = f"{self.run_scores_dir(wc.run)}/{GERMANY_UNIT}"
+            name = f"n{wc.n}"
+        else:
+            unit, name = f"{self.cache}/{GERMANY_UNIT}", wc.label
+        whole = self.germany_shard_count < self.nowcast_shard_count
+        done = [f"{unit}/{name}.done"]
+        if not whole:
+            done.append(f"{unit}/shards/{name}-{wc.shard}.done")
+        if any(Path(p).exists() for p in done):
+            return []
+        # A whole unit (one shard) reads every nowcast shard's dates.
+        shards = range(self.nowcast_shard_count) if whole else [wc.shard]
+        return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
+
+    def nowcast_env(
+        self,
+        wc: Any,
+        threads: int,
+        resources: Any,
+    ) -> str:
+        """Return `unit_env` for the German nowcasts: on the CPU."""
+        return self._env(self.forecast.on("cpu"), threads, resources, wc)
 
     def base_shards(self, wc: Any) -> list[str]:
         """Return step 0's shard files (`eval_shards` of them)."""
@@ -458,7 +617,7 @@ class Scoring:
         """
 
         def priority(wc: Any) -> float:
-            if wc.label in self.sc["reference"]:
+            if wc.label in self.reference_labels():
                 return reference
             return releases.priority(self.score_order(), wc.label, base)
 
@@ -481,13 +640,13 @@ class Scoring:
 
         return priority
 
-    def unit_env(self, wc: Any, threads: int, resources: Any) -> str:  # noqa: ARG002
+    def unit_env(self, wc: Any, threads: int, resources: Any) -> str:
         """Return the unit's device (torch and JAX), threads and batch.
 
         A unit taking the `gpu` resource runs through `machine.CLAIM`
         first, on a GPU of its own.
         """
-        return self._env(self.forecast, threads, resources)
+        return self._env(self.forecast, threads, resources, wc)
 
     def evaluation_priority(self, wc: Any) -> float:
         """Return a validation-loss job's priority (`flowlib.compute`).
@@ -504,54 +663,78 @@ class Scoring:
 
     def checkpoint_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
         """Return `unit_env` for a checkpoint's scoring (its own device)."""
-        return self._env(self.checkpoint_forecast, threads, resources)
+        return self._env(self.checkpoint_forecast, threads, resources, wc)
 
     def germany_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
-        """Return `unit_env` for a German unit (`score.device`)."""
-        return self._env(self.germany_forecast, threads, resources)
+        """Return `unit_env` for a German unit (`score.device`).
+
+        On a GPU of its own, its workers each feed the card
+        (`nowcastgermany.checkpoint.CUDA_WORKERS_ENV`).
+        """
+        fc = self.germany_forecast
+        env = self._env(fc, threads, resources, wc)
+        if fc.gpu and self.whole(fc.gpu):
+            env += f" CUDA_SCORE_WORKERS={threads}"
+        return env
 
     def join_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
         """Return `unit_env` for a German or Ebola unit's join."""
-        return self._env(self.join_forecast, threads, resources)
+        return self._env(self.join_forecast, threads, resources, wc)
 
     def check_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
-        """Return `unit_env` for a BDBV check forecast's shard."""
-        return self._env(self.check_forecast, threads, resources)
+        """Return `unit_env` for a BDBV check forecast's shard.
 
-    def _env(self, fc: forecast.Forecast, threads: int, resources: Any) -> str:
+        On the CPU where its job asks for no GPU (a baseline).
+        """
+        fc = self.check_forecast
+        if fc.gpu and not int(getattr(resources, "gpu", 1)):
+            fc = fc.on("cpu")
+        return self._env(fc, threads, resources, wc)
+
+    def _env(
+        self,
+        fc: forecast.Forecast,
+        threads: int,
+        resources: Any,
+        wc: Any = None,
+    ) -> str:
         """Return a job's environment on `fc`'s device with `threads`.
 
         Through the launcher on a shared machine (`machine.launch_prefix`),
         which pins it to its threads of cores and waits for its memory,
         and through `machine.CLAIM` for a GPU of its own. Its
         baselinenowcast models keep their nowcasts in the score cache's
-        `NOWCAST_CACHE` folder, and Chronos-2's quantiles are kept in its
+        `NOWCAST_CACHE` folder, and Chronos-3's quantiles are kept in its
         `QUANTILE_CACHE` folder.
         """
         env = machine.torch_env(self.local, threads, fc.device)
         env["JAX_PLATFORMS"] = forecast.JAX_PLATFORM[fc.device]
         if fc.shared:
             env[forecast.SHARE_ENV] = str(fc.gpu_mem_mb)
+        if fc.device == "cuda":
+            # Card memory grown in segments, so passes of other sizes
+            # reuse it rather than leave it in fragments.
+            env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
         env["BASELINENOWCAST_CACHE"] = f"{self.cache}/{NOWCAST_CACHE}"
         env["CHRONOS_QUANTILE_CACHE"] = f"{self.cache}/{QUANTILE_CACHE}"
         claim = ""
@@ -562,7 +745,15 @@ class Scoring:
         launch = machine.launch_prefix(
             self.local, threads, mem_mb=int(getattr(resources, "mem_mb", 0))
         )
-        return f"{claim}{launch}{machine.shell_env(env)}"
+        out = f"{claim}{launch}{machine.shell_env(env)}"
+        if fc.gpu and int(getattr(resources, "gpu", 1)):
+            # The card's use while the job runs, a row a job (GPU_JOBS).
+            label = ",".join(f"{k}={v}" for k, v in dict(wc or {}).items())
+            out += (
+                f" python3 {GPULOG} wrap {self.cache}/{GPU_JOBS} "
+                f"{shlex.quote(label or 'job')} --"
+            )
+        return out
 
     def unit_rows(self, study: str) -> Callable[[Any], str]:
         """Return the unit's rows folder, which a worker brings back."""
@@ -620,6 +811,32 @@ class Scoring:
             return []
         return [key_file(f"{self.cache}/keys", label, key)]
 
+    def germany_key_input(self, wc: Any) -> list[str]:
+        """Return a German unit's code-key file (`key_file`).
+
+        The reference's, or a checkpoint's or a run's checkpoint's on the
+        same code (`reference_code`'s files), so a unit's shards run
+        again when it moves and redo the rows whose model keys moved,
+        before the unit's gather checks every row's key.
+        """
+        if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
+            name = f"{wc.run}-n{wc.n}"
+        else:
+            name = wc.label
+        key = _digest(_code([REFERENCE_ENTRY], REFERENCE_FILES))
+        return [key_file(f"{self.cache}/keys", name, key)]
+
+    def nowcast_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
+        """Return the German nowcasts' code-key file (`key_file`).
+
+        The walk's and the daily port's modules and the forecaster's file
+        (`NOWCAST_ENTRIES`, `NOWCAST_FILES`), so the nowcast stamps fit
+        again when the nowcast's code moves, as its cache keys then do
+        (`nowcastfoundation.forecaster.nowcast_key`).
+        """
+        key = _digest(_code(NOWCAST_ENTRIES, NOWCAST_FILES))
+        return [key_file(f"{self.cache}/keys", "germany-nowcasts", key)]
+
     def evaluator_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the evaluator's code-key file (`key_file`).
 
@@ -631,10 +848,46 @@ class Scoring:
         key = str(stages.stage_value("evaluator"))
         return [key_file(f"{self.cache}/keys", EVALUATOR_KEY, key)]
 
+    def reference_labels(self) -> list[str]:
+        """Return the reference labels, at every size trained.
+
+        At the default size, and at each other size a trained run
+        fine-tunes (`sized`).
+        """
+        sizes = [runs.SIZE] + [
+            self.training.runs[r].size for r in self.training.trained_runs()
+        ]
+        return list(
+            dict.fromkeys(
+                sized(lb, s) for s in sizes for lb in self.sc["reference"]
+            )
+        )
+
     def references(self) -> list[str]:
-        """Return the reference labels' German units, shared by every run."""
+        """Return every reference label's German unit (`reference_labels`)."""
         unit = f"{self.cache}/{GERMANY_UNIT}"
-        return [f"{unit}/{label}.done" for label in self.sc["reference"]]
+        return [f"{unit}/{label}.done" for label in self.reference_labels()]
+
+    def label_held(self, label: str) -> bool:
+        """Return whether a reference label's zero-shots wait their turn.
+
+        Those of a size whose turn has not come (`Training.held_sizes`).
+        """
+        held = self.training.held_sizes()
+        return any(
+            label == sized(lb, s) for s in held for lb in self.sc["reference"]
+        )
+
+    def run_references(self, run: str) -> list[str]:
+        """Return the German units of run `run`'s references, at its size.
+
+        At another size, base's too: its randomwalknowcast rows.
+        """
+        unit = f"{self.cache}/{GERMANY_UNIT}"
+        size = self.training.runs[run].size
+        labels = [sized(lb, size) for lb in self.sc["reference"]]
+        labels += [lb for lb in self.sc["reference"] if lb not in labels]
+        return [f"{unit}/{lb}.done" for lb in labels]
 
     def report_names(self, wc: Any) -> str:
         """Return the German report's LABEL=NAME arguments and folders."""
@@ -643,27 +896,40 @@ class Scoring:
             self.run_prefixes(wc.run),
             self.sc["reference"],
             f"{self.cache}/{GERMANY_UNIT}",
+            self.training.runs[wc.run].size,
         )
 
     def finetune_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return what fine-tuning scores: its checkpoints' German units.
 
         Each trained run's German unit of every checkpoint `finetune`
-        asks for, and the reference labels' units they are compared
-        with; Snakemake keeps those that are up to date.
+        asks for, in its turn (`Training.turn_runs`), and the reference
+        labels' units they are compared with, at the sizes whose turn has
+        come (`label_held`); Snakemake keeps those that are up to date.
         """
         units = [
             f"{self.run_scores_dir(run)}/{GERMANY_UNIT}/n{n}.done"
-            for run in self.training.trained_runs()
+            for run in self.training.turn_runs()
             for n in self.training.trainable(run)
         ]
-        return units + self.references()
+        unit = f"{self.cache}/{GERMANY_UNIT}"
+        return units + [
+            f"{unit}/{label}.done"
+            for label in self.reference_labels()
+            if not self.label_held(label)
+        ]
 
     def run_scores(self, wc: Any = None) -> list[str]:  # noqa: ARG002
-        """Return each trained run's German report."""
+        """Return each trained run's German report, in its turn.
+
+        Once its references' sizes' turns have come too (`label_held`).
+        """
         return [
             f"{self.training.dir}/{run}/reports/german/index.html"
-            for run in self.training.trained_runs()
+            for run in self.training.turn_runs()
+            if not any(
+                self.label_held(Path(u).stem) for u in self.run_references(run)
+            )
         ]
 
     def table_inputs(self, wc: Any) -> dict[str, list[str]]:  # noqa: ARG002

@@ -1,11 +1,13 @@
-"""On Slurm a run trains as one job and each scoring shard is a GPU job.
+"""On Slurm a run trains as one job and each scoring shard runs on a GPU.
 
 The trainer (`train_run`, flowlib.trainrun) holds one GPU for every
 segment, a part at a time within the GPU partitions' 3-day limit, while
 each checkpoint is the output of a local job that waits for it, so its
-scoring is submitted as it lands, one GPU job a shard. One job a segment
-(`SLURM_TRAINER=segment`) and scoring on the CPU (`SLURM_SCORING=cpu`)
-are options; one machine and ssh workers train one job a segment.
+scoring is submitted as it lands, one GPU job a checkpoint
+(test_workflow_slurm_grouped.py) or, with `SLURM_SCORING=gpu-shards`,
+one GPU job a shard. One job a segment (`SLURM_TRAINER=segment`) and
+scoring on the CPU (`SLURM_SCORING=cpu`) are options; one machine and
+ssh workers train one job a segment.
 """
 
 import re
@@ -33,7 +35,7 @@ SCORING_SHARDS = (
     "ebola_run_forecast_shard",
     "ft_check_forecast_shard",
 )
-"""Every checkpoint scoring unit that forecasts: one GPU job each."""
+"""Every checkpoint scoring unit that forecasts, each on a GPU."""
 
 
 def _profile() -> dict:
@@ -81,18 +83,26 @@ def test_gpu_scoring_jobs_queue_within_half_the_job_limit():
     # Each shard queues for a GPU of its own: the run holds at most half
     # its jobs in flight as GPU jobs, so the CPU jobs keep the rest; the
     # trainers still take one GPU, the share's less the kept one.
+    # With one GPU (HPC_SHARE=normal), none kept for scoring.
+    normal = {"HPC_SHARE": "normal"}
     assert compute.gpu_jobs({"COMPUTE": "slurm"}) == doctor.profile_jobs() // 2
-    assert _caps({}) | {"cluster_cores": "-"} == {
+    assert _caps(normal) | {"cluster_cores": "-"} == {
         "cluster_cores": "-",
         "gpu": str(doctor.profile_jobs() // 2),
         "train_gpus": "1",
+        "sim_slots": "40",
+        "gpu_turn": "1",
     }
-    assert _caps({"SLURM_JOBS": "20"})["gpu"] == "10"
-    assert _caps({"HPC_SHARE": "large"})["train_gpus"] == "1"
+    assert _caps({**normal, "SLURM_JOBS": "20"})["gpu"] == "10"
+    assert _caps({})["train_gpus"] == "1"
+    # The trainers take as many GPUs as runs train at once.
+    large = {"HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"}
+    assert _caps(large)["train_gpus"] == "2"
+    assert _caps({**large, "PARALLEL_RUNS": "1"})["train_gpus"] == "1"
     # On the CPU, the GPUs in flight are the share's, as before.
     cpu = {"SLURM_SCORING": "cpu"}
-    assert _caps(cpu)["gpu"] == "1"
-    assert _caps({**cpu, "HPC_SHARE": "large"})["gpu"] == "2"
+    assert _caps({**cpu, **normal})["gpu"] == "1"
+    assert _caps(cpu)["gpu"] == "2"
 
 
 def test_a_gpu_job_goes_to_every_gpu_partition_at_once(tmp_path):
@@ -140,8 +150,7 @@ def test_the_trainer_holds_its_gpu_close_to_the_partition_limit():
 
 
 def test_scoring_shards_are_not_grouped_in_the_profile():
-    groups = dict(g.split("=") for g in _profile()["groups"])
-    assert groups == {"simulate_batch": "sims"}
+    assert not _profile().get("groups")
 
 
 def test_the_doctor_knows_the_trainers():
@@ -208,21 +217,32 @@ def test_a_slurm_run_trains_in_one_gpu_job_and_waits_for_each_checkpoint(
     # Each checkpoint: a wait on the controller, holding no core.
     waits = blocks["await_segment"]
     assert len(waits) == 2
+    sims = set(re.findall(r"\S+/sims/settings-\d+\.csv", trainer))
+    assert sims
     for block in waits:
         assert "threads: 0" in block
         assert "trainrun.py await" in block
         assert "gpu" not in _resources(block)
+        # It waits on the trainer's batches, so its clock starts only
+        # once the trainer can be queued, not while they are simulated.
+        assert sims <= set(re.findall(r"\S+/sims/settings-\d+\.csv", block))
 
 
-def test_each_scoring_shard_is_a_gpu_job_of_its_own(tmp_path):
-    out, blocks = _dry(tmp_path)
+def test_each_scoring_shard_can_be_a_gpu_job_of_its_own(tmp_path):
+    out, blocks = _dry(tmp_path, "SLURM_SCORING=gpu-shards\n")
     for rule in SCORING_SHARDS:
         assert rule in blocks, rule
         for block in blocks[rule]:
+            # The check's baseline runs on CPUs.
+            if "fmodel=randomwalknowcast" in block:
+                assert _resources(block).get("gpu") == "0", rule
+                assert "DEVICE=cpu" in block, rule
+                continue
             assert _resources(block).get("gpu") == "1", rule
             assert "DEVICE=cuda" in block, rule
     # None grouped: one shard a job.
     assert "Group job score" not in out
+    assert "Group job gpu-" not in out
     # The joins forecast nothing and hold no GPU, on the CPU.
     for rule in ("score_run_germany", "ebola_run_forecast", "score_germany"):
         for block in blocks[rule]:
@@ -231,7 +251,11 @@ def test_each_scoring_shard_is_a_gpu_job_of_its_own(tmp_path):
 
 
 def test_slurm_can_train_by_segment_and_score_on_the_cpu(tmp_path):
-    out, blocks = _dry(tmp_path, "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\n")
+    # One GPU, the trainer's: the scoring runs on the CPU nodes.
+    out, blocks = _dry(
+        tmp_path,
+        "SLURM_TRAINER=segment\nSLURM_SCORING=cpu\nHPC_SHARE=normal\n",
+    )
     assert "train_run" not in blocks
     assert "await_segment" not in blocks
     assert len(blocks["train_segment"]) == 2

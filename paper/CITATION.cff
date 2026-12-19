@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-title: "The bdbv-hub-modelling paper: fine-tuned Chronos-2 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub"
+title: "The bdbv-hub-modelling paper: fine-tuned Chronos-3 and joint-model-informed renewal nowcasts for the BDBV Modeling Hub"
 message: "If you use the paper's analysis, please cite it as below. Its title is to be chosen."
 type: software
 authors:
@@ -14,7 +14,7 @@ authors:
 abstract: >-
   The paper's analysis and its reproducible workflow: the Ebola study of the
   BDBV Modeling Hub and the German hospitalisation benchmark, comparing
-  fine-tuned Chronos-2 foundation models, the joint-model-informed renewal
+  fine-tuned Chronos-3 foundation models, the joint-model-informed renewal
   model and baselines. Charlotte Holt contributed the foundation-model
   (fine-tuned Chronos-2) part.
 license: MIT

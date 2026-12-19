@@ -76,7 +76,6 @@ def _build(tmp_path):
         {
             "foundation": (4, 1),
             "foundation_baselinenowcast": (60, 0),
-            "foundation_complete": (70, 1),
         },
     )
     rs = [runs.make_run("finetuned", str(run), live=True)]
@@ -107,7 +106,6 @@ def test_the_variants_are_their_own_series(tmp_path):
     built, rs, refs = _build(tmp_path)
     assert _median(built, "zero_baselinenowcast") == 50
     assert _median(built, "foundation_baselinenowcast:abc123def456") == 60
-    assert _median(built, "foundation_complete:abc123def456") == 73
     got = {
         m["id"]: m
         for m in nowcasts.meta(built, rs, refs, {"abc123def456": 100})

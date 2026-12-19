@@ -2,16 +2,26 @@
 # see workflow/README.md, "Ebola hub rounds".
 
 
+# The reference models at each size a trained run fine-tunes:
+# `reference` at the default size, `reference-<size>` at another
+# (`ebola_references`).
+EBOLA_REFERENCE = r"reference(-(" + "|".join(runs.SIZES) + "))?"
+
+
 rule ebola_reference:
     input:
         data=rules.hub_data.output,
-        folders=lambda wc: [f"{f}.done" for f in ebola_reference_folders()],
+        folders=lambda wc: [
+            f"{f}.done" for f in ebola_reference_folders(ebola_reference_size(wc.ref))
+        ],
     output:
-        touch(f"{CACHE}/{EBOLA_UNIT}/reference.done"),
+        touch(f"{CACHE}/{EBOLA_UNIT}/{{ref}}.done"),
     log:
-        f"{CACHE}/log/{EBOLA_UNIT}-reference.log",
+        f"{CACHE}/log/{EBOLA_UNIT}-{{ref}}.log",
     benchmark:
-        f"{CACHE}/benchmarks/ebola_reference.tsv"
+        f"{CACHE}/benchmarks/ebola_{{ref}}.tsv"
+    wildcard_constraints:
+        ref=EBOLA_REFERENCE,
     priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
@@ -19,14 +29,17 @@ rule ebola_reference:
     # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
         mem_mb=memory.from_benchmark(
-            f"{CACHE}/benchmarks/ebola_reference.tsv",
+            f"{CACHE}/benchmarks/ebola_{{ref}}.tsv",
             machine.DEFAULT_MB,
+            like=("ref",),
             cluster=cluster_rule("ebola_reference"),
         ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
         out=lambda wc, output: Path(output[0]).with_suffix(""),
-        folders=lambda wc: " ".join(ebola_reference_folders()),
+        folders=lambda wc: " ".join(
+            ebola_reference_folders(ebola_reference_size(wc.ref))
+        ),
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check unit "
         "--data {params.data} --out {params.out} "
@@ -36,13 +49,17 @@ rule ebola_reference:
 rule ebola_reference_skill:
     input:
         data=rules.hub_data.output,
-        folders=lambda wc: [f"{f}.done" for f in ebola_reference_folders()],
+        folders=lambda wc: [
+            f"{f}.done" for f in ebola_reference_folders(ebola_reference_size(wc.ref))
+        ],
     output:
-        f"{CACHE}/ebola-skill/reference.csv",
+        f"{CACHE}/ebola-skill/{{ref}}.csv",
     log:
-        f"{CACHE}/log/ebola-skill-reference.log",
+        f"{CACHE}/log/ebola-skill-{{ref}}.log",
     benchmark:
-        f"{CACHE}/benchmarks/ebola_reference_skill.tsv"
+        f"{CACHE}/benchmarks/ebola_{{ref}}_skill.tsv"
+    wildcard_constraints:
+        ref=EBOLA_REFERENCE,
     priority: REFERENCE_PRIORITY
     conda:
         TOOLS_ENV
@@ -50,13 +67,16 @@ rule ebola_reference_skill:
     # (flowlib.memory.cluster_mb), doubled at each retry.
     resources:
         mem_mb=memory.from_benchmark(
-            f"{CACHE}/benchmarks/ebola_reference_skill.tsv",
+            f"{CACHE}/benchmarks/ebola_{{ref}}_skill.tsv",
             machine.DEFAULT_MB,
+            like=("ref",),
             cluster=cluster_rule("ebola_reference_skill"),
         ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
-        folders=lambda wc: " ".join(ebola_reference_folders()),
+        folders=lambda wc: " ".join(
+            ebola_reference_folders(ebola_reference_size(wc.ref))
+        ),
         reference=EBOLA["reference"],
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "
@@ -82,14 +102,18 @@ rule ebola_run_forecast_shard:
         run=SIM_RUN,
         shard=r"\d+",
     priority: newest_first(EBOLA_PRIORITY)
-    # 4 to a job where Slurm scores on the CPU (SCORE_GROUP).
+    # One GPU job a checkpoint or reference, its shards in turn, where
+    # Slurm scores on GPUs; 4 to a job where it scores on the CPU
+    # (score_group).
     group:
-        SCORE_GROUP
+        score_group("checkpoint", cpu=True)
     conda:
         TOOLS_ENV
     threads: UNIT_THREADS
     resources:
         **gpu_partition(GERMANY_FORECAST.gpu),
+        **gpu_turn(),
+        **SHARD_LIMIT,
         mem_mb=memory.from_benchmark(
             f"{RUN}/scores/benchmarks/ebola_run_forecast_shard/n{{n}}-{{shard}}.tsv",
             EBOLA_MEMORY,
@@ -107,13 +131,15 @@ rule ebola_run_forecast_shard:
         out=lambda wc: f"{run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}",
         shards=EBOLA_SHARDS,
     shell:
-        claims.guard(
-            ROOT_DIR,
-            "env {params.env} BDBV_DATA_DIR={params.data} "
-            "uv run --group chronos bdbvhub ft-check forecast "
-            "--model {params.model} --checkpoint {params.segment} "
-            "--data {params.data} --out {params.out} "
-            "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1",
+        turn_shell(
+            claims.guard(
+                ROOT_DIR,
+                "env {params.env} BDBV_DATA_DIR={params.data} "
+                "uv run --group chronos bdbvhub ft-check forecast "
+                "--model {params.model} --checkpoint {params.segment} "
+                "--data {params.data} --out {params.out} "
+                "--hub-only --shard {wildcards.shard}/{params.shards} > {log} 2>&1",
+            )
         )
 
 
@@ -178,27 +204,41 @@ rule ebola_run_unit:
 
 
 rule ebola_run_skill:
-    # The checkpoint scored with the reference models on the forecasts
-    # they share, so its skill does not move as the run saves more.
+    # The checkpoint scored with the reference models at its run's size
+    # on the forecasts they share, so its skill does not move as the run
+    # saves more.
     input:
         f"{RUN}/scores/ebola-forecasts/n{{n}}.done",
         data=rules.hub_data.output,
-        folders=lambda wc: [f"{f}.done" for f in ebola_reference_folders()],
+        folders=lambda wc: [
+            f"{f}.done" for f in ebola_reference_folders(RUNS[wc.run].size)
+        ],
     output:
         f"{RUN}/scores/ebola-skill/n{{n}}.csv",
     log:
         f"{RUN}/scores/log/ebola-skill-n{{n}}.log",
+    benchmark:
+        f"{RUN}/scores/benchmarks/ebola_run_skill/n{{n}}.tsv"
     wildcard_constraints:
         run=SIM_RUN,
     priority: newest_first(EBOLA_PRIORITY)
     conda:
         TOOLS_ENV
+    # Its last peak; on a cluster at least its floor
+    # (flowlib.memory.cluster_mb), doubled at each retry.
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{RUN}/scores/benchmarks/ebola_run_skill/n{{n}}.tsv",
+            machine.DEFAULT_MB,
+            like=("n",),
+            cluster=cluster_rule("ebola_run_skill"),
+        ),
     params:
         data=lambda wc, input: Path(input.data[0]).parent,
         label=lambda wc: shlex.quote(
             f"n{wc.n}={run_scores_dir(wc.run)}/ebola-forecasts/n{wc.n}"
         ),
-        folders=lambda wc: " ".join(ebola_reference_folders()),
+        folders=lambda wc: " ".join(ebola_reference_folders(RUNS[wc.run].size)),
         reference=EBOLA["reference"],
     shell:
         "BDBV_DATA_DIR={params.data} uv run bdbvhub ft-check skill "

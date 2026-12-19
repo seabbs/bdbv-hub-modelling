@@ -9,14 +9,12 @@ and, with `--png`, a 200 dpi `fig2-design.png` with `rsvg-convert`
 
 The panels are:
 
-- A, what we fine-tune Chronos-2 on: a tree from pretrained Chronos-2
+- A, what we fine-tune Chronos-3 on: a tree from pretrained Chronos-3
   to zero-shot use and to LoRA fine-tunes on simulated or real data.
-  The fine-tune on simulated data leads to its settings, all attention
-  biases (the fine-tuned model) and, framed as ablations, no attention
-  biases, the biases within a place only (delays and aggregate-of), the
-  parent and child biases only
-  and no delay information. Each fine-tuned model carries a small input
-  block glyph;
+  The fine-tune on simulated data leads to its settings, the attention
+  biases (the fine-tuned model), the tiny and mini sizes and, framed as
+  the ablation, no attention biases. Each fine-tuned model carries a
+  small input block glyph;
 - B, our baselines: the random walk nowcast and the three renewal
   models, framed together;
 - C, how the models are used: each model of panels A and B is drawn
@@ -132,7 +130,9 @@ def realdata_train_end() -> str:
     return (first_validation - dt.timedelta(days=1)).isoformat()
 
 
-ALL_BIASES = ("place", "parent")
+ALL_BIASES = ("delays", "parent")
+"""A glyph's bars: the delays bias within a place (`delays`) and the up
+and down biases between places (`parent`)."""
 
 
 def star(g: Svg, cx: float, cy: float, r: float = 3.8) -> None:
@@ -205,9 +205,8 @@ def mini(
     """Draw a small input block: a target row and, optionally, lag rows.
 
     Cells are shaded as in Figure 1. The bars to the left mark the
-    attention biases in Figure 1's colours, the biases within a place
-    (`place`: the delays and aggregate-of biases) and the parent and child
-    biases (`parent`). The block starts at `x`
+    attention biases in Figure 1's colours: delays (`delays`) and the
+    up and down biases (`parent`). The block starts at `x`
     plus room for the bars.
     """
     cols = 7
@@ -221,7 +220,7 @@ def mini(
     # Bars at least 7 points tall, centred on the block.
     h = bottom - y
     bh = max(h, 7.0)
-    bars = (("place", SLOTS[0]), ("parent", PARENT_SLOT))
+    bars = (("delays", SLOTS[0]), ("parent", PARENT_SLOT))
     for k, (kind, colour) in enumerate(bars):
         if kind in biases:
             g.rect(x + 3 * k, y + (h - bh) / 2, 2.0, bh, fill=colour, rx=1.0)
@@ -319,19 +318,16 @@ def node(
 # The models, each drawn once, in panel A or B: a name, a note, a glyph
 # or None, a height, its colour and whether it was submitted to the
 # Ebola hub. Colours are the paper's (nowcasteval.labels): the
-# ablations of attention biases take the fine-tuned model's blue ramp,
-# as the SI's earlier runs do, and the renewal models epinowcast's brown,
-# as the port of its model.
+# ablation and the smaller sizes take the fine-tuned model's blue ramp,
+# and the renewal models epinowcast's brown, as the port of its model.
 _BLUE = MODEL_STYLES["foundation"][0]
 _BROWN = MODEL_STYLES["epinowcast"][0]
-ZS, FT, NB, SP, PC, ND, RD, RW, RN = range(9)
+ZS, FT, SZ, NB, RD, RW, RN = range(7)
 COLOURS = {
     ZS: MODEL_STYLES["foundation_zeroshot"][0],
     FT: _BLUE,
+    SZ: RUN_SHADES[3],
     NB: RUN_SHADES[0],
-    SP: RUN_SHADES[3],
-    PC: RUN_SHADES[1],
-    ND: MODEL_STYLES["foundation_complete"][0],
     RD: RUN_SHADES[2],
     RW: MODEL_STYLES["randomwalknowcast"][0],
     RN: _BROWN,
@@ -339,13 +335,11 @@ COLOURS = {
 SUBMITTED = (FT, RW, RN)
 
 # Panel A: the fine-tuned model's settings, the first its main model:
-# id, name and glyph. The ablations are the rest.
+# id, name, glyph and whether it is the ablation.
 SETTINGS = (
-    (FT, "All attention biases", (True, ALL_BIASES)),
-    (NB, "No attention biases", (True, ())),
-    (SP, "Within place only", (True, ("place",))),
-    (PC, "Parent and child only", (True, ("parent",))),
-    (ND, "No delay information", (False, ALL_BIASES)),
+    (FT, "Attention biases", (True, ALL_BIASES), False),
+    (SZ, "Tiny and mini", (True, ALL_BIASES), False),
+    (NB, "No attention biases", (True, ()), True),
 )
 
 # Panel B: the three renewal models (Supporting Information, Renewal
@@ -422,14 +416,11 @@ SPLIT_END = {G: day(_LAST), E: "ongoing"}
 # (study, note), the note naming the data scored where it differs: a part
 # of the study's split, marked over it, or a note.
 ALL = ((S, ""), (G, ""), (E, ""))
-ABLATED = ((S, "validation"), (G, "development"))
 USES = {
     ZS: ((CC, ALL), (NC, ALL), (RT, ALL)),
     FT: ((NC, ALL), (RT, ALL)),
-    NB: ((RT, ABLATED),),
-    SP: ((RT, ABLATED),),
-    PC: ((RT, ABLATED),),
-    ND: ((CC, ((G, "development"),)),),
+    SZ: ((RT, ALL),),
+    NB: ((RT, ALL),),
     RD: ((RT, ((G, "test"), (E, "after 8 Nov 2026"))),),
     RW: ((RT, ALL),),
     RN: ((RT, ((E, ""),)),),
@@ -437,8 +428,8 @@ USES = {
 
 
 def width_of(model: int) -> float:
-    """Return a model's link width: thin for the ablations."""
-    return 0.9 if model in (NB, SP, PC, ND) else 1.4
+    """Return a model's link width: thin for the SI comparisons."""
+    return 0.9 if model in (SZ, NB) else 1.4
 
 
 def vlink(
@@ -483,23 +474,25 @@ B_X = 360.0
 
 
 def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
-    """Draw panel A, the tree of what we fine-tune Chronos-2 on.
+    """Draw panel A, the tree of what we fine-tune Chronos-3 on.
 
     Returns its bottom and each model's right edge as (top, height).
     """
-    g.label(0, oy + 9, "A", "What we fine-tune Chronos-2 on")
+    g.label(0, oy + 9, "A", "What we fine-tune Chronos-3 on")
     top = oy + 22
     edges: dict[int, tuple[float, float]] = {}
     lh, lgap = 18.0, 3.0
-    # Zero-shot, the fine-tuned model, its ablations and real data.
+    # Zero-shot, the fine-tuned model, its sizes, its ablation and real
+    # data.
     zy, zh = top, 16.0
     fy = zy + zh + 7
-    frame_y = fy + lh + 5
+    sy = fy + lh + lgap
+    frame_y = sy + lh + 5
     ay = frame_y + 12
-    frame_h = 12 + 4 * lh + 3 * lgap + FRAME_PAD
+    frame_h = 12 + lh + FRAME_PAD
     ry, rh = frame_y + frame_h + 7, 26.0
     bottom = ry + rh
-    ys = [fy] + [ay + k * (lh + lgap) for k in range(4)]
+    ys = [fy, sy, ay]
     mid_h = 32.0
     mid_y = (fy + ys[-1] + lh) / 2 - mid_h / 2
     # Root, level with the fine-tuned node.
@@ -509,7 +502,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     g.text(
         ROOT_W / 2,
         cy - 1,
-        "Chronos-2",
+        "Chronos-3",
         size=HEAD,
         weight="bold",
         anchor="middle",
@@ -539,7 +532,7 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
     )
     g.add(f'<circle cx="{SPLIT_X:.2f}" cy="{cy:.2f}" r="1.6" fill="{MUTED}"/>')
     elbow(g, SPLIT_X, cy, SPLIT_X + 6, LEAF_X, ry + rh / 2)
-    # The ablations' frame.
+    # The ablation's frame.
     g.rect(
         LEAF_X - FRAME_PAD,
         frame_y,
@@ -550,11 +543,9 @@ def panel_a(g: Svg, oy: float) -> tuple[float, dict[int, tuple[float, float]]]:
         sw=0.6,
         rx=3,
     )
-    g.text(
-        LEAF_X, frame_y + 9, "Ablations", size=SMALL, fill=MUTED, italic=True
-    )
+    g.text(LEAF_X, frame_y + 9, "Ablation", size=SMALL, fill=MUTED, italic=True)
     # The fine-tuned model's settings.
-    for (model, name, glyph), y in zip(SETTINGS, ys, strict=True):
+    for (model, name, glyph, _), y in zip(SETTINGS, ys, strict=True):
         link(g, MID_X + MID_W, mid_y + mid_h / 2, LEAF_X, y + lh / 2, MUTED)
         node(g, LEAF_X, y, LEAF_W, lh, name, glyph=glyph, main=model == FT)
         edges[model] = (y, lh)
@@ -833,7 +824,7 @@ def build() -> str:
     # One lane in the gutter per model and input. Higher models of panel
     # A take lanes further right and of panel B further left, so no link
     # crosses another's lane on its way in.
-    a_order = [ZS, FT, NB, SP, PC, ND, RD]
+    a_order = [ZS, FT, SZ, NB, RD]
     keys_a = [(m, inp) for m in a_order for inp, _ in USES[m]]
     keys_b = [(m, inp) for m in (RW, RN) for inp, _ in USES[m]]
     n = len(keys_a) + len(keys_b)

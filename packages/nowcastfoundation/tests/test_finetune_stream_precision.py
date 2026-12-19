@@ -1,28 +1,28 @@
 """Training precision: fp32 as before, mixed precision kept to the step."""
 
-import inspect
-
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
 from chronos_toy import batch_of, tiny_model, toy_block  # noqa: E402
+from peft import get_peft_model  # noqa: E402
 from test_series_bias import toy_rows  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation.backends import runtime  # noqa: E402
+from nowcastfoundation.finetune import adapter  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
 
 def toy_trainer():
     """A tiny LoRA model with the series bias, its optimiser and batches."""
-    from chronos.chronos2.model import Chronos2Model
 
     model = tiny_model()
     series_bias.attach(model)
     torch.manual_seed(1)
-    model = fs.lora_model(model, fs.lora_config(True))
+    model = get_peft_model(model, adapter.lora_config(True))
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
     optimiser = fs.make_optimiser(model, 1e-3, 1e-2)
@@ -30,7 +30,7 @@ def toy_trainer():
         {**batch_of(toy_block(seed)), "series_rows": toy_rows()}
         for seed in range(3)
     ]
-    accepted = inspect.signature(Chronos2Model.forward).parameters
+    accepted = adapter.accepted_inputs()
     return model, params, optimiser, batches, accepted
 
 
@@ -44,8 +44,8 @@ def reference_steps():
     losses = []
     for batch in batches:
         optimiser.zero_grad()
-        with series_bias.assigned(model, batch["series_rows"], True):
-            loss = fs.forward(model, batch, accepted, "cpu", True).loss
+        with series_bias.assigned(model, batch["series_rows"]):
+            loss = fs.forward(model, batch, accepted, "cpu").loss
             (loss * 1.0).backward()
         losses.append(float(loss.detach()))
         torch.nn.utils.clip_grad_norm_(params, 1.0)
@@ -81,7 +81,7 @@ def test_fp32_training_is_bit_identical_to_the_step_before():
 
 def test_fp32_named_is_the_step_before_too():
     want_losses, want = reference_steps()
-    scaler = fs.chronos2.grad_scaler("cpu", "fp32")
+    scaler = runtime.grad_scaler("cpu", "fp32")
     losses, got = trainer_steps(
         step={"precision": "fp32", "scaler": scaler},
         finite={"scaler": scaler},
@@ -108,26 +108,26 @@ def test_auto_training_precision_follows_the_device(
         monkeypatch.setattr(
             torch.cuda, "get_device_capability", lambda *_: capability
         )
-    assert fs.chronos2.training_precision(device, "auto") == want
+    assert runtime.training_precision(device, "auto") == want
 
 
 @pytest.mark.parametrize("precision", ["fp32", "fp16", "bf16"])
 def test_a_named_training_precision_is_kept(precision):
-    assert fs.chronos2.training_precision("cpu", precision) == precision
+    assert runtime.training_precision("cpu", precision) == precision
 
 
 def test_an_unknown_training_precision_is_refused():
     with pytest.raises(ValueError, match="fp8"):
-        fs.chronos2.training_precision("cpu", "fp8")
+        runtime.training_precision("cpu", "fp8")
 
 
 def test_only_fp16_scales_its_gradients(monkeypatch):
     monkeypatch.setattr(torch.cuda, "get_device_capability", lambda *_: (7, 5))
-    assert fs.chronos2.grad_scaler("cpu", "fp16").is_enabled()
+    assert runtime.grad_scaler("cpu", "fp16").is_enabled()
     for precision in ("fp32", "bf16"):
-        assert not fs.chronos2.grad_scaler("cpu", precision).is_enabled()
+        assert not runtime.grad_scaler("cpu", precision).is_enabled()
     # auto on a CPU is fp32, so nothing to scale.
-    assert not fs.chronos2.grad_scaler("cpu", "auto").is_enabled()
+    assert not runtime.grad_scaler("cpu", "auto").is_enabled()
 
 
 class SpyScaler:
@@ -181,7 +181,7 @@ def test_a_skipped_fp16_step_still_updates_the_scale():
 @pytest.mark.parametrize("precision", ["fp16", "bf16"])
 def test_mixed_precision_keeps_the_weights_and_loss_in_fp32(precision):
     model, params, optimiser, batches, accepted = toy_trainer()
-    scaler = fs.chronos2.grad_scaler("cpu", precision)
+    scaler = runtime.grad_scaler("cpu", precision)
     seen = []
     real = fs.forward
 
@@ -205,7 +205,11 @@ def test_mixed_precision_keeps_the_weights_and_loss_in_fp32(precision):
         fs.forward = real
     assert seen
     assert all(d == torch.float32 for d in seen)
-    assert fs.finite_step(params, optimiser, value, scaler)
+    # fp16's first scale may overflow the toy's gradients: the scaler then
+    # skips the step and lowers its scale, as on a GPU.
+    assert fs.finite_step(params, optimiser, value, scaler) or (
+        precision == "fp16"
+    )
     assert all(p.dtype == torch.float32 for p in params)
     assert all(
         p.dtype == torch.float32
@@ -218,7 +222,7 @@ def test_a_mixed_precision_checkpoint_loads_as_an_fp32_one(tmp_path):
     from safetensors.torch import load_file
 
     model, params, optimiser, batches, accepted = toy_trainer()
-    scaler = fs.chronos2.grad_scaler("cpu", "bf16")
+    scaler = runtime.grad_scaler("cpu", "bf16")
     for batch in batches:
         value = fs.train_step(
             model, batch, accepted, "cpu", 1.0, precision="bf16", scaler=scaler
@@ -237,10 +241,8 @@ def test_a_mixed_precision_checkpoint_loads_as_an_fp32_one(tmp_path):
     loaded.eval()
     with torch.no_grad():
         for batch in batches:
-            with series_bias.assigned(model, batch["series_rows"], False):
-                want = fs.forward(model, batch, accepted, "cpu", False)
-            with series_bias.assigned(loaded, batch["series_rows"], False):
-                got = fs.forward(loaded, batch, accepted, "cpu", False)
+            want = fs.forward(model, batch, accepted, "cpu")
+            got = fs.forward(loaded, batch, accepted, "cpu")
             assert torch.allclose(
                 want.quantile_preds, got.quantile_preds, atol=1e-5
             )

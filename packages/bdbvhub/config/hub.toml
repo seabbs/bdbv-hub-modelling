@@ -26,7 +26,7 @@ submit = true
 model_abbr = "randomwalk"
 submit = false
 
-# Chronos-2 fine-tuned on simulated outbreaks, run in the submission job
+# Chronos-3 fine-tuned on simulated outbreaks, run in the submission job
 # (the table's key: the model, foundation). It has no fallback.
 [models.foundation]
 model_abbr = "foundation"

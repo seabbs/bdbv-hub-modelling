@@ -20,7 +20,7 @@ them: `DIR/index.html`, the fine-tuning page, and `DIR/sims/`, the
 simulations page with its sources and indexes; with `--every`, again
 every that many seconds, each swapped in whole. Serve the folder with any
 static server (`python3 -m http.server -d DIR`, or
-`task workflow:dashboard-remote` from a laptop); a single simulation's
+`task workflow:dashboard` from a laptop); a single simulation's
 detail needs the live server.
 """
 

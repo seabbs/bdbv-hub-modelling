@@ -77,7 +77,7 @@ def skill_tables(
     dict of str to pandas.DataFrame
         `scores` (complete weeks), `overall` and `by_weeks_back` (pairwise
         skill), `quantiles` (scored), `samples` (every forecast's
-        final-count draws) and `blocks` (each Chronos-2 model's block
+        final-count draws) and `blocks` (each Chronos-3 model's block
         sizes by release).
     """
     tasks, target, daily, conf = release_tasks(data)
@@ -232,7 +232,7 @@ def _by_horizon(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _roles(models: Sequence[str]) -> tuple[str, str]:
-    """Return the fine-tuned and the zero-shot Chronos-2 model shown."""
+    """Return the fine-tuned and the zero-shot Chronos-3 model shown."""
     tuned = next((m for m in models if m.endswith("_ft")), "")
     zero = next(
         (m for m in models if m.startswith("fm_") and not m.endswith("_ft")),
@@ -251,7 +251,7 @@ def summary_lines(
     """Return the page's three-line summary.
 
     Which checkpoint and rounds; the fine-tuned model's relative CRPS
-    against the reference and against zero-shot Chronos-2; and its worst
+    against the reference and against zero-shot Chronos-3; and its worst
     calibrated nowcast (lowest 90% coverage at horizon 0 or earlier, at
     the national or province level).
     """
@@ -274,7 +274,7 @@ def summary_lines(
         base = nat.get(zero, np.nan)
         if base > 0:
             ratio = crps / base
-            text += f"; {ratio:.2f} times zero-shot Chronos-2's CRPS"
+            text += f"; {ratio:.2f} times zero-shot Chronos-3's CRPS"
         lines.append(text + ".")
     worst = cal.loc[
         (cal["model"] == tuned)
@@ -393,7 +393,7 @@ def write_report(
         else pd.DataFrame()
     )
     parts = [
-        "<h1>Ebola (BDBV): fine-tuned Chronos-2, "
+        "<h1>Ebola (BDBV): fine-tuned Chronos-3, "
         f"{html.escape(checkpoint)}</h1>",
         "<p>" + "<br>".join(html.escape(line) for line in lines) + "</p>",
         f"<p class=mut>Built {dt.datetime.now(dt.UTC):%Y-%m-%d %H:%M} UTC. "

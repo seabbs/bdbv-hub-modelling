@@ -139,7 +139,7 @@ def test_a_segment_log_reached_by_two_names_is_read_once(tmp_path):
 
 
 BIASED = (
-    ", bias down +0.012 [-0.034, +0.051], same -0.200 [-0.410, +0.010], "
+    ", bias down +0.012 [-0.034, +0.051], delays -0.200 [-0.410, +0.010], "
     "up +1.000 [+0.500, +1.500], 812 s; 3.1 GB"
 )
 
@@ -160,7 +160,7 @@ def test_a_step_s_bias_means_and_ranges_are_read(tmp_path):
     rows = logs.Log(path).rows()
     want = {
         "down": {"mean": 0.012, "min": -0.034, "max": 0.051},
-        "same": {"mean": -0.2, "min": -0.41, "max": 0.01},
+        "delays": {"mean": -0.2, "min": -0.41, "max": 0.01},
         "up": {"mean": 1.0, "min": 0.5, "max": 1.5},
     }
     assert rows[0]["bias"] == want

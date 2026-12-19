@@ -3,8 +3,8 @@
 Every run, on simulations or on real data, trains to its full budget
 with the learning rate falling linearly to zero, saving a checkpoint at
 each prefix. Afterwards the run reports the saved checkpoint with the
-lowest validation loss, as Chronos-2's own fine-tuning does when given
-validation data. A simulated run's validation loss is on its
+lowest validation loss, as the Hugging Face Trainer does when asked to
+load the best model at the end. A simulated run's validation loss is on its
 validation simulations, never the test round; the real-data
 run's is on its validation dates (`finetune.realdata`). Nothing else,
 such as a German or BDBV score, enters the choice.
@@ -13,8 +13,8 @@ A checkpoint's loss is its `settings.json`'s `held_out_loss`, or its
 sidecar's when the run's evaluation is offloaded
 (`nowcastfoundation.sidecar`). A loss that is not finite (NaN or
 infinite) counts as missing. Only once every prefix has a finite one is
-a checkpoint chosen; a tie keeps the earlier checkpoint, as Chronos-2's
-trainer keeps its best until a later one is strictly lower.
+a checkpoint chosen; a tie keeps the earlier checkpoint, as the Hugging
+Face Trainer keeps its best until a later one is strictly lower.
 
 The workflow's `select_checkpoint` rule writes the choice to
 `<train>/selected.json` (`write_selection`); the paper, the releases and

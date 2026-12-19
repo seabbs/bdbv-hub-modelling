@@ -420,7 +420,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fst.add_argument(
         "action",
-        choices=["plan", "fit", "shard", "gather", "load", "unpack", "archive"],
+        choices=[
+            "plan",
+            "fit",
+            "shard",
+            "gather",
+            "load",
+            "unpack",
+            "archive",
+            "round-size",
+        ],
     )
     fst.add_argument("--store", default="output/fit-store")
     fst.add_argument("--data", default=data_dir)
@@ -435,8 +444,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fst.add_argument(
         "--origin",
-        help="With `fit`, `shard`, `gather`, `unpack` or `archive`: the "
-        "real origin.",
+        help="With `fit`, `shard`, `gather`, `unpack`, `archive` or "
+        "`round-size`: the real origin.",
     )
     fst.add_argument(
         "--reference-date",
@@ -1595,7 +1604,10 @@ def _stored_forecast(
     else:
         drawn |= {"source": "none", "fit": None}
     if checkpoint is not None:
-        checkpoint = {"tag": checkpoint["tag"], "sha256": checkpoint["sha256"]}
+        # Which checkpoint made it: its release, settings hash and size
+        # (base from the HPC, or the small one CI falls back to).
+        keep = ("tag", "hash", "size", "sha256")
+        checkpoint = {k: checkpoint[k] for k in keep if k in checkpoint}
     return forecast, checkpoint, drawn
 
 
@@ -1677,7 +1689,7 @@ def _chronos_copula(args: argparse.Namespace) -> int:
         task, _ = _task(args)
         model = get_model(args.model)
         if not isinstance(model, FoundationModel):
-            raise ValueError(f"{args.model}: not a Chronos-2 model")
+            raise ValueError(f"{args.model}: not a Chronos-3 model")
         fit = fit_copula(model, task)
     except (LookupError, ValueError, OSError) as err:
         print(f"ERROR: {err}", file=sys.stderr)

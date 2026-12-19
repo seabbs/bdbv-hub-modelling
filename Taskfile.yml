@@ -6,8 +6,10 @@ vars:
   SNAKEMAKE: uv run --group paper snakemake
 
 env:
-  UV_CACHE_DIR: '{{.UV_CACHE_DIR | default (printf "%s/uvcache" (env "TMPDIR" | default "/tmp"))}}'
-  MPLCONFIGDIR: '{{.MPLCONFIGDIR | default (printf "%s/mplconfig" (env "TMPDIR" | default "/tmp"))}}'
+  # In the temp folder, each user's own: on a shared login node another
+  # user may already own /tmp/uvcache.
+  UV_CACHE_DIR: '{{.UV_CACHE_DIR | default (printf "%s/uvcache-%s" (env "TMPDIR" | default "/tmp") (env "USER"))}}'
+  MPLCONFIGDIR: '{{.MPLCONFIGDIR | default (printf "%s/mplconfig-%s" (env "TMPDIR" | default "/tmp") (env "USER"))}}'
 
 
 # Each Taskfile lives beside its code and runs in its own folder; this one
@@ -62,7 +64,7 @@ tasks:
 
 
   test-slow:
-    desc: Run the tests marked slow (model fits and Chronos-2 inference)
+    desc: Run the tests marked slow (model fits and Chronos-3 inference)
     cmds:
       - uv run pytest -q -m slow
 
@@ -77,8 +79,8 @@ tasks:
   lint:
     desc: Lint, check formatting and type-check
     cmds:
-      - uv run ruff check packages tests workflow experiments docs/hooks
-      - uv run ruff format --check packages tests workflow experiments docs/hooks
+      - uv run ruff check packages tests workflow docs/hooks
+      - uv run ruff format --check packages tests workflow docs/hooks
       - uv run mypy
       - uv run lint-imports --no-logo
 
@@ -86,8 +88,8 @@ tasks:
   format:
     desc: Format and fix lint where safe
     cmds:
-      - uv run ruff format packages tests workflow experiments docs/hooks
-      - uv run ruff check --fix packages tests workflow experiments docs/hooks
+      - uv run ruff format packages tests workflow docs/hooks
+      - uv run ruff check --fix packages tests workflow docs/hooks
 
 
   getting-started:

@@ -108,6 +108,31 @@ def test_a_saved_checkpoint_is_final(tmp_path: Path) -> None:
     ]
 
 
+def test_a_trainer_starts_on_its_first_segment_s_batches(
+    tmp_path: Path,
+) -> None:
+    # The trainer streams its batches as they land, so its job waits on
+    # its first segment's alone; each checkpoint's wait waits on its own
+    # segment's, so they are simulated meanwhile, and on the trainer's,
+    # so its clock starts only once the trainer can be queued. A saved
+    # checkpoint waits on nothing.
+    t = _training(tmp_path)
+    first = t.segment_inputs(_wc(n="100"))
+    trainer = t.run_inputs(_wc())
+    assert trainer["sims"] == first["sims"]
+    assert len(trainer["sims"]) < len(t.segment_inputs(_wc(n="200"))["sims"])
+    got = t.await_inputs(_wc(n="200"))
+    assert got["sims"] == t.segment_inputs(_wc(n="200"))["sims"]
+    assert set(trainer["sims"]) <= set(got["sims"])
+    assert "prev" not in got
+    assert "before" not in got
+    done = Path(t.train_dir("x")) / "n100" / "settings.json"
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert t.await_inputs(_wc(n="100")) == {}
+    assert t.run_inputs(_wc())["sims"] == t.await_inputs(_wc(n="200"))["sims"]
+
+
 def test_released_batches_are_listed_once_per_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -348,12 +373,19 @@ def test_with_two_gpus_two_runs_train_at_once(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("no_batches")
-def test_a_run_on_real_data_alone_is_not_in_the_order(tmp_path: Path) -> None:
+def test_a_run_on_real_data_alone_takes_its_turn_in_the_order(
+    tmp_path: Path,
+) -> None:
+    # It trains after the run before it, as the others do, its wait an
+    # input of each of its checkpoints (`real_inputs`).
     t = _three_runs(tmp_path)
     b = t.runs["b"]
     t.runs["b"] = dataclasses.replace(b, ft={**b.ft, "data": "real"})
-    assert _before(t, "b") is None
-    assert _before(t, "c") == _final(t, "a")
+    assert t.run_before("b") == "a"
+    assert t.real_inputs(SimpleNamespace(run="b", n="100"))["before"] == (
+        _final(t, "a")
+    )
+    assert _before(t, "c") == _final(t, "b")
 
 
 def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
@@ -365,10 +397,16 @@ def test_a_saved_checkpoint_waits_on_no_run(tmp_path: Path) -> None:
 
 
 @pytest.mark.usefixtures("no_batches")
-def test_on_a_cluster_no_run_waits(tmp_path: Path) -> None:
+def test_on_slurm_the_runs_wait_their_turn(tmp_path: Path) -> None:
+    # One trainer at once by default: each run after the one before it,
+    # however Slurm frees the GPU between a run's parts.
     t = _three_runs(tmp_path)
     t.local = {**t.local, "COMPUTE": "slurm"}
-    assert _before(t, "c") is None
+    assert t.run_before("a") is None
+    assert t.run_before("c") == "b"
+    t.local = {**t.local, "PARALLEL_RUNS": "2"}
+    assert t.run_before("b") is None
+    assert t.run_before("c") == "a"
 
 
 @pytest.mark.usefixtures("no_batches")
@@ -399,3 +437,85 @@ def test_over_ssh_runs_share_the_pool_s_gpus(
     }
     # Both workers' GPUs, or only the train group's worker's one.
     assert _before(t, "b") == (_final(t, waits_on) if waits_on else None)
+
+
+# How many runs train at once (`compute.parallel_runs`).
+
+
+@pytest.mark.parametrize(
+    ("cfg", "want"),
+    [
+        # One machine: a run a GPU, one where it has one GPU or none.
+        ({"GPUS": "0"}, 1),
+        ({"GPUS": "0,1"}, 2),
+        ({"GPUS": "0,1", "PARALLEL_RUNS": "1"}, 1),
+        ({"GPUS": "0,1,2", "PARALLEL_RUNS": "2"}, 2),
+        # Never more than a GPU each.
+        ({"GPUS": "0,1", "PARALLEL_RUNS": "4"}, 2),
+        # Slurm: the share's GPUs less those kept for scoring.
+        ({"COMPUTE": "slurm"}, 1),
+        ({"COMPUTE": "slurm", "HPC_SHARE": "large"}, 1),
+        (
+            {"COMPUTE": "slurm", "HPC_SHARE": "large", "SLURM_SCORE_GPUS": "0"},
+            2,
+        ),
+        (
+            {
+                "COMPUTE": "slurm",
+                "HPC_SHARE": "large",
+                "SLURM_SCORE_GPUS": "0",
+                "PARALLEL_RUNS": "1",
+            },
+            1,
+        ),
+        ({"COMPUTE": "slurm", "MAX_GPUS": "4", "SLURM_SCORE_GPUS": "1"}, 3),
+    ],
+)
+def test_runs_train_at_once_as_the_settings_give(
+    cfg: dict[str, str], want: int
+) -> None:
+    from flowlib import compute
+
+    assert compute.parallel_runs(cfg) == want
+
+
+@pytest.mark.parametrize("bad", ["0", "-1", "two"])
+def test_parallel_runs_is_a_positive_count(bad: str) -> None:
+    from flowlib import compute
+
+    with pytest.raises(ValueError, match="PARALLEL_RUNS"):
+        compute.parallel_runs({"GPUS": "0", "PARALLEL_RUNS": bad})
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_parallel_runs_one_trains_in_turn_on_two_gpus(tmp_path: Path) -> None:
+    t = _three_runs(tmp_path, gpus="0,1")
+    t.local = {**t.local, "PARALLEL_RUNS": "1"}
+    assert _before(t, "a") is None
+    assert _before(t, "b") == _final(t, "a")
+    assert _before(t, "c") == _final(t, "b")
+
+
+@pytest.mark.usefixtures("no_batches")
+def test_parallel_runs_leaves_each_run_s_settings_as_they_are(
+    tmp_path: Path,
+) -> None:
+    one = _three_runs(tmp_path, gpus="0,1")
+    two = _three_runs(tmp_path, gpus="0,1")
+    one.local = {**one.local, "PARALLEL_RUNS": "1"}
+    assert one.runs == two.runs
+
+
+def test_a_run_s_trainer_parts_wait_for_the_run_before_it(
+    tmp_path: Path,
+) -> None:
+    # Under SLURM_TRAINER=run a run's parts are queued only once the run
+    # before it has saved its last checkpoint.
+    t = _three_runs(tmp_path)
+    t.local = {**t.local, "COMPUTE": "slurm"}
+    assert t.turn_come("a")
+    assert not t.turn_come("b")
+    done = Path(_final(t, "a"))
+    done.parent.mkdir(parents=True)
+    done.write_text("{}")
+    assert t.turn_come("b")

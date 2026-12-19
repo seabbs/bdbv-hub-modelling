@@ -42,10 +42,10 @@ def test_foundation_cites_package_paths() -> None:
     assert "nowcastfoundation.finetune.training_block" in text
 
 
-def test_foundation_says_daily_ragged_reads_the_rolling_row() -> None:
+def test_foundation_says_weekly_totals_come_from_the_aggregation_head() -> None:
     text = (DOCS / "methods" / "foundation.md").read_text()
     assert "The daily source is summed to weeks" not in text
-    assert "rolling" in text
+    assert "aggregation head" in text
 
 
 def test_baselines_does_not_say_places_are_independent() -> None:

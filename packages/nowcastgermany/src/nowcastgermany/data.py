@@ -13,7 +13,7 @@ with the count reported by then, the layout of epinowcast's
 
 `nowcast_tasks` makes the tasks of one nowcast date in the
 `ForecastTask` form, so every registered model runs on them unchanged.
-`joint_task` makes the one task Chronos-2 forecasts it from.
+`joint_task` makes the one task Chronos-3 forecasts it from.
 
 - Each report date up to the nowcast date is a release with that date as
   its cut-off, and the Meldedatum is the onset date.
@@ -22,7 +22,7 @@ with the count reported by then, the layout of epinowcast's
   Germany (`place_code`): each task is a tree.
 - `joint_task` holds Germany, the states and the national age groups as
   its places, and each state's age groups as zones of their state, so
-  Chronos-2 forecasts every series of a nowcast date in one block, cut
+  Chronos-3 forecasts every series of a nowcast date in one block, cut
   into views only over the block limit
   (`nowcastfoundation.forecaster.block_views`). Its places are two
   breakdowns of Germany, so they are not a tree, and Germany is its own
@@ -324,7 +324,7 @@ def nowcast_tasks(
     max_delay : int, optional
         The study's longest delay $D$ in days, the truth's
         (`GermanyConfig.truth_delay`), set as each task's `max_delay`.
-        Chronos-2 then has lags 0 to $D$ (`FoundationModel.for_task`),
+        Chronos-3 then has lags 0 to $D$ (`FoundationModel.for_task`),
         as BDBV's tasks fix theirs. None leaves the lags to the data.
 
     Returns
@@ -370,14 +370,14 @@ def joint_task(
     horizons: Sequence[int] = HORIZONS,
     max_delay: int | None = None,
 ) -> ForecastTask:
-    """Return the one task of a nowcast date that Chronos-2 forecasts.
+    """Return the one task of a nowcast date that Chronos-3 forecasts.
 
     Its places are the states and Germany's age groups, with Germany as
     the country, and its zones each state's age groups: every series of
     the hub's triangle in one block. The states and the age groups each
     sum to Germany, so the places are not a tree, and Germany is its own
     series, forecast once. Only the models that forecast every place as
-    its own series (Chronos-2) take it; the others take `nowcast_tasks`.
+    its own series (Chronos-3) take it; the others take `nowcast_tasks`.
     The parameters are those of `nowcast_tasks`.
 
     Returns

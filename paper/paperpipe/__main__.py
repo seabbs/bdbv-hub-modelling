@@ -16,7 +16,7 @@ Steps, in workflow order:
 - `realism`: the grid's simulations, with their settings, against the
   German development half;
 - `pairing`: the walks' scores with and without pairing, summarised;
-- `coupling`: Chronos-2's Ebola trajectories under each coupling;
+- `coupling`: Chronos-3's Ebola trajectories under each coupling;
 - `renewal-variants`: the renewal variants compared on the Ebola rounds;
 - `ebola-extra`: further Ebola samples, kept to some models;
 - `germany-extra`: further German forecasts as a paper table;

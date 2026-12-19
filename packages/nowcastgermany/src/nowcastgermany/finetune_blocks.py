@@ -40,9 +40,9 @@ from nowcastfoundation.finetune import realtasks as rt
 from nowcastgermany import data as de
 from nowcastutils.base import NATIONAL
 
-SOURCE = "daily+rolling7"
-"""The blocks' source: daily counts with each place's 7-day rolling sums,
-as the German models lay out the daily releases (`forecaster.PERIODS`)."""
+SOURCE = "daily"
+"""The blocks' source: daily counts, as the German models lay out the
+daily releases."""
 
 LAGS = (14, 21, 28, 35, 40, 49)
 """Release lags $D$ in days, taken in turn over the cuts: the ragged

@@ -16,7 +16,7 @@ from test_workflow_dashboard_page import _machine
 
 PAGE = Path(__file__).parents[2] / "workflow" / "flowlib" / "dashboard"
 PAGE = PAGE / "page"
-PAIRS = [{"key": k, "label": k} for k in ("same", "up", "down")]
+PAIRS = [{"key": k, "label": k} for k in ("delays", "up", "down")]
 
 
 def _layout(pairs):
@@ -38,11 +38,11 @@ def test_panels_go_by_relation_over_training_then_the_latest_matrices():
     got = _layout(PAIRS)
     assert got["cols"] == 4
     assert got["panels"] == [
-        ["line", "same"],
+        ["line", "delays"],
         ["line", "up"],
         ["line", "down"],
         ["lr", None],
-        ["heat", "same"],
+        ["heat", "delays"],
         ["heat", "up"],
         ["heat", "down"],
         ["layers", None],

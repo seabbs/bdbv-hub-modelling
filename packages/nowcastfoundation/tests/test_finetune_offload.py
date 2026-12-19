@@ -7,12 +7,13 @@ import numpy as np
 import pytest
 
 torch = pytest.importorskip("torch")
-pytest.importorskip("chronos")
+pytest.importorskip("chronos.chronos3")
 pytest.importorskip("peft")
 
-from chronos_toy import tiny_model, toy_block  # noqa: E402
+from chronos_toy import N_PLACES, tiny_model, toy_base, toy_block  # noqa: E402  # noqa: E402
 
 from nowcastfoundation import series_bias  # noqa: E402
+from nowcastfoundation.finetune import adapter as fa  # noqa: E402
 from nowcastfoundation.finetune import evaluate as fe  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
 
@@ -28,6 +29,7 @@ def blocks(n: int = 4) -> list[dict]:
     return [
         {
             **toy_block(i),
+            "places": tuple(f"P{p}" for p in range(N_PLACES)),
             "levels": ["national", "leaf", "leaf"],
             "source": "daily" if i % 2 else "weekly",
         }
@@ -36,11 +38,8 @@ def blocks(n: int = 4) -> list[dict]:
 
 
 def trained(bias: bool = True):
-    """A tiny Chronos-2 with a LoRA adapter (and bias) moved off zero."""
-    model = tiny_model()
-    if bias:
-        series_bias.attach(model)
-    model = fs.lora_model(model, fs.lora_config(bias))
+    """A tiny Chronos-3 with a LoRA adapter (and bias) moved off zero."""
+    model = fa.lora_model(tiny_model(aggregation=True), bias)
     with torch.no_grad():
         for i, p in enumerate(p for p in model.parameters() if p.requires_grad):
             p.add_(0.01 * (i + 1))
@@ -89,8 +88,7 @@ def test_the_evaluator_scores_a_snapshot_as_the_trainer_would(
     val = blocks()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
-    base = tiny_model()
-    series_bias.attach(base)
+    base = toy_base("cpu")
     forwards = []
     forward = fs.forward
 
@@ -145,23 +143,6 @@ def test_the_evaluator_scores_a_snapshot_as_the_trainer_would(
         )
 
 
-@pytest.mark.usefixtures("short_context")
-def test_blocks_pack_by_length_into_a_series_token_budget():
-    from chronos.chronos2.dataset import DatasetMode
-
-    val = blocks(6)
-    data = fs.ByLength(val, 100, DatasetMode.VALIDATION)
-    groups = fe.pack(data, budget=2 * fe.block_cost(val[0]))
-    # Every block once, each batch of one length within the budget.
-    assert sorted(i for g in groups for i in g) == list(range(6))
-    assert all(len(g) <= 2 for g in groups)
-    assert all(
-        len({val[i]["prediction_length"] for i in g}) == 1 for g in groups
-    )
-    # A block over the budget runs alone.
-    assert fe.pack(data, budget=1) == [[i] for i in range(6)]
-
-
 def _widths(n: int = 8) -> list[dict]:
     """Validation blocks, every other one seen only in its last 16 steps."""
     out = []
@@ -181,7 +162,7 @@ def test_cpu_batches_hold_blocks_of_like_context_within_the_batch_size():
     val = _widths(8)
     rows = int(val[0]["context"].shape[0])
     data = fs.ByLength(val, 2 * rows, DatasetMode.VALIDATION)
-    groups = fe.plan(data, None)
+    groups = fe.by_width(data)
     # Every block once, each batch of one length and at most the batch
     # size, the short contexts batched together, not padded to the long.
     assert sorted(i for g in groups for i in g) == list(range(8))
@@ -189,7 +170,7 @@ def test_cpu_batches_hold_blocks_of_like_context_within_the_batch_size():
     assert all(len({i % 2 for i in g}) == 1 for g in groups)
     # A block over the batch size runs alone.
     alone = fs.ByLength(val, rows - 1, DatasetMode.VALIDATION)
-    assert sorted(fe.plan(alone, None)) == [[i] for i in range(8)]
+    assert sorted(fe.by_width(alone)) == [[i] for i in range(8)]
 
 
 @pytest.mark.usefixtures("short_context")
@@ -200,7 +181,7 @@ def test_cpu_batches_give_the_trainer_s_batches_losses():
     val = _widths(8)
     rows = int(val[0]["context"].shape[0])
     data = fs.ByLength(val, 2 * rows, DatasetMode.VALIDATION, True)
-    assert fe.plan(data, None) != data.plan()
+    assert fe.by_width(data) != data.plan()
     ours = fe.validation_pass(model, val, 2 * rows)
     theirs = fe.validation_pass(model, val, 2 * rows, groups=data.plan())
     for a, b in zip(theirs, ours, strict=True):
@@ -209,16 +190,6 @@ def test_cpu_batches_give_the_trainer_s_batches_losses():
         assert [r["in90"].tolist() for r in b["cover"]] == [
             r["in90"].tolist() for r in a["cover"]
         ]
-
-
-@pytest.mark.usefixtures("short_context")
-def test_packed_batches_give_the_same_losses():
-    model = trained()
-    val = blocks(6)
-    one = fe.validation_pass(model, val, 100)
-    packed = fe.validation_pass(model, val, 100, budget=10**9)
-    for a, b in zip(one, packed, strict=True):
-        assert b["loss"] == pytest.approx(a["loss"], rel=1e-5)
 
 
 @pytest.mark.usefixtures("short_context")
@@ -234,7 +205,7 @@ def test_a_batch_out_of_memory_is_split(monkeypatch):
         return forward(model, batch, *args, **kwargs)
 
     monkeypatch.setattr(fs, "forward", tight)
-    got = fe.validation_pass(model, val, 100, budget=10**9)
+    got = fe.validation_pass(model, val, 100)
     for a, b in zip(want, got, strict=True):
         assert b["loss"] == pytest.approx(a["loss"], rel=1e-5)
 
@@ -268,7 +239,7 @@ def test_validation_blocks_round_trip_with_their_count(tmp_path):
 
 def _snapshot_run(tmp_path, monkeypatch, n_validation: int) -> Path:
     """A run with a step snapshot and its validation blocks, base stubbed."""
-    monkeypatch.setattr(fe, "load_base", lambda _device: tiny_model())
+    monkeypatch.setattr(fa, "load_base", toy_base)
     train = tmp_path / "train"
     train.mkdir()
     val = blocks()
@@ -291,7 +262,7 @@ def _snapshot_run(tmp_path, monkeypatch, n_validation: int) -> Path:
 def test_a_snapshot_is_scored_as_its_request_asks(tmp_path, monkeypatch):
     where = _snapshot_run(tmp_path, monkeypatch, n_validation=4)
     blocks = fe.load_blocks(tmp_path / "train" / fs.VALIDATION_SET, 4)
-    got = fe.snapshot_result(fe.load_base("cpu"), where, blocks, "cpu")
+    got = fe.snapshot_result(fa.load_base("cpu"), where, blocks, "cpu")
     assert got["step"] == 100
     assert got["kinds"] == ["monitor", "by_source"]
     assert {"eval_loss", "eval_loss_nowcast", "by_source"} <= set(got)
@@ -318,7 +289,7 @@ def test_the_evaluate_rules_runner_gives_the_trainer_s_losses(
     runner = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(runner)
 
-    monkeypatch.setattr(runner.fe, "load_base", lambda _device: tiny_model())
+    monkeypatch.setattr(fa, "load_base", toy_base)
     model = trained()
     val = blocks()
     train = tmp_path / "train"
@@ -338,7 +309,14 @@ def test_the_evaluate_rules_runner_gives_the_trainer_s_losses(
     where = train / "n500"
     model.save_pretrained(where / "finetuned-ckpt")
     (where / "settings.json").write_text(
-        json.dumps({"n_validation": len(val), "batch_size": 100, "steps": 200})
+        json.dumps(
+            {
+                "n_validation": len(val),
+                "batch_size": 100,
+                "steps": 200,
+                "size": "tiny",
+            }
+        )
     )
     runner.main(["base", str(where), "--device", "cpu"])
     runner.main(["checkpoint", str(where), "--device", "cpu"])
@@ -361,8 +339,7 @@ def test_checkpoints_and_the_start_get_interval_coverage(tmp_path, kind):
     model = trained()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
-    base = tiny_model()
-    series_bias.attach(base)
+    base = toy_base("cpu")
     got = fe.evaluate(where / "adapter", base, blocks(), [kind], 100)
     cover = got["held_out_coverage"]
     for prefix in ("", "nowcast_", "forecast_", "source_daily_", "level_leaf_"):
@@ -372,49 +349,33 @@ def test_checkpoints_and_the_start_get_interval_coverage(tmp_path, kind):
     assert cover["source_daily_n"] + cover["source_weekly_n"] == cover["n"]
 
 
-def rolling_toy(seed: int) -> dict:
-    """A toy daily+rolling7 block: each place's counts, sums, then lags."""
-    block = toy_block(seed)
-    x = block["context"]
-    n = block["n_targets"]
-    sums = np.stack([np.convolve(r, np.ones(7))[: x.shape[1]] for r in x[:n]])
-    return {
-        **block,
-        "context": np.concatenate([x[:n], sums, x[n:]]).astype(np.float32),
-        "n_targets": 2 * n,
-        "levels": ["national", "leaf", "leaf"] * 2,
-        "source": "daily+rolling7",
-    }
-
-
 @pytest.mark.usefixtures("short_context")
-def test_a_checkpoint_s_rolling_check_keeps_its_windows_apart(tmp_path):
-    # One rolling-sum check per checkpoint (rule seven_day_check),
-    # not a second one inside the validation-loss evaluation.
+def test_a_checkpoint_s_7_day_check_reads_the_aggregation_head(tmp_path):
+    # One 7-day check per checkpoint (rule seven_day_check), not a
+    # second one inside the validation-loss evaluation: the head's
+    # 7-day totals against the sums of the daily medians.
     model = trained()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
-
-    def base():
-        # Scoring merges the adapter into its base, so each has its own.
-        model = tiny_model()
-        series_bias.attach(model)
-        return model
-
-    three = {**rolling_toy(6), "source": "daily+rolling3"}
-    val = [*blocks(2), rolling_toy(5), three]
-    got = fe.evaluate(where / "adapter", base(), val, ["checkpoint"], 100)
+    val = blocks(4)
+    got = fe.evaluate(
+        where / "adapter", toy_base("cpu"), val, ["checkpoint"], 100
+    )
     assert "held_out_rolling" not in got
-    checks = fe.rolling_check(where / "adapter", base(), val, 100)
-    assert set(checks) == {"7", "3"}
-    for check in checks.values():
-        assert check["n"] > 0
-        for key in ("ratio", "inside90", "rough", "rough_truth", "rough_ratio"):
-            assert np.isfinite(check[key])
-    # Each window's check is of its own blocks alone.
-    alone = fe.rolling_check(where / "adapter", base(), [three], 100)
-    assert set(alone) == {"3"}
-    assert alone["3"] == pytest.approx(checks["3"], rel=1e-4)
+    check = fe.seven_day_check(where / "adapter", toy_base("cpu"), val, 100)
+    assert check["n"] > 0
+    for key in ("ratio", "inside90", "rough", "rough_truth", "rough_ratio"):
+        assert np.isfinite(check[key])
+
+
+def test_a_model_without_an_aggregation_head_has_no_7_day_check(tmp_path):
+    model = fa.lora_model(tiny_model(), True)
+    where = tmp_path / "step-0000100"
+    fs.save_snapshot(model, where, {"step": 100})
+    assert (
+        fe.seven_day_check(where / "adapter", tiny_model(), blocks(2), 100)
+        == {}
+    )
 
 
 @pytest.mark.usefixtures("short_context")
@@ -425,8 +386,7 @@ def test_the_adapter_is_merged_before_scoring(tmp_path, monkeypatch):
     val = blocks()
     where = tmp_path / "step-0000100"
     fs.save_snapshot(model, where, {"step": 100})
-    base = tiny_model()
-    series_bias.attach(base)
+    base = toy_base("cpu")
     lora = []
     forward = fs.forward
 
@@ -459,18 +419,16 @@ def _mixed(n: int = 4) -> list[dict]:
 
 
 @pytest.mark.usefixtures("short_context")
-def test_predictions_come_in_the_blocks_order_packed_or_not():
+def test_predictions_come_in_the_blocks_order():
     # Batches group blocks by length; each block's quantiles must still
-    # be its own, in the order given (validation forecasts, rolling-sum check).
+    # be its own, in the order given (validation forecasts, 7-day check).
     model = trained()
     val = _mixed()
-    one = fe._predictions(model, val, 100)
-    packed = fe._predictions(model, val, 100, budget=10**9)
-    for block, got, again in zip(val, one, packed, strict=True):
+    for block, got in zip(val, fe._predictions(model, val, 100), strict=True):
         assert got[0] is block
-        assert again[0] is block
         assert got[1].shape[-1] >= block["prediction_length"]
-        np.testing.assert_allclose(again[1], got[1], rtol=1e-4, atol=1e-5)
+        alone = fe._predictions(model, [block], 100)[0]
+        np.testing.assert_allclose(alone[1], got[1], rtol=1e-4, atol=1e-5)
 
 
 @pytest.mark.usefixtures("short_context")
@@ -530,9 +488,7 @@ def test_a_split_evaluation_gives_what_one_process_does(tmp_path, kinds):
     # so every loss and the coverage are the same up to float rounding:
     # a worker's torch threads differ from the coordinator's, which can
     # change the order of CPU reductions (about 1e-8 here). The workers
-    # are fresh interpreters, loading the tiny Chronos-2 by name.
-    from chronos_toy import toy_base
-
+    # are fresh interpreters, loading the tiny Chronos-3 by name.
     val = blocks(7)
     path = tmp_path / fs.VALIDATION_SET
     fs.save_blocks(val, path)
@@ -540,10 +496,10 @@ def test_a_split_evaluation_gives_what_one_process_does(tmp_path, kinds):
     fs.save_snapshot(trained(), where, {"step": 100})
     got = {}
     for n in (1, 3):
-        base = tiny_model()
-        series_bias.attach_for(base, where / "adapter")
         split = fe.Split(n, path, len(val), toy_base)
-        got[n] = fe.evaluate(where / "adapter", base, val, kinds, 2, split)
+        got[n] = fe.evaluate(
+            where / "adapter", toy_base("cpu"), val, kinds, 2, split
+        )
     assert got[3] == _approx(got[1])
     assert got[1]
 
@@ -560,9 +516,7 @@ def test_a_sharded_evaluation_gathers_to_what_one_pass_gives(tmp_path, kinds):
     adapter = where / "adapter"
 
     def base():  # type: ignore[no-untyped-def]
-        model = tiny_model()
-        series_bias.attach_for(model, adapter)
-        return model
+        return toy_base("cpu")
 
     whole = fe.evaluate(adapter, base(), val, kinds, 2)
     shards = [
@@ -636,3 +590,12 @@ def test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device(
             assert rows.dtype == np.float64
             assert np.array_equal(rows, rows.astype(np.float32))
             assert rows == pytest.approx(ref[part], rel=1e-4, abs=1e-6)
+
+
+def test_a_checkpoint_s_size_comes_from_its_settings(tmp_path):
+    where = tmp_path / "n100"
+    (where / "finetuned-ckpt").mkdir(parents=True)
+    (where / "settings.json").write_text(json.dumps({"size": "mini"}))
+    assert fe.size_of(where) == "mini"
+    assert fe.size_of(where / "finetuned-ckpt") == "mini"
+    assert fe.size_of(tmp_path / "none") == "base"

@@ -25,6 +25,11 @@ SETTINGS = {
     "n_outbreaks": 100,
 }
 
+CHRONOS3_CONFIG = json.dumps(
+    {"base_model_name_or_path": "amazon/chronos-3-base"}
+).encode()
+"""A Chronos-3 adapter's adapter_config.json."""
+
 
 @pytest.fixture
 def checkpoint(tmp_path: Path) -> Path:
@@ -32,7 +37,7 @@ def checkpoint(tmp_path: Path) -> Path:
     folder = tmp_path / "train" / "n100"
     adapter = folder / "finetuned-ckpt"
     adapter.mkdir(parents=True)
-    (adapter / "adapter_config.json").write_text("{}")
+    (adapter / "adapter_config.json").write_bytes(CHRONOS3_CONFIG)
     (adapter / "adapter_model.safetensors").write_bytes(b"weights")
     (folder / "settings.json").write_text(json.dumps(SETTINGS))
     (folder / "held-out.json").write_text(
@@ -80,7 +85,7 @@ def test_the_card_reports_what_the_checkpoint_has(
     ).read_text()
     assert "0.30" in card
     assert "| BDBV | weekly | fine-tuned |" in card
-    # No rolling-sum check was run for this checkpoint.
+    # No 7-day check was run for this checkpoint.
     assert card.count(NOT_EVALUATED) == 1
 
 
@@ -197,11 +202,11 @@ def test_a_published_revision_never_moves(
     assert "create_tag" not in names
 
 
-def test_the_card_reads_the_rolling_sum_check_the_workflow_writes(
+def test_the_card_reads_the_7_day_check_the_workflow_writes(
     checkpoint: Path, tmp_path: Path
 ) -> None:
     # rules/evaluate.smk's `seven-day.json` holds the check under
-    # `rolling`, by window, beside the device and time it took
+    # `seven_day`, beside the device and time it took
     # (workflow/scripts/evaluate_offloaded.py).
     check = {
         "ratio": 1.0008,
@@ -212,14 +217,14 @@ def test_the_card_reads_the_rolling_sum_check_the_workflow_writes(
         "n": 24575,
     }
     (checkpoint / hp.SEVEN_DAY_FILE).write_text(
-        json.dumps({"rolling": {"7": check}, "device": "cpu", "seconds": 519.6})
+        json.dumps({"seven_day": check, "device": "cpu", "seconds": 519.6})
     )
     card = (
         hp.build_folder(checkpoint, tmp_path / "hf") / CARD_FILE
     ).read_text()
     assert "90% of the daily sums" in card
     assert "24,575 steps" in card or "24575 steps" in card
-    section = card.split("### Rolling-sum check", 1)[1].split("###", 1)[0]
+    section = card.split("### 7-day check", 1)[1].split("###", 1)[0]
     assert NOT_EVALUATED not in section
 
 

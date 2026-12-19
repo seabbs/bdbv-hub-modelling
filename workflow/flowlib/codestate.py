@@ -18,12 +18,19 @@ when the simulator differed from HEAD at the check, or when its files
 differ now from those the check saw (`check_simulator`).
 
     python3 workflow/flowlib/codestate.py simulator GRID   # a batch's check
+    eval "$(python3 workflow/flowlib/codestate.py env)"    # a standalone job
+
+A standalone Slurm job (workflow/scripts/bench_trainer.sh) takes the
+state the same way (`job_env`): that passed for its checkout, as `sbatch`
+passes on the submitting shell's environment, else read with git, else
+it stops before running anything.
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Iterable, Mapping
@@ -192,13 +199,59 @@ def check_simulator(
     return None
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Run a batch's check: `simulator GRID`; exit 1 naming the problem."""
+def job_env(
+    checkout: Path | str,
+    grid: str,
+    environ: Mapping[str, str],
+    engine: Iterable[str] = ENGINE,
+    run: Run = subprocess.run,
+) -> dict[str, str]:
+    """Return a standalone job's code state as its environment (`NAMES`).
+
+    That passed in `environ` for `checkout`, else read with git.
+
+    Raises
+    ------
+    SystemExit
+        Where neither: a node without git, run without the state.
+    """
+    passed = from_env(environ, checkout)
+    if passed is not None:
+        return passed.env()
+    found = of(checkout, grid, engine=engine, run=run)
+    if found is None:
+        raise SystemExit(
+            f"git does not run here and no {COMMIT} for {checkout} was "
+            "passed: submit the job from a checkout where git runs (sbatch "
+            "passes the state on), or run "
+            f'eval "$(python3 workflow/flowlib/codestate.py env)" there first'
+        )
+    return found.env()
+
+
+def main(
+    argv: list[str] | None = None,
+    environ: Mapping[str, str] | None = None,
+    checkout: Path | str = ROOT,
+) -> int:
+    """Run a batch's check, `simulator GRID`, or print a job's state.
+
+    `simulator GRID` exits 1 naming the problem; `env` prints the job's
+    state (`job_env`) as shell `export` lines.
+    """
     args = list(sys.argv[1:] if argv is None else argv)
+    env = os.environ if environ is None else environ
+    if args == ["env"]:
+        from flowlib import doctor
+
+        state = job_env(checkout, doctor.grid_file(), env)
+        for name in NAMES:
+            print(f"export {name}={shlex.quote(state[name])}")
+        return 0
     if len(args) != 2 or args[0] != "simulator":
-        print("usage: codestate.py simulator GRID", file=sys.stderr)
+        print("usage: codestate.py simulator GRID | env", file=sys.stderr)
         return 2
-    problem = check_simulator(ROOT, args[1], os.environ)
+    problem = check_simulator(ROOT, args[1], env)
     if problem:
         print(problem, file=sys.stderr)
         return 1

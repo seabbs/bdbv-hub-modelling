@@ -1,6 +1,8 @@
 """A cluster run driven from a laptop (workflow/scripts/hpc.py)."""
 
+import os
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -34,22 +36,103 @@ def test_the_checkout_never_moves_under_running_jobs():
     assert "--detach abc123" in got
 
 
+SQUEUE = """\
+#!/bin/sh
+cat <<'END'
+{}
+END
+"""
+
+
+def _fake_squeue(tmp_path, monkeypatch, listing):
+    """Put an `squeue` printing `listing` first on PATH."""
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(parents=True)
+    squeue = bin_ / "squeue"
+    squeue.write_text(SQUEUE.format(listing))
+    squeue.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{os.environ['PATH']}")
+
+
+def test_old_jobs_wait_and_only_a_live_controller_refuses(
+    tmp_path, monkeypatch
+):
+    # A stopped run's jobs still queued or running do not stop the
+    # checkout moving; another controller does.
+    _fake_squeue(tmp_path, monkeypatch, "bdbv_rule_train_run\nbdbv_rule_score")
+    busy = ["bash", "-c", hpc.busy_command()]
+    assert subprocess.run(busy).returncode == 0
+    _fake_squeue(
+        tmp_path / "live", monkeypatch, "bdbv_rule_score\nbdbv-controller-1"
+    )
+    got = subprocess.run(busy, capture_output=True, text=True)
+    assert got.returncode == 1
+    assert "controller" in got.stderr
+
+
+OLD = (
+    "101 bdbv_u rule_train_segment_wildcards_run=tiny\n"
+    "102 bdbv_u rule_score_germany_shard_wildcards_label=x\n"
+    "103 bdbv_u rule_simulate_chunk_wildcards_round=369\n"
+    "104 bdbv_u rule_simulate_batch_wildcards_round=369\n"
+    "105 bdbv_u rule_validation_forecasts_base_shard\n"
+    "9 bdbv-controller-1 variant=;commit=a\n"
+    "7 other_job rule_train_segment"
+)
+
+
+def test_the_controller_waits_only_on_old_sims_and_trainers(
+    tmp_path, monkeypatch
+):
+    # Sims and the trainer write files the new run plans on; old scoring
+    # is planned again, its finished dates kept, so it is cancelled.
+    _fake_squeue(tmp_path, monkeypatch, OLD)
+    assert hpc.old_jobs() == ["101", "103", "104"]
+    assert hpc.stale_jobs() == ["102", "105"]
+    got = hpc.sbatch_command({"ROOT": "/r"}, "finetune", after=["101", "103"])
+    assert "--dependency=singleton,afterany:101:103" in got
+
+
+def _fake_scancel(tmp_path):
+    record = tmp_path / "cancelled"
+    scancel = tmp_path / "bin" / "scancel"
+    scancel.write_text(f'#!/bin/sh\necho "$@" >>{record}\n')
+    scancel.chmod(0o755)
+    return record
+
+
+def test_stop_cancels_the_controller_and_old_scoring(tmp_path, monkeypatch):
+    _fake_squeue(tmp_path, monkeypatch, OLD)
+    record = _fake_scancel(tmp_path)
+    got = subprocess.run(
+        ["bash", "-c", hpc.stop_command()], cwd=tmp_path, check=False
+    )
+    assert got.returncode == 0
+    cancelled = record.read_text().split()
+    assert sorted(cancelled) == ["102", "105", "9"]
+
+
+def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
+    _fake_squeue(tmp_path, monkeypatch, OLD.replace("variant=;", "variant=v;"))
+    record = _fake_scancel(tmp_path)
+    subprocess.run(["bash", "-c", hpc.stop_command("v")], check=True)
+    assert record.read_text().split() == ["9"]
+
+
 def test_the_controller_is_a_small_long_job_with_the_target():
     cfg = {"ROOT": "/r", "SLURM_ACCOUNT": "acct"}
     got = hpc.sbatch_command(cfg, "finetune")
     assert "--cpus-per-task=1" in got
     assert "--account=acct" in got
-    assert "--wrap=task workflow:finetune" in got
+    assert "--wrap=python3 workflow/scripts/hpc.py controller finetune" in got
     assert "--output=/r/logs/controller-%j.log" in got
     assert any(a.startswith("--job-name=bdbv") for a in got)
 
 
-def test_stop_cancels_the_controller_alone():
+def test_stop_tells_the_coordinator():
     got = hpc.stop_command()
     assert "coordinator.stop" in got
     assert "bdbv-controller" in got
-    assert "scancel" in got
-    assert got.count("scancel") == 1
 
 
 def test_one_controller_runs_per_root_and_names_its_variant():
@@ -71,7 +154,6 @@ def test_one_controller_runs_per_root_and_names_its_variant():
 def test_stop_can_stop_one_variant():
     got = hpc.stop_command("half-lr")
     assert "variant=half-lr;" in got
-    assert got.count("scancel") == 1
     # A variant's stop leaves the coordinator of the others running.
     assert "coordinator.stop" not in got
 
@@ -181,3 +263,194 @@ def test_submit_cleans_up_the_marks_left_on_whole_checkpoints(
     assert got is not None
     assert "not whole" in got
     assert len(ran) == 1
+
+
+def test_submit_passes_the_runs_at_once_to_the_controller(monkeypatch):
+    sent = []
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
+    monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(
+        hpc.subprocess,
+        "run",
+        lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
+    )
+    assert hpc.main(["train", "--share", "large", "--parallel-runs", "2"]) == 0
+    command = shlex.split(sent[0][2])[2]
+    assert "HPC_SHARE=large PARALLEL_RUNS=2 " in command
+
+
+def _laptop(monkeypatch, tmp_path):
+    """Run `hpc.main` on a laptop whose cluster is `h:p`, recording commands."""
+    sent = []
+    cfg = {"CLUSTER": "h:p", "ROOT": str(tmp_path), "DASHBOARD_PORT": "8"}
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
+    monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(hpc, "remote_value", lambda *_: "/r")
+
+    def run(cmd, **_):
+        sent.append(cmd)
+        return type("R", (), {"returncode": 0})
+
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    return sent
+
+
+@pytest.mark.parametrize("what", ["train", "status", "logs", "stop", "results"])
+def test_each_laptop_command_runs_on_the_hpc_unless_local(
+    what, monkeypatch, tmp_path
+):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main([what]) == 0
+    assert sent
+    assert sent[0][0] in ("ssh", "rsync")
+    assert "h" in sent[0] or any(a.startswith("h:") for a in sent[0])
+    sent.clear()
+    assert hpc.main([what, "--local"]) == 0
+    assert all(cmd[0] not in ("ssh", "rsync") for cmd in sent)
+
+
+def test_the_dashboard_copies_from_the_hpc_unless_local(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path)
+    served = []
+
+    class Server:
+        def __init__(self, cmd):
+            served.append(cmd)
+
+        def terminate(self):
+            pass
+
+    class StoppedError(Exception):
+        pass
+
+    def stop(_):
+        raise StoppedError
+
+    monkeypatch.setattr(hpc.subprocess, "Popen", Server)
+    monkeypatch.setattr(hpc.time, "sleep", stop)
+    with pytest.raises(StoppedError):
+        hpc.main(["dashboard"])
+    assert sent[0][0] == "rsync"
+    assert sent[0][-2].startswith("h:/r/")
+    sent.clear()
+    assert hpc.main(["dashboard", "--local", "--run", "tiny-finetuned"]) == 0
+    (cmd,) = sent
+    assert "workflow/scripts/dashboard.py" in cmd
+    assert cmd[-2:] == ["--run", "tiny-finetuned"]
+
+
+def test_train_starts_one_run_by_name(monkeypatch, tmp_path):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["train", "--run", "tiny-finetuned"]) == 0
+    command = shlex.split(sent[0][2])[2]
+    assert "RUNS=tiny-finetuned " in command
+    assert command.endswith("hpc.py login-submit finetune")
+    sent.clear()
+    assert hpc.main(["train", "--run", "tiny-finetuned", "--local"]) == 0
+    assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
+
+
+def test_status_shows_each_run_s_step_speed_and_scoring(tmp_path):
+    import json
+
+    train = tmp_path / "runs" / "tiny-finetuned" / "train"
+    for n in (10, 20):
+        (train / f"n{n}").mkdir(parents=True)
+        (train / f"n{n}" / "settings.json").write_text("{}")
+    (train / "stream-status.json").write_text(
+        json.dumps(
+            {"stage": "training", "step": 79, "outbreaks": 20, "target": 8000}
+        )
+    )
+    (train / "timings").mkdir()
+    (train / "timings" / "n20.json").write_text(
+        json.dumps(
+            {
+                "chunks": [
+                    {"first": 1, "last": 10, "steps": 30, "seconds": 60.0},
+                    {"first": 11, "last": 20, "steps": 50, "seconds": 60.0},
+                ]
+            }
+        )
+    )
+    scores = tmp_path / "runs" / "tiny-finetuned" / "scores" / "germany-days"
+    scores.mkdir(parents=True)
+    (scores / "n10.done").write_text("")
+    got = hpc.runs_summary(tmp_path)
+    assert "tiny-finetuned  -  -  n20" in got
+    assert "training, step 79, 20/8000 simulations" in got
+    # 20 simulations and 80 steps in 120 s.
+    assert "600 simulations/h, 40.0 steps/min" in got
+    assert "scored 1/2" in got
+
+
+def test_logs_tail_the_controller_and_the_run_s_trainer():
+    got = hpc.logs_command("/r", "tiny-finetuned", 40)
+    assert "/r/logs/controller-*.log" in got
+    assert "/r/runs/tiny-finetuned/train/*.log" in got
+    assert "tail -n 40" in got
+    assert "/r/runs/*/train/*.log" in hpc.logs_command("/r", "", 40)
+
+
+def test_status_counts_the_unit_the_scoring_writes():
+    from flowlib import scoring
+
+    assert scoring.GERMANY_UNIT == hpc.SCORED
+
+
+def test_an_unknown_run_name_is_an_error(monkeypatch, tmp_path, capsys):
+    sent = _laptop(monkeypatch, tmp_path)
+    assert hpc.main(["train", "--run", "no-such-run"]) != 0
+    assert sent == []
+    assert "no-such-run" in capsys.readouterr().err
+    assert "tiny-finetuned" in hpc.config_runs()
+
+
+class _Fake:
+    """A stand-in `subprocess.run` for the controller: each target pass
+    returns the next of `codes`, each dry run the next of `plans`."""
+
+    def __init__(self, codes, plans):
+        self.codes, self.plans, self.calls = list(codes), list(plans), []
+
+    def __call__(self, argv, **_kw):
+        self.calls.append(argv)
+        if "-n" in argv:
+            return subprocess.CompletedProcess(argv, 0, self.plans.pop(0), "")
+        return subprocess.CompletedProcess(argv, self.codes.pop(0), "", "")
+
+
+def _passes(fake):
+    return [c for c in fake.calls if "-n" not in c]
+
+
+def test_the_controller_runs_the_target_again_while_work_appears():
+    # A run's turn comes once the run before it ends, so its work is
+    # planned only by a pass after: one controller trains every run.
+    fake = _Fake(
+        [0, 0, 0],
+        [
+            "train_run 1\nawait_segment 2\ntotal 3\n",
+            "train_run 1\ntotal 1\n",
+            "",
+        ],
+    )
+    assert hpc.controller("finetune", run=fake) == 0
+    assert _passes(fake) == [["task", "workflow:finetune"]] * 3
+    plan = next(c for c in fake.calls if "-n" in c)
+    assert plan[:3] == ["task", "workflow:finetune", "--"]
+
+
+def test_the_controller_stops_when_a_pass_fails():
+    fake = _Fake([1], [])
+    assert hpc.controller("finetune", run=fake) == 1
+    assert len(fake.calls) == 1
+
+
+def test_the_controller_stops_when_a_pass_makes_no_progress(capsys):
+    stuck = "train_run 1\ntotal 1\n"
+    fake = _Fake([0, 0], [stuck, stuck])
+    assert hpc.controller("finetune", run=fake) == 1
+    assert len(_passes(fake)) == 2
+    assert "no progress" in capsys.readouterr().err

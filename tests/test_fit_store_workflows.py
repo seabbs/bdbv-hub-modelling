@@ -167,7 +167,6 @@ def test_the_plan_marks_the_fits_of_every_fine_tuned_model() -> None:
     }
     assert set(FINETUNED) == {
         "foundation",
-        "foundation_complete",
         "foundation_baselinenowcast",
     }
 
@@ -212,3 +211,41 @@ def test_no_chronos_bundle_is_stored() -> None:
     assert "chronos" not in artifact.BUNDLES
     for name in ("fit-store.yml", "submit.yml"):
         assert "-chronos" not in (WORKFLOWS / name).read_text(), name
+
+
+@pytest.mark.parametrize(
+    "name", ["fit-store.yml", "fit-candidates.yml", "site-results.yml"]
+)
+def test_ci_forecasts_at_the_one_small_size_setting(name: str) -> None:
+    # CI cannot run base: one setting, CHRONOS_SIZE, runs its zero-shot
+    # forecasts at tiny and loads the tiny run's release as "latest".
+    from bdbvhub.store import store
+    from nowcastfoundation.backends import chronos3
+
+    env = _workflow(name)["env"]
+    assert env[chronos3.SIZE_ENV] == "tiny"
+    assert env[chronos3.SIZE_ENV] in chronos3.SIZES
+    # The small checkpoint a round falls back to without the HPC's base
+    # forecast is the one CI's fit store forecasts with.
+    assert env[chronos3.SIZE_ENV] == store.FALLBACK_SIZE
+
+
+def test_an_unreleased_small_checkpoint_skips_the_fine_tuned_fits(
+    monkeypatch,
+) -> None:
+    # Until the small run is trained and released, the store plans no
+    # fine-tuned fit, and says so, rather than failing or loading base.
+    from bdbvhub.store import store
+    from nowcasteval.labels import FINETUNED
+
+    step = next(
+        s
+        for s in _workflow("fit-store.yml")["jobs"]["plan"]["steps"]
+        if s.get("id") == "finetuned"
+    )
+    assert store.SKIP_FINETUNED_ENV in step["run"]
+    assert "::warning::" in step["run"]
+    monkeypatch.delenv(store.SKIP_FINETUNED_ENV, raising=False)
+    assert set(FINETUNED) & set(store.stored_models())
+    monkeypatch.setenv(store.SKIP_FINETUNED_ENV, "1")
+    assert not set(FINETUNED) & set(store.stored_models())

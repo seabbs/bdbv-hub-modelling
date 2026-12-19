@@ -1,5 +1,5 @@
-# Where the fine-tuned Chronos-2 checkpoint the fine-tuned models
-# (`foundation`, `foundation_complete`, `foundation_baselinenowcast`) load is read
+# Where the fine-tuned Chronos-3 checkpoint the fine-tuned models
+# (`foundation`, `foundation_baselinenowcast`) load is read
 # from (`nowcastfoundation.forecaster.finetuned_checkpoint`):
 # "huggingface" reads [huggingface] `repo` at its pinned `revision`, cached
 # by huggingface_hub; "github" the release `hash` names; "local" the
@@ -41,7 +41,7 @@ active_zone_cases = 20
 active_zone_weeks = 8
 active_zone_recent_weeks = 4
 
-# The Chronos-2 checkpoint fine-tuned on real data alone, the German
+# The Chronos-3 checkpoint fine-tuned on real data alone, the German
 # development half, the public BDBV data up to the release below and the
 # Sierra Leone Ebola line list (`[realdata_germany]`, `[realdata_bdbv]`,
 # `[realdata_sierra_leone]`), that the SI-only
@@ -64,9 +64,9 @@ realdata = ""
 # truth delay, each day's target its count as reported `truth_delay` days
 # later. The last `validation_dates` nowcast dates validate: not
 # trained on, their loss chooses the reported checkpoint. Every earlier
-# date trains, its blocks' target cells on the days the validation
-# targets depend on (a 7-day sum's 6 days before included) masked out of
-# the loss, so no validation target is a training target. The workflow
+# date trains, its blocks' target cells on the days of the validation
+# targets masked out of the loss, so no validation target is a training
+# target. The workflow
 # passes it to `finetune-real --validation-dates`, which masks and checks
 # the blocks' own targets.
 [realdata_germany]

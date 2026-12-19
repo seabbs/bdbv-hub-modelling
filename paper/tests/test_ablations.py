@@ -17,9 +17,6 @@ SCORES = {
     "randomwalknowcast": 2.0,
     "foundation": 1.0,
     "foundation_nobiases": 1.2,
-    "foundation_withinplace": 1.1,
-    "foundation_parentchild": 0.9,
-    "foundation_nodelays": 1.5,
 }
 
 
@@ -50,24 +47,21 @@ def _scores(models: dict[str, float] = SCORES) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def test_each_ablation_has_its_own_model_name() -> None:
-    assert ABLATIONS == ("nobiases", "withinplace", "parentchild", "nodelays")
-    assert [ablation_model(a) for a in ABLATIONS] == [
-        "foundation_nobiases",
-        "foundation_withinplace",
-        "foundation_parentchild",
-        "foundation_nodelays",
-    ]
+def test_the_ablation_has_its_own_model_name() -> None:
+    assert ABLATIONS == ("nobiases",)
+    assert [ablation_model(a) for a in ABLATIONS] == ["foundation_nobiases"]
+
+
+def test_an_unknown_ablation_has_no_model_name() -> None:
+    with pytest.raises(ValueError, match="Unknown ablation"):
+        ablation_model("nodelays")
 
 
 def test_an_ablation_s_forecasts_take_its_name() -> None:
-    # The run's reported checkpoint forecasts as the fine-tuned model
-    # (`foundation`, or `foundation_complete` without delays).
-    frame = pd.DataFrame(
-        {"model": ["foundation_complete"] * 2, "value": [1, 2]}
-    )
-    out = relabel(frame, "nodelays", "foundation_complete")
-    assert out["model"].unique().tolist() == ["foundation_nodelays"]
+    # The run's reported checkpoint forecasts as the fine-tuned model.
+    frame = pd.DataFrame({"model": ["foundation"] * 2, "value": [1, 2]})
+    out = relabel(frame, "nobiases", "foundation")
+    assert out["model"].unique().tolist() == ["foundation_nobiases"]
     assert out["value"].tolist() == [1, 2]
 
 
@@ -99,13 +93,12 @@ def test_ablations_are_dropped_from_the_other_outputs() -> None:
     ]
 
 
-def test_each_ablation_is_scored_relative_to_the_fine_tuned_model() -> None:
+def test_the_ablation_is_scored_relative_to_the_fine_tuned_model() -> None:
     table = ablation_table(_scores(), SPLIT)
     held = table.loc[table["period"] == "held out"].set_index("model")
     assert set(held.index) == {"foundation", *map(ablation_model, ABLATIONS)}
     assert held.loc["foundation", "rel_score"] == pytest.approx(1.0)
     assert held.loc["foundation_nobiases", "rel_score"] == pytest.approx(1.2)
-    assert held.loc["foundation_nodelays", "rel_score"] == pytest.approx(1.5)
 
 
 def test_without_ablation_forecasts_the_table_is_empty() -> None:
@@ -131,12 +124,12 @@ def test_score_tables_write_the_ablations_apart_from_the_main_table(
     )
     assert tmp_path / "si" / "germany-ablations.csv" in written
     ablations = pd.read_csv(tmp_path / "si" / "germany-ablations.csv")
-    assert "foundation_nodelays" in set(ablations["model"])
+    assert "foundation_nobiases" in set(ablations["model"])
     main = pd.read_csv(tmp_path / "main" / "germany-scores.csv")
     assert set(main["model"]) == {"randomwalknowcast", "foundation"}
 
 
-def test_the_summary_quotes_each_ablation_on_the_scored_part() -> None:
+def test_the_summary_quotes_the_ablation_on_the_scored_part() -> None:
     table = ablation_table(_scores(), SPLIT)
     main = pd.DataFrame(
         {
@@ -148,12 +141,7 @@ def test_the_summary_quotes_each_ablation_on_the_scored_part() -> None:
     out = study_summary(
         {"study": "germany", "source": "real"}, main, ablations=table
     )
-    assert out["ablations"] == {
-        "nobiases": 1.2,
-        "withinplace": 1.1,
-        "parentchild": 0.9,
-        "nodelays": 1.5,
-    }
+    assert out["ablations"] == {"nobiases": 1.2}
 
 
 def test_the_summary_says_an_ablation_is_pending_without_scores() -> None:

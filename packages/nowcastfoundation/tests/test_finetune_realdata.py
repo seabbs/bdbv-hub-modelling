@@ -5,7 +5,7 @@ import datetime as dt
 import numpy as np
 import pytest
 
-from nowcastfoundation.backends.chronos2 import PRECISIONS
+from nowcastfoundation.backends.runtime import PRECISIONS
 from nowcastfoundation.finetune import chronos as ft
 from nowcastfoundation.finetune import realdata as fr
 from nowcastfoundation.finetune import realtasks as rt

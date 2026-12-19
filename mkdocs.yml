@@ -31,6 +31,7 @@ nav:
       - Paper: paper.md
       - Using the fine-tuned model: methods/finetuned-chronos.md
       - German nowcast benchmark: germany.md
+      - Run on a Slurm cluster: foundation/slurm.md
   - Joint-model-informed renewal:
       - renewal/index.md
       - Methods: renewal/methods.md

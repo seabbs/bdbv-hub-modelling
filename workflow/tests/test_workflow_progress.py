@@ -67,22 +67,14 @@ def test_a_run_with_no_history_has_no_loss_rows(tmp_path):
     assert progress.loss_rows(tmp_path / "train", [100]) == []
 
 
-def test_the_rolling_rows_take_each_checked_checkpoint_by_window(tmp_path):
+def test_the_seven_day_rows_take_each_checked_checkpoint(tmp_path):
     train = tmp_path / "train"
     check = {"ratio": 1.02, "inside90": 0.9, "rough_ratio": 1.2, "n": 50}
-    three = {"ratio": 0.98, "inside90": 0.8, "rough_ratio": 1.1, "n": 20}
     write(train / "n100" / "settings.json", {"n_outbreaks": 100})
-    write(
-        train / "n100" / "seven-day.json", {"rolling": {"7": check, "3": three}}
-    )
+    write(train / "n100" / "seven-day.json", {"seven_day": check})
     write(train / "n200" / "settings.json", {"n_outbreaks": 200})
-    # A check from before the windows were split pools them: left out.
-    write(train / "n200" / "seven-day.json", {"seven_day": check})
-    got = progress.rolling_rows(train)
-    assert got == [
-        {"outbreaks": 100, "window": 7, **check},
-        {"outbreaks": 100, "window": 3, **three},
-    ]
+    got = progress.seven_day_rows(train)
+    assert got == [{"outbreaks": 100, **check}]
 
 
 def test_the_bdbv_rows_take_each_released_checkpoint_s_check(tmp_path):
@@ -115,4 +107,4 @@ def test_the_progress_tables_are_written_with_headers_when_empty(tmp_path):
     )
     assert read(out / "loss.csv") == []
     header = (out / "seven-day.csv").read_text().splitlines()[0]
-    assert header == ",".join(progress.ROLLING_COLUMNS)
+    assert header == ",".join(progress.SEVEN_DAY_COLUMNS)
