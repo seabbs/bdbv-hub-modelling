@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from flowlib import claims, compute, doctor, memory, runs
+from flowlib import claims, compute, doctor, memory, runs, scoring
 
 ROOT = Path(__file__).parents[2]
 PROFILE = ROOT / "workflow" / "profiles" / "slurm"
@@ -426,16 +426,22 @@ def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
         # on the card.
         threads = re.search(r" SCORE_WORKERS=(\d+) ", job["shell"])[1]
         assert f"CUDA_SCORE_WORKERS={threads} " in job["shell"], job["rule"]
-        assert int(_res(job)["mem_mb"]) >= workers * memory.cluster_mb(
-            job["rule"]
-        )
+        # Each worker's measured peak with a margin, not the table's
+        # floor for one process alone.
+        floor = workers * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+        assert int(_res(job)["mem_mb"]) == floor, job["rule"]
     for job in _scoring(plans["gpu"]):
-        if _res(job)["gpu"] == "1":
+        on_gpu = _res(job)["gpu"] == "1"
+        if on_gpu:
             # Its card's memory in segments that grow, not fragments.
             assert (
                 "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True"
                 in (job["shell"])
             ), job["rule"]
+        # Every GPU job logs its card's use (nowcastutils.gpulog), a row
+        # a job; a CPU job none.
+        wrapped = f"gpulog.py wrap <ROOT>/scores/{scoring.GPU_JOBS} "
+        assert (wrapped in job["shell"]) == on_gpu, job["rule"]
 
 
 def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):

@@ -230,13 +230,12 @@ def test_a_german_unit_on_a_gpu_of_its_own_holds_each_worker_s_memory(
     # holding what one process scoring a unit does.
     import dataclasses
 
-    from flowlib import memory
-
     s = _scoring(tmp_path, labels=[], local_extra={"SCORE_WORKERS": "3"})
     s.germany_forecast = dataclasses.replace(s.germany_forecast, device="cuda")
     assert s.whole(s.germany_forecast.gpu)
-    each = max(scoring.WORKER_MB, memory.cluster_mb("score_germany_shard"))
-    assert s.unit_memory_floor() == 3 * each + scoring.COORDINATOR_MB
+    assert s.unit_memory_floor() == (
+        3 * scoring.GPU_WORKER_MB + scoring.COORDINATOR_MB
+    )
 
 
 def test_german_units_follow_the_scoring_device_by_default(

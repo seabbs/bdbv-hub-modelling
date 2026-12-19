@@ -22,7 +22,6 @@ from flowlib import (
     forecast,
     gpushare,
     machine,
-    memory,
     notify,
     releases,
     runs,
@@ -309,6 +308,20 @@ their coordinator (laptop CPU, five dates a chunk)."""
 COORDINATOR_MB = 1024
 """The memory (MB) a German unit's coordinator holds beside its workers."""
 
+GPULOG = "packages/nowcastutils/src/nowcastutils/gpulog.py"
+"""The script that samples a GPU job's card while it runs."""
+
+GPU_JOBS = "gpu-jobs.csv"
+"""The score cache's log of each GPU job's card use, a row a job
+(`nowcastutils.gpulog.wrap`): its wildcards, seconds, and the card's
+mean and most utilisation and most memory in use."""
+
+GPU_WORKER_MB = 9_216
+"""The memory (MB) of each worker of a German unit on a GPU of its own
+(`compute.GPU_UNIT_WORKERS`): a reference shard, one process, peaked near
+8 GB on the LSHTM cluster (sacct), with a margin. A worker killed at it
+retries with twice (`memory.per_attempt`)."""
+
 EVALUATION_WORKER_MB = 3072
 """The least memory (MB) of a validation-loss shard's model and batches: base
 Chronos-3 with the adapter merged and one batch's activations
@@ -507,8 +520,7 @@ class Scoring:
         gpu = self.germany_forecast.gpu
         if gpu and self.whole(gpu):
             # Each worker holds what one process scoring a unit does.
-            each = max(WORKER_MB, memory.cluster_mb("score_germany_shard"))
-            return each * self.score_workers + COORDINATOR_MB
+            return GPU_WORKER_MB * self.score_workers + COORDINATOR_MB
         workers = 1 if gpu else self.score_workers
         return WORKER_MB * workers + COORDINATOR_MB
 
@@ -542,12 +554,12 @@ class Scoring:
 
     def nowcast_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
         """Return `unit_env` for the German nowcasts: on the CPU."""
-        return self._env(self.forecast.on("cpu"), threads, resources)
+        return self._env(self.forecast.on("cpu"), threads, resources, wc)
 
     def base_shards(self, wc: Any) -> list[str]:
         """Return step 0's shard files (`eval_shards` of them)."""
@@ -602,13 +614,13 @@ class Scoring:
 
         return priority
 
-    def unit_env(self, wc: Any, threads: int, resources: Any) -> str:  # noqa: ARG002
+    def unit_env(self, wc: Any, threads: int, resources: Any) -> str:
         """Return the unit's device (torch and JAX), threads and batch.
 
         A unit taking the `gpu` resource runs through `machine.CLAIM`
         first, on a GPU of its own.
         """
-        return self._env(self.forecast, threads, resources)
+        return self._env(self.forecast, threads, resources, wc)
 
     def evaluation_priority(self, wc: Any) -> float:
         """Return a validation-loss job's priority (`flowlib.compute`).
@@ -625,16 +637,16 @@ class Scoring:
 
     def checkpoint_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
         """Return `unit_env` for a checkpoint's scoring (its own device)."""
-        return self._env(self.checkpoint_forecast, threads, resources)
+        return self._env(self.checkpoint_forecast, threads, resources, wc)
 
     def germany_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
@@ -644,23 +656,23 @@ class Scoring:
         (`nowcastgermany.checkpoint.CUDA_WORKERS_ENV`).
         """
         fc = self.germany_forecast
-        env = self._env(fc, threads, resources)
+        env = self._env(fc, threads, resources, wc)
         if fc.gpu and self.whole(fc.gpu):
             env += f" CUDA_SCORE_WORKERS={threads}"
         return env
 
     def join_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
         """Return `unit_env` for a German or Ebola unit's join."""
-        return self._env(self.join_forecast, threads, resources)
+        return self._env(self.join_forecast, threads, resources, wc)
 
     def check_env(
         self,
-        wc: Any,  # noqa: ARG002
+        wc: Any,
         threads: int,
         resources: Any,
     ) -> str:
@@ -671,9 +683,15 @@ class Scoring:
         fc = self.check_forecast
         if fc.gpu and not int(getattr(resources, "gpu", 1)):
             fc = fc.on("cpu")
-        return self._env(fc, threads, resources)
+        return self._env(fc, threads, resources, wc)
 
-    def _env(self, fc: forecast.Forecast, threads: int, resources: Any) -> str:
+    def _env(
+        self,
+        fc: forecast.Forecast,
+        threads: int,
+        resources: Any,
+        wc: Any = None,
+    ) -> str:
         """Return a job's environment on `fc`'s device with `threads`.
 
         Through the launcher on a shared machine (`machine.launch_prefix`),
@@ -701,7 +719,15 @@ class Scoring:
         launch = machine.launch_prefix(
             self.local, threads, mem_mb=int(getattr(resources, "mem_mb", 0))
         )
-        return f"{claim}{launch}{machine.shell_env(env)}"
+        out = f"{claim}{launch}{machine.shell_env(env)}"
+        if fc.gpu and int(getattr(resources, "gpu", 1)):
+            # The card's use while the job runs, a row a job (GPU_JOBS).
+            label = ",".join(f"{k}={v}" for k, v in dict(wc or {}).items())
+            out += (
+                f" python3 {GPULOG} wrap {self.cache}/{GPU_JOBS} "
+                f"{shlex.quote(label or 'job')} --"
+            )
+        return out
 
     def unit_rows(self, study: str) -> Callable[[Any], str]:
         """Return the unit's rows folder, which a worker brings back."""
