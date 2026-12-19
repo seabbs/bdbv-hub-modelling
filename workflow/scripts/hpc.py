@@ -270,25 +270,44 @@ def controller_name(root: str) -> str:
     return f"{JOB_PREFIX}-controller-{key[:8]}"
 
 
-def old_jobs() -> list[str]:
-    """Return the ids of the workflow's jobs queued or running here.
+KEEP_RULES = ("simulate_batch", "simulate_chunk", "train_segment", "train_real")
+"""The rules whose old jobs a new controller waits on: they write files it
+plans on (batches, checkpoints). Every other workflow job, its scoring,
+is planned again, the dates it finished kept (its done-store), so it is
+cancelled (`stale_jobs`, `stop_command`)."""
+
+KEEP = re.compile(rf"^rule_({'|'.join(KEEP_RULES)})(_wildcards|$)")
+"""A kept job's Slurm comment, which the executor sets to `rule_<rule>`
+and its wildcards."""
+
+
+def _workflow_jobs() -> list[tuple[str, str]]:
+    """Return the workflow's jobs queued or running here, with comments.
 
     Its controllers are left out: these are the jobs a stopped run left.
     """
     listing = subprocess.run(
-        ["squeue", "-u", os.environ.get("USER", ""), "-h", "-o", "%i %j"],
+        ["squeue", "-u", os.environ.get("USER", ""), "-h", "-o", "%i %j %k"],
         capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
-    return [
-        job
-        for job, name in (
-            line.split(maxsplit=1)
-            for line in listing.splitlines()
-            if line.strip()
-        )
-        if name.startswith(JOB_PREFIX)
-        and not name.startswith(f"{JOB_PREFIX}-controller")
-    ]
+    out = []
+    for line in listing.splitlines():
+        job, name, comment = ([*line.split(maxsplit=2), "", ""])[:3]
+        if name.startswith(JOB_PREFIX) and not name.startswith(
+            f"{JOB_PREFIX}-controller"
+        ):
+            out.append((job, comment))
+    return out
+
+
+def old_jobs() -> list[str]:
+    """Return the ids of the old sims and trainers a controller waits on."""
+    return [job for job, c in _workflow_jobs() if KEEP.match(c)]
+
+
+def stale_jobs() -> list[str]:
+    """Return the ids of the old scoring jobs, cancelled at a restart."""
+    return [job for job, c in _workflow_jobs() if not KEEP.match(c)]
 
 
 def sbatch_command(
@@ -443,6 +462,13 @@ def login_submit(target: str) -> int:
     logs.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, **state.env()}
     if jobs_can_submit(cfg):
+        stale = stale_jobs()
+        if stale:
+            print(
+                "Cancelling the old scoring jobs, planned again with their "
+                "finished dates kept: " + " ".join(stale)
+            )
+            subprocess.run(["scancel", *stale], check=False)
         after = old_jobs()
         if after:
             print(
@@ -616,9 +642,10 @@ def logs_command(root: str, run: str = "", lines: int = LINES) -> str:
 def stop_command(variant: str = "") -> str:
     """Return the shell stopping a controller and nothing else.
 
-    Every controller, the coordinator at its next tick too, or the one
-    whose comment names `variant`. Snakemake does not cancel its jobs
-    when killed, so work jobs already running (a trainer) finish.
+    Every controller, the coordinator at its next tick too, and the old
+    scoring jobs (`stale_jobs`), planned again by the next run; or only
+    the controller whose comment names `variant`. Sims and trainers
+    (`KEEP_RULES`) finish, and the next controller waits on them.
     """
     pick = f'grep "variant={variant};"' if variant else "cat"
     stop = (
@@ -628,7 +655,16 @@ def stop_command(variant: str = "") -> str:
     )
     if variant:
         return stop
-    return f"mkdir -p output && touch output/coordinator.stop && {stop}"
+    keep = "|".join(KEEP_RULES)
+    scoring = (
+        f'squeue -u "$USER" -h -o "%i %j %k" | awk '
+        f"'$2 ~ /^{JOB_PREFIX}/ && $2 !~ /^{JOB_PREFIX}-controller/ "
+        f"&& $3 !~ /^rule_({keep})(_wildcards|$)/ {{print $1}}' | "
+        "xargs -r scancel"
+    )
+    return (
+        f"mkdir -p output && touch output/coordinator.stop && {stop}; {scoring}"
+    )
 
 
 def clean_paths(root: Path) -> list[Path]:

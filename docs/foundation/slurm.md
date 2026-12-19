@@ -19,7 +19,7 @@ task workflow:train                     # start every run of train_runs, one aft
 task workflow:status                    # jobs, each run's step and speed, newest checkpoint, checkpoints scored
 task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
-task workflow:stop                      # stop the controller; running jobs, the trainer too, finish
+task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer finish
 task workflow:results                   # copy checkpoints, scores and reports back to output/cluster-results/
 ```
 
@@ -129,7 +129,7 @@ The cluster is shared, so ask for more only when its GPUs are idle (`sinfo` or `
 Each user may hold about 40 jobs, and a GPU job may run 3 days at most.
 A queued trainer holds a GPU from other users once it starts and keeps it for up to those 3 days.
 Neither `hpc-setup` nor `train` moves the checkout while a workflow controller is queued or running.
-`task workflow:stop` does not stop the run's trainer: cancel it as in [Troubleshooting](#troubleshooting).
+`task workflow:stop` cancels the run's scoring jobs, which the next run plans again with their finished dates kept. It does not stop the sims or the trainer: cancel the trainer as in [Troubleshooting](#troubleshooting).
 On the login node, `task workflow:doctor -- --plan finetune` prints the run's planned jobs, core-hours and GPU-hours, `task workflow:doctor -- --gpu` asks a GPU node for its GPU and the precision and block limit `auto` picks there, and `task workflow:hpc-clean -- --yes` removes what a run can remake (simulations, blocks, caches, trainer state) once its results are copied back.
 
 ## Settings
@@ -200,7 +200,7 @@ Precision `auto` picks bf16 on an A40.
   No retry asks for more than the largest `max_mem_mb` in the partitions file.
   A rule with no measured peak asks for an estimate (`CLUSTER_FLOOR_MB` in `workflow/flowlib/memory.py`): the BDBV check shards 32 GB, their join 8 GB and the Ebola reference unit and a run's Ebola skill 16 GB and a run's Ebola forecast shards 32 GB, twice what each ran out at, and the German shards 16 GB, above the 10.1 GB one peaked at, and the German gathers 4 GB, twice the request one ran out at.
   If a rule keeps running out, give it more `mem_mb` in a copy of the profile (`SNAKEMAKE_PROFILE`).
-- **A stopped controller with the trainer still running**: `task workflow:train` (or `task workflow:<run>`) submits the new controller to start once the old jobs end (`--dependency=afterany`) and prints their ids.
+- **A stopped controller with the trainer still running**: `task workflow:train` (or `task workflow:<run>`) cancels any old scoring jobs and submits the new controller to start once the old sims and trainer end (`--dependency=afterany`), printing both sets of ids.
   To start sooner, cancel the trainer on the login node, and the next part resumes from its last save:
 
   ```sh
