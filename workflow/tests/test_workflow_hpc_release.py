@@ -24,7 +24,9 @@ def _checkpoint(root, run, n, key, tag=""):
     where.mkdir(parents=True, exist_ok=True)
     (where / "settings.json").write_text(json.dumps({"hash": key}))
     if tag:
-        (where / "published.json").write_text(json.dumps({"hash": tag}))
+        (where / "published.json").write_text(
+            json.dumps({"tag": tag, "hash": key, "local": f"/hpc/{tag}"})
+        )
     return where
 
 

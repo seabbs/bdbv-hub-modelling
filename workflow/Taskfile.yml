@@ -256,12 +256,12 @@ tasks:
 
   release-checkpoint:
     dir: ..
-    desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned), or with CK=<staged checkpoint copy n<N>> that checkpoint to the development release checkpoint-<RUN>-dev (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview)"
+    desc: "Upload the checkpoint RUN reports (staged) to its one release checkpoint-<RUN> (e.g. RUN=finetuned), or with CK=<staged checkpoint copy n<N>> that checkpoint to the development release checkpoint-<RUN>-dev (writes a GitHub release; FORCE=1 to replace, DRY_RUN=1 to preview). With CLUSTER set, the HPC run is brought home first (results RUN=, and CK= where it is under the HPC's ROOT), and this machine's gh releases it; LOCAL=1 releases from this machine's ROOT alone"
     requires:
       vars: [RUN]
     cmds:
       - >-
-        uv run python workflow/scripts/release_endpoint.py checkpoint {{.RUN}}{{if .CK}} --checkpoint "{{.CK}}"{{end}}
+        python3 workflow/scripts/hpc.py release{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}"{{if .CK}} --ck "{{.CK}}"{{end}}
         {{if eq (.FORCE | default "0") "1"}}--force{{end}}
         {{if eq (.DRY_RUN | default "0") "1"}}--dry-run{{end}}
 
@@ -375,9 +375,9 @@ tasks:
 
   results:
     dir: ..
-    desc: "Copy back what the HPC run keeps (checkpoints, scores, reports) into output/cluster-results/; LOCAL=1 says where a run here keeps them"
+    desc: "Bring the HPC run home: copy what it keeps (checkpoints, scores, reports) into this machine's ROOT, as the HPC lays it out, with its checkpoints' staged copies, so the paper, dashboard and releases read it as a run here (RUN= for one run). Never overwrites a newer file here, deletes nothing, and stops on a run whose checkpoints here have other settings; LOCAL=1 says where a run here keeps them"
     cmds:
-      - python3 workflow/scripts/hpc.py results{{if eq (.LOCAL | default "0") "1"}} --local{{end}}
+      - python3 workflow/scripts/hpc.py results{{if eq (.LOCAL | default "0") "1"}} --local{{end}} --run "{{.RUN}}"
 
 
   hpc-setup:
