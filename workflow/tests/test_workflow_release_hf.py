@@ -1,0 +1,187 @@
+"""`task workflow:release-hf` builds a run's Hugging Face repository.
+
+The repository is built from the run's staged reported checkpoint: its
+adapter (the series biases are in its weights), settings,
+`sha256sums.txt` and model card. Nothing reaches the Hub: the upload is
+stubbed, and a dry run never calls it.
+"""
+
+import hashlib
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).parents[2]
+
+SETTINGS = {
+    "hash": "abc123",
+    "size": "base",
+    "chronos_revision": "r1",
+    "series_bias": {"pairs": "same place"},
+    "lora": {"r": 8, "alpha": 16},
+    "learning_rate": 1e-4,
+    "batch_size": 32,
+    "steps": 6400,
+    "n_outbreaks": 100,
+}
+
+FILES = (
+    "README.md",
+    "adapter_config.json",
+    "adapter_model.safetensors",
+    "settings.json",
+    "sha256sums.txt",
+)
+"""The Hub repository's files."""
+
+
+def _endpoint():
+    pytest.importorskip("pandas")
+    path = ROOT / "workflow" / "scripts" / "release_endpoint.py"
+    spec = importlib.util.spec_from_file_location("release_endpoint", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def staged(tmp_path: Path) -> Path:
+    """A run's staged reported checkpoint, `n<N>/` with published.json."""
+    where = tmp_path / "runs" / "finetuned" / "train" / "n6400"
+    adapter = where / "finetuned-ckpt"
+    adapter.mkdir(parents=True)
+    (adapter / "adapter_config.json").write_text(
+        json.dumps({"base_model_name_or_path": "amazon/chronos-3-base"})
+    )
+    (adapter / "adapter_model.safetensors").write_bytes(b"weights")
+    (where / "settings.json").write_text(json.dumps(SETTINGS))
+    (where / "published.json").write_text("{}")
+    return where
+
+
+def _no_upload(*_: object) -> str:
+    raise AssertionError("a dry run uploaded")
+
+
+def test_a_dry_run_builds_the_repository(staged, monkeypatch):
+    ep = _endpoint()
+    monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
+    monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
+    record = ep.release_hf(staged, repo="", dry_run=True)
+    folder = staged / "huggingface"
+    assert record == {
+        "folder": str(folder),
+        "tag": "slots-abc123",
+        "hash": "abc123",
+        "dry_run": True,
+    }
+    assert sorted(p.name for p in folder.iterdir()) == sorted(FILES)
+    sums = dict(
+        reversed(line.split("  "))
+        for line in (folder / "sha256sums.txt").read_text().splitlines()
+    )
+    for name in ("adapter_config.json", "adapter_model.safetensors"):
+        data = (staged / "finetuned-ckpt" / name).read_bytes()
+        assert (folder / name).read_bytes() == data
+        assert sums[name] == hashlib.sha256(data).hexdigest()
+    assert json.loads((folder / "settings.json").read_text()) == SETTINGS
+    card = (folder / "README.md").read_text()
+    # The base model, the recipe, the hash, the data, the licence and the
+    # citation.
+    assert "base_model: amazon/chronos-3-base" in card
+    assert "LoRA adapter: rank 8, alpha 16" in card
+    assert "learning rate 0.0001, batch size 32 and 6,400 steps" in card
+    assert "series" in card
+    assert "abc123" in card
+    assert "100 simulated outbreaks" in card
+    assert "license: apache-2.0" in card
+    assert "## Licence" in card
+    assert "## Citation" in card
+    assert "@software{" in card
+
+
+def test_an_upload_needs_a_repository(staged, monkeypatch):
+    ep = _endpoint()
+    monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
+    monkeypatch.setenv(ep.hubpublish.HF_TOKEN_ENV, "hf_secret")
+    with pytest.raises(SystemExit, match=r"\[huggingface\] repo"):
+        ep.release_hf(staged, repo="", dry_run=False)
+
+
+def test_an_upload_needs_a_token_from_the_environment(staged, monkeypatch):
+    ep = _endpoint()
+    monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
+    monkeypatch.delenv(ep.hubpublish.HF_TOKEN_ENV, raising=False)
+    with pytest.raises(SystemExit, match=ep.hubpublish.HF_TOKEN_ENV):
+        ep.release_hf(staged, repo="org/m", dry_run=False)
+    # Nothing is built before the token is checked.
+    assert not (staged / "huggingface").exists()
+
+
+def test_an_upload_is_the_checkpoint_s_tagged_revision(staged, monkeypatch):
+    ep = _endpoint()
+    seen = []
+
+    def upload(folder, repo, tag, token):
+        seen.append((Path(folder), repo, tag, token))
+        return "c0ffee"
+
+    monkeypatch.setattr(ep.hubpublish, "upload", upload)
+    monkeypatch.setenv(ep.hubpublish.HF_TOKEN_ENV, "hf_secret")
+    record = ep.release_hf(staged, repo="org/m", dry_run=False)
+    assert seen == [
+        (staged / "huggingface", "org/m", "slots-abc123", "hf_secret")
+    ]
+    assert record["revision"] == "c0ffee"
+    assert record["repo"] == "org/m"
+    # The token is never written out.
+    assert "hf_secret" not in json.dumps(record)
+    assert not any(
+        "hf_secret" in p.read_text(errors="ignore")
+        for p in (staged / "huggingface").iterdir()
+    )
+
+
+def test_a_real_data_checkpoint_is_refused(staged, monkeypatch):
+    # The card describes a checkpoint trained on simulations.
+    ep = _endpoint()
+    monkeypatch.setattr(ep.hubpublish, "upload", _no_upload)
+    (staged / "settings.json").write_text(
+        json.dumps({**SETTINGS, "data": "real"})
+    )
+    with pytest.raises(SystemExit, match="real data"):
+        ep.release_hf(staged, repo="", dry_run=True)
+
+
+@pytest.mark.parametrize(
+    ("given", "has", "lacks"),
+    [
+        ([], ["release_endpoint.py hf finetuned"], ["--dry-run"]),
+        (["DRY_RUN=1"], ["release_endpoint.py hf finetuned", "--dry-run"], []),
+        (["DRY_RUN=true"], ["release_endpoint.py hf finetuned"], ["--dry-run"]),
+    ],
+)
+def test_the_task_dry_runs_only_with_1(given, has, lacks):
+    out = subprocess.run(
+        ["task", "--dry", "workflow:release-hf", "RUN=finetuned", *given],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    text = out.stdout + out.stderr
+    assert [h for h in has if h not in text] == []
+    assert [x for x in lacks if x in text] == []
+
+
+def test_the_task_needs_a_run():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:release-hf"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode != 0

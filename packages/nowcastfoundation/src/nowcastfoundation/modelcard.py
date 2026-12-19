@@ -423,6 +423,12 @@ def model_card(
         *_USE,
         "",
         *_checksums(settings, sha256),
+        "",
+        "## Licence",
+        "",
+        f"The adapter is released under the {BASE_LICENSE} licence, as "
+        f"{_base_model(settings)} is.",
+        f"The code that trained it ({REPOSITORY}) is under the MIT licence.",
     ]
     if checkpoints_doi:
         lines += [

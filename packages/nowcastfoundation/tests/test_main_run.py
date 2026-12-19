@@ -52,12 +52,14 @@ def test_the_main_run_is_named_once_and_is_the_paper_s_live_run() -> None:
 
 
 def test_the_settings_besides_the_main_run_are_as_they_were() -> None:
-    # Every setting but `run`, which the real-data trainer never reads, is
-    # the one its code key was made with (nowcastutils equivalences.toml).
+    # Every setting but `run` and `[huggingface]`, which the real-data
+    # trainer never reads, is the one its code key was made with
+    # (nowcastutils equivalences.toml).
     conf = tomllib.loads((ROOT / fc.FINETUNED_CONFIG).read_text())
     conf.pop("run")
+    conf.pop("huggingface")
     text = json.dumps(conf, sort_keys=True).encode()
-    assert hashlib.sha256(text).hexdigest()[:16] == "e5de426c761de872"
+    assert hashlib.sha256(text).hexdigest()[:16] == "9fffca06493b61ac"
 
 
 @pytest.mark.usefixtures("releases")

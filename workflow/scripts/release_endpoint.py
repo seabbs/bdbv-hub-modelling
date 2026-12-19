@@ -6,6 +6,7 @@
         [--dry-run]
     python workflow/scripts/release_endpoint.py auto RUN --mode MODE
         --out FILE
+    python workflow/scripts/release_endpoint.py hf RUN [--dry-run]
 
 `checkpoint` uploads run RUN's reported checkpoint (`reported_checkpoint`:
 its lowest validation loss, the workflow's `select_checkpoint`; staged
@@ -27,15 +28,23 @@ holds, only when the release does not already hold the checkpoint's
 settings hash, and records what it did in FILE; MODE empty or `off`
 uploads and writes nothing (`auto_release`). No other workflow step
 calls this.
+`hf` builds RUN's reported checkpoint's Hugging Face Hub repository,
+`<checkpoint>/huggingface/` (`release_hf`): the adapter, its settings,
+`sha256sums.txt` and the model card. Unless `--dry-run`, it uploads it to
+`[huggingface] repo` in packages/nowcastfoundation/config/finetune.toml
+as the revision tagged with the checkpoint's spec, with the token in
+`HF_TOKEN`.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
+import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,11 +52,20 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
 
-from flowlib import grids, localconfig, runs, segments  # noqa: E402
+import pandas as pd  # noqa: E402
+from flowlib import grids, localconfig, runs, segments, zenodo  # noqa: E402
 
-from nowcastfoundation import selection  # noqa: E402
+from nowcastfoundation import hubpublish, selection  # noqa: E402
+from nowcastfoundation.finetune import realdata  # noqa: E402
 from nowcastfoundation.finetune import stream as fs  # noqa: E402
+from nowcastfoundation.forecaster import checkpoint_spec  # noqa: E402
+from nowcastfoundation.modelcard import citation_bibtex  # noqa: E402
 from nowcastutils import endpoints  # noqa: E402
+
+FINETUNE_CONFIG = (
+    ROOT / "packages" / "nowcastfoundation" / "config" / "finetune.toml"
+)
+"""Where the Hub repository is set (`[huggingface] repo`)."""
 
 
 def _config() -> dict:
@@ -147,6 +165,102 @@ def auto_release(
     return {"tag": tag, "hash": want, "held": held, "uploaded": uploaded}
 
 
+def release_hf(
+    where: Path,
+    *,
+    repo: str,
+    dry_run: bool,
+    scores: Path | None = None,
+    checkpoints_doi: str = "",
+) -> dict[str, Any]:
+    """Build staged checkpoint `where`'s Hub repository and upload it.
+
+    The folder `<where>/huggingface` holds the adapter (its series biases
+    are in its weights), `settings.json`, `sha256sums.txt` and the model
+    card (`nowcastfoundation.hubpublish.build_folder`). Unless a dry run,
+    it is uploaded to `repo` as the revision tagged with the checkpoint's
+    spec (`hubpublish.upload`), with the token from `hubpublish.
+    HF_TOKEN_ENV`, which is never written out. A real-data checkpoint is
+    refused, as the card describes one trained on simulations.
+
+    Returns
+    -------
+    dict
+        The folder, the tag, the settings hash and whether it was a dry
+        run; for an upload also the repository and the commit.
+    """
+    settings = json.loads((where / "settings.json").read_text())
+    if realdata.is_real(settings):
+        raise SystemExit(
+            f"{where} was trained on real data alone; the Hub card describes "
+            "a checkpoint trained on simulations, so it is not released there."
+        )
+    token = ""
+    if not dry_run:
+        if not repo:
+            raise SystemExit(
+                "No Hub repository: set [huggingface] repo in "
+                f"{FINETUNE_CONFIG.relative_to(ROOT)}, or pass DRY_RUN=1."
+            )
+        token = os.environ.get(hubpublish.HF_TOKEN_ENV, "")
+        if not token:
+            raise SystemExit(
+                f"Set {hubpublish.HF_TOKEN_ENV} to a Hub token with write "
+                "access to upload, or pass DRY_RUN=1."
+            )
+    citation = ROOT / "CITATION.cff"
+    folder = hubpublish.build_folder(
+        where,
+        where / "huggingface",
+        pd.read_csv(scores) if scores else None,
+        citation_bibtex(citation) if citation.is_file() else "",
+        checkpoints_doi,
+    )
+    tag = checkpoint_spec(settings)
+    record: dict[str, Any] = {
+        "folder": str(folder),
+        "tag": tag,
+        "hash": settings["hash"],
+        "dry_run": dry_run,
+    }
+    if not dry_run:
+        record |= {
+            "repo": repo,
+            "revision": hubpublish.upload(folder, repo, tag, token),
+        }
+    return record
+
+
+def _hf_repo() -> str:
+    """Return the Hub repository, `[huggingface] repo` in finetune.toml."""
+    conf = tomllib.loads(FINETUNE_CONFIG.read_text())
+    return str(conf.get("huggingface", {}).get("repo", ""))
+
+
+def _release_hf(args: argparse.Namespace) -> int:
+    """Run the `hf` endpoint on a run's reported checkpoint; exit code."""
+    known = _runs()
+    run = args.names[0] if len(args.names) == 1 else ""
+    if run not in known:
+        raise SystemExit(f"RUN must be one of {', '.join(known)}, not {run!r}")
+    where = reported_checkpoint(known[run])
+    hf = _config().get("huggingface", {})
+    scores = hf.get("scores") or None
+    record = release_hf(
+        where,
+        repo=_hf_repo(),
+        dry_run=args.dry_run,
+        scores=Path(scores) if scores else None,
+        checkpoints_doi=zenodo.concept_doi("checkpoints"),
+    )
+    print(json.dumps(record))
+    if args.dry_run:
+        print(f"dry run: {record['folder']} built, nothing uploaded")
+    else:
+        print(f"{record['tag']} uploaded to {record['repo']}")
+    return 0
+
+
 def _rounds_dir() -> Path:
     """Return this machine's rounds folder, `<ROOT>/rounds`."""
     return Path(localconfig.read()["ROOT"]) / "rounds"
@@ -208,7 +322,9 @@ def release_sims(rounds: list[int], *, force: bool, dry_run: bool) -> None:
 def main(argv: list[str]) -> int:
     """Release one endpoint; return the exit code."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("endpoint", choices=["checkpoint", "sims", "auto"])
+    parser.add_argument(
+        "endpoint", choices=["checkpoint", "sims", "auto", "hf"]
+    )
     parser.add_argument("names", nargs="*", help="RUN, or the ROUNDs")
     parser.add_argument(
         "--checkpoint",
@@ -225,6 +341,8 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.endpoint == "auto":
         return _auto(args)
+    if args.endpoint == "hf":
+        return _release_hf(args)
     try:
         if args.endpoint == "checkpoint":
             known = _runs()

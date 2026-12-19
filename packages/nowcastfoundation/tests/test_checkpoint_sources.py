@@ -9,6 +9,8 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -122,7 +124,7 @@ def test_the_config_picks_the_source(
     conf = _config(
         tmp_path,
         'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\n',
+        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
     )
     assert fc.finetuned_checkpoint(conf).hub == ("org/m", "v2")
     seen = []
@@ -154,7 +156,7 @@ def test_the_environment_pins_the_checkpoint(
     conf = _config(
         tmp_path,
         'source = "huggingface"\nhash = "x"\nlocal = ""\n'
-        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\n',
+        '[huggingface]\nrepo = "org/m"\nrevision = "v2"\nhash = "abc"\n',
     )
     monkeypatch.setenv(fc.FINETUNED_ENV, "abc")
     assert fc.finetuned_checkpoint(conf).hub == ("org/m", "v2")
@@ -174,6 +176,11 @@ def test_the_environment_pins_the_checkpoint(
             'source = "huggingface"\nhash = "x"\nlocal = ""\n'
             '[huggingface]\nrepo = "org/m"\nrevision = ""\n',
             "revision",
+        ),
+        (
+            'source = "huggingface"\nhash = "x"\nlocal = ""\n'
+            '[huggingface]\nrepo = "org/m"\nrevision = "v1"\nhash = ""\n',
+            "hash",
         ),
         (
             'source = "local"\nhash = "x"\nlocal = ""\n'
@@ -204,8 +211,11 @@ def test_the_repository_s_config_names_a_source() -> None:
 
     got = tomllib.loads(conf)
     assert got["source"] in fc.FINETUNED_SOURCES
-    # The Hub repository is empty until one is set.
-    assert set(got["huggingface"]) == {"repo", "revision"}
+    # The Hub repository is empty until one is set, so GitHub releases
+    # stay the source.
+    assert set(got["huggingface"]) == {"repo", "revision", "hash"}
+    if not got["huggingface"]["repo"]:
+        assert got["source"] == "github"
 
 
 @pytest.mark.parametrize(
@@ -249,3 +259,92 @@ def test_the_label_resolves_latest_from_the_main_run_s_settings_alone(
     assert fc.finetuned_label(_config(tmp_path, 'hash = "abc"\n')) == "abc"
     monkeypatch.setenv(fc.FINETUNED_ENV, "slots-pinned")
     assert fc.finetuned_label(conf) == "slots-pinned"
+
+
+def _fake_huggingface_hub(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> list[dict[str, str]]:
+    """Stand in `huggingface_hub` for a folder per repository and revision.
+
+    Returns the calls to `hf_hub_download`.
+    """
+    calls: list[dict[str, str]] = []
+    errors = types.ModuleType("huggingface_hub.errors")
+    for name in (
+        "EntryNotFoundError",
+        "LocalEntryNotFoundError",
+        "RepositoryNotFoundError",
+        "RevisionNotFoundError",
+    ):
+        setattr(errors, name, type(name, (OSError,), {}))
+
+    def hf_hub_download(repo_id: str, filename: str, revision: str) -> str:
+        calls.append(
+            {"repo_id": repo_id, "filename": filename, "revision": revision}
+        )
+        path = root / repo_id / revision / filename
+        if not path.is_file():
+            raise errors.EntryNotFoundError(filename)
+        return str(path)
+
+    hub = types.ModuleType("huggingface_hub")
+    hub.hf_hub_download = hf_hub_download  # type: ignore[attr-defined]
+    hub.errors = errors  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", hub)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.errors", errors)
+    fc.hub_checkpoint.cache_clear()
+    return calls
+
+
+def _hub_config(tmp_path: Path, pinned: str) -> Path:
+    return _config(
+        tmp_path,
+        'source = "huggingface"\nhash = "latest"\nlocal = ""\n'
+        '[huggingface]\nrepo = "org/chronos-3-nowcast"\n'
+        f'revision = "v1"\nhash = "{pinned}"\n',
+    )
+
+
+@pytest.mark.parametrize("pinned", ["slots-abc", "abc"])
+def test_the_hub_source_pulls_the_pinned_revision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pinned: str
+) -> None:
+    # Every file is read at the pinned revision through huggingface_hub,
+    # and the adapter is checked as a release's is.
+    monkeypatch.delenv(fc.FINETUNED_ENV, raising=False)
+    root = tmp_path / "hub"
+    _write(
+        root / "org" / "chronos-3-nowcast" / "v1",
+        {"hash": "abc", "series_bias": True},
+        ADAPTER,
+    )
+    # Another revision holds another checkpoint; it is never read.
+    _write(
+        root / "org" / "chronos-3-nowcast" / "main",
+        {"hash": "new", "series_bias": True},
+        ADAPTER,
+    )
+    calls = _fake_huggingface_hub(root, monkeypatch)
+    got = fc.finetuned_checkpoint(_hub_config(tmp_path, pinned))
+    assert got.hash == "slots-abc"
+    assert got.hub == ("org/chronos-3-nowcast", "v1")
+    adapter = fc.finetuned_adapter(got)
+    assert (adapter / "adapter_model.safetensors").read_bytes() == b"weights"
+    assert calls
+    assert {c["revision"] for c in calls} == {"v1"}
+    assert {c["repo_id"] for c in calls} == {"org/chronos-3-nowcast"}
+
+
+def test_a_hub_revision_with_another_hash_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(fc.FINETUNED_ENV, raising=False)
+    root = tmp_path / "hub"
+    _write(
+        root / "org" / "chronos-3-nowcast" / "v1",
+        {"hash": "abc", "series_bias": True},
+        ADAPTER,
+    )
+    _fake_huggingface_hub(root, monkeypatch)
+    with pytest.raises(ValueError, match="slots-other"):
+        fc.finetuned_checkpoint(_hub_config(tmp_path, "slots-other"))
