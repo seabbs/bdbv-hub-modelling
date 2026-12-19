@@ -275,7 +275,7 @@ Teams without the capacity to set up specialist models could also use them direc
   - Each target is the count as reported $T$ days after its reference date, the truth the held-out simulations are scored against (Evaluation on held-out synthetic data).
     Reference dates whose $T$ days run past the simulation's last report have no target and are left out of the loss (Supporting Information, *Loss*).
   - The learning rate falls linearly to zero over these simulations.
-  - Each training step holds 256 series, and a block of more than 256 series is a step of its own (Supporting Information, *Order of the training data*).
+  - Each training step holds a batch of series, chosen as the fastest on the training GPU (1,024 for the tiny and mini models on an A40), and a block at least as large as the batch is a step of its own (Supporting Information, *Order of the training data*).
 
 - **Training blocks.**
   - We cut up to 48 training blocks of different sizes from each simulated outbreak.
