@@ -27,6 +27,7 @@ detail needs the live server.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import gzip
 import hashlib
 import os
@@ -441,15 +442,36 @@ def write_once(ctx: page.Context, out: Path) -> None:
     print("wrote", out)
 
 
+def write_data(ctx: page.Context, out: Path) -> None:
+    """Write each location's nowcasts under `out`, as the server answers.
+
+    `out/data/<dataset>/<location>.json`, every model's (`/data/` without
+    `models`), which the page fetches one location at a time.
+    """
+    for ds in ctx.datasets:
+        built = ctx.nowcasts(ds["key"])
+        if not built:
+            continue
+        folder = out / "data" / ds["key"]
+        folder.mkdir(parents=True, exist_ok=True)
+        for loc in built["locs"]:
+            if "/" in loc:
+                continue
+            found = nowcasts.location(built, loc)
+            (folder / f"{loc}.json").write_text(page._json(found))
+
+
 def write_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
     """Write both dashboards once as files under `out`.
 
-    The fine-tuning page (`index.html`, all its parts in one file) and the
+    The fine-tuning page (`index.html`, all its parts in one file) with
+    each location's nowcasts beside it (`write_data`), and the
     simulations page with the answers it reads (`sims/`): its sources, the
     reference delays and each source's index, at the paths the server
     answers, so a static server shows them.
     """
-    write_once(ctx, out / "index.html")
+    write_once(dataclasses.replace(ctx, data_files=True), out / "index.html")
+    write_data(ctx, out)
     index.refresh()
     folder = out / "sims"
     (folder / "index").mkdir(parents=True, exist_ok=True)

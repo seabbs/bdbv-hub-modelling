@@ -90,6 +90,10 @@ class Context:
     hidden_studies: set = field(default_factory=set)
     mail_lines: int = 400
     once: bool = False
+    data_files: bool = False
+    """Written once beside its locations' nowcasts (a snapshot's
+    `data/<dataset>/<location>.json`): the page fetches them as the
+    served one does, so they are not in it."""
     view: Mapping[str, Any] = field(default_factory=dict)
     logs: dict[str, logs.RunLog] = field(default_factory=dict)
     stores: dict[str, dict] = field(default_factory=dict)
@@ -1097,7 +1101,7 @@ def nowcasts_section(
                 "preload": {
                     loc: nowcasts.location(built, loc) for loc in built["locs"]
                 }
-                if ctx.once
+                if ctx.once and not ctx.data_files
                 else {},
                 "groups": _loc_groups(built["locs"], ds.get("groups") or ()),
             }
