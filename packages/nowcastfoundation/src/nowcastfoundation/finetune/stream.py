@@ -2788,7 +2788,8 @@ def check_recipe(
             + "; ".join(differ)
             + ": resume it where `auto` gives the same, or set "
             + RECIPE_FIX
-            + " to the saved values"
+            + " to the saved values, or start its training afresh with "
+            + "FRESH=<run> (task workflow:train, workflow/README.md)"
         )
 
 

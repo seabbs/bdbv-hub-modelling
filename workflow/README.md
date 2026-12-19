@@ -463,6 +463,12 @@ The precision and the recomputation change only speed.
 The block limit also changes what is trained on.
 `auto` takes more series a block on a card with more memory, so the blocks and the settings hash differ between cards.
 Set `BLOCK_LIMIT` in `config/local.env` to compare or resume a run trained on another card.
+A trainer refuses to resume a state saved with another batch, learning rate, block limit or precision, and its message names the settings that fix the saved values.
+To train such a run from step 0 instead, name it in `FRESH`: `task workflow:train FRESH=<run>[,<run>]`, or `task workflow:<run> FRESH=<run>`.
+The submit moves each named run's training progress (its `train/state`, the order, history, status, memory and views files, and its evaluation snapshots) to `train/state-old-<UTC stamp>`, deleting nothing.
+It does so once, at the submit: the controller is not passed `FRESH`, so its passes and retries resume as usual.
+A run whose trainer is queued or running is refused.
+Its checkpoints stay, so a segment after the last of them resumes from that checkpoint's state.
 
 Each segment logs its device: the card, its memory, compute capability and bf16 support, the CPU cores it may run on, torch's CPU threads, and the torch and CUDA versions.
 Two settings in `config/local.env` change only how fast the trainer steps, and neither enters the settings hash:

@@ -109,7 +109,7 @@ def test_the_laptop_passes_fresh_to_the_submit_alone(monkeypatch):
 def test_a_local_run_moves_the_state_once_before_its_task(
     monkeypatch, tmp_path
 ):
-    _run(tmp_path, "tiny")
+    _run(tmp_path, "tiny-finetuned")
     sent = []
     cfg = {"ROOT": str(tmp_path)}
     monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
@@ -117,15 +117,25 @@ def test_a_local_run_moves_the_state_once_before_its_task(
 
     def run(cmd, **_):
         # The state is aside before the task plans.
-        assert not (tmp_path / "runs/tiny/train/state").exists()
+        assert not (tmp_path / "runs/tiny-finetuned/train/state").exists()
         sent.append(cmd)
         return type("R", (), {"returncode": 0})
 
     monkeypatch.setattr(hpc.subprocess, "run", run)
     assert (
-        hpc.main(["train", "--local", "--run", "tiny", "--fresh", "tiny"]) == 0
+        hpc.main(
+            [
+                "train",
+                "--local",
+                "--run",
+                "tiny-finetuned",
+                "--fresh",
+                "tiny-finetuned",
+            ]
+        )
+        == 0
     )
-    assert sent == [["task", "workflow:finetune", "RUNS=tiny"]]
+    assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
 
 
 def _login(monkeypatch, tmp_path, jobs=()):
