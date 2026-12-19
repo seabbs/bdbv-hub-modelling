@@ -208,7 +208,9 @@ rule await_batch:
     localrule: True
     conda:
         TOOLS_ENV
+    # It takes no job's place (compute.WAIT_RESOURCES).
     resources:
+        **compute.WAIT_RESOURCES,
         awaiting=1,
     params:
         manifest=f"{ROUNDS_DIR}/r{{round}}/manifest.csv",

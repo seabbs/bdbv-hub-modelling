@@ -120,7 +120,10 @@ def _planned_cores(monkeypatch, cfg: dict[str, str]) -> str:
     monkeypatch.setattr(doctor.subprocess, "run", run)
     doctor.plan(cfg, "all")
     argv = seen[0]
-    return argv[argv.index("--cores") + 1]
+    # The last `--cores` is the one Snakemake takes: the plan's, after a
+    # Slurm run's local pool (compute.LOCAL_JOBS).
+    at = len(argv) - 1 - argv[::-1].index("--cores")
+    return argv[at + 1]
 
 
 def test_the_slurm_footprint_plans_the_profile_s_threads(monkeypatch):
