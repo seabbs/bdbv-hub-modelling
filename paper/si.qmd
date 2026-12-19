@@ -390,7 +390,8 @@ $$
 where $N$ is the number of training simulations, {{< meta results.training.simulations >}} in the fine-tuned model's and the ablation's runs, $s_t$ is the number of simulations trained by step $t$, interpolated within a chunk by its steps, so the rate reaches zero at the last simulation however the blocks are packed into steps.
 - $\eta_0 = 10^{-5}$ for the LoRA adapter and $\eta_0 = 10^{-3}$ for the attention biases, at a batch of 256 series.
 - A batch of $B$ series trains at $\eta_0 \sqrt{B / 256}$, as for adaptive optimisers [@Malladi2022].
-- The batch is the one we measured as fastest on the training GPU: 256 on an A40 and 1,024 on an 80 GB A100.
+- The batch is the fastest on the training GPU: before training, the trainer times 30 steps at batches of 256, 512, 1,024 and 2,048 series on the validation blocks, and takes a larger batch only where it trains at least 10% more series a second.
+- The batch packs whole blocks into a step, so it never changes the block limit or cuts a block.
 - We train with AdamW [@Loshchilov2019] and clip the gradient norm at 1 [@Pascanu2013].
 - The forward pass runs in the training GPU's mixed precision, {{< meta results.recipe.precision >}} autocast in the reported runs and fp16 with a gradient scaler on a GPU without bf16, while the LoRA weights and the attention biases, their gradients and the loss stay in fp32.
 - Neither has weight decay or warmup, and the biases follow Moirai and TableFormer in having no weight decay [@Woo2024; @Yang2022].

@@ -95,11 +95,13 @@ finetune:
   # step only while together they hold at most this, so a larger block
   # is a step on its own. A step's group attention runs over all its
   # series, so packing adds work between blocks that the mask discards.
-  # auto is the card's measured best batch (finetune.chronos.
-  # MEASURED_BATCHES: 256 on an A40, 1,024 on an 80 GB A100, 256 on any
-  # other); a number fixes it. Part of the recipe and the settings hash,
-  # as realised. A run resumes only with the batch, rates, block limit
-  # and precision its state was saved with.
+  # auto times 30 steps at 256, 512, 1,024 and 2,048 on the card and
+  # takes the fastest, a larger batch only when 10% faster, cached in
+  # <ROOT>/batches.json by card, memory, size, block limit and precision
+  # for later runs (finetune.batchtune); without CUDA it is 256. A
+  # number fixes it. Part of the recipe and the settings hash, as
+  # realised, with the timings beside them. A run resumes only with the
+  # batch, rates, block limit and precision its state was saved with.
   batch_size: auto
   # The Chronos-3 size fine-tuned: tiny, mini, small, base or large
   # (`--size`). MODEL_SIZE in config/local.env sets it for every run on
