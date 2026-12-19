@@ -520,6 +520,18 @@ def test_each_run_starts_by_its_own_name(run):
     assert "--local" not in dry()
     assert f'hpc.py train --local --run "{run}"' in dry("LOCAL=1")
     assert '--parallel-runs "2"' in dry("PARALLEL_RUNS=2")
+    assert f'--fresh "{run}"' in dry(f"FRESH={run}")
+
+
+def test_train_passes_the_runs_to_start_afresh():
+    out = subprocess.run(
+        ["task", "--dry", "workflow:train", "FRESH=a,b"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert '--fresh "a,b"' in out.stdout + out.stderr
 
 
 def test_the_real_data_run_alone_waits_on_no_run_before_it():
