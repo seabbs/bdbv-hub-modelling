@@ -50162,7 +50162,8 @@ may differ. A state saved without a recipe is not checked.</p>
 <span class="normal">2789</span>
 <span class="normal">2790</span>
 <span class="normal">2791</span>
-<span class="normal">2792</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_recipe</span><span class="p">(</span>
+<span class="normal">2792</span>
+<span class="normal">2793</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_recipe</span><span class="p">(</span>
     <span class="n">state</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">recipe</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">where</span><span class="p">:</span> <span class="n">Any</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Refuse to resume a state saved with another realised recipe.</span>
@@ -50191,7 +50192,8 @@ may differ. A state saved without a recipe is not checked.</p>
             <span class="o">+</span> <span class="s2">"; "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">differ</span><span class="p">)</span>
             <span class="o">+</span> <span class="s2">": resume it where `auto` gives the same, or set "</span>
             <span class="o">+</span> <span class="n">RECIPE_FIX</span>
-            <span class="o">+</span> <span class="s2">" to the saved values"</span>
+            <span class="o">+</span> <span class="s2">" to the saved values, or start its training afresh with "</span>
+            <span class="o">+</span> <span class="s2">"FRESH=&lt;run&gt; (task workflow:train, workflow/README.md)"</span>
         <span class="p">)</span>
 </code></pre></div></td></tr></table></div>
             </details>
@@ -50221,8 +50223,7 @@ else <code>git rev-parse HEAD</code> of the checkout.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2795</span>
-<span class="normal">2796</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2796</span>
 <span class="normal">2797</span>
 <span class="normal">2798</span>
 <span class="normal">2799</span>
@@ -50239,7 +50240,8 @@ else <code>git rev-parse HEAD</code> of the checkout.</p>
 <span class="normal">2810</span>
 <span class="normal">2811</span>
 <span class="normal">2812</span>
-<span class="normal">2813</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">code_commit</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">2813</span>
+<span class="normal">2814</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">code_commit</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the commit of the repository holding the trainer.</span>
 
 <span class="sd">    The commit the workflow read with git where it plans the jobs</span>
@@ -50282,8 +50284,7 @@ else <code>git rev-parse HEAD</code> of the checkout.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2841</span>
-<span class="normal">2842</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">2842</span>
 <span class="normal">2843</span>
 <span class="normal">2844</span>
 <span class="normal">2845</span>
@@ -50462,7 +50463,8 @@ else <code>git rev-parse HEAD</code> of the checkout.</p>
 <span class="normal">3018</span>
 <span class="normal">3019</span>
 <span class="normal">3020</span>
-<span class="normal">3021</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
+<span class="normal">3021</span>
+<span class="normal">3022</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">build_parser</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the trainer's command-line parser."""</span>
     <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span><span class="n">description</span><span class="o">=</span><span class="vm">__doc__</span><span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"sim_dir"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">Path</span><span class="p">)</span>
@@ -50670,8 +50672,7 @@ the weights changes nothing the training uses.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3024</span>
-<span class="normal">3025</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3025</span>
 <span class="normal">3026</span>
 <span class="normal">3027</span>
 <span class="normal">3028</span>
@@ -50687,7 +50688,8 @@ the weights changes nothing the training uses.</p>
 <span class="normal">3038</span>
 <span class="normal">3039</span>
 <span class="normal">3040</span>
-<span class="normal">3041</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_snapshot</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">where</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">3041</span>
+<span class="normal">3042</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_snapshot</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">where</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">request</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Save the adapter (and series bias) and what to evaluate on it.</span>
 
 <span class="sd">    For `finetune.evaluate`. Written beside `where` and then</span>
@@ -50731,8 +50733,7 @@ are scored offloaded, so the step leaves no snapshot.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3044</span>
-<span class="normal">3045</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3045</span>
 <span class="normal">3046</span>
 <span class="normal">3047</span>
 <span class="normal">3048</span>
@@ -50741,7 +50742,8 @@ are scored offloaded, so the step leaves no snapshot.</p>
 <span class="normal">3051</span>
 <span class="normal">3052</span>
 <span class="normal">3053</span>
-<span class="normal">3054</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">offloaded_step</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">optimiser</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">step</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="normal">3054</span>
+<span class="normal">3055</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">offloaded_step</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">optimiser</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">step</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return an offloaded run's history entry at an evaluation step.</span>
 
 <span class="sd">    Its learning rates and series bias. Only step 0 and the checkpoints</span>
@@ -50776,12 +50778,12 @@ are scored offloaded, so the step leaves no snapshot.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3057</span>
-<span class="normal">3058</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3058</span>
 <span class="normal">3059</span>
 <span class="normal">3060</span>
 <span class="normal">3061</span>
-<span class="normal">3062</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_blocks</span><span class="p">(</span><span class="n">blocks</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">3062</span>
+<span class="normal">3063</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_blocks</span><span class="p">(</span><span class="n">blocks</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">path</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Save the validation blocks, so an evaluator scores exactly these."""</span>
     <span class="n">tmp</span> <span class="o">=</span> <span class="n">path</span><span class="o">.</span><span class="n">with_name</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">name</span> <span class="o">+</span> <span class="s2">".tmp"</span><span class="p">)</span>
     <span class="k">with</span> <span class="n">tmp</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
@@ -50817,8 +50819,7 @@ chunks saved last stay.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3077</span>
-<span class="normal">3078</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3078</span>
 <span class="normal">3079</span>
 <span class="normal">3080</span>
 <span class="normal">3081</span>
@@ -50849,7 +50850,8 @@ chunks saved last stay.</p>
 <span class="normal">3106</span>
 <span class="normal">3107</span>
 <span class="normal">3108</span>
-<span class="normal">3109</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_chunk</span><span class="p">(</span>
+<span class="normal">3109</span>
+<span class="normal">3110</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_chunk</span><span class="p">(</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="n">key</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">pairs</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span>
@@ -50907,8 +50909,7 @@ chunks saved last stay.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3112</span>
-<span class="normal">3113</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3113</span>
 <span class="normal">3114</span>
 <span class="normal">3115</span>
 <span class="normal">3116</span>
@@ -50923,7 +50924,8 @@ chunks saved last stay.</p>
 <span class="normal">3125</span>
 <span class="normal">3126</span>
 <span class="normal">3127</span>
-<span class="normal">3128</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_chunk</span><span class="p">(</span>
+<span class="normal">3128</span>
+<span class="normal">3129</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_chunk</span><span class="p">(</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">store</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a saved chunk's blocks and skipped blocks if `key` matches.</span>
@@ -50964,9 +50966,9 @@ chunks saved last stay.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3131</span>
-<span class="normal">3132</span>
-<span class="normal">3133</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">chunk_stored</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3132</span>
+<span class="normal">3133</span>
+<span class="normal">3134</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">chunk_stored</span><span class="p">(</span><span class="n">store</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return whether a chunk's blocks are in `store` (`save_chunk`)."""</span>
     <span class="k">return</span> <span class="n">store</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">blockstore</span><span class="o">.</span><span class="n">has</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"chunk"</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
@@ -51000,8 +51002,7 @@ relative link to them.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3136</span>
-<span class="normal">3137</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3137</span>
 <span class="normal">3138</span>
 <span class="normal">3139</span>
 <span class="normal">3140</span>
@@ -51030,7 +51031,8 @@ relative link to them.</p>
 <span class="normal">3163</span>
 <span class="normal">3164</span>
 <span class="normal">3165</span>
-<span class="normal">3166</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validation_blocks</span><span class="p">(</span>
+<span class="normal">3166</span>
+<span class="normal">3167</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">validation_blocks</span><span class="p">(</span>
     <span class="n">out</span><span class="p">:</span> <span class="n">Path</span><span class="p">,</span>
     <span class="n">key</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">cut</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]],</span>
@@ -51085,15 +51087,15 @@ relative link to them.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastfoundation/src/nowcastfoundation/finetune/stream.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3199</span>
-<span class="normal">3200</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">3200</span>
 <span class="normal">3201</span>
 <span class="normal">3202</span>
 <span class="normal">3203</span>
 <span class="normal">3204</span>
 <span class="normal">3205</span>
 <span class="normal">3206</span>
-<span class="normal">3207</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_cadence</span><span class="p">(</span><span class="n">eval_every</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">by_source_every</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">3207</span>
+<span class="normal">3208</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">check_cadence</span><span class="p">(</span><span class="n">eval_every</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">by_source_every</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Raise unless both are positive and by source is on monitor steps."""</span>
     <span class="k">if</span> <span class="n">eval_every</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">by_source_every</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"evaluation steps must be positive"</span><span class="p">)</span>
