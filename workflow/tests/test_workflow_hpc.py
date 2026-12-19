@@ -70,15 +70,53 @@ def test_old_jobs_wait_and_only_a_live_controller_refuses(
     assert "controller" in got.stderr
 
 
-def test_the_controller_starts_once_old_jobs_end(tmp_path, monkeypatch):
-    _fake_squeue(
-        tmp_path,
-        monkeypatch,
-        "101 bdbv_rule_train_run\n102 bdbv_rule_score\n7 other_job",
+OLD = (
+    "101 bdbv_u rule_train_segment_wildcards_run=tiny\n"
+    "102 bdbv_u rule_score_germany_shard_wildcards_label=x\n"
+    "103 bdbv_u rule_simulate_chunk_wildcards_round=369\n"
+    "104 bdbv_u rule_simulate_batch_wildcards_round=369\n"
+    "105 bdbv_u rule_validation_forecasts_base_shard\n"
+    "9 bdbv-controller-1 variant=;commit=a\n"
+    "7 other_job rule_train_segment"
+)
+
+
+def test_the_controller_waits_only_on_old_sims_and_trainers(
+    tmp_path, monkeypatch
+):
+    # Sims and the trainer write files the new run plans on; old scoring
+    # is planned again, its finished dates kept, so it is cancelled.
+    _fake_squeue(tmp_path, monkeypatch, OLD)
+    assert hpc.old_jobs() == ["101", "103", "104"]
+    assert hpc.stale_jobs() == ["102", "105"]
+    got = hpc.sbatch_command({"ROOT": "/r"}, "finetune", after=["101", "103"])
+    assert "--dependency=singleton,afterany:101:103" in got
+
+
+def _fake_scancel(tmp_path):
+    record = tmp_path / "cancelled"
+    scancel = tmp_path / "bin" / "scancel"
+    scancel.write_text(f'#!/bin/sh\necho "$@" >>{record}\n')
+    scancel.chmod(0o755)
+    return record
+
+
+def test_stop_cancels_the_controller_and_old_scoring(tmp_path, monkeypatch):
+    _fake_squeue(tmp_path, monkeypatch, OLD)
+    record = _fake_scancel(tmp_path)
+    got = subprocess.run(
+        ["bash", "-c", hpc.stop_command()], cwd=tmp_path, check=False
     )
-    assert hpc.old_jobs() == ["101", "102"]
-    got = hpc.sbatch_command({"ROOT": "/r"}, "finetune", after=["101", "102"])
-    assert "--dependency=singleton,afterany:101:102" in got
+    assert got.returncode == 0
+    cancelled = record.read_text().split()
+    assert sorted(cancelled) == ["102", "105", "9"]
+
+
+def test_a_variant_s_stop_leaves_the_scoring(tmp_path, monkeypatch):
+    _fake_squeue(tmp_path, monkeypatch, OLD.replace("variant=;", "variant=v;"))
+    record = _fake_scancel(tmp_path)
+    subprocess.run(["bash", "-c", hpc.stop_command("v")], check=True)
+    assert record.read_text().split() == ["9"]
 
 
 def test_the_controller_is_a_small_long_job_with_the_target():
@@ -91,12 +129,10 @@ def test_the_controller_is_a_small_long_job_with_the_target():
     assert any(a.startswith("--job-name=bdbv") for a in got)
 
 
-def test_stop_cancels_the_controller_alone():
+def test_stop_tells_the_coordinator():
     got = hpc.stop_command()
     assert "coordinator.stop" in got
     assert "bdbv-controller" in got
-    assert "scancel" in got
-    assert got.count("scancel") == 1
 
 
 def test_one_controller_runs_per_root_and_names_its_variant():
@@ -118,7 +154,6 @@ def test_one_controller_runs_per_root_and_names_its_variant():
 def test_stop_can_stop_one_variant():
     got = hpc.stop_command("half-lr")
     assert "variant=half-lr;" in got
-    assert got.count("scancel") == 1
     # A variant's stop leaves the coordinator of the others running.
     assert "coordinator.stop" not in got
 
