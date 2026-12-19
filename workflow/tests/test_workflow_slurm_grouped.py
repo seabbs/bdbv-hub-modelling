@@ -295,6 +295,7 @@ def _jobs(stdout: str) -> list[dict]:
             current["rule"] = rule[1]
         field = re.match(r"\s+(\w+): (.*)", line)
         if field and field[1] in (
+            "priority",
             "wildcards",
             "resources",
             "input",
@@ -442,6 +443,27 @@ def test_a_whole_german_unit_feeds_its_gpu_from_worker_processes(plans):
         # a job; a CPU job none.
         wrapped = f"gpulog.py wrap <ROOT>/scores/{scoring.GPU_JOBS} "
         assert (wrapped in job["shell"]) == on_gpu, job["rule"]
+
+
+def test_the_german_nowcasts_start_at_the_top_of_the_run(plans):
+    # On CPUs, wanted from the start whatever German unit waits for them,
+    # and ranked just below the trainer's next batches: no size's
+    # zero-shot job then waits on them.
+    jobs = plans["gpu"]
+    fits = [j for j in jobs if j["rule"] == "germany_nowcasts_shard"]
+    assert len(fits) == scoring_counts()["nowcasts"]
+    for job in fits:
+        assert float(job["priority"]) == compute.NOWCAST_PRIORITY
+    assert compute.EVALUATION_PRIORITY < compute.NOWCAST_PRIORITY
+    assert compute.NOWCAST_PRIORITY < compute.NEXT_BATCH_PRIORITY
+    rules = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
+    block = rules.split("rule finetune:", 1)[1].split("\nrule ", 1)[0]
+    assert "german_nowcasts" in block
+
+
+def scoring_counts():
+    config = yaml.safe_load((ROOT / "workflow" / "config.yaml").read_text())
+    return {"nowcasts": int(config["score"]["germany_shards"])}
 
 
 def test_a_size_s_zero_shot_work_is_one_gpu_job(plans):
