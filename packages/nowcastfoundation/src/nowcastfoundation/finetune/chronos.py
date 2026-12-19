@@ -697,11 +697,9 @@ REFERENCE_BATCH: Final = 256
 `auto`'s on a card with no measured batch (`MEASURED_BATCHES`)."""
 
 MEASURED_BATCHES: Final = {"A40": 256, "A100 80 GB": 1024}
-"""Each card's best training batch, `auto`'s (`card_batch`): from the
-Chronos-3 base trainer benches, 400 steps on the first 100 outbreaks of
-round 69 in bf16, on an 80 GB A100 on Unicorn, where 1,024 series a step
-trained about 1.5 times as many series a second as 256 at the same peak
-memory, and on the LSHTM cluster's A40s, at 256. A card is named by its
+"""Each card's best training batch, `auto`'s (`card_batch`): the batch
+the trainer benches (workflow/scripts/bench_trainer.sh, batchN) trained
+fastest at on an A40 and on an 80 GB A100. A card is named by its
 model and, where given, its memory in GB."""
 
 
