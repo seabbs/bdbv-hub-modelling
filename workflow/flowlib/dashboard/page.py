@@ -19,6 +19,7 @@ import json
 import logging
 import math
 import re
+import time
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -423,32 +424,96 @@ def _when(t: float | None) -> str:
     return "" if t is None else f"{datetime.fromtimestamp(t):%d %b %H:%M}"
 
 
-def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
-    """Return a table of each checkpoint's segment: steps, time and rate.
+def _open_row(
+    run: logs.RunLog,
+    open_: Mapping[str, Any],
+    into: int,
+    done: Sequence[Mapping[str, Any]],
+    now: float,
+) -> dict[str, Any]:
+    """Return the open chunk as a chunk row, `into` steps done of it.
 
-    A segment's simulations and steps are its checkpoint's less the one
-    before (settings.json); the training segment's steps are the status
-    step's. Its time is the trainer's stored chunk timings, kept across
-    restarts, else the chunk-time lines of its log
+    Its simulations so far are its share of its planned steps where the
+    log plans it, else at the finished chunks' steps a simulation.
+    """
+    first, last = open_["first"], open_["last"]
+    planned = run.chunks().get(first - 1)
+    if planned and planned[0] == last and planned[1]:
+        sims = (last - first + 1) * min(into / planned[1], 1.0)
+    else:
+        steps = sum(r["steps"] for r in done)
+        sims = into * sum(r["sims"] for r in done) / steps if steps else 0.0
+    return {
+        **open_,
+        "sims": sims,
+        "steps": into,
+        "before": min(int(open_.get("before") or 0), into),
+        "ended": now,
+    }
+
+
+def checkpoint_timings(
+    folder: Path | None,
+    status: Mapping[str, Any],
+    sizes: Sequence[int] = (),
+    now: float | None = None,
+) -> str:
+    """Return a table of each checkpoint: its steps, time and rate.
+
+    A checkpoint's chunks are those of its simulations, from the one
+    before it (`logs.by_checkpoint`), whichever segment's timings or log
+    hold them: one trainer may train many checkpoints or one each. Its
+    simulations and steps are its checkpoint's less the one before
+    (settings.json). The training row is the next unsaved checkpoint
+    (of `sizes`, the saved ones and the segments): its steps are the
+    status step's, and the chunk open in the trainer's stored timings
+    (`logs.stored_open_chunk`) adds its time so far and those steps.
+
+    A chunk's time is the trainer's stored timings, kept across
+    restarts, else the chunk-time line of its log
     (`logs.RunLog.chunk_times`), which a restart of a trainer that kept
     none wrote again: when they time only some of the steps
     (`logs.timed`), the training time is scaled up from them and marked
-    ≈. The wall time runs from the
-    previous checkpoint's save to this one's, restarts and idle time
-    included. The GPU idle time is the wall time less the chunks' train
-    and eval time.
+    ≈. The share of steps timed is at most all of them. The wall time
+    runs from the first chunk's start to the last one's end (to `now`
+    while training), restarts and waits included, where the chunks
+    cover the checkpoint from its first simulation; else from the
+    previous checkpoint's save to this one's. The GPU idle time is the
+    wall time less the chunks' train and eval time.
     """
     if folder is None:
         return ""
+    now = time.time() if now is None else now
     run = logs.RunLog(folder)
     rows = run.chunk_times()
-    if not rows:
+    open_ = logs.stored_open_chunk(folder)
+    if open_ and any(r["first"] == open_["first"] for r in rows):
+        open_ = None
+    if not rows and open_ is None:
         return ""
-    by: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        by.setdefault(r["segment"], []).append(r)
     settings = {name: s for name, s, _ in logs.checkpoints(folder)}
     saved_at = run.saved()
+    saved = {logs._size(n) for n in settings}
+    known = (
+        saved
+        | {int(n) for n in sizes}
+        | {n for n, _ in logs._checkpoint_dirs(folder)}
+        | {logs._size(r["segment"]) for r in rows}
+    )
+    segment = status.get("segment")
+    if segment:
+        known.add(logs._size(str(segment)))
+    known.discard(0)
+    # The checkpoint training: the first unsaved one from the open
+    # chunk, else past the last saved.
+    training_n = None
+    if segment:
+        start = open_["first"] if open_ else max(saved, default=0) + 1
+        training_n = next(
+            (n for n in sorted(known) if n >= start and n not in saved), None
+        )
+    chunks = logs.by_checkpoint(rows, sorted(known))
+    shown = sorted(saved | set(chunks) | ({training_n} - {None}))
     head = (
         "<tr><th>checkpoint</th><th>simulations</th><th>steps</th>"
         "<th>steps timed</th><th>training time</th>"
@@ -457,9 +522,10 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
     )
     body = []
     prev_sims, prev_steps, prev_saved = 0, 0, None
-    for name in sorted(set(by) | set(settings), key=logs._size):
+    for n in shown:
+        name = f"n{n}"
         s = settings.get(name)
-        training = s is None and status.get("segment") == name
+        training = s is None and n == training_n
         steps = (
             s.get("steps")
             if s is not None
@@ -468,28 +534,43 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
             else None
         )
         seg = None if steps is None else steps - prev_steps
-        rs = by.get(name, [])
+        rs = list(chunks.get(n, []))
+        opened = False
+        if training and open_ and seg is not None:
+            into = seg - sum(r["steps"] for r in rs)
+            if into > 0:
+                rs.append(_open_row(run, open_, into, rows, now))
+                opened = True
         total = sum(r[k] for r in rs for k in logs.SPLIT)
         t_steps = sum(logs.timed(r)[0] for r in rs)
         t_sims = sum(logs.timed(r)[1] for r in rs)
-        share = t_steps / seg if seg else None
+        share = min(t_steps / seg, 1.0) if seg else None
         if not total or not t_steps:
             train = rate = "n/a"
         else:
-            rate = f"{t_sims / total * 3600:.0f}"
+            rate = f"{t_sims / total * 3600:.0f}" if t_sims else "n/a"
             train = _dur(total)
             if share is not None and share < 0.995:
                 train = f"≈ {_dur(total * seg / t_steps)}"
-        saved = saved_at.get(name)
+        at = saved_at.get(name)
         if s is None:
             when = "training" if training else "not saved"
         else:
-            when = _when(saved) or "not logged"
-        wall_s = (
-            saved - prev_saved
-            if saved is not None and prev_saved is not None
-            else None
+            when = _when(at) or "not logged"
+        # From the first chunk's start where the chunks cover the
+        # checkpoint, else between the saves.
+        wall_s = None
+        whole = (
+            rs
+            and min(r["first"] for r in rs) == prev_sims + 1
+            and all(r.get("started") is not None for r in rs)
+            and (opened or (not training and max(r["last"] for r in rs) >= n))
         )
+        if whole:
+            end = now if opened else max(r["ended"] for r in rs)
+            wall_s = end - min(r["started"] for r in rs)
+        elif at is not None and prev_saved is not None:
+            wall_s = at - prev_saved
         wall = "n/a" if wall_s is None else _dur(wall_s)
         # The GPU trains in the chunks' train and eval time; the rest of
         # the wall time it waits for simulations, cuts or restarts.
@@ -502,16 +583,15 @@ def checkpoint_timings(folder: Path | None, status: Mapping[str, Any]) -> str:
         rel = _when(logs.released(folder, name))
         if not rel and s is not None:
             rel = "not yet"
-        sims = logs._size(name)
         body.append(
             f"<tr><td>{html.escape(name)}</td>"
-            f"<td>{prev_sims + 1}-{sims}</td>"
+            f"<td>{prev_sims + 1}-{n}</td>"
             f"<td>{'n/a' if seg is None else f'{seg:,}'}</td>"
             f"<td>{'n/a' if share is None else f'{share:.0%}'}</td>"
             f"<td>{train}</td><td>{rate}</td><td>{wall}</td>"
             f"<td>{when}</td><td>{rel}</td><td>{idle}</td></tr>"
         )
-        prev_sims, prev_saved = sims, saved
+        prev_sims, prev_saved = n, at
         if steps is not None:
             prev_steps = steps
     return (
@@ -1570,7 +1650,9 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
     views = training.views_summary(live.folder) if live.folder else None
     tput = throughput_line(live.folder, status.get("segment"))
     now = training_now(live.folder, status, st.rate)
-    timings = checkpoint_timings(live.folder, status)
+    timings = checkpoint_timings(
+        live.folder, status, sizes=st.params["prefixes"]
+    )
     about = {
         "trainer_status": status,
         "block_views": views,
@@ -1582,6 +1664,8 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
             "Status",
             # The trainer's status, views and sources: folded, as the tiles
             # say where the run is.
+            # Titled with its run, as each run also training is.
+            f"<h3><b>{html.escape(live.label)}</b></h3>"
             f"<div class=tiles>{tiles}</div>{now}{tput}{timings}"
             f"{also_training(ctx, live)}"
             "<details class=about>"
