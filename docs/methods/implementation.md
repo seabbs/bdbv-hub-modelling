@@ -46,7 +46,8 @@ PyRenew has no delay that varies with time, no Dirichlet-multinomial count and n
 The baselines are in [`nowcastbaselines.randomwalk`](../../nowcastbaselines/reference/#nowcastbaselines.randomwalk) on a JAX port of baselinenowcast 0.2.2 in [`nowcastbaselines.baselinenowcast`](../../nowcastbaselines/reference/#nowcastbaselines.baselinenowcast).
 The port is checked live against the R package.
 Its chain ladder also takes its factors from pairs of consecutive release snapshots, skipping the cells a release does not observe, and fits one daily delay shared by pairs of any gap.
-On daily releases this is the R package's chain ladder.
+An age shown as 0 at the earlier release of a pair joins the next older age shown above 0, so the cases it gains count in that band's ratio (`delay_equations`).
+On daily releases with no such age this is the R package's chain ladder.
 The models use it in `baselinenowcast.nowcast`, with the delay in `baselinenowcast.delays` and the observation model in `baselinenowcast.uncertainty`, which fits and draws new reports with the port's `fit_by_horizon`, `fit_nb` and `sample_nb`.
 
 | Part | Where |

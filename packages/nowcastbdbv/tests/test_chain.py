@@ -94,13 +94,15 @@ def test_10_24_point_nowcasts_use_one_daily_delay(origin24) -> None:
 
 def test_provinces_use_own_delay_with_10_cases_a_week(origin24) -> None:
     assert _weeks(origin24, "CD-IT") == pytest.approx(
-        [206.7, 181.3, 282.6, 253.1], abs=0.06
+        [214.5, 181.3, 282.6, 253.1], abs=0.06
     )
     assert _weeks(origin24, "CD-NK") == pytest.approx(
-        [105.7, 149.5, 154.6, 214.2], abs=0.06
+        [109.5, 149.5, 154.8, 214.1], abs=0.06
     )
+    # Haut Uele's days first shown as 0 gain cases later, which lifts its
+    # newest full week (21 by 12-06).
     assert _weeks(origin24, "CD-HU") == pytest.approx(
-        [10.3, 33.0, 26.5, 29.7], abs=0.06
+        [17.6, 33.5, 26.4, 29.7], abs=0.06
     )
 
 

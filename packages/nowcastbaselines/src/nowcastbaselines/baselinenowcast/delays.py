@@ -3,11 +3,13 @@
 baselinenowcast's chain ladder on a reporting triangle (`estimate_delay`,
 `apply_delay`; Johnson, Abbott et al., the R package this ports) and the
 same factors from pairs of consecutive releases (`pair_sums`,
-`log_factors`, `growth`, `window_pairs`).
+`delay_equations`, `log_factors`, `growth`, `window_pairs`).
 The release pairs use every cell two releases both observe, so they also
 take releases that are batched or that begin after the onsets they report
 (left-truncated, as BDBV's).
-On daily releases the two give the same delay.
+An age shown as 0 at the earlier release passes the cases it gains to the
+next older age shown above 0 (`delay_equations`).
+On daily releases with no such age the two give the same delay.
 `fit_delay` fits each place's factors at a release, pooled to its parent
 below `MIN_LEVEL` cases a week.
 """
@@ -42,6 +44,7 @@ __all__ = [
     "NoDelayPair",
     "Settings",
     "apply_delay",
+    "delay_equations",
     "delay_sums",
     "estimate_and_apply_delay",
     "estimate_delay",
@@ -387,20 +390,88 @@ def pair_sums(
     return np.asarray(num)[:, : pairs.size], np.asarray(den)[:, : pairs.size]
 
 
+def delay_equations(
+    num: Any, den: Any, gaps: Any
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""Return the equations the daily delay is fitted to (extension E1).
+
+    A day of age $a$ at release $r$ is age $a + s$ at release $r + 1$,
+    with $s$ the pair's gap in days, so its log growth over the gap is
+    $\ell_s(a) = \sum_{j=a}^{a+s-1} g(j)$, with $g(j) = 0$ from
+    ``max_delay``.
+    The pairs of each gap are summed by age, as baselinenowcast sums
+    over reference times, to $N_s(a)$ later and $D_s(a)$ earlier cases.
+    Within a gap, an age shown as 0 ($D_s(a) = 0$) joins the next older
+    age shown above 0, and ages after the last one join it, so each band
+    $b$ of ages holds one age shown above 0.
+    The band's ratio is of its summed counts, and its log is the mean of
+    its ages' log growth weighted by their later cases,
+
+    $$
+    \log \frac{\sum_{a \in b} N_s(a)}{\sum_{a \in b} D_s(a)}
+    = \sum_{a \in b} \frac{N_s(a)}{\sum_{a' \in b} N_s(a')} \ell_s(a),
+    $$
+
+    the first-order form of
+    $\sum_b D = \sum_b N \exp(-\ell)$ weighted by $N$.
+    So the cases an age shown as 0 gains count in its band's ratio, and
+    an age shown as 0 that gains none changes nothing: with no age shown
+    as 0 that gains a case, each band is one age, as in the ratio fit.
+    A gap longer than ``max_delay``, the fallback pairs, keeps each age
+    on its own, and an age shown as 0 there gives no equation.
+
+    Parameters
+    ----------
+    num, den : array_like
+        ``(n_loc, n_pair, max_delay)``, from `pair_sums`.
+    gaps : array_like of int
+        Each pair's gap in days.
+
+    Returns
+    -------
+    tuple of numpy.ndarray
+        Each band's row of $\ell$ in $g$, ``(n_loc, n_eq, max_delay)``,
+        and its summed later and earlier cases, ``(n_loc, n_eq)``. A band
+        with no earlier case gives no equation.
+    """
+    num, den = np.asarray(num, float), np.asarray(den, float)
+    gaps = np.asarray(gaps, int)
+    n_loc, _, d = num.shape
+    uniq = np.unique(gaps)
+    member = (gaps[:, None] == uniq[None, :]).astype(float)
+    n_sum = np.einsum("lpa,ps->lsa", num, member)
+    d_sum = np.einsum("lpa,ps->lsa", den, member)
+    age = np.arange(d)
+    j = np.arange(d)[None, None, :]
+    lo = age[None, :, None]
+    span = ((j >= lo) & (j < lo + uniq[:, None, None])).astype(float)
+    # Each age's band is the number of ages shown above 0 before it, so
+    # an age shown as 0 shares the band of the next age shown above 0.
+    pos = d_sum > 0
+    before = np.cumsum(pos, axis=-1) - pos
+    last = np.maximum(pos.sum(axis=-1, keepdims=True) - 1, 0)
+    band = np.minimum(before, last)
+    band = np.where((uniq <= d)[None, :, None], band, age)
+    onehot = (band[..., None] == age).astype(float)
+    later = np.einsum("lsa,lsab->lsb", n_sum, onehot)
+    earlier = np.einsum("lsa,lsab->lsb", d_sum, onehot)
+    rows = np.einsum("lsa,sad,lsab->lsbd", n_sum, span, onehot, optimize=True)
+    rows /= np.where(later > 0, later, 1.0)[..., None]
+    return (
+        rows.reshape(n_loc, -1, d),
+        later.reshape(n_loc, -1),
+        earlier.reshape(n_loc, -1),
+    )
+
+
 def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
     r"""Daily log development factors shared by all pairs (extension E1).
 
-    A day of age $a$ at release $r$ is age $a + s$ at release $r + 1$,
-    with $s$ the pair's gap in days.
-    Releases are batched reports, so its growth over the gap is
-    $\exp \sum_{j=a}^{a+s-1} g(j)$, with $g(j) = 0$ from ``max_delay``.
-    The pairs of each gap are summed by age before the ratio, as
-    baselinenowcast sums over reference times.
-    Every gap and age with a denominator gives one equation
-    $\log(\sum \mathrm{num} / \sum \mathrm{den}) = \sum g$,
-    weighted by $\sum \mathrm{den}$, and $g \ge 0$ is the
+    Every band of `delay_equations` with an earlier case gives one
+    equation, weighted by its earlier cases, and $g \ge 0$ is the
     non-negative least squares fit.
-    With a gap of 1 only, $g(a)$ is the log of the chain ladder factor.
+    With a gap of 1 only and no age shown as 0 that gains a case, $g(a)$
+    is the log of the chain ladder factor.
 
     Parameters
     ----------
@@ -414,25 +485,17 @@ def log_factors(num: Any, den: Any, gaps: Any) -> np.ndarray:
     numpy.ndarray
         $g$, ``(n_loc, max_delay)``.
     """
-    num, den = np.asarray(num, float), np.asarray(den, float)
-    gaps = np.asarray(gaps, int)
-    n_loc, _, d = num.shape
-    uniq = np.unique(gaps)
-    member = (gaps[:, None] == uniq[None, :]).astype(float)
-    n_sum = np.einsum("lpa,ps->lsa", num, member)
-    d_sum = np.einsum("lpa,ps->lsa", den, member)
-    age = np.arange(d)
-    j = np.arange(d)[None, None, :]
-    lo = age[None, :, None]
-    rows = ((j >= lo) & (j < lo + uniq[:, None, None])).reshape(-1, d)
+    rows, later, earlier = delay_equations(num, den, gaps)
+    n_loc, _, d = rows.shape
     g = np.zeros((n_loc, d))
     for n in range(n_loc):
-        w = d_sum[n].ravel()
-        # A zero denominator gives a row of weight 0, so no equation.
+        w = earlier[n]
+        # A band with no earlier case gives a row of weight 0, so no
+        # equation.
         seen = w > 0
-        y = np.log(np.where(seen, n_sum[n].ravel() / np.where(seen, w, 1), 1))
+        y = np.log(np.where(seen, later[n] / np.where(seen, w, 1), 1))
         root = np.sqrt(w)
-        g[n] = nnls(rows * root[:, None], y * root)[0]
+        g[n] = nnls(rows[n] * root[:, None], y * root)[0]
     return g
 
 

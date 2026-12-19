@@ -552,6 +552,10 @@ $$
 $$
 summed over pairs of gap $s$ and days $t$ of age $x$ at $r$.
 
+- An age whose sum at $r$ is 0 has no ratio of its own, so it joins the next older age of the same gap with a sum above 0, and ages past the last such age join it.
+  The equation of each such band of ages is of the band's summed counts, and its right side is the mean of its ages' sums of $\Delta_p$, weighted by their counts at $r + 1$.
+  So the cases a day shown as 0 gains count towards the delay, and where no such day gains a case each band is one age, as above.
+  The longer pairs keep each age on its own.
 - $\Delta_p$ is the non-negative least squares fit of these equations, weighted by their denominators.
 - With gaps of one day only, $\exp \Delta_p(x)$ is baselinenowcast's chain-ladder factor.
 - As in baselinenowcast, only onset days within $1.5 D$ of the cut-off contribute, and a downward revision is taken from the day's earlier increments.
