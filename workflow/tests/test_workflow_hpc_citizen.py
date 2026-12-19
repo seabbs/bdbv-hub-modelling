@@ -31,21 +31,18 @@ def test_the_slurm_profile_caps_jobs_submissions_and_polling():
     assert got["local-cores"] == 1
 
 
-def test_the_many_small_cpu_jobs_go_together_to_fill_a_node():
-    got = _profile()
-    groups = dict(g.split("=") for g in got["groups"])
-    assert groups["simulate_batch"] == "sims"
-    sizes = {
-        k: int(v) for k, v in (g.split("=") for g in got["group-components"])
-    }
-    assert sizes["sims"] >= 8
-    rules = "".join(
-        p.read_text() for p in (ROOT / "workflow" / "rules").glob("*.smk")
-    )
-    for rule in groups:
-        assert f"rule {rule}:" in rules, rule
-    # No GPU job is grouped: a trainer has its GPU and cores alone.
-    assert not set(groups) & compute.GPU_RULES
+def test_the_many_small_simulations_go_several_to_a_job():
+    # Not a group, whose job runs its members one at a time: a chunk job
+    # runs its batches side by side on its cores.
+    assert "simulate_batch" not in str(_profile().get("groups") or "")
+    assert compute.CHUNK_SEEDS == 10
+    assert compute.CHUNK_SEEDS % compute.CHUNK_CORES == 0
+    rules = (ROOT / "workflow" / "rules" / "simulate.smk").read_text()
+    assert "rule simulate_chunk:" in rules
+    assert "threads: compute.CHUNK_CORES" in rules
+    # No GPU job is grouped with another rule's: a trainer has its GPU
+    # and cores alone.
+    assert "simulate_chunk" not in compute.GPU_RULES
 
 
 def test_each_job_has_its_own_temporary_folder_removed_when_it_ends():

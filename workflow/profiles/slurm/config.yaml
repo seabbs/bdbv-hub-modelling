@@ -16,9 +16,10 @@ seconds-between-status-checks: 60
 max-status-checks-per-second: 1
 # The controller runs one local rule (bookkeeping, a release) at a time.
 local-cores: 1
-# Each simulation batch is a one-core job of its own, at most
-# SLURM_SIM_JOBS at once (24 by default; flowlib.compute.slurm_sim_jobs):
-# a group job runs its jobs one at a time. With SLURM_SCORING=gpu, the default,
+# The simulation batches go 10 consecutive to a job on 5 cores (rule
+# simulate_chunk), at most SLURM_SIM_CORES cores at once (40 by default;
+# flowlib.compute.slurm_sim_cores); never a group, whose job runs its jobs
+# one at a time. With SLURM_SCORING=gpu, the default,
 # a checkpoint's scoring shards are one GPU job, run in turn, as are each
 # reference's (the rules' gpu-* groups, flowlib.compute.GPU_SCORE_GROUPS,
 # every shard in one job); with gpu-shards each shard is a GPU job of
@@ -71,9 +72,12 @@ set-resources:
   # rules/common.smk): a GPU job of a checkpoint's shards in turn asks
   # for their sum, which must end within the GPU partitions' limit.
   - simulate_batch:runtime=120
-  # A simulation batch counts against SLURM_SIM_JOBS (sim_slots), not
+  # A chunk's batches, two rounds of about 3 minutes.
+  - simulate_chunk:runtime=60
+  # A simulation batch counts against SLURM_SIM_CORES (sim_slots), not
   # the run's share of cores.
   - simulate_batch:cluster_cores=0
+  - simulate_chunk:cluster_cores=0
   - simulator_benchmark:runtime=60
   - sim_qc:runtime=30
   # A segment trained in 73 minutes on archie (n100).

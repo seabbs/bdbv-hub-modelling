@@ -275,7 +275,9 @@ def test_a_slurm_dry_run_asks_the_measured_memory(tmp_path):
     assert asked["train_run"] == {
         memory.cluster_mb("train_run", threads["train_run"])
     }
-    assert asked["simulate_batch"] == {memory.cluster_mb("simulate_batch")}
+    assert asked["simulate_chunk"] == {
+        compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")
+    }
     for rule in ("ebola_reference", "ebola_reference_skill"):
         assert asked[rule] == {memory.cluster_mb(rule)}, rule
     for rule, got in asked.items():

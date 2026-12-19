@@ -95,7 +95,7 @@ def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     # (`sim_slots`); a grouped job's shards take their turn on its GPU
     # (`gpu_turn`).
     cpu = {"SLURM_SCORING": "cpu"}
-    sims = {"sim_slots": "24"}
+    sims = {"sim_slots": "40"}
     assert _caps(cpu) == {
         "cluster_cores": "128",
         "gpu": "2",
@@ -209,7 +209,7 @@ def test_no_cluster_names_are_committed():
         assert not any(key in v for v in got["set-resources"]), key
 
 
-def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
+def test_a_dry_run_sizes_each_chunk_of_batches_as_a_slurm_job(tmp_path):
     pytest.importorskip("snakemake")
     pytest.importorskip("snakemake_executor_plugin_slurm")
     snakemake = Path(sys.executable).parent / "snakemake"
@@ -238,10 +238,12 @@ def test_a_dry_run_sizes_each_batch_as_a_slurm_job(tmp_path):
         text=True,
     )
     assert out.returncode == 0, out.stderr + out.stdout
-    batches = out.stdout.split("rule simulate_batch:")[1:]
-    assert len(batches) == 40
-    mem = f"mem_mb={memory.cluster_mb('simulate_batch')},"
-    assert all(mem in b and "runtime=120" in b for b in batches)
+    # A round's 40 batches, 10 consecutive a job on 5 cores.
+    assert "rule simulate_batch:" not in out.stdout
+    chunks = out.stdout.split("rule simulate_chunk:")[1:]
+    assert len(chunks) == 4
+    per_job = compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")
+    assert all(f"mem_mb={per_job}," in c and "runtime=60" in c for c in chunks)
 
 
 def test_every_gpu_job_asks_slurm_for_its_gpu(tmp_path):

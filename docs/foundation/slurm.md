@@ -59,7 +59,7 @@ DEVICE=cuda
 FORECAST_DEVICE=cuda
 HF_HOME=$HOME/hf
 SLURM_SCORING=gpu
-SLURM_SIM_JOBS=24
+SLURM_SIM_CORES=40
 ```
 
 Copy the example partitions file outside the repository, to the path in `SLURM_PARTITIONS`:
@@ -139,7 +139,7 @@ Each goes in the cluster's `config/local.env`.
 | Setting | Default | When to change it |
 |---|---|---|
 | `SLURM_SCORING` | `gpu`: one GPU job a checkpoint, its scoring shards run in turn, and one GPU job for each reference | `gpu-shards` (each scoring shard a GPU job of its own) on a cluster with many free GPUs; `cpu` (the CPU nodes, 4 shards a job) where GPUs are scarce |
-| `SLURM_SIM_JOBS` | 24 simulation jobs at once, one batch and one core each | Lower when the cluster is busy; at most `SLURM_JOBS` less room for the trainer and scoring |
+| `SLURM_SIM_CORES` | 40 cores for simulation at once: jobs of 10 consecutive batches on 5 cores, so 8 jobs | A multiple of 5; lower when the cluster is busy. The doctor prints the jobs and their memory |
 | `SLURM_JOBS` | 32 jobs queued or running | To the site's per-user limit; the doctor warns if the site allows fewer |
 | `SLURM_TRAINER` | `run`: one GPU job a run, for every checkpoint | `segment` (one job a segment) where long GPU jobs are not allowed |
 | `HPC_SHARE` | `large`: two CPU nodes' cores and two GPUs, one kept for scoring (`SLURM_SCORE_GPUS`) | `normal`: one node's cores and one GPU, where GPUs are scarce; scoring then queues for any free GPU |

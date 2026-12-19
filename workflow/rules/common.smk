@@ -8,6 +8,7 @@ import json
 import shlex
 import time
 import tomllib
+from types import SimpleNamespace
 
 from flowlib import (
     claims,
@@ -234,6 +235,100 @@ def batch_summary(wc, output):
         return ""
     cache = f"{LOCAL['DASHBOARD_ROOT']}/dashboard/sims"
     return f"{Path(output.counts).parent} {wc.seed} {cache} {GRID_FILE}"
+
+
+def sim_chunk_rounds():
+    """The rounds whose batches may go a chunk to a job: those to make,
+    and those of the trained runs on this machine's rounds."""
+    out = set(config["rounds"] or [])
+    for run in TRAINING.trained_runs():
+        there = TRAINING.runs[run]
+        if there.real or there.ft["sims_from"] != "local":
+            continue
+        seeds = [
+            *TRAINING.training_seeds(run),
+            *TRAINING.held_seeds(run),
+            *TRAINING.validation_seeds(run),
+        ]
+        out |= {ROUNDS.round_of(s) for s in seeds}
+    return out
+
+
+def chunk_seed_shell(seed, wc, params):
+    """One batch of a simulate_chunk job, as simulate_batch
+    runs it, in the job's own TMPDIR, checked, linked into the runs that
+    read it and summarised as it lands."""
+    q = shlex.quote
+    sims = str(params.sims)
+    log = f"{sims}/logs/{seed}.log"
+    tmp = f'"${{TMPDIR:-/tmp}}/bdbv-sim-r{wc.round}-{seed}"'
+    links = " ".join(q(x) for x in TRAINING.batch_links(seed))
+    test = (config.get("grid_rounds") or {}).get("test_round")
+    summary = (
+        ""
+        if str(test) == str(wc.round)
+        else f"{sims} {seed} {LOCAL['DASHBOARD_ROOT']}/dashboard/sims {GRID_FILE}"
+    )
+    return f"""
+        set -e
+        uv=$(command -v uv)
+        [ -s {log} ] && mv {log} {sims}/logs/{seed}.first.log
+        tmp={tmp}
+        rm -rf "$tmp" && mkdir -p "$tmp"
+        trap 'rm -rf "$tmp"' EXIT
+        TMPDIR="$tmp" ENW_DRAWS={params.draws} JAX_PLATFORMS=cpu {params.jax_env} \
+            XLA_FLAGS=--xla_cpu_multi_thread_eigen=false \
+            workflow/scripts/timed.sh \
+            "$uv" run --frozen python -m nowcastfoundation.simulator \
+            {params.grid} {params.batch} {seed} {sims} >{log} 2>&1
+        gzip -t {sims}/counts-{seed}.csv.gz
+        for to in {links}; do
+            mkdir -p "$to"
+            ln -sfr {sims}/counts-{seed}.csv.gz {sims}/settings-{seed}.csv "$to"/
+        done
+        if [ -n "{summary}" ]; then
+            "$uv" run --frozen python workflow/scripts/summarise_batch.py \
+                {summary} >>{log} 2>&1
+        fi
+    """
+
+
+def simulate_chunk_run(params, wildcards, threads, log):
+    """Rule simulate_chunk's job: the simulator checked once
+    (flowlib.codestate), then its batches `threads` at once, each landing
+    as it finishes; it fails if any failed, once all have ended."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    check = subprocess.run(
+        [
+            "uv", "run", "--frozen", "python", "workflow/flowlib/codestate.py",
+            "simulator", params.grid,
+        ],
+        capture_output=True, text=True,
+    )  # fmt: skip
+    if check.returncode:
+        for path in log:
+            Path(path).write_text(check.stdout + check.stderr)
+        raise RuntimeError("the simulator differs from the planned commit")
+    subprocess.run(
+        [
+            "workflow/scripts/trim_jax_cache.sh",
+            str(params.jax_cache),
+            str(params.jax_cache_gb),
+        ],
+        check=True,
+    )
+
+    def one(seed):
+        return subprocess.run(
+            ["bash", "-c", chunk_seed_shell(seed, wildcards, params)]
+        ).returncode
+
+    with ThreadPoolExecutor(threads) as pool:
+        codes = dict(zip(params.seeds, pool.map(one, params.seeds)))
+    failed = [s for s, c in codes.items() if c]
+    if failed:
+        raise RuntimeError(f"simulation batches {failed} failed")
 
 
 # The code every job runs: read with git here, where the run plans the

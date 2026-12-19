@@ -117,6 +117,52 @@ rule simulate_batch:
         """
 
 
+# On Slurm, the batches go `compute.CHUNK_SEEDS` consecutive to a job,
+# `compute.CHUNK_CORES` at once, so a job's setup is paid once for its
+# rounds and no core idles; each batch is checked and linked as it
+# lands, so the trainer reads it then. Only chunks none of whose batches
+# is in (`Rounds.fresh_chunks`); the rest are a job a batch.
+SIM_CHUNK_STEMS = (
+    ROUNDS.fresh_chunks(sim_chunk_rounds(), compute.CHUNK_SEEDS)
+    if LOCAL["COMPUTE"] == "slurm"
+    else []
+)
+CHUNK = [f"{{stem}}{d}" for d in range(compute.CHUNK_SEEDS)]
+CHUNK_SIMS = f"{ROUNDS_DIR}/r{{round}}/sims"
+
+
+rule simulate_chunk:
+    output:
+        counts=[f"{CHUNK_SIMS}/counts-{c}.csv.gz" for c in CHUNK],
+        settings=[f"{CHUNK_SIMS}/settings-{c}.csv" for c in CHUNK],
+        latent=[f"{CHUNK_SIMS}/latent-{c}.csv.gz" for c in CHUNK],
+    log:
+        [f"{CHUNK_SIMS}/logs/{c}.log" for c in CHUNK],
+    wildcard_constraints:
+        stem="|".join(SIM_CHUNK_STEMS) or "(?!)",
+    priority: lambda wc: batch_priority(SimpleNamespace(seed=f"{wc.stem}0"))
+    retries: 1
+    threads: compute.CHUNK_CORES
+    resources:
+        mem_mb=slurm_grows(compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")),
+        other_mem_mb=0,
+        sim_slots=compute.CHUNK_CORES,
+    params:
+        seeds=lambda wc: [f"{wc.stem}{d}" for d in range(compute.CHUNK_SEEDS)],
+        sims=lambda wc, output: Path(output.counts[0]).parent,
+        batch=SIM["batch"],
+        draws=SIM["draws"],
+        grid=GRID_FILE,
+        jax_cache=LOCAL["JAX_CACHE"],
+        jax_cache_gb=LOCAL["JAX_CACHE_GB"],
+        jax_env=simulator.jax_cache_env(LOCAL["JAX_CACHE"]),
+    run:
+        simulate_chunk_run(params, wildcards, threads, log)
+
+
+ruleorder: simulate_chunk > simulate_batch
+
+
 rule simulator_benchmark:
     # Two passes of one batch, first then again, as a simulate_batch job
     # runs (one thread, the round's draws) on the given JAX device. The

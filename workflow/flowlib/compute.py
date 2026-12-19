@@ -98,8 +98,9 @@ baseline reference and each BDBV check model, queued beside the trainer;
 `gpu-shards` is each scoring shard a GPU job of its own; `cpu` scores on
 the CPU nodes, 4 shards a job, while a run trains, on a GPU kept for it
 with `HPC_SHARE=large` (`slurm_gpus`), and on the GPU once no run trains.
-A Slurm run's simulation batches, one core a job, run at most
-`SLURM_SIM_JOBS` at once (`slurm_sim_jobs`).
+A Slurm run's simulation batches go `CHUNK_SEEDS` consecutive to a job
+on `CHUNK_CORES` cores, at most `SLURM_SIM_CORES` cores at once
+(`slurm_sim_cores`).
 """
 
 from __future__ import annotations
@@ -713,8 +714,8 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
     the scoring queues for GPUs of its own (`slurm_scoring`). With one
     GPU job a checkpoint (`grouped_gpu`), `GPU_TURN` is a local resource
     of 1, so each group job runs its shards one after another. The
-    simulation batches hold at most `slurm_sim_jobs` `sim_slots` at once,
-    one a batch, outside the share's cores.
+    simulation batches hold at most `slurm_sim_cores` `sim_slots` at
+    once, one a core, outside the share's cores.
     """
     account = cfg.get("SLURM_ACCOUNT")
     partitions = cfg.get("SLURM_PARTITIONS")
@@ -743,7 +744,7 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
         f"cluster_cores={cores}",
         f"gpu={in_flight}",
         f"train_gpus={trainers}",
-        f"sim_slots={slurm_sim_jobs(cfg)}",
+        f"sim_slots={slurm_sim_cores(cfg)}",
         *([f"{GPU_TURN}=1"] if grouped else []),
         *(["--set-resource-scopes", f"{GPU_TURN}=local"] if grouped else []),
         *(["--slurm-partition-config", partitions] if partitions else []),
@@ -937,24 +938,38 @@ def shard_runtime(cfg: Mapping[str, str], shards: int) -> int:
     return got
 
 
-SIM_JOBS = 24
-"""Simulation jobs a Slurm run holds at once by default, one batch and one
-core each: most of the profile's 32 jobs, the rest left for the trainer
-and the scoring. A Slurm group job runs its jobs one at a time (the
-executor's `--jobs 1`), so batches are never grouped."""
+CHUNK_SEEDS = 10
+"""Consecutive simulation batches a Slurm job runs (rule simulate_chunk):
+seeds sharing all but their last digit, so one rule's outputs name them."""
+
+CHUNK_CORES = 5
+"""A chunk job's cores, its batches run that many at once: a divisor of
+`CHUNK_SEEDS`, so its rounds are even and no core idles, and its setup is
+paid once for about 5 minutes of work. Its memory is that many batches'
+measured peak (`memory.cluster_mb`)."""
+
+SIM_CORES = 40
+"""The cores a Slurm run's simulations hold at once by default: 8 chunk
+jobs, about 25 minutes for 400 batches."""
 
 
-def slurm_sim_jobs(cfg: Mapping[str, str]) -> int:
-    """Return the simulation jobs a Slurm run holds at once.
+def slurm_sim_cores(cfg: Mapping[str, str]) -> int:
+    """Return the cores a Slurm run's simulations hold at once.
 
-    `SLURM_SIM_JOBS`, else `SIM_JOBS`, one batch a job, each taking one
-    of the run's `sim_slots`.
-    Raises `ValueError` unless it is a whole number of at least 1.
+    `SLURM_SIM_CORES`, else `SIM_CORES`: a whole multiple of
+    `CHUNK_CORES`, the run's `sim_slots`. Raises `ValueError` otherwise.
     """
-    got = cfg.get("SLURM_SIM_JOBS") or str(SIM_JOBS)
-    if not got.isdigit() or int(got) < 1:
-        raise ValueError(f"SLURM_SIM_JOBS={got}: a whole number, at least 1")
+    got = cfg.get("SLURM_SIM_CORES") or str(SIM_CORES)
+    if not got.isdigit() or int(got) < 1 or int(got) % CHUNK_CORES:
+        raise ValueError(
+            f"SLURM_SIM_CORES={got}: a whole multiple of {CHUNK_CORES}"
+        )
     return int(got)
+
+
+def sim_jobs(cfg: Mapping[str, str]) -> int:
+    """Return the chunk jobs a Slurm run's simulations hold at once."""
+    return slurm_sim_cores(cfg) // CHUNK_CORES
 
 
 def trains_by_run(cfg: Mapping[str, str]) -> bool:

@@ -7,10 +7,13 @@ one job a batch (rule simulate_batch), so a batch is never made twice.
 """
 
 import re
+from pathlib import Path
 
 import pytest
 from flowlib import compute, memory
 from test_workflow_dryrun import FT, dry_run
+
+ROOT = Path(__file__).parents[2]
 
 
 def _blocks(out, rule):
@@ -69,10 +72,12 @@ def test_a_slurm_run_simulates_ten_consecutive_batches_a_job(tmp_path):
         30220,
     ]
     assert all(list(c) == list(range(c[0], c[0] + 10)) for c in got)
+    # The dry run does not print a run: rule's threads.
+    rule = (ROOT / "workflow/rules/simulate.smk").read_text()
+    assert "threads: compute.CHUNK_CORES" in rule
     per_batch = memory.cluster_mb("simulate_batch")
     for block in chunks:
         res = _resources(block)
-        assert "threads: 5" in block
         assert int(res["mem_mb"]) == 5 * per_batch
         assert res["sim_slots"] == "5"
     # Seed order: the earlier tens first.

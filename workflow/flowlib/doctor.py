@@ -489,6 +489,26 @@ def slurm_limits(
     return found
 
 
+def check_simulations(cfg: Mapping[str, str]) -> Check:
+    """Report the shape of a Slurm run's simulations and their memory."""
+    from flowlib import compute, memory
+
+    name = "simulations"
+    try:
+        cores = compute.slurm_sim_cores(cfg)
+    except ValueError as e:
+        return Check(name, FAIL, str(e), f"SLURM_SIM_CORES={compute.SIM_CORES}")
+    jobs = compute.sim_jobs(cfg)
+    per_job = compute.CHUNK_CORES * memory.cluster_mb("simulate_batch")
+    return Check(
+        name,
+        OK,
+        f"{jobs} jobs at once of {compute.CHUNK_SEEDS} batches on "
+        f"{compute.CHUNK_CORES} cores ({cores} cores), {per_job // 1024} GB "
+        f"a job, {jobs * per_job // 1024} GB in all",
+    )
+
+
 def check_job_limits(
     cfg: Mapping[str, str], jobs: int, limits: Mapping[str, int] | None
 ) -> Check:
@@ -1157,6 +1177,7 @@ def checks(environ: Mapping[str, str] | None = None) -> list[Check]:
                 cfg, facts["partitions"], facts["profile"], _sinfo()
             )
             out.append(check_short_jobs(cfg, facts.get("grouped", ())))
+        out.append(check_simulations(cfg))
         jobs = int(cfg.get("SLURM_JOBS") or profile_jobs())
         account = cfg.get("SLURM_ACCOUNT") or None
         out.append(check_job_limits(cfg, jobs, slurm_limits(account=account)))
