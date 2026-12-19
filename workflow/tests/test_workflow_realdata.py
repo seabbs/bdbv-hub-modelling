@@ -52,8 +52,10 @@ def test_the_real_trainer_takes_the_run_s_recipe():
     assert "--series-bias" in opts
     assert "--bias-lr" in opts
     assert "--prefixes 125 250 500 1000" in opts
-    # Passes to the main run's steps, capped.
-    assert "--target-steps 82040" in opts
+    # Passes to the series the main run trained on, read from its final
+    # checkpoint (an input) at run time: no number in the config.
+    assert "--target" not in opts
+    assert "target_steps" not in found["realdata"].ft
     assert "--max-passes 20" in opts
 
 
@@ -156,25 +158,24 @@ def _final_settings(run):
     return f"{run.train}/n{max(run.ft['prefixes'])}/settings.json"
 
 
-def test_the_real_run_takes_its_steps_from_the_fine_tuned_run():
-    # Its passes aim at the fine-tuned run's steps, read from that run's
-    # final checkpoint, so the target is never a hand number.
+def test_the_real_run_takes_its_series_from_the_fine_tuned_run():
+    # Its passes aim at the series the fine-tuned run trained on, read
+    # from that run's final checkpoint: whatever batch either trains at.
     _, found = _found()
     real = found["realdata"]
-    assert real.ft["steps_from"] == "finetuned"
-    assert runs.steps_source(real, found) == _final_settings(found["finetuned"])
+    assert real.ft["series_from"] == "finetuned"
+    assert "steps_from" not in real.ft
+    assert runs.series_source(real, found) == (
+        _final_settings(found["finetuned"])
+    )
 
 
-def test_the_real_steps_are_the_final_checkpoint_s_when_present(tmp_path):
+def test_the_real_trainer_reads_the_final_checkpoint_it_is_given(tmp_path):
     _, found = _found()
-    settings = tmp_path / "settings.json"
-    settings.write_text('{"steps": 91234, "hash": "abc"}')
-    opts = runs.real_trainer_options(found["realdata"], str(settings))
-    assert "--target-steps 91234" in opts
-    # Without the final checkpoint, the config's number.
-    missing = str(tmp_path / "none.json")
-    opts = runs.real_trainer_options(found["realdata"], missing)
-    assert "--target-steps 82040" in opts
+    settings = str(tmp_path / "settings.json")
+    opts = runs.real_trainer_options(found["realdata"], settings)
+    assert f"--series-from {settings}" in opts
+    assert "--series-from" not in runs.real_trainer_options(found["realdata"])
 
 
 def test_the_real_run_trains_after_the_fine_tuned_run(tmp_path):

@@ -95,12 +95,36 @@ def test_a_checkpoint_hash_is_the_verified_settings_hash():
     assert not fr.is_real({"hash": "abc"})
 
 
-def test_passes_match_the_main_run_s_steps_within_a_cap():
-    # As many passes over the slices as give the main run's steps, at
-    # least one and at most the cap.
+def test_passes_match_the_main_run_s_series_within_a_cap():
+    # As many passes over the slices as give the series the main run
+    # trained on, at least one and at most the cap.
     assert fr.choose_passes(1000, 82040, 20) == 20
     assert fr.choose_passes(10000, 82040, 20) == 8
     assert fr.choose_passes(200000, 82040, 20) == 1
+
+
+def test_the_target_is_the_series_of_the_checkpoint_given(tmp_path):
+    import json
+
+    import pytest
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"series": 5_400_000, "steps": 91234}))
+    assert fr.target_series(settings, None) == 5_400_000
+    assert fr.target_series(None, 1_000) == 1_000
+    with pytest.raises(SystemExit, match="--series-from or --target-series"):
+        fr.target_series(None, None)
+    assert not hasattr(fr, "TARGET_STEPS")
+
+
+def test_a_resumed_segment_keeps_the_batch_it_was_trained_at(tmp_path):
+    import json
+
+    prev = tmp_path / "n125" / "state"
+    prev.mkdir(parents=True)
+    (prev.parent / "settings.json").write_text(json.dumps({"batch_size": 512}))
+    assert fr.prev_batch(prev) == 512
+    assert fr.prev_batch(None) is None
 
 
 def test_checkpoints_are_fractions_of_the_passes():
