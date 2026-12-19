@@ -23,9 +23,9 @@ def test_auto_limit_grows_with_memory_alone():
 def test_tiny_and_mini_hold_every_series_an_a40_fits():
     # Memory alone sets the limit: no cap below what a card fits.
     a40 = int(44.4 * 2**30)
-    assert ft.auto_block_limit(a40, size="tiny") == 7_050
-    assert ft.auto_block_limit(a40, size="mini") == 6_500
-    assert ft.auto_block_limit(a40, size="base") == 2_950
+    assert ft.auto_block_limit(a40, size="tiny") == 4_400
+    assert ft.auto_block_limit(a40, size="mini") == 4_300
+    assert ft.auto_block_limit(a40, size="base") == 2_150
 
 
 def test_auto_limit_falls_with_tokens():

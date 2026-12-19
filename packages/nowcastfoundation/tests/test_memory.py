@@ -47,7 +47,7 @@ def test_a_48gb_card_fits_more_than_an_8gb_one():
 
 def test_the_small_sizes_train_on_an_8gb_card():
     assert memory.training_capacity(CARD_8GB, size="mini") > 1_000
-    assert memory.training_capacity(CARD_8GB, size="tiny") > 2_000
+    assert memory.training_capacity(CARD_8GB, size="tiny") > 1_500
 
 
 def test_fp32_fits_fewer():

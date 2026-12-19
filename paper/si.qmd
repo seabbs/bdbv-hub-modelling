@@ -486,7 +486,7 @@ We fine-tune and forecast only with blocks that fit in the memory of our availab
   This changes memory and speed but not the trained model.
 - A forecast too large for the GPU in one pass runs each layer's steps within a series a chunk of series at a time, which changes memory and speed but not the forecasts.
 - The block limit, the series a step holds without recomputation and the series a forecast pass packs all follow one model of GPU memory per series and time step, fitted to measured peaks.
-- In a training step the model also counts a copy of each layer's attention mask for every attention head, which grows with the square of the series.
+- In a training step the model also counts three tensors the size of a layer's attention mask for every attention head (the mask, the attention weights and their gradient), which grow with the square of the series.
 - A step that runs out of memory is run again in halves, and a single block that runs out of memory stops the run unless another process holds the memory, so no block is dropped.
 - The block limit and the training precision follow the GPU, so a GPU with more memory cuts fewer views and changes the trained model.
 - Both are recorded in each checkpoint's settings, and every run we compare trained with the same values.
