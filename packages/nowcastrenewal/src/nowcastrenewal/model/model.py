@@ -693,6 +693,65 @@ INFECTIONS_SITE: Final = "latent_infections_by_subpop"
 """Each place's infections per resident."""
 
 
+def weekly_rt_from_days(
+    rt: np.ndarray, counts: np.ndarray, gen_int: np.ndarray, n_init: int
+) -> dict[str, np.ndarray]:
+    r"""Weekly Rt, infection pressure and infections from daily draws.
+
+    Each day's infection pressure is
+    $\Lambda_p(t) = \sum_{s \ge 1} g_s I_p(t - s)$. A place's weekly Rt
+    weights its daily effective Rt by that pressure,
+
+    $$R_{p,w} = \frac{\sum_{t \in w} \Lambda_p(t) R_p(t)}
+    {\sum_{t \in w} \Lambda_p(t)},$$
+
+    so with no mixing it is, to first order in the depletion, the place's
+    infections over its pressure. The seeding days, before `n_init`, have
+    no renewal and add nothing.
+
+    Parameters
+    ----------
+    rt : numpy.ndarray
+        Daily effective Rt, `(m, days, P)`.
+    counts : numpy.ndarray
+        Daily infections as counts, `(m, days, P)`.
+    gen_int : numpy.ndarray
+        Generation interval pmf on lags 1, ..., G.
+    n_init : int
+        Seeding days at the start of the axis, at least G.
+
+    Returns
+    -------
+    dict
+        `rt` (NaN where a week has no pressure), `weight` (the summed
+        pressure) and `infections`, each `(m, weeks, P)`, for whole weeks
+        from the start of the axis. Groups of places pool as
+        `rt_observation.group_rt`.
+    """
+    rt = np.asarray(rt, dtype=float)
+    counts = np.asarray(counts, dtype=float)
+    gen_int = np.asarray(gen_int, dtype=float)
+    m, days, p = rt.shape
+    pressure = np.zeros_like(counts)
+    for s, g in enumerate(gen_int, start=1):
+        pressure[:, n_init:] += g * counts[:, n_init - s : days - s]
+    new = np.where(np.arange(days)[None, :, None] >= n_init, counts, 0.0)
+    weeks = days // 7
+
+    def by_week(x: np.ndarray) -> np.ndarray:
+        return x[:, : 7 * weeks].reshape(m, weeks, 7, p).sum(axis=2)
+
+    weight = by_week(pressure)
+    total = by_week(pressure * rt)
+    return {
+        "rt": np.divide(
+            total, weight, out=np.full_like(total, np.nan), where=weight > 0
+        ),
+        "weight": weight,
+        "infections": by_week(new),
+    }
+
+
 def weekly_rt(
     model: MultiSignalModel,
     data: Vintage,
@@ -706,12 +765,10 @@ def weekly_rt(
     uncertainty. The axis is the forecast axis (`model_args` with
     `forecast`), so the weeks after the data take the forecast Rt. Each
     place's weekly Rt weights its daily effective Rt (Rt times its
-    susceptible share) by the infections of each day,
-
-    $$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R_p(t)}{\sum_{t \in w} I_p(t)},$$
-
-    and the weight is $\sum_{t \in w} I_p(t)$, as counts, so groups of
-    places pool with `rt_observation.group_rt`.
+    susceptible share) by each day's infection pressure
+    (`weekly_rt_from_days`). The summed pressure and infections of each
+    week are kept, as counts, so a group of places takes the Rt of its
+    summed infections (`rt_observation.group_rt`).
 
     Parameters
     ----------
@@ -729,9 +786,10 @@ def weekly_rt(
     Returns
     -------
     dict
-        `rt` and `weight`, `(n_draws, n_weeks, P)` (`rt` is NaN where a
-        place has no infections in a week), and `start`, the first day
-        of the axis, `n_init` days before `start_date`.
+        `rt`, `weight` (infection pressure) and `infections`,
+        `(n_draws, n_weeks, P)` (`rt` is NaN where a place has no
+        pressure in a week, as in the seeding weeks), and `start`, the
+        first day of the axis, `n_init` days before `start_date`.
     """
     if posterior is None:
         posterior = model.mcmc.get_samples()
@@ -745,7 +803,9 @@ def weekly_rt(
     n = next(iter(sampled.values())).shape[0]
     args = model_args(model, data, forecast=True)
     pops = np.asarray(data.populations, dtype=float)
-    rts, weights = [], []
+    n_init = model.latent.n_initialization_points
+    gen_int = np.asarray(model.latent.gen_int_rv(), dtype=float)
+    parts = []
     for k, lo in enumerate(range(0, n, chunk)):
         part = {key: v[lo : lo + chunk] for key, v in sampled.items()}
         pred = Predictive(
@@ -753,23 +813,18 @@ def weekly_rt(
             posterior_samples=part,
             return_sites=[RT_SITE, INFECTIONS_SITE],
         )(random.key(seed + k), **args)
-        rt = np.asarray(pred[RT_SITE], dtype=float)
-        counts = np.asarray(pred[INFECTIONS_SITE], dtype=float) * pops
-        m, days, p = rt.shape
-        weeks = days // 7
-        rt = rt[:, : 7 * weeks].reshape(m, weeks, 7, p)
-        counts = counts[:, : 7 * weeks].reshape(m, weeks, 7, p)
-        weight = counts.sum(axis=2)
-        total = (counts * rt).sum(axis=2)
-        rts.append(
-            np.divide(
-                total, weight, out=np.full_like(total, np.nan), where=weight > 0
+        parts.append(
+            weekly_rt_from_days(
+                np.asarray(pred[RT_SITE], dtype=float),
+                np.asarray(pred[INFECTIONS_SITE], dtype=float) * pops,
+                gen_int,
+                n_init,
             )
         )
-        weights.append(weight)
-    n_init = model.latent.n_initialization_points
     return {
-        "rt": np.concatenate(rts),
-        "weight": np.concatenate(weights),
+        **{
+            key: np.concatenate([part[key] for part in parts])
+            for key in ("rt", "weight", "infections")
+        },
         "start": data.start_date - dt.timedelta(days=n_init),
     }

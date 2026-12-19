@@ -239,6 +239,7 @@ def _fake_rt(data: Any, n: int, rng: np.random.Generator) -> dict[str, Any]:
     return {
         "rt": rng.lognormal(0.0, 0.3, size=shape),
         "weight": rng.gamma(2.0, 5.0, size=shape),
+        "infections": rng.gamma(2.0, 5.0, size=shape),
         "start": data.start_date - dt.timedelta(days=42),
     }
 
@@ -331,8 +332,9 @@ def test_rt_quantiles_give_the_hub_levels_by_infection_week(
     assert (out["value"] >= 0).all()
     for _, group in out.groupby(["location", "target_end_date"]):
         assert group["value"].is_monotonic_increasing
-    # National pools the provinces' draws one by one, weighted by their
-    # infections: not a mix of their quantiles.
+    # National pools the provinces' draws one by one, as its summed
+    # infections over its summed infection pressure: not a mix of their
+    # quantiles.
     # Each fit has its own axis, so each takes its own week of the date.
     date = task.target_end_dates[-1]
     a, b = (
@@ -343,9 +345,7 @@ def test_rt_quantiles_give_the_hub_levels_by_infection_week(
         }
         for r in (runs[loc].draws["rt"] for loc in task.locations[:2])
     )
-    joint = (a["weight"] * a["rt"] + b["weight"] * b["rt"]) / (
-        a["weight"] + b["weight"]
-    )
+    joint = (a["infections"] + b["infections"]) / (a["weight"] + b["weight"])
     nat = out.loc[
         (out["location"] == NATIONAL)
         & (out["target_end_date"] == date)

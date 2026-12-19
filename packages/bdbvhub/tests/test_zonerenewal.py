@@ -77,6 +77,9 @@ def _fake_run(
             "weight": rng.gamma(
                 2.0, 5.0, size=(40, 6 + weeks, len(data.names))
             ),
+            "infections": rng.gamma(
+                2.0, 5.0, size=(40, 6 + weeks, len(data.names))
+            ),
             "start": data.start_date - dt.timedelta(days=42),
         },
     }

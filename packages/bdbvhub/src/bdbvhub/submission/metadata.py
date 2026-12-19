@@ -13,6 +13,8 @@ _RENEWAL_RT = (
     " We also submit the wk R_t target. "
     "It is the model's weekly effective reproduction number by week of "
     "infection. "
+    "For the country and each province it is the Rt of their summed "
+    "infections, as for BVDOutbreakSize's national Rt. "
     "Please note two points. "
     "First, it is estimated from the hub's onsets, including imputed onsets "
     "(https://github.com/InsightNet-US/BDBV-Modeling-Hub/issues/61), so it "
