@@ -560,22 +560,22 @@ class Scoring:
         Shard k of the nowcasts fits the dates shard k of every German
         unit forecasts, so a unit's shard reads them all from the cache.
         None where the shard or its unit is done: making the stamp would
-        make them run again.
+        make them run again. A whole unit's one shard holds every date, so
+        only the unit's own done file counts, not an older run's shard.
         """
         if getattr(wc, "run", None) is not None and hasattr(wc, "n"):
             unit = f"{self.run_scores_dir(wc.run)}/{GERMANY_UNIT}"
             name = f"n{wc.n}"
         else:
             unit, name = f"{self.cache}/{GERMANY_UNIT}", wc.label
-        done = (f"{unit}/{name}.done", f"{unit}/shards/{name}-{wc.shard}.done")
+        whole = self.germany_shard_count < self.nowcast_shard_count
+        done = [f"{unit}/{name}.done"]
+        if not whole:
+            done.append(f"{unit}/shards/{name}-{wc.shard}.done")
         if any(Path(p).exists() for p in done):
             return []
         # A whole unit (one shard) reads every nowcast shard's dates.
-        shards = (
-            range(self.nowcast_shard_count)
-            if self.germany_shard_count < self.nowcast_shard_count
-            else [wc.shard]
-        )
+        shards = range(self.nowcast_shard_count) if whole else [wc.shard]
         return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
 
     def nowcast_env(
