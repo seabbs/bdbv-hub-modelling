@@ -115,6 +115,7 @@ done
 # One row an option: its rate, memory and the GPU's use while it trained.
 uv run --project "$REPO" python - "$OUT" $OPTIONS <<'EOF'
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -141,11 +142,13 @@ for name in names:
             kind = str(event.get("name", ""))
             if kind.startswith("aten::_scaled_dot_product_"):
                 kernels[kind.removeprefix("aten::_scaled_dot_product_")] += 1
+    # The realised batch ("batch N series (auto, measured), ..."), not
+    # the tuner's timings ("batch N: R series a second").
     batch = next(
         (
-            line.split("batch ")[1].split(" series")[0]
+            found.group(1)
             for line in (out / name / "run.log").read_text().splitlines()
-            if "[train] batch " in line
+            if (found := re.search(r"\[train\] batch (\d+) series \(", line))
         ),
         "",
     )
