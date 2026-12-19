@@ -141,3 +141,11 @@ def test_the_newest_log_of_a_run_is_found(tmp_path):
     (logs / "2026-11-18T020000.000000.snakemake.log").write_text("b")
     assert runstatus.newest_log(tmp_path).name.startswith("2026-11-18T02")
     assert runstatus.newest_log(tmp_path / "none") is None
+
+
+def test_a_partly_done_chunk_s_job_is_one_rule():
+    log = "[Thu Nov 19 10:00:00 2026]\nrule simulate_part_3020:\n    jobid: 4\n"
+    (job,) = runstatus.parse_log(log)
+    assert job["rule"] == "simulate_part"
+    assert runstatus.family("simulate_part_3020") == "simulate_part"
+    assert runstatus.family("simulate_chunk") == "simulate_chunk"

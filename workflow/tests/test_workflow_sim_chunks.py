@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 from flowlib import compute, memory
 from test_workflow_dryrun import FT, dry_run
 
@@ -60,6 +61,8 @@ def _seeds(block):
 def test_a_slurm_run_simulates_ten_consecutive_batches_a_job(tmp_path):
     out = _plan(tmp_path)
     assert not _blocks(out, "simulate_batch")
+    # Nothing is in yet: no partly done chunk, so no part rule.
+    assert "simulate_part_" not in out
     chunks = _blocks(out, "simulate_chunk")
     # The validation round's 40 batches and round 2's first 30: the 26
     # training batches the segments read, and the rest of their tens.
@@ -115,6 +118,38 @@ def test_a_partly_done_chunk_runs_its_missing_seeds_in_one_job(tmp_path):
     assert int(parts[nine]["mem_mb"]) == 5 * per_batch
     assert parts[(30227, 30228, 30229)]["sim_slots"] == "3"
     assert not _blocks(out, "simulate_batch")
+    # Their runtime and cores as simulate_chunk's in the Slurm profile.
+    profile = yaml.safe_load(
+        (ROOT / "workflow/profiles/slurm/config.yaml").read_text()
+    )
+    chunk = dict(
+        line.split(":", 1)[1].split("=", 1)
+        for line in profile["set-resources"]
+        if line.startswith("simulate_chunk:")
+    )
+    for res in parts.values():
+        assert res["runtime"] == chunk["runtime"]
+        assert res["cluster_cores"] == chunk["cluster_cores"]
+
+
+def _rule_list(tmp_path):
+    pytest.importorskip("snakemake_executor_plugin_slurm")
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nCOMPUTE=slurm\n"
+    )
+    out = dry_run(tmp_path, config=FT, quiet=False, extra=["--list-rules"])
+    assert out.returncode == 0, out.stderr
+    return [r for r in out.stdout.split() if r.startswith("simulate_part")]
+
+
+def test_the_part_rules_are_the_same_on_each_parse(tmp_path):
+    sims = tmp_path / "rounds" / "r2" / "sims"
+    sims.mkdir(parents=True)
+    for seed in (30205, 30214):
+        _done(sims, seed)
+    first = _rule_list(tmp_path)
+    assert first == ["simulate_part_3020", "simulate_part_3021"]
+    assert _rule_list(tmp_path) == first
 
 
 def test_a_chunk_missing_one_seed_runs_it_alone(tmp_path):
