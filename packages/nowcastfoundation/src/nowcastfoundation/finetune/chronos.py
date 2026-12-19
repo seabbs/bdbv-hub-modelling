@@ -697,10 +697,13 @@ REFERENCE_BATCH: Final = 256
 `auto`'s on a card with no measured batch (`MEASURED_BATCHES`)."""
 
 MEASURED_BATCHES: Final = {"A40": 256, "A100 80 GB": 1024}
-"""Each card's best training batch, `auto`'s (`card_batch`): the batch
-the trainer benches (workflow/scripts/bench_trainer.sh, batchN) trained
-fastest at on an A40 and on an 80 GB A100. A card is named by its
-model and, where given, its memory in GB."""
+"""Each card's best training batch, `auto`'s (`card_batch`), from the
+trainer benches (workflow/scripts/bench_trainer.sh, batchN). On an A40,
+base at block limit 2,000 with no age-grouped systems, 150 steps on
+round 68's bench data (Slurm jobs 8211567 and 8211568, 19 December
+2026), trained 331 series a second at 256, 460 at 512 and 399 at
+1,024. A card is named by its model and, where given, its memory in
+GB."""
 
 
 def card_batch(name: str | None, total: int | None) -> int:
