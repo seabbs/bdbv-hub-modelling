@@ -117,8 +117,3 @@ set-resources:
   - sim_report:runtime=60
   - sim_report_run:runtime=60
   - german_report:runtime=60
-# The caps machine.args sets on one machine, without its cores, memory,
-# GPUs and the trainer's kept cores, which Slurm schedules.
-resources:
-  - sim_slots=100
-  - awaiting=1

@@ -150,9 +150,12 @@ def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     assert "resources" not in _profile()
 
 
-def test_one_batch_wait_runs_at_a_time_on_slurm():
+def test_the_one_machine_caps_hold_on_the_cluster():
+    # One batch wait at a time, and the simulation slots, as on one
+    # machine, on the run's own command line.
     caps = _caps({"COMPUTE": "slurm"})
     assert caps["awaiting"] == "1"
+    assert "sim_slots" in caps
 
 
 def test_a_site_profile_replaces_the_one_compute_gives():
@@ -199,12 +202,6 @@ def test_batches_and_the_trainer_claim_what_they_use():
     threads = dict(r.split("=") for r in _profile()["set-threads"])
     assert threads["simulate_batch"] == "1"
     assert int(threads["train_segment"]) > 1
-
-
-def test_the_one_machine_caps_hold_on_the_cluster():
-    caps = dict(r.split("=") for r in _profile()["resources"])
-    assert {"sim_slots", "awaiting"} <= set(caps)
-    assert caps["awaiting"] == "1"
 
 
 def test_no_cluster_names_are_committed():

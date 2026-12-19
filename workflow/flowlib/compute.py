@@ -752,6 +752,7 @@ def slurm_args(cfg: Mapping[str, str]) -> list[str]:
         f"gpu={in_flight}",
         f"train_gpus={trainers}",
         f"sim_slots={slurm_sim_cores(cfg)}",
+        "awaiting=1",
         *([f"{GPU_TURN}=1"] if grouped else []),
         *(["--set-resource-scopes", f"{GPU_TURN}=local"] if grouped else []),
         *(["--slurm-partition-config", partitions] if partitions else []),

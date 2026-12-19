@@ -304,18 +304,29 @@ DEFAULT_MB = 2048
 """The memory (MB) a job takes unless its rule says."""
 
 
+def trainer_slots(cfg: Mapping[str, str], slots: int) -> int:
+    """Return how many trainers keep their share of `slots` GPU slots.
+
+    One a slot, at most `PARALLEL_RUNS`, the runs that train at once
+    (`compute.parallel_runs`, read here as this script runs alone).
+    """
+    slots = max(1, slots)
+    given = cfg.get("PARALLEL_RUNS") or ""
+    return min(slots, int(given)) if given.isdigit() and int(given) else slots
+
+
 def side_cores(
     cfg: Mapping[str, str], cores: int, path: str | None = None
 ) -> int | None:
     """Return the cores the jobs beside the trainers share, or None.
 
-    The budget less a trainer's (`TRAINER_CORES`) for each `gpu` slot
-    (`gpu_slots`), as each slot trains a run at once, so a trainer whose
+    The budget less a trainer's (`TRAINER_CORES`) for each run that
+    trains at once (`trainer_slots` of `gpu_slots`), so a trainer whose
     inputs appear mid-run never waits behind CPU jobs for its cores.
     None, keeping nothing, where nothing trains (`TRAINER_CORES=0`) or
     no core would be left.
     """
-    kept = trainer_cores(cfg) * gpu_slots(cfg, path)
+    kept = trainer_cores(cfg) * trainer_slots(cfg, gpu_slots(cfg, path))
     if kept <= 0 or cores - kept < 1:
         return None
     return cores - kept
@@ -349,16 +360,17 @@ def side_mem(cfg: Mapping[str, str], mem_mb: int, slots: int) -> int | None:
     """Return the memory (MB) the jobs beside the trainers share, or None.
 
     The budget `mem_mb` less a trainer's (`memory.trainer_mb`: the most a
-    segment under `ROOT` took) for each of `slots` GPU slots, as each
-    trains a run at once. Snakemake gives freed memory to the jobs ready
-    at the time, and the next segment is ready only once the one before
-    is saved, so without this the scoring that started while a segment
-    trained holds the memory the next one needs. None, keeping nothing,
-    where nothing trains (`TRAINER_CORES=0`) or no memory would be left.
+    segment under `ROOT` took) for each run that trains at once
+    (`trainer_slots` of `slots` GPU slots). Snakemake gives freed memory
+    to the jobs ready at the time, and the next segment is ready only once
+    the one before is saved, so without this the scoring that started
+    while a segment trained holds the memory the next one needs. None,
+    keeping nothing, where nothing trains (`TRAINER_CORES=0`) or no
+    memory would be left.
     """
     if trainer_cores(cfg) <= 0:
         return None
-    kept = memory.trainer_mb(cfg.get("ROOT")) * max(1, slots)
+    kept = memory.trainer_mb(cfg.get("ROOT")) * trainer_slots(cfg, slots)
     if mem_mb - kept < 1:
         return None
     return mem_mb - kept
