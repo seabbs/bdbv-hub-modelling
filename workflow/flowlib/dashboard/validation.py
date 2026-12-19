@@ -43,9 +43,7 @@ def _load(path: Path) -> dict[str, Any] | None:
             return json.load(f)
 
     try:
-        return stamped.get(
-            _SEEN, str(path), (st.st_mtime_ns, st.st_size), read
-        )
+        return stamped.get(_SEEN, str(path), (st.st_mtime_ns, st.st_size), read)
     except (OSError, ValueError):
         return None
 

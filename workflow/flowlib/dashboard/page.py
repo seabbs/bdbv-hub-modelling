@@ -114,10 +114,9 @@ class Context:
         """
         folders = {str(r.folder) for r in self.runs if r.folder is not None}
         self.logs.update({k: v for k, v in old.logs.items() if k in folders})
-        if (
-            list(self.references) != list(old.references)
-            or set(self.excluded) != set(old.excluded)
-        ):
+        if list(self.references) != list(old.references) or set(
+            self.excluded
+        ) != set(old.excluded):
             return
         same_runs = list(self.runs) == list(old.runs)
         for key, store in old.stores.items():

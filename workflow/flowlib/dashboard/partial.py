@@ -188,9 +188,7 @@ def _shard(path: Path) -> dict[str, Any] | None:
             got = None
         return got if isinstance(got, dict) else None
 
-    return stamped.get(
-        _PICKLES, str(path), (st.st_mtime_ns, st.st_size), read
-    )
+    return stamped.get(_PICKLES, str(path), (st.st_mtime_ns, st.st_size), read)
 
 
 def _shards(folder: Path) -> dict[int, dict[str, Any]]:
@@ -348,9 +346,7 @@ def score_shard(path: Path) -> Any:
         seeds = sorted({int(seed_of(x)) for x in locs.unique()})
         return score_file(path, seeds)
 
-    return stamped.get(
-        _SCORED, str(path), (st.st_mtime_ns, st.st_size), score
-    )
+    return stamped.get(_SCORED, str(path), (st.st_mtime_ns, st.st_size), score)
 
 
 def _table_checkpoints(run_folder: Path) -> set[str]:

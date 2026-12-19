@@ -13,14 +13,12 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from ..evaluations import merged_history
 from . import partial
 from .logs import CACHE, _checkpoint_dirs, _size, prefixes
 from .runs import Run
-
-T = TypeVar("T")
 
 
 def run_params(
@@ -332,7 +330,7 @@ MAX_TRAIN_POINTS = 5000
 thinned evenly (`thin`), its first and last step kept."""
 
 
-def thin(points: Sequence[T], most: int = MAX_TRAIN_POINTS) -> list[T]:
+def thin[T](points: Sequence[T], most: int = MAX_TRAIN_POINTS) -> list[T]:
     """Return at most `most` of `points`, evenly spaced, ends kept."""
     if len(points) <= most:
         return list(points)

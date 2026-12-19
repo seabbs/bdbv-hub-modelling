@@ -9,12 +9,10 @@ it was computed at, replaced when the stamp changes.
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, MutableMapping
-from typing import Any, TypeVar
-
-T = TypeVar("T")
+from typing import Any
 
 
-def get(
+def get[T](
     cache: MutableMapping[Hashable, tuple[Any, Any]],
     key: Hashable,
     stamp: Any,
