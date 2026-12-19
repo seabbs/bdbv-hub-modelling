@@ -93,9 +93,9 @@ def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
     # The run's GPU jobs in flight are its share's two: the trainer and,
     # in turn, the scoring. Simulations hold 8 jobs of 16 batches
     # (`sim_slots`); a grouped job's shards take their turn on its GPU
-    # (`gpu_turn`).
+    # (`gpu_turn`); one batch wait runs at a time (`awaiting`).
     cpu = {"SLURM_SCORING": "cpu"}
-    sims = {"sim_slots": "40"}
+    sims = {"sim_slots": "40", "awaiting": "1"}
     assert _caps(cpu) == {
         "cluster_cores": "128",
         "gpu": "2",
@@ -145,8 +145,17 @@ def test_a_cluster_run_takes_two_nodes_cores_and_two_gpus_by_default(
         _caps({"HPC_SHARE": "huge"})
     nice = compute.args({"COMPUTE": "slurm", "SLURM_NICE": "50"})
     assert "slurm_extra='--nice=50'" in nice
-    profile_caps = dict(r.split("=") for r in _profile()["resources"])
-    assert "gpu" not in profile_caps
+    # The run's own --resources replaces the profile's, so the profile
+    # sets no caps and every cap a Slurm run needs is on its command line.
+    assert "resources" not in _profile()
+
+
+def test_the_one_machine_caps_hold_on_the_cluster():
+    # One batch wait at a time, and the simulation slots, as on one
+    # machine, on the run's own command line.
+    caps = _caps({"COMPUTE": "slurm"})
+    assert caps["awaiting"] == "1"
+    assert "sim_slots" in caps
 
 
 def test_a_site_profile_replaces_the_one_compute_gives():
@@ -193,12 +202,6 @@ def test_batches_and_the_trainer_claim_what_they_use():
     threads = dict(r.split("=") for r in _profile()["set-threads"])
     assert threads["simulate_batch"] == "1"
     assert int(threads["train_segment"]) > 1
-
-
-def test_the_one_machine_caps_hold_on_the_cluster():
-    caps = dict(r.split("=") for r in _profile()["resources"])
-    assert {"sim_slots", "awaiting"} <= set(caps)
-    assert caps["awaiting"] == "1"
 
 
 def test_no_cluster_names_are_committed():
