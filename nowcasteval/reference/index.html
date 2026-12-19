@@ -15999,11 +15999,11 @@ baseline also has: <code>n_energy</code>, <code>rel_energy</code> and <code>rel_
         <p>Forecasts as quantiles, with no needless sampling noise.</p>
 <p>A model that gives its own quantiles for a task (a <code>quantiles(task,
 levels)</code> method that returns a table) is scored from them, so its scores
-do not depend on a seed. Chronos-2 on the weekly source does
+do not depend on a seed. Chronos-3 on the weekly source does
 (<code>nowcastfoundation.forecaster.FoundationModel.quantiles</code>).
 Every other forecast, such as a week summed from daily steps or a sample
 model's, is the sample quantile of <code>n_draws</code> trajectories drawn with one
-seed for every model. Models with a <code>stream</code> (Chronos-2) also draw from
+seed for every model. Models with a <code>stream</code> (Chronos-3) also draw from
 one shared random stream, <code>COMMON_STREAM</code>, so they share their random
 numbers (common random numbers).</p>
 
@@ -19206,12 +19206,12 @@ never by their ids. Data keep the ids; names apply when drawing.</p>
   </span>
 
 <a href="#nowcasteval.labels.FINETUNED" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">FINETUNED</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'foundation_zeroshot'</span><span class="p">,</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">FINETUNED</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'foundation_zeroshot'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Each Chronos-2 model fine-tuned on simulations and its zero-shot
+        <p>Each Chronos-3 model fine-tuned on simulations and its zero-shot
 counterpart, the same block with the pretrained weights. A checkpoint's
 scores are named by the zero-shot name (<code>base_model</code>), the checkpoint
 telling them apart.</p>
@@ -19238,7 +19238,7 @@ telling them apart.</p>
 
     <div class="doc doc-contents ">
 
-        <p>Each zero-shot Chronos-2 model's fine-tuned counterpart.</p>
+        <p>Each zero-shot Chronos-3 model's fine-tuned counterpart.</p>
 
     </div>
 
@@ -19257,7 +19257,7 @@ telling them apart.</p>
   </span>
 
 <a href="#nowcasteval.labels.MODEL_LABELS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_LABELS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="s1">'Zero-shot (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'Fine-tuned (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="s1">'Zero-shot (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="s1">'Fine-tuned (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Zero-shot (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Fine-tuned (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="s1">'Random walk nowcast'</span><span class="p">,</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="s1">'Random walk'</span><span class="p">,</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="s1">'Renewal model'</span><span class="p">,</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="s1">'Fine-tuned (submitted)'</span><span class="p">,</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="s1">'Renewal model (submitted)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="s1">'Random walk nowcast (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts renewal (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts integral (submitted)'</span><span class="p">,</span> <span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline (KIT)'</span><span class="p">,</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline'</span><span class="p">,</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble'</span><span class="p">,</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (mean)'</span><span class="p">,</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (median)'</span><span class="p">,</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="s1">'Epiforecasts (epinowcast)'</span><span class="p">,</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="s1">'epinowcast'</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_LABELS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="s1">'Zero-shot (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="s1">'Fine-tuned (reporting triangle)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="s1">'Zero-shot (complete data)'</span><span class="p">,</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Zero-shot (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="s1">'Fine-tuned (baselinenowcast)'</span><span class="p">,</span> <span class="s1">'foundation_mini'</span><span class="p">:</span> <span class="s1">'Fine-tuned (mini)'</span><span class="p">,</span> <span class="s1">'foundation_tiny'</span><span class="p">:</span> <span class="s1">'Fine-tuned (tiny)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="s1">'Random walk nowcast'</span><span class="p">,</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="s1">'Random walk'</span><span class="p">,</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="s1">'Renewal model'</span><span class="p">,</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="s1">'Fine-tuned (submitted)'</span><span class="p">,</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="s1">'Renewal model (submitted)'</span><span class="p">,</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="s1">'Random walk nowcast (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts renewal (submitted)'</span><span class="p">,</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="s1">'Epiforecasts integral (submitted)'</span><span class="p">,</span> <span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline (KIT)'</span><span class="p">,</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="s1">'Hub baseline'</span><span class="p">,</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble'</span><span class="p">,</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (mean)'</span><span class="p">,</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="s1">'Hub ensemble (median)'</span><span class="p">,</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="s1">'Epiforecasts (epinowcast)'</span><span class="p">,</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="s1">'epinowcast'</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19381,7 +19381,7 @@ part cross-hatched, so it differs from the WIS parts' single hatches.</p>
   </span>
 
 <a href="#nowcasteval.labels.MODEL_STYLES" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLES</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_RED</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="n">_ZERO_SHOT_GREEN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">)}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLES</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'KIT-frozen_baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'BDBVHub-baseline'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_RED</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'epiforecasts_renewal_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'epiforecasts_integral_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="n">_ZERO_SHOT_GREEN</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_submitted'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_COMPLETE_PURPLE</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_mini'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_tiny'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'epinowcast'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'Epiforecasts'</span><span class="p">:</span> <span class="p">(</span><span class="n">_BROWN</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'hub_ensemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MeanEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'MedianEnsemble'</span><span class="p">:</span> <span class="p">(</span><span class="n">_GREY</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">)}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19491,14 +19491,13 @@ past the end without a legend.</p>
   </span>
 
 <a href="#nowcasteval.labels.RELATION_COLOURS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">RELATION_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'delays'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'agg_of'</span><span class="p">:</span> <span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'up'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">,</span> <span class="s1">'down'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">RELATION_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'delays'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'up'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">,</span> <span class="s1">'down'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Colour of each series-bias relation: a place's daily count and lag
-series (delays), its aggregate row reading them (agg_of), a place to its
-parent (up) and a parent to its places (down).</p>
+        <p>Colour of each attention bias: a place's count and lag series
+(delays), a place to its parent (up) and a parent to its places (down).</p>
 
     </div>
 
@@ -19517,7 +19516,7 @@ parent (up) and a parent to its places (down).</p>
   </span>
 
 <a href="#nowcasteval.labels.LAYOUT_COLOURS" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">LAYOUT_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'daily'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'weekly'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'3day'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">,</span> <span class="s1">'daily+weekly'</span><span class="p">:</span> <span class="n">_SLOT_YELLOW</span><span class="p">,</span> <span class="s1">'daily+rolling7'</span><span class="p">:</span> <span class="n">_SLOT_GREEN</span><span class="p">,</span> <span class="s1">'daily+3day'</span><span class="p">:</span> <span class="n">_SLOT_VIOLET</span><span class="p">,</span> <span class="s1">'daily+rolling3'</span><span class="p">:</span> <span class="n">_SLOT_RED</span><span class="p">}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">LAYOUT_COLOURS</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'daily'</span><span class="p">:</span> <span class="n">_SLOT_BLUE</span><span class="p">,</span> <span class="s1">'weekly'</span><span class="p">:</span> <span class="n">_SLOT_ORANGE</span><span class="p">,</span> <span class="s1">'3day'</span><span class="p">:</span> <span class="n">_SLOT_AQUA</span><span class="p">}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -19625,9 +19624,9 @@ its good and critical). The dashboard writes them as CSS variables.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/labels.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">58</span>
-<span class="normal">59</span>
-<span class="normal">60</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">base_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">57</span>
+<span class="normal">58</span>
+<span class="normal">59</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">base_model</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's zero-shot counterpart if it is fine-tuned, else it."""</span>
     <span class="k">return</span> <span class="n">FINETUNED</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
 </code></pre></div></td></tr></table></div>
@@ -19728,7 +19727,12 @@ unchanged.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/labels.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">244</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">239</span>
+<span class="normal">240</span>
+<span class="normal">241</span>
+<span class="normal">242</span>
+<span class="normal">243</span>
+<span class="normal">244</span>
 <span class="normal">245</span>
 <span class="normal">246</span>
 <span class="normal">247</span>
@@ -19750,12 +19754,7 @@ unchanged.</p>
 <span class="normal">263</span>
 <span class="normal">264</span>
 <span class="normal">265</span>
-<span class="normal">266</span>
-<span class="normal">267</span>
-<span class="normal">268</span>
-<span class="normal">269</span>
-<span class="normal">270</span>
-<span class="normal">271</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">study</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">266</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">study</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's display name.</span>
 
 <span class="sd">    Parameters</span>
@@ -19920,7 +19919,7 @@ for the figure it embeds in the hub pull request.</p>
   </span>
 
 <a href="#nowcasteval.plots.MODEL_STYLE" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLE</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewal'</span><span class="p">:</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewalsp'</span><span class="p">:</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'longdash'</span><span class="p">),</span> <span class="s1">'foundation_complete'</span><span class="p">:</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'longdash'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_real'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'shortdash'</span><span class="p">)}</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MODEL_STYLE</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{</span><span class="s1">'randomwalk'</span><span class="p">:</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'randomwalknowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewal'</span><span class="p">:</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewalbvd'</span><span class="p">:</span> <span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'renewalsp'</span><span class="p">:</span> <span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_complete'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'longdash'</span><span class="p">),</span> <span class="s1">'foundation_zeroshot_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'dotted'</span><span class="p">),</span> <span class="s1">'foundation_baselinenowcast'</span><span class="p">:</span> <span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="s1">'solid'</span><span class="p">),</span> <span class="s1">'foundation_real'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'shortdash'</span><span class="p">),</span> <span class="s1">'foundation_mini'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'dashed'</span><span class="p">),</span> <span class="s1">'foundation_tiny'</span><span class="p">:</span> <span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="s1">'longdashdot'</span><span class="p">)}</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
@@ -20068,8 +20067,7 @@ their order in <code>models</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">155</span>
-<span class="normal">156</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">156</span>
 <span class="normal">157</span>
 <span class="normal">158</span>
 <span class="normal">159</span>
@@ -20093,7 +20091,8 @@ their order in <code>models</code>.</p>
 <span class="normal">177</span>
 <span class="normal">178</span>
 <span class="normal">179</span>
-<span class="normal">180</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_colour</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">180</span>
+<span class="normal">181</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_colour</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's fixed colour.</span>
 
 <span class="sd">    A model in `MODEL_STYLE` has its own colour. Others, such as test</span>
@@ -20197,8 +20196,7 @@ their order in <code>models</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">183</span>
-<span class="normal">184</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">184</span>
 <span class="normal">185</span>
 <span class="normal">186</span>
 <span class="normal">187</span>
@@ -20210,7 +20208,8 @@ their order in <code>models</code>.</p>
 <span class="normal">193</span>
 <span class="normal">194</span>
 <span class="normal">195</span>
-<span class="normal">196</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_dash</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">196</span>
+<span class="normal">197</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_dash</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a model's dash as an SVG `stroke-dasharray`, empty if solid.</span>
 
 <span class="sd">    Parameters</span>
@@ -20318,8 +20317,7 @@ their order in <code>models</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">199</span>
-<span class="normal">200</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">200</span>
 <span class="normal">201</span>
 <span class="normal">202</span>
 <span class="normal">203</span>
@@ -20337,7 +20335,8 @@ their order in <code>models</code>.</p>
 <span class="normal">215</span>
 <span class="normal">216</span>
 <span class="normal">217</span>
-<span class="normal">218</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_style</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="normal">218</span>
+<span class="normal">219</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">model_style</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return a model's light colour, dark colour and dash.</span>
 
 <span class="sd">    Parameters</span>
@@ -20381,9 +20380,9 @@ their order in <code>models</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">221</span>
-<span class="normal">222</span>
-<span class="normal">223</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">mpl_dash</span><span class="p">(</span><span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]]:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">222</span>
+<span class="normal">223</span>
+<span class="normal">224</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">mpl_dash</span><span class="p">(</span><span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="o">...</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Turn an SVG dash into a matplotlib line style."""</span>
     <span class="k">return</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">dash</span><span class="o">.</span><span class="n">split</span><span class="p">()))</span> <span class="k">if</span> <span class="n">dash</span> <span class="k">else</span> <span class="s2">"-"</span>
 </code></pre></div></td></tr></table></div>
@@ -20412,15 +20411,15 @@ from its parent.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">226</span>
-<span class="normal">227</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">227</span>
 <span class="normal">228</span>
 <span class="normal">229</span>
 <span class="normal">230</span>
 <span class="normal">231</span>
 <span class="normal">232</span>
 <span class="normal">233</span>
-<span class="normal">234</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">bar_style</span><span class="p">(</span><span class="n">colour</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+<span class="normal">234</span>
+<span class="normal">235</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">bar_style</span><span class="p">(</span><span class="n">colour</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Bar keywords: filled when solid, hatched in the colour otherwise.</span>
 
 <span class="sd">    Bars cannot show a dash, so a variant is hatched to keep it apart</span>
@@ -20453,9 +20452,9 @@ from its parent.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">point_style</span><span class="p">(</span><span class="n">colour</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">238</span>
+<span class="normal">239</span>
+<span class="normal">240</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">point_style</span><span class="p">(</span><span class="n">colour</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Marker keywords: filled when solid, hollow otherwise."""</span>
     <span class="k">return</span> <span class="p">{</span><span class="s2">"color"</span><span class="p">:</span> <span class="n">colour</span><span class="p">,</span> <span class="s2">"mfc"</span><span class="p">:</span> <span class="s2">"none"</span> <span class="k">if</span> <span class="n">dash</span> <span class="k">else</span> <span class="n">colour</span><span class="p">}</span>
 </code></pre></div></td></tr></table></div>
@@ -20536,8 +20535,7 @@ from its parent.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">242</span>
-<span class="normal">243</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">243</span>
 <span class="normal">244</span>
 <span class="normal">245</span>
 <span class="normal">246</span>
@@ -20581,7 +20579,8 @@ from its parent.</p>
 <span class="normal">284</span>
 <span class="normal">285</span>
 <span class="normal">286</span>
-<span class="normal">287</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
+<span class="normal">287</span>
+<span class="normal">288</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="nd">@contextmanager</span>
 <span class="k">def</span><span class="w"> </span><span class="nf">theme</span><span class="p">(</span><span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Apply a light or dark theme to figures made inside the block.</span>
 
@@ -20723,8 +20722,7 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">290</span>
-<span class="normal">291</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">291</span>
 <span class="normal">292</span>
 <span class="normal">293</span>
 <span class="normal">294</span>
@@ -20750,7 +20748,8 @@ dark version gets a <code>-dark</code> suffix.</p>
 <span class="normal">314</span>
 <span class="normal">315</span>
 <span class="normal">316</span>
-<span class="normal">317</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_light_dark</span><span class="p">(</span>
+<span class="normal">317</span>
+<span class="normal">318</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">save_light_dark</span><span class="p">(</span>
     <span class="n">make</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Figure</span><span class="p">],</span> <span class="n">path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Save a figure in light and dark versions.</span>
@@ -20802,10 +20801,10 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">320</span>
-<span class="normal">321</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">321</span>
 <span class="normal">322</span>
-<span class="normal">323</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">date_axis</span><span class="p">(</span><span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">323</span>
+<span class="normal">324</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">date_axis</span><span class="p">(</span><span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Label a date axis by month."""</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">xaxis</span><span class="o">.</span><span class="n">set_major_locator</span><span class="p">(</span><span class="n">mdates</span><span class="o">.</span><span class="n">MonthLocator</span><span class="p">())</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">xaxis</span><span class="o">.</span><span class="n">set_major_formatter</span><span class="p">(</span><span class="n">mdates</span><span class="o">.</span><span class="n">DateFormatter</span><span class="p">(</span><span class="s2">"%b"</span><span class="p">))</span>
@@ -20833,8 +20832,7 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">326</span>
-<span class="normal">327</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">327</span>
 <span class="normal">328</span>
 <span class="normal">329</span>
 <span class="normal">330</span>
@@ -20849,7 +20847,8 @@ dark version gets a <code>-dark</code> suffix.</p>
 <span class="normal">339</span>
 <span class="normal">340</span>
 <span class="normal">341</span>
-<span class="normal">342</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">panel_grid</span><span class="p">(</span>
+<span class="normal">342</span>
+<span class="normal">343</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">panel_grid</span><span class="p">(</span>
     <span class="n">n</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">ncol</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">width</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3.2</span><span class="p">,</span> <span class="n">height</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.4</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="n">Figure</span><span class="p">,</span> <span class="nb">list</span><span class="p">[</span><span class="n">Axes</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Return a figure of `n` panels, `ncol` a row, and its used axes."""</span>
@@ -20944,8 +20943,7 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">345</span>
-<span class="normal">346</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">346</span>
 <span class="normal">347</span>
 <span class="normal">348</span>
 <span class="normal">349</span>
@@ -20958,7 +20956,8 @@ dark version gets a <code>-dark</code> suffix.</p>
 <span class="normal">356</span>
 <span class="normal">357</span>
 <span class="normal">358</span>
-<span class="normal">359</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">location_names</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
+<span class="normal">359</span>
+<span class="normal">360</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">location_names</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return each location's name, from `location` and `location_name`.</span>
 
 <span class="sd">    Parameters</span>
@@ -20997,14 +20996,14 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">362</span>
-<span class="normal">363</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">363</span>
 <span class="normal">364</span>
 <span class="normal">365</span>
 <span class="normal">366</span>
 <span class="normal">367</span>
 <span class="normal">368</span>
-<span class="normal">369</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">locations_by_size</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="normal">369</span>
+<span class="normal">370</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">locations_by_size</span><span class="p">(</span><span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">n</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return the places with cases in the latest vintage, largest first."""</span>
     <span class="n">latest</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">target</span><span class="p">[</span><span class="s2">"vintage"</span><span class="p">]</span> <span class="o">==</span> <span class="n">target</span><span class="p">[</span><span class="s2">"vintage"</span><span class="p">]</span><span class="o">.</span><span class="n">max</span><span class="p">()]</span>
     <span class="n">totals</span> <span class="o">=</span> <span class="p">(</span>
@@ -21122,8 +21121,7 @@ dark version gets a <code>-dark</code> suffix.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">377</span>
-<span class="normal">378</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">378</span>
 <span class="normal">379</span>
 <span class="normal">380</span>
 <span class="normal">381</span>
@@ -21164,7 +21162,8 @@ dark version gets a <code>-dark</code> suffix.</p>
 <span class="normal">416</span>
 <span class="normal">417</span>
 <span class="normal">418</span>
-<span class="normal">419</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_target</span><span class="p">(</span>
+<span class="normal">419</span>
+<span class="normal">420</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_target</span><span class="p">(</span>
     <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">locations</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span><span class="p">,</span>  <span class="c1"># noqa: ARG001 - shared signature</span>
@@ -21318,8 +21317,7 @@ mean and median in the title.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">422</span>
-<span class="normal">423</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">423</span>
 <span class="normal">424</span>
 <span class="normal">425</span>
 <span class="normal">426</span>
@@ -21355,7 +21353,8 @@ mean and median in the title.</p>
 <span class="normal">456</span>
 <span class="normal">457</span>
 <span class="normal">458</span>
-<span class="normal">459</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_delay_distribution</span><span class="p">(</span>
+<span class="normal">459</span>
+<span class="normal">460</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_delay_distribution</span><span class="p">(</span>
     <span class="n">delays</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">max_delay</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">40</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"light"</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Figure</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Plot the onset-to-report delay distribution by province.</span>
@@ -21525,8 +21524,7 @@ and bands 90% intervals.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">462</span>
-<span class="normal">463</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">463</span>
 <span class="normal">464</span>
 <span class="normal">465</span>
 <span class="normal">466</span>
@@ -21622,7 +21620,8 @@ and bands 90% intervals.</p>
 <span class="normal">556</span>
 <span class="normal">557</span>
 <span class="normal">558</span>
-<span class="normal">559</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_renewal_delay</span><span class="p">(</span>
+<span class="normal">559</span>
+<span class="normal">560</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_renewal_delay</span><span class="p">(</span>
     <span class="n">summary</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">baseline</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">names</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -21746,14 +21745,14 @@ The returned date is the middle of the first incomplete week.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">572</span>
-<span class="normal">573</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">573</span>
 <span class="normal">574</span>
 <span class="normal">575</span>
 <span class="normal">576</span>
 <span class="normal">577</span>
 <span class="normal">578</span>
-<span class="normal">579</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">incomplete_after</span><span class="p">(</span><span class="n">vintage</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">weeks</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">:</span>
+<span class="normal">579</span>
+<span class="normal">580</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">incomplete_after</span><span class="p">(</span><span class="n">vintage</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="n">weeks</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the date after which weeks are not completely reported.</span>
 
 <span class="sd">    Weeks complete once they ended `weeks` weeks before the vintage.</span>
@@ -21785,8 +21784,7 @@ The returned date is the middle of the first incomplete week.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">582</span>
-<span class="normal">583</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">583</span>
 <span class="normal">584</span>
 <span class="normal">585</span>
 <span class="normal">586</span>
@@ -21796,7 +21794,8 @@ The returned date is the middle of the first incomplete week.</p>
 <span class="normal">590</span>
 <span class="normal">591</span>
 <span class="normal">592</span>
-<span class="normal">593</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">shade_incomplete</span><span class="p">(</span><span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">,</span> <span class="n">start</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">593</span>
+<span class="normal">594</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">shade_incomplete</span><span class="p">(</span><span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">,</span> <span class="n">start</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Timestamp</span><span class="p">,</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Shade the weeks still being reported, from `start` to the axis end."""</span>
     <span class="n">right</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">ax</span><span class="o">.</span><span class="n">get_xlim</span><span class="p">()[</span><span class="mi">1</span><span class="p">],</span> <span class="n">mdates</span><span class="o">.</span><span class="n">date2num</span><span class="p">(</span><span class="n">start</span><span class="p">))</span>
     <span class="n">ax</span><span class="o">.</span><span class="n">axvspan</span><span class="p">(</span>
@@ -21833,8 +21832,7 @@ The returned date is the middle of the first incomplete week.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">627</span>
-<span class="normal">628</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">628</span>
 <span class="normal">629</span>
 <span class="normal">630</span>
 <span class="normal">631</span>
@@ -21851,7 +21849,8 @@ The returned date is the middle of the first incomplete week.</p>
 <span class="normal">642</span>
 <span class="normal">643</span>
 <span class="normal">644</span>
-<span class="normal">645</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_forecast</span><span class="p">(</span>
+<span class="normal">645</span>
+<span class="normal">646</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">draw_forecast</span><span class="p">(</span>
     <span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">,</span> <span class="n">samples</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span> <span class="n">colour</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">dash</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">label</span><span class="p">:</span> <span class="nb">str</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Draw sample trajectories, 50% and 90% ribbons and the median.</span>
@@ -21894,8 +21893,7 @@ The returned date is the middle of the first incomplete week.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">658</span>
-<span class="normal">659</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">659</span>
 <span class="normal">660</span>
 <span class="normal">661</span>
 <span class="normal">662</span>
@@ -21904,7 +21902,8 @@ The returned date is the middle of the first incomplete week.</p>
 <span class="normal">665</span>
 <span class="normal">666</span>
 <span class="normal">667</span>
-<span class="normal">668</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">legend_below</span><span class="p">(</span><span class="n">fig</span><span class="p">:</span> <span class="n">Figure</span><span class="p">,</span> <span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="normal">668</span>
+<span class="normal">669</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">legend_below</span><span class="p">(</span><span class="n">fig</span><span class="p">:</span> <span class="n">Figure</span><span class="p">,</span> <span class="n">ax</span><span class="p">:</span> <span class="n">Axes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Put the legend of `ax` under the figure, clear of the data."""</span>
     <span class="n">handles</span><span class="p">,</span> <span class="n">labels</span> <span class="o">=</span> <span class="n">ax</span><span class="o">.</span><span class="n">get_legend_handles_labels</span><span class="p">()</span>
     <span class="n">fig</span><span class="o">.</span><span class="n">legend</span><span class="p">(</span>
@@ -22153,8 +22152,7 @@ reference week or the forecast weeks.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">671</span>
-<span class="normal">672</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">672</span>
 <span class="normal">673</span>
 <span class="normal">674</span>
 <span class="normal">675</span>
@@ -22268,7 +22266,8 @@ reference week or the forecast weeks.</p>
 <span class="normal">783</span>
 <span class="normal">784</span>
 <span class="normal">785</span>
-<span class="normal">786</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_location_grid</span><span class="p">(</span>
+<span class="normal">786</span>
+<span class="normal">787</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_location_grid</span><span class="p">(</span>
     <span class="n">forecasts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">locations</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
@@ -22600,8 +22599,7 @@ intervals and median.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">789</span>
-<span class="normal">790</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">790</span>
 <span class="normal">791</span>
 <span class="normal">792</span>
 <span class="normal">793</span>
@@ -22730,7 +22728,8 @@ intervals and median.</p>
 <span class="normal">916</span>
 <span class="normal">917</span>
 <span class="normal">918</span>
-<span class="normal">919</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_forecasts</span><span class="p">(</span>
+<span class="normal">919</span>
+<span class="normal">920</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_forecasts</span><span class="p">(</span>
     <span class="n">forecasts</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">location</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -22956,8 +22955,7 @@ vintage our main build used.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">922</span>
-<span class="normal">923</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">923</span>
 <span class="normal">924</span>
 <span class="normal">925</span>
 <span class="normal">926</span>
@@ -22976,7 +22974,8 @@ vintage our main build used.</p>
 <span class="normal">939</span>
 <span class="normal">940</span>
 <span class="normal">941</span>
-<span class="normal">942</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="normal">942</span>
+<span class="normal">943</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison_label</span><span class="p">(</span><span class="n">model</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">source</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Label a model in the hub comparison.</span>
 
 <span class="sd">    Parameters</span>
@@ -23111,8 +23110,7 @@ model's colour dashed, and the hub teams solid in the greys of
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">945</span>
-<span class="normal">946</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">946</span>
 <span class="normal">947</span>
 <span class="normal">948</span>
 <span class="normal">949</span>
@@ -23146,7 +23144,8 @@ model's colour dashed, and the hub teams solid in the greys of
 <span class="normal">977</span>
 <span class="normal">978</span>
 <span class="normal">979</span>
-<span class="normal">980</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison_colours</span><span class="p">(</span>
+<span class="normal">980</span>
+<span class="normal">981</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">comparison_colours</span><span class="p">(</span>
     <span class="n">ours</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
     <span class="n">submitted</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
     <span class="n">teams</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
@@ -23276,8 +23275,7 @@ model's colour dashed, and the hub teams solid in the greys of
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 983</span>
-<span class="normal"> 984</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 984</span>
 <span class="normal"> 985</span>
 <span class="normal"> 986</span>
 <span class="normal"> 987</span>
@@ -23296,7 +23294,8 @@ model's colour dashed, and the hub teams solid in the greys of
 <span class="normal">1000</span>
 <span class="normal">1001</span>
 <span class="normal">1002</span>
-<span class="normal">1003</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">hub_styles</span><span class="p">(</span><span class="n">teams</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
+<span class="normal">1003</span>
+<span class="normal">1004</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">hub_styles</span><span class="p">(</span><span class="n">teams</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">mode</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Give each hub team a grey and a marker, fixed by its sorted place.</span>
 
 <span class="sd">    Parameters</span>
@@ -23533,8 +23532,7 @@ with the legend below the panels.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1006</span>
-<span class="normal">1007</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1007</span>
 <span class="normal">1008</span>
 <span class="normal">1009</span>
 <span class="normal">1010</span>
@@ -23681,7 +23679,8 @@ with the legend below the panels.</p>
 <span class="normal">1151</span>
 <span class="normal">1152</span>
 <span class="normal">1153</span>
-<span class="normal">1154</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_hub_round</span><span class="p">(</span>
+<span class="normal">1154</span>
+<span class="normal">1155</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_hub_round</span><span class="p">(</span>
     <span class="n">quantiles</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">target</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">reference_date</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -24007,8 +24006,7 @@ label; needed for a <code>relative_</code> metric.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1162</span>
-<span class="normal">1163</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1163</span>
 <span class="normal">1164</span>
 <span class="normal">1165</span>
 <span class="normal">1166</span>
@@ -24097,7 +24095,8 @@ label; needed for a <code>relative_</code> metric.</p>
 <span class="normal">1249</span>
 <span class="normal">1250</span>
 <span class="normal">1251</span>
-<span class="normal">1252</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_scores</span><span class="p">(</span>
+<span class="normal">1252</span>
+<span class="normal">1253</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_scores</span><span class="p">(</span>
     <span class="n">scores</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"horizon"</span><span class="p">,</span>
     <span class="n">metric</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"crps"</span><span class="p">,</span>
@@ -24332,8 +24331,7 @@ vintage.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcasteval/src/nowcasteval/plots.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1255</span>
-<span class="normal">1256</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1256</span>
 <span class="normal">1257</span>
 <span class="normal">1258</span>
 <span class="normal">1259</span>
@@ -24386,7 +24384,8 @@ vintage.</p>
 <span class="normal">1306</span>
 <span class="normal">1307</span>
 <span class="normal">1308</span>
-<span class="normal">1309</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_scores_by_truth</span><span class="p">(</span>
+<span class="normal">1309</span>
+<span class="normal">1310</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">plot_scores_by_truth</span><span class="p">(</span>
     <span class="n">scores</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="n">metric</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"crps"</span><span class="p">,</span>
     <span class="n">models</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>

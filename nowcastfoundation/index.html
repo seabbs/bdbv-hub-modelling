@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Chronos-2 forecasts, the simulation grid and fine-tuning on simulated outbreaks.">
+        <meta name="description" content="Chronos-3 forecasts, the simulation grid and fine-tuning on simulated outbreaks.">
       
       
         <meta name="author" content="Sam Abbott">
@@ -570,15 +570,15 @@
 
 
 <h1 id="nowcastfoundation">nowcastfoundation<a class="headerlink" href="#nowcastfoundation" title="Permanent link">&para;</a></h1>
-<p class="page-subtitle">Chronos-2 nowcasts and forecasts from reporting triangles, the simulation grid and fine-tuning on simulated outbreaks.</p>
+<p class="page-subtitle">Chronos-3 nowcasts and forecasts from reporting triangles, the simulation grid and fine-tuning on simulated outbreaks.</p>
 <p>nowcastfoundation is the package in <code>packages/nowcastfoundation</code> of the repository (<a href="https://samabbott.co.uk/bdbv-hub-modelling/packages/">Packages</a>).</p>
 <h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"git+https://github.com/seabbs/bdbv-hub-modelling#subdirectory=packages/nowcastfoundation"</span>
 </code></pre></div>
-<p>Forecasting with Chronos-2 needs torch, the <code>chronos</code> dependency group (<code>uv sync --group chronos</code> in a clone).
+<p>Forecasting with Chronos-3 needs torch, the <code>chronos</code> dependency group (<code>uv sync --group chronos</code> in a clone).
 The examples on this site do not.</p>
 <h2 id="getting-started">Getting started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h2>
-<p>Chronos-2 sees the hub target as a reporting triangle: each place's count at each step, as each later release reported it.
+<p>Chronos-3 sees the hub target as a reporting triangle: each place's count at each step, as each later release reported it.
 We make daily releases for three weeks of one place, <code>A</code>.
 A day's count starts at 1 and reaches 10 three days after it.</p>
 <div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
@@ -620,7 +620,7 @@ It takes the triangle with every lag of its release history.</p>
 <span class="n">full</span> <span class="o">=</span> <span class="n">hub_triangle</span><span class="p">(</span><span class="n">releases</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"A"</span><span class="p">],</span> <span class="s2">"2026-03-21"</span><span class="p">,</span> <span class="n">all_lags</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">assert</span> <span class="n">lag_count</span><span class="p">(</span><span class="n">full</span><span class="p">,</span> <span class="s2">"daily"</span><span class="p">)</span> <span class="o">==</span> <span class="mi">4</span>
 </code></pre></div>
-<p>The forecasters in <code>nowcastfoundation.forecaster</code> give these triangles to Chronos-2, zero-shot or with a fine-tuned checkpoint.</p>
+<p>The forecasters in <code>nowcastfoundation.forecaster</code> give these triangles to Chronos-3, zero-shot or with a fine-tuned checkpoint.</p>
 <p>Next: <a href="how-to/">How to</a>.</p>
 
 

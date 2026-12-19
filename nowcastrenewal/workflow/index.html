@@ -485,7 +485,7 @@
 The <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/submit.yml">Submit to the BDBV hub</a> and <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/fit-candidates.yml">Fit candidates</a> workflows fit them each round through the <code>bdbvhub</code> command.
 The <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/.github/workflows/fit-store.yml">Fit store</a> workflow fits them once per hub release and stores the fits, which the submission, the backtests and the site read.
 A change to this package's code refits every origin.</p>
-<p>The simulator makes the outbreaks Chronos-2 is fine-tuned on.
+<p>The simulator makes the outbreaks Chronos-3 is fine-tuned on.
 The workflow's <a href="https://github.com/seabbs/bdbv-hub-modelling/blob/main/workflow/rules/simulate.smk">simulate rules</a> run it through <code>nowcastfoundation.simulator</code>, which calls <code>nowcastrenewal.simulation.outbreak</code>.</p>
 <p>How the models work: <a href="https://samabbott.co.uk/bdbv-hub-modelling/renewal/methods/">Methods</a>.</p>
 

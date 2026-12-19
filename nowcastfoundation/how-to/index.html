@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Chronos-2 forecasts, the simulation grid and fine-tuning on simulated outbreaks.">
+        <meta name="description" content="Chronos-3 forecasts, the simulation grid and fine-tuning on simulated outbreaks.">
       
       
         <meta name="author" content="Sam Abbott">
@@ -650,11 +650,6 @@ Bins end on the latest cut-off and every <code>k</code> days before it.</p>
 <span class="c1"># The last week is still being reported.</span>
 <span class="k">assert</span> <span class="n">weekly</span><span class="o">.</span><span class="n">final</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">weekly</span><span class="o">.</span><span class="n">final</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">70</span>
 </code></pre></div>
-<p><code>rolling_totals</code> gives each day's sum over the <code>k</code> days to it instead.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.forecaster</span><span class="w"> </span><span class="kn">import</span> <span class="n">rolling_totals</span>
-
-<span class="k">assert</span> <span class="n">rolling_totals</span><span class="p">(</span><span class="n">tri</span><span class="o">.</span><span class="n">final</span><span class="p">,</span> <span class="mi">7</span><span class="p">)[</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">52</span>
-</code></pre></div>
 <h2 id="name-a-checkpoint">Name a checkpoint<a class="headerlink" href="#name-a-checkpoint" title="Permanent link">&para;</a></h2>
 <p>Each fine-tuning run releases its reported checkpoint on GitHub as <code>checkpoint-&lt;run&gt;</code>.
 The workflow stages each checkpoint locally under a name built from its spec, its settings hash.
@@ -669,11 +664,9 @@ A checkpoint with the series bias has a <code>slots-</code> spec.</p>
 Both need the <code>chronos</code> group and the network, so they are not run here.</p>
 <h2 id="lay-out-the-series-bias">Lay out the series bias<a class="headerlink" href="#lay-out-the-series-bias" title="Permanent link">&para;</a></h2>
 <p>The series bias ties a place's daily count and lag rows to each other (<code>delays</code>) and each place to its parent place (<code>up</code>, <code>down</code>).
-A place's aggregate row (its 7-day sums, weekly or 3-day totals) reads that place's daily count and lag rows through the directed <code>agg_of</code> bias, so each row carries its role.
-Checkpoints trained with one bias, <code>same</code>, for every pair of rows of a place load with it read as <code>delays</code>.
-Their <code>same</code> also covered a place's aggregate row and its daily rows, either way round, and those pairs now get no bias, so on blocks with aggregate rows they do not forecast exactly as when trained.
+Each row carries its role, <code>COUNT</code> for a target row and <code>LAG</code> for a lag row.
 <code>parents_of</code> finds each place's parent from its code, and the country is the parent of a place with no nearer one.</p>
-<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.series_bias</span><span class="w"> </span><span class="kn">import</span> <span class="n">block_rows</span><span class="p">,</span> <span class="n">parents_of</span>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">nowcastfoundation.series_bias</span><span class="w"> </span><span class="kn">import</span> <span class="n">COUNT</span><span class="p">,</span> <span class="n">LAG</span><span class="p">,</span> <span class="n">block_rows</span><span class="p">,</span> <span class="n">parents_of</span>
 
 <span class="n">places</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"CD"</span><span class="p">,</span> <span class="s2">"CD-NK"</span><span class="p">,</span> <span class="s2">"CD-NK-03"</span><span class="p">,</span> <span class="s2">"CD-SK"</span><span class="p">]</span>
 <span class="k">assert</span> <span class="n">parents_of</span><span class="p">(</span><span class="n">places</span><span class="p">)</span> <span class="o">==</span> <span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
@@ -681,8 +674,8 @@ Their <code>same</code> also covered a place's aggregate row and its daily rows,
 <span class="n">rows</span> <span class="o">=</span> <span class="n">block_rows</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="mi">8</span><span class="p">,</span> <span class="n">parents_of</span><span class="p">(</span><span class="n">places</span><span class="p">))</span>
 <span class="k">assert</span> <span class="n">rows</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
 <span class="k">assert</span> <span class="n">rows</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
-<span class="c1"># Roles: four count rows, no aggregate rows, then eight lag rows.</span>
-<span class="k">assert</span> <span class="n">rows</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="mi">4</span> <span class="o">+</span> <span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="mi">8</span>
+<span class="c1"># Roles: four count rows, then eight lag rows.</span>
+<span class="k">assert</span> <span class="n">rows</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="o">==</span> <span class="p">[</span><span class="n">COUNT</span><span class="p">]</span> <span class="o">*</span> <span class="mi">4</span> <span class="o">+</span> <span class="p">[</span><span class="n">LAG</span><span class="p">]</span> <span class="o">*</span> <span class="mi">8</span>
 </code></pre></div>
 <h2 id="draw-a-simulations-settings-from-a-grid">Draw a simulation's settings from a grid<a class="headerlink" href="#draw-a-simulations-settings-from-a-grid" title="Permanent link">&para;</a></h2>
 <p>The simulator draws each simulation's settings from the grid file.
