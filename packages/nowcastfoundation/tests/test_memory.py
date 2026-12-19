@@ -91,7 +91,7 @@ def test_the_block_limit_takes_the_same_fit():
     from nowcastfoundation.finetune import chronos as ft
 
     fits = memory.training_capacity(CARD_48GB)
-    assert ft.auto_block_limit(CARD_48GB, cap=100_000) == fits // 50 * 50
+    assert ft.auto_block_limit(CARD_48GB) == fits // 50 * 50
 
 
 def test_a_job_without_a_share_sizes_itself_to_the_card():

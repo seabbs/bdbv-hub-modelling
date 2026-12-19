@@ -219,8 +219,7 @@ def test_the_memory_figures_are_the_trainer_s():
 
     total = 8192 * 2**20
     got = doctor.memory_figures(total)
-    cap = int(ft.workflow_finetune("block_limit_cap"))
-    assert got["limit"] == ft.auto_block_limit(total, cap)
+    assert got["limit"] == ft.auto_block_limit(total)
 
 
 def _smi(out):

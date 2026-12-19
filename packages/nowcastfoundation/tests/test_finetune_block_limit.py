@@ -9,38 +9,45 @@ from nowcastfoundation.finetune import chronos as ft
 GB = 1_000_000_000
 
 
-def test_auto_limit_grows_with_memory_and_is_capped():
-    small = ft.auto_block_limit(int(8.36 * GB), cap=100_000)
-    large = ft.auto_block_limit(int(47.7 * GB), cap=100_000)
+def test_auto_limit_grows_with_memory_alone():
+    small = ft.auto_block_limit(int(8.36 * GB))
+    large = ft.auto_block_limit(int(47.7 * GB))
     assert large > small
     # The smaller sizes fit more on the same card.
-    mini = ft.auto_block_limit(int(8.36 * GB), cap=100_000, size="mini")
+    mini = ft.auto_block_limit(int(8.36 * GB), size="mini")
     assert mini > small
     assert small % ft.LIMIT_STEP == 0
     assert large % ft.LIMIT_STEP == 0
-    assert ft.auto_block_limit(int(47.7 * GB), cap=2_000) == 2_000
+
+
+def test_tiny_and_mini_hold_every_series_an_a40_fits():
+    # Memory alone sets the limit: no cap below what a card fits.
+    a40 = int(44.4 * 2**30)
+    assert ft.auto_block_limit(a40, size="tiny") == 7_050
+    assert ft.auto_block_limit(a40, size="mini") == 6_500
+    assert ft.auto_block_limit(a40, size="base") == 2_950
 
 
 def test_auto_limit_falls_with_tokens():
     total = int(24 * GB)
-    assert ft.auto_block_limit(total, 100_000, tokens=27) > (
-        ft.auto_block_limit(total, 100_000, tokens=60)
+    assert ft.auto_block_limit(total, tokens=27) > (
+        ft.auto_block_limit(total, tokens=60)
     )
 
 
 def test_a_number_is_kept_and_auto_reads_the_gpu(monkeypatch):
-    assert ft.resolve_block_limit(800, "cuda", cap=6_000) == 800
-    assert ft.resolve_block_limit(None, "cuda", cap=6_000) is None
+    assert ft.resolve_block_limit(800, "cuda") == 800
+    assert ft.resolve_block_limit(None, "cuda") is None
     total = int(8.36 * GB)
     monkeypatch.setattr(ft, "gpu_memory", lambda _: total)
-    assert ft.resolve_block_limit("auto", "cuda", cap=6_000) == (
-        ft.auto_block_limit(total, 6_000)
-    )
+    assert ft.resolve_block_limit("auto", "cuda") == ft.auto_block_limit(total)
 
 
-def test_auto_without_a_gpu_is_the_cap(monkeypatch):
+def test_auto_without_a_gpu_is_the_workflow_s_no_gpu_limit(monkeypatch):
     monkeypatch.setattr(ft, "gpu_memory", lambda _: None)
-    assert ft.resolve_block_limit("auto", "cpu", cap=6_000) == 6_000
+    assert ft.resolve_block_limit("auto", "cpu", no_gpu=6_000) == 6_000
+    want = int(ft.workflow_finetune("block_limit_no_gpu"))
+    assert ft.resolve_block_limit("auto", "cpu") == want
 
 
 def test_the_gpu_s_memory_is_read_without_torch(monkeypatch):
@@ -59,9 +66,11 @@ def test_the_gpu_s_memory_is_read_without_torch(monkeypatch):
     assert calls[1][:3] == ["nvidia-smi", "-i", "0"]
 
 
-def test_the_workflow_resolves_the_limit_and_caps_it():
+def test_the_workflow_resolves_the_limit_from_memory():
     assert ft.workflow_finetune("block_limit") == "auto"
-    assert int(ft.workflow_finetune("block_limit_cap")) > 0
+    assert int(ft.workflow_finetune("block_limit_no_gpu")) > 0
+    with pytest.raises(KeyError):
+        ft.workflow_finetune("block_limit_cap")
 
 
 def test_the_command_line_takes_a_number_or_auto():
