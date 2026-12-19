@@ -28,7 +28,8 @@
 # environment and trainer arguments of `option` below. `kernels` profiles
 # a few steps (TRAIN_PROFILE_STEPS), and the table counts the
 # scaled-dot-product attention kernels its trace ran with gradients.
-# SIZE is the Chronos-3 size trained (default base).
+# SIZE is the Chronos-3 size trained (default base). BENCH_ARGS adds
+# trainer arguments to every option (e.g. "--block-limit 2000").
 set -euo pipefail
 
 SIMS=$(realpath "$1")
@@ -71,8 +72,7 @@ option() {
     reference) echo "" ;;
     emptycache) echo "TRAIN_EMPTY_CACHE_EVERY=1 --" ;;
     kernels) echo "TRAIN_PROFILE_STEPS=5 --" ;;
-    batch1024) echo "-- --batch-size 1024" ;;
-    batch4096) echo "-- --batch-size 4096" ;;
+    batch[0-9]*) echo "-- --batch-size ${1#batch}" ;;
     limit2000) echo "-- --block-limit 2000" ;;
     *) echo "unknown option $1" >&2; return 1 ;;
   esac
@@ -103,7 +103,7 @@ run() {
       --batch-size 256 --block-limit auto --device "${DEVICE:-cuda}" \
       --size "${SIZE:-base}" \
       --release-layer packages/nowcastfoundation/config/finetune/release-layer.yaml \
-      --until 100 "${args[@]}"
+      --until 100 ${BENCH_ARGS:-} "${args[@]}"
   ) > "$OUT/$name/run.log" 2>&1 || echo "$name failed: see $OUT/$name/run.log"
   kill "$dmon" 2>/dev/null || true
 }
