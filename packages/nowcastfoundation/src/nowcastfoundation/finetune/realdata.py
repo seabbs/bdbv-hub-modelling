@@ -265,7 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--learning-rate", type=float, default=1e-5)
     parser.add_argument("--series-bias", action="store_true")
     parser.add_argument("--bias-lr", type=float, default=fs.BIAS_LR)
-    parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--batch-size", type=ft.batch_size_arg, default=256)
     # Series above which a step recomputes activations in backward, off
     # CUDA (memory only: not in the hash).
     parser.add_argument(
@@ -306,6 +306,8 @@ def main() -> None:
     args.checkpoint_above = fs.resolve_checkpoint_above(
         args.checkpoint_above, device, precision
     )
+    # Its rates for its batch, as the simulation fine-tune's.
+    fs.realise_recipe(args, device)
     every = [b for path in args.blocks for b in fs.load_blocks(path)]
     train, held = split_blocks(every, args.validation_dates)
     german = [b for b in train if b.get("data", "germany") == "germany"]

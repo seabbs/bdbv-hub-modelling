@@ -692,6 +692,94 @@ def resolve_block_limit(
     return auto_block_limit(total, cap, size=size)
 
 
+REFERENCE_BATCH: Final = 256
+"""The batch the base learning rates are set for (`scaled_rate`), and
+`auto`'s on a card with no measured batch (`MEASURED_BATCHES`)."""
+
+MEASURED_BATCHES: Final = {"A40": 256, "A100 80 GB": 1024}
+"""Each card's best training batch, `auto`'s (`card_batch`): from the
+Chronos-3 base trainer benches, 400 steps on the first 100 outbreaks of
+round 69 in bf16, on an 80 GB A100 on Unicorn, where 1,024 series a step
+trained about 1.5 times as many series a second as 256 at the same peak
+memory, and on the LSHTM cluster's A40s, at 256. A card is named by its
+model and, where given, its memory in GB."""
+
+
+def card_batch(name: str | None, total: int | None) -> int:
+    """Return the measured batch of a card named `name` with `total` bytes.
+
+    The first of `MEASURED_BATCHES` whose model is in the name and whose
+    memory, where given, the card has (90% of it, as cards report a little
+    less), else `REFERENCE_BATCH`.
+    """
+    for card, batch in MEASURED_BATCHES.items():
+        model, *gb = card.split()
+        if name is None or model not in name:
+            continue
+        if gb and (total is None or total < 0.9 * int(gb[0]) * 10**9):
+            continue
+        return batch
+    return REFERENCE_BATCH
+
+
+def resolve_batch_size(value: int | str, device: str) -> int:
+    """Return the batch `value` gives on `device`: a number, or `auto`."""
+    if value != "auto":
+        return int(value)
+    return card_batch(gpu_name(device), gpu_memory(device))
+
+
+def batch_size_arg(text: str) -> int | str:
+    """Read a `--batch-size`: a number of series or `auto`."""
+    return "auto" if text == "auto" else int(text)
+
+
+def scaled_rate(base: float, batch: int) -> float:
+    """Return the peak learning rate of a batch of `batch` series.
+
+    `base` is the rate at `REFERENCE_BATCH`, kept exactly there; it grows
+    with the square root of the batch, the rule for adaptive optimisers
+    such as AdamW (Malladi et al., 2022), so a batch four times the
+    reference trains at twice the rate.
+    """
+    if batch == REFERENCE_BATCH:
+        return base
+    return float(base * (batch / REFERENCE_BATCH) ** 0.5)
+
+
+def gpu_name(device: str) -> str | None:
+    """Return the name of the CUDA GPU `device` names, None without one.
+
+    Read as `gpu_memory` reads its memory.
+    """
+    import subprocess
+
+    text = str(device)
+    if not text.startswith("cuda"):
+        return None
+    index = text.split(":", 1)[1] if text.startswith("cuda:") else "0"
+    query = ["nvidia-smi", "-i", index, "--query-gpu=name"]
+    try:
+        out = subprocess.run(
+            [*query, "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=30,
+        ).stdout.strip()
+        if out:
+            return out.splitlines()[0]
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        import torch
+    except ImportError:
+        return None
+    if not torch.cuda.is_available():
+        return None
+    return str(torch.cuda.get_device_name(int(index)))
+
+
 def gpu_memory(device: str) -> int | None:
     """Return the bytes of memory of the CUDA GPU `device` names.
 

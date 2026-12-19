@@ -85,15 +85,22 @@ finetune:
   draws: 1
   cuts: 48
   subset_seed: 1
+  # Peak learning rates at a batch of 256 series (finetune.chronos.
+  # REFERENCE_BATCH); a larger batch trains at these times the square
+  # root of its ratio to 256 (finetune.chronos.scaled_rate). The realised
+  # rates are in each checkpoint's settings and hash.
   learning_rate: 1.0e-5
   bias_lr: 1.0e-3
   # Most series of a training step of several blocks: blocks share a
   # step only while together they hold at most this, so a larger block
   # is a step on its own. A step's group attention runs over all its
   # series, so packing adds work between blocks that the mask discards.
-  # Part of the recipe and the settings hash. A run resumes only with
-  # the batch, rates, block limit and precision its state was saved with.
-  batch_size: 256
+  # auto is the card's measured best batch (finetune.chronos.
+  # MEASURED_BATCHES: 256 on an A40, 1,024 on an 80 GB A100, 256 on any
+  # other); a number fixes it. Part of the recipe and the settings hash,
+  # as realised. A run resumes only with the batch, rates, block limit
+  # and precision its state was saved with.
+  batch_size: auto
   # The Chronos-3 size fine-tuned: tiny, mini, small, base or large
   # (`--size`). MODEL_SIZE in config/local.env sets it for every run on
   # one machine (an 8 GB card trains mini).

@@ -568,6 +568,19 @@ def sims_done(done: int, size: int, position: int, steps: int) -> float:
     return done + size * position / steps
 
 
+def realise_recipe(args: Any, device: str) -> None:
+    """Set the run's batch, from `auto` on `device`, and its rates for it.
+
+    The batch is `ft.resolve_batch_size`'s, and the learning rates are
+    scaled to it from their values at `ft.REFERENCE_BATCH`
+    (`ft.scaled_rate`), so at 256 they are those given. The realised
+    values are what the settings and their hash record.
+    """
+    args.batch_size = ft.resolve_batch_size(args.batch_size, device)
+    args.learning_rate = ft.scaled_rate(args.learning_rate, args.batch_size)
+    args.bias_lr = ft.scaled_rate(args.bias_lr, args.batch_size)
+
+
 def quarantine(sim_dir: Path, seed: int, reason: str) -> None:
     """Move a bad batch's files aside, so the driver runs it again.
 
@@ -2792,7 +2805,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet-min-cases", type=int)
     # Most series of a step of several blocks (`plan_batches`).
     parser.add_argument(
-        "--batch-size", type=int, default=ft.workflow_finetune("batch_size")
+        "--batch-size",
+        type=ft.batch_size_arg,
+        default=ft.workflow_finetune("batch_size"),
     )
     # Most series in a block (`finetune.chronos.BLOCK_LIMIT`): a system
     # over it is cut into views that fit. `auto` is what the GPU fits
@@ -3134,8 +3149,10 @@ def _main(root: Path | None = None) -> None:
         args.block_limit, torch_device(args.device), size=args.size
     )
     log(f"block limit {ft.BLOCK_LIMIT} ({args.block_limit})")
+    asked = args.batch_size
+    realise_recipe(args, torch_device(args.device))
     log(
-        f"batch {args.batch_size} series, learning rate "
+        f"batch {args.batch_size} series ({asked}), learning rate "
         f"{args.learning_rate:.3g}, bias {args.bias_lr:.3g}"
     )
     ft.CUTS = args.cuts

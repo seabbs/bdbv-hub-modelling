@@ -108,6 +108,12 @@ def test_at_256_the_recipe_is_as_given_and_at_1024_both_rates_double():
     from nowcastfoundation.finetune import realdata
 
     assert realdata.build_parser().get_default("batch_size") == 256
+    # The run's config may give it `auto`, as the trainer's.
+    action = next(
+        a for a in realdata.build_parser()._actions if a.dest == "batch_size"
+    )
+    assert action.type("auto") == "auto"
+    assert action.type("1024") == 1024
 
 
 def test_the_rates_reach_zero_over_the_simulations_whatever_the_steps():
