@@ -155,7 +155,12 @@ def test_the_block_charlotte_s_a100_could_not_hold_is_over_its_limit():
         assert memory.training_capacity(80 * 10**9, tokens) < 5_658
 
 
-def test_the_heads_lower_every_size_s_held_capacity():
+def test_the_heads_never_raise_a_size_s_held_capacity():
+    # Where the series' own cost binds first (base) they change nothing.
+    lower = []
     for size in memory.HEADS:
         held = memory.held_capacity(CARD_48GB, size=size)
-        assert held < memory.held_capacity(CARD_48GB, size=size, heads=0)
+        alone = memory.held_capacity(CARD_48GB, size=size, heads=0)
+        assert held <= alone
+        lower.append(held < alone)
+    assert any(lower)

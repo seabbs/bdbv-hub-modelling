@@ -6,7 +6,8 @@ per series and token (`Cost`), above the model's weights, for a forecast
 pass (`FORECAST`), a training step with every encoder block recomputed in
 backward (`TRAIN_RECOMPUTED`) and one with nothing recomputed
 (`TRAIN_HELD`), and the group attention's dense mask, which grows with
-the square of a pass's rows (`mask_bytes`). The costs are at half
+the square of a pass's rows (`mask_bytes`), and in a training step a copy
+of it for each of the model's heads (`HEADS`). The costs are at half
 precision (fp16 or bf16); fp32 doubles the per-token cost (`Cost.at`).
 
 The per-token costs were fitted on an RTX 2070 (8 GB, fp16 autocast) on
@@ -34,6 +35,7 @@ from typing import Any, Final
 __all__ = [
     "CONTEXT_BYTES",
     "FORECAST",
+    "HEADS",
     "MARGIN",
     "SCALES",
     "SHARE_ENV",
@@ -87,14 +89,24 @@ MASKS_ALIVE: Final = 2
 next being built (`group_attention`)."""
 
 
-def mask_bytes(rows: int, tokens: int, precision: str = "fp16") -> int:
-    """Return the bytes of `MASKS_ALIVE` group masks over a pass's rows.
+HEADS: Final = {"tiny": 8, "mini": 8, "small": 12, "base": 16, "large": 24}
+"""Each size's attention heads (its Hugging Face config's `num_heads`)."""
+
+
+def mask_bytes(
+    rows: int, tokens: int, precision: str = "fp16", heads: int = 0
+) -> int:
+    """Return the bytes of a pass's group masks over its rows.
 
     Upstream's mask is `(tokens, 1, rows, rows)` over every row of the
-    pass, at the model's dtype (4 bytes in fp32, else 2).
+    pass, at the model's dtype (4 bytes in fp32, else 2), and a pass holds
+    `MASKS_ALIVE` of them. A training step's layer also holds a copy for
+    each of its `heads` (`HEADS`), as the mask's learned pair biases take
+    gradients: base's 5,658 series over 32 tokens asked 32.8 GB for it on
+    an 80 GB A100.
     """
     size = 4 if precision == "fp32" else 2
-    return MASKS_ALIVE * tokens * rows * rows * size
+    return (MASKS_ALIVE + heads) * tokens * rows * rows * size
 
 
 TRAIN_RECOMPUTED: Final = Cost(fixed=260_000_000, per_token=89_500)
@@ -163,10 +175,13 @@ def training_capacity(
 
     On a card of `total` bytes, with every encoder block recomputed in
     backward: the training block limit's fit (`finetune.block_limit:
-    auto`), for `size` (`scaled`), with one layer's group masks beside it.
+    auto`), for `size` (`scaled`), with one layer's group masks and their
+    copy per head (`HEADS`) beside it.
     """
     cost = scaled(TRAIN_RECOMPUTED, size).at(precision)
-    return _with_masks(cost, room(total, size=size), tokens, precision)
+    return _with_masks(
+        cost, room(total, size=size), tokens, precision, HEADS[size]
+    )
 
 
 def held_capacity(
@@ -175,30 +190,38 @@ def held_capacity(
     precision: str = "fp16",
     size: str = "base",
     layers: int = 24,
+    heads: int | None = None,
 ) -> int:
     """Return the most series a training step with nothing recomputed fits.
 
     Above it a step recomputes its encoder blocks in backward
     (`finetune.checkpoint_above: auto`), for `size` (`scaled`), each of
-    its `layers` holding its group mask for backward.
+    its `layers` holding its group mask for backward, and the layer in
+    backward its copy per head (`heads`, by default `HEADS[size]`).
     """
     cost = scaled(TRAIN_HELD, size).at(precision)
     spare = room(total, size=size)
+    heads = HEADS[size] if heads is None else heads
     most = cost.most(spare, tokens)
     while most > 1 and (
         cost.need(most, tokens)
         + layers * mask_bytes(most, tokens, precision) // MASKS_ALIVE
+        + mask_bytes(most, tokens, precision, heads)
+        - mask_bytes(most, tokens, precision)
         > spare
     ):
         most = int(most * 0.95)
     return most
 
 
-def _with_masks(cost: Cost, spare: float, tokens: int, precision: str) -> int:
+def _with_masks(
+    cost: Cost, spare: float, tokens: int, precision: str, heads: int = 0
+) -> int:
     """Return the most series whose `cost` and group masks fit `spare`."""
     most = cost.most(spare, tokens)
     while most > 1 and (
-        cost.need(most, tokens) + mask_bytes(most, tokens, precision) > spare
+        cost.need(most, tokens) + mask_bytes(most, tokens, precision, heads)
+        > spare
     ):
         most = int(most * 0.95)
     return most

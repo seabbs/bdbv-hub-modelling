@@ -115,7 +115,9 @@ finetune:
   precision: auto
   # Most series in a training or validation block. auto is the most the
   # training GPU fits with every block recomputed, from its memory less
-  # a margin, at up to block_limit_cap (finetune.chronos.
+  # a margin, with a layer's group mask copied for each of the model's
+  # heads (nowcastfoundation.memory.HEADS), at up to block_limit_cap
+  # (finetune.chronos.
   # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
   # config/local.env overrides it on one machine). A whole system over it
   # is cut into views that each fit (finetune.chronos.system_views). The

@@ -18,7 +18,7 @@ def test_auto_limit_grows_with_memory_and_is_capped():
     assert mini > small
     assert small % ft.LIMIT_STEP == 0
     assert large % ft.LIMIT_STEP == 0
-    assert ft.auto_block_limit(int(47.7 * GB), cap=3_000) == 3_000
+    assert ft.auto_block_limit(int(47.7 * GB), cap=2_000) == 2_000
 
 
 def test_auto_limit_falls_with_tokens():
