@@ -370,9 +370,9 @@ def test_own_quantiles_forecast_on_the_median_of_all_draws(many, own_quantiles):
 
 
 def test_a_triangle_of_zeros_leaves_baselinenowcast_unavailable():
-    # With only zeros reported recently, baselinenowcast cannot fill the
-    # chain ladder: the model is unavailable for that task, so a backtest
-    # skips it, rather than failing the run (a sparse simulation).
+    # With only zeros reported recently, randomwalknowcast's walk has no
+    # spread: the model is unavailable for that task, so a backtest skips
+    # it, rather than failing the run (a sparse simulation).
     from bdbvhub.models import get_model
     from nowcastgermany.data import nowcast_tasks
     from nowcastutils.base import ModelUnavailableError
@@ -384,5 +384,5 @@ def test_a_triangle_of_zeros_leaves_baselinenowcast_unavailable():
     model = dataclasses.replace(
         get_model("foundation_zeroshot_baselinenowcast"), sample=_capture([])
     )
-    with pytest.raises(ModelUnavailableError, match="0s"):
+    with pytest.raises(ModelUnavailableError, match="walk spread"):
         model.forecast_both(task)

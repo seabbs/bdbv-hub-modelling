@@ -1035,6 +1035,33 @@ class RandomWalkNowcast(RandomWalk):
         days = sorted(draws)
         return days, np.stack([draws[d] for d in days], axis=-1)
 
+    def daily_nowcast(self, task: ForecastTask) -> tuple[list[str], np.ndarray]:
+        """Return draws of each day's count to the cut-off.
+
+        The blocks are of one day, with the observation model fitted on
+        daily counts and the delay on the hub weeks (`_block_draws`), as
+        `daily_quantiles` draws them.
+
+        Parameters
+        ----------
+        task : ForecastTask
+            The task. Its `daily_history` holds the release snapshots.
+
+        Returns
+        -------
+        tuple
+            The days, ISO format, and the draws `[S, L, D]`, the places
+            in the order of `task.locations`.
+        """
+        self._start(task)
+        snap = self._snap
+        assert snap is not None
+        cut = snap.days[snap.cut[-1]].date()
+        origin, got = self._block_draws(task, 1)
+        rows = self.rows(origin, task)
+        days = sorted(d for d in got if as_date(d) <= cut)
+        return days, np.stack([got[d][:, rows] for d in days], axis=-1)
+
     def weekly_nowcast(
         self, task: ForecastTask
     ) -> tuple[list[str], np.ndarray]:

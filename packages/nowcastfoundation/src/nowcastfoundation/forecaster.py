@@ -2011,33 +2011,75 @@ def active_views(
 
 
 BASELINENOWCAST_DELAY: Final = 40
-"""The baselinenowcast models' longest delay $D$ in days, capped by the
-history."""
+"""The daily port's longest delay $D$ in days, capped by the history,
+where a zone is nowcast by it (`ZONE_NOWCAST`)."""
+
+ZONE_NOWCASTS: Final = ("baselinenowcast",)
+"""The ways a zone's days to the cut-off may be nowcast for the
+baselinenowcast models (`ZONE_NOWCAST`)."""
+
+ZONE_NOWCAST: Final = "baselinenowcast"
+"""How a zone's days to the cut-off are nowcast for the baselinenowcast
+models (`baselinenowcast_draws`): `baselinenowcast`, the daily port of
+baselinenowcast on the zone's own releases. `randomwalknowcast` walks
+the task's places, which holds no zone."""
 
 
-def baselinenowcast_draws(
-    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
-) -> tuple[HubTriangle, np.ndarray]:
-    """Return `tri` with each place's days to the cut-off nowcast, and draws.
+def _walked(task: ForecastTask, places: Sequence[str]) -> ForecastTask:
+    """Return the task `randomwalknowcast` nowcasts for `places`.
 
-    Each place's daily triangle at the cut-off (`round(3 * D)` days,
-    $D$ = `BASELINENOWCAST_DELAY` capped by the history) is nowcast by
-    `task.n_samples` of baselinenowcast's draws, keyed from the task's
-    `stream`. The draws, `[S, L, T]`, are the counts with those days
-    replaced by the draws, and `tri`'s counts on those days are their
-    median, the context Chronos-3 forecasts on; the 7-day targets to the
-    cut-off are the walk's 7-day draws (`seven_day_nowcast`).
+    The country, where not a task place, is the sum of its provinces by
+    sample (`_by_place`), unless the provinces are more than one
+    breakdown of it (`_breakdowns`): then it is walked as its own series.
+    """
+    own = NATIONAL in places and NATIONAL not in task.locations
+    if own and _breakdowns(task):
+        return replace(task, locations=(NATIONAL, *task.locations))
+    return task
+
+
+def _by_place(
+    x: np.ndarray, task: ForecastTask, places: Sequence[str]
+) -> np.ndarray:
+    """Return the walk's draws `[S, L, D]` of `task` by `places`.
+
+    The country, not walked, is the sum of its provinces by sample; any
+    other place not walked, a zone, has none (NaN).
+    """
+    out = np.full((x.shape[0], len(places), x.shape[2]), np.nan)
+    for j, loc in enumerate(task.locations):
+        if loc in places:
+            out[:, list(places).index(loc)] = x[:, j]
+    kids = [
+        j for j, loc in enumerate(task.locations) if parent(loc) == NATIONAL
+    ]
+    if NATIONAL in places and NATIONAL not in task.locations and kids:
+        out[:, list(places).index(NATIONAL)] = x[:, kids].sum(axis=1)
+    return out
+
+
+def _zone_draws(
+    tri: HubTriangle,
+    zones: Sequence[tuple[int, str]],
+    task: ForecastTask,
+    stream: str,
+    draws: np.ndarray,
+    final: np.ndarray,
+) -> None:
+    """Nowcast each zone's days to the cut-off with the daily port.
+
+    Each zone's daily triangle at the cut-off (`round(3 * D)` days,
+    $D$ = `BASELINENOWCAST_DELAY` capped by the history) is nowcast from
+    its own releases by `task.n_samples` of baselinenowcast's draws,
+    keyed from the task's `stream`, into `draws` and their median into
+    `final`. A zone too sparse to fill the chain ladder keeps its
+    reported counts.
     """
     import jax
 
     from nowcastbaselines.baselinenowcast import baselinenowcast
     from nowcastbaselines.baselinenowcast.triangle import daily_triangle
 
-    if task.daily_history is None or task.daily_history.empty:
-        raise ModelUnavailableError(
-            "the baselinenowcast model needs daily releases"
-        )
-    # A zone is nowcast from its own releases.
     history = _rows(task.daily_history, task.zone_daily_history)
     assert history is not None
     cutoff = as_date(str(task.cutoff)[:10])
@@ -2047,12 +2089,10 @@ def baselinenowcast_draws(
     if delay < 3:
         raise ModelUnavailableError(f"{have} days of releases are too few")
     rows = min(3 * delay, at + 1)
-    final = tri.final.copy()
-    draws = np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
     key = jax.random.key(
         int(task.rng(stream, "baselinenowcast").integers(0, 2**31 - 1))
     )
-    for i, place in enumerate(places):
+    for i, place in zones:
         cells, mask = daily_triangle(history, place, cutoff, rows, delay)
         try:
             nowcast = baselinenowcast(
@@ -2061,16 +2101,61 @@ def baselinenowcast_draws(
                 key=jax.random.fold_in(key, i),
                 draws=task.n_samples,
             )
-        except ValueError as err:
+        except ValueError:
             # Too sparse to fill the chain ladder (only 0s reported
-            # recently): a zone keeps its reported counts; otherwise
-            # unavailable for this task, as a backtest skips.
-            if is_zone(place):
-                continue
-            raise ModelUnavailableError(f"baselinenowcast: {err}") from err
+            # recently): the zone keeps its reported counts.
+            continue
         drawn = np.asarray(nowcast, np.float64)
         draws[:, i, at - rows + 1 : at + 1] = drawn
         final[i, at - rows + 1 : at + 1] = np.median(drawn, axis=0)
+
+
+def baselinenowcast_draws(
+    tri: HubTriangle, places: Sequence[str], task: ForecastTask, stream: str
+) -> tuple[HubTriangle, np.ndarray]:
+    """Return `tri` with each place's days to the cut-off nowcast, and draws.
+
+    Each place's days to the cut-off are `task.n_samples` of
+    `randomwalknowcast`'s draws of blocks of one day
+    (`RandomWalkNowcast.daily_nowcast`), from the first day a draw
+    differs from the reported count; the country, where not a task
+    place, is the sum of its provinces by sample (`_walked`). A zone is
+    nowcast as `ZONE_NOWCAST` says, from the task's `stream`
+    (`_zone_draws`). The draws, `[S, L, T]`, are the counts with those
+    days replaced by the draws, and `tri`'s counts on those days are
+    their median, the context Chronos-3 forecasts on; the 7-day targets
+    to the cut-off are the walk's 7-day draws (`seven_day_nowcast`).
+    """
+    from nowcastbaselines.randomwalk import RandomWalkNowcast
+
+    if task.daily_history is None or task.daily_history.empty:
+        raise ModelUnavailableError(
+            "the baselinenowcast model needs daily releases"
+        )
+    final = tri.final.copy()
+    draws = np.broadcast_to(final, (task.n_samples, *final.shape)).copy()
+    walked = _walked(task, places)
+    days, got = RandomWalkNowcast().daily_nowcast(walked)
+    x = _by_place(got, walked, places)
+    have = [k for k, d in enumerate(days) if d in tri.times]
+    at = np.array([tri.times.index(days[k]) for k in have], dtype=int)
+    x = x[:, :, have]
+    for i, place in enumerate(places):
+        if is_zone(place) or np.isnan(x[:, i]).all():
+            continue
+        # The days nowcast: from the first a draw differs from the
+        # count reported.
+        moved = (x[:, i] != tri.final[i, at][None, :]).any(axis=0)
+        if not moved.any():
+            continue
+        t = at[int(np.argmax(moved)) :]
+        drawn = x[:, i, int(np.argmax(moved)) :]
+        draws[:, i, t] = drawn
+        final[i, t] = np.median(drawn, axis=0)
+    zones = [(i, p) for i, p in enumerate(places) if is_zone(p)]
+    if zones:
+        assert ZONE_NOWCAST in ZONE_NOWCASTS
+        _zone_draws(tri, zones, task, stream, draws, final)
     return replace(tri, final=final), draws
 
 
@@ -2126,25 +2211,16 @@ def seven_day_nowcast(
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
-    if NATIONAL in places and _breakdowns(task):
-        task = replace(task, locations=(NATIONAL, *task.locations))
+    task = _walked(task, places)
     walk = RandomWalkNowcast()
     days, draws = walk.rolling_nowcast(task)
     ends = pd.to_datetime(list(task.target_end_dates))
     labels, values = days, draws
     if (ends.day_of_week == HUB_WEEKDAY).all():
         labels, values = walk.weekly_nowcast(task)
-    kids = [
-        j for j, loc in enumerate(task.locations) if parent(loc) == NATIONAL
-    ]
 
     def own(x: np.ndarray) -> np.ndarray:
-        out = np.full((x.shape[0], len(places), x.shape[2]), np.nan)
-        for j, loc in enumerate(task.locations):
-            out[:, list(places).index(loc)] = x[:, j]
-        if NATIONAL in places and NATIONAL not in task.locations and kids:
-            out[:, list(places).index(NATIONAL)] = x[:, kids].sum(axis=1)
-        return out
+        return _by_place(x, task, places)
 
     context = np.full(tri.final.shape, np.nan)
     median = np.median(own(draws), axis=0)
@@ -2224,7 +2300,15 @@ def _nowcast_code() -> str:
         ]
     )
     h = hashlib.sha256(codekey.digest(files).encode())
-    for f in (baselinenowcast_draws, seven_day_nowcast, _pack, _unpack):
+    for f in (
+        baselinenowcast_draws,
+        _zone_draws,
+        _walked,
+        _by_place,
+        seven_day_nowcast,
+        _pack,
+        _unpack,
+    ):
         h.update(inspect.getsource(f).encode())
     flags = [
         getattr(jax.config, k, None)
@@ -2255,9 +2339,9 @@ def nowcast_key(
 
     A digest of all it depends on: the triangle, the places in order,
     every field of the task (its releases, cut-off, draws and seed among
-    them), the stream and the seed drawn from it, the longest delay
-    (`BASELINENOWCAST_DELAY`), `randomwalknowcast`'s settings, and the
-    code (`_nowcast_code`).
+    them), the stream and the seed drawn from it, how and over what
+    delay zones are nowcast (`ZONE_NOWCAST`, `BASELINENOWCAST_DELAY`),
+    `randomwalknowcast`'s settings, and the code (`_nowcast_code`).
     """
     from nowcastbaselines.randomwalk import RandomWalkNowcast
 
@@ -2269,7 +2353,14 @@ def nowcast_key(
         _hash_value(h, getattr(task, f.name))
     seed = int(task.rng(stream, "baselinenowcast").integers(0, 2**31 - 1))
     _hash_value(
-        h, (stream, seed, BASELINENOWCAST_DELAY, repr(RandomWalkNowcast()))
+        h,
+        (
+            stream,
+            seed,
+            ZONE_NOWCAST,
+            BASELINENOWCAST_DELAY,
+            repr(RandomWalkNowcast()),
+        ),
     )
     return h.hexdigest()[:32]
 

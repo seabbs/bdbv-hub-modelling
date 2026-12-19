@@ -506,7 +506,8 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
 
 - **A nowcast as input.**
   - We tested whether Chronos-3 does better given the delay information than given a nowcast as complete counts.
-  - Up to the cut-off, each place's daily counts were the median of the draws of our baselinenowcast port, the random walk nowcast's nowcast.
+  - Up to the cut-off, each place's daily counts were the median of the random walk nowcast's draws of each day.
+  - A zone, such as an Ebola health zone or a German state's age group, was nowcast from its own releases by our baselinenowcast port.
   - Chronos-3 forecast from the day after the cut-off, and each sample's values up to the cut-off were one of these nowcast draws, so the samples carry the nowcast's uncertainty.
   - We did this for zero-shot Chronos-3 base and the fine-tuned model, with no further fine-tuning (Zero-shot (baselinenowcast) and Fine-tuned (baselinenowcast); @fig-design C).
   - We compared them with the same models given the reporting triangle, Zero-shot (reporting triangle) and Fine-tuned (reporting triangle).
