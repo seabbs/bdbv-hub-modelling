@@ -185,6 +185,13 @@ NEXT_BATCH_PRIORITY = 70
 hand-offs, above the validation-loss evaluation, so the trainer never waits for
 them."""
 
+NOWCAST_PRIORITY = 60
+"""The German nowcasts' job priority (rule germany_nowcasts_shard): CPU
+fits every German unit reads, wanted from the top of the run (the
+`finetune` target's `german_nowcasts`), below the next segment's
+batches and above the validation-loss evaluation, so they are done
+before any size's zero-shot GPU job would wait on them."""
+
 EVALUATION_PRIORITY = 50
 """The offloaded validation-loss evaluation (rules/evaluate.smk,
 `Scoring.evaluation_priority`): below the next segment's batches, above

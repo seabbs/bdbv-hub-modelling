@@ -112,6 +112,7 @@ Start and watch each run with the commands of [Running on the HPC](#running-on-t
 The default share (`HPC_SHARE=large`) holds two GPUs, one kept for scoring (`SLURM_SCORE_GPUS=1`).
 The trainer holds one GPU for the whole run.
 Each checkpoint's scoring job and each zero-shot or reference job runs on the other, one at a time, as its checkpoint lands.
+The German baselinenowcast nowcasts, which every German unit reads, are fitted on CPUs from the start of the run (`NOWCAST_PRIORITY`), so a size's zero-shot job does not wait on them.
 The run never holds more than the two GPUs.
 
 To train several runs at once when GPUs are free, set how many trainers may be queued at once:

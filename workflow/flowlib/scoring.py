@@ -528,6 +528,19 @@ class Scoring:
         """Return a German nowcast shard's least memory."""
         return NOWCAST_WORKER_MB * self.nowcast_workers + COORDINATOR_MB
 
+    def german_nowcasts(self, wc: Any = None) -> list[str]:  # noqa: ARG002
+        """Return every German nowcast shard's stamp, while a unit needs it.
+
+        The `finetune` target wants them from the top of the run, so they
+        are fitted on the CPU before any German unit waits on them. None
+        once every German unit the target wants is done.
+        """
+        units = [u for u in self.finetune_scores() if f"/{GERMANY_UNIT}/" in u]
+        if not units or all(Path(u).exists() for u in units):
+            return []
+        shards = range(self.nowcast_shard_count)
+        return [f"{self.cache}/{NOWCAST_SHARDS}/{k}.done" for k in shards]
+
     def nowcast_shard(self, wc: Any) -> list[str]:
         """Return the stamp of the German nowcasts of a unit's shard.
 

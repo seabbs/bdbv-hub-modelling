@@ -459,6 +459,21 @@ def test_the_german_nowcasts_start_at_the_top_of_the_run(plans):
     rules = (ROOT / "workflow" / "rules" / "finetune.smk").read_text()
     block = rules.split("rule finetune:", 1)[1].split("\nrule ", 1)[0]
     assert "german_nowcasts" in block
+    # A group job is submitted only once every input from outside it is
+    # there: each size's zero-shot group holds its German reference unit,
+    # which reads the nowcasts, so the group waits on all of them.
+    stamps = {j["output"] for j in fits}
+    zero_shot = [
+        j
+        for j in jobs
+        if (j["group"] or "").startswith("gpu-zero-shot-")
+        or j["rule"] == "score_germany_shard"
+    ]
+    german = [j for j in zero_shot if j["rule"] == "score_germany_shard"]
+    assert german
+    for job in german:
+        assert job["group"].startswith("gpu-zero-shot-"), job
+        assert all(s in job["input"] for s in stamps), job["wildcards"]
 
 
 def scoring_counts():

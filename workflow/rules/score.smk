@@ -62,7 +62,7 @@ rule germany_nowcasts_shard:
         f"{CACHE}/benchmarks/germany_nowcasts_shard/{{shard}}.tsv"
     wildcard_constraints:
         shard=r"\d+",
-    priority: REFERENCE_PRIORITY
+    priority: NOWCAST_PRIORITY
     conda:
         TOOLS_ENV
     # Each thread is a worker process of one thread.
