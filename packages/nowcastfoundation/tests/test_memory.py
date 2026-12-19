@@ -125,3 +125,37 @@ def test_a_scorer_s_need_holds_its_weights_and_a_pass():
     assert need > memory.CONTEXT_BYTES + memory.WEIGHTS["base"] + pass_bytes
     assert memory.scorer_bytes(1000, 27, "fp32") > need
     assert memory.scorer_bytes(1000, 27, size="tiny") < need
+
+
+def test_each_size_s_heads_are_its_hugging_face_config_s():
+    # amazon/chronos-3-<size> config.json `num_heads`.
+    assert memory.HEADS == {
+        "tiny": 8,
+        "mini": 8,
+        "small": 12,
+        "base": 16,
+        "large": 24,
+    }
+
+
+def test_a_training_step_s_group_attention_holds_a_copy_per_head():
+    # Charlotte's block on an 80 GB A100: 5,658 series over 32 tokens on
+    # base failed a 32.8 GB request, 1,024 bytes a pair of series, a
+    # copy of the mask for each of base's 16 heads at 2 bytes.
+    rows, tokens = 5_658, 32
+    one = memory.mask_bytes(rows, tokens, heads=memory.HEADS["base"])
+    without = memory.mask_bytes(rows, tokens)
+    assert one - without == pytest.approx(32.8e9, rel=0.01)
+
+
+def test_the_block_charlotte_s_a100_could_not_hold_is_over_its_limit():
+    # Its 5,658 series no longer fit base's training capacity there, at
+    # its 32 tokens or the sizing's own.
+    for tokens in (32, memory.TRAIN_TOKENS):
+        assert memory.training_capacity(80 * 10**9, tokens) < 5_658
+
+
+def test_the_heads_lower_every_size_s_held_capacity():
+    for size in memory.HEADS:
+        held = memory.held_capacity(CARD_48GB, size=size)
+        assert held < memory.held_capacity(CARD_48GB, size=size, heads=0)
