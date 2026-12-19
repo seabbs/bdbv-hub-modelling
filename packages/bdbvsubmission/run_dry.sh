@@ -437,6 +437,8 @@ baseline_track() {
     fi
     grep -q "bdbv-submission:seabbs-rwnowcast:" "$gate/pr-body.md" \
       || { echo "FAIL: baseline id"; return 1; }
+    [ -s "$gate/selected/nowcast.png" ] \
+      || { echo "FAIL: baseline has no nowcast plot for its PR"; return 1; }
     grep -q '"branch": "seabbs-rwnowcast-' "$WORK/track.log" \
       || { echo "FAIL: baseline branch"; cat "$WORK/track.log"; return 1; }
     if grep -v '^pr list' "$WORK/gh.log" 2> /dev/null; then
@@ -513,6 +515,10 @@ print(next(k for k, v in models.items() if v["model_abbr"] == "foundation"))' \
       || { echo "FAIL: chronos file has no zones"; return 1; }
     grep -q "bdbv-submission:seabbs-foundation:" "$gate/pr-body.md" \
       || { echo "FAIL: chronos id"; return 1; }
+    # The nowcast plot that submit.sh publishes and the PR body shows, as
+    # for the other hub models.
+    [ -s "$gate/selected/nowcast.png" ] \
+      || { echo "FAIL: chronos has no nowcast plot for its PR"; return 1; }
     if grep -q "^Fit:" "$gate/pr-body.md"; then
       echo "FAIL: chronos body names a fit"; return 1
     fi
