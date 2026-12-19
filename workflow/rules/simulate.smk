@@ -120,8 +120,9 @@ rule simulate_batch:
 # On Slurm, the batches go `compute.CHUNK_SEEDS` consecutive to a job,
 # `compute.CHUNK_CORES` at once, so a job's setup is paid once for its
 # rounds and no core idles; each batch is checked and linked as it
-# lands, so the trainer reads it then. Only chunks none of whose batches
-# is in (`Rounds.fresh_chunks`); the rest are a job a batch.
+# lands, so the trainer reads it then. Chunks none of whose batches is
+# in (`Rounds.fresh_chunks`) are rule simulate_chunk; a chunk with some
+# in runs its missing batches as one job of its own below.
 SIM_CHUNK_STEMS = (
     ROUNDS.fresh_chunks(sim_chunk_rounds(), compute.CHUNK_SEEDS)
     if LOCAL["COMPUTE"] == "slurm"
@@ -161,6 +162,60 @@ rule simulate_chunk:
 
 
 ruleorder: simulate_chunk > simulate_batch
+
+
+# A chunk some of whose batches are in (`Rounds.part_chunks`, on Slurm)
+# runs its missing batches, two or more, as simulate_chunk does, on one
+# core a batch up to `compute.CHUNK_CORES` (`compute.part_cores`), its
+# memory theirs. Its outputs are those batches alone, so a finished one
+# is never made again. One rule a chunk, as a rule's outputs are fixed;
+# the controller keeps them across a restart and status counts them as
+# one rule, `simulate_part` (workflow/scripts/hpc.py, flowlib.runstatus).
+SIM_PART_CHUNKS = (
+    ROUNDS.part_chunks(sim_chunk_rounds(), compute.CHUNK_SEEDS)
+    if LOCAL["COMPUTE"] == "slurm"
+    else []
+)
+for _round, _stem, _seeds in SIM_PART_CHUNKS:
+    _sims = f"{ROUNDS_DIR}/r{_round}/sims"
+    _cores = compute.part_cores(len(_seeds))
+
+    rule:
+        name:
+            f"simulate_part_{_stem}"
+        output:
+            counts=[f"{_sims}/counts-{s}.csv.gz" for s in _seeds],
+            settings=[f"{_sims}/settings-{s}.csv" for s in _seeds],
+            latent=[f"{_sims}/latent-{s}.csv.gz" for s in _seeds],
+        log:
+            [f"{_sims}/logs/{s}.log" for s in _seeds],
+        priority: batch_priority(SimpleNamespace(seed=str(_seeds[0])))
+        retries: 1
+        threads: _cores
+        # The runtime and cores of simulate_chunk's in the Slurm profile,
+        # which names rules, not these.
+        resources:
+            mem_mb=slurm_grows(_cores * memory.cluster_mb("simulate_batch")),
+            other_mem_mb=0,
+            sim_slots=_cores,
+            runtime=60,
+            cluster_cores=0,
+        params:
+            round=str(_round),
+            seeds=[str(s) for s in _seeds],
+            sims=_sims,
+            batch=SIM["batch"],
+            draws=SIM["draws"],
+            grid=GRID_FILE,
+            jax_cache=LOCAL["JAX_CACHE"],
+            jax_cache_gb=LOCAL["JAX_CACHE_GB"],
+            jax_env=simulator.jax_cache_env(LOCAL["JAX_CACHE"]),
+        run:
+            simulate_chunk_run(
+                params, SimpleNamespace(round=params.round), threads, log
+            )
+
+    workflow.ruleorder(f"simulate_part_{_stem}", "simulate_batch")
 
 
 rule simulator_benchmark:

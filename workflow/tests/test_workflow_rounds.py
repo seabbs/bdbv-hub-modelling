@@ -125,3 +125,37 @@ def test_a_retired_round_is_not_released() -> None:
     assert _rounds(config).release_owner(_Wildcards(round="2")) == "grid"
     with pytest.raises(ValueError, match="earlier grid"):
         _rounds({**config, "rounds": [1]}).release_check(None)
+
+
+def _done(root, seed: int) -> None:
+    sims = root / "rounds" / "r2" / "sims"
+    sims.mkdir(parents=True, exist_ok=True)
+    for name in ("counts-{}.csv.gz", "settings-{}.csv", "latent-{}.csv.gz"):
+        (sims / name.format(seed)).write_text("x")
+
+
+def test_partly_done_chunks_run_their_missing_seeds_a_job_each(tmp_path):
+    # 52 missing seeds over six partly done chunks, one chunk done, one
+    # missing a single seed and two not begun.
+    r = rounds.Rounds(
+        {"simulate": {**SIM, "batches": 100}, "rounds": [2]},
+        _local(ROOT=str(tmp_path)),
+        _rules(),
+    )
+    done = [30200, 30210, 30220, 30230, 30240, 30241, 30250, 30251]
+    done += [*range(30260, 30270), *range(30270, 30279)]
+    for seed in done:
+        _done(tmp_path, seed)
+    # A seed with some of its files is not done.
+    (tmp_path / "rounds/r2/sims/counts-30202.csv.gz").write_text("x")
+    got = r.part_chunks([2], 10)
+    assert [(rnd, stem) for rnd, stem, _ in got] == [
+        (2, s) for s in (3020, 3021, 3022, 3023, 3024, 3025)
+    ]
+    missing = [s for _, _, seeds in got for s in seeds]
+    assert len(missing) == 52
+    assert not set(missing) & set(done)
+    assert got[0][2] == list(range(30201, 30210))
+    assert got[4][2] == list(range(30242, 30250))
+    # Not begun: whole chunks (`fresh_chunks`); one missing: its own job.
+    assert r.fresh_chunks([2], 10) == ["3028", "3029"]

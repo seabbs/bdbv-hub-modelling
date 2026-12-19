@@ -831,7 +831,7 @@ A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflo
   A retry of a failed checkpoint job puts back the shards that had finished and runs only the rest (`flowlib.claims.kept`).
   By default (`HPC_SHARE=large`) the trainer takes one GPU and these jobs run in turn on the second (`SLURM_SCORE_GPUS`, `flowlib.compute.slurm_gpus`); `HPC_SHARE=normal` takes one GPU.
 - `PARALLEL_RUNS=<n>` queues up to n runs' trainers at once, a GPU each on any listed GPU partition, beside the scoring's GPU (`flowlib.compute.parallel_runs`).
-- Simulation batches go 10 consecutive to a job on 5 cores, 5 at a time, each checked and linked into the runs as it lands (`simulate_chunk`). At most `SLURM_SIM_CORES` cores at once (40 by default, so 8 jobs), held by the `sim_slots` resource. A chunk with a batch already in is simulated one batch a job (`simulate_batch`).
+- Simulation batches go 10 consecutive to a job on 5 cores, 5 at a time, each checked and linked into the runs as it lands (`simulate_chunk`). At most `SLURM_SIM_CORES` cores at once (40 by default, so 8 jobs), held by the `sim_slots` resource. A chunk with some batches already in runs its missing ones the same way in one job, on a core each up to 5 (`simulate_part_<stem>`), and never remakes a finished batch. A chunk missing one batch runs it alone (`simulate_batch`).
   A Slurm group job runs its jobs one at a time, so batches are never grouped.
 - The doctor (`task workflow:doctor`, `-- --plan finetune` for the run's footprint) checks the site's partitions and limits before a run.
 
