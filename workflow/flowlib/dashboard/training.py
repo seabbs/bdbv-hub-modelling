@@ -325,6 +325,20 @@ def _parts(entry: Mapping[str, Any], name: str) -> dict[str, float]:
     return got if all(v is not None for v in got.values()) else {}
 
 
+MAX_TRAIN_POINTS = 5000
+"""The most training losses a run's curve carries: a denser log is
+thinned evenly (`thin`), its first and last step kept."""
+
+
+def thin[T](points: Sequence[T], most: int = MAX_TRAIN_POINTS) -> list[T]:
+    """Return at most `most` of `points`, evenly spaced, ends kept."""
+    if len(points) <= most:
+        return list(points)
+    last = len(points) - 1
+    picks = sorted({round(i * last / (most - 1)) for i in range(most)})
+    return [points[i] for i in picks]
+
+
 def loss_run(
     run: Run,
     rows: Sequence[Mapping[str, Any]],
@@ -426,7 +440,7 @@ def loss_run(
         "label": run.label,
         "color": colour,
         "live": run.live,
-        "train": [[x(st), round(y, 4)] for st, y in train],
+        "train": [[x(st), round(y, 4)] for st, y in thin(train)],
         "tr0": sum(v for _, v in train[:20]) / len(train[:20])
         if train
         else None,

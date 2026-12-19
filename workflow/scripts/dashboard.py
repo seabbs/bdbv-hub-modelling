@@ -16,7 +16,8 @@ ends when that process does: a workflow run serves it so
 (`dashboard.refresh_every` in the config by default).
 
 `--snapshot DIR` writes both dashboards as files instead of serving
-them: `DIR/index.html`, the fine-tuning page, and `DIR/sims/`, the
+them: `DIR/index.html`, the fine-tuning page, with each location's
+nowcasts in `DIR/data/`, and `DIR/sims/`, the
 simulations page with its sources and indexes; with `--every`, again
 every that many seconds, each swapped in whole. Serve the folder with any
 static server (`python3 -m http.server -d DIR`, or
@@ -27,6 +28,7 @@ detail needs the live server.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import gzip
 import hashlib
 import os
@@ -36,6 +38,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -99,12 +102,56 @@ BUILDING = (
 """The page served before the first build has finished."""
 
 
+GZIP_FROM = 1024
+"""Bodies of at least this many bytes go gzipped to a client that takes
+gzip: the page, its parts and a location's nowcasts shrink several times
+over a slow link."""
+
+
+def _digest(content: str) -> str:
+    return hashlib.sha1(content.encode()).hexdigest()[:12]
+
+
+@dataclass(frozen=True)
+class Built:
+    """One finished build: what a request reads, all made when built.
+
+    The page as sent (`html`, and gzipped, `zipped`), its parts with each
+    part's hash (`hashes`) and each dataset's nowcasts (`builts`), so a
+    request only looks them up.
+    """
+
+    html: bytes
+    zipped: bytes | None
+    parts: dict[str, str]
+    hashes: dict[str, str]
+    builts: dict[str, object]
+
+    @classmethod
+    def of(
+        cls, html: str, parts: dict[str, str], builts: dict[str, object]
+    ) -> Built:
+        """Return a build of a page, its parts and nowcasts."""
+        body = html.encode()
+        zipped = (
+            gzip.compress(body, compresslevel=5)
+            if len(body) >= GZIP_FROM
+            else None
+        )
+        hashes = {k: _digest(v) for k, v in parts.items()}
+        return cls(body, zipped, parts, hashes, builts)
+
+
+EMPTY = Built(b"", None, {}, {}, {})
+"""No build yet."""
+
+
 class Pages:
     """The last page built, its parts and nowcasts, rebuilt in the background.
 
-    Requests read the last finished build and never wait on one: a build
-    (the nowcasts' rebuild can take minutes) holds `LOCK`, a request does
-    not.
+    Requests read the last finished build (`built`, swapped in whole) and
+    never wait on one: a build (the nowcasts' rebuild can take minutes)
+    holds `LOCK`, a request does not.
     """
 
     def __init__(
@@ -115,20 +162,38 @@ class Pages:
         self.ctx = ctx
         # Built afresh on each refresh when set, so a new run shows.
         self.context_of = context_of
-        self.html: bytes | None = None
-        self.parts: dict[str, str] = {}
-        self.builts: dict[str, object] = {}
+        self.built = EMPTY
+
+    @property
+    def html(self) -> bytes | None:
+        """Return the last page built, None before the first."""
+        return self.built.html or None
+
+    @property
+    def parts(self) -> dict[str, str]:
+        """Return the last build's parts."""
+        return self.built.parts
+
+    @property
+    def builts(self) -> dict[str, object]:
+        """Return the last build's nowcasts by dataset."""
+        return self.built.builts
 
     def refresh(self) -> None:
         """Build the page once and swap it in."""
         with LOCK:
             if self.context_of is not None:
-                self.ctx = self.context_of()
+                # The last build's logs and nowcasts are kept, so only new
+                # lines and changed files are read.
+                fresh = self.context_of()
+                fresh.keep_from(self.ctx)
+                self.ctx = fresh
             html, parts = page.render(self.ctx)
             builts = {
                 d["key"]: self.ctx.nowcasts(d["key"]) for d in self.ctx.datasets
             }
-        self.html, self.parts, self.builts = html.encode(), parts, builts
+            built = Built.of(html, parts, builts)
+        self.built = built
 
     def rebuild(self) -> None:
         """Refresh, logging a failed build: the last good page stays."""
@@ -149,21 +214,22 @@ class Pages:
         threading.Thread(target=loop, daemon=True).start()
 
 
-GZIP_FROM = 1024
-"""Bodies of at least this many bytes go gzipped to a client that takes
-gzip: the page, its parts and a location's nowcasts shrink several times
-over a slow link."""
-
-
 class _Sending(BaseHTTPRequestHandler):
     """A handler that sends whole bodies and logs nothing."""
 
-    def _send(self, code: int, body: bytes, kind: str) -> None:
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        kind: str,
+        gzipped: bytes | None = None,
+    ) -> None:
+        # `gzipped` is `body` gzipped already, sent as it is.
         headers = getattr(self, "headers", None) or {}
         takes = headers.get("Accept-Encoding", "")
         zipped = len(body) >= GZIP_FROM and "gzip" in takes
         if zipped:
-            body = gzip.compress(body, compresslevel=5)
+            body = gzipped or gzip.compress(body, compresslevel=5)
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Vary", "Accept-Encoding")
@@ -178,6 +244,7 @@ class _Sending(BaseHTTPRequestHandler):
 
 
 JSON = "application/json"
+HTML = "text/html; charset=utf-8"
 NOT_FOUND = (404, b"{}", JSON)
 
 
@@ -307,8 +374,11 @@ def handler(
                     )
                     self._data(path.removeprefix("/data/"), query)
                 elif path in ("/", "/index.html"):
-                    body = pages.html or BUILDING
-                    self._send(200, body, "text/html; charset=utf-8")
+                    built = pages.built
+                    if built.html:
+                        self._send(200, built.html, HTML, built.zipped)
+                    else:
+                        self._send(200, BUILDING, HTML)
                 else:
                     self._send(404, b"not found", "text/plain")
             except CLIENT_GONE:
@@ -330,10 +400,10 @@ def handler(
             known = dict(
                 item.split(":", 1) for item in have.split(",") if ":" in item
             )
-            parts = pages.parts
+            built = pages.built
             out = {}
-            for key, content in parts.items():
-                digest = hashlib.sha1(content.encode()).hexdigest()[:12]
+            for key, content in built.parts.items():
+                digest = built.hashes[key]
                 out[key] = (
                     {"hash": digest}
                     if known.get(key) == digest
@@ -373,15 +443,36 @@ def write_once(ctx: page.Context, out: Path) -> None:
     print("wrote", out)
 
 
+def write_data(ctx: page.Context, out: Path) -> None:
+    """Write each location's nowcasts under `out`, as the server answers.
+
+    `out/data/<dataset>/<location>.json`, every model's (`/data/` without
+    `models`), which the page fetches one location at a time.
+    """
+    for ds in ctx.datasets:
+        built = ctx.nowcasts(ds["key"])
+        if not built:
+            continue
+        folder = out / "data" / ds["key"]
+        folder.mkdir(parents=True, exist_ok=True)
+        for loc in built["locs"]:
+            if "/" in loc:
+                continue
+            found = nowcasts.location(built, loc)
+            (folder / f"{loc}.json").write_text(page._json(found))
+
+
 def write_snapshot(ctx: page.Context, index: sims.Index, out: Path) -> None:
     """Write both dashboards once as files under `out`.
 
-    The fine-tuning page (`index.html`, all its parts in one file) and the
+    The fine-tuning page (`index.html`, all its parts in one file) with
+    each location's nowcasts beside it (`write_data`), and the
     simulations page with the answers it reads (`sims/`): its sources, the
     reference delays and each source's index, at the paths the server
     answers, so a static server shows them.
     """
-    write_once(ctx, out / "index.html")
+    write_once(dataclasses.replace(ctx, data_files=True), out / "index.html")
+    write_data(ctx, out)
     index.refresh()
     folder = out / "sims"
     (folder / "index").mkdir(parents=True, exist_ok=True)
@@ -526,12 +617,13 @@ def main() -> None:
             end_with(a.while_pid)
         index = sims_index(config, local)
         while True:
-            if a.run:
-                swap_snapshot(ctx, index, a.snapshot)
-            else:
-                # A new run under ROOT shows in the next snapshot.
+            if not a.run:
+                # A new run under ROOT shows in the next snapshot; the last
+                # one's logs and nowcasts are kept.
                 fresh = context.build(config, local, refs=a.ref, once=True)
-                swap_snapshot(fresh, index, a.snapshot)
+                fresh.keep_from(ctx)
+                ctx = fresh
+            swap_snapshot(ctx, index, a.snapshot)
             if not a.every:
                 return
             time.sleep(a.every)

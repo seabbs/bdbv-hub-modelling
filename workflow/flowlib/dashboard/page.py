@@ -90,6 +90,10 @@ class Context:
     hidden_studies: set = field(default_factory=set)
     mail_lines: int = 400
     once: bool = False
+    data_files: bool = False
+    """Written once beside its locations' nowcasts (a snapshot's
+    `data/<dataset>/<location>.json`): the page fetches them as the
+    served one does, so they are not in it."""
     view: Mapping[str, Any] = field(default_factory=dict)
     logs: dict[str, logs.RunLog] = field(default_factory=dict)
     stores: dict[str, dict] = field(default_factory=dict)
@@ -99,6 +103,25 @@ class Context:
     shards: dict[str, int] = field(default_factory=dict)
     """How many shard jobs each kind of score is made in
     (`partial.shard_counts`), for the partial scores' share done."""
+
+    def keep_from(self, old: Context) -> None:
+        """Take over `old`'s logs and nowcasts that still hold here.
+
+        So a rebuild reads only the log lines and forecast files that
+        are new or changed. A run's log is its folder's; a dataset's
+        nowcasts are kept with the same references and exclusions, and
+        rebuilt from their kept files when the runs differ.
+        """
+        folders = {str(r.folder) for r in self.runs if r.folder is not None}
+        self.logs.update({k: v for k, v in old.logs.items() if k in folders})
+        if list(self.references) != list(old.references) or set(
+            self.excluded
+        ) != set(old.excluded):
+            return
+        same_runs = list(self.runs) == list(old.runs)
+        for key, store in old.stores.items():
+            kept = store if same_runs else {"files": store.get("files", {})}
+            self.stores.setdefault(key, kept)
 
     def _runlog(self, run: Run) -> logs.RunLog:
         key = str(run.folder)
@@ -721,21 +744,35 @@ LOSS_TYPES = {
 """The validation loss types the Loss panel offers."""
 
 
-def loss_section(ctx: Context, live: Run, st: Status) -> str:
-    """Return the loss controls and the client-side loss plots' data."""
-    cks = {r.key: _checkpoints(r) for r in ctx.runs}
-    out = [
-        training.loss_run(
+def loss_runs(ctx: Context) -> dict[str, dict[str, Any]]:
+    """Return each run's loss plot data (`training.loss_run`), by key."""
+    return {
+        r.key: training.loss_run(
             r,
             ctx.log(r),
-            cks[r.key],
+            _checkpoints(r),
             ctx.sims(r),
             None,
             r.colour,
             ctx.shards.get("loss"),
         )
         for r in ctx.runs
-    ]
+    }
+
+
+def loss_section(
+    ctx: Context,
+    live: Run,
+    st: Status,
+    losses: Mapping[str, dict[str, Any]] | None = None,
+) -> str:
+    """Return the loss controls and the client-side loss plots' data.
+
+    `losses` is each run's plot data (`loss_runs`), made here if None.
+    """
+    cks = {r.key: _checkpoints(r) for r in ctx.runs}
+    losses = loss_runs(ctx) if losses is None else losses
+    out = [losses[r.key] for r in ctx.runs]
     # x is simulations trained: checkpoints sit at their own sizes.
     marks = [
         (int(s.get("n_outbreaks") or _size(nm)), nm)
@@ -1077,7 +1114,7 @@ def nowcasts_section(
                 "preload": {
                     loc: nowcasts.location(built, loc) for loc in built["locs"]
                 }
-                if ctx.once
+                if ctx.once and not ctx.data_files
                 else {},
                 "groups": _loc_groups(built["locs"], ds.get("groups") or ()),
             }
@@ -1518,19 +1555,8 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
         if live.folder
         else {}
     )
-    info = {
-        r.key: training.loss_run(
-            r,
-            ctx.log(r),
-            _checkpoints(r),
-            ctx.sims(r),
-            None,
-            r.colour,
-            ctx.shards.get("loss"),
-        )
-        | {"ck": _checkpoints(r)}
-        for r in ctx.runs
-    }
+    losses = loss_runs(ctx)
+    info = {r.key: losses[r.key] | {"ck": _checkpoints(r)} for r in ctx.runs}
     for r in ctx.runs:
         info[r.key]["bfull"] = info[r.key]["full0"]
     score_rows = [
@@ -1563,7 +1589,7 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
             "</details>",
             True,
         ),
-        ("loss", "Loss", loss_section(ctx, live, st), True),
+        ("loss", "Loss", loss_section(ctx, live, st, losses), True),
         ("bias", "Attention bias", bias_section(ctx, live, st), True),
         (
             "lora",

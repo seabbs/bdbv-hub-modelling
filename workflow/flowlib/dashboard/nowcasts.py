@@ -633,6 +633,7 @@ def build(
     origins: set[str] = set()
     targets: set[str] = set()
     found = folders(cache, run_list, unit)
+    read: set[str] = set()
     for folder, name in found:
         ref = is_reference(name)
         if not ref and which.run_of(name) is None:
@@ -653,6 +654,7 @@ def build(
                 days,
                 tuple(sorted((ranges or {}).items())),
             )
+            read.add(str(path))
             if str(path) not in kept or kept[str(path)][0] != key:
                 rows = read_rows(rows_of(), name, which)
                 kept[str(path)] = (
@@ -685,6 +687,10 @@ def build(
                     for span, part in entry.get("ranges", {}).items():
                         for k, v in part.items():
                             _put(by_range, [loc, span, k, *keys[1:]], v)
+
+    # A file gone, or no longer read, is not kept.
+    for gone in set(kept) - read:
+        del kept[gone]
 
     # A dataset's truth context (the German plots' truth before the first
     # nowcast date) adds days no forecast file has; a file's own truth

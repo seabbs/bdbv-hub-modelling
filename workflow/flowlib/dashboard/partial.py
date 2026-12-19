@@ -38,6 +38,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import stamped
+
 SIDECAR = "held-out.json"
 """A checkpoint's joined validation losses (`nowcastfoundation.sidecar`)."""
 
@@ -168,22 +170,25 @@ def ebola_rows(release: Path, truth: Path) -> Iterator[dict[str, str]]:
     return iter(csv.DictReader(io.StringIO(text)))
 
 
-_PICKLES: dict[tuple[str, int], dict[str, Any] | None] = {}
+_PICKLES: dict[str, tuple[Any, dict[str, Any] | None]] = {}
+"""Each shard file's entries, by its path (`stamped`)."""
 
 
 def _shard(path: Path) -> dict[str, Any] | None:
     """Return a shard file's entries, read again only when it changes."""
     try:
-        key = (str(path), path.stat().st_mtime_ns)
+        st = path.stat()
     except OSError:
         return None
-    if key not in _PICKLES:
+
+    def read() -> dict[str, Any] | None:
         try:
             got = pickle.loads(path.read_bytes())
         except (OSError, pickle.UnpicklingError, EOFError, ValueError):
             got = None
-        _PICKLES[key] = got if isinstance(got, dict) else None
-    return _PICKLES[key]
+        return got if isinstance(got, dict) else None
+
+    return stamped.get(_PICKLES, str(path), (st.st_mtime_ns, st.st_size), read)
 
 
 def _shards(folder: Path) -> dict[int, dict[str, Any]]:
@@ -272,18 +277,23 @@ def observations(forecasts: Path) -> Path:
     return Path(f"{_stem(forecasts)}-observations.csv")
 
 
-_SAME: dict[tuple[str, str, int, int], bool] = {}
+_SAME: dict[tuple[str, str], tuple[Any, bool]] = {}
+"""Whether two files hold the same bytes, by their paths (`stamped`)."""
 
 
 def _same(a: Path, b: Path) -> bool:
     """Return whether two files hold the same bytes, kept while unchanged."""
     try:
-        key = (str(a), str(b), a.stat().st_mtime_ns, b.stat().st_mtime_ns)
-        if key not in _SAME:
-            _SAME[key] = a.read_bytes() == b.read_bytes()
+        sa, sb = a.stat(), b.stat()
+        stamp = (sa.st_mtime_ns, sa.st_size, sb.st_mtime_ns, sb.st_size)
+        return stamped.get(
+            _SAME,
+            (str(a), str(b)),
+            stamp,
+            lambda: a.read_bytes() == b.read_bytes(),
+        )
     except OSError:
         return False
-    return _SAME[key]
 
 
 def zero_shot_shard(run_folder: Path, shard: Path) -> Path | None:
@@ -305,7 +315,8 @@ def zero_shot_shard(run_folder: Path, shard: Path) -> Path | None:
 Scorer = Callable[[Path], Any]
 """Scores a runner's forecasts file (`score_shard`)."""
 
-_SCORED: dict[tuple[str, int], Any] = {}
+_SCORED: dict[str, tuple[Any, Any]] = {}
+"""Each runner's forecasts file's scores, by its path (`stamped`)."""
 
 
 def _paper() -> None:
@@ -322,8 +333,9 @@ def score_shard(path: Path) -> Any:
     runner was given the run's scored validation seeds alone), read
     again only when the file changes.
     """
-    key = (str(path), path.stat().st_mtime_ns)
-    if key not in _SCORED:
+    st = path.stat()
+
+    def score() -> Any:
         import pandas as pd
 
         _paper()
@@ -332,8 +344,9 @@ def score_shard(path: Path) -> Any:
 
         locs = pd.read_csv(path, usecols=["location"])["location"]
         seeds = sorted({int(seed_of(x)) for x in locs.unique()})
-        _SCORED[key] = score_file(path, seeds)
-    return _SCORED[key]
+        return score_file(path, seeds)
+
+    return stamped.get(_SCORED, str(path), (st.st_mtime_ns, st.st_size), score)
 
 
 def _table_checkpoints(run_folder: Path) -> set[str]:

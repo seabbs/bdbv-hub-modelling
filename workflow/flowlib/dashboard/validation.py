@@ -18,7 +18,7 @@ from typing import Any
 
 from flowlib import evaluations
 
-from . import logs
+from . import logs, stamped
 from .runs import Run
 
 FILE = evaluations.VALIDATION_FILE
@@ -27,22 +27,25 @@ BASE_FILE = evaluations.VALIDATION_BASE
 BASE_LABEL = "Zero-shot"
 """Base Chronos-3's label in the card."""
 
-_SEEN: dict[tuple[str, int], dict[str, Any]] = {}
+_SEEN: dict[str, tuple[Any, dict[str, Any]]] = {}
+"""Each forecasts file's content, by its path (`stamped`)."""
 
 
 def _load(path: Path) -> dict[str, Any] | None:
     """Return a forecasts file, read again only when it changes."""
     try:
-        key = (str(path), path.stat().st_mtime_ns)
+        st = path.stat()
     except OSError:
         return None
-    if key not in _SEEN:
-        try:
-            with gzip.open(path, "rt") as f:
-                _SEEN[key] = json.load(f)
-        except (OSError, ValueError):
-            return None
-    return _SEEN[key]
+
+    def read() -> dict[str, Any]:
+        with gzip.open(path, "rt") as f:
+            return json.load(f)
+
+    try:
+        return stamped.get(_SEEN, str(path), (st.st_mtime_ns, st.st_size), read)
+    except (OSError, ValueError):
+        return None
 
 
 def files(run: Run) -> list[tuple[str, int, Path]]:
