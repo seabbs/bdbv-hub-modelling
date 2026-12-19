@@ -457,6 +457,10 @@ jobs:
           path: ~/.cmdstan
           key: cmdstan-${{ runner.os }}-v1
       - name: Install CmdStan
+        # Authenticated, so the release lookup is not held to GitHub's
+        # unauthenticated rate limit (cmdstanr reads GITHUB_PAT).
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           Rscript -e 'if (length(Sys.glob("~/.cmdstan/cmdstan-*")) == 0)
           cmdstanr::install_cmdstan(cores = 4)'
