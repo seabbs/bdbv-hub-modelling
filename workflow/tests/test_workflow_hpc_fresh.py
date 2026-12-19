@@ -1,0 +1,215 @@
+"""Starting a run's training afresh (`FRESH`, workflow/scripts/hpc.py)."""
+
+import shlex
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "workflow" / "scripts"))
+
+import hpc
+
+NOW = datetime(2026, 12, 19, 14, 5, 9, tzinfo=UTC)
+
+PROGRESS = (
+    "state/state.json",
+    "state.old/state.json",
+    "consumed.txt",
+    "history.json",
+    "stream-status.json",
+    "memory.csv",
+    "views.csv",
+    "evals/step-0000200/request.json",
+)
+
+
+def _run(root, name):
+    """Lay out a run part way through training, with checkpoint n100."""
+    train = root / "runs" / name / "train"
+    for rel in PROGRESS:
+        (train / rel).parent.mkdir(parents=True, exist_ok=True)
+        (train / rel).write_text(rel)
+    ckpt = train / "n100"
+    (ckpt / "state").mkdir(parents=True)
+    (ckpt / "state" / "state.json").write_text('{"done": 100}')
+    (ckpt / "settings.json").write_text("{}")
+    (train / "batches.json").write_text("{}")
+    return train
+
+
+def _files(folder):
+    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*"))
+
+
+def test_fresh_names_runs_by_comma_or_space():
+    assert hpc.fresh_runs("a,b c") == ["a", "b", "c"]
+    assert hpc.fresh_runs("") == []
+
+
+def test_fresh_moves_a_run_s_progress_aside_and_keeps_its_checkpoints(
+    tmp_path,
+):
+    train = _run(tmp_path, "tiny")
+    other = _run(tmp_path, "mini")
+    before = _files(other)
+    hpc.start_afresh(tmp_path, ["tiny"], NOW)
+    aside = train / "state-old-20261219T140509Z"
+    for rel in PROGRESS:
+        assert not (train / rel).exists()
+        assert (aside / rel).read_text() == rel
+    assert (train / "n100" / "state" / "state.json").exists()
+    assert (train / "n100" / "settings.json").exists()
+    assert (train / "batches.json").exists()
+    # A run not named is untouched.
+    assert _files(other) == before
+
+
+def test_fresh_never_overwrites_an_earlier_move(tmp_path):
+    train = _run(tmp_path, "tiny")
+    hpc.start_afresh(tmp_path, ["tiny"], NOW)
+    (train / "state").mkdir()
+    (train / "state" / "state.json").write_text("again")
+    hpc.start_afresh(tmp_path, ["tiny"], NOW)
+    asides = sorted(p.name for p in train.glob("state-old-*"))
+    assert asides == [
+        "state-old-20261219T140509Z",
+        "state-old-20261219T140509Z-2",
+    ]
+    assert (train / asides[1] / "state" / "state.json").read_text() == "again"
+
+
+def test_fresh_says_which_checkpoints_stay(tmp_path):
+    _run(tmp_path, "tiny")
+    said = hpc.start_afresh(tmp_path, ["tiny"], NOW)
+    assert "n100" in said
+
+
+def test_fresh_of_a_run_without_a_folder_is_an_error(tmp_path):
+    with pytest.raises(SystemExit, match="nope"):
+        hpc.start_afresh(tmp_path, ["nope"], NOW)
+
+
+def test_the_laptop_passes_fresh_to_the_submit_alone(monkeypatch):
+    sent = []
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: {"CLUSTER": "h:p"})
+    monkeypatch.setattr(hpc, "pushed_commit", lambda _ref: ("abc", "url"))
+    monkeypatch.setattr(
+        hpc.subprocess,
+        "run",
+        lambda cmd, **_: sent.append(cmd) or type("R", (), {"returncode": 0}),
+    )
+    assert hpc.main(["train", "--fresh", "tiny,mini"]) == 0
+    command = shlex.split(sent[0][2])[2]
+    assert "FRESH=tiny,mini " in command
+    assert command.endswith("hpc.py login-submit finetune")
+
+
+def test_a_local_run_moves_the_state_once_before_its_task(
+    monkeypatch, tmp_path
+):
+    _run(tmp_path, "tiny-finetuned")
+    sent = []
+    cfg = {"ROOT": str(tmp_path)}
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
+
+    def run(cmd, **_):
+        # The state is aside before the task plans.
+        assert not (tmp_path / "runs/tiny-finetuned/train/state").exists()
+        sent.append(cmd)
+        return type("R", (), {"returncode": 0})
+
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    assert (
+        hpc.main(
+            [
+                "train",
+                "--local",
+                "--run",
+                "tiny-finetuned",
+                "--fresh",
+                "tiny-finetuned",
+            ]
+        )
+        == 0
+    )
+    assert sent == [["task", "workflow:finetune", "RUNS=tiny-finetuned"]]
+
+
+def _login(monkeypatch, tmp_path, jobs=()):
+    """Stub the login node's checks; return the commands and env sent."""
+    sent = []
+    cfg = {"ROOT": str(tmp_path), "COMPUTE": "slurm"}
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    monkeypatch.setattr(hpc.localconfig, "read", lambda: cfg)
+    monkeypatch.setattr(hpc.doctor, "checks", lambda: [])
+    monkeypatch.setattr(hpc.doctor, "report", lambda _c: ("ok", 0))
+    monkeypatch.setattr(hpc.doctor, "grid_file", lambda: "g")
+    monkeypatch.setattr(hpc, "clean_markers", lambda _cfg: None)
+    monkeypatch.setattr(hpc, "jobs_can_submit", lambda _cfg: True)
+    monkeypatch.setattr(hpc, "_workflow_jobs", lambda: list(jobs))
+    state = type("S", (), {"commit": "abc", "env": lambda _self: {}})()
+    monkeypatch.setattr(hpc.codestate, "of", lambda *_: state)
+
+    def run(cmd, **kw):
+        sent.append((cmd, kw.get("env") or {}))
+        return type("R", (), {"returncode": 0})
+
+    monkeypatch.setattr(hpc.subprocess, "run", run)
+    return sent
+
+
+def test_the_submit_moves_the_state_and_the_controller_never_sees_fresh(
+    monkeypatch, tmp_path
+):
+    train = _run(tmp_path, "tiny")
+    sent = _login(monkeypatch, tmp_path)
+    monkeypatch.setenv("FRESH", "tiny")
+    assert hpc.login_submit("finetune") == 0
+    assert not (train / "state").exists()
+    assert len(list(train.glob("state-old-*"))) == 1
+    sbatch, env = sent[-1]
+    assert sbatch[0] == "sbatch"
+    assert "FRESH" not in env
+    assert "FRESH" not in " ".join(sbatch)
+
+
+def test_the_controller_s_passes_never_move_the_state(monkeypatch, tmp_path):
+    train = _run(tmp_path, "tiny")
+    monkeypatch.setenv("FRESH", "tiny")
+    monkeypatch.setattr(hpc, "CHECKOUT", tmp_path)
+    passes = iter([0, 0])
+
+    def run(cmd, **_):
+        out = "" if "-n" in cmd else None
+        return type("R", (), {"returncode": next(passes, 0), "stdout": out})
+
+    hpc.controller("finetune", run)
+    assert (train / "state" / "state.json").exists()
+    assert not list(train.glob("state-old-*"))
+
+
+def test_fresh_refuses_while_the_run_s_trainer_is_queued(monkeypatch, tmp_path):
+    train = _run(tmp_path, "tiny")
+    _login(
+        monkeypatch,
+        tmp_path,
+        [("101", "rule_train_segment_wildcards_run=tiny,n=200")],
+    )
+    monkeypatch.setenv("FRESH", "tiny")
+    assert hpc.login_submit("finetune") == 1
+    assert (train / "state" / "state.json").exists()
+
+
+def test_fresh_leaves_a_run_whose_trainer_is_another_s(monkeypatch, tmp_path):
+    train = _run(tmp_path, "tiny")
+    _login(
+        monkeypatch,
+        tmp_path,
+        [("101", "rule_train_segment_wildcards_run=tiny-big,n=200")],
+    )
+    monkeypatch.setenv("FRESH", "tiny")
+    assert hpc.login_submit("finetune") == 0
+    assert not (train / "state").exists()

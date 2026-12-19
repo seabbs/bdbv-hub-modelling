@@ -6,8 +6,9 @@ per series and token (`Cost`), above the model's weights, for a forecast
 pass (`FORECAST`), a training step with every encoder block recomputed in
 backward (`TRAIN_RECOMPUTED`) and one with nothing recomputed
 (`TRAIN_HELD`), and the group attention's dense mask, which grows with
-the square of a pass's rows (`mask_bytes`), and in a training step a copy
-of it for each of the model's heads (`HEADS`). The costs are at half
+the square of a pass's rows (`mask_bytes`), and in a training step
+`HEAD_COPIES` tensors of its shape for each of the model's heads
+(`HEADS`). The costs are at half
 precision (fp16 or bf16); fp32 doubles the per-token cost (`Cost.at`).
 
 The per-token costs were fitted on an RTX 2070 (8 GB, fp16 autocast) on
@@ -36,6 +37,7 @@ __all__ = [
     "CONTEXT_BYTES",
     "FORECAST",
     "HEADS",
+    "HEAD_COPIES",
     "MARGIN",
     "SCALES",
     "SHARE_ENV",
@@ -92,6 +94,14 @@ next being built (`group_attention`)."""
 HEADS: Final = {"tiny": 8, "mini": 8, "small": 12, "base": 16, "large": 24}
 """Each size's attention heads (its Hugging Face config's `num_heads`)."""
 
+HEAD_COPIES: Final = 3
+"""Tensors of the mask's shape for each head a training step's group
+attention layer holds at once in backward: the mask with its pair
+biases, the attention weights and their gradient. tiny's block of 7,137
+series over 21 tokens on an A40 held two (34.6 GB) and asked 17.15 GB
+for a third; the A40 runs' highest measured peaks are 2.5 to 4 of them
+with the series' own cost."""
+
 
 def mask_bytes(
     rows: int, tokens: int, precision: str = "fp16", heads: int = 0
@@ -100,13 +110,14 @@ def mask_bytes(
 
     Upstream's mask is `(tokens, 1, rows, rows)` over every row of the
     pass, at the model's dtype (4 bytes in fp32, else 2), and a pass holds
-    `MASKS_ALIVE` of them. A training step's layer also holds a copy for
-    each of its `heads` (`HEADS`), as the mask's learned pair biases take
-    gradients: base's 5,658 series over 32 tokens asked 32.8 GB for it on
-    an 80 GB A100.
+    `MASKS_ALIVE` of them. A training step's layer also holds
+    `HEAD_COPIES` tensors of that shape for each of its `heads` (`HEADS`),
+    as the mask's learned pair biases take gradients: base's 5,658 series
+    over 32 tokens asked 32.8 GB for one on an 80 GB A100.
     """
     size = 4 if precision == "fp32" else 2
-    return (MASKS_ALIVE + heads) * tokens * rows * rows * size
+    copies = MASKS_ALIVE + HEAD_COPIES * heads
+    return copies * tokens * rows * rows * size
 
 
 TRAIN_RECOMPUTED: Final = Cost(fixed=260_000_000, per_token=89_500)
@@ -176,7 +187,7 @@ def training_capacity(
     On a card of `total` bytes, with every encoder block recomputed in
     backward: the training block limit's fit (`finetune.block_limit:
     auto`), for `size` (`scaled`), with one layer's group masks and their
-    copy per head (`HEADS`) beside it.
+    `HEAD_COPIES` per head (`HEADS`) beside it.
     """
     cost = scaled(TRAIN_RECOMPUTED, size).at(precision)
     return _with_masks(
@@ -197,7 +208,8 @@ def held_capacity(
     Above it a step recomputes its encoder blocks in backward
     (`finetune.checkpoint_above: auto`), for `size` (`scaled`), each of
     its `layers` holding its group mask for backward, and the layer in
-    backward its copy per head (`heads`, by default `HEADS[size]`).
+    backward its `HEAD_COPIES` per head (`heads`, by default
+    `HEADS[size]`).
     """
     cost = scaled(TRAIN_HELD, size).at(precision)
     spare = room(total, size=size)

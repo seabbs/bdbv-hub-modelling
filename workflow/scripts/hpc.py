@@ -12,9 +12,11 @@ task's LOCAL=1, does the same for a run on this machine instead):
                      uv sync, fetch the data and Chronos-3, run the doctor
     hpc.py train [--run R | --runs "A B"] [--target T] [--ref R]
                      [--variant V] [--share S] [--parallel-runs N]
+                     [--fresh "A,B"]
                      update the checkout (REF: a worktree of its own),
                      then submit (below), with the same options the local
-                     tasks take (flowlib.variants)
+                     tasks take (flowlib.variants); FRESH runs train from
+                     step 0 (`start_afresh`)
     hpc.py status    the controllers by variant, the jobs, and each run's
                      variant, commit, newest checkpoint, trainer step and
                      speed, and its checkpoints scored
@@ -27,9 +29,10 @@ task's LOCAL=1, does the same for a run on this machine instead):
 
 On the cluster's login node:
 
-    hpc.py login-submit [TARGET]  doctor, data fetch, then sbatch the
-                     controller (1 core, 4 GB, 7 days), with the code
-                     checked by git here passed to it (flowlib.codestate)
+    hpc.py login-submit [TARGET]  doctor, data fetch, the FRESH runs'
+                     progress moved aside, then sbatch the controller
+                     (1 core, 4 GB, 7 days), with the code checked by git
+                     here passed to it (flowlib.codestate)
     hpc.py clean [--yes]  remove what can be remade, once results are back
 
 In the controller job:
@@ -57,6 +60,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -232,6 +236,7 @@ def submit(
     variant: str = "",
     runs: str = "",
     parallel_runs: str = "",
+    fresh: str = "",
 ) -> int:
     """Bring the cluster to a commit and submit the run (laptop).
 
@@ -240,6 +245,8 @@ def submit(
     cluster (`HPC_SHARE`), `parallel_runs` the most runs that train at
     once (`PARALLEL_RUNS`), and `variant` and `runs` are the local tasks'
     VARIANT and RUNS (flowlib.variants); empty: the cluster's settings.
+    `fresh` names the runs whose training starts afresh, once, at the
+    submit (`login_submit`).
     """
     host, path = cluster(localconfig.read())
     commit, url = pushed_commit(ref or "HEAD")
@@ -253,6 +260,7 @@ def submit(
         ("PARALLEL_RUNS", parallel_runs),
         ("VARIANT", variant),
         ("RUNS", runs),
+        ("FRESH", fresh),
     )
     env = "".join(f"{k}={shlex.quote(v)} " for k, v in given if v)
     command = (
@@ -303,6 +311,90 @@ def _workflow_jobs() -> list[tuple[str, str]]:
 def old_jobs() -> list[str]:
     """Return the ids of the old sims and trainers a controller waits on."""
     return [job for job, c in _workflow_jobs() if KEEP.match(c)]
+
+
+FRESH_MOVED = (
+    "state",
+    "state.old",
+    "state.tmp",
+    "consumed.txt",
+    "history.json",
+    "stream-status.json",
+    "memory.csv",
+    "views.csv",
+    "evals",
+)
+"""What a run's `train` folder holds of its training's progress: the state
+it resumes from (`state`, and `.old` and `.tmp` of a save cut short), and
+the order, history, status, memory, views and evaluation snapshots a
+resumed trainer carries on. Its checkpoints `n<N>` and its batch cache
+are not progress."""
+
+
+def fresh_runs(given: str) -> list[str]:
+    """Return the runs `FRESH` names, by comma or space."""
+    return [r for r in re.split(r"[,\s]+", given) if r]
+
+
+def start_afresh(
+    root: Path | str, runs: Sequence[str], now: datetime | None = None
+) -> str:
+    """Move each run's training progress aside, so it trains from step 0.
+
+    What `FRESH_MOVED` names in `<root>/runs/<run>/train` goes to
+    `train/state-old-<UTC stamp>` (then `-2`, ...), never deleted. The
+    run's checkpoints stay: a segment after the last of them resumes from
+    the state kept with it. Returns what it did, to print.
+
+    Raises
+    ------
+    SystemExit
+        If a run has no folder under `<root>/runs`.
+    """
+    stamp = (now or datetime.now(UTC)).strftime("%Y%m%dT%H%M%SZ")
+    lines = []
+    for run in runs:
+        train = Path(root).expanduser() / "runs" / run / "train"
+        if not train.is_dir():
+            raise SystemExit(f"FRESH: no run {run} at {train}")
+        aside = train / f"state-old-{stamp}"
+        i = 1
+        while aside.exists():
+            i += 1
+            aside = train / f"state-old-{stamp}-{i}"
+        moved = [n for n in FRESH_MOVED if (train / n).exists()]
+        if moved:
+            aside.mkdir()
+            for name in moved:
+                (train / name).rename(aside / name)
+            lines.append(f"{run}: moved {', '.join(moved)} to {aside}")
+        else:
+            lines.append(f"{run}: no training progress to move")
+        kept = sorted(
+            (
+                p.name
+                for p in train.glob("n*")
+                if (p / "settings.json").exists()
+            ),
+            key=lambda n: int(n[1:]) if n[1:].isdigit() else 0,
+        )
+        if kept:
+            lines.append(
+                f"{run}: checkpoints {', '.join(kept)} stay; the segment "
+                f"after {kept[-1]} resumes from its state"
+            )
+    return "\n".join(lines)
+
+
+def trainer_jobs(runs: Sequence[str]) -> list[str]:
+    """Return the ids of the queued or running trainers of `runs`."""
+    names = "|".join(re.escape(r) for r in runs)
+    of_run = re.compile(rf"run=({names})(?![A-Za-z0-9_.-])")
+    return [
+        job
+        for job, c in _workflow_jobs()
+        if c.startswith("rule_train_") and of_run.search(c)
+    ]
 
 
 def stale_jobs() -> list[str]:
@@ -443,8 +535,15 @@ def clean_markers(
 
 
 def login_submit(target: str) -> int:
-    """Check, fetch and submit the controller (login node)."""
+    """Check, fetch and submit the controller (login node).
+
+    The runs `FRESH` names start their training afresh here, once a
+    submit (`start_afresh`), unless a trainer of theirs is queued or
+    running; the controller is not passed `FRESH`, so its passes and
+    retries resume.
+    """
     os.environ.update(OFFLINE)
+    fresh = fresh_runs(os.environ.pop("FRESH", ""))
     cfg = localconfig.read()
     text, code = doctor.report(doctor.checks())
     print(text)
@@ -454,6 +553,16 @@ def login_submit(target: str) -> int:
     if why:
         print(f"not submitted: {why}", file=sys.stderr)
         return 1
+    if fresh:
+        busy = trainer_jobs(fresh)
+        if busy:
+            print(
+                "not submitted: FRESH runs' trainers are queued or running "
+                f"({' '.join(busy)}); stop them first",
+                file=sys.stderr,
+            )
+            return 1
+        print(start_afresh(cfg["ROOT"], fresh))
     subprocess.run(["task", "workflow:fetch"], cwd=CHECKOUT, check=True)
     state = codestate.of(CHECKOUT, doctor.grid_file())
     if state is None:
@@ -706,6 +815,7 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
         "runs",
         "share",
         "parallel-runs",
+        "fresh",
     ):
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
@@ -786,6 +896,8 @@ def _local(what: str, o: argparse.Namespace, extra: list[str]) -> int:
     if what == "results":
         print(f"A run here keeps its results under {root}: nothing to copy.")
         return 0
+    if what == "train" and o.fresh:
+        print(start_afresh(root, fresh_runs(o.fresh)))
     command = local_command(what, o, extra)
     return subprocess.run(command, cwd=CHECKOUT).returncode
 
@@ -816,6 +928,7 @@ def main(argv: list[str] | None = None) -> int:
             o.variant,
             o.runs or o.run,
             o.parallel_runs,
+            o.fresh,
         )
     if what == "runs":
         print(runs_summary(localconfig.read()["ROOT"]))
