@@ -37,7 +37,9 @@ def test_selection_checks_the_run_against_the_chain_s_first():
     text = (
         Path(__file__).parents[2] / "workflow/rules/finetune.smk"
     ).read_text()
-    block = text.split("rule select_checkpoint:", 1)[1].split("\nrule ", 1)[0]
+    block = text.split("checkpoint select_checkpoint:", 1)[1].split(
+        "\nrule ", 1
+    )[0]
     assert "check_chain.py" in block
 
 

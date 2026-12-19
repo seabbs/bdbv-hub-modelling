@@ -1,7 +1,8 @@
 """No workflow target uploads anything: every step writes local output.
 
-The opt-in rules `land` and `publish_hf` (`RULES`) are the exceptions,
-which no target here asks for (workflow/README.md, "Endpoint releases").
+The opt-in rules `land`, `publish_hf` and `auto_release` (`RULES`, the
+last only with AUTO_RELEASE set) are the exceptions, which no target here
+asks for (workflow/README.md, "Endpoint releases").
 
 Uploading is a `task workflow:release-*` command
 (workflow/scripts/release_endpoint.py, `paperpipe.stored release`) or
@@ -24,7 +25,13 @@ UPLOADS = re.compile(
 )
 """A command that writes to GitHub, the Hugging Face Hub or Zenodo."""
 
-RULES = {"land", "publish_hf", "release_batch", "release_held_out"}
+RULES = {
+    "land",
+    "publish_hf",
+    "release_batch",
+    "release_held_out",
+    "auto_release",
+}
 """Rules that upload, or did, by name."""
 
 
