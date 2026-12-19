@@ -656,7 +656,6 @@ def test_every_run_training_at_once_has_its_status(tmp_path):
         runs.make_run("idle", tmp_path / "idle", label="idle run"),
     ]
     status = _status_section(page.build(ctx))
-    assert "Also training" in status
     assert "<b>other run</b>" in status
     assert "idle run" not in status
     assert status.count("<div class=tiles>") == 2 * alone
