@@ -36,6 +36,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -99,12 +100,56 @@ BUILDING = (
 """The page served before the first build has finished."""
 
 
+GZIP_FROM = 1024
+"""Bodies of at least this many bytes go gzipped to a client that takes
+gzip: the page, its parts and a location's nowcasts shrink several times
+over a slow link."""
+
+
+def _digest(content: str) -> str:
+    return hashlib.sha1(content.encode()).hexdigest()[:12]
+
+
+@dataclass(frozen=True)
+class Built:
+    """One finished build: what a request reads, all made when built.
+
+    The page as sent (`html`, and gzipped, `zipped`), its parts with each
+    part's hash (`hashes`) and each dataset's nowcasts (`builts`), so a
+    request only looks them up.
+    """
+
+    html: bytes
+    zipped: bytes | None
+    parts: dict[str, str]
+    hashes: dict[str, str]
+    builts: dict[str, object]
+
+    @classmethod
+    def of(
+        cls, html: str, parts: dict[str, str], builts: dict[str, object]
+    ) -> Built:
+        """Return a build of a page, its parts and nowcasts."""
+        body = html.encode()
+        zipped = (
+            gzip.compress(body, compresslevel=5)
+            if len(body) >= GZIP_FROM
+            else None
+        )
+        hashes = {k: _digest(v) for k, v in parts.items()}
+        return cls(body, zipped, parts, hashes, builts)
+
+
+EMPTY = Built(b"", None, {}, {}, {})
+"""No build yet."""
+
+
 class Pages:
     """The last page built, its parts and nowcasts, rebuilt in the background.
 
-    Requests read the last finished build and never wait on one: a build
-    (the nowcasts' rebuild can take minutes) holds `LOCK`, a request does
-    not.
+    Requests read the last finished build (`built`, swapped in whole) and
+    never wait on one: a build (the nowcasts' rebuild can take minutes)
+    holds `LOCK`, a request does not.
     """
 
     def __init__(
@@ -115,9 +160,22 @@ class Pages:
         self.ctx = ctx
         # Built afresh on each refresh when set, so a new run shows.
         self.context_of = context_of
-        self.html: bytes | None = None
-        self.parts: dict[str, str] = {}
-        self.builts: dict[str, object] = {}
+        self.built = EMPTY
+
+    @property
+    def html(self) -> bytes | None:
+        """Return the last page built, None before the first."""
+        return self.built.html or None
+
+    @property
+    def parts(self) -> dict[str, str]:
+        """Return the last build's parts."""
+        return self.built.parts
+
+    @property
+    def builts(self) -> dict[str, object]:
+        """Return the last build's nowcasts by dataset."""
+        return self.built.builts
 
     def refresh(self) -> None:
         """Build the page once and swap it in."""
@@ -132,7 +190,8 @@ class Pages:
             builts = {
                 d["key"]: self.ctx.nowcasts(d["key"]) for d in self.ctx.datasets
             }
-        self.html, self.parts, self.builts = html.encode(), parts, builts
+            built = Built.of(html, parts, builts)
+        self.built = built
 
     def rebuild(self) -> None:
         """Refresh, logging a failed build: the last good page stays."""
@@ -153,21 +212,22 @@ class Pages:
         threading.Thread(target=loop, daemon=True).start()
 
 
-GZIP_FROM = 1024
-"""Bodies of at least this many bytes go gzipped to a client that takes
-gzip: the page, its parts and a location's nowcasts shrink several times
-over a slow link."""
-
-
 class _Sending(BaseHTTPRequestHandler):
     """A handler that sends whole bodies and logs nothing."""
 
-    def _send(self, code: int, body: bytes, kind: str) -> None:
+    def _send(
+        self,
+        code: int,
+        body: bytes,
+        kind: str,
+        gzipped: bytes | None = None,
+    ) -> None:
+        # `gzipped` is `body` gzipped already, sent as it is.
         headers = getattr(self, "headers", None) or {}
         takes = headers.get("Accept-Encoding", "")
         zipped = len(body) >= GZIP_FROM and "gzip" in takes
         if zipped:
-            body = gzip.compress(body, compresslevel=5)
+            body = gzipped or gzip.compress(body, compresslevel=5)
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Vary", "Accept-Encoding")
@@ -182,6 +242,7 @@ class _Sending(BaseHTTPRequestHandler):
 
 
 JSON = "application/json"
+HTML = "text/html; charset=utf-8"
 NOT_FOUND = (404, b"{}", JSON)
 
 
@@ -311,8 +372,11 @@ def handler(
                     )
                     self._data(path.removeprefix("/data/"), query)
                 elif path in ("/", "/index.html"):
-                    body = pages.html or BUILDING
-                    self._send(200, body, "text/html; charset=utf-8")
+                    built = pages.built
+                    if built.html:
+                        self._send(200, built.html, HTML, built.zipped)
+                    else:
+                        self._send(200, BUILDING, HTML)
                 else:
                     self._send(404, b"not found", "text/plain")
             except CLIENT_GONE:
@@ -334,10 +398,10 @@ def handler(
             known = dict(
                 item.split(":", 1) for item in have.split(",") if ":" in item
             )
-            parts = pages.parts
+            built = pages.built
             out = {}
-            for key, content in parts.items():
-                digest = hashlib.sha1(content.encode()).hexdigest()[:12]
+            for key, content in built.parts.items():
+                digest = built.hashes[key]
                 out[key] = (
                     {"hash": digest}
                     if known.get(key) == digest

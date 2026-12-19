@@ -163,6 +163,12 @@ def test_memory_stays_bounded_over_repeated_rebuilds(tmp_path):
     assert grown < 256 * 1024
 
 
+def test_a_build_is_gzipped_and_hashed_once_not_per_request():
+    built = dashboard.Built.of("x" * 5000, {"a": "<p>a</p>"}, {})
+    assert gzip.decompress(built.zipped) == built.html
+    assert built.hashes == {"a": dashboard._digest("<p>a</p>")}
+
+
 def _get(url, timeout):
     with urllib.request.urlopen(url, timeout=timeout) as r:
         return r.read().decode()
