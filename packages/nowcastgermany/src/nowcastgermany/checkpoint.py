@@ -189,19 +189,16 @@ def label_models(
 ) -> tuple[str, ...]:
     """Return the models a label runs, of those the German config lists.
 
-    The reference runs the baseline and the zero-shot Chronos-3 models
-    (ragged and complete); a reference at another size
-    (`reference_size`) only the zero-shot ones, which the size changes,
-    its baseline rows base's (`unit_cached`); a checkpoint runs the ones
-    fine-tuned on
+    A reference, at any size (`reference_size`), runs the baseline and
+    the zero-shot Chronos-3 models (ragged and complete), so its files
+    hold every model its runs are compared with; a checkpoint runs the
+    ones fine-tuned on
     simulations (`labels.FINETUNED`), `foundation` in the `layout` it was
     trained on (`segment_layout`).
     """
     models = german_models(config)
     if is_reference(label):
         zero = [m for m in models if m.startswith(ZERO_SHOT)]
-        if reference_size(label) is not None:
-            return tuple(zero)
         return (BASELINE, *zero)
     return tuple(
         (
@@ -1055,11 +1052,14 @@ def unit_cached(
 ) -> pd.DataFrame | None:
     """Return a label's cached rows of view `target` (`_cached`).
 
-    A reference at another size (`reference_size`) runs no baseline: its
-    baseline rows are those of base's `REFERENCE` unit beside it.
+    A reference at another size (`reference_size`) whose rows hold no
+    baseline, as one forecast before it ran the baseline, takes those of
+    base's `REFERENCE` unit beside it.
     """
     rows = _cached(Path(folder), target)
     if reference_size(label) is None:
+        return rows
+    if rows is not None and (rows["model"] == BASELINE).any():
         return rows
     base = _cached(Path(folder).parent / REFERENCE, target)
     if base is None:
