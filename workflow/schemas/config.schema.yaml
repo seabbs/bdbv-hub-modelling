@@ -59,7 +59,7 @@ $defs:
       precision: {enum: [fp32, fp16, bf16, auto]}
       block_limit:
         oneOf: [{$ref: "#/$defs/positive"}, {const: auto}]
-      block_limit_cap: {$ref: "#/$defs/positive"}
+      block_limit_no_gpu: {$ref: "#/$defs/positive"}
       active_view_share: {type: number, minimum: 0, maximum: 1}
       active_view_share_fit: {type: number, minimum: 0, maximum: 1}
       age_grouped_share: {type: number, minimum: 0, maximum: 1}
@@ -190,7 +190,7 @@ properties:
           - checkpoint_above
           - precision
           - block_limit
-          - block_limit_cap
+          - block_limit_no_gpu
           - active_view_share
           - active_view_share_fit
           - age_grouped_share

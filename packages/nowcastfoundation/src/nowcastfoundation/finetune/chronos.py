@@ -649,7 +649,6 @@ LIMIT_STEP: Final = 50
 
 def auto_block_limit(
     total: int,
-    cap: int,
     tokens: int | None = None,
     size: str = "base",
 ) -> int:
@@ -657,80 +656,47 @@ def auto_block_limit(
 
     The most series a training step of `size` with every encoder block
     recomputed fits (`memory.training_capacity`, at `tokens` tokens, by
-    default `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP`, at
-    least `LIMIT_STEP` and at most `cap`.
+    default `memory.TRAIN_TOKENS`), rounded down to `LIMIT_STEP` and at
+    least `LIMIT_STEP`. Memory alone sets it, never speed, so a system
+    trains whole wherever it fits at all.
     """
     from nowcastfoundation import memory
 
     tokens = memory.TRAIN_TOKENS if tokens is None else tokens
     fits = memory.training_capacity(total, tokens, size=size)
     fits = fits // LIMIT_STEP * LIMIT_STEP
-    return int(min(cap, max(LIMIT_STEP, fits)))
+    return int(max(LIMIT_STEP, fits))
 
 
 def resolve_block_limit(
     value: int | str | None,
     device: str,
-    cap: int | None = None,
+    no_gpu: int | None = None,
     size: str = "base",
 ) -> int | None:
     """Return the block limit `value` gives on `device`.
 
     A number is kept and None is no limit. `auto` is `auto_block_limit`
     of the GPU's memory (`gpu_memory`) for `size`, so the real-data
-    blocks cut beside the trainer get its limit. Without a GPU it is
-    `cap`. `cap` defaults to the workflow's `finetune.block_limit_cap`.
+    blocks cut beside the trainer get its limit. Without a GPU to measure
+    it is `no_gpu`, by default the workflow's
+    `finetune.block_limit_no_gpu`.
     """
     if value is None:
         return None
     if value != "auto":
         return int(value)
-    cap = int(workflow_finetune("block_limit_cap")) if cap is None else cap
     total = gpu_memory(device)
     if total is None:
-        return cap
-    return auto_block_limit(total, cap, size=size)
+        if no_gpu is None:
+            return int(workflow_finetune("block_limit_no_gpu"))
+        return no_gpu
+    return auto_block_limit(total, size=size)
 
 
 REFERENCE_BATCH: Final = 256
 """The batch the base learning rates are set for (`scaled_rate`), and
-`auto`'s on a card with no measured batch (`MEASURED_BATCHES`)."""
-
-MEASURED_BATCHES: Final = {"A40": 256, "A100 80 GB": 1024}
-"""Each card's best training batch, `auto`'s (`card_batch`), from the
-trainer benches (workflow/scripts/bench_trainer.sh, batchN). On an A40,
-base at block limit 2,000 with no age-grouped systems, 150 steps on
-round 68's bench data (Slurm jobs 8211567 and 8211568, 19 December
-2026), trained 331 series a second at 256, 460 at 512 and 399 at
-1,024. On an 80 GB A100 (Unicorn's gn03, at commit 1074fc200), base in
-bf16 at block limit 2,000 with no age-grouped systems, 400 steps on
-the first 100 outbreaks of round 69, trained 663 series a second at
-256 (the GPU 60% busy) and 994 at 1,024 (94% busy). A card is named by
-its model and, where given, its memory in GB."""
-
-
-def card_batch(name: str | None, total: int | None) -> int:
-    """Return the measured batch of a card named `name` with `total` bytes.
-
-    The first of `MEASURED_BATCHES` whose model is in the name and whose
-    memory, where given, the card has (90% of it, as cards report a little
-    less), else `REFERENCE_BATCH`.
-    """
-    for card, batch in MEASURED_BATCHES.items():
-        model, *gb = card.split()
-        if name is None or model not in name:
-            continue
-        if gb and (total is None or total < 0.9 * int(gb[0]) * 10**9):
-            continue
-        return batch
-    return REFERENCE_BATCH
-
-
-def resolve_batch_size(value: int | str, device: str) -> int:
-    """Return the batch `value` gives on `device`: a number, or `auto`."""
-    if value != "auto":
-        return int(value)
-    return card_batch(gpu_name(device), gpu_memory(device))
+`auto`'s without CUDA (`batchtune`)."""
 
 
 def batch_size_arg(text: str) -> int | str:

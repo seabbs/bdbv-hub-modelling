@@ -986,17 +986,16 @@ def memory_figures(total: int) -> dict[str, int]:
     """Return what the training's `auto` resolves to on a card of `total`.
 
     The series a step fits with every block recomputed (`fits`), the
-    block limit `auto` takes (`limit`, at most `block_limit_cap`) and
+    block limit `auto` takes (`limit`, what memory fits) and
     the series above which a step recomputes its blocks (`held`). Needs
     `nowcastfoundation`, so it runs in the uv environment.
     """
     from nowcastfoundation import memory
     from nowcastfoundation.finetune import chronos as ft
 
-    cap = int(ft.workflow_finetune("block_limit_cap"))
     return {
         "fits": memory.training_capacity(total),
-        "limit": ft.auto_block_limit(total, cap),
+        "limit": ft.auto_block_limit(total),
         "held": memory.held_capacity(total),
     }
 
@@ -1066,7 +1065,7 @@ def gpu_report(
         "GPU",
         OK,
         f"{card}; block_limit auto: {figures['limit']:,} series (about "
-        f"{figures['fits']:,} series fit, up to block_limit_cap); "
+        f"{figures['fits']:,} series fit); "
         f"checkpoint_above auto: {figures['held']:,} series "
         "(nowcastfoundation.memory)",
         BLOCK_LIMIT_FIX,
@@ -1102,13 +1101,13 @@ def local_gpu(
             "GPU",
             OK,
             "no NVIDIA GPU; the trainer runs on this Apple GPU (mps): "
-            "precision auto: fp32; block_limit auto: block_limit_cap",
+            "precision auto: fp32; block_limit auto: block_limit_no_gpu",
         )
     return Check(
         "GPU",
         OK,
         "no GPU found; the trainer runs on the cpu: precision auto: fp32; "
-        "block_limit auto: block_limit_cap",
+        "block_limit auto: block_limit_no_gpu",
         "train where there is a GPU, or set DEVICE in config/local.env",
     )
 

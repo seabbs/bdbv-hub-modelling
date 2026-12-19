@@ -123,16 +123,18 @@ finetune:
   # Most series in a training or validation block. auto is the most the
   # training GPU fits with every block recomputed, from its memory less
   # a margin, with a layer's group mask copied for each of the model's
-  # heads (nowcastfoundation.memory.HEADS), at up to block_limit_cap
-  # (finetune.chronos.
-  # resolve_block_limit); a number fixes it (BLOCK_LIMIT in
-  # config/local.env overrides it on one machine). A whole system over it
-  # is cut into views that each fit (finetune.chronos.system_views). The
-  # resolved limit and precision are recorded in each checkpoint's
-  # settings and hash, forecasts with a checkpoint use its limit, and
-  # every run of the chain must share them (flowlib.chain).
+  # heads (nowcastfoundation.memory.HEADS): memory alone sets it, never
+  # speed, so a system trains whole wherever it fits at all
+  # (finetune.chronos.resolve_block_limit). A number fixes it
+  # (BLOCK_LIMIT in config/local.env overrides it on one machine). A
+  # whole system over it is cut into views that each fit
+  # (finetune.chronos.system_views). The resolved limit and precision
+  # are recorded in each checkpoint's settings and hash, forecasts with
+  # a checkpoint use its limit, and every run of one size in the chain
+  # must share them (flowlib.chain).
   block_limit: auto
-  block_limit_cap: 6000
+  # The limit auto takes where no GPU measures (the CPU, an Apple GPU).
+  block_limit_no_gpu: 6000
   # Share of whole systems over the block limit cut as forecasts cut a
   # system with active zones: one joint block of the country, every
   # region or place and the leaves with the most cases in the 28 days to

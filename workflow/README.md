@@ -128,7 +128,7 @@ With no file, everything runs on this machine with the defaults.
 | `SIMS_FROM` | Where batches come from: `local`, `remote` or `release` | `finetune.sims_from` |
 | `PUBLISH` | Any value stages each checkpoint as it is saved | empty |
 | `DEVICE` | Training device: `auto` (CUDA, then MPS, then CPU), `cuda`, `mps` or `cpu` | `auto` |
-| `BLOCK_LIMIT` | Most series in a training block: a number, or `auto`, what the training GPU fits up to `finetune.block_limit_cap`. Recorded in each checkpoint's settings, which its forecasts use | `finetune.block_limit` (`auto`) |
+| `BLOCK_LIMIT` | Most series in a training block: a number, or `auto`, what the training GPU's memory fits (`finetune.block_limit_no_gpu` where no GPU measures). Recorded in each checkpoint's settings, which its forecasts use | `finetune.block_limit` (`auto`) |
 | `MODEL_SIZE` | The Chronos-3 size every run here fine-tunes: `tiny`, `mini`, `small`, `base` or `large`; an 8 GB card runs `mini`. Recorded in each checkpoint's settings | `finetune.size` (`base`) |
 | `PRECISION` | Forecasting precision. `auto` is fp16 on CUDA before Ampere, bf16 on later CUDA and Apple GPUs, fp32 on CPU | `auto` |
 | `HEADROOM_CORES`, `HEADROOM_GB` | Cores and memory kept free for people | `0` |
