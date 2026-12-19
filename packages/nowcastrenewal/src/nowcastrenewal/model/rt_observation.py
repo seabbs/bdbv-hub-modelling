@@ -45,7 +45,10 @@ def group_rt(
     members = np.asarray(members, dtype=float).T
     num = np.asarray(infections, dtype=float) @ members
     den = np.asarray(pressure, dtype=float) @ members
-    return np.divide(num, den, out=np.full_like(num, np.nan), where=den > 0)
+    out: np.ndarray = np.divide(
+        num, den, out=np.full_like(num, np.nan), where=den > 0
+    )
+    return out
 
 
 class RtPseudoObservation(RandomVariable):
