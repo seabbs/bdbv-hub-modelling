@@ -54,6 +54,7 @@ NOT_HASHED = (
     "real_validation_loss_forecast",
     "code_paths",
     "code_variant",
+    "trainer_code",
 )
 """Settings written after the hash is taken."""
 

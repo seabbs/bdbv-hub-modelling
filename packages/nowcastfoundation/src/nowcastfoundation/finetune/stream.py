@@ -195,6 +195,16 @@ def code_value(bias: bool, grid_file: Path | str) -> Any:
     return stages.stage_value("trainer", ft.ROOT, code_variant(bias, grid_file))
 
 
+def shared_code(grid_file: Path | str) -> Any:
+    """Return the trainer's code key as a run without biases takes it.
+
+    Every run of a chain records it (`trainer_code`, outside the hash), so
+    runs with and without biases compare on the code they share
+    (`workflow/flowlib/chain.py`).
+    """
+    return code_value(False, grid_file)
+
+
 PAIR_TEXT = {
     "delays": "a place's count and lag series, either way round",
     "up": "child to parent",
@@ -3870,6 +3880,8 @@ def _main(root: Path | None = None) -> None:
             settings["code_variant"] = code_variant(
                 args.series_bias, args.grid_file
             )
+            # The code every run of a chain shares, also outside the hash.
+            settings["trainer_code"] = shared_code(args.grid_file)
             settings["device"] = device
             entry = {"step": step, "n_outbreaks": done}
             if offload:
