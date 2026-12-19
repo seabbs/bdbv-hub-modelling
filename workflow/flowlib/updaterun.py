@@ -15,6 +15,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 TRAINING_RULES = frozenset({"train_segment", "train_real"})
 """The rules that train on the GPU and write checkpoints."""
@@ -302,18 +303,37 @@ def function_source(text: str, name: str) -> str | None:
 
 
 def code_changes(
-    code: Mapping[str, str],
+    code: Mapping[str, str] | str,
     paths: Mapping[str, str],
     changed: set[str],
-    texts: Callable[[str], tuple[str, str]],
+    texts: Callable[[str], tuple[str, str]] | None,
+    trainer: Callable[[str], tuple[Any, Mapping[str, str]]] | None = None,
 ) -> list[str]:
     """Return the trainer's hashed code that differs at the candidate.
 
-    `code` is a checkpoint's `code_sha256` and `paths` its `code_paths`
-    (where each name was). A file name differs if its path is in
-    `changed`; a `<module>.<function>` name if the function's source
-    differs between the two texts `texts(path)` gives of its module.
+    `code` is a checkpoint's `code_sha256`. Where it is the trainer's
+    code key, one string, it differs if the candidate's key does:
+    `trainer(side)` gives the key and parts (`nowcastutils.stages`
+    stage "trainer", `stage_value` and `stage_parts`) of the "head" and
+    the "candidate". The parts that differ between them are named, else
+    "trainer", as the head's code already differs from the checkpoint's.
+
+    Else it is a dict of digests, and `paths` its `code_paths` (where
+    each name was). A file name differs if its path is in `changed`; a
+    `<module>.<function>` name if the function's source differs between
+    the two texts `texts(path)` gives of its module.
     """
+    if isinstance(code, str):
+        if trainer is None:
+            return []
+        key, new = trainer("candidate")
+        if key == code:
+            return []
+        _, before = trainer("head")
+        names = sorted(
+            n for n in {*before, *new} if before.get(n) != new.get(n)
+        )
+        return names or ["trainer"]
     out = []
     for name in code:
         if name in paths:
@@ -322,9 +342,9 @@ def code_changes(
             continue
         module, _, func = name.partition(".")
         path = paths.get(module)
-        if not func or path is None or path not in changed:
+        if not func or path is None or path not in changed or not texts:
             continue
-        old, new = texts(path)
-        if function_source(old, func) != function_source(new, func):
+        was, now = texts(path)
+        if function_source(was, func) != function_source(now, func):
             out.append(name)
     return sorted(out)

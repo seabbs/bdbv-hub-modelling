@@ -169,6 +169,23 @@ def test_trainer_code_changes_name_changed_files_and_functions():
     assert got == ["foundation.layout_block", "packages/a/stream.py"]
 
 
+def test_a_trainer_key_checkpoint_reports_the_changed_trainer():
+    # A checkpoint keyed by the trainer's code key, one string.
+    sides = {
+        "head": ("k1", {"stream.train": "a", "file:grid.yaml": "f"}),
+        "candidate": ("k2", {"stream.train": "b", "file:grid.yaml": "f"}),
+    }
+    got = updaterun.code_changes("k1", {}, set(), None, sides.__getitem__)
+    assert got == ["stream.train"]
+    # The same key at the candidate: nothing changes.
+    same = {"head": ("k1", {}), "candidate": ("k1", {})}
+    assert updaterun.code_changes("k1", {}, set(), None, same.__getitem__) == []
+    # A key the head already differs from still says the trainer changes.
+    moved = {"head": ("k2", {"x": "a"}), "candidate": ("k3", {"x": "a"})}
+    got = updaterun.code_changes("k1", {}, set(), None, moved.__getitem__)
+    assert got == ["trainer"]
+
+
 def test_resume_kind_says_what_resume_state_would_do(tmp_path):
     run = tmp_path / "state"
     prev = tmp_path / "n3200" / "state"

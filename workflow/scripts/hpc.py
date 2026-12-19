@@ -25,7 +25,21 @@ task's LOCAL=1, does the same for a run on this machine instead):
                      run's newest trainer log
     hpc.py stop [--variant V]  stop the controller (of one variant); work
                      jobs already running finish
-    hpc.py results   copy back what a run keeps (not simulations or caches)
+    hpc.py results [--run R]  copy what the HPC run keeps (not simulations
+                     or caches; of run R alone if given) into this
+                     machine's ROOT, as the HPC lays it out, with the
+                     staged copies of its checkpoints, so the paper,
+                     dashboard and releases read it as a run here. It
+                     never overwrites a newer file here, deletes nothing,
+                     and stops on a run whose checkpoints here have other
+                     settings than the HPC's
+    hpc.py release --run R [--ck DIR] [--force] [--dry-run]
+                     bring run R home (`results --run R`; DIR too, where
+                     it is under the HPC's ROOT), then release its
+                     reported checkpoint, or the staged copy DIR to its
+                     -dev release, with this machine's gh, as the HPC's
+                     login node has none. Without CLUSTER, or with
+                     --local, the release alone
 
 On the cluster's login node:
 
@@ -51,6 +65,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -58,6 +73,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -87,6 +103,10 @@ REMADE = (
 """What `results` leaves on the cluster and `clean` removes, under ROOT:
 simulations, trainer state, cut blocks, compile caches and simulation
 summaries, all remade from the code and seeds."""
+
+ENDPOINTS = "output/endpoints"
+"""Where a checkout stages endpoints (the workflow config's `local_root`),
+the checkpoints the paper loads among them."""
 
 CONFIG = CHECKOUT / "workflow" / "config.yaml"
 """The workflow config, whose `runs` name the runs a task starts."""
@@ -616,15 +636,212 @@ def rsync_snapshot(host: str, root: str, local: Path) -> list[str]:
     ]
 
 
-def rsync_results(host: str, root: str, local: Path) -> list[str]:
-    """Return the rsync copying back what a run keeps (not `REMADE`)."""
+def rsync_results(
+    host: str, root: str, local: Path, run: str = ""
+) -> list[str]:
+    """Return the rsync copying what a run keeps (not `REMADE`) here.
+
+    The HPC's ROOT into this machine's, run `run`'s folder alone if
+    given. Never over a newer file here (`--update`), and deleting
+    nothing.
+    """
+    only = (
+        [
+            "--include=/runs/",
+            f"--include=/runs/{run}/",
+            f"--include=/runs/{run}/**",
+            "--exclude=*",
+        ]
+        if run
+        else []
+    )
     return [
         "rsync",
         "-az",
+        "--update",
         *(f"--exclude=/{k}/" for k in REMADE),
+        *only,
         f"{host}:{root}/",
         f"{local}/",
     ]
+
+
+def rsync_staged(
+    host: str, path: str, tags: Sequence[str], local: Path
+) -> list[str]:
+    """Return the rsync copying the staged copies `tags` here.
+
+    From the HPC checkout's `ENDPOINTS` into this one's, never over a
+    newer file.
+    """
+    return [
+        "rsync",
+        "-az",
+        "--update",
+        *(f for t in tags for f in (f"--include=/{t}/", f"--include=/{t}/**")),
+        "--exclude=*",
+        f"{host}:{path}/{ENDPOINTS}/",
+        f"{local}/",
+    ]
+
+
+def rsync_folder(host: str, remote: str, local: Path) -> list[str]:
+    """Return the rsync copying folder `remote` on the HPC to `local`."""
+    return ["rsync", "-az", "--update", f"{host}:{remote}/", f"{local}/"]
+
+
+def run_hashes(root: Path | str, run: str = "") -> dict[str, str]:
+    """Return the settings hash of each checkpoint under `root`'s runs.
+
+    Keyed by the checkpoint's folder under `root`, of run `run` alone if
+    given, trainer state left out. The HPC runs it from its source
+    (`hashes_command`), so it reads with the standard library alone.
+    """
+    import json
+    from pathlib import Path
+
+    base = Path(root)
+    out = {}
+    for p in sorted(base.glob(f"runs/{run or '*'}/train/**/settings.json")):
+        rel = p.parent.relative_to(base)
+        if "state" in rel.parts:
+            continue
+        try:
+            got = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(got, dict) and got.get("hash"):
+            out[str(rel)] = str(got["hash"])
+    return out
+
+
+def hashes_command(root: str, run: str = "") -> str:
+    """Return the shell command printing `run_hashes` of `root` as JSON."""
+    script = "\n".join(
+        [
+            "from __future__ import annotations",
+            textwrap.dedent(inspect.getsource(run_hashes)),
+            "import json, sys",
+            "print(json.dumps(run_hashes(sys.argv[1], sys.argv[2])))",
+        ]
+    )
+    return f"python3 -c {shlex.quote(script)} {shlex.quote(root)} " + (
+        shlex.quote(run)
+    )
+
+
+def clashes(here: Mapping[str, str], there: Mapping[str, str]) -> list[str]:
+    """Return the runs with checkpoints on both machines of other settings.
+
+    A run clashes where a checkpoint on both has another hash on each,
+    or where no hash of its checkpoints here is one of the HPC's.
+    """
+
+    def by_run(hashes: Mapping[str, str]) -> dict[str, dict[str, str]]:
+        out: dict[str, dict[str, str]] = {}
+        for where, key in hashes.items():
+            out.setdefault(Path(where).parts[1], {})[where] = key
+        return out
+
+    mine, theirs = by_run(here), by_run(there)
+    return [
+        run
+        for run in sorted(set(mine) & set(theirs))
+        if any(
+            theirs[run][k] != v
+            for k, v in mine[run].items()
+            if k in theirs[run]
+        )
+        or not set(mine[run].values()) & set(theirs[run].values())
+    ]
+
+
+def staged_tags(root: Path, run: str = "") -> list[str]:
+    """Return the tags of the staged checkpoints of `root`'s runs."""
+    tags = set()
+    for p in root.glob(f"runs/{run or '*'}/train/**/published.json"):
+        got = _read_json(p)
+        if isinstance(got, dict) and got.get("tag"):
+            tags.add(str(got["tag"]))
+    return sorted(tags)
+
+
+def results(run: str = "") -> int:
+    """Copy what the HPC run keeps into this machine's ROOT.
+
+    Run `run`'s alone if given, then its checkpoints' staged copies
+    (`ENDPOINTS`), which the paper loads. Nothing is copied where a run
+    here has checkpoints of other settings than the HPC's (`clashes`).
+    """
+    cfg = localconfig.read()
+    host, path = cluster(cfg)
+    root = remote_value(host, path, "ROOT")
+    here = Path(cfg["ROOT"]).expanduser()
+    got = subprocess.run(
+        on_cluster(host, path, hashes_command(root, run)),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    lines = (got.stdout or "").strip().splitlines()
+    there = json.loads(lines[-1]) if lines else {}
+    if bad := clashes(run_hashes(here, run), there):
+        print(
+            f"{', '.join(bad)}: the run under {here}/runs has checkpoints "
+            "of other settings than the HPC's; move it aside, then copy "
+            "again",
+            file=sys.stderr,
+        )
+        return 1
+    here.mkdir(parents=True, exist_ok=True)
+    done = subprocess.run(rsync_results(host, root, here, run))
+    if done.returncode or not (tags := staged_tags(here, run)):
+        return done.returncode
+    staged = CHECKOUT / ENDPOINTS
+    staged.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(rsync_staged(host, path, tags, staged)).returncode
+
+
+def release_command(run: str, ck: str = "", **flags: bool) -> list[str]:
+    """Return `release_endpoint.py checkpoint` of run `run` here.
+
+    With `ck`, that staged copy to the run's -dev release; `flags` are
+    `force` and `dry_run`.
+    """
+    return [
+        "uv", "run", "python", "workflow/scripts/release_endpoint.py",
+        "checkpoint", run,
+        *(["--checkpoint", ck] if ck else []),
+        *(f"--{k.replace('_', '-')}" for k, on in flags.items() if on),
+    ]  # fmt: skip
+
+
+def release(o: argparse.Namespace) -> int:
+    """Release run `o.run`'s checkpoint with this machine's gh.
+
+    With CLUSTER set and not `o.local`, the run is brought home first
+    (`results`), and the staged copy `o.ck`, where it is under the HPC's
+    ROOT, to the same place under this machine's; a copy elsewhere is
+    one here. A failed copy releases nothing.
+    """
+    if not o.run:
+        raise SystemExit("give the run: RUN=<run>")
+    cfg = localconfig.read()
+    ck = o.ck
+    if cfg.get("CLUSTER") and not o.local:
+        if done := results(o.run):
+            return done
+        host, path = cluster(cfg)
+        root = remote_value(host, path, "ROOT").rstrip("/")
+        if ck.startswith(f"{root}/"):
+            local = Path(cfg["ROOT"]).expanduser() / ck[len(root) + 1 :]
+            local.mkdir(parents=True, exist_ok=True)
+            copy = subprocess.run(rsync_folder(host, ck.rstrip("/"), local))
+            if copy.returncode:
+                return copy.returncode
+            ck = str(local)
+    command = release_command(o.run, ck, force=o.force, dry_run=o.dry_run)
+    return subprocess.run(command, cwd=CHECKOUT).returncode
 
 
 def dashboard(every: float = 300) -> int:
@@ -820,6 +1037,11 @@ def _options(rest: list[str]) -> tuple[argparse.Namespace, list[str]]:
         p.add_argument(f"--{name}", default="")
     p.add_argument("--lines", type=int, default=LINES)
     p.add_argument("--local", action="store_true")
+    # `release`: a staged copy for the -dev release, and the release's
+    # own options.
+    p.add_argument("--ck", default="")
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
     return p.parse_known_args(rest)
 
 
@@ -909,7 +1131,15 @@ def main(argv: list[str] | None = None) -> int:
     target = rest[0] if rest else "finetune"
     if what == "setup":
         return setup()
-    laptop = ("train", "status", "dashboard", "logs", "stop", "results")
+    laptop = (
+        "train",
+        "status",
+        "dashboard",
+        "logs",
+        "stop",
+        "results",
+        "release",
+    )
     o, extra = _options(rest) if what in laptop else (None, [])
     if what == "train" and (bad := unknown_runs(o.runs or o.run or "")):
         print(
@@ -918,6 +1148,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
+    if what == "release":
+        return release(o)
     if o is not None and o.local:
         return _local(what, o, extra)
     if what == "train":
@@ -949,11 +1181,7 @@ def main(argv: list[str] | None = None) -> int:
     if what == "stop":
         return _remote(None, stop_command(o.variant))
     if what == "results":
-        host, path = cluster(localconfig.read())
-        root = remote_value(host, path, "ROOT")
-        local = CHECKOUT / "output" / "cluster-results"
-        local.mkdir(parents=True, exist_ok=True)
-        return subprocess.run(rsync_results(host, root, local)).returncode
+        return results(o.run)
     if what == "clean":
         return clean("--yes" in rest)
     print(__doc__, file=sys.stderr)

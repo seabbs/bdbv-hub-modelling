@@ -18,6 +18,7 @@ import time
 import tomllib
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "workflow"))
@@ -122,9 +123,54 @@ def kind_at(where: Path) -> updaterun.Kind:
     return kind
 
 
-def code_refusals(root: str, head: str, cand: str) -> list[str]:
-    """Return the saved checkpoints whose hashed code the candidate changes."""
+TRAINER = (
+    "import json, sys\n"
+    "from nowcastutils import stages\n"
+    "v = sys.argv[1]\n"
+    "print(json.dumps([stages.stage_value('trainer', '.', v), "
+    "stages.stage_parts('trainer', '.', v)]))"
+)
+"""Print the trainer's code key and parts in a checkout, for a variant."""
+
+
+def trainer_code(checkout: Path, variant: str) -> tuple[Any, dict[str, str]]:
+    """Return the trainer's code key and parts in `checkout`.
+
+    Run in the checkout's own environment, as this script's python has
+    no packages.
+    """
+    got = subprocess.run(
+        ["uv", "run", "python", "-c", TRAINER, variant],
+        cwd=checkout,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    key, parts = json.loads(got.stdout.strip().splitlines()[-1])
+    return key, parts
+
+
+def code_refusals(
+    root: str, head: str, cand: str, where: Path | None = None
+) -> list[str]:
+    """Return the saved checkpoints whose hashed code the candidate changes.
+
+    A checkpoint keyed by the trainer's code key is checked against the
+    key in the candidate's worktree `where`.
+    """
     changed = set(git("diff", "--name-only", head, cand).split())
+    found: dict[tuple[str, str], tuple[Any, dict[str, str]]] = {}
+
+    def trainer_at(variant: str) -> Any:
+        def side(name: str) -> tuple[Any, dict[str, str]]:
+            checkout = ROOT if name == "head" else where
+            if checkout is None:
+                return None, {}
+            if (name, variant) not in found:
+                found[name, variant] = trainer_code(checkout, variant)
+            return found[name, variant]
+
+        return side
 
     def texts(path: str) -> tuple[str, str]:
         return (
@@ -148,6 +194,7 @@ def code_refusals(root: str, head: str, cand: str) -> list[str]:
             settings.get("code_paths", {}),
             changed,
             texts,
+            trainer_at(str(settings.get("code_variant", ""))),
         )
         if names:
             out.append(
@@ -202,7 +249,7 @@ def check(cfg: dict[str, str], notes: str) -> tuple[Path, str] | None:
     if rc_new:
         why.append(f"the candidate's dry run failed (exit {rc_new})")
     why += updaterun.refusals(planned, kind_at(where))
-    why += code_refusals(cfg["ROOT"], head, cand)
+    why += code_refusals(cfg["ROOT"], head, cand, where)
     for change in package_changes(head, cand):
         print(f"note: trainer package changes: {change}")
     counts = updaterun.counts(planned)

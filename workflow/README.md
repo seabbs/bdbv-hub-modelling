@@ -72,7 +72,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:submit` | On a cluster's login node, submit the run's controller as a Slurm job. |
 | `task workflow:<run>` | Start a run of `runs` by its name, such as `task workflow:tiny-finetuned`, on the HPC (`CLUSTER`) from a laptop: the checkout to this pushed commit, the doctor, the controller on two GPUs. `LOCAL=1` trains here. Any other name is an error. |
 | `task workflow:train` | Start every run of `train_runs` the same way, one after another in its order. |
-| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and copy back the HPC run; `LOCAL=1` for a run here. |
+| `task workflow:status`, `task workflow:logs`, `task workflow:stop`, `task workflow:results` | Watch, read the logs of, stop and bring home the HPC run; `LOCAL=1` for a run here. |
 | `task workflow:hpc-setup` | Set up the cluster's checkout from a laptop. |
 | `task workflow:hpc-clean` | On a cluster, remove what can be remade. |
 | `task workflow:score-here HOST=<name>`, `task workflow:score-here-status`, `task workflow:score-here-stop` | Score a host's scoring shards on this machine and hand them back (`SCORE_HOSTS`). |
@@ -301,6 +301,7 @@ It is off by default, so a run uploads nothing.
 The rule takes the same path as `task workflow:release-checkpoint` (`release_endpoint.py auto`).
 It uploads only when the release does not already hold the checkpoint's settings hash, and records what it did in `<run>/train/auto-release.json`.
 It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
+On a cluster whose login node has no `gh`, leave it off: `task workflow:release-checkpoint RUN=<run>` on the laptop brings the run home and releases it with the laptop's `gh`.
 
 ### Zenodo records
 
@@ -815,6 +816,12 @@ On CI, the Site workflow (`.github/workflows/pages.yml`) rebuilds the site and p
 
 With `COMPUTE=slurm`, every job runs as a Slurm job through `snakemake-executor-plugin-slurm` (in the `paper` group), driven from a laptop.
 The set-up, each run's commands, the settings and troubleshooting are on the docs site: [Run on a Slurm cluster](https://samabbott.co.uk/bdbv-hub-modelling/foundation/slurm/) (`docs/foundation/slurm.md`).
+
+After an HPC run, `task workflow:results` brings it home; the paper and releases then build from it.
+It copies what the run keeps into the laptop's own ROOT, as the HPC lays it out (simulations, trainer state, blocks and caches stay behind), with the staged copies of its checkpoints in `output/endpoints/`, so the paper, dashboard and `task workflow:release-checkpoint` read it as a run here.
+It never overwrites a newer file on the laptop and deletes nothing, and it stops, naming the run, where a run on the laptop has checkpoints of other settings than the HPC's.
+`RUN=<run>` brings one run home; `task workflow:release-checkpoint` does so for its run before it releases.
+A saved checkpoint is final (`Training.segment_inputs`), so the laptop's workflow does not retrain it for want of the simulations left behind.
 
 - The profile is `workflow/profiles/slurm/config.yaml` (threads, runtimes, groups); each rule's memory is its measured peak with a margin (`flowlib.memory.CLUSTER_PEAK_MB`), or its last peak on the cluster if larger.
 - Each run trains in one GPU job (`train_run`, `flowlib.trainrun`), and each checkpoint is the output of a wait on the controller (`await_segment`), so its scoring is submitted as it lands.

@@ -189,6 +189,7 @@ def test_results_leave_what_can_be_remade(tmp_path):
     got = hpc.rsync_results("hpc", "/r", tmp_path)
     assert "--exclude=/rounds/*/sims/" in got
     assert "--exclude=/blocks/" in got
+    assert "--update" in got
     assert got[-2:] == ["hpc:/r/", f"{tmp_path}/"]
 
 
@@ -290,7 +291,7 @@ def _laptop(monkeypatch, tmp_path):
 
     def run(cmd, **_):
         sent.append(cmd)
-        return type("R", (), {"returncode": 0})
+        return type("R", (), {"returncode": 0, "stdout": "{}"})
 
     monkeypatch.setattr(hpc.subprocess, "run", run)
     return sent

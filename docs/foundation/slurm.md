@@ -20,7 +20,7 @@ task workflow:status                    # jobs, each run's step and speed, newes
 task workflow:dashboard                 # copy the dashboards every 5 minutes and serve them here
 task workflow:logs RUN=tiny-finetuned   # the newest controller log and the run's newest trainer log
 task workflow:stop                      # stop the controller and cancel its scoring jobs; sims and the trainer finish
-task workflow:results                   # copy checkpoints, scores and reports back to output/cluster-results/
+task workflow:results                   # bring the run home: its checkpoints, scores and reports into the laptop's ROOT
 ```
 
 Each goes to the cluster named by `CLUSTER` in the laptop's `config/local.env`.
@@ -185,7 +185,7 @@ Precision `auto` picks bf16 on an A40.
 - Small jobs go together: 16 simulation batches a job, and a checkpoint's scoring shards in one job.
 - Each job makes its own temporary folder under `SCRATCH` and removes it when it ends, failed or not.
 - The doctor reads your Slurm limits and warns if the run would pass them, and flags any ungrouped rule measured under 5 minutes a job.
-- `task workflow:hpc-clean -- --yes` removes what a run can remake once `task workflow:results` has copied back what it keeps.
+- `task workflow:hpc-clean -- --yes` removes what a run can remake once `task workflow:results` has brought home what it keeps.
 - The login node checks the code with git at each submit and passes the commit to every job, so the nodes need no git; a simulation batch refuses to run if the simulator differs from it.
 - No GitHub token is needed: the hub's data comes over git and raw URLs.
   If you want one, to lift the release listings' rate limit, make it read-only for public repositories, store it with `gh auth login --with-token` on the login node, and never put it in `config/local.env`, a profile or a job's environment.
