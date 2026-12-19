@@ -57,6 +57,7 @@ For example, `task workflow:score -- -n` is a dry run.
 | `task workflow:paper MODE=development` | Run the paper in a mode and render it. |
 | `task workflow:render MODE=development` | Render the paper from a mode's results. |
 | `task workflow:release-checkpoint RUN=<run>` | Upload a run's selected checkpoint. |
+| `task workflow:release-hf RUN=<run>` | Upload a run's selected checkpoint to the Hugging Face Hub. |
 | `task workflow:release-hub-checkpoint ROUND=<date>` | Upload the checkpoint a hub round submits with. |
 | `task workflow:release-paper-inputs` | Upload the staged paper inputs. |
 | `task workflow:release-sims ROUNDS="34 35"` | Upload complete simulation rounds. |
@@ -269,6 +270,7 @@ Everything else is released to GitHub with one task per endpoint, and archived o
 | Task | Uploads to | Uploads |
 |---|---|---|
 | `task workflow:release-checkpoint RUN=<run>` | `checkpoint-<run>` | the run's selected checkpoint, with its settings, training data record, validation losses and `sha256sums.txt` |
+| `task workflow:release-hf RUN=<run>` | `[huggingface] repo`, revision `slots-<hash>` | the run's selected checkpoint as a Hugging Face Hub repository: the Chronos-3 LoRA adapter (its series biases are in its weights), `settings.json`, `sha256sums.txt` and a model card naming the base model (`amazon/chronos-3-<size>`), the recipe, the settings hash, the training data, the licence and the citation. It needs `HF_TOKEN` in the environment, never stored. `DRY_RUN=1` builds `<checkpoint>/huggingface/` only. A published revision is never moved, and a real-data checkpoint is refused |
 | `task workflow:release-hub-checkpoint ROUND=<date> [RUN=<run>] [CK=n<N>]` | `foundation-hub-submission-<date>` | the checkpoint the round's foundation submission loads, by default the main run's newest saved one, with its settings, `manifest.json` and `sha256sums.txt`. A round's existing release is refused unless `REPLACE=1` |
 | `task workflow:release-paper-inputs [SETS="germany finetune"]` | `paper-<set>` | each staged paper set |
 | `task workflow:release-sims ROUNDS="34 35"` | `sims-r<N>` | every batch of each complete round. A round with an unrecorded batch, or from a retired grid, is refused |
@@ -282,6 +284,10 @@ Only the value 1 counts: `FORCE=0` or `DRY_RUN=false` is the same as leaving it 
 The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_endpoint.py` and `paperpipe.stored release`.
 
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
+
+GitHub releases stay the source the fine-tuned models load from (`source = "github"` in `packages/nowcastfoundation/config/finetune.toml`).
+To load from the Hugging Face Hub instead, set `[huggingface] repo`, run `task workflow:release-hf RUN=finetuned`, then pin `revision` and `hash` to the uploaded checkpoint's spec and set `source = "huggingface"`.
+The loader reads each file at the pinned revision and refuses a revision whose settings hash is not the pinned one.
 
 A machine can opt in to releasing each run's reported checkpoint as it is staged, with `AUTO_RELEASE` in `config/local.env`.
 It is off by default, so a run uploads nothing.

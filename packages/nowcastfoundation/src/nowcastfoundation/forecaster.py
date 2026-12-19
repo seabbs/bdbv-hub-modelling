@@ -805,7 +805,8 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
     """Return the checkpoint the fine-tuned models load, from its source.
 
     `source` in `path` is one of `FINETUNED_SOURCES`: `huggingface`
-    reads `[huggingface] repo` at `revision` (`hub_checkpoint`), `github`
+    reads `[huggingface] repo` at `revision` (`hub_checkpoint`) and checks
+    its settings hash against the pinned `[huggingface] hash`, `github`
     the release `hash` names (`resolve_checkpoint`), `local` the training
     segment folder `local` (`local_checkpoint`). `FINETUNED_ENV`, when
     set, overrides the file with a segment folder or a settings hash, as a
@@ -825,7 +826,8 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
     Raises
     ------
     ValueError
-        For an unknown source, or a source without its settings.
+        For an unknown source, a source without its settings, or a Hub
+        revision holding another checkpoint than the pinned hash.
     """
     pinned = os.environ.get(FINETUNED_ENV, "")
     if pinned and Path(pinned).is_dir():
@@ -834,13 +836,20 @@ def finetuned_checkpoint(path: Path | str = FINETUNED_CONFIG) -> Checkpoint:
     source = str(conf.get("source", "github"))
     if source == "huggingface":
         hub = conf.get("huggingface", {})
-        for key in ("repo", "revision"):
+        for key in ("repo", "revision", "hash"):
             if not hub.get(key):
                 raise ValueError(
                     f"source is huggingface, but [huggingface] {key} in "
                     f"{path} is empty."
                 )
         checkpoint = hub_checkpoint(str(hub["repo"]), str(hub["revision"]))
+        want = str(hub["hash"]).removeprefix(SLOTS_PREFIX)
+        if checkpoint.hash.removeprefix(SLOTS_PREFIX) != want:
+            raise ValueError(
+                f"{hub['repo']}@{hub['revision']} holds the checkpoint "
+                f"{checkpoint.hash}, not the pinned {hub['hash']} "
+                f"([huggingface] hash in {path})."
+            )
         if not pinned or pinned == checkpoint.hash:
             return checkpoint
     if pinned:
