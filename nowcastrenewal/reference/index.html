@@ -4123,6 +4123,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#nowcastrenewal.model.model.weekly_rt_from_days" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;weekly_rt_from_days
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#nowcastrenewal.model.model.weekly_rt" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8654,6 +8665,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;forecast_trajectories
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#nowcastrenewal.model.model.weekly_rt_from_days" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-function"></code>&nbsp;weekly_rt_from_days
       
     </span>
   </a>
@@ -20440,14 +20462,16 @@ Undefined values, such as for a constant, are None.</p>
     <div class="doc doc-contents ">
 
         <p>Weekly effective Rt quantiles of every place a fit models.</p>
-<p>Each fitted place (a zone, or a province fitted on its own), each
-province above fitted zones and the nation take the infection
-weighted Rt of their fitted places (<code>rt_observation.group_rt</code>),
-draw by draw, so every level comes from joint draws. Fits of
-provinces on their own pair draws by index, as their samples do.
-Places outside the fits (silent ones) have no Rt, and so add nothing
-to their province or the nation. A location and week with no
-infections in some draw has no row.</p>
+<p>Each fitted place (a zone, or a province fitted on its own) takes
+its own weekly effective Rt (<code>model.weekly_rt</code>). Each province above
+fitted zones and the nation take the Rt of their summed infections,
+their fitted places' new infections over their infection pressure
+(<code>rt_observation.group_rt</code>), as BVDOutbreakSize's national Rt is.
+Both are taken draw by draw, so every level comes from joint draws.
+Fits of provinces on their own pair draws by index, as their samples
+do. Places outside the fits (silent ones) have no Rt, and so add
+nothing to their province or the nation. A location and week with no
+infection pressure in some draw has no row.</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -20599,19 +20623,28 @@ and <code>value</code>.</p>
 <span class="normal">1557</span>
 <span class="normal">1558</span>
 <span class="normal">1559</span>
-<span class="normal">1560</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">rt_quantiles</span><span class="p">(</span>
+<span class="normal">1560</span>
+<span class="normal">1561</span>
+<span class="normal">1562</span>
+<span class="normal">1563</span>
+<span class="normal">1564</span>
+<span class="normal">1565</span>
+<span class="normal">1566</span>
+<span class="normal">1567</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">rt_quantiles</span><span class="p">(</span>
     <span class="n">task</span><span class="p">:</span> <span class="n">ForecastTask</span><span class="p">,</span> <span class="n">runs</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">RenewalRun</span><span class="p">]</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Weekly effective Rt quantiles of every place a fit models.</span>
 
-<span class="sd">    Each fitted place (a zone, or a province fitted on its own), each</span>
-<span class="sd">    province above fitted zones and the nation take the infection</span>
-<span class="sd">    weighted Rt of their fitted places (`rt_observation.group_rt`),</span>
-<span class="sd">    draw by draw, so every level comes from joint draws. Fits of</span>
-<span class="sd">    provinces on their own pair draws by index, as their samples do.</span>
-<span class="sd">    Places outside the fits (silent ones) have no Rt, and so add nothing</span>
-<span class="sd">    to their province or the nation. A location and week with no</span>
-<span class="sd">    infections in some draw has no row.</span>
+<span class="sd">    Each fitted place (a zone, or a province fitted on its own) takes</span>
+<span class="sd">    its own weekly effective Rt (`model.weekly_rt`). Each province above</span>
+<span class="sd">    fitted zones and the nation take the Rt of their summed infections,</span>
+<span class="sd">    their fitted places' new infections over their infection pressure</span>
+<span class="sd">    (`rt_observation.group_rt`), as BVDOutbreakSize's national Rt is.</span>
+<span class="sd">    Both are taken draw by draw, so every level comes from joint draws.</span>
+<span class="sd">    Fits of provinces on their own pair draws by index, as their samples</span>
+<span class="sd">    do. Places outside the fits (silent ones) have no Rt, and so add</span>
+<span class="sd">    nothing to their province or the nation. A location and week with no</span>
+<span class="sd">    infection pressure in some draw has no row.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -20647,20 +20680,25 @@ and <code>value</code>.</p>
 
     <span class="n">members</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="n">within</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">places</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">codes</span><span class="p">])</span>
     <span class="n">out</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">own</span> <span class="o">=</span> <span class="p">[</span><span class="n">places</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">places</span> <span class="k">else</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">codes</span><span class="p">]</span>
     <span class="k">for</span> <span class="n">date</span> <span class="ow">in</span> <span class="n">task</span><span class="o">.</span><span class="n">target_end_dates</span><span class="p">:</span>
-        <span class="n">rt</span><span class="p">,</span> <span class="n">weight</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="n">rt</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">infections</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[],</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">w</span> <span class="ow">in</span> <span class="n">weekly</span><span class="p">:</span>
             <span class="n">i</span> <span class="o">=</span> <span class="p">(</span><span class="n">epiweek_end</span><span class="p">(</span><span class="n">date</span><span class="p">)</span> <span class="o">-</span> <span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="s2">"start"</span><span class="p">]</span> <span class="o">+</span> <span class="n">dt</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="mi">6</span><span class="p">)))</span><span class="o">.</span><span class="n">days</span>
             <span class="n">k</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">i</span> <span class="o">//</span> <span class="mi">7</span><span class="p">,</span> <span class="n">w</span><span class="p">[</span><span class="s2">"rt"</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span>
             <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">k</span> <span class="o">&lt;</span> <span class="n">w</span><span class="p">[</span><span class="s2">"rt"</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]:</span>
                 <span class="n">rt</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="s2">"rt"</span><span class="p">][:</span><span class="n">n</span><span class="p">,</span> <span class="n">k</span><span class="p">])</span>
                 <span class="n">weight</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="s2">"weight"</span><span class="p">][:</span><span class="n">n</span><span class="p">,</span> <span class="n">k</span><span class="p">])</span>
+                <span class="n">infections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">w</span><span class="p">[</span><span class="s2">"infections"</span><span class="p">][:</span><span class="n">n</span><span class="p">,</span> <span class="n">k</span><span class="p">])</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">rt</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">p</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">))</span>
                 <span class="n">weight</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">p</span><span class="p">)))</span>
-        <span class="n">draws</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span>
-            <span class="n">group_rt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">(</span><span class="n">rt</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">(</span><span class="n">weight</span><span class="p">),</span> <span class="n">members</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span>
-        <span class="p">)</span>
+                <span class="n">infections</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">p</span><span class="p">)))</span>
+        <span class="n">place_rt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">(</span><span class="n">rt</span><span class="p">)</span>
+        <span class="n">draws</span> <span class="o">=</span> <span class="n">group_rt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">(</span><span class="n">infections</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">hstack</span><span class="p">(</span><span class="n">weight</span><span class="p">),</span> <span class="n">members</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">j</span><span class="p">,</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">own</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">i</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">draws</span><span class="p">[:,</span> <span class="n">j</span><span class="p">]</span> <span class="o">=</span> <span class="n">place_rt</span><span class="p">[:,</span> <span class="n">i</span><span class="p">]</span>
         <span class="n">keep</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">draws</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
         <span class="n">levels</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">quantile</span><span class="p">(</span><span class="n">draws</span><span class="p">[:,</span> <span class="n">keep</span><span class="p">],</span> <span class="n">RT_QUANTILES</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
         <span class="n">kept</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span><span class="p">,</span> <span class="n">k</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">codes</span><span class="p">,</span> <span class="n">keep</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">if</span> <span class="n">k</span><span class="p">]</span>
@@ -20827,14 +20865,7 @@ BVD term).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/forecaster.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1563</span>
-<span class="normal">1564</span>
-<span class="normal">1565</span>
-<span class="normal">1566</span>
-<span class="normal">1567</span>
-<span class="normal">1568</span>
-<span class="normal">1569</span>
-<span class="normal">1570</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1570</span>
 <span class="normal">1571</span>
 <span class="normal">1572</span>
 <span class="normal">1573</span>
@@ -20875,7 +20906,14 @@ BVD term).</p>
 <span class="normal">1608</span>
 <span class="normal">1609</span>
 <span class="normal">1610</span>
-<span class="normal">1611</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_renewal</span><span class="p">(</span>
+<span class="normal">1611</span>
+<span class="normal">1612</span>
+<span class="normal">1613</span>
+<span class="normal">1614</span>
+<span class="normal">1615</span>
+<span class="normal">1616</span>
+<span class="normal">1617</span>
+<span class="normal">1618</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">fit_renewal</span><span class="p">(</span>
     <span class="n">task</span><span class="p">:</span> <span class="n">ForecastTask</span><span class="p">,</span>
     <span class="n">sampler</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
     <span class="n">fit_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">,</span>
@@ -21093,14 +21131,7 @@ BVD term).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/forecaster.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1614</span>
-<span class="normal">1615</span>
-<span class="normal">1616</span>
-<span class="normal">1617</span>
-<span class="normal">1618</span>
-<span class="normal">1619</span>
-<span class="normal">1620</span>
-<span class="normal">1621</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1621</span>
 <span class="normal">1622</span>
 <span class="normal">1623</span>
 <span class="normal">1624</span>
@@ -21205,7 +21236,14 @@ BVD term).</p>
 <span class="normal">1723</span>
 <span class="normal">1724</span>
 <span class="normal">1725</span>
-<span class="normal">1726</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">write_fit_dir</span><span class="p">(</span>
+<span class="normal">1726</span>
+<span class="normal">1727</span>
+<span class="normal">1728</span>
+<span class="normal">1729</span>
+<span class="normal">1730</span>
+<span class="normal">1731</span>
+<span class="normal">1732</span>
+<span class="normal">1733</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">write_fit_dir</span><span class="p">(</span>
     <span class="n">fit</span><span class="p">:</span> <span class="n">RenewalFit</span><span class="p">,</span>
     <span class="n">task</span><span class="p">:</span> <span class="n">ForecastTask</span><span class="p">,</span>
     <span class="n">settings</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span>
@@ -21412,14 +21450,7 @@ BVD term).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/forecaster.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1729</span>
-<span class="normal">1730</span>
-<span class="normal">1731</span>
-<span class="normal">1732</span>
-<span class="normal">1733</span>
-<span class="normal">1734</span>
-<span class="normal">1735</span>
-<span class="normal">1736</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">1736</span>
 <span class="normal">1737</span>
 <span class="normal">1738</span>
 <span class="normal">1739</span>
@@ -21436,7 +21467,14 @@ BVD term).</p>
 <span class="normal">1750</span>
 <span class="normal">1751</span>
 <span class="normal">1752</span>
-<span class="normal">1753</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast_renewal</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">ForecastTask</span><span class="p">,</span> <span class="n">fit_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Forecast</span><span class="p">:</span>
+<span class="normal">1753</span>
+<span class="normal">1754</span>
+<span class="normal">1755</span>
+<span class="normal">1756</span>
+<span class="normal">1757</span>
+<span class="normal">1758</span>
+<span class="normal">1759</span>
+<span class="normal">1760</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">forecast_renewal</span><span class="p">(</span><span class="n">task</span><span class="p">:</span> <span class="n">ForecastTask</span><span class="p">,</span> <span class="n">fit_dir</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Forecast</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Read the trajectories `fit_renewal` saved.</span>
 
 <span class="sd">    Parameters</span>
@@ -31181,17 +31219,7 @@ Rt and infections. Its sites are <code>{name}_log_rt_model</code>,
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 44</span>
-<span class="normal"> 45</span>
-<span class="normal"> 46</span>
-<span class="normal"> 47</span>
-<span class="normal"> 48</span>
-<span class="normal"> 49</span>
-<span class="normal"> 50</span>
-<span class="normal"> 51</span>
-<span class="normal"> 52</span>
-<span class="normal"> 53</span>
-<span class="normal"> 54</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 54</span>
 <span class="normal"> 55</span>
 <span class="normal"> 56</span>
 <span class="normal"> 57</span>
@@ -31382,7 +31410,17 @@ Rt and infections. Its sites are <code>{name}_log_rt_model</code>,
 <span class="normal">242</span>
 <span class="normal">243</span>
 <span class="normal">244</span>
-<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">RtPseudoObservation</span><span class="p">(</span><span class="n">RandomVariable</span><span class="p">):</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">RtPseudoObservation</span><span class="p">(</span><span class="n">RandomVariable</span><span class="p">):</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""External Rt estimates as an inflated prior on each week's Rt.</span>
 
 <span class="sd">    For groups $G$ of provinces (the nation, or BVDOutbreakSize patches)</span>
@@ -31724,17 +31762,7 @@ Terms with no infections take 0.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">158</span>
-<span class="normal">159</span>
-<span class="normal">160</span>
-<span class="normal">161</span>
-<span class="normal">162</span>
-<span class="normal">163</span>
-<span class="normal">164</span>
-<span class="normal">165</span>
-<span class="normal">166</span>
-<span class="normal">167</span>
-<span class="normal">168</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">168</span>
 <span class="normal">169</span>
 <span class="normal">170</span>
 <span class="normal">171</span>
@@ -31773,7 +31801,17 @@ Terms with no infections take 0.</p>
 <span class="normal">204</span>
 <span class="normal">205</span>
 <span class="normal">206</span>
-<span class="normal">207</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">log_group_rt</span><span class="p">(</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span>
+<span class="normal">212</span>
+<span class="normal">213</span>
+<span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">log_group_rt</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">rt</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">infections</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
@@ -31942,17 +31980,7 @@ Terms with no infections take 0.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">209</span>
-<span class="normal">210</span>
-<span class="normal">211</span>
-<span class="normal">212</span>
-<span class="normal">213</span>
-<span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">219</span>
 <span class="normal">220</span>
 <span class="normal">221</span>
 <span class="normal">222</span>
@@ -31978,7 +32006,17 @@ Terms with no infections take 0.</p>
 <span class="normal">242</span>
 <span class="normal">243</span>
 <span class="normal">244</span>
-<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">rt</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">infections</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
@@ -33319,10 +33357,10 @@ draw counts as reported by it.</p>
 uncertainty. The axis is the forecast axis (<code>model_args</code> with
 <code>forecast</code>), so the weeks after the data take the forecast Rt. Each
 place's weekly Rt weights its daily effective Rt (Rt times its
-susceptible share) by the infections of each day,</p>
-<p>$$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R_p(t)}{\sum_{t \in w} I_p(t)},$$</p>
-<p>and the weight is $\sum_{t \in w} I_p(t)$, as counts, so groups of
-places pool with <code>rt_observation.group_rt</code>.</p>
+susceptible share) by each day's infection pressure
+(<code>weekly_rt_from_days</code>). The summed pressure and infections of each
+week are kept, as counts, so a group of places takes the Rt of its
+summed infections (<code>rt_observation.group_rt</code>).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -33440,9 +33478,10 @@ places pool with <code>rt_observation.group_rt</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>rt</code> and <code>weight</code>, <code>(n_draws, n_weeks, P)</code> (<code>rt</code> is NaN where a
-place has no infections in a week), and <code>start</code>, the first day
-of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
+                <p><code>rt</code>, <code>weight</code> (infection pressure) and <code>infections</code>,
+<code>(n_draws, n_weeks, P)</code> (<code>rt</code> is NaN where a place has no
+pressure in a week, as in the seeding weeks), and <code>start</code>, the
+first day of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
               </div>
             </td>
           </tr>
@@ -33452,66 +33491,7 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/model.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">696</span>
-<span class="normal">697</span>
-<span class="normal">698</span>
-<span class="normal">699</span>
-<span class="normal">700</span>
-<span class="normal">701</span>
-<span class="normal">702</span>
-<span class="normal">703</span>
-<span class="normal">704</span>
-<span class="normal">705</span>
-<span class="normal">706</span>
-<span class="normal">707</span>
-<span class="normal">708</span>
-<span class="normal">709</span>
-<span class="normal">710</span>
-<span class="normal">711</span>
-<span class="normal">712</span>
-<span class="normal">713</span>
-<span class="normal">714</span>
-<span class="normal">715</span>
-<span class="normal">716</span>
-<span class="normal">717</span>
-<span class="normal">718</span>
-<span class="normal">719</span>
-<span class="normal">720</span>
-<span class="normal">721</span>
-<span class="normal">722</span>
-<span class="normal">723</span>
-<span class="normal">724</span>
-<span class="normal">725</span>
-<span class="normal">726</span>
-<span class="normal">727</span>
-<span class="normal">728</span>
-<span class="normal">729</span>
-<span class="normal">730</span>
-<span class="normal">731</span>
-<span class="normal">732</span>
-<span class="normal">733</span>
-<span class="normal">734</span>
-<span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span>
-<span class="normal">738</span>
-<span class="normal">739</span>
-<span class="normal">740</span>
-<span class="normal">741</span>
-<span class="normal">742</span>
-<span class="normal">743</span>
-<span class="normal">744</span>
-<span class="normal">745</span>
-<span class="normal">746</span>
-<span class="normal">747</span>
-<span class="normal">748</span>
-<span class="normal">749</span>
-<span class="normal">750</span>
-<span class="normal">751</span>
-<span class="normal">752</span>
-<span class="normal">753</span>
-<span class="normal">754</span>
-<span class="normal">755</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">755</span>
 <span class="normal">756</span>
 <span class="normal">757</span>
 <span class="normal">758</span>
@@ -33531,7 +33511,62 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="normal">772</span>
 <span class="normal">773</span>
 <span class="normal">774</span>
-<span class="normal">775</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_rt</span><span class="p">(</span>
+<span class="normal">775</span>
+<span class="normal">776</span>
+<span class="normal">777</span>
+<span class="normal">778</span>
+<span class="normal">779</span>
+<span class="normal">780</span>
+<span class="normal">781</span>
+<span class="normal">782</span>
+<span class="normal">783</span>
+<span class="normal">784</span>
+<span class="normal">785</span>
+<span class="normal">786</span>
+<span class="normal">787</span>
+<span class="normal">788</span>
+<span class="normal">789</span>
+<span class="normal">790</span>
+<span class="normal">791</span>
+<span class="normal">792</span>
+<span class="normal">793</span>
+<span class="normal">794</span>
+<span class="normal">795</span>
+<span class="normal">796</span>
+<span class="normal">797</span>
+<span class="normal">798</span>
+<span class="normal">799</span>
+<span class="normal">800</span>
+<span class="normal">801</span>
+<span class="normal">802</span>
+<span class="normal">803</span>
+<span class="normal">804</span>
+<span class="normal">805</span>
+<span class="normal">806</span>
+<span class="normal">807</span>
+<span class="normal">808</span>
+<span class="normal">809</span>
+<span class="normal">810</span>
+<span class="normal">811</span>
+<span class="normal">812</span>
+<span class="normal">813</span>
+<span class="normal">814</span>
+<span class="normal">815</span>
+<span class="normal">816</span>
+<span class="normal">817</span>
+<span class="normal">818</span>
+<span class="normal">819</span>
+<span class="normal">820</span>
+<span class="normal">821</span>
+<span class="normal">822</span>
+<span class="normal">823</span>
+<span class="normal">824</span>
+<span class="normal">825</span>
+<span class="normal">826</span>
+<span class="normal">827</span>
+<span class="normal">828</span>
+<span class="normal">829</span>
+<span class="normal">830</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_rt</span><span class="p">(</span>
     <span class="n">model</span><span class="p">:</span> <span class="n">MultiSignalModel</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Vintage</span><span class="p">,</span>
     <span class="n">posterior</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -33544,12 +33579,10 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="sd">    uncertainty. The axis is the forecast axis (`model_args` with</span>
 <span class="sd">    `forecast`), so the weeks after the data take the forecast Rt. Each</span>
 <span class="sd">    place's weekly Rt weights its daily effective Rt (Rt times its</span>
-<span class="sd">    susceptible share) by the infections of each day,</span>
-
-<span class="sd">    $$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R_p(t)}{\sum_{t \in w} I_p(t)},$$</span>
-
-<span class="sd">    and the weight is $\sum_{t \in w} I_p(t)$, as counts, so groups of</span>
-<span class="sd">    places pool with `rt_observation.group_rt`.</span>
+<span class="sd">    susceptible share) by each day's infection pressure</span>
+<span class="sd">    (`weekly_rt_from_days`). The summed pressure and infections of each</span>
+<span class="sd">    week are kept, as counts, so a group of places takes the Rt of its</span>
+<span class="sd">    summed infections (`rt_observation.group_rt`).</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -33567,9 +33600,10 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    dict</span>
-<span class="sd">        `rt` and `weight`, `(n_draws, n_weeks, P)` (`rt` is NaN where a</span>
-<span class="sd">        place has no infections in a week), and `start`, the first day</span>
-<span class="sd">        of the axis, `n_init` days before `start_date`.</span>
+<span class="sd">        `rt`, `weight` (infection pressure) and `infections`,</span>
+<span class="sd">        `(n_draws, n_weeks, P)` (`rt` is NaN where a place has no</span>
+<span class="sd">        pressure in a week, as in the seeding weeks), and `start`, the</span>
+<span class="sd">        first day of the axis, `n_init` days before `start_date`.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">posterior</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">posterior</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">mcmc</span><span class="o">.</span><span class="n">get_samples</span><span class="p">()</span>
@@ -33583,7 +33617,9 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
     <span class="n">n</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">sampled</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
     <span class="n">args</span> <span class="o">=</span> <span class="n">model_args</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">forecast</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">pops</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">populations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-    <span class="n">rts</span><span class="p">,</span> <span class="n">weights</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="n">n_init</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">n_initialization_points</span>
+    <span class="n">gen_int</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">gen_int_rv</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">lo</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">chunk</span><span class="p">)):</span>
         <span class="n">part</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">v</span><span class="p">[</span><span class="n">lo</span> <span class="p">:</span> <span class="n">lo</span> <span class="o">+</span> <span class="n">chunk</span><span class="p">]</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">sampled</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
         <span class="n">pred</span> <span class="o">=</span> <span class="n">Predictive</span><span class="p">(</span>
@@ -33591,24 +33627,19 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
             <span class="n">posterior_samples</span><span class="o">=</span><span class="n">part</span><span class="p">,</span>
             <span class="n">return_sites</span><span class="o">=</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">,</span> <span class="n">INFECTIONS_SITE</span><span class="p">],</span>
         <span class="p">)(</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="n">seed</span> <span class="o">+</span> <span class="n">k</span><span class="p">),</span> <span class="o">**</span><span class="n">args</span><span class="p">)</span>
-        <span class="n">rt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-        <span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">INFECTIONS_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">*</span> <span class="n">pops</span>
-        <span class="n">m</span><span class="p">,</span> <span class="n">days</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">rt</span><span class="o">.</span><span class="n">shape</span>
-        <span class="n">weeks</span> <span class="o">=</span> <span class="n">days</span> <span class="o">//</span> <span class="mi">7</span>
-        <span class="n">rt</span> <span class="o">=</span> <span class="n">rt</span><span class="p">[:,</span> <span class="p">:</span> <span class="mi">7</span> <span class="o">*</span> <span class="n">weeks</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">weeks</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
-        <span class="n">counts</span> <span class="o">=</span> <span class="n">counts</span><span class="p">[:,</span> <span class="p">:</span> <span class="mi">7</span> <span class="o">*</span> <span class="n">weeks</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">weeks</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
-        <span class="n">weight</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-        <span class="n">total</span> <span class="o">=</span> <span class="p">(</span><span class="n">counts</span> <span class="o">*</span> <span class="n">rt</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-        <span class="n">rts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
-                <span class="n">total</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">weekly_rt_from_days</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">INFECTIONS_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">*</span> <span class="n">pops</span><span class="p">,</span>
+                <span class="n">gen_int</span><span class="p">,</span>
+                <span class="n">n_init</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="p">)</span>
-        <span class="n">weights</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span>
-    <span class="n">n_init</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">n_initialization_points</span>
     <span class="k">return</span> <span class="p">{</span>
-        <span class="s2">"rt"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">rts</span><span class="p">),</span>
-        <span class="s2">"weight"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">weights</span><span class="p">),</span>
+        <span class="o">**</span><span class="p">{</span>
+            <span class="n">key</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">part</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">parts</span><span class="p">])</span>
+            <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"rt"</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">,</span> <span class="s2">"infections"</span><span class="p">)</span>
+        <span class="p">},</span>
         <span class="s2">"start"</span><span class="p">:</span> <span class="n">data</span><span class="o">.</span><span class="n">start_date</span> <span class="o">-</span> <span class="n">dt</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="n">n_init</span><span class="p">),</span>
     <span class="p">}</span>
 </code></pre></div></td></tr></table></div>
@@ -53745,17 +53776,7 @@ Rt and infections. Its sites are <code>{name}_log_rt_model</code>,
 
               <details class="mkdocstrings-source">
                 <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 44</span>
-<span class="normal"> 45</span>
-<span class="normal"> 46</span>
-<span class="normal"> 47</span>
-<span class="normal"> 48</span>
-<span class="normal"> 49</span>
-<span class="normal"> 50</span>
-<span class="normal"> 51</span>
-<span class="normal"> 52</span>
-<span class="normal"> 53</span>
-<span class="normal"> 54</span>
+                <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 54</span>
 <span class="normal"> 55</span>
 <span class="normal"> 56</span>
 <span class="normal"> 57</span>
@@ -53946,7 +53967,17 @@ Rt and infections. Its sites are <code>{name}_log_rt_model</code>,
 <span class="normal">242</span>
 <span class="normal">243</span>
 <span class="normal">244</span>
-<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">RtPseudoObservation</span><span class="p">(</span><span class="n">RandomVariable</span><span class="p">):</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">RtPseudoObservation</span><span class="p">(</span><span class="n">RandomVariable</span><span class="p">):</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">"""External Rt estimates as an inflated prior on each week's Rt.</span>
 
 <span class="sd">    For groups $G$ of provinces (the nation, or BVDOutbreakSize patches)</span>
@@ -54288,17 +54319,7 @@ Terms with no infections take 0.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">158</span>
-<span class="normal">159</span>
-<span class="normal">160</span>
-<span class="normal">161</span>
-<span class="normal">162</span>
-<span class="normal">163</span>
-<span class="normal">164</span>
-<span class="normal">165</span>
-<span class="normal">166</span>
-<span class="normal">167</span>
-<span class="normal">168</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">168</span>
 <span class="normal">169</span>
 <span class="normal">170</span>
 <span class="normal">171</span>
@@ -54337,7 +54358,17 @@ Terms with no infections take 0.</p>
 <span class="normal">204</span>
 <span class="normal">205</span>
 <span class="normal">206</span>
-<span class="normal">207</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">log_group_rt</span><span class="p">(</span>
+<span class="normal">207</span>
+<span class="normal">208</span>
+<span class="normal">209</span>
+<span class="normal">210</span>
+<span class="normal">211</span>
+<span class="normal">212</span>
+<span class="normal">213</span>
+<span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">log_group_rt</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">rt</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">infections</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
@@ -54506,17 +54537,7 @@ Terms with no infections take 0.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">209</span>
-<span class="normal">210</span>
-<span class="normal">211</span>
-<span class="normal">212</span>
-<span class="normal">213</span>
-<span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">219</span>
 <span class="normal">220</span>
 <span class="normal">221</span>
 <span class="normal">222</span>
@@ -54542,7 +54563,17 @@ Terms with no infections take 0.</p>
 <span class="normal">242</span>
 <span class="normal">243</span>
 <span class="normal">244</span>
-<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span>
+<span class="normal">245</span>
+<span class="normal">246</span>
+<span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span>
+<span class="normal">250</span>
+<span class="normal">251</span>
+<span class="normal">252</span>
+<span class="normal">253</span>
+<span class="normal">254</span>
+<span class="normal">255</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span>
     <span class="bp">self</span><span class="p">,</span>
     <span class="n">rt</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
     <span class="n">infections</span><span class="p">:</span> <span class="n">Array</span><span class="p">,</span>
@@ -54602,15 +54633,19 @@ Terms with no infections take 0.</p>
 
 
 <a href="#nowcastrenewal.model.rt_observation.group_rt" class="headerlink" title="Permanent link">&para;</a></h3>
-<div class="doc-signature highlight"><pre><span></span><code><span class="nf">group_rt</span><span class="p">(</span><span class="n">rt</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">weight</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">members</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">group_rt</span><span class="p">(</span><span class="n">infections</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">pressure</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">members</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span>
 </code></pre></div>
 
     <div class="doc doc-contents ">
 
-        <p>Return the Rt of groups of places, weighted by their infections.</p>
-<p>$$R_G = \frac{\sum_{p \in G} w_p R_p}{\sum_{p \in G} w_p}.$$</p>
-<p>A place with no weight adds nothing, whatever its Rt. A group with
-no weight has no Rt (NaN).</p>
+        <p>Return the Rt of groups of places: of their summed infections.</p>
+<p>$$R_G = \frac{\sum_{p \in G} I_p}{\sum_{p \in G} \Lambda_p},$$</p>
+<p>with $I_p$ a place's new infections and $\Lambda_p$ its infection
+pressure, $\sum_{s \ge 1} g_s I_p(t - s)$, each summed over the
+same days. This is the Rt a renewal fitted to the group's summed
+infections gives, as BVDOutbreakSize's national Rt is. It equals
+$\sum_p \Lambda_p R_p / \sum_p \Lambda_p$ with $R_p = I_p /
+\Lambda_p$. A group with no pressure has no Rt (NaN).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -54626,14 +54661,14 @@ no weight has no Rt (NaN).</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                <code>rt</code>
+                <code>infections</code>
             </td>
             <td>
                   <code><span title="jax.typing.ArrayLike">ArrayLike</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Rt of each place, <code>(..., P)</code>.</p>
+                <p>New infections of each place, <code>(..., P)</code>.</p>
               </div>
             </td>
             <td>
@@ -54642,14 +54677,14 @@ no weight has no Rt (NaN).</p>
           </tr>
           <tr class="doc-section-item">
             <td>
-                <code>weight</code>
+                <code>pressure</code>
             </td>
             <td>
                   <code><span title="jax.typing.ArrayLike">ArrayLike</span></code>
             </td>
             <td>
               <div class="doc-md-description">
-                <p>Infections of each place, <code>(..., P)</code>.</p>
+                <p>Infection pressure of each place, <code>(..., P)</code>.</p>
               </div>
             </td>
             <td>
@@ -54687,7 +54722,7 @@ no weight has no Rt (NaN).</p>
       <tbody>
           <tr class="doc-section-item">
             <td>
-                  <code><span title="jax.Array">Array</span></code>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
             </td>
             <td>
               <div class="doc-md-description">
@@ -54701,8 +54736,7 @@ no weight has no Rt (NaN).</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/rt_observation.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">16</span>
-<span class="normal">17</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">17</span>
 <span class="normal">18</span>
 <span class="normal">19</span>
 <span class="normal">20</span>
@@ -54726,32 +54760,51 @@ no weight has no Rt (NaN).</p>
 <span class="normal">38</span>
 <span class="normal">39</span>
 <span class="normal">40</span>
-<span class="normal">41</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">group_rt</span><span class="p">(</span><span class="n">rt</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">weight</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">members</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Array</span><span class="p">:</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">"""Return the Rt of groups of places, weighted by their infections.</span>
+<span class="normal">41</span>
+<span class="normal">42</span>
+<span class="normal">43</span>
+<span class="normal">44</span>
+<span class="normal">45</span>
+<span class="normal">46</span>
+<span class="normal">47</span>
+<span class="normal">48</span>
+<span class="normal">49</span>
+<span class="normal">50</span>
+<span class="normal">51</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">group_rt</span><span class="p">(</span>
+    <span class="n">infections</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">pressure</span><span class="p">:</span> <span class="n">ArrayLike</span><span class="p">,</span> <span class="n">members</span><span class="p">:</span> <span class="n">ArrayLike</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Return the Rt of groups of places: of their summed infections.</span>
 
-<span class="sd">    $$R_G = \frac{\sum_{p \in G} w_p R_p}{\sum_{p \in G} w_p}.$$</span>
+<span class="sd">    $$R_G = \frac{\sum_{p \in G} I_p}{\sum_{p \in G} \Lambda_p},$$</span>
 
-<span class="sd">    A place with no weight adds nothing, whatever its Rt. A group with</span>
-<span class="sd">    no weight has no Rt (NaN).</span>
+<span class="sd">    with $I_p$ a place's new infections and $\Lambda_p$ its infection</span>
+<span class="sd">    pressure, $\sum_{s \ge 1} g_s I_p(t - s)$, each summed over the</span>
+<span class="sd">    same days. This is the Rt a renewal fitted to the group's summed</span>
+<span class="sd">    infections gives, as BVDOutbreakSize's national Rt is. It equals</span>
+<span class="sd">    $\sum_p \Lambda_p R_p / \sum_p \Lambda_p$ with $R_p = I_p /</span>
+<span class="sd">    \Lambda_p$. A group with no pressure has no Rt (NaN).</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
-<span class="sd">    rt</span>
-<span class="sd">        Rt of each place, `(..., P)`.</span>
-<span class="sd">    weight</span>
-<span class="sd">        Infections of each place, `(..., P)`.</span>
+<span class="sd">    infections</span>
+<span class="sd">        New infections of each place, `(..., P)`.</span>
+<span class="sd">    pressure</span>
+<span class="sd">        Infection pressure of each place, `(..., P)`.</span>
 <span class="sd">    members</span>
 <span class="sd">        Membership of each group, `(G, P)`.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    Array</span>
+<span class="sd">    numpy.ndarray</span>
 <span class="sd">        `(..., G)` group Rt.</span>
 <span class="sd">    """</span>
-    <span class="n">weight</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span>
-    <span class="n">members</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">members</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">weight</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
-    <span class="n">num</span> <span class="o">=</span> <span class="n">jnp</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span> <span class="n">weight</span> <span class="o">*</span> <span class="n">jnp</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">rt</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">)</span>
-    <span class="k">return</span> <span class="p">(</span><span class="n">num</span> <span class="o">@</span> <span class="n">members</span><span class="o">.</span><span class="n">T</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">weight</span> <span class="o">@</span> <span class="n">members</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
+    <span class="n">members</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">members</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span><span class="o">.</span><span class="n">T</span>
+    <span class="n">num</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">infections</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">@</span> <span class="n">members</span>
+    <span class="n">den</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pressure</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">@</span> <span class="n">members</span>
+    <span class="n">out</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+        <span class="n">num</span><span class="p">,</span> <span class="n">den</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">num</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">den</span> <span class="o">&gt;</span> <span class="mi">0</span>
+    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">out</span>
 </code></pre></div></td></tr></table></div>
             </details>
     </div>
@@ -57828,6 +57881,256 @@ forecasts against a later vintage as reported, like for like.</p>
 <div class="doc doc-object doc-function">
 
 
+<h3 id="nowcastrenewal.model.model.weekly_rt_from_days" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">weekly_rt_from_days</span>
+
+
+<a href="#nowcastrenewal.model.model.weekly_rt_from_days" class="headerlink" title="Permanent link">&para;</a></h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="nf">weekly_rt_from_days</span><span class="p">(</span><span class="n">rt</span><span class="p">:</span> <span class="n">ndarray</span><span class="p">,</span> <span class="n">counts</span><span class="p">:</span> <span class="n">ndarray</span><span class="p">,</span> <span class="n">gen_int</span><span class="p">:</span> <span class="n">ndarray</span><span class="p">,</span> <span class="n">n_init</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>Weekly Rt, infection pressure and infections from daily draws.</p>
+<p>Each day's infection pressure is
+$\Lambda_p(t) = \sum_{s \ge 1} g_s I_p(t - s)$. A place's weekly Rt
+weights its daily effective Rt by that pressure,</p>
+<p>$$R_{p,w} = \frac{\sum_{t \in w} \Lambda_p(t) R_p(t)}
+{\sum_{t \in w} \Lambda_p(t)},$$</p>
+<p>so with no mixing it is, to first order in the depletion, the place's
+infections over its pressure. The seeding days, before <code>n_init</code>, have
+no renewal and add nothing.</p>
+
+
+<p><span class="doc-section-title">Parameters:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Type</th>
+          <th>Description</th>
+          <th>Default</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                <code>rt</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Daily effective Rt, <code>(m, days, P)</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>counts</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Daily infections as counts, <code>(m, days, P)</code>.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>gen_int</code>
+            </td>
+            <td>
+                  <code><span title="numpy.ndarray">ndarray</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Generation interval pmf on lags 1, ..., G.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+          <tr class="doc-section-item">
+            <td>
+                <code>n_init</code>
+            </td>
+            <td>
+                  <code><span title="int">int</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p>Seeding days at the start of the axis, at least G.</p>
+              </div>
+            </td>
+            <td>
+                <em>required</em>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+    <p><span class="doc-section-title">Returns:</span></p>
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+      <tbody>
+          <tr class="doc-section-item">
+            <td>
+                  <code><span title="dict">dict</span></code>
+            </td>
+            <td>
+              <div class="doc-md-description">
+                <p><code>rt</code> (NaN where a week has no pressure), <code>weight</code> (the summed
+pressure) and <code>infections</code>, each <code>(m, weeks, P)</code>, for whole weeks
+from the start of the axis. Groups of places pool as
+<code>rt_observation.group_rt</code>.</p>
+              </div>
+            </td>
+          </tr>
+      </tbody>
+    </table>
+
+
+            <details class="mkdocstrings-source">
+              <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/model.py</code></summary>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">696</span>
+<span class="normal">697</span>
+<span class="normal">698</span>
+<span class="normal">699</span>
+<span class="normal">700</span>
+<span class="normal">701</span>
+<span class="normal">702</span>
+<span class="normal">703</span>
+<span class="normal">704</span>
+<span class="normal">705</span>
+<span class="normal">706</span>
+<span class="normal">707</span>
+<span class="normal">708</span>
+<span class="normal">709</span>
+<span class="normal">710</span>
+<span class="normal">711</span>
+<span class="normal">712</span>
+<span class="normal">713</span>
+<span class="normal">714</span>
+<span class="normal">715</span>
+<span class="normal">716</span>
+<span class="normal">717</span>
+<span class="normal">718</span>
+<span class="normal">719</span>
+<span class="normal">720</span>
+<span class="normal">721</span>
+<span class="normal">722</span>
+<span class="normal">723</span>
+<span class="normal">724</span>
+<span class="normal">725</span>
+<span class="normal">726</span>
+<span class="normal">727</span>
+<span class="normal">728</span>
+<span class="normal">729</span>
+<span class="normal">730</span>
+<span class="normal">731</span>
+<span class="normal">732</span>
+<span class="normal">733</span>
+<span class="normal">734</span>
+<span class="normal">735</span>
+<span class="normal">736</span>
+<span class="normal">737</span>
+<span class="normal">738</span>
+<span class="normal">739</span>
+<span class="normal">740</span>
+<span class="normal">741</span>
+<span class="normal">742</span>
+<span class="normal">743</span>
+<span class="normal">744</span>
+<span class="normal">745</span>
+<span class="normal">746</span>
+<span class="normal">747</span>
+<span class="normal">748</span>
+<span class="normal">749</span>
+<span class="normal">750</span>
+<span class="normal">751</span>
+<span class="normal">752</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_rt_from_days</span><span class="p">(</span>
+    <span class="n">rt</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">counts</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">gen_int</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">n_init</span><span class="p">:</span> <span class="nb">int</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">]:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Weekly Rt, infection pressure and infections from daily draws.</span>
+
+<span class="sd">    Each day's infection pressure is</span>
+<span class="sd">    $\Lambda_p(t) = \sum_{s \ge 1} g_s I_p(t - s)$. A place's weekly Rt</span>
+<span class="sd">    weights its daily effective Rt by that pressure,</span>
+
+<span class="sd">    $$R_{p,w} = \frac{\sum_{t \in w} \Lambda_p(t) R_p(t)}</span>
+<span class="sd">    {\sum_{t \in w} \Lambda_p(t)},$$</span>
+
+<span class="sd">    so with no mixing it is, to first order in the depletion, the place's</span>
+<span class="sd">    infections over its pressure. The seeding days, before `n_init`, have</span>
+<span class="sd">    no renewal and add nothing.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    rt : numpy.ndarray</span>
+<span class="sd">        Daily effective Rt, `(m, days, P)`.</span>
+<span class="sd">    counts : numpy.ndarray</span>
+<span class="sd">        Daily infections as counts, `(m, days, P)`.</span>
+<span class="sd">    gen_int : numpy.ndarray</span>
+<span class="sd">        Generation interval pmf on lags 1, ..., G.</span>
+<span class="sd">    n_init : int</span>
+<span class="sd">        Seeding days at the start of the axis, at least G.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    dict</span>
+<span class="sd">        `rt` (NaN where a week has no pressure), `weight` (the summed</span>
+<span class="sd">        pressure) and `infections`, each `(m, weeks, P)`, for whole weeks</span>
+<span class="sd">        from the start of the axis. Groups of places pool as</span>
+<span class="sd">        `rt_observation.group_rt`.</span>
+<span class="sd">    """</span>
+    <span class="n">rt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">rt</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">counts</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">gen_int</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">gen_int</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">m</span><span class="p">,</span> <span class="n">days</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">rt</span><span class="o">.</span><span class="n">shape</span>
+    <span class="n">pressure</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">counts</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">s</span><span class="p">,</span> <span class="n">g</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">gen_int</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+        <span class="n">pressure</span><span class="p">[:,</span> <span class="n">n_init</span><span class="p">:]</span> <span class="o">+=</span> <span class="n">g</span> <span class="o">*</span> <span class="n">counts</span><span class="p">[:,</span> <span class="n">n_init</span> <span class="o">-</span> <span class="n">s</span> <span class="p">:</span> <span class="n">days</span> <span class="o">-</span> <span class="n">s</span><span class="p">]</span>
+    <span class="n">new</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">days</span><span class="p">)[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="n">n_init</span><span class="p">,</span> <span class="n">counts</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
+    <span class="n">weeks</span> <span class="o">=</span> <span class="n">days</span> <span class="o">//</span> <span class="mi">7</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">by_week</span><span class="p">(</span><span class="n">x</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">x</span><span class="p">[:,</span> <span class="p">:</span> <span class="mi">7</span> <span class="o">*</span> <span class="n">weeks</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">weeks</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+
+    <span class="n">weight</span> <span class="o">=</span> <span class="n">by_week</span><span class="p">(</span><span class="n">pressure</span><span class="p">)</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="n">by_week</span><span class="p">(</span><span class="n">pressure</span> <span class="o">*</span> <span class="n">rt</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">{</span>
+        <span class="s2">"rt"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+            <span class="n">total</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="p">),</span>
+        <span class="s2">"weight"</span><span class="p">:</span> <span class="n">weight</span><span class="p">,</span>
+        <span class="s2">"infections"</span><span class="p">:</span> <span class="n">by_week</span><span class="p">(</span><span class="n">new</span><span class="p">),</span>
+    <span class="p">}</span>
+</code></pre></div></td></tr></table></div>
+            </details>
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-function">
+
+
 <h3 id="nowcastrenewal.model.model.weekly_rt" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-function"></code>            <span class="doc doc-object-name doc-function-name">weekly_rt</span>
 
@@ -57843,10 +58146,10 @@ forecasts against a later vintage as reported, like for like.</p>
 uncertainty. The axis is the forecast axis (<code>model_args</code> with
 <code>forecast</code>), so the weeks after the data take the forecast Rt. Each
 place's weekly Rt weights its daily effective Rt (Rt times its
-susceptible share) by the infections of each day,</p>
-<p>$$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R_p(t)}{\sum_{t \in w} I_p(t)},$$</p>
-<p>and the weight is $\sum_{t \in w} I_p(t)$, as counts, so groups of
-places pool with <code>rt_observation.group_rt</code>.</p>
+susceptible share) by each day's infection pressure
+(<code>weekly_rt_from_days</code>). The summed pressure and infections of each
+week are kept, as counts, so a group of places takes the Rt of its
+summed infections (<code>rt_observation.group_rt</code>).</p>
 
 
 <p><span class="doc-section-title">Parameters:</span></p>
@@ -57964,9 +58267,10 @@ places pool with <code>rt_observation.group_rt</code>.</p>
             </td>
             <td>
               <div class="doc-md-description">
-                <p><code>rt</code> and <code>weight</code>, <code>(n_draws, n_weeks, P)</code> (<code>rt</code> is NaN where a
-place has no infections in a week), and <code>start</code>, the first day
-of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
+                <p><code>rt</code>, <code>weight</code> (infection pressure) and <code>infections</code>,
+<code>(n_draws, n_weeks, P)</code> (<code>rt</code> is NaN where a place has no
+pressure in a week, as in the seeding weeks), and <code>start</code>, the
+first day of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
               </div>
             </td>
           </tr>
@@ -57976,66 +58280,7 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 
             <details class="mkdocstrings-source">
               <summary>Source code in <code>packages/nowcastrenewal/src/nowcastrenewal/model/model.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">696</span>
-<span class="normal">697</span>
-<span class="normal">698</span>
-<span class="normal">699</span>
-<span class="normal">700</span>
-<span class="normal">701</span>
-<span class="normal">702</span>
-<span class="normal">703</span>
-<span class="normal">704</span>
-<span class="normal">705</span>
-<span class="normal">706</span>
-<span class="normal">707</span>
-<span class="normal">708</span>
-<span class="normal">709</span>
-<span class="normal">710</span>
-<span class="normal">711</span>
-<span class="normal">712</span>
-<span class="normal">713</span>
-<span class="normal">714</span>
-<span class="normal">715</span>
-<span class="normal">716</span>
-<span class="normal">717</span>
-<span class="normal">718</span>
-<span class="normal">719</span>
-<span class="normal">720</span>
-<span class="normal">721</span>
-<span class="normal">722</span>
-<span class="normal">723</span>
-<span class="normal">724</span>
-<span class="normal">725</span>
-<span class="normal">726</span>
-<span class="normal">727</span>
-<span class="normal">728</span>
-<span class="normal">729</span>
-<span class="normal">730</span>
-<span class="normal">731</span>
-<span class="normal">732</span>
-<span class="normal">733</span>
-<span class="normal">734</span>
-<span class="normal">735</span>
-<span class="normal">736</span>
-<span class="normal">737</span>
-<span class="normal">738</span>
-<span class="normal">739</span>
-<span class="normal">740</span>
-<span class="normal">741</span>
-<span class="normal">742</span>
-<span class="normal">743</span>
-<span class="normal">744</span>
-<span class="normal">745</span>
-<span class="normal">746</span>
-<span class="normal">747</span>
-<span class="normal">748</span>
-<span class="normal">749</span>
-<span class="normal">750</span>
-<span class="normal">751</span>
-<span class="normal">752</span>
-<span class="normal">753</span>
-<span class="normal">754</span>
-<span class="normal">755</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">755</span>
 <span class="normal">756</span>
 <span class="normal">757</span>
 <span class="normal">758</span>
@@ -58055,7 +58300,62 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="normal">772</span>
 <span class="normal">773</span>
 <span class="normal">774</span>
-<span class="normal">775</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_rt</span><span class="p">(</span>
+<span class="normal">775</span>
+<span class="normal">776</span>
+<span class="normal">777</span>
+<span class="normal">778</span>
+<span class="normal">779</span>
+<span class="normal">780</span>
+<span class="normal">781</span>
+<span class="normal">782</span>
+<span class="normal">783</span>
+<span class="normal">784</span>
+<span class="normal">785</span>
+<span class="normal">786</span>
+<span class="normal">787</span>
+<span class="normal">788</span>
+<span class="normal">789</span>
+<span class="normal">790</span>
+<span class="normal">791</span>
+<span class="normal">792</span>
+<span class="normal">793</span>
+<span class="normal">794</span>
+<span class="normal">795</span>
+<span class="normal">796</span>
+<span class="normal">797</span>
+<span class="normal">798</span>
+<span class="normal">799</span>
+<span class="normal">800</span>
+<span class="normal">801</span>
+<span class="normal">802</span>
+<span class="normal">803</span>
+<span class="normal">804</span>
+<span class="normal">805</span>
+<span class="normal">806</span>
+<span class="normal">807</span>
+<span class="normal">808</span>
+<span class="normal">809</span>
+<span class="normal">810</span>
+<span class="normal">811</span>
+<span class="normal">812</span>
+<span class="normal">813</span>
+<span class="normal">814</span>
+<span class="normal">815</span>
+<span class="normal">816</span>
+<span class="normal">817</span>
+<span class="normal">818</span>
+<span class="normal">819</span>
+<span class="normal">820</span>
+<span class="normal">821</span>
+<span class="normal">822</span>
+<span class="normal">823</span>
+<span class="normal">824</span>
+<span class="normal">825</span>
+<span class="normal">826</span>
+<span class="normal">827</span>
+<span class="normal">828</span>
+<span class="normal">829</span>
+<span class="normal">830</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">weekly_rt</span><span class="p">(</span>
     <span class="n">model</span><span class="p">:</span> <span class="n">MultiSignalModel</span><span class="p">,</span>
     <span class="n">data</span><span class="p">:</span> <span class="n">Vintage</span><span class="p">,</span>
     <span class="n">posterior</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -58068,12 +58368,10 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="sd">    uncertainty. The axis is the forecast axis (`model_args` with</span>
 <span class="sd">    `forecast`), so the weeks after the data take the forecast Rt. Each</span>
 <span class="sd">    place's weekly Rt weights its daily effective Rt (Rt times its</span>
-<span class="sd">    susceptible share) by the infections of each day,</span>
-
-<span class="sd">    $$R_{p,w} = \frac{\sum_{t \in w} I_p(t) R_p(t)}{\sum_{t \in w} I_p(t)},$$</span>
-
-<span class="sd">    and the weight is $\sum_{t \in w} I_p(t)$, as counts, so groups of</span>
-<span class="sd">    places pool with `rt_observation.group_rt`.</span>
+<span class="sd">    susceptible share) by each day's infection pressure</span>
+<span class="sd">    (`weekly_rt_from_days`). The summed pressure and infections of each</span>
+<span class="sd">    week are kept, as counts, so a group of places takes the Rt of its</span>
+<span class="sd">    summed infections (`rt_observation.group_rt`).</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -58091,9 +58389,10 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    dict</span>
-<span class="sd">        `rt` and `weight`, `(n_draws, n_weeks, P)` (`rt` is NaN where a</span>
-<span class="sd">        place has no infections in a week), and `start`, the first day</span>
-<span class="sd">        of the axis, `n_init` days before `start_date`.</span>
+<span class="sd">        `rt`, `weight` (infection pressure) and `infections`,</span>
+<span class="sd">        `(n_draws, n_weeks, P)` (`rt` is NaN where a place has no</span>
+<span class="sd">        pressure in a week, as in the seeding weeks), and `start`, the</span>
+<span class="sd">        first day of the axis, `n_init` days before `start_date`.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">posterior</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">posterior</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">mcmc</span><span class="o">.</span><span class="n">get_samples</span><span class="p">()</span>
@@ -58107,7 +58406,9 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
     <span class="n">n</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">sampled</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
     <span class="n">args</span> <span class="o">=</span> <span class="n">model_args</span><span class="p">(</span><span class="n">model</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">forecast</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="n">pops</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">populations</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-    <span class="n">rts</span><span class="p">,</span> <span class="n">weights</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+    <span class="n">n_init</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">n_initialization_points</span>
+    <span class="n">gen_int</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">gen_int_rv</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="n">parts</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">lo</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">n</span><span class="p">,</span> <span class="n">chunk</span><span class="p">)):</span>
         <span class="n">part</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">v</span><span class="p">[</span><span class="n">lo</span> <span class="p">:</span> <span class="n">lo</span> <span class="o">+</span> <span class="n">chunk</span><span class="p">]</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">sampled</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
         <span class="n">pred</span> <span class="o">=</span> <span class="n">Predictive</span><span class="p">(</span>
@@ -58115,24 +58416,19 @@ of the axis, <code>n_init</code> days before <code>start_date</code>.</p>
             <span class="n">posterior_samples</span><span class="o">=</span><span class="n">part</span><span class="p">,</span>
             <span class="n">return_sites</span><span class="o">=</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">,</span> <span class="n">INFECTIONS_SITE</span><span class="p">],</span>
         <span class="p">)(</span><span class="n">random</span><span class="o">.</span><span class="n">key</span><span class="p">(</span><span class="n">seed</span> <span class="o">+</span> <span class="n">k</span><span class="p">),</span> <span class="o">**</span><span class="n">args</span><span class="p">)</span>
-        <span class="n">rt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
-        <span class="n">counts</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">INFECTIONS_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">*</span> <span class="n">pops</span>
-        <span class="n">m</span><span class="p">,</span> <span class="n">days</span><span class="p">,</span> <span class="n">p</span> <span class="o">=</span> <span class="n">rt</span><span class="o">.</span><span class="n">shape</span>
-        <span class="n">weeks</span> <span class="o">=</span> <span class="n">days</span> <span class="o">//</span> <span class="mi">7</span>
-        <span class="n">rt</span> <span class="o">=</span> <span class="n">rt</span><span class="p">[:,</span> <span class="p">:</span> <span class="mi">7</span> <span class="o">*</span> <span class="n">weeks</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">weeks</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
-        <span class="n">counts</span> <span class="o">=</span> <span class="n">counts</span><span class="p">[:,</span> <span class="p">:</span> <span class="mi">7</span> <span class="o">*</span> <span class="n">weeks</span><span class="p">]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">m</span><span class="p">,</span> <span class="n">weeks</span><span class="p">,</span> <span class="mi">7</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span>
-        <span class="n">weight</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-        <span class="n">total</span> <span class="o">=</span> <span class="p">(</span><span class="n">counts</span> <span class="o">*</span> <span class="n">rt</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
-        <span class="n">rts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
-                <span class="n">total</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">full_like</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">weight</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="n">parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">weekly_rt_from_days</span><span class="p">(</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">RT_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">pred</span><span class="p">[</span><span class="n">INFECTIONS_SITE</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span> <span class="o">*</span> <span class="n">pops</span><span class="p">,</span>
+                <span class="n">gen_int</span><span class="p">,</span>
+                <span class="n">n_init</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="p">)</span>
-        <span class="n">weights</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">weight</span><span class="p">)</span>
-    <span class="n">n_init</span> <span class="o">=</span> <span class="n">model</span><span class="o">.</span><span class="n">latent</span><span class="o">.</span><span class="n">n_initialization_points</span>
     <span class="k">return</span> <span class="p">{</span>
-        <span class="s2">"rt"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">rts</span><span class="p">),</span>
-        <span class="s2">"weight"</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">weights</span><span class="p">),</span>
+        <span class="o">**</span><span class="p">{</span>
+            <span class="n">key</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">part</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">parts</span><span class="p">])</span>
+            <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"rt"</span><span class="p">,</span> <span class="s2">"weight"</span><span class="p">,</span> <span class="s2">"infections"</span><span class="p">)</span>
+        <span class="p">},</span>
         <span class="s2">"start"</span><span class="p">:</span> <span class="n">data</span><span class="o">.</span><span class="n">start_date</span> <span class="o">-</span> <span class="n">dt</span><span class="o">.</span><span class="n">timedelta</span><span class="p">(</span><span class="n">days</span><span class="o">=</span><span class="n">n_init</span><span class="p">),</span>
     <span class="p">}</span>
 </code></pre></div></td></tr></table></div>
