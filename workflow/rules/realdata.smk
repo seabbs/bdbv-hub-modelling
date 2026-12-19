@@ -133,10 +133,10 @@ rule train_real:
             if input.get("prev")
             else ""
         ),
-        # Its passes aim at the steps of the checkpoint `steps_from`
-        # names, read once it is trained (an input), else `target_steps`.
+        # Its passes aim at the series of the checkpoint `series_from`
+        # names (an input), which the trainer reads.
         options=lambda wc, input: runs.real_trainer_options(
-            run_of(wc), input.get("steps")
+            run_of(wc), input.get("series")
         ),
         checkpoint=local_or_ft("CHECKPOINT_ABOVE", "checkpoint_above"),
         batch_cache=BATCH_CACHE,

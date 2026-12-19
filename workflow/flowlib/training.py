@@ -560,15 +560,15 @@ class Training:
         """Return a real run's checkpoint's blocks and the one before.
 
         Its own run's block files (`runs.real_blocks`), the final
-        checkpoint whose steps it aims at (`runs.steps_source`), so it
+        checkpoint whose series it aims at (`runs.series_source`), so it
         trains after that run, after the first the previous checkpoint,
         whose state it resumes from, and the last checkpoint of the run
         it waits its turn on (`run_before`).
         """
         run, n = self.runs[wc.run], int(wc.n)
         out: dict[str, Any] = dict(runs.real_blocks(run))
-        if steps := runs.steps_source(run, self.runs):
-            out["steps"] = steps
+        if series := runs.series_source(run, self.runs):
+            out["series"] = series
         if run.prev[n] is not None:
             out["prev"] = f"{run.train}/n{run.prev[n]}/settings.json"
         if before := self.run_before(wc.run):

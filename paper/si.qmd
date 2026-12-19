@@ -528,7 +528,7 @@ Each block's layout was drawn at the grid's shares from those its cadence takes,
 The blocks of the last 8 weeks of nowcast dates, 13 May to 7 July 2015, were validation blocks, with the German validation dates.
 Earlier blocks whose targets reached the first day a validation target depends on were left out, so the training blocks' dates ended at 28 February 2015.
 This gave 9,627 Sierra Leone blocks, 1,928 of them for validation.
-Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the fine-tuned model's run's training steps at its last checkpoint, at most 20, with the learning rate falling linearly to zero.
+Training followed the recipe of the simulation fine-tune, from pretrained Chronos-3 base, in repeated passes through the blocks, as many as give the series the fine-tuned model's run trained on by its last checkpoint, at most 20, with the learning rate falling linearly to zero.
 
 ### Baselines
 

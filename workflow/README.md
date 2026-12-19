@@ -472,8 +472,8 @@ A run with `data: real` trains on real data alone, with no simulations: the `rea
 It is not `finetune.real_training`, which mixes German blocks into a run's simulations (`real_training_blocks` above).
 Its recipe is the fine-tuned model's, and only the data differ.
 Its blocks are each study's forecast tasks laid out as the fine-tuned model forecasts them (`nowcastfoundation.finetune.realtasks`): the daily releases with each place's lag series, with lags 0 to the study's maximum delay (40 days for Germany, 42 for Ebola), scaled in 10% of blocks by Normal(1, 0.05).
-It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the fine-tuned run's steps, at most 20.
-The steps are read from the final checkpoint of the run `steps_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it; `target_steps` is used only while that checkpoint is missing.
+It trains with the series bias in passes over every block, the learning rate falling to zero over them, as many passes as give the series the fine-tuned run trained on, at most 20.
+The trainer reads them from the final checkpoint of the run `series_from` names (`finetuned`), an input of every real checkpoint, so the run trains after it, whatever batch either takes.
 Its prefixes are thousandths of the whole training (1/8, 1/4, 1/2 and all).
 It trains to the whole budget and reports the checkpoint with the lowest loss on its validation dates, the last 7 German nowcast dates (`finetune.toml` `[realdata_germany]`, `select_checkpoint`).
 Every earlier German date trains, with its target cells on the days the validation targets depend on masked out of the loss.

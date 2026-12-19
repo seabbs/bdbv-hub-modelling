@@ -214,8 +214,9 @@ finetune:
   # the fine-tuned model forecasts it, at the data rule's lag count. It
   # trains with `finetune-real` (nowcastfoundation.finetune.realdata)
   # with this recipe (series bias, learning rates, batch size, block
-  # limit) in passes over every block, as many as give `target_steps`,
-  # at most `max_passes`, the learning rate falling to zero over them.
+  # limit) in passes over every block, as many as give the series the
+  # run `series_from` names trained on, at most `max_passes`, the
+  # learning rate falling to zero over them.
   # Its prefixes are thousandths of the whole training, each saved as a
   # checkpoint n<N>.
   data: simulations
@@ -235,11 +236,11 @@ runs:
   # Fine-tuned on real data alone (`foundation_real`, the SI's
   # "Fine-tuning on real data"): the recipe, layout and series bias on
   # the German development half and the BDBV releases. It trains in
-  # passes to the fine-tuned model's steps: those of the final checkpoint
-  # of the run `steps_from` names, an input of each checkpoint, so it
-  # trains after that run (`target_steps` only while that checkpoint is
-  # missing), at most 20 passes, with checkpoints at 1/8, 1/4, 1/2 and
-  # all of them. It reports the one with the lowest loss on its
+  # passes to the series the fine-tuned model trained on: those of the
+  # final checkpoint of the run `series_from` names, an input of each
+  # checkpoint read by the trainer, so it trains after that run, whatever
+  # batch either takes, at most 20 passes, with checkpoints at 1/8, 1/4,
+  # 1/2 and all of them. It reports the one with the lowest loss on its
   # validation dates, the last German nowcast dates (finetune.toml
   # `validation_dates`, earlier dates' targets on their days masked;
   # select_checkpoint), staged locally as checkpoint-<hash>, and released
@@ -252,8 +253,7 @@ runs:
   realdata:
     data: real
     prefixes: [125, 250, 500, 1000]
-    steps_from: finetuned
-    target_steps: 82040
+    series_from: finetuned
     max_passes: 20
     eval: local
     note: real data alone, German development half and BDBV releases

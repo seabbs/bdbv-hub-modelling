@@ -496,7 +496,7 @@ Stars mark the models submitted to the Ebola hub.](figures/fig2-design.svg){#fig
     We took the sample test date as the report date and rebuilt each day's release from it.
     We laid out its strata as the simulation grid lays out a simulated system: chiefdoms within districts, districts by age group, and sexes, each with the country as their total.
     We cut blocks from them as from the simulations, at every day with daily releases and at every seventh day with weekly releases, with each block's layout drawn at the grid's shares and each step's count 40 days later as the target.
-  - We trained over as many passes through the real data as give the same number of training steps as the simulated fine-tune at its last checkpoint, with a maximum of 20, and the learning rate falling linearly to zero.
+  - We trained over as many passes through the real data as give the same number of training series as the simulated fine-tune at its last checkpoint, with a maximum of 20, and the learning rate falling linearly to zero.
   - We held out the last 7 German nowcast dates, 27 November to 3 December 2021, and the last 8 weeks of Sierra Leone nowcast dates, 13 May to 7 July 2015, for validation, and no Ebola hub releases, as they are few.
     Their loss chose the reported checkpoint as for every run.
   - Sierra Leone blocks before the validation weeks whose targets reached the days the validation targets depend on were left out, so training ended at 28 February 2015.

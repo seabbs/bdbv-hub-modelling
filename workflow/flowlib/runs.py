@@ -10,7 +10,6 @@ shared by every run (`<ROOT>/rounds/r<N>/`).
 from __future__ import annotations
 
 import copy
-import json
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -137,7 +136,7 @@ def resolve(
         segments.check_eval(ft["eval"])
         out[name] = run
     for name, run in out.items():
-        source = run.ft.get("steps_from")
+        source = run.ft.get("series_from")
         if source and source not in out:
             raise ValueError(
                 f"run {name} takes its steps from {source}, not in `runs`"
@@ -210,29 +209,18 @@ def real_blocks(run: Run) -> dict[str, str]:
     }
 
 
-def steps_source(run: Run, found: Mapping[str, Run]) -> str | None:
-    """Return the settings of the checkpoint a real run's steps come from.
+def series_source(run: Run, found: Mapping[str, Run]) -> str | None:
+    """Return the settings of the checkpoint a real run's series come from.
 
-    The final checkpoint of the run `steps_from` names, so the real run
-    trains as many steps as it; None without `steps_from`.
+    The final checkpoint of the run `series_from` names, so the real run
+    trains on as many series as it, whatever batch either trains at;
+    None without `series_from`.
     """
-    name = run.ft.get("steps_from")
+    name = run.ft.get("series_from")
     if not name:
         return None
     there = found[name]
     return f"{there.train}/n{max(there.ft['prefixes'])}/settings.json"
-
-
-def target_steps(run: Run, settings: str | None = None) -> int | None:
-    """Return the steps a real run's passes aim at.
-
-    The `steps` of `settings` (`steps_source`) once that checkpoint is
-    trained, else the run's `target_steps`.
-    """
-    if settings and Path(settings).exists():
-        return int(json.loads(Path(settings).read_text())["steps"])
-    value = run.ft.get("target_steps")
-    return None if value is None else int(value)
 
 
 def validation_split() -> int:
@@ -259,8 +247,9 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
 
     Its checkpoints (`prefixes`, thousandths of the whole training), the
     model size, series bias and its rate, the scale where not place,
-    the learning rate, batch size, the steps its passes aim at
-    (`target_steps`, from `settings` when trained) and their cap, the
+    the learning rate, batch size, the final checkpoint whose series its
+    passes aim at (`settings`, `series_source`, read by the trainer) and
+    their cap, the
     German validation dates (`validation_split`) and a training
     precision other than fp32.
     """
@@ -277,7 +266,7 @@ def real_trainer_options(run: Run, settings: str | None = None) -> str:
             "" if f["scale"] == "place" else f"--scale {f['scale']}",
             f"--learning-rate {f['learning_rate']}",
             f"--batch-size {f['batch_size']}",
-            option("--target-steps", target_steps(run, settings)),
+            option("--series-from", settings),
             option("--max-passes", f.get("max_passes")),
             f"--validation-dates {dates}",
             precision_option(f),

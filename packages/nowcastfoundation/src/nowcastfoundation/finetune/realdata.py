@@ -9,8 +9,10 @@ with the simulation fine-tune's recipe
 (`finetune.stream`: its LoRA, series bias, optimiser and batches packed
 by size). It trains in passes over every training block, each pass
 shuffled with its own seed, with the learning rate falling linearly to
-zero over the passes. The passes are as many as give the fine-tuned run's
-steps (`--target-steps`), at most `--max-passes` (`choose_passes`). The
+zero over the passes. The passes are as many as give the series the
+fine-tuned run trained on, read from its final checkpoint
+(`--series-from`, or a number, `--target-series`), whatever batch either
+trains at, at most `--max-passes` (`choose_passes`). The
 blocks of the last `--validation-dates` German nowcast dates validate:
 their loss is logged and they are not trained on. Every earlier German
 date trains, its blocks' targets on the days of the validation targets
@@ -59,12 +61,6 @@ from nowcastutils import stages
 DATASETS = ("germany", "bdbv", "sierra_leone")
 """The real datasets, each block's `data`: the German and BDBV blocks and
 the Sierra Leone Ebola line list's (`bdbvhub.sierra_leone_blocks`)."""
-
-TARGET_STEPS = 82040
-"""The fallback for `--target-steps`: the steps of the earlier fine-tune's
-last checkpoint (`slots-66a7a630d729`, n4800). The workflow
-passes the `finetuned` run's own steps at its last checkpoint
-(`steps_from`) once that checkpoint exists."""
 
 MAX_PASSES = 20
 """Most passes over the real-data blocks, however few steps a pass is."""
@@ -134,9 +130,27 @@ def block_counts(blocks: Sequence[dict[str, Any]]) -> dict[str, int]:
     return {d: sum(b.get("data") == d for b in blocks) for d in DATASETS}
 
 
-def choose_passes(steps_per_pass: int, target: int, most: int) -> int:
-    """Return the passes whose steps come nearest `target`, 1 to `most`."""
-    return int(min(most, max(1, round(target / max(1, steps_per_pass)))))
+def choose_passes(per_pass: int, target: int, most: int) -> int:
+    """Return the passes whose series come nearest `target`, 1 to `most`."""
+    return int(min(most, max(1, round(target / max(1, per_pass)))))
+
+
+def target_series(settings: Path | str | None, given: int | None) -> int:
+    """Return the series the passes aim at.
+
+    The `series` trained by the checkpoint whose `settings` are given,
+    else `given`.
+
+    Raises
+    ------
+    SystemExit
+        If neither is given.
+    """
+    if settings is not None:
+        return int(json.loads(Path(settings).read_text())["series"])
+    if given is None:
+        raise SystemExit("give --series-from or --target-series")
+    return int(given)
 
 
 def pass_plans(
@@ -272,7 +286,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--prefixes", type=int, nargs="+", default=[125, 250, 500, WHOLE]
     )
-    parser.add_argument("--target-steps", type=int, default=TARGET_STEPS)
+    # The checkpoint whose trained series the passes aim at, or a number.
+    parser.add_argument("--series-from", type=Path)
+    parser.add_argument("--target-series", type=int)
     parser.add_argument("--max-passes", type=int, default=MAX_PASSES)
     parser.add_argument("--until", type=int, required=True)
     parser.add_argument("--prev", type=Path)
@@ -366,7 +382,8 @@ def main() -> None:
     sizes = np.array([int(b["context"].shape[0]) for b in train])
     lengths = np.array([b["prediction_length"] for b in train])
     one = pass_plans(lengths, sizes, args.batch_size, args.seed, 1)[0]
-    passes = choose_passes(len(one), args.target_steps, args.max_passes)
+    target = target_series(args.series_from, args.target_series)
+    passes = choose_passes(int(sizes.sum()), target, args.max_passes)
     plans = pass_plans(lengths, sizes, args.batch_size, args.seed, passes)
     total = sum(len(plan) for plan in plans)
     until = checkpoint_steps(total, prefixes)[args.until]
@@ -375,7 +392,8 @@ def main() -> None:
         f"{masked} training target cells masked on {span} "
         f"({emptied} blocks wholly), on {device} "
         f"at {precision} ({args.precision}); "
-        f"{passes} passes of about {len(one)} steps, {total} steps; "
+        f"{passes} passes of {sizes.sum()} series ({target} aimed at), "
+        f"about {len(one)} steps each, {total} steps; "
         f"checkpoint n{args.until} at step {until}"
     )
     optimiser = fs.make_optimiser(model, args.learning_rate, args.bias_lr)
@@ -409,7 +427,7 @@ def main() -> None:
         "lr_decay": "linear to zero over the passes",
         "passes": passes,
         "pass_steps": [len(plan) for plan in plans],
-        "target_steps": args.target_steps,
+        "target_series": target,
         "max_passes": args.max_passes,
         "steps": total,
         "batch_size": args.batch_size,
