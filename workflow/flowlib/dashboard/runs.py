@@ -3,7 +3,8 @@
 Nothing about which runs exist is in the code. The runs are the
 workflow's (`runs` in workflow/config.yaml, `flowlib.dashboard.context`),
 each its training output folder, whose `train/n<N>/settings.json` name
-its checkpoints. One run is `live`, the one the status follows.
+its checkpoints. One run is `live`, whose status shows when no trainer
+runs; every run whose trainer runs has its own (`page.training_runs`).
 
 References (zero-shot ragged, complete-data only, randomwalknowcast)
 match score and forecast rows by a model regex and, optionally, a

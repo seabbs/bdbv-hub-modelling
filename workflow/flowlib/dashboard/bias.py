@@ -203,7 +203,7 @@ def run_bias(
     Only the run's own files count, in this order: its history's
     evaluations, its logged steps' means and ranges (`rows`, from
     `logs.RunLog`, for steps the history lacks), its checkpoints'
-    adapters (at their own simulations) and, for the live run, its
+    adapters (at their own simulations) and, for a training run, its
     current state at `step` (None for other runs). `sims` gives the
     simulations trained by a step (`page.Context.sims`); without it, x
     is the step. `pts` holds each relation's mean, min and max over
@@ -292,17 +292,24 @@ def run_bias(
 
 def payload(
     run_list: Sequence[Run],
-    live_step: int | None,
+    live_step: int | Mapping[str, int | None] | None,
     rows: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     sims: Mapping[str, Callable[[float], float]] | None = None,
 ) -> dict[str, Any]:
     """Return the bias row's data for the runs that have bias.
 
-    `rows` and `sims` are each run's logged steps and step-to-simulations
-    map, by run key (`run_bias`). Runs trained without the bias are
-    `nobias` (`has_series_bias`); runs with no bias logged or saved yet
-    are `missing`.
+    `live_step` is each training run's step, by run key, whose current
+    state is shown (`run_bias`); one step is the `live` run's. `rows`
+    and `sims` are each run's logged steps and step-to-simulations map,
+    by run key. Runs trained without the bias are `nobias`
+    (`has_series_bias`); runs with no bias logged or saved yet are
+    `missing`.
     """
+    steps = (
+        live_step
+        if isinstance(live_step, Mapping)
+        else {r.key: live_step for r in run_list if r.live}
+    )
     out, missing, nobias = [], [], []
     for r in run_list:
         if has_series_bias(r) is False:
@@ -310,7 +317,7 @@ def payload(
             continue
         data = run_bias(
             r,
-            live_step if r.live else None,
+            steps.get(r.key),
             (rows or {}).get(r.key, ()),
             (sims or {}).get(r.key),
         )

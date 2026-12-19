@@ -807,7 +807,8 @@ def lr_card(
         )
     o.append("</svg>")
     return (
-        f'<div class=card id=lrcard data-run="{html.escape(run, quote=True)}">'
+        f'<div class="card lrc" id="lrcard-{html.escape(run, quote=True)}" '
+        f'data-run="{html.escape(run, quote=True)}">'
         f"<h3>Learning rate vs "
         f"{'simulations trained' if by_sims else 'step'}{tip('lr')}</h3>"
         f"<div class=leg>{''.join(legend)}</div>{''.join(o)}</div>"
@@ -953,26 +954,31 @@ def validation_card(ctx: Context) -> str:
     )
 
 
-def bias_section(ctx: Context, live: Run, st: Status) -> str:
-    """Return the attention bias panels and the live run's learning rates.
+def bias_section(ctx: Context, trains: Sequence[tuple[Run, Status]]) -> str:
+    """Return the attention bias panels and the training runs' learning rates.
 
     One even grid of equal panels (`BIAS_PANEL`): each relation's bias
     over training then the learning rate, and each relation's latest
     matrix then the mean by layer; page/bias.js draws them around the
-    learning rate's card, with one legend above (`biashead`).
+    learning rate's card of the run it details, with one legend above
+    (`biashead`). Each training run (`trains`, with its status) has its
+    current state and its card.
     """
     data = _json(
         bias.payload(
             ctx.runs,
-            st.step,
+            {r.key: st.step for r, st in trains},
             {r.key: ctx.log(r) for r in ctx.runs},
             {r.key: ctx.sims(r) for r in ctx.runs},
         )
     )
+    cards = "".join(
+        lr_card(st.params, st.step, r.key, ctx.sims(r)) for r, st in trains
+    )
     return (
         "<div id=biasrefs class=refnote></div><div id=biashead "
         "class=biashead></div><div class=biasgrid id=biasgrid>"
-        f"{lr_card(st.params, st.step, live.key, ctx.sims(live))}</div>"
+        f"{cards}</div>"
         f'<script type="application/json" id=bdata>{data}</script>'
         f"<script>{_asset('bias.js')}</script>"
     )
@@ -1610,10 +1616,84 @@ def selector_data(
     )
 
 
-def _parts(ctx: Context) -> tuple[Run, str, str, list]:
-    """Return the live run, top bar status, selector data and sections.
+def training_runs(ctx: Context) -> list[Run]:
+    """Return the runs training now, in the configured order.
 
-    Each section is (id, title, content, open).
+    Each run whose trainer runs (`logs.trainer_state`), a GPU each
+    (flowlib.training). With none, the configured live run alone, so a
+    stopped run still shows where it stopped.
+    """
+    going = [
+        r
+        for r in ctx.runs
+        if r.folder is not None and logs.trainer_state(r.folder)[1]
+    ]
+    if going:
+        return going
+    return [next((r for r in ctx.runs if r.live), ctx.runs[0])]
+
+
+def run_status(ctx: Context, run: Run) -> tuple[Status, str, str]:
+    """Return a training run's status, its status block and its bar.
+
+    The block is the run's label, its tiles (ETAs included), what it is
+    doing now, its throughput, its checkpoint table and its trainer's
+    status.
+    """
+    st = live_status(run, ctx.log(run), run_sizes(ctx.prefixes, ctx.outbreaks))
+    tiles, bar = status_tiles(st, run)
+    folder = run.folder
+    status = (
+        logs.CACHE.get(folder / "train/stream-status.json") or {}
+        if folder
+        else {}
+    )
+    views = training.views_summary(folder) if folder else None
+    tput = throughput_line(folder, status.get("segment"))
+    now = training_now(folder, status, st.rate)
+    timings = checkpoint_timings(folder, status, sizes=st.params["prefixes"])
+    about = {
+        "trainer_status": status,
+        "block_views": views,
+        "updates_every_s": None if ctx.once else 60,
+    }
+    block = (
+        # Titled with its run, so runs training at once are told apart.
+        f"<h3><b>{html.escape(run.label)}</b></h3>"
+        f"<div class=tiles>{tiles}</div>{now}{tput}{timings}"
+        # The trainer's status, views and sources: folded, as the tiles
+        # say where the run is.
+        "<details class=about>"
+        f"<summary class=mut>Trainer status</summary>{kv.box(about)}"
+        "</details>"
+    )
+    return st, block, bar
+
+
+def run_tabs(trains: Sequence[tuple[Run, str]]) -> str:
+    """Return the bar's tabs: all the training runs, then each one.
+
+    Each run's tab holds its bar (step, next checkpoint and ETA);
+    page/tabs.js shows the picked run's status block and selects it.
+    """
+    tabs = ['<button class=tog data-tab="all">all runs</button>']
+    for r, bar in trains:
+        key = html.escape(r.key, quote=True)
+        tabs.append(
+            f'<button class=tog data-tab="{key}" style="border-left:4px '
+            f'solid {html.escape(r.colour, quote=True)}">'
+            f"<b>{html.escape(r.label)}</b> {bar}</button>"
+        )
+    return f"<span class=runtabs>{''.join(tabs)}</span>"
+
+
+def _parts(ctx: Context) -> tuple[str, str, str, list]:
+    """Return the page's name, top bar status, selector data and sections.
+
+    Each section is (id, title, content, open). Every training run
+    (`training_runs`) has its status block; with several, each is a
+    tab's (`run_tabs`), and the bias and LoRA panels show each one's
+    current state. The loss panels mark the first one's checkpoints.
 
     Raises
     ------
@@ -1622,19 +1702,19 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
     """
     if not ctx.runs:
         raise ValueError("no runs to show: configure at least one run")
-    live = next((r for r in ctx.runs if r.live), ctx.runs[0])
-    rows = ctx.log(live)
-    st = live_status(
-        live,
-        rows,
-        run_sizes(ctx.prefixes, ctx.outbreaks),
-    )
-    tiles, bar = status_tiles(st, live)
-    status = (
-        logs.CACHE.get(live.folder / "train/stream-status.json") or {}
-        if live.folder
-        else {}
-    )
+    trains = training_runs(ctx)
+    states = [(r, *run_status(ctx, r)) for r in trains]
+    live, st = states[0][0], states[0][1]
+    if len(states) == 1:
+        name, bar, block = live.label, states[0][3], states[0][2]
+    else:
+        name = f"{len(states)} runs training"
+        bar = run_tabs([(r, b) for r, _, _, b in states])
+        block = "".join(
+            f'<div class=runtab data-run="{html.escape(r.key, quote=True)}">'
+            f"{b}</div><!--/runtab-->"
+            for r, _, b, _ in states
+        )
     losses = loss_runs(ctx)
     info = {r.key: losses[r.key] | {"ck": _checkpoints(r)} for r in ctx.runs}
     for r in ctx.runs:
@@ -1647,38 +1727,25 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
     sizes = checkpoint_sizes(ctx, info, score_rows)
     mail = mail_section(ctx)
     builts = {ds["key"]: ctx.nowcasts(ds["key"]) for ds in ctx.datasets}
-    views = training.views_summary(live.folder) if live.folder else None
-    tput = throughput_line(live.folder, status.get("segment"))
-    now = training_now(live.folder, status, st.rate)
-    timings = checkpoint_timings(
-        live.folder, status, sizes=st.params["prefixes"]
-    )
-    about = {
-        "trainer_status": status,
-        "block_views": views,
-        "updates_every_s": None if ctx.once else 60,
+    # Each training run's simulations trained: its current adapter's.
+    now_sims = {
+        r.key: s.trained if s.trained is not None else ctx.sims(r)(s.step)
+        for r, s, _, _ in states
+        if s.step is not None
     }
     parts = [
+        ("status", "Status", block, True),
+        ("loss", "Loss", loss_section(ctx, live, st, losses), True),
         (
-            "status",
-            "Status",
-            # The trainer's status, views and sources: folded, as the tiles
-            # say where the run is.
-            # Titled with its run, as each run also training is.
-            f"<h3><b>{html.escape(live.label)}</b></h3>"
-            f"<div class=tiles>{tiles}</div>{now}{tput}{timings}"
-            f"{also_training(ctx, live)}"
-            "<details class=about>"
-            f"<summary class=mut>Trainer status</summary>{kv.box(about)}"
-            "</details>",
+            "bias",
+            "Attention bias",
+            bias_section(ctx, [(r, s) for r, s, _, _ in states]),
             True,
         ),
-        ("loss", "Loss", loss_section(ctx, live, st, losses), True),
-        ("bias", "Attention bias", bias_section(ctx, live, st), True),
         (
             "lora",
             "LoRA update",
-            level_loss_lora.section(ctx.runs, tip),
+            level_loss_lora.section(ctx.runs, tip, live=now_sims),
             True,
         ),
         ("nowcasts", "Nowcasts", nowcasts_section(ctx, sizes, builts), True),
@@ -1688,28 +1755,7 @@ def _parts(ctx: Context) -> tuple[Run, str, str, list]:
     tables = tables_section(ctx, info)
     parts.append(("tables", "Tables", tables, False))
     bar = f"{bar} <span class=mut>{datetime.now():%H:%M:%S}</span>"
-    return live, bar, selector_data(ctx, builts, sizes), parts
-
-
-def also_training(ctx: Context, live: Run) -> str:
-    """Return the status tiles of each other run training now, if any.
-
-    Runs train at once, a GPU each (flowlib.training): each run whose
-    trainer is alive (`logs.trainer_state`) beside the live run.
-    """
-    out = []
-    for r in ctx.runs:
-        if r is live or not r.folder or not logs.trainer_state(r.folder)[1]:
-            continue
-        st = live_status(r, ctx.log(r), run_sizes(ctx.prefixes, ctx.outbreaks))
-        tiles, _ = status_tiles(st, r)
-        out.append(
-            f"<h3><b>{html.escape(r.label)}</b></h3>"
-            f"<div class=tiles>{tiles}</div>"
-        )
-    if not out:
-        return ""
-    return "<h3 class=mut>Also training</h3>" + "".join(out)
+    return name, bar, selector_data(ctx, builts, sizes), parts
 
 
 NAV = {
@@ -1745,7 +1791,7 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
 
     The parts are `sections`'; the page is `build`'s.
     """
-    live, bar, seldata, parts = _parts(ctx)
+    name, bar, seldata, parts = _parts(ctx)
     updates = {"bar": bar} | {key: content for key, _, content, _ in parts}
     nav = "".join(
         f'<a href="#{key}">{NAV.get(key, title)}</a>'
@@ -1757,7 +1803,7 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
         for key, title, content, opened in parts
     )
     body = f"""<header class=topbar>
-<div class=navrow><b>{html.escape(live.label)}</b><nav class=nav>{nav}</nav>
+<div class=navrow><b>{html.escape(name)}</b><nav class=nav>{nav}</nav>
 <span id=livebar>{bar}</span></div>
 <div id=selbar class=selbar></div>
 <script type="application/json" id=seldata>{seldata}</script>
@@ -1778,6 +1824,7 @@ def render(ctx: Context) -> tuple[str, dict[str, str]]:
         f"<script>{info_js}</script>"
         f"<script>{_asset('player.js')}\n{_asset('sel.js')}</script></head>"
         f"<body>{body}<script>{_asset('mode.js')}\n{_asset('nav.js')}\n"
+        f"{_asset('tabs.js')}\n"
         f"{_asset('expand.js')}\n{'' if ctx.once else _asset('live.js')}"
         "</script></body></html>"
     )

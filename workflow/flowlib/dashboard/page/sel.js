@@ -13,6 +13,9 @@
    on=saved.on.filter(function(k){return all.indexOf(k)>=0}).concat(d.defaults.filter(function(k){return saved.known.indexOf(k)<0&&saved.on.indexOf(k)<0}));
    if(!on.length)on=d.defaults.slice();render()},
   get:function(){return on.slice()},
+  // set: select exactly these keys (page/tabs.js), at least one.
+  set:function(ks){var all=keys(),got=ks.filter(function(k){return all.indexOf(k)>=0});if(!got.length)return;on=got;
+   save();render();window.dispatchEvent(new Event("ftsel"))},
   refsOn:function(){return D.refs.filter(function(r){return on.indexOf(r.key)>=0})},
   toggle:function(k){var i=on.indexOf(k);if(i>=0){if(on.length>1)on.splice(i,1)}else on.push(k);
    save();render();window.dispatchEvent(new Event("ftsel"))}}})();
