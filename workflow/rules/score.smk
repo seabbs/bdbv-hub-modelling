@@ -54,6 +54,8 @@ rule germany_nowcasts_shard:
     # folder, which every German unit's shard `shard` then reads.
     input:
         germany=GERMANY_TRIANGLE,
+        # Fitted again when the nowcast's code moves (a key file).
+        code=NOWCAST_KEY,
     output:
         f"{CACHE}/{NOWCAST_SHARDS}/{{shard}}.done",
     log:

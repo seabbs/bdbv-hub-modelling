@@ -52,6 +52,19 @@ REFERENCE_FILES = ("packages/nowcastgermany/config/germany.toml",)
 """What else the reference's forecasts depend on: the German config."""
 
 
+NOWCAST_ENTRIES = (
+    "nowcastbaselines.randomwalk",
+    "nowcastbaselines.baselinenowcast",
+)
+"""The modules the baselinenowcast models' nowcast runs: the walk and,
+for zones, the daily port."""
+
+NOWCAST_FILES = (
+    "packages/nowcastfoundation/src/nowcastfoundation/forecaster.py",
+)
+"""What else the nowcast depends on: the forecaster's nowcast code."""
+
+
 def _code(entries: Sequence[str], extra: Sequence[str]) -> list[str]:
     """Return the files modules `entries` import, and `extra`, repo-relative.
 
@@ -283,7 +296,7 @@ every scoring job reads and adds to
 (`nowcastfoundation.forecaster.cached_nowcast`): they do not depend on the
 checkpoint."""
 
-NOWCAST_SHARDS = "baselinenowcast-shards"
+NOWCAST_SHARDS = "nowcast-shards"
 """The score cache's folder of the stamps of `NOWCAST_CACHE`'s fits of
 the German development dates, one a shard (`nowcast_shard`)."""
 
@@ -812,6 +825,17 @@ class Scoring:
             name = wc.label
         key = _digest(_code([REFERENCE_ENTRY], REFERENCE_FILES))
         return [key_file(f"{self.cache}/keys", name, key)]
+
+    def nowcast_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
+        """Return the German nowcasts' code-key file (`key_file`).
+
+        The walk's and the daily port's modules and the forecaster's file
+        (`NOWCAST_ENTRIES`, `NOWCAST_FILES`), so the nowcast stamps fit
+        again when the nowcast's code moves, as its cache keys then do
+        (`nowcastfoundation.forecaster.nowcast_key`).
+        """
+        key = _digest(_code(NOWCAST_ENTRIES, NOWCAST_FILES))
+        return [key_file(f"{self.cache}/keys", "germany-nowcasts", key)]
 
     def evaluator_key_input(self, wc: Any = None) -> list[str]:  # noqa: ARG002
         """Return the evaluator's code-key file (`key_file`).

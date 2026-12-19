@@ -447,6 +447,8 @@ UNIT_MEMORY = SCORING.unit_memory_floor()
 GERMANY_SHARDS = SCORING.germany_shard_count
 NOWCAST_SHARD_COUNT = SCORING.nowcast_shard_count
 german_nowcasts = SCORING.german_nowcasts
+# Written as the workflow is read, before the DAG lists the keys folder.
+NOWCAST_KEY = SCORING.nowcast_key_input()
 germany_shards = SCORING.germany_shards
 NOWCAST_WORKERS = SCORING.nowcast_workers
 NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
