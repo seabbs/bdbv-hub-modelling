@@ -16,7 +16,8 @@ ends when that process does: a workflow run serves it so
 (`dashboard.refresh_every` in the config by default).
 
 `--snapshot DIR` writes both dashboards as files instead of serving
-them: `DIR/index.html`, the fine-tuning page, and `DIR/sims/`, the
+them: `DIR/index.html`, the fine-tuning page, with each location's
+nowcasts in `DIR/data/`, and `DIR/sims/`, the
 simulations page with its sources and indexes; with `--every`, again
 every that many seconds, each swapped in whole. Serve the folder with any
 static server (`python3 -m http.server -d DIR`, or
