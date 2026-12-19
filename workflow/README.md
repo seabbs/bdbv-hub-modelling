@@ -283,6 +283,19 @@ The shared code is `nowcastutils.endpoints`, run by `workflow/scripts/release_en
 
 The hub submission's round releases (`.github/workflows/submit.yml`) and the Site workflow's `paper-build` release are made on CI.
 
+A machine can opt in to releasing each run's reported checkpoint as it is staged, with `AUTO_RELEASE` in `config/local.env`.
+It is off by default, so a run uploads nothing.
+
+| `AUTO_RELEASE` | Effect |
+|---|---|
+| empty or `off` | Nothing is uploaded. |
+| `dev` | Rule `auto_release` uploads the run's reported checkpoint, once staged, to `checkpoint-<run>-dev`. |
+| `release` | Rule `auto_release` uploads it to the pinned `checkpoint-<run>`. |
+
+The rule takes the same path as `task workflow:release-checkpoint` (`release_endpoint.py auto`).
+It uploads only when the release does not already hold the checkpoint's settings hash, and records what it did in `<run>/train/auto-release.json`.
+It runs on the controller (the login node or laptop), where `gh` is signed in, never on a GPU node.
+
 ### Zenodo records
 
 The GitHub releases are the working copy that machines and CI read.

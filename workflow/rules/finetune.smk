@@ -346,7 +346,7 @@ rule checkpoint_check:
         check_report(input, output, params, wildcards)
 
 
-rule select_checkpoint:
+checkpoint select_checkpoint:
     # The checkpoint a run reports: the saved one with the lowest
     # validation loss, once every checkpoint has one
     # (nowcastfoundation.selection). A simulated run's loss is on its

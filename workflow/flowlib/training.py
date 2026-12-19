@@ -49,6 +49,30 @@ def batch_name(kind: str, seed: int | str) -> str:
     return f"{kind}-{seed}.{'csv.gz' if kind == 'counts' else 'csv'}"
 
 
+AUTO_RELEASE_MODES = ("off", "dev", "release")
+"""What AUTO_RELEASE in config/local.env takes (empty is off)."""
+
+
+def auto_release_mode(local: Mapping[str, Any]) -> str | None:
+    """Return the release a run's reported checkpoint goes to, None if off.
+
+    `dev` (checkpoint-<run>-dev) or `release` (checkpoint-<run>), from
+    AUTO_RELEASE; empty or `off` uploads nothing.
+
+    Raises
+    ------
+    ValueError
+        If AUTO_RELEASE is none of `AUTO_RELEASE_MODES`.
+    """
+    value = str(local.get("AUTO_RELEASE") or "off").strip()
+    if value not in AUTO_RELEASE_MODES:
+        raise ValueError(
+            f"AUTO_RELEASE must be empty or one of "
+            f"{', '.join(AUTO_RELEASE_MODES)}, not {value!r}"
+        )
+    return None if value == "off" else value
+
+
 class Training:
     """The fine-tuning runs of a workflow config on this machine.
 
@@ -208,6 +232,16 @@ class Training:
         if self.runs[run].real or not simulated or run == simulated[0]:
             return ""
         return self.final_settings(simulated[0])
+
+    def auto_release(self, run: str) -> list[str]:
+        """Return the run's upload record where AUTO_RELEASE is on, else [].
+
+        Rule auto_release uploads its reported checkpoint, once staged,
+        to the release `auto_release_mode` names.
+        """
+        if auto_release_mode(self.local) is None:
+            return []
+        return [f"{self.train_dir(run)}/auto-release.json"]
 
     def selected(self, run: str) -> int | None:
         """Return the run's reported checkpoint, None before it is chosen.
@@ -615,9 +649,11 @@ class Training:
                 self.trainable(run),
             )
             out += [f"{train}/n{n}/settings.json" for n in ns]
-            # The reported checkpoint, once the last one is in reach.
+            # The reported checkpoint, once the last one is in reach, and
+            # its upload where the machine opts in (AUTO_RELEASE).
             if there.ft["prefixes"][-1] in ns:
                 out.append(self.selection(run))
+                out += self.auto_release(run)
             if there.real:
                 # Its validation loss is the trainer's, on real data: no
                 # simulated validation checks, and no BDBV check (BDBV is

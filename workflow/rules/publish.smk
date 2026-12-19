@@ -10,9 +10,10 @@
 # validation losses join it there once scored (rules/evaluate.smk), as the
 # staged folder is the checkpoint's own; and `publish_hf` uploads a
 # verified one to the Hugging Face Hub (opt-in, named by its output
-# only). No rule here uploads to GitHub: a run's reported checkpoint is
-# released on purpose with `task workflow:release-checkpoint`
-# (workflow/scripts/release_endpoint.py).
+# only). A run's reported checkpoint is released on purpose with `task
+# workflow:release-checkpoint` (workflow/scripts/release_endpoint.py), or,
+# where a machine opts in with AUTO_RELEASE, by `auto_release` once it is
+# staged; no other rule here uploads to GitHub.
 
 
 wildcard_constraints:
@@ -104,3 +105,27 @@ rule publish:
     # run beside a training run.
     input:
         published_checkpoints,
+
+
+rule auto_release:
+    # The run's reported checkpoint, once staged, uploaded to the release
+    # AUTO_RELEASE in config/local.env names: dev, checkpoint-<run>-dev;
+    # release, the pinned checkpoint-<run>. Only when the release does not
+    # hold its hash already (release_endpoint.py auto). Asked for only
+    # where AUTO_RELEASE is on (Training.auto_release), and run on the
+    # controller, where gh is signed in, never on a GPU node.
+    input:
+        auto_release_input,
+    output:
+        f"{TRAIN}/auto-release.json",
+    log:
+        f"{TRAIN}/logs/auto-release.log",
+    priority: HANDOFF_PRIORITY
+    localrule: True
+    conda:
+        TOOLS_ENV
+    params:
+        mode=lambda wc: training.auto_release_mode(LOCAL) or "off",
+    shell:
+        "uv run python workflow/scripts/release_endpoint.py auto {wildcards.run} "
+        "--mode {params.mode} --out {output} > {log} 2>&1"

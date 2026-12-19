@@ -2031,6 +2031,7 @@ def release_run(
     force: bool = False,
     dry_run: bool = False,
     dev: bool = False,
+    reported: bool = False,
     run: Any = subprocess.run,
 ) -> str:
     """Release checkpoint `where` as run `run_name`'s one release.
@@ -2044,7 +2045,8 @@ def release_run(
     `SUMS_FILE` is not rewritten (`nowcastutils.endpoints.release`).
     With `dev`, `where` is a named checkpoint, not the reported one, and
     goes to its own release `checkpoint-<run>-dev` (`DEV_SUFFIX`) for
-    development builds, never the run's.
+    development builds, never the run's; with `reported` too, it is the
+    run's reported checkpoint (AUTO_RELEASE=dev) and its notes say so.
 
     Returns
     -------
@@ -2064,6 +2066,9 @@ def release_run(
         f"Development checkpoint {where.name} of fine-tuning run "
         f"{run_name}, named by hand before the run's selection (not its "
         "lowest validation loss)"
+        if dev and not reported
+        else f"Development release of the reported checkpoint {where.name} "
+        f"of fine-tuning run {run_name}, its lowest validation loss"
         if dev
         else f"The reported checkpoint of fine-tuning run {run_name}, its "
         "lowest validation loss"

@@ -157,3 +157,17 @@ def test_the_rule_runs_on_the_controller_after_the_selection():
     block = publish.split("rule auto_release:", 1)[1].split("\nrule ", 1)[0]
     assert "localrule: True" in block
     assert "release_endpoint.py auto" in block
+
+
+def test_the_workflow_builds_with_it_on(tmp_path):
+    pytest.importorskip("snakemake")
+    from test_workflow_dryrun import FT, _checkpoint, _hub, dry_run
+
+    _hub(tmp_path)
+    _checkpoint(tmp_path, 250)
+    (tmp_path / "local.env").write_text(
+        f"ROOT={tmp_path}\nHOST_NAME=test-host\nAUTO_RELEASE=dev\n"
+        "TARGETS=simulate finetune score\n"
+    )
+    out = dry_run(tmp_path, "finetune", config={**FT, "live_run": "finetuned"})
+    assert out.returncode == 0, out.stderr + out.stdout

@@ -956,3 +956,13 @@ def train_run_part(input, output, params, wildcards, resources, log):
     trainrun.record(output[0], int(wildcards.part), trained, stopped)
     with open(log[0], "a") as f:
         f.write(f"trained {trained}; stopped: {stopped}\n")
+
+
+def auto_release_input(wc):
+    """Return the staged record of the checkpoint the run reports.
+
+    Read once rule select_checkpoint (a checkpoint) has chosen it.
+    """
+    checkpoints.select_checkpoint.get(run=wc.run)
+    n = TRAINING.selected(wc.run)
+    return f"{train_dir(wc.run)}/n{n}/published.json"

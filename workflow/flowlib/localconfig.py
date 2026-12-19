@@ -140,6 +140,10 @@ DEFAULTS = (
     # workflow/config.yaml's `finetune.sims_from`).
     ("NOTIFY", ""),
     ("PUBLISH", ""),
+    # Upload each run's reported checkpoint once staged (rule
+    # auto_release): empty or off, nothing; dev, to checkpoint-<run>-dev;
+    # release, to the pinned checkpoint-<run>. Runs on the controller.
+    ("AUTO_RELEASE", ""),
     ("TARGETS", "simulate finetune score"),
     ("SIMS_FROM", ""),
     # A Zenodo token with deposit rights, and 1 to deposit on
