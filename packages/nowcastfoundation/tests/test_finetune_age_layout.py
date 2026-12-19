@@ -169,3 +169,37 @@ def test_the_age_shares_are_in_the_settings():
     assert stream.age_settings(0.0, 0.0) == {}
     assert ft.workflow_finetune("age_grouped_share") == 0.25
     assert ft.workflow_finetune("age_view_share") == 0.25
+
+
+@pytest.mark.parametrize(
+    "split",
+    [
+        lambda places: ft.system_views(places, 5),
+        lambda places: ft.active_views(places, 5, {"P01-A1": 3.0}),
+        lambda places: ft.active_split(places, ["P01-A1", "P02-A2"]),
+    ],
+    ids=["system_views", "active_views", "active_split"],
+)
+def test_a_system_laid_out_by_age_splits_into_its_own_places(split):
+    # Laid out by age there are no place totals: a split without `by_age`
+    # keeps to the system's places, so no view asks for a total it lacks,
+    # and every leaf is still in a view.
+    views = split(BY_AGE)
+    assert views
+    for _, view, _ in views:
+        assert view
+        assert set(view) <= set(BY_AGE), view
+    assert set(STRATA) <= {p for _, view, _ in views for p in view}
+
+
+def test_a_system_laid_out_by_age_over_the_limit_trains_without_by_age(
+    monkeypatch,
+):
+    # Charlotte's case: every system laid out by age and cut without
+    # `by_age`, by `system_views` and by the active-zone views.
+    monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE", 0.5)
+    monkeypatch.setattr(ft, "ACTIVE_VIEW_SHARE_FIT", 0.5)
+    blocks = _blocks(monkeypatch, 6, grouped=1.0, views=0.0)
+    assert blocks
+    for b in blocks:
+        assert set(b["places"]) <= set(BY_AGE), b["places"]
