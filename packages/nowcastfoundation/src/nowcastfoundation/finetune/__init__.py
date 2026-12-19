@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any, Final
 
 import numpy as np
@@ -668,6 +668,7 @@ def training_block(
     lag_scale: float = 1.0,
     truth_delay: int | None = None,
     system: Sequence[str] | None = None,
+    shared: dict[Any, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Return one training block, cut at the last of `cutoffs`.
 
@@ -718,6 +719,13 @@ def training_block(
         them. The releases, steps and lag count are the block's, and the
         view takes its places' rows, as a forecast slices its views from
         the block's triangle. By default `places`.
+    shared : dict, optional
+        What the block and its views have in common, kept across calls:
+        the counts, the releases, the lag count, the system's triangle and
+        its truth, by how the country relates to its places. The calls
+        sharing it are one block's, with the same counts, source,
+        cut-offs, totals, lag scale and truth delay, so each view reads the
+        system once, not once a view.
 
     Returns
     -------
@@ -740,6 +748,20 @@ def training_block(
     # validation-loss scoring leaves it out.
     last_report = pd.Timestamp(counts["report_date"].max()).date()
 
+    def once(key: tuple[Any, ...], make: Callable[[], Any]) -> Any:
+        """Return `make()`, kept in `shared` under `key` if given."""
+        if shared is None:
+            return make()
+        if key not in shared:
+            shared[key] = make()
+        return shared[key]
+
+    laid = list(places if system is None else system)
+    missing = set(places) - set(laid)
+    if missing:
+        raise ValueError(f"places {sorted(missing)} are not in the system")
+    at = [laid.index(p) for p in places]
+
     def truth(on: str, times: Sequence[str], k: int = 1) -> np.ndarray:
         """Return `times`, `k` steps each, as reported $T$ days after."""
         assert truth_delay is not None
@@ -752,33 +774,46 @@ def training_block(
         )
         if not due:
             return np.full((len(places), len(times)), np.nan)
-        rows = releases(counts, on, due, totals, country)
-        return rolling_counts(rows, on, places, times, truth_delay, k)
+        # Each place's truth is read from its own rows, so the system's,
+        # read once, gives each view's places.
+        whole: np.ndarray = once(
+            ("truth", parent, tuple(laid), on, tuple(times), k),
+            lambda: rolling_counts(
+                releases(counts, on, due, totals, country),
+                on,
+                laid,
+                times,
+                truth_delay,
+                k,
+            ),
+        )
+        return whole[at]
 
-    counts, country = country_counts(
-        counts, parent, rng or np.random.default_rng(0), parent_draws
+    counts, country = once(
+        ("counts", parent),
+        lambda: country_counts(
+            counts, parent, rng or np.random.default_rng(0), parent_draws
+        ),
     )
     # Binned sources lay out the daily releases, so only those are summed.
     on_days = source in BINNED
-    rows = releases(
-        counts, "daily" if on_days else source, cutoffs, totals, country
+    rows = once(
+        ("rows", parent),
+        lambda: releases(
+            counts, "daily" if on_days else source, cutoffs, totals, country
+        ),
     )
     if not rows["location"].isin(places).any():
         return None
-    laid = list(places if system is None else system)
-    missing = set(places) - set(laid)
-    if missing:
-        raise ValueError(f"places {sorted(missing)} are not in the system")
 
     def view(tri: HubTriangle) -> HubTriangle:
         """Return the rows of `places` of a triangle of `laid`."""
-        at = [laid.index(p) for p in places]
         return dataclasses.replace(
             tri, final=tri.final[at], partial=tri.partial[at]
         )
 
-    if max_lag is None:
-        # The rule a forecast uses, on the releases up to the cut.
+    def lag_rule() -> int:
+        """Return the rule a forecast uses, on the releases up to the cut."""
         lag_source = "daily" if on_days else source
         full = hub_triangle(
             rows,
@@ -795,12 +830,18 @@ def training_block(
         # In the block's steps, capped by its history in those steps, as
         # `lag_count` caps it in days: two bins of context.
         bins_last = (full.last + 1) // k - 1
-        max_lag = max(1, min(-(-lag_steps // k), bins_last - 1))
+        return max(1, min(-(-lag_steps // k), bins_last - 1))
+
+    if max_lag is None:
+        max_lag = int(once(("lag", parent, tuple(laid)), lag_rule))
     if source in BINNED:
         k = BINNED[source]
         daily = view(
-            hub_triangle(
-                rows, "daily", laid, end.isoformat(), max_lag=k * max_lag
+            once(
+                ("triangle", parent, tuple(laid), max_lag),
+                lambda: hub_triangle(
+                    rows, "daily", laid, end.isoformat(), max_lag=k * max_lag
+                ),
             )
         )
         if daily.last < k - 1:
@@ -809,7 +850,12 @@ def training_block(
         ahead = truth("daily", tri.times[tri.n_context :], k)
     else:
         tri = view(
-            hub_triangle(rows, source, laid, end.isoformat(), max_lag=max_lag)
+            once(
+                ("triangle", parent, tuple(laid), max_lag),
+                lambda: hub_triangle(
+                    rows, source, laid, end.isoformat(), max_lag=max_lag
+                ),
+            )
         )
         ahead = truth(source, tri.times[tri.n_context :])
     start = tri.n_context

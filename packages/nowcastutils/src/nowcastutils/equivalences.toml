@@ -235,3 +235,12 @@ test = "workflow/tests/test_workflow_evaluate_offloaded.py::test_the_runner_s_sh
 [[equivalence]]
 test = "packages/nowcastfoundation/tests/test_finetune_offload.py::test_the_validation_pass_keeps_fp32_row_losses_as_float64_on_any_device"
 parts = { "nowcastfoundation.finetune.evaluate:_RowLosses" = ["562112c9d1eda583", "39ed41c7604708c4"] }
+
+# A block and its views read the system's counts, releases, lag count,
+# triangle and truth once, not once a view: every block as it was.
+[[equivalence]]
+test = "packages/nowcastfoundation/tests/test_finetune_view_cost.py::test_the_views_are_as_they_were_bit_for_bit"
+
+[equivalence.parts]
+"nowcastfoundation.finetune.chronos:outbreak_blocks" = ["237e7faa7bec51de", "e7b1e28b50c25f76"]
+"nowcastfoundation.finetune:training_block" = ["0e955231c571887c", "77755850327e83e9"]

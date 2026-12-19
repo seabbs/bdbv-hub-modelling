@@ -82,9 +82,11 @@ def test_a_system_s_releases_are_read_once_for_all_its_views(monkeypatch):
     blocks = _cut(monkeypatch, 40)
     cuts = {(b["source"], b["cut"]) for b in blocks}
     assert any(b["view"]["kind"] != "whole" for b in blocks)
-    # One read of the releases to the cut and one of the truth a block,
-    # however many views it is cut into.
-    assert len(calls) <= 2 * len(cuts)
+    # One read of the releases to the cut and one of the truth a block
+    # for each way its views relate the country to its places (the
+    # block's, and exact for a view without the country), however many
+    # views it is cut into.
+    assert len(calls) <= 4 * len(cuts)
 
 
 @pytest.mark.usefixtures("grid")
