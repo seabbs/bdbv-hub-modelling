@@ -16,6 +16,7 @@ from paperdata.synthetic import gather, outputs
 
 RUNNER = Path(__file__).parents[1] / "scripts" / "run_synthetic.py"
 GATHER = Path(__file__).parents[1] / "scripts" / "gather_synthetic.py"
+PRIME = Path(__file__).parents[1] / "scripts" / "prime_synthetic.py"
 
 OUTBREAKS = {9: (1, 2, 3), 10: (1, 2)}
 """Five outbreaks over two seeds' batches, `<seed>-<index>-<draw>`."""
@@ -52,12 +53,17 @@ def _sims(folder: Path) -> Path:
     return folder
 
 
-def _run(monkeypatch, sims: Path, out: Path, *extra: str) -> None:
-    """Run the runner on the sims with a cheap model."""
+def _run(
+    monkeypatch, sims: Path, out: Path | None, *extra: str, script=RUNNER
+) -> None:
+    """Run the runner on the sims with a cheap model.
+
+    The prime pass (`script` `PRIME`) takes its arguments, no `out`.
+    """
     argv = [
-        str(RUNNER),
+        str(script),
         str(sims),
-        str(out),
+        *([str(out)] if out is not None else []),
         "--seeds",
         *map(str, OUTBREAKS),
         "--models",
@@ -75,7 +81,7 @@ def _run(monkeypatch, sims: Path, out: Path, *extra: str) -> None:
         *extra,
     ]
     monkeypatch.setattr(sys, "argv", argv)
-    runpy.run_path(str(RUNNER), run_name="__main__")
+    runpy.run_path(str(script), run_name="__main__")
 
 
 def _text(path: Path) -> str:
@@ -147,11 +153,12 @@ aggregation alone."""
 def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
     tmp_path, monkeypatch
 ):
-    # `--prime` fits the baselinenowcast models' nowcasts into the cache,
-    # on CPUs, in shards, and forecasts nothing: Chronos-3 never runs and
-    # no table is written. The forecast run, in a size's zero-shot GPU
-    # job, then finds every nowcast it reads in the cache, by its key, a
-    # task the model cannot take among them (kept as unavailable).
+    # The prime pass (prime_synthetic.py, the runner's arguments) fits
+    # the baselinenowcast models' nowcasts into the cache, on CPUs, in
+    # shards, and forecasts nothing: Chronos-3 never runs and no table is
+    # written. The forecast run, in a size's zero-shot GPU job, then finds
+    # every nowcast it reads in the cache, by its key, a task the model
+    # cannot take among them (kept as unavailable).
     from nowcastfoundation import forecaster as fc
     from nowcastutils.base import ModelUnavailableError
 
@@ -164,14 +171,11 @@ def test_the_prime_pass_fits_every_nowcast_the_forecasts_read(
         raise AssertionError("the prime pass forecast")
 
     monkeypatch.setattr(fc.FoundationModel, "_forecast_both", no_chronos)
-    outs = []
     for k in range(2):
-        out = tmp_path / "prime" / f"{k}.csv.gz"
         fc.clear_nowcasts()
-        flags = ("--shard", str(k), "--shards", "2", "--prime")
-        _run(monkeypatch, sims, out, *BASELINENOWCAST, *flags)
-        outs.append(out)
-    assert not any(o.exists() for o in outs)
+        flags = ("--shard", str(k), "--shards", "2")
+        _run(monkeypatch, sims, None, *BASELINENOWCAST, *flags, script=PRIME)
+    assert {p.name for p in tmp_path.iterdir()} == {"cache", "sims"}
     primed = {p.stem for p in cache.glob("*.npz")}
     unavailable = {p.stem for p in cache.glob("*.unavailable")}
     assert primed

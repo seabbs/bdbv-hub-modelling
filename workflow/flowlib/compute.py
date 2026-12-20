@@ -148,6 +148,7 @@ RULE_GROUPS = {
     "verify_checkpoint": "publish",
     "publish_checkpoint": "publish",
     "germany_nowcasts_shard": "score",
+    "score_germany_cpu_shard": "score",
     "score_germany_shard": "score",
     "score_germany": "score",
     "score_run_germany_shard": "score",
@@ -203,10 +204,12 @@ it joins the checkpoint's staged folder when done."""
 REFERENCE_PRIORITY = 17
 """The zero-shot comparisons' job priority (the references): below the
 trainer and every checkpoint's scoring, above the other batches. Each
-size's run only in its run's turn (`Training.held_sizes`)."""
+size's run only in its run's turn (`Training.held_sizes`). Snakemake
+ranks a group job by its highest member, so in a size's zero-shot GPU
+job every unit takes it, step 0's too (`Scoring.base_priority`)."""
 
 CHECKPOINT_PRIORITY = 20
-"""A checkpoint's scoring: below the references, above simulation
+"""A checkpoint's scoring: above the references, above simulation
 batches, newer checkpoints a fraction higher."""
 
 BATCH_PRIORITY = 15
@@ -888,6 +891,24 @@ def whole_units(cfg: Mapping[str, str], gpu: bool) -> bool:
     """
     return gpu and (grouped_gpu(cfg) or mode(cfg) == "single")
 
+
+CPU_PARTS = {
+    "score_germany_shard": (
+        "germany_nowcasts_shard",
+        "score_germany_cpu_shard",
+    ),
+    "score_run_germany_shard": ("germany_nowcasts_shard",),
+    "validation_synthetic_reference_shard": (
+        "validation_synthetic_nowcasts_shard",
+    ),
+}
+"""The CPU jobs a GPU scoring unit reads, by its rule: the parts of its
+work that need no GPU, done first on CPUs (on Slurm the CPU partition),
+so its job only loads them. The baselinenowcast models' nowcasts of the
+German dates and of the synthetic references' tasks, and a German
+reference's randomwalknowcast (`nowcastgermany.checkpoint.cpu_models`).
+A group job starts once every input from outside it is there, so a GPU
+job never waits on them."""
 
 SCORE_SHARD_RULES = frozenset(
     {

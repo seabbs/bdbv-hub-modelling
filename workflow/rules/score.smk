@@ -88,6 +88,46 @@ rule germany_nowcasts_shard:
         "&& touch {output}"
 
 
+rule score_germany_cpu_shard:
+    # Shard `shard` of a reference's German unit, its models that need no
+    # GPU alone (randomwalknowcast, SCORE_MODELS=cpu), on the CPU into the
+    # unit's per-date cache, which the unit's GPU shard then finds done.
+    input:
+        germany=GERMANY_TRIANGLE,
+        # Its unit's code key: redone when it moves, as the unit is.
+        code=SCORING.germany_key_input,
+    output:
+        f"{CACHE}/{GERMANY_UNIT}/{CPU_SHARDS}/{{label}}-{{shard}}.done",
+    log:
+        f"{CACHE}/log/{GERMANY_UNIT}-{{label}}-cpu-shard-{{shard}}.log",
+    benchmark:
+        f"{CACHE}/benchmarks/score_germany_cpu_shard/{{label}}-{{shard}}.tsv"
+    wildcard_constraints:
+        label=r"reference[a-z-]*",
+        shard=r"\d+",
+    priority: REFERENCE_PRIORITY
+    conda:
+        TOOLS_ENV
+    # Each thread is a worker process of one thread.
+    threads: NOWCAST_WORKERS
+    resources:
+        mem_mb=memory.from_benchmark(
+            f"{CACHE}/benchmarks/score_germany_cpu_shard/{{label}}-{{shard}}.tsv",
+            # Its workers fit as the nowcasts' do, and a retry doubles it.
+            NOWCAST_MEMORY,
+            like=("label", "shard"),
+            cluster=cluster_rule("score_germany_cpu_shard"),
+        ),
+    params:
+        env=cpu_unit_env,
+        copy_back=unit_rows(GERMANY_UNIT),
+        cache=lambda wc, output: Path(output[0]).parents[2],
+        label=lambda wc: wc.label,
+        shards=NOWCAST_SHARD_COUNT,
+    shell:
+        unit_shell("germany", shard="each")
+
+
 rule score_germany_shard:
     # Shard `shard` of a German unit's dates, into the unit's per-date
     # cache (`score.germany_shards`).
@@ -99,6 +139,8 @@ rule score_germany_shard:
         code=SCORING.germany_key_input,
         # Its dates' baselinenowcast nowcasts, fitted on the CPU first.
         nowcasts=nowcast_shard,
+        # A reference's randomwalknowcast, forecast on the CPU first.
+        cpu=cpu_shards,
     output:
         f"{CACHE}/{GERMANY_UNIT}/shards/{{label}}-{{shard}}.done",
     log:

@@ -455,6 +455,10 @@ NOWCAST_WORKERS = SCORING.nowcast_workers
 NOWCAST_MEMORY = SCORING.nowcast_memory_floor()
 nowcast_shard = SCORING.nowcast_shard
 nowcast_env = SCORING.nowcast_env
+# A reference's models that need no GPU, forecast on CPUs first.
+cpu_shards = SCORING.cpu_shards
+cpu_unit_env = SCORING.cpu_unit_env
+CPU_SHARDS = scoring.CPU_SHARDS
 # A unit run after its shards finds every date done: one process, small.
 JOIN_MEMORY = 2048
 EVALUATION_THREADS = SCORING.evaluation_threads
@@ -487,6 +491,7 @@ germany_env = SCORING.germany_env
 join_env = SCORING.join_env
 check_env = SCORING.check_env
 evaluation_priority = SCORING.evaluation_priority
+base_priority = SCORING.base_priority
 unit_rows = SCORING.unit_rows
 unit_shell = SCORING.unit_shell
 run_scores_dir = SCORING.run_scores_dir
@@ -533,6 +538,8 @@ def run_validation_sims(run):
 # seed's counts, however few its outbreaks, as a validation forecasts
 # job takes (rule validation_forecasts_base's peak, padded).
 VALIDATION_SHARDS = SCORING.validation_shards
+# The shards the synthetic references' nowcasts are fitted in, on CPUs.
+SYNTHETIC_NOWCAST_SHARDS = SCORING.synthetic_nowcast_shard_count
 VALIDATION_MEMORY = memory.padded(3264)
 # Their join streams the shards' rows: one small process.
 VALIDATION_GATHER_MEMORY = slurm_grows(1024)
