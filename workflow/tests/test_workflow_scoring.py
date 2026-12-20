@@ -462,6 +462,22 @@ def test_every_german_unit_reruns_when_its_code_key_moves(
     assert Path(again[0]).stat().st_mtime > 0
 
 
+def test_a_unit_s_inputs_no_unit_makes_are_its_key_and_the_german_data(
+    tmp_path,
+):
+    # The paper on a machine that does not train reads a unit only when
+    # its done stamp is no older than these, so its rules never rerun.
+    from types import SimpleNamespace
+
+    s = _scoring(tmp_path)
+    local = {"ROOT": str(tmp_path), "SCORE_CACHE": str(tmp_path / "cache")}
+    ref, data = scoring.unit_inputs(local, "reference")
+    assert [ref] == s.germany_key_input(SimpleNamespace(label="reference"))
+    assert data == f"{tmp_path}/{scoring.GERMANY_TRIANGLE}"
+    run, _ = scoring.unit_inputs(local, "x-n100")
+    assert [run] == s.germany_key_input(SimpleNamespace(run="x", n="100"))
+
+
 def test_a_key_is_first_for_its_own_name_alone(tmp_path):
     # `reference-tiny`'s key is no earlier key of `reference`: base's
     # reference, keyed after it, is dated from the epoch and never reruns.

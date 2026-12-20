@@ -1013,13 +1013,12 @@ def _reading(tmp_path: Path, **changes: object) -> PaperFlow:
     return PaperFlow(config, evidence, "2026-08-01", reads_only=True)
 
 
-def _made(unit: Path, name: str, *, shards: bool = True) -> None:
-    """Stamp German unit `name` in `unit` done, as its rules leave it."""
-    (unit / "shards").mkdir(parents=True, exist_ok=True)
+def _made(unit: Path, name: str, *, at: float | None = None) -> None:
+    """Stamp German unit `name` in `unit` done, at time `at` if given."""
+    unit.mkdir(parents=True, exist_ok=True)
     (unit / f"{name}.done").write_text("")
-    if shards:
-        for k in range(CONFIG["score"]["germany_shards"]):
-            (unit / "shards" / f"{name}-{k}.done").write_text("")
+    if at is not None:
+        os.utime(unit / f"{name}.done", (at, at))
 
 
 def test_a_machine_that_does_not_train_reads_the_german_units_once_made(
@@ -1034,20 +1033,48 @@ def test_a_machine_that_does_not_train_reads_the_german_units_once_made(
     assert flow.germany_units() == []
     assert flow.germany_tables("development") == []
     assert flow.sources(_w("development", "germany")) == ""
-    # A done stamp whose shards are not all there is no made unit: its
+    # A done stamp older than its unit's code key is no made unit: its
     # rules would run again.
-    _made(units, REFERENCE, shards=False)
-    assert flow.germany_units() == []
+    key = tmp_path / "scores" / "keys" / f"{REFERENCE}-abc.key"
+    key.parent.mkdir(parents=True)
+    key.write_text("abc\n")
+    keyed = PaperFlow(
+        flow.config,
+        flow.evidence,
+        "2026-08-01",
+        reads_only=True,
+        unit_inputs=lambda name: [str(key)] if name == REFERENCE else [],
+    )
+    _made(units, REFERENCE, at=key.stat().st_mtime - 60)
+    assert keyed.germany_units() == []
+    assert flow.germany_units() == [f"{units}/{REFERENCE}"]
     _made(units, REFERENCE)
+    assert keyed.germany_units() == [f"{units}/{REFERENCE}"]
     assert flow.germany_units() == [f"{units}/{REFERENCE}"]
     assert flow.germany_tables("development") != []
     _made(checkpoint, "n100")
-    assert flow.germany_units() == [f"{units}/{REFERENCE}", f"{checkpoint}/n100"]
+    assert flow.germany_units() == [
+        f"{units}/{REFERENCE}",
+        f"{checkpoint}/n100",
+    ]
+    # A run's checkpoint's unit is keyed by `<run>-n<N>`.
+    asked: list[str] = []
+    PaperFlow(
+        flow.config,
+        {},
+        "2026-08-01",
+        reads_only=True,
+        unit_inputs=lambda name: asked.append(name) or [],
+    ).germany_units()
+    assert asked == [REFERENCE, "finetuned-n100"]
     # A machine that trains makes what is missing.
     trains = PaperFlow(flow.config, {}, "2026-08-01")
     assert trains.germany_units() == flow.germany_units()
     (units / f"{REFERENCE}.done").unlink()
-    assert trains.germany_units() == [f"{units}/{REFERENCE}", f"{checkpoint}/n100"]
+    assert trains.germany_units() == [
+        f"{units}/{REFERENCE}",
+        f"{checkpoint}/n100",
+    ]
     assert trains.germany_tables("development") != []
 
 

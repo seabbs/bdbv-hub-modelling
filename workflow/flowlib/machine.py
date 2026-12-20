@@ -27,6 +27,7 @@ import subprocess
 import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Any
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).parents[1]))
@@ -287,6 +288,24 @@ def budget(
         total = machine_mb() if total_mb is None else total_mb
         mem = total - int(cfg.get("HEADROOM_GB") or 0) * 1024
     return {"cores": n, "mem_mb": max(1024, mem)}
+
+
+def pool_mem_mb(
+    cfg: Mapping[str, str],
+    given: Mapping[str, Any],
+    total_mb: int | None = None,
+) -> int | None:
+    """Return the memory (MB) a run on this machine holds its jobs to.
+
+    The budget's (`budget`) where the command line gives no `mem_mb`
+    (`given`, Snakemake's resources), so a bare `snakemake` call runs no
+    jobs together past this machine's memory. None where it gives one, or
+    where jobs run elsewhere (`COMPUTE` other than single), each on its
+    own node's memory.
+    """
+    if "mem_mb" in given or (cfg.get("COMPUTE") or "single") != "single":
+        return None
+    return budget(cfg, total_mb=total_mb)["mem_mb"]
 
 
 def budget_cores(cfg: Mapping[str, str], cores: int | None = None) -> int:
